@@ -10,6 +10,7 @@ import { AuditService } from '../audit/audit.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
 import { shopTakings, shopTakingsByDay, type Takings } from './day-takings';
+import { holdSave, rememberSave, replayOr, savedId, saveSlot } from '../../common/utils/saves';
 
 function day(value: string) { const date = new Date(value); date.setUTCHours(0, 0, 0, 0); return date; }
 function nextDay(date: Date) { const end = new Date(date); end.setUTCDate(end.getUTCDate() + 1); return end; }
@@ -22,18 +23,41 @@ export class StoreClosingService {
     private readonly vouchers: DocumentVoucherService,
   ) {}
 
-  async create(user: RequestUser, dto: CreateClosingDto) {
+  /** With a key, a send again gives back the day the first one opened, also after midnight. */
+  async create(user: RequestUser, dto: CreateClosingDto, idempotencyKey?: string) {
+    const slot = saveSlot('store-day', user, idempotencyKey);
+    if (!slot) return this.openDay(this.prisma, user, dto);
+    return replayOr(
+      () => this.prisma.$transaction(async (tx) => this.dayOfKey(tx, user, await savedId(tx, slot))),
+      () =>
+        this.prisma.$transaction(async (tx) => {
+          const held = await this.dayOfKey(tx, user, await holdSave(tx, slot));
+          if (held) return held;
+          const session = await this.openDay(tx, user, dto);
+          await rememberSave(tx, slot, session.id);
+          return session;
+        }),
+    );
+  }
+
+  private async dayOfKey(tx: Prisma.TransactionClient, user: RequestUser, id: string | null) {
+    const session = id ? await tx.storeClosingSession.findUnique({ where: { id } }) : null;
+    if (session) assertShopScope(user, session.shopId);
+    return session;
+  }
+
+  private async openDay(db: Prisma.TransactionClient, user: RequestUser, dto: CreateClosingDto) {
     // The shop given (mobile 3.1: owners and admins work across shops), else the person's own.
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId || !user.companyId) throw new BadRequestException('A company-linked shop is required');
     await verifyShopInTenant(this.prisma, user, shopId);
     // No date given: the shop's today in its company's time zone. Sales are dated that way, and the UTC date is
     // still yesterday in India from 18:30 to 24:00 UTC, which would close the wrong day.
-    const closingDate = dto.closingDate ? day(dto.closingDate) : await shopToday(this.prisma, shopId);
-    const existing = await this.prisma.storeClosingSession.findUnique({ where: { shopId_closingDate: { shopId, closingDate } } });
+    const closingDate = dto.closingDate ? day(dto.closingDate) : await shopToday(db, shopId);
+    const existing = await db.storeClosingSession.findUnique({ where: { shopId_closingDate: { shopId, closingDate } } });
     if (existing) return existing;
-    const previous = await this.prisma.storeClosingSession.findFirst({ where: { shopId, status: StoreClosingStatus.COMPLETED, closingDate: { lt: closingDate }, actualCash: { not: null } }, orderBy: { closingDate: 'desc' }, select: { actualCash: true } });
-    return this.prisma.storeClosingSession.create({ data: { companyId: user.companyId, shopId, closingDate, openingCash: dto.openingCash ?? previous?.actualCash ?? 0 } });
+    const previous = await db.storeClosingSession.findFirst({ where: { shopId, status: StoreClosingStatus.COMPLETED, closingDate: { lt: closingDate }, actualCash: { not: null } }, orderBy: { closingDate: 'desc' }, select: { actualCash: true } });
+    return db.storeClosingSession.create({ data: { companyId: user.companyId, shopId, closingDate, openingCash: dto.openingCash ?? previous?.actualCash ?? 0 } });
   }
 
   async list(user: RequestUser, shopId?: string) {

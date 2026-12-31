@@ -17,6 +17,7 @@ import {
   isDowngrade,
   planAllowsFeature,
   isSubscriptionEntitled,
+  lowestPaidPlanWith,
   planNeededFor,
   trialEndDate,
   trialLengthDays,
@@ -77,6 +78,18 @@ export type SubscriptionSnapshot = {
 
 /** So long after the end of the plan or trial check-ins of staff are still taken. */
 const CHECK_INS_AFTER_END_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Refusals of the plan's tier and caps name the plan in `details`, for clients that show their own words. */
+function featureRefusal(feature: PlanFeature, plan: SubscriptionPlan) {
+  return new ForbiddenException({
+    message: `This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
+    details: { feature, plan, requiredPlan: lowestPaidPlanWith(feature) },
+  });
+}
+
+function limitRefusal(message: string, limit: number, plan: SubscriptionPlan) {
+  return new ForbiddenException({ message, details: { limit, plan } });
+}
 
 @Injectable()
 export class SubscriptionService {
@@ -371,9 +384,7 @@ export class SubscriptionService {
     const company = await this.prisma.company.findUnique({ where: { id: companyId } });
     if (!company) throw new NotFoundException('Company not found');
     if (!entitledTo(company.subscriptionPlan, feature, (await this.entitlements(companyId)).grants)) {
-      throw new ForbiddenException(
-        `This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
-      );
+      throw featureRefusal(feature, company.subscriptionPlan);
     }
   }
 
@@ -386,7 +397,7 @@ export class SubscriptionService {
     if (!company) throw new NotFoundException('Company not found');
     if (company.subscriptionStatus === SubscriptionStatus.SUSPENDED) throw new ForbiddenException('Subscription is suspended. Contact support.');
     if (!entitledTo(company.subscriptionPlan, feature, (await this.entitlements(companyId)).grants)) {
-      throw new ForbiddenException(`This feature requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`);
+      throw featureRefusal(feature, company.subscriptionPlan);
     }
   }
 
@@ -429,7 +440,7 @@ export class SubscriptionService {
       where: { ...memberOf(companyId), deletedAt: null },
     });
     if (count >= max) {
-      throw new ForbiddenException(`Your plan allows ${max === 1 ? 'only 1 user' : `up to ${max} users`}. Upgrade to add more.`);
+      throw limitRefusal(`Your plan allows ${max === 1 ? 'only 1 user' : `up to ${max} users`}. Upgrade to add more.`, max, company.subscriptionPlan);
     }
   }
 
@@ -443,7 +454,7 @@ export class SubscriptionService {
     await this.lockLimit(tx, 'warehouses', companyId);
     const count = await (tx ?? this.prisma).shop.count({ where: { companyId } });
     if (count >= max) {
-      throw new ForbiddenException(`Your plan allows ${max === 1 ? 'only 1 warehouse' : `up to ${max} warehouses`}. Upgrade to add more.`);
+      throw limitRefusal(`Your plan allows ${max === 1 ? 'only 1 warehouse' : `up to ${max} warehouses`}. Upgrade to add more.`, max, company.subscriptionPlan);
     }
   }
 
@@ -461,7 +472,7 @@ export class SubscriptionService {
     // Each product counts once, whatever number of shops stock it.
     const count = await countActiveSkus(tx ?? this.prisma, companyId);
     if (count >= max) {
-      throw new ForbiddenException(`Your plan allows up to ${max} SKUs. Upgrade to add more products.`);
+      throw limitRefusal(`Your plan allows up to ${max} SKUs. Upgrade to add more products.`, max, company.subscriptionPlan);
     }
   }
 

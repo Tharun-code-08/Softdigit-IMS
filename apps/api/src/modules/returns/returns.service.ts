@@ -49,6 +49,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { returnNoticeDefaults } from '../email-notifications/email-notifications.outbound';
 import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
+import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } from '../../common/utils/saves';
 
 const supplierReturnInclude = Prisma.validator<Prisma.SupplierReturnInclude>()({
   shop: {
@@ -273,7 +274,23 @@ export class ReturnsService {
     return { salesOrderId, gst: { supplyType: so.gstSupplyType, pricesIncludeTax: so.pricesIncludeTax, lines: sold } };
   }
 
-  async createCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto) {
+  /** With a key, a send again gives back the return the first one made. */
+  async createCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto, idempotencyKey?: string) {
+    const slot = saveSlot('customer-return', user, idempotencyKey);
+    return replayOr(() => this.customerReturnMadeBefore(user, slot), () => this.createNewCustomerReturn(user, dto, slot));
+  }
+
+  private async customerReturnMadeBefore(user: RequestUser, slot: SaveSlot | undefined) {
+    if (!slot) return null;
+    const made = await this.prisma.$transaction(async (tx) => {
+      const id = await savedId(tx, slot);
+      return id ? tx.customerReturn.findUnique({ where: { id }, include: { items: true } }) : null;
+    });
+    if (made) assertShopScope(user, made.shopId);
+    return made;
+  }
+
+  private async createNewCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto, slot: SaveSlot | undefined) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
@@ -323,6 +340,8 @@ export class ReturnsService {
     });
 
     return this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return tx.customerReturn.findUniqueOrThrow({ where: { id: held }, include: { items: true } });
       const number = await this.numbers.nextConfiguredNumber(tx, {
         shopId,
         docType: 'CRT',
@@ -359,6 +378,7 @@ export class ReturnsService {
         },
         tx,
       );
+      await rememberSave(tx, slot, created.id);
       return created;
     });
   }

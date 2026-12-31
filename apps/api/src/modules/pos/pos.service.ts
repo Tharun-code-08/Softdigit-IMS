@@ -17,7 +17,7 @@ import { itemTaxFor, loadHsnRates } from '../../common/tax/item-tax';
 import { placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyFor } from '../../common/utils/base-currency';
-import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
+import { getIdempotentResult, setIdempotentResult, assertSamePhoneRequest, requestFingerprint } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -296,6 +296,8 @@ export class PosService {
   }
 
   async completeSale(user: RequestUser, dto: CompletePosSaleDto) {
+    // What was sent, before anything works on it: a repeat of the key is compared with this.
+    const fingerprint = requestFingerprint(dto);
     // The walk-in buyer's name (required on a walk-in sale, optional on the Guest house template) and mobile number,
     // printed on the bill. A sale from an older till that leaves them out is still taken.
     const namesGiven = Boolean(dto.walkInName?.trim() || dto.walkInPhone?.trim());
@@ -312,7 +314,8 @@ export class PosService {
     }
 
     const result = await runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const cached = await getIdempotentResult<{ invoiceId: string }>(tx, idemKey, idemScope);
+      const cached = await getIdempotentResult<{ invoiceId: string; fingerprint?: string }>(tx, idemKey, idemScope);
+      assertSamePhoneRequest(cached, fingerprint);
       if (cached?.invoiceId) {
         const replay = await tx.invoiceHeader.findUnique({
           where: { id: cached.invoiceId },
@@ -448,7 +451,7 @@ export class PosService {
         })),
       });
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'POS_SALE', entityId: invoice.id, newValues: { invoiceNumber, soNumber, total: total.toString(), paymentCount: payments.length } }, tx);
-      await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id }, user.id, idemScope, 86400);
+      await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id, fingerprint }, user.id, idemScope);
       return { invoice: { ...invoice, salesOrder: order, customer, payments }, replayed: false };
     });
     // Who sold it, for the till's printed tax invoice (name, address, GSTIN and PAN).

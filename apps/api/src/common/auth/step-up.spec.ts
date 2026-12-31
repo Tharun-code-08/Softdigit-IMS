@@ -59,11 +59,11 @@ describe('step-up passes and the guard (mobile A10)', () => {
     expect(() => assertStepUp(config, {}, { id: 'u1' })).not.toThrow();
   });
 
-  it('approvals from the phone: money approvals need the pass, others do not', async () => {
+  it('approvals from the phone: money and stock approvals need the pass, others do not', async () => {
     const approvalService = { getApproval: jest.fn(), approve: jest.fn().mockResolvedValue({ ok: true }) };
     const controller = new ApprovalController(approvalService as never, config);
     const phoneUser = { id: 'u1', appDeviceId: 'phone-1', companyId: 'co-1', role: 'OWNER', permissions: [] } as never;
-    for (const type of [ApprovalType.JOURNAL_ENTRY, ApprovalType.PAYMENT_ENTRY]) {
+    for (const type of [ApprovalType.JOURNAL_ENTRY, ApprovalType.PAYMENT_ENTRY, ApprovalType.INVENTORY_ADJUSTMENT]) {
       approvalService.getApproval.mockResolvedValueOnce({ approvalType: type });
       await expect(controller.approveApproval('a1', {} as never, phoneUser, { headers: {} })).rejects.toThrow(StepUpRequiredException);
     }

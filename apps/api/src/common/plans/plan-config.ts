@@ -262,6 +262,11 @@ export function isSubscriptionEntitled(
   );
 }
 
+/** The lowest paid plan with `feature`, by its id: for a refusal's `details`. */
+export function lowestPaidPlanWith(feature: PlanFeature): 'PRO' | 'PLUS' {
+  return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'PRO' : 'PLUS';
+}
+
 /** What a refusal of `feature` asks for: a paid plan, or a higher one when Starter (PRO) does not have it either. Names no plan, so it reads right under both sets of plan names. */
 export function planNeededFor(feature: PlanFeature): 'a paid plan' | 'a higher plan' {
   return planAllowsFeature(SubscriptionPlan.PRO, feature) ? 'a paid plan' : 'a higher plan';

@@ -16,6 +16,7 @@ import { AuditService } from '../audit/audit.service';
 import { buildStockAdjustmentAudit } from '../../common/state-machines/inventory-audit';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
+import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } from '../../common/utils/saves';
 
 @Injectable()
 export class DamagedStockService {
@@ -55,9 +56,30 @@ export class DamagedStockService {
     return { data: items, meta };
   }
 
+  /** With a key, a send again gives back the report the first one made. */
   async create(
     user: RequestUser,
     dto: { damageDate: string; shopId: string; productId: string; damagedQuantity: number; reason: string; remarks?: string; serialNumbers?: string[] },
+    idempotencyKey?: string,
+  ) {
+    const slot = saveSlot('damage-report', user, idempotencyKey);
+    return replayOr(() => this.madeBefore(user, slot), () => this.createNew(user, dto, slot));
+  }
+
+  private async madeBefore(user: RequestUser, slot: SaveSlot | undefined) {
+    if (!slot) return null;
+    const made = await this.prisma.$transaction(async (tx) => {
+      const id = await savedId(tx, slot);
+      return id ? tx.damagedStock.findUnique({ where: { id }, include: { product: true, shop: true } }) : null;
+    });
+    if (made) assertShopScope(user, made.shopId);
+    return made;
+  }
+
+  private async createNew(
+    user: RequestUser,
+    dto: { damageDate: string; shopId: string; productId: string; damagedQuantity: number; reason: string; remarks?: string; serialNumbers?: string[] },
+    slot: SaveSlot | undefined,
   ) {
     assertShopScope(user, dto.shopId);
     const damageDate = new Date(dto.damageDate);
@@ -65,6 +87,8 @@ export class DamagedStockService {
     if (dto.damagedQuantity <= 0) throw new BadRequestException('Quantity must be > 0');
 
     return this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return tx.damagedStock.findUniqueOrThrow({ where: { id: held }, include: { product: true, shop: true } });
       const avail = await this.available(tx, dto.shopId, dto.productId);
       if (avail.lt(new Prisma.Decimal(dto.damagedQuantity))) {
         const product = await tx.product.findUnique({ where: { id: dto.productId } });
@@ -84,7 +108,7 @@ export class DamagedStockService {
         date: damageDate,
       });
 
-      return tx.damagedStock.create({
+      const created = await tx.damagedStock.create({
         data: {
           damageNumber,
           damageDate,
@@ -99,6 +123,8 @@ export class DamagedStockService {
         },
         include: { product: true, shop: true },
       });
+      await rememberSave(tx, slot, created.id);
+      return created;
     });
   }
 

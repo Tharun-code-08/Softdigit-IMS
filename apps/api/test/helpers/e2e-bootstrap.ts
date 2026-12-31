@@ -1,12 +1,13 @@
 import { HAS_EXPLICIT_DATABASE_URL, restoreExplicitEnv } from './e2e-env';
 import '../../src/load-env';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { getOptionsToken } from '@nestjs/throttler';
 import cookieParser = require('cookie-parser');
 import { AppModule } from '../../src/app.module';
 import { AllExceptionsFilter } from '../../src/common/filters/all-exceptions.filter';
+import { RequestValidationPipe } from '../../src/common/pipes/request-validation.pipe';
 import { ResponseEnvelopeInterceptor } from '../../src/common/interceptors/response-envelope.interceptor';
 import { requestContextMiddleware } from '../../src/common/context/request-context.middleware';
 import { TenantContext } from '../../src/common/tenant/tenant-context';
@@ -63,14 +64,7 @@ async function buildE2eApp(options: { throttler?: Record<string, unknown> } = {}
   app.use(cookieParser(process.env.COOKIE_SECRET ?? 'test-secret-key-for-e2e-only'));
   app.use(requestContextMiddleware());
   app.setGlobalPrefix('api/v1');
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
-  );
+  app.useGlobalPipes(new RequestValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter());
   app.useGlobalInterceptors(new ResponseEnvelopeInterceptor(app.get(Reflector)));
   await app.init();

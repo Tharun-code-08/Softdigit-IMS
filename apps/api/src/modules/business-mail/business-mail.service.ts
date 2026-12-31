@@ -73,6 +73,8 @@ export type BusinessMailInput = {
   dedupe?: boolean | DedupeKey;
   /** The same key for the same workspace gives one email; the second call returns the first one's outcome. */
   idempotencyKey?: string | null;
+  /** With a key: a send that failed for good is tried again under it, instead of answering with that failure. */
+  resendFailed?: boolean;
   /** 'inline' sends now and waits; 'queue' answers at once and sends in the background (no attachments). */
   mode?: 'inline' | 'queue';
 };
@@ -87,6 +89,8 @@ export type BusinessMailResult = {
   error?: string;
   /** The same send had already been made; nothing new went out. */
   replayed?: boolean;
+  /** A replay of a send whose first attempt has not ended: neither sent nor yet left to the retry queue. */
+  inFlight?: boolean;
 };
 
 const SENT_STATES: DocumentEmailStatus[] = [DocumentEmailStatus.SENT, DocumentEmailStatus.DELIVERED];
@@ -274,6 +278,14 @@ export class BusinessMailService {
       transientAttachments: attachments ? true : undefined,
     };
 
+    if (input.resendFailed && input.idempotencyKey) {
+      // The failed mail stays in the log and only gives up its key, so that this send can take it.
+      await this.prisma.documentEmailOutbox.updateMany({
+        where: { companyId: input.companyId, idempotencyKey: input.idempotencyKey, status: DocumentEmailStatus.FAILED },
+        data: { idempotencyKey: null },
+      });
+    }
+
     let row: DocumentEmailOutbox;
     try {
       row = await this.prisma.documentEmailOutbox.create({
@@ -306,7 +318,10 @@ export class BusinessMailService {
         const existing = await this.prisma.documentEmailOutbox.findFirst({
           where: { companyId: input.companyId, idempotencyKey: input.idempotencyKey },
         });
-        if (existing) return { ...this.resultOf(existing), replayed: true };
+        if (existing) {
+          const outcome = this.resultOf(existing);
+          return { ...outcome, replayed: true, ...(outcome.queued && existing.retryCount === 0 ? { inFlight: true } : {}) };
+        }
       }
       throw err;
     }

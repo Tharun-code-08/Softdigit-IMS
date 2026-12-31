@@ -1,14 +1,37 @@
 import { Prisma } from '@prisma/client';
 import { ConflictException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { isPhoneAppRequest } from '../context/phone-app-request';
+
+/** How long a key gives back what it made. The nightly clean-up takes it away afterwards. */
+export const IDEMPOTENCY_KEY_DAYS = 90;
+
+/**
+ * Found in the keys an import makes itself, from the id of an order or payment in a connected account. They have no
+ * end date: the same order or payment is read again when a connection is removed and added again, however much later.
+ */
+export const IMPORT_KEY_MARKS = [':shopify-order:', ':woocommerce-order:', ':razorpay-payment:'];
 
 export function idempotencyFingerprint(value: unknown): string {
   const canonical = (item: unknown): unknown => Array.isArray(item) ? item.map(canonical)
     : item && typeof item === 'object' ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, canonical(child)])) : item;
   return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 }
+/** The contents of a request, without the key it was sent under (a header and a body field give the same). */
+export function requestFingerprint(dto: object): string {
+  const { idempotencyKey: _key, ...payload } = dto as { idempotencyKey?: string };
+  return idempotencyFingerprint(payload);
+}
+/** A key that was already used for something else. A phone app also gets a code of its own for it. */
+export function keyReused(message = 'Idempotency key already used for a different operation payload') {
+  return new ConflictException(isPhoneAppRequest() ? { code: 'IDEMPOTENCY_KEY_REUSED', message } : message);
+}
 export function assertIdempotentPayload(prior: { fingerprint?: string } | null, fingerprint: string) {
-  if (prior?.fingerprint && prior.fingerprint !== fingerprint) throw new ConflictException('Idempotency key already used for a different operation payload');
+  if (prior?.fingerprint && prior.fingerprint !== fingerprint) throw keyReused();
+}
+/** For creates that answer a repeat without reading its contents: only a phone app is refused other contents. */
+export function assertSamePhoneRequest(prior: { fingerprint?: string } | null, fingerprint: string) {
+  if (isPhoneAppRequest()) assertIdempotentPayload(prior, fingerprint);
 }
 
 const SCOPE_SEPARATOR = ':';
@@ -44,7 +67,8 @@ export async function setIdempotentResult(
 ) {
   if (!key) return;
   const composed = compose(scope, key);
-  const expiresAt = ttlSeconds ? new Date(Date.now() + ttlSeconds * 1000) : null;
+  const forGood = ttlSeconds === undefined && IMPORT_KEY_MARKS.some((mark) => composed.includes(mark));
+  const expiresAt = forGood ? null : new Date(Date.now() + (ttlSeconds ?? IDEMPOTENCY_KEY_DAYS * 86_400) * 1000);
   await tx.idempotencyKey.upsert({
     where: { key: composed },
     update: { result: value, userId: userId ?? null, expiresAt },

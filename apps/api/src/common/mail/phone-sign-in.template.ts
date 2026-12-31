@@ -139,16 +139,27 @@ export function stepUpCodeHtml(c: StepUpCodeEmail): string {
   });
 }
 
-/** The account's mobile number changed, was removed, or moved to another account (mobile roadmap A11). */
-export type PhoneChangeEmail = { userName: string; kind: 'changed' | 'removed'; phoneMasked: string; deviceName: string; when: string };
+/** The account got a mobile number, or its number changed, was removed, or moved to another account. */
+export type PhoneChangeEmail = { userName: string; kind: 'added' | 'changed' | 'removed'; phoneMasked: string; deviceName: string; when: string };
 
-const phoneChangeLine = (c: PhoneChangeEmail) =>
-  c.kind === 'changed'
-    ? `Your mobile number was changed to ${c.phoneMasked} in the SoftdigitIMS app on ${c.deviceName} (${c.when}).`
-    : `Your mobile number ${c.phoneMasked} was removed from your account in the SoftdigitIMS app on ${c.deviceName} (${c.when}). It can no longer be used to sign in.`;
+const PHONE_CHANGE: Record<PhoneChangeEmail['kind'], { title: string; line: (c: PhoneChangeEmail) => string }> = {
+  added: {
+    title: 'A mobile number was added',
+    line: (c) => `The mobile number ${c.phoneMasked} was added to your account in the SoftdigitIMS app on ${c.deviceName} (${c.when}). It can be used to sign in.`,
+  },
+  changed: {
+    title: 'Your mobile number changed',
+    line: (c) => `Your mobile number was changed to ${c.phoneMasked} in the SoftdigitIMS app on ${c.deviceName} (${c.when}).`,
+  },
+  removed: {
+    title: 'Your mobile number changed',
+    line: (c) => `Your mobile number ${c.phoneMasked} was removed from your account in the SoftdigitIMS app on ${c.deviceName} (${c.when}). It can no longer be used to sign in.`,
+  },
+};
+const phoneChangeLine = (c: PhoneChangeEmail) => PHONE_CHANGE[c.kind].line(c);
 
-export function phoneChangeSubject(_c: PhoneChangeEmail): string {
-  return 'Your mobile number changed - SoftdigitIMS';
+export function phoneChangeSubject(c: PhoneChangeEmail): string {
+  return `${PHONE_CHANGE[c.kind].title} - SoftdigitIMS`;
 }
 
 export function phoneChangeText(c: PhoneChangeEmail): string {
@@ -165,7 +176,7 @@ export function phoneChangeText(c: PhoneChangeEmail): string {
 export function phoneChangeHtml(c: PhoneChangeEmail): string {
   return wrapBusinessEmailHtml({
     kind: 'security',
-    title: 'Your mobile number changed',
+    title: PHONE_CHANGE[c.kind].title,
     subtitle: c.phoneMasked,
     bodyHtml: `
       <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>

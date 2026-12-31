@@ -150,7 +150,8 @@ export class PhoneNumberService {
     return { ticket: sent.ticket, phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
   }
 
-  async verify(actor: RequestUser, ticket: string, code: string, ctx: { ip?: string | null; userAgent?: string | null; deviceId?: string | null; requestId?: string }) {
+  /** `tellOwner`: the account's email hears that it has a number now. */
+  async verify(actor: RequestUser, ticket: string, code: string, ctx: ChangeCtx, options: { tellOwner?: boolean } = {}) {
     const challenge = await this.otp.verifyChallenge(ticket, 'LINK', code, actor.id);
     const now = new Date();
     const { phoneShared } = await this.share.claim(actor.id, challenge.phoneE164);
@@ -174,6 +175,7 @@ export class PhoneNumberService {
       metadata: { change: 'phone_added', phone: maskPhone(challenge.phoneE164) },
       requestId: ctx.requestId,
     });
+    if (options.tellOwner) await this.notify(await this.account(actor.id), { kind: 'added', phoneMasked: maskPhone(challenge.phoneE164), deviceName: ctx.deviceName || 'a phone' });
     return { phone: maskPhone(challenge.phoneE164), phoneVerifiedAt: now.toISOString() };
   }
 }

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { InvoiceStatus, Prisma, RoleName } from '@prisma/client';
 import type { RequestUser } from '../../common/types/request-user';
 import { PaymentsService } from './payments.service';
+import { RequestContextStore } from '../../common/context/request-context';
 
 type Mock = jest.Mock;
 
@@ -242,6 +243,23 @@ describe('PaymentsService.create', () => {
     expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
     // Keys are namespaced per tenant.
     expect(tx.idempotencyKey.findUnique.mock.calls[0][0].where.key).toContain('company:');
+  });
+
+  it('tells a phone app when one key names another amount, and answers others as before', async () => {
+    const tx = buildTx({
+      idempotencyKey: { findUnique: jest.fn().mockResolvedValue({ result: { paymentId: 'pay-old' } }), upsert: jest.fn() },
+      paymentReceipt: {
+        create: jest.fn(),
+        findUnique: jest.fn().mockResolvedValue({ id: 'pay-old', invoiceId: 'inv-1', shopId: 'shop-1', amount: new Prisma.Decimal('50.00') }),
+      },
+    });
+    const service = makePaymentsService(makePrismaWithTx(tx));
+    const send = (client: string | null, amount: number) =>
+      RequestContextStore.run({ requestId: 'r', client }, () => service.create(adminUser, { invoiceId: 'inv-1', amount, idempotencyKey: 'idem-amount' } as any));
+
+    await expect(send('mobile-app', 60)).rejects.toThrow('different payment');
+    await expect(send('mobile-app', 50)).resolves.toMatchObject({ id: 'pay-old' });
+    await expect(send(null, 60)).resolves.toMatchObject({ id: 'pay-old' });
   });
 
   it('rejects a replayed idempotency key that belonged to a different payment', async () => {

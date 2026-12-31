@@ -297,15 +297,6 @@ export class GoodsReceiptsService {
 
   async create(user: RequestUser, dto: CreateGoodsReceiptDto) {
     assertShopScope(user, dto.shopId);
-    const grDate = new Date(dto.grDate);
-    assertNotFuture(grDate);
-    for (const line of dto.items) {
-      if (line.quantity <= 0) throw new BadRequestException('Line quantities must be > 0');
-      if (!line.storageLocationId) {
-        throw new BadRequestException('Storage location is required on each line');
-      }
-    }
-    await this.assertStorageLocationsForShop(dto.shopId, dto.items);
 
     // Same idempotency contract as PO/SO create: a retried request (or an
     // agent task step re-run) returns the already-created GR, not a duplicate.
@@ -319,23 +310,39 @@ export class GoodsReceiptsService {
       : undefined;
 
     const fingerprint = idempotencyFingerprint(dto);
-    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+    const receiptOfKey = async (tx: Prisma.TransactionClient) => {
       const existing = await getIdempotentResult<{ grId: string; fingerprint?: string }>(
         tx,
         idempotencyCacheKey,
         idempotencyScope,
       );
       assertIdempotentPayload(existing, fingerprint);
-      if (existing?.grId) {
-        const prior = await tx.goodsReceiptHeader.findUnique({
-          where: { id: existing.grId },
-          include: { items: true, shop: true },
-        });
-        if (prior) {
-          assertShopScope(user, prior.shopId);
-          return prior;
-        }
+      if (!existing?.grId) return null;
+      const prior = await tx.goodsReceiptHeader.findUnique({
+        where: { id: existing.grId },
+        include: { items: true, shop: true },
+      });
+      if (prior) assertShopScope(user, prior.shopId);
+      return prior;
+    };
+    // The key is looked up before anything else is checked: a send again gets its receipt even when a check would now
+    // refuse it (a storage place switched off meanwhile).
+    const made = idempotencyCacheKey ? await this.prisma.$transaction(receiptOfKey) : null;
+    if (made) return made;
+
+    const grDate = new Date(dto.grDate);
+    assertNotFuture(grDate);
+    for (const line of dto.items) {
+      if (line.quantity <= 0) throw new BadRequestException('Line quantities must be > 0');
+      if (!line.storageLocationId) {
+        throw new BadRequestException('Storage location is required on each line');
       }
+    }
+    await this.assertStorageLocationsForShop(dto.shopId, dto.items);
+
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const prior = await receiptOfKey(tx);
+      if (prior) return prior;
 
       await assertProductsInShopCompany(tx, dto.shopId, dto.items.map((i) => i.productId));
 

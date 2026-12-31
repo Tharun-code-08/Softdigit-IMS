@@ -29,6 +29,8 @@ import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image
 import { ReturnsService } from './returns.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
+import { RequireStepUp } from '../../common/auth/step-up';
 
 @ApiTags('Returns')
 @ApiBearerAuth()
@@ -50,12 +52,14 @@ export class ReturnsController {
   createCustomer(
     @CurrentUser() user: RequestUser,
     @Body() dto: CreateCustomerReturnDto,
+    @SaveKey() idempotencyKey?: string,
   ) {
-    return this.service.createCustomerReturn(user, dto);
+    return this.service.createCustomerReturn(user, dto, idempotencyKey);
   }
 
   @Post('customer/:id/post')
   @RequirePermission('shop:write')
+  @RequireStepUp()
   @TrialDocumentCap('invoices')
   @ApiOperation({ summary: 'Post a customer return: stock back-in + credit note' })
   postCustomer(

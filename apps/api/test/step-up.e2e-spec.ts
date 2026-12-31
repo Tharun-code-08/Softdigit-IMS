@@ -113,6 +113,15 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
       // Mobile 3.4: cancelling an e-way bill (here and on the GST portal).
       await http().post(`/api/v1/eway-bills/${randomUUID()}/cancel`).set(phone.auth()).send({}),
       await http().post(`/api/v1/eway-bills/${randomUUID()}/portal/cancel`).set(phone.auth()).send({}),
+      // Credit and stock: a new credit note, posting a customer return or a damage report, approving or posting a count.
+      await http().post('/api/v1/credit-notes').set(phone.auth()).send({}),
+      await http().post(`/api/v1/returns/customer/${randomUUID()}/post`).set(phone.auth()).send({}),
+      await http().post(`/api/v1/damaged-stock/${randomUUID()}/post`).set(phone.auth()).send({}),
+      await http().post(`/api/v1/stocktakes/${randomUUID()}/approve`).set(phone.auth()).send({}),
+      await http().post(`/api/v1/stocktakes/${randomUUID()}/post`).set(phone.auth()).send({}),
+      // Giving an account its first mobile number, here or through two-step.
+      await http().post('/api/v1/me/phone/start').set(phone.auth()).send({ phone: '9876543210' }),
+      await http().post('/api/v1/auth/mfa/settings/phone/start').set(phone.auth()).send({ phone: '9876543210' }),
     ]) {
       expect(res.status).toBe(403);
       expect(code(res)).toBe('STEP_UP_REQUIRED');
@@ -204,6 +213,10 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
     const pass = data<Pass>(await http().post('/api/v1/me/step-up/code').set(phone.auth()).send({ code: '123456' }).expect(201));
     expect((await signOutOther(phone.auth({ 'X-Step-Up': pass.token }))).status).toBe(404);
     check.mockRestore();
+    // With an authenticator the emailed code is not offered and not taken.
+    expect(data<{ emailCode: boolean }>(await http().get('/api/v1/me/step-up').set(phone.auth())).emailCode).toBe(false);
+    expect(code(await http().post('/api/v1/me/step-up/email/start').set(phone.auth()))).toBe('STEP_UP_USE_AUTHENTICATOR');
+    expect(code(await http().post('/api/v1/me/step-up/code').set(phone.auth()).send({ code: '000000', ticket: 'A'.repeat(43) }))).toBe('STEP_UP_USE_AUTHENTICATOR');
   });
 
   it('signing a phone out removes its key', async () => {

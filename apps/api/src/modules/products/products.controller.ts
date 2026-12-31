@@ -31,6 +31,8 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
 import { CustomFieldsWrite } from '../../common/config/custom-field-values';
 import { CustomFieldsFilter } from '../../common/config/custom-field-values';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
+import { ALLOWED_GST_RATES } from '../../common/utils/gst-engine';
 
 @ApiTags('products')
 @ApiBearerAuth()
@@ -69,8 +71,8 @@ export class ProductsController {
   @CustomFieldsWrite('create')
   @Post()
   @ApiOperation({ summary: 'Create a product' })
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateProductDto) {
-    return this.products.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateProductDto, @SaveKey() idempotencyKey?: string) {
+    return this.products.create(user, dto, { idempotencyKey });
   }
 
   @RequirePermission('product:write')
@@ -100,6 +102,13 @@ export class ProductsController {
   })
   searchHsn(@Query() query: SearchHsnDto) {
     return this.gstHsn.search(query.q);
+  }
+
+  @RequirePermission('product:read')
+  @Get('gst-rates')
+  @ApiOperation({ summary: 'The GST rates (percent) the server accepts, so that clients need no list of their own' })
+  gstRates() {
+    return { rates: [...ALLOWED_GST_RATES] };
   }
 
   @RequirePermission('product:read')

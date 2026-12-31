@@ -904,6 +904,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Two-step by mobile code: check the number and send it a code' })
   async mfaPhoneStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneStartDto) {
     await this.staffJoin.assertOwnSignIn(user);
+    await this.mfa.assertFirstNumberConfirmed(user, req.headers);
     return this.mfa.startPhoneEnrollment(user.id, dto, this.loginCtx(req));
   }
 

@@ -155,6 +155,17 @@ describe('Phone app: account security (e2e)', () => {
     expect(sentTo(has.email).some((m) => m.text.includes('was removed from your account'))).toBe(true);
   });
 
+  it('adding a first number needs a pass and tells the account by email', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const who = await person('first');
+    const phone = await phoneSignIn(who.email);
+    const fresh = number();
+    expect(code(await http().post('/api/v1/me/phone/start').set(phone.auth()).send({ phone: fresh }))).toBe('STEP_UP_REQUIRED');
+    const sent = data<{ ticket: string }>(await http().post('/api/v1/me/phone/start').set(await stepUp(phone)).send({ phone: fresh }).expect(201));
+    await http().post('/api/v1/me/phone/verify').set(phone.auth()).send({ ticket: sent.ticket, code: '000000' }).expect(201);
+    expect(sentTo(who.email).some((m) => m.subject === 'A mobile number was added - SoftdigitIMS')).toBe(true);
+  });
+
   it('sign out everywhere else: other sessions, their remembered phones, keys and registrations go; this phone stays', async () => {
     if (!E2E_DB_ENABLED) return;
     const who = await person('everywhere');

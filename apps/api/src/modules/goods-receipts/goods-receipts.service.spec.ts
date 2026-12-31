@@ -717,6 +717,23 @@ describe('GoodsReceiptsService hardening: drafts, idempotency, tenancy, races', 
     expect(retry.goodsReceiptHeader.create).not.toHaveBeenCalled();
   });
 
+  it('gives the receipt of a key before checking again, also when a check would now refuse it', async () => {
+    const first = createTx();
+    await serviceFor(makePrisma(first)).create(adminUser, { ...draftDto, idempotencyKey: 'gr-key-2' } as any);
+    const stored = first.idempotencyKey.upsert.mock.calls[0][0].create.result;
+
+    const retry = createTx();
+    retry.idempotencyKey.findUnique.mockResolvedValue({ result: stored, expiresAt: null });
+    retry.goodsReceiptHeader.findUnique.mockResolvedValue({ id: 'gr-1', shopId: 's1', status: DocumentStatus.DRAFT, items: [] });
+    const prisma = makePrisma(retry);
+    // The storage place was switched off after the first send.
+    prisma.storageLocation.findMany = jest.fn().mockResolvedValue([]);
+
+    await expect(serviceFor(prisma).create(adminUser, { ...draftDto, idempotencyKey: 'gr-key-2' } as any)).resolves.toMatchObject({ id: 'gr-1' });
+    expect(prisma.storageLocation.findMany).not.toHaveBeenCalled();
+    expect(retry.goodsReceiptHeader.create).not.toHaveBeenCalled();
+  });
+
   it('rejects a receipt line whose product belongs to another company', async () => {
     const tx = createTx({ product: { findMany: jest.fn().mockResolvedValue([]) } });
     const service = serviceFor(makePrisma(tx));

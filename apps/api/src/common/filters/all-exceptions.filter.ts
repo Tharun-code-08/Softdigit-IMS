@@ -8,11 +8,13 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
+import { MOBILE_APP_CLIENT, readNativeClient } from '../auth/app-session';
 import { RequestContextStore } from '../context/request-context';
 import { InsufficientStockException } from '../exceptions/domain.exceptions';
 import { captureServerError } from '../observability/sentry';
 import { redactUrl } from '../utils/redact-url';
 import { isWriteConflict } from '../utils/serializable-tx';
+import { forPhone } from './phone-words';
 
 /**
  * Where the HR app sends check-ins. It deletes one when the answer has the code BAD_CHECK_IN and sends it again after any
@@ -159,6 +161,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return;
     }
 
+    const fromPhone = readNativeClient(request.headers).client === MOBILE_APP_CLIENT;
+    /** Every refusal goes out through here, but the HR app's check-in one below. */
+    const reply = (status: number, error: { code: string; message: string; details?: unknown; requestId: string }) =>
+      response.status(status).json({ success: false, error: fromPhone ? forPhone(status, error) : error });
+
     if (isUnreadCheckIn(exception, request)) {
       return response.status(400).json({
         success: false,
@@ -169,27 +176,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
     // body-parser errors (too large, bad JSON) are plain errors with a status.
     const parserError = exception as { type?: string; status?: number } | null;
     if (parserError?.type === 'entity.too.large') {
-      return response.status(413).json({
-        success: false,
-        error: { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large', requestId },
-      });
+      return reply(413, { code: 'PAYLOAD_TOO_LARGE', message: 'Request body is too large', requestId });
     }
     if (parserError?.type === 'entity.parse.failed') {
-      return response.status(400).json({
-        success: false,
-        error: { code: 'INVALID_JSON', message: 'Request body is not valid JSON', requestId },
-      });
+      return reply(400, { code: 'INVALID_JSON', message: 'Request body is not valid JSON', requestId });
     }
 
     if (exception instanceof InsufficientStockException) {
-      return response.status(422).json({
-        success: false,
-        error: {
-          code: 'INSUFFICIENT_STOCK',
-          message: exception.message,
-          details: exception.details,
-          requestId,
-        },
+      return reply(422, {
+        code: 'INSUFFICIENT_STOCK',
+        message: exception.message,
+        details: exception.details,
+        requestId,
       });
     }
 
@@ -207,14 +205,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
       if (status >= 500) this.reportServerError(exception, request, requestId);
 
-      return response.status(status).json({
-        success: false,
-        error: {
-          code: payload.code ?? HttpStatus[status] ?? 'HTTP_ERROR',
-          message,
-          details: payload.details,
-          requestId,
-        },
+      return reply(status, {
+        code: payload.code ?? HttpStatus[status] ?? 'HTTP_ERROR',
+        message,
+        details: payload.details,
+        requestId,
       });
     }
 
@@ -227,32 +222,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const ledger = /ACCOUNTING_([A-Z_]+): ([^\n"]+)/.exec(`${exception.message} ${cause.message ?? ''}`);
       if (ledger) {
         const conflict = ['POSTED_DOCUMENT', 'PERIOD_NOT_OPEN', 'NO_PERIOD', 'BEFORE_BOOKS_START', 'LEDGER_IMMUTABLE'].includes(ledger[1]);
-        return response.status(conflict ? 409 : 400).json({
-          success: false,
-          error: { code: `ACCOUNTING_${ledger[1]}`, message: ledger[2].trim(), requestId },
-        });
+        return reply(conflict ? 409 : 400, { code: `ACCOUNTING_${ledger[1]}`, message: ledger[2].trim(), requestId });
       }
       // B3.5a: the stock is there but held for confirmed sales orders.
       if ((exception.code === 'P0001' || cause.originalCode === 'P0001') && `${exception.message} ${cause.message ?? ''}`.includes('RESERVED_STOCK_DB')) {
-        return response.status(422).json({
-          success: false,
-          error: {
-            code: 'RESERVED_STOCK',
-            message: 'That stock is reserved for confirmed sales orders. Ship against an order, or cancel or close one to release it.',
-            details: [],
-            requestId,
-          },
+        return reply(422, {
+          code: 'RESERVED_STOCK',
+          message: 'That stock is reserved for confirmed sales orders. Ship against an order, or cancel or close one to release it.',
+          details: [],
+          requestId,
         });
       }
       if (raisedInsufficientStock) {
-        return response.status(422).json({
-          success: false,
-          error: {
-            code: 'INSUFFICIENT_STOCK',
-            message: 'Stock would go negative',
-            details: [],
-            requestId,
-          },
+        return reply(422, {
+          code: 'INSUFFICIENT_STOCK',
+          message: 'Stock would go negative',
+          details: [],
+          requestId,
         });
       }
 
@@ -264,100 +250,76 @@ export class AllExceptionsFilter implements ExceptionFilter {
             ? [rawTargets]
             : (cause.constraint?.fields ?? (cause.constraint?.index ? [cause.constraint.index] : []));
 
-        return response.status(409).json({
-          success: false,
-          error: {
-            code: 'UNIQUE_CONSTRAINT_VIOLATION',
-            message: this.uniqueConstraintMessage(targets),
-            requestId,
-            ...(targets.length > 0 ? { details: targets } : {}),
-          },
+        return reply(409, {
+          code: 'UNIQUE_CONSTRAINT_VIOLATION',
+          message: this.uniqueConstraintMessage(targets),
+          requestId,
+          ...(targets.length > 0 ? { details: targets } : {}),
         });
       }
 
       if (exception.code === 'P2025') {
         const cause = typeof exception.meta?.cause === 'string' ? exception.meta.cause : undefined;
-        return response.status(404).json({
-          success: false,
-          error: {
-            code: 'RECORD_NOT_FOUND',
-            message: cause ?? 'The requested record could not be found',
-            requestId,
-          },
+        return reply(404, {
+          code: 'RECORD_NOT_FOUND',
+          message: cause ?? 'The requested record could not be found',
+          requestId,
         });
       }
 
       if (exception.code === 'P2003') {
         const fieldName =
           typeof exception.meta?.field_name === 'string' ? exception.meta.field_name : undefined;
-        return response.status(409).json({
-          success: false,
-          error: {
-            code: 'FOREIGN_KEY_CONSTRAINT_VIOLATION',
-            message: 'Operation refers to a related record that does not exist or is still in use',
-            requestId,
-            ...(fieldName ? { details: { field: fieldName } } : {}),
-          },
+        return reply(409, {
+          code: 'FOREIGN_KEY_CONSTRAINT_VIOLATION',
+          message: 'Operation refers to a related record that does not exist or is still in use',
+          requestId,
+          ...(fieldName ? { details: { field: fieldName } } : {}),
         });
       }
 
       if (exception.code === 'P2014') {
-        return response.status(400).json({
-          success: false,
-          error: {
-            code: 'RELATION_VIOLATION',
-            message: 'The change would violate a required relation between records',
-            requestId,
-          },
+        return reply(400, {
+          code: 'RELATION_VIOLATION',
+          message: 'The change would violate a required relation between records',
+          requestId,
         });
       }
 
       // P2023: malformed value for a typed column (e.g. an id that is not a
       // valid UUID). Surface a clean validation error instead of a raw DB code.
       if (exception.code === 'P2023' || cause.originalCode === '22P02') {
-        return response.status(400).json({
-          success: false,
-          error: {
-            code: 'INVALID_IDENTIFIER',
-            message: 'The request contains an invalid or malformed identifier',
-            requestId,
-          },
+        return reply(400, {
+          code: 'INVALID_IDENTIFIER',
+          message: 'The request contains an invalid or malformed identifier',
+          requestId,
         });
       }
 
       if (exception.code === 'P2021' || exception.code === 'P2022') {
-        return response.status(503).json({
-          success: false,
-          error: {
-            code: 'SCHEMA_OUT_OF_DATE',
-            message:
-              'Database schema is out of date. On the API server run: cd apps/api && npx prisma migrate deploy',
-            requestId,
-          },
+        return reply(503, {
+          code: 'SCHEMA_OUT_OF_DATE',
+          message:
+            'Database schema is out of date. On the API server run: cd apps/api && npx prisma migrate deploy',
+          requestId,
         });
       }
 
       // P2034, or P2010 from a raw statement: write conflict or deadlock. The client can safely retry.
       if (isWriteConflict(exception)) {
-        return response.status(409).json({
-          success: false,
-          error: {
-            code: 'TRANSACTION_CONFLICT',
-            message: 'The record was changed by another request. Please retry.',
-            requestId,
-          },
+        return reply(409, {
+          code: 'TRANSACTION_CONFLICT',
+          message: 'The record was changed by another request. Please retry.',
+          requestId,
         });
       }
 
       const schemaMessage = this.schemaDriftMessage(exception);
       if (schemaMessage) {
-        return response.status(503).json({
-          success: false,
-          error: {
-            code: 'SCHEMA_OUT_OF_DATE',
-            message: schemaMessage,
-            requestId,
-          },
+        return reply(503, {
+          code: 'SCHEMA_OUT_OF_DATE',
+          message: schemaMessage,
+          requestId,
         });
       }
 
@@ -366,82 +328,61 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // P2024 (connection pool timeout) and P2028 (transaction API error) are
       // server-side capacity problems, not bad input.
       if (exception.code === 'P2024' || exception.code === 'P2028') {
-        return response.status(503).json({
-          success: false,
-          error: {
-            code: 'DATABASE_BUSY',
-            message: 'The database is busy. Please retry shortly.',
-            requestId,
-          },
+        return reply(503, {
+          code: 'DATABASE_BUSY',
+          message: 'The database is busy. Please retry shortly.',
+          requestId,
         });
       }
 
-      return response.status(400).json({
-        success: false,
-        error: {
-          code: 'DATABASE_ERROR',
-          message: `Database operation failed (${exception.code}). Please retry or contact support.`,
-          requestId,
-        },
+      return reply(400, {
+        code: 'DATABASE_ERROR',
+        message: `Database operation failed (${exception.code}). Please retry or contact support.`,
+        requestId,
       });
     }
 
     if (exception instanceof Prisma.PrismaClientUnknownRequestError) {
       const schemaMessage = this.schemaDriftMessage(exception);
       if (schemaMessage) {
-        return response.status(503).json({
-          success: false,
-          error: {
-            code: 'SCHEMA_OUT_OF_DATE',
-            message: schemaMessage,
-            requestId,
-          },
+        return reply(503, {
+          code: 'SCHEMA_OUT_OF_DATE',
+          message: schemaMessage,
+          requestId,
         });
       }
 
       this.reportServerError(exception, request, requestId);
-      return response.status(400).json({
-        success: false,
-        error: {
-          code: 'DATABASE_ERROR',
-          message: 'Database operation failed. Please retry or contact support.',
-          requestId,
-        },
+      return reply(400, {
+        code: 'DATABASE_ERROR',
+        message: 'Database operation failed. Please retry or contact support.',
+        requestId,
       });
     }
 
     if (exception instanceof Prisma.PrismaClientValidationError) {
-      return response.status(400).json({
-        success: false,
-        error: {
-          code: 'VALIDATION_ERROR',
-          message: 'Invalid request payload for the database layer',
-          requestId,
-        },
+      return reply(400, {
+        code: 'VALIDATION_ERROR',
+        message: 'Invalid request payload for the database layer',
+        requestId,
       });
     }
 
     if (exception instanceof Prisma.PrismaClientInitializationError) {
       this.reportServerError(exception, request, requestId);
-      return response.status(503).json({
-        success: false,
-        error: {
-          code: 'DATABASE_UNAVAILABLE',
-          message: 'Cannot reach the database. Check DATABASE_URL and that PostgreSQL is running.',
-          requestId,
-        },
+      return reply(503, {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Cannot reach the database. Check DATABASE_URL and that PostgreSQL is running.',
+        requestId,
       });
     }
 
     // A write conflict the driver adapter reports at commit (Postgres 40001 / 40P01): like P2034, safe to retry.
     if (isWriteConflict(exception)) {
-      return response.status(409).json({
-        success: false,
-        error: {
-          code: 'TRANSACTION_CONFLICT',
-          message: 'The record was changed by another request. Please retry.',
-          requestId,
-        },
+      return reply(409, {
+        code: 'TRANSACTION_CONFLICT',
+        message: 'The record was changed by another request. Please retry.',
+        requestId,
       });
     }
 
@@ -477,13 +418,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     const schemaMessage = this.schemaDriftMessage(exception);
     if (schemaMessage) {
-      return response.status(503).json({
-        success: false,
-        error: {
-          code: 'SCHEMA_OUT_OF_DATE',
-          message: schemaMessage,
-          requestId,
-        },
+      return reply(503, {
+        code: 'SCHEMA_OUT_OF_DATE',
+        message: schemaMessage,
+        requestId,
       });
     }
 
@@ -498,14 +436,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? exception.stack.split('\n').slice(0, 8).join('\n')
         : undefined;
 
-    return response.status(500).json({
-      success: false,
-      error: {
-        code: 'INTERNAL_ERROR',
-        message: devMessage,
-        requestId,
-        ...(devDetails ? { details: devDetails } : {}),
-      },
+    return reply(500, {
+      code: 'INTERNAL_ERROR',
+      message: devMessage,
+      requestId,
+      ...(devDetails ? { details: devDetails } : {}),
     });
   }
 }

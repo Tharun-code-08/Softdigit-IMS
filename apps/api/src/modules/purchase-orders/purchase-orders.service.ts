@@ -28,12 +28,7 @@ import { MaterialRequestLinksService } from '../material-requests/links/material
 import { RfqsService } from '../rfqs/rfqs.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { purchaseOrderDefaults } from '../email-notifications/email-notifications.outbound';
-import {
-  getIdempotentResult,
-  setIdempotentResult,
-  tryGetIdempotentResult,
-  trySetIdempotentResult,
-} from '../../common/utils/idempotency';
+import { getIdempotentResult, setIdempotentResult, tryGetIdempotentResult, trySetIdempotentResult, lockIdempotencyKey, assertSamePhoneRequest, requestFingerprint } from '../../common/utils/idempotency';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto';
@@ -692,6 +687,8 @@ export class PurchaseOrdersService {
   }
 
   async create(user: RequestUser, dto: CreatePurchaseOrderDto) {
+    // What was sent, before anything works on it: a repeat of the key is compared with this.
+    const fingerprint = requestFingerprint(dto);
     if (dto.confirmOnSend) assertCanApprovePo(user);
     assertShopScope(user, dto.shopId);
     await verifyShopInTenant(this.prisma, user, dto.shopId);
@@ -708,11 +705,14 @@ export class PurchaseOrdersService {
     const idempotencyCacheKey = this.createIdempotencyKey(dto.idempotencyKey);
 
     return this.prisma.$transaction(async (tx) => {
-      const existing = await tryGetIdempotentResult<{ poId: string }>(
+      // Two sends at once run one after the other, so the second finds the first's order instead of making another.
+      await lockIdempotencyKey(tx, idempotencyCacheKey, idempotencyScope);
+      const existing = await tryGetIdempotentResult<{ poId: string; fingerprint?: string }>(
         tx,
         idempotencyCacheKey,
         idempotencyScope,
       );
+      assertSamePhoneRequest(existing, fingerprint);
       if (existing?.poId) {
         const prior = await tx.purchaseOrderHeader.findUnique({
           where: { id: existing.poId },
@@ -852,7 +852,7 @@ export class PurchaseOrdersService {
       await trySetIdempotentResult(
         tx,
         idempotencyCacheKey,
-        { poId: created.id },
+        { poId: created.id, fingerprint },
         user.id,
         idempotencyScope,
       );

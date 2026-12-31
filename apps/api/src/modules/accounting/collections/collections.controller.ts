@@ -11,6 +11,7 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { CollectionsService } from './collections.service';
 import { RequiresPlanFeature } from '../../billing/decorators/requires-plan-feature.decorator';
+import { SaveKey } from '../../../common/decorators/save-key.decorator';
 
 export class StatementPeriodDto {
   @ApiPropertyOptional({ example: '2026-10-01', description: 'Defaults to the first of this month' })
@@ -163,8 +164,8 @@ export class CollectionsController {
   @RequirePermission('accounting:post')
   @Post('payment-requests')
   @ApiOperation({ summary: 'Email a customer asking them to pay an invoice' })
-  requestPayment(@CurrentUser() user: RequestUser, @Body() dto: PaymentRequestDto) {
-    return this.collections.requestPayment(user, requireCompanyId(user), dto);
+  requestPayment(@CurrentUser() user: RequestUser, @Body() dto: PaymentRequestDto, @SaveKey() idempotencyKey?: string) {
+    return this.collections.requestPayment(user, requireCompanyId(user), dto, idempotencyKey);
   }
 
   @RequirePermission('accounting:post')

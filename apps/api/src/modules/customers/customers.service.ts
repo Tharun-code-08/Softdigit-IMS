@@ -21,6 +21,7 @@ import { UpdateCustomerDto } from './dto/update-customer.dto';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } from '../../common/utils/saves';
 
 type CustomerDuplicateRow = {
   id: string;
@@ -39,12 +40,13 @@ export class CustomersService {
 
   async list(
     user: RequestUser,
-    query: { cf?: string; search?: string; cursor?: string; take?: number } = {},
+    query: { cf?: string; search?: string; cursor?: string; take?: number; shop_id?: string } = {},
   ) {
     const take = clampTake(query.take);
     const search = query.search?.trim();
     const where: Prisma.CustomerWhereInput = {
       shop: shopListWhere(user),
+      ...(query.shop_id ? { shopId: query.shop_id } : {}),
       ...(search
         ? {
             OR: [
@@ -82,6 +84,7 @@ export class CustomersService {
         salesPersonId: true,
         isActive: true,
         shopId: true,
+        shop: { select: { shopName: true } },
       },
     });
     const { items, meta } = buildMeta(rows, take);
@@ -118,7 +121,21 @@ export class CustomersService {
     );
   }
 
-  async create(user: RequestUser, dto: CreateCustomerDto) {
+  /** With a key, a send again gives back the customer the first one made. */
+  async create(user: RequestUser, dto: CreateCustomerDto, idempotencyKey?: string) {
+    const slot = saveSlot('customer', user, idempotencyKey);
+    return replayOr(() => this.madeBefore(user, slot), () => this.createNew(user, dto, slot));
+  }
+
+  private async madeBefore(user: RequestUser, slot: SaveSlot | undefined) {
+    if (!slot) return null;
+    return this.prisma.$transaction(async (tx) => {
+      const id = await savedId(tx, slot);
+      return id ? tx.customer.findFirst({ where: { id, shop: shopListWhere(user) }, include: { shop: true } }) : null;
+    });
+  }
+
+  private async createNew(user: RequestUser, dto: CreateCustomerDto, slot: SaveSlot | undefined) {
     await repairOrphanShopsForUser(this.prisma, user);
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
@@ -168,6 +185,8 @@ export class CustomersService {
 
     try {
       return await runSerializableTxWithRetry(this.prisma, async (tx) => {
+        const held = await holdSave(tx, slot);
+        if (held) return tx.customer.findUniqueOrThrow({ where: { id: held }, include: { shop: true } });
         const customerCode =
           attemptedCode ||
           (await this.numbers.nextConfiguredShopScopedNumber(tx, {
@@ -177,7 +196,7 @@ export class CustomersService {
           }));
         attemptedCode = customerCode;
 
-        return tx.customer.create({
+        const created = await tx.customer.create({
           data: {
             customFields: customFieldsInput(dto.customFields),
             customerCode,
@@ -201,6 +220,8 @@ export class CustomersService {
           },
           include: { shop: true },
         });
+        await rememberSave(tx, slot, created.id);
+        return created;
       });
     } catch (error) {
       if (

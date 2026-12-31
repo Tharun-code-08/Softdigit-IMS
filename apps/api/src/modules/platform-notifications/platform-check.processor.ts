@@ -6,6 +6,7 @@ import { PlatformHealthService } from './platform-health.service';
 import { PlatformRevenueService } from './platform-revenue.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { purgeExpiredLeads } from '../platform-leads/lead-retention';
+import { purgeExpiredKeys } from '../../common/utils/idempotency-cleanup';
 import { TenantContext } from '../../common/tenant/tenant-context';
 
 @Processor(PLATFORM_CHECKS_QUEUE)
@@ -38,6 +39,9 @@ export class PlatformCheckProcessor extends WorkerHost {
     }
     if (kind === 'lead-retention') {
       return purgeExpiredLeads(this.prisma);
+    }
+    if (kind === 'save-key-cleanup') {
+      return purgeExpiredKeys(this.prisma);
     }
     this.logger.warn(`Unknown platform check job: ${kind}`);
     return { skipped: true };

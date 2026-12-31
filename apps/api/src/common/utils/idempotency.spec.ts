@@ -1,5 +1,9 @@
 import type { Prisma } from '@prisma/client';
+import { RequestContextStore } from '../context/request-context';
 import {
+  assertSamePhoneRequest,
+  requestFingerprint,
+  IDEMPOTENCY_KEY_DAYS,
   getIdempotentResult,
   assertIdempotentPayload,
   idempotencyFingerprint,
@@ -23,6 +27,32 @@ describe('idempotency helpers', () => {
     expect(idempotencyFingerprint({ items: [{ quantity: 2 }], shopId: 'shop' })).toBe(fingerprint);
     expect(() => assertIdempotentPayload({ fingerprint }, idempotencyFingerprint({ shopId: 'shop', items: [{ quantity: 3 }] }))).toThrow('different operation payload');
   });
+  const phone = <T>(work: () => T) => RequestContextStore.run({ requestId: 'r', client: 'mobile-app' }, work);
+  const thrown = (work: () => unknown) => {
+    try {
+      work();
+    } catch (error) {
+      return (error as { getResponse: () => unknown }).getResponse();
+    }
+    return null;
+  };
+
+  it('fingerprints the contents without the key they were sent under', () => {
+    expect(requestFingerprint({ amount: 5, idempotencyKey: 'a' })).toBe(requestFingerprint({ amount: 5 }));
+    expect(requestFingerprint({ amount: 5 })).not.toBe(requestFingerprint({ amount: 6 }));
+  });
+
+  it('refuses other contents under one key only for a phone app, where repeats were answered as before', () => {
+    const prior = { fingerprint: requestFingerprint({ amount: 5 }) };
+    const other = requestFingerprint({ amount: 6 });
+    expect(() => assertSamePhoneRequest(prior, other)).not.toThrow();
+    expect(() => RequestContextStore.run({ requestId: 'r', client: 'hr-app' }, () => assertSamePhoneRequest(prior, other))).not.toThrow();
+    expect(thrown(() => phone(() => assertSamePhoneRequest(prior, other)))).toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+    // The same contents, or a result stored before contents were kept.
+    expect(() => phone(() => assertSamePhoneRequest(prior, prior.fingerprint))).not.toThrow();
+    expect(() => phone(() => assertSamePhoneRequest({}, other))).not.toThrow();
+  });
+
   describe('getIdempotentResult', () => {
     it('returns null when key is undefined (no-op)', async () => {
       const findUnique = jest.fn();
@@ -83,6 +113,26 @@ describe('idempotency helpers', () => {
       expect(arg.create.scope).toBe('payment:create');
       expect(arg.create.userId).toBe('user-1');
       expect(arg.create.result).toEqual({ paymentId: 'p1' });
+    });
+
+    it('keeps a key 90 days unless the caller says otherwise', async () => {
+      const upsert = jest.fn();
+      const before = Date.now();
+      await setIdempotentResult(makeTx({ upsert }), 'k1', { ok: true }, 'user-1', 'scope');
+      const expiresAt = upsert.mock.calls[0][0].create.expiresAt as Date;
+      expect(IDEMPOTENCY_KEY_DAYS).toBe(90);
+      expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + 90 * 86_400_000 - 50);
+      expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + 90 * 86_400_000);
+    });
+
+    it('gives the key of an imported order or payment no end date', async () => {
+      const upsert = jest.fn();
+      const tx = makeTx({ upsert });
+      // As the sales order and payment creates store what the imports send.
+      await setIdempotentResult(tx, 'so:create:shopify-order:gid://shopify/Order/1001', { soId: 's1' }, 'u', 'company:c1');
+      await setIdempotentResult(tx, 'so:create:woocommerce-order:conn-1:1001', { soId: 's2' }, 'u', 'company:c1');
+      await setIdempotentResult(tx, 'razorpay-payment:pay_A1', { paymentId: 'p1' }, 'u', 'payment:create:company:c1');
+      expect(upsert.mock.calls.map(([arg]) => [arg.create.expiresAt, arg.update.expiresAt])).toEqual([[null, null], [null, null], [null, null]]);
     });
 
     it('writes a future expiresAt when ttlSeconds is set', async () => {

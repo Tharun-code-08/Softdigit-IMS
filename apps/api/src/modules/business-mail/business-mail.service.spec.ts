@@ -72,6 +72,30 @@ describe('BusinessMailService.deliver', () => {
     expect(outbox.rows).toHaveLength(1);
   });
 
+  it('keeps a failed mail on its key, unless the caller asks for another try', async () => {
+    const sendTenantMail = jest.fn().mockRejectedValueOnce(new MailRefusedError('PAUSED', 'Paused')).mockResolvedValue({ messageId: '<m2@x>', sentVia: 'relay' });
+    const { service, outbox } = setup({ sendTenantMail });
+    await service.deliver(input({ idempotencyKey: 'k1' }));
+    await expect(service.deliver(input({ idempotencyKey: 'k1' }))).resolves.toMatchObject({ replayed: true, sent: false, queued: false });
+    expect(sendTenantMail).toHaveBeenCalledTimes(1);
+
+    await expect(service.deliver(input({ idempotencyKey: 'k1', resendFailed: true }))).resolves.toMatchObject({ sent: true });
+    // A sent mail keeps its key, whatever the caller asks.
+    await expect(service.deliver(input({ idempotencyKey: 'k1', resendFailed: true }))).resolves.toMatchObject({ replayed: true, sent: true });
+    expect(sendTenantMail).toHaveBeenCalledTimes(2);
+    expect(outbox.rows).toHaveLength(2);
+  });
+
+  it('says that a replayed mail is on its first attempt, and no longer once it is left to the retry queue', async () => {
+    const { service, outbox } = setup();
+    const first = await service.deliver(input({ idempotencyKey: 'k1', mode: 'queue' }));
+    await expect(service.deliver(input({ idempotencyKey: 'k1' }))).resolves.toMatchObject({ queued: true, inFlight: true });
+    outbox.get(first.outboxId).retryCount = 1;
+    const later = await service.deliver(input({ idempotencyKey: 'k1' }));
+    expect(later).toMatchObject({ replayed: true, queued: true });
+    expect(later.inFlight).toBeUndefined();
+  });
+
   it('keeps the same key apart between workspaces', async () => {
     const { service, outbox } = setup();
     await service.deliver(input({ idempotencyKey: 'k1' }));

@@ -6,6 +6,7 @@ import { MailService } from '../../common/mail/mail.service';
 import { stepUpCodeHtml, stepUpCodeSubject, stepUpCodeText } from '../../common/mail/phone-sign-in.template';
 import { OtpService } from '../../common/otp/otp.service';
 import { HR_APP_CLIENT, MOBILE_APP_CLIENT } from '../../common/auth/app-session';
+import { isPhoneAppSignIn } from '../../common/auth/phone-app-sign-in';
 import { signStepUpPass, stepUpPassValid } from '../../common/auth/step-up';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -35,7 +36,7 @@ function publicKeyFrom(raw: string) {
   return createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, bytes]), format: 'der', type: 'spki' });
 }
 
-type StepUpUser = { id: string; appDeviceId?: string };
+type StepUpUser = { id: string; appDeviceId?: string; sessionId?: string };
 type Ctx = { ip?: string | null; userAgent?: string | null; deviceName?: string | null; headers?: Record<string, unknown> };
 
 /**
@@ -68,6 +69,17 @@ export class StepUpService {
     return this.system(() => this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, name: true, email: true, mfaEnabled: true, mfaSecretEncrypted: true } }));
   }
 
+  /** In the phone app an account with an authenticator confirms with it, not with a mailed code. */
+  private async mailedCodeAllowed(user: StepUpUser, account: { mfaEnabled: boolean; mfaSecretEncrypted: string | null }) {
+    return !(hasAuthenticator(account) && (await isPhoneAppSignIn(this.prisma, user)));
+  }
+
+  private async assertMailedCodeAllowed(user: StepUpUser, account: { mfaEnabled: boolean; mfaSecretEncrypted: string | null }) {
+    if (!(await this.mailedCodeAllowed(user, account))) {
+      throw new BadRequestException({ statusCode: 400, code: 'STEP_UP_USE_AUTHENTICATOR', message: 'Use the code from your authenticator app.' });
+    }
+  }
+
   /** What this phone can use to confirm. */
   async options(user: StepUpUser) {
     const deviceId = this.device(user);
@@ -75,7 +87,7 @@ export class StepUpService {
       this.system(() => this.prisma.stepUpDevice.findUnique({ where: { userId_deviceId: { userId: user.id, deviceId } }, select: { id: true } })),
       this.account(user.id),
     ]);
-    return { deviceKey: Boolean(key), authenticator: hasAuthenticator(account), emailMasked: maskEmail(account.email) };
+    return { deviceKey: Boolean(key), authenticator: hasAuthenticator(account), emailMasked: maskEmail(account.email), emailCode: await this.mailedCodeAllowed(user, account) };
   }
 
   /**
@@ -150,6 +162,7 @@ export class StepUpService {
   async startEmailCode(user: StepUpUser, ctx: Ctx) {
     const deviceId = this.device(user);
     const account = await this.account(user.id);
+    await this.assertMailedCodeAllowed(user, account);
     const testCode = this.otp.testCode();
     if (!testCode && !this.mail.isConfigured()) throw new ServiceUnavailableException('We could not email a code right now. Try again later.');
     const ticket = randomBytes(32).toString('base64url');
@@ -179,6 +192,8 @@ export class StepUpService {
     const deviceId = this.device(user);
     if (!/^\d{6}$/.test(code ?? '')) throw new BadRequestException('Enter the 6-digit code.');
     if (ticket) {
+      // Also for a code sent before the authenticator was set up.
+      await this.assertMailedCodeAllowed(user, await this.account(user.id));
       await this.verifyEmailCode(user.id, deviceId, ticket, code);
     } else {
       const account = await this.account(user.id);
