@@ -17,7 +17,7 @@ import { refusalOf, valuesFor, type Known, type Refusal } from './campaign-words
 
 export type Account = NonNullable<Awaited<ReturnType<WhatsAppBusinessService['ownSender']>>>;
 /** What came of one message. */
-export type Delivery = { went: 'sent' | 'unknown' } | { went: 'refused'; kind: Refusal; reason: string };
+export type Delivery = { went: 'sent' } | { went: 'unknown' } | { went: 'refused'; kind: Refusal; reason: string };
 const DAY = 86_400_000;
 
 /**
