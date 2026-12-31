@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { CrmStatusKind, type CrmLead, type CrmPeriod, type Prisma } from '@prisma/client';
+import { CrmStatusKind, type CrmCampaignRecipient, type CrmLead, type CrmPeriod, type Prisma } from '@prisma/client';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { phoneKey } from '../../../common/matching/name-matching';
 import { parseConsentKeyword } from '../../../common/workflow-engine/consent';
+import { ANSWER_DAYS } from '../campaigns/campaign-limits';
 import { ContactPermissionService, type Agreed } from '../contact/contact-permission.service';
 import { Assigner, holders } from '../leads/lead-assignment';
 import { statusOf } from '../leads/lead-status';
@@ -71,10 +72,14 @@ export class ArrivalService {
     const isNew = !period;
     const branch = message.branch && shops.includes(message.branch) ? message.branch : null;
     const fromForm = period ? null : await this.formOf(tx, setup, companyId, message.body);
-    const chosen = branch ?? (fromForm && shops.includes(fromForm.shopId) ? fromForm.shopId : null) ?? (shops.length === 1 ? shops[0] : setup.whatsapp.shopId && shops.includes(setup.whatsapp.shopId) ? setup.whatsapp.shopId : null);
+    const campaign = await this.campaignOf(tx, companyId, from, at);
+    const asked = period ? null : ((campaign && shops.includes(campaign.shopId) ? campaign.shopId : null) ?? (await this.shopOfOpenLead(tx, companyId, personId, shops)));
+    const chosen = branch ?? (fromForm && shops.includes(fromForm.shopId) ? fromForm.shopId : null) ?? asked ?? (shops.length === 1 ? shops[0] : setup.whatsapp.shopId && shops.includes(setup.whatsapp.shopId) ? setup.whatsapp.shopId : null);
     period ??= await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, shopId: chosen, startedAt: at, lastMessageAt: at } });
     // The person named the branch, or a rule came since: the chat leaves the company list.
     if (!period.shopId && chosen) period = await this.place(tx, setup, period, personId, chosen, null);
+
+    if (campaign) await this.showCampaign(tx, conversation.id, period, campaign);
 
     const saved = await tx.crmMessage.create({
       data: {
@@ -85,6 +90,7 @@ export class ArrivalService {
 
     const word = message.kind === 'text' || message.kind === 'button' ? parseConsentKeyword(message.body) : null;
     const quiet = word !== null || !message.content;
+    if (campaign && (word === 'OPT_OUT' ? !campaign.stoppedAt : !quiet && !campaign.answeredAt)) await tx.crmCampaignRecipient.update({ where: { id: campaign.id }, data: word === 'OPT_OUT' ? { stoppedAt: at } : { answeredAt: at } });
     const reopened = period.state === 'RESOLVED' && !quiet;
     const firstWaiting = !quiet && !period.waitingSince;
     period = await tx.crmPeriod.update({
@@ -108,6 +114,27 @@ export class ArrivalService {
     // Nothing is sent to somebody who said stop, not even a question.
     const stopped = ask && (await this.permissions.stopped(tx, companyId, await tx.crmContactPoint.findMany({ where: { companyId, personId }, select: { id: true, value: true } }))).size > 0;
     return { id: saved.id, askBranch: ask && !stopped };
+  }
+
+  /** The campaign message this number got last, while an answer still belongs to it. */
+  private campaignOf(tx: Tx, companyId: string, address: string, at: Date): Promise<CrmCampaignRecipient | null> {
+    return tx.crmCampaignRecipient.findFirst({ where: { companyId, address, state: 'SENT', sentAt: { gte: new Date(at.getTime() - ANSWER_DAYS * 86_400_000) } }, orderBy: { sentAt: 'desc' } });
+  }
+
+  /** The shop where this person's enquiry is open, when there is one such shop: a second lead elsewhere would split it. */
+  private async shopOfOpenLead(tx: Tx, companyId: string, personId: string, shops: string[]): Promise<string | null> {
+    const rows = await tx.crmLead.findMany({ where: { companyId, personId, shopId: { in: shops }, statusKind: { notIn: CLOSED } }, distinct: ['shopId'], select: { shopId: true } });
+    return rows.length === 1 ? rows[0]!.shopId : null;
+  }
+
+  /**
+   * Somebody answers a campaign: what they answer to is put into the chat before it. Until then it is in no chat, so
+   * that thousands of messages do not fill the inbox.
+   */
+  private async showCampaign(tx: Tx, conversationId: string, period: CrmPeriod, sent: CrmCampaignRecipient): Promise<void> {
+    if (!sent.externalId || !sent.body || !sent.sentAt || (period.shopId && period.shopId !== sent.shopId)) return;
+    if ((await tx.crmMessage.count({ where: { companyId: sent.companyId, externalId: sent.externalId } })) > 0) return;
+    await tx.crmMessage.create({ data: { companyId: sent.companyId, conversationId, periodId: period.id, direction: 'OUT', kind: 'template', body: sent.body, status: sent.readAt ? 'READ' : sent.deliveredAt ? 'DELIVERED' : 'SENT', externalId: sent.externalId, at: sent.sentAt } });
   }
 
   /** A chat without a shop gets one, with its lead, and whoever the shop's rule says. */

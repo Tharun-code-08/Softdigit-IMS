@@ -12,9 +12,11 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { IntakeGraph } from '../../whatsapp-intake/intake-graph';
 import { MetaGraphClient } from '../../whatsapp-business/meta-graph.client';
 import { WhatsAppBusinessService } from '../../whatsapp-business/whatsapp-business.service';
+import { CampaignSender } from '../campaigns/campaign-sender.service';
+import { refusalOf } from '../campaigns/campaign-words';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { ArrivalService } from './arrival.service';
-import { BRANCH_ROW, STATUSES_BEFORE, readMessage, reportedStatus, type WaMessage } from './wa-payload';
+import { BRANCH_ROW, STATUSES_BEFORE, readMessage, reportedStatus, type ReportedStatus, type WaMessage } from './wa-payload';
 
 /** The part of one `messages` change of Meta's webhook that concerns the inbox. */
 export type CapturedChange = {
@@ -56,6 +58,7 @@ export class WaCaptureService {
     private readonly storage: AttachmentStorage,
     private readonly accounting: TenantStorageService,
     private readonly scanner: ClamavScannerService,
+    private readonly campaigns: CampaignSender,
   ) {}
 
   private in<T>(companyId: string, work: () => Promise<T>): Promise<T> {
@@ -86,7 +89,7 @@ export class WaCaptureService {
       for (const status of change.statuses ?? []) {
         // A report can be faster than our own note of the message's id: it then waits with the messages. Only while
         // a message is on its way: documents and questions report here too, and match nothing.
-        if (!(await this.report(companyId, status)) && status.id && reportedStatus(status.status) && (await this.prisma.crmMessage.count({ where: { companyId, direction: 'OUT', status: 'SENDING', externalId: null } })) > 0) {
+        if (!(await this.report(companyId, status)) && status.id && reportedStatus(status.status) && (await this.onItsWay(companyId))) {
           await this.prisma.crmInbound.createMany({ data: [{ companyId, account: phoneNumberId, externalId: `status:${status.id}:${status.status}`, payload: json({ status }) }], skipDuplicates: true });
         }
       }
@@ -94,16 +97,38 @@ export class WaCaptureService {
     return companyId;
   }
 
+  private async onItsWay(companyId: string): Promise<boolean> {
+    if ((await this.prisma.crmMessage.count({ where: { companyId, direction: 'OUT', status: 'SENDING', externalId: null } })) > 0) return true;
+    return (await this.prisma.crmCampaignRecipient.count({ where: { companyId, state: 'SENDING' } })) > 0;
+  }
+
+  /** The same for a message of a campaign, which is in no chat until somebody answers it. */
+  private async reportCampaign(companyId: string, externalId: string, status: ReportedStatus, code: number | undefined, reason: string): Promise<boolean> {
+    const row = await this.prisma.crmCampaignRecipient.findUnique({ where: { companyId_externalId: { companyId, externalId } } });
+    if (!row) return false;
+    const now = new Date();
+    if (status === 'FAILED') {
+      // Meta takes a message first and says later that it did not reach the person. It is not sent again.
+      if (row.state === 'SENT' && !row.deliveredAt) await this.prisma.crmCampaignRecipient.update({ where: { id: row.id }, data: { state: 'FAILED', sentAt: null, note: reason } });
+      if (refusalOf(code) === 'stopped' && !row.stoppedAt) await this.campaigns.stopped(row);
+    } else if (status !== 'SENT') {
+      await this.prisma.crmCampaignRecipient.update({ where: { id: row.id }, data: { deliveredAt: row.deliveredAt ?? now, ...(status === 'READ' ? { readAt: row.readAt ?? now } : {}) } });
+    }
+    return true;
+  }
+
   /** Moves a message of ours to what Meta reports. False when no message has this id. */
   private async report(companyId: string, event: NonNullable<CapturedChange['statuses']>[number]): Promise<boolean> {
     const status = reportedStatus(event.status);
     if (!status || !event.id) return false;
     const error = event.errors?.[0];
+    const reason = (error?.error_data?.details || error?.message || error?.title || 'WhatsApp could not deliver it').slice(0, 300);
+    const inCampaign = await this.reportCampaign(companyId, event.id, status, error?.code, reason);
     await this.prisma.crmMessage.updateMany({
       where: { companyId, externalId: event.id, direction: 'OUT', status: { in: [...STATUSES_BEFORE[status]] } },
-      data: { status, ...(status === 'FAILED' ? { error: (error?.error_data?.details || error?.message || error?.title || 'WhatsApp could not deliver it').slice(0, 300) } : {}) },
+      data: { status, ...(status === 'FAILED' ? { error: reason } : {}) },
     });
-    return (await this.prisma.crmMessage.count({ where: { companyId, externalId: event.id } })) > 0;
+    return inCampaign || (await this.prisma.crmMessage.count({ where: { companyId, externalId: event.id } })) > 0;
   }
 
   /** What the document engine took (a bill photo, a tap on its buttons) is not part of any chat. */

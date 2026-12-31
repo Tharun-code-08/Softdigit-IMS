@@ -329,7 +329,7 @@ describe('editing and saving', () => {
     expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
     await u.click(toggle('Export leads to a file'));
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false });
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false });
   });
 
   it('changes the sales stages and why a sale is lost', async () => {
@@ -576,6 +576,16 @@ describe('publishing', () => {
     expect(saveDraft).not.toHaveBeenCalled();
     await u.click(button('Save draft'));
     expect(saveDraft.mock.calls[0][2]).toMatchObject({ pack: 'wholesale', fields: [field] });
+  });
+
+  it('sets what a campaign message costs and how many go out in a day', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockResolvedValue(written(overviewFixture()));
+    await u.click(question(/Where does a new WhatsApp chat go/));
+    await u.type(screen.getByLabelText('What one campaign message costs, in rupees'), '0.8');
+    fireEvent.change(screen.getByLabelText('People campaigns may write to in 24 hours'), { target: { value: '100' } });
+    await u.click(button('Save draft'));
+    expect(save.mock.calls[0][2].whatsapp).toEqual({ shopId: null, askBranch: false, campaignRate: 0.8, campaignsADay: 100 });
   });
 
   it('says when the pack in use has a newer version', async () => {

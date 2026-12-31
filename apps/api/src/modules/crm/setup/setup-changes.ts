@@ -38,6 +38,7 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['Does everybody in a shop see all its leads?', (s) => [s.shopSeesAll ? 'Yes' : 'No']],
   ['Which features are on?', (s) => (Object.keys(FEATURE_NAME) as CrmFeatureKey[]).filter((one) => s.features[one]).map((one) => FEATURE_NAME[one])],
   ['Where does a new WhatsApp chat go?', (s, names) => [s.whatsapp.shopId ? (names.get(s.whatsapp.shopId) ?? 'a shop that is gone') : 'To the company list', ...(s.whatsapp.askBranch ? ['Ask which branch'] : [])]],
+  ['What may campaigns do?', ({ features, whatsapp: w }) => (features.campaigns ? [w.campaignRate === null ? 'No price for a message set: none can be sent' : `One message costs ₹${w.campaignRate}`, `Up to ${w.campaignsADay} people a day`] : [])],
   ['How does the AI score a lead?', ({ scoring, ai }) => [
     ...(Object.keys(AI_SIGNALS) as AiSignal[]).map((signal) => `${AI_SIGNALS[signal]}: ${scoring.points[signal]}`),
     `Hot from ${scoring.hotFrom}`,

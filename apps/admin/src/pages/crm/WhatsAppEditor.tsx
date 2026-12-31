@@ -1,5 +1,5 @@
 import { Select } from '@/components/ui/Select';
-import { InWords, Row, Rows, Switch, type EditorProps } from './parts';
+import { InWords, inputClass, Row, Rows, Switch, type EditorProps } from './parts';
 
 export function WhatsAppEditor({ setup, shops, change }: EditorProps) {
   const { whatsapp, features } = setup;
@@ -21,6 +21,29 @@ export function WhatsAppEditor({ setup, shops, change }: EditorProps) {
       <Rows>
         <Row title="Ask the person which branch" note="A list of the shops, sent once to somebody new when no shop is chosen above. WhatsApp counts it as a message">
           <Switch on={whatsapp.askBranch} label="Ask the person which branch" onChange={(askBranch) => change('whatsapp', { ...whatsapp, askBranch })} />
+        </Row>
+        <Row title="What one campaign message costs, in rupees" note="As Meta charges it. It is shown before a campaign is approved. Left empty, no campaign can be sent">
+          <input
+            type="number"
+            min={0}
+            max={1000}
+            step="0.0001"
+            aria-label="What one campaign message costs, in rupees"
+            className={`${inputClass} !w-28`}
+            value={whatsapp.campaignRate ?? ''}
+            onChange={(event) => change('whatsapp', { ...whatsapp, campaignRate: event.target.value === '' ? null : Math.min(1000, Math.max(0, Number(event.target.value))) })}
+          />
+        </Row>
+        <Row title="People campaigns may write to in 24 hours" note="Meta starts a new business at 250 and raises it later. Set it below what Meta allows, so that staff can still write first">
+          <input
+            type="number"
+            min={1}
+            max={100_000}
+            aria-label="People campaigns may write to in 24 hours"
+            className={`${inputClass} !w-28`}
+            value={whatsapp.campaignsADay}
+            onChange={(event) => change('whatsapp', { ...whatsapp, campaignsADay: Math.min(100_000, Math.max(1, Math.round(Number(event.target.value) || 1))) })}
+          />
         </Row>
       </Rows>
       <InWords>

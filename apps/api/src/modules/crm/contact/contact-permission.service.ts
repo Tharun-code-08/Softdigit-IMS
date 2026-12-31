@@ -56,6 +56,29 @@ export class ContactPermissionService {
     });
   }
 
+  /**
+   * Who of these numbers (E.164) agreed to offers of this shop on WhatsApp. For counting a long list; whoever is
+   * written to is asked about again, one by one, at that moment. Any stop on WhatsApp counts, whatever it was for.
+   */
+  async offersTo(companyId: string, shopId: string, numbers: string[], now = new Date()): Promise<Map<string, 'YES' | 'STOPPED' | 'NOT_ASKED'>> {
+    const said = new Map<string, 'YES' | 'STOPPED' | 'NOT_ASKED'>();
+    for (let from = 0; from < numbers.length; from += 1_000) {
+      const some = await this.prisma.crmContactPoint.findMany({ where: { companyId, kind: 'PHONE', value: { in: numbers.slice(from, from + 1_000) } }, select: { value: true, personId: true } });
+      // A stop from another number of the same person counts too.
+      const points = await this.prisma.crmContactPoint.findMany({
+        where: { companyId, kind: 'PHONE', personId: { in: [...new Set(some.map((one) => one.personId))] } },
+        select: { id: true, value: true, personId: true, permissions: { where: { channel: 'WHATSAPP', purpose: 'PROMOTION' } } },
+      });
+      const stops = await this.stopped(this.prisma, companyId, points);
+      for (const { value, personId } of some) {
+        const theirs = points.filter((point) => point.personId === personId);
+        if (theirs.some((point) => stops.has(`${point.id}:WHATSAPP`))) said.set(value, 'STOPPED');
+        else said.set(value, answer(countingFor(shopId, theirs.flatMap((point) => point.permissions)), { channel: 'WHATSAPP', purpose: 'PROMOTION' }, null, null, now).state === 'YES' ? 'YES' : 'NOT_ASKED');
+      }
+    }
+    return said;
+  }
+
   async forLead(lead: { companyId: string; shopId: string | null; personId: string; enquiryAt: Date }): Promise<Answer[]> {
     const all = await this.mayContact(lead.companyId, lead.shopId, lead.personId, [...SHOWN, ...WHEN_SAID], lead.enquiryAt);
     return all.filter((one, i) => i < SHOWN.length || one.state !== 'UNKNOWN');

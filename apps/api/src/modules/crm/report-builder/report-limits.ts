@@ -20,7 +20,7 @@ export const LIMITS = {
 };
 
 /** A read the database itself ends when it takes too long. */
-export async function timed<T>(prisma: PrismaService, ms: number, read: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function timed<T>(prisma: PrismaService, ms: number, read: (tx: Prisma.TransactionClient) => Promise<T>, tooSlow = 'This report takes too long. Choose fewer days or add a filter.'): Promise<T> {
   try {
     return await prisma.$transaction(
       async (tx) => {
@@ -31,7 +31,7 @@ export async function timed<T>(prisma: PrismaService, ms: number, read: (tx: Pri
       { timeout: ms + 10_000 },
     );
   } catch (error) {
-    if (/statement timeout|57014/.test(String((error as Error).message))) throw new BadRequestException('This report takes too long. Choose fewer days or add a filter.');
+    if (/statement timeout|57014/.test(String((error as Error).message))) throw new BadRequestException(tooSlow);
     throw error;
   }
 }

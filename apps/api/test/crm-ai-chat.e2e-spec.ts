@@ -89,7 +89,7 @@ describe('the AI in the CRM inbox (e2e)', () => {
     await db(() => crm.prisma.channelAccount.create({ data: { companyId: crm.owner.companyId, channel: 'WHATSAPP', provider: 'meta', businessAccountId: `waba-${phoneNumberId}`, phoneNumberId, displayPhone: '+91 90000 00000', verifiedName: 'E2E', accessToken: encryptSecret('own-token', getSmtpCredentialsKey()), status: 'ACTIVE' } }));
     number = phoneNumberId;
     const questions = STARTER_SETUP.questions.map((one) => (one.key === 'decision_maker' ? { ...one, ask: 'Who signs it off?' } : one));
-    await crm.publish({ questions, features: on, assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [priya.id] }], whatsapp: { shopId: crm.shopA, askBranch: false } });
+    await crm.publish({ questions, features: on, assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [priya.id] }], whatsapp: { ...STARTER_SETUP.whatsapp, shopId: crm.shopA } });
   });
   afterAll(async () => {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }

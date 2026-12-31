@@ -1,0 +1,166 @@
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import type { CrmCampaignRecipient, CrmWaTemplate } from '@prisma/client';
+import { ModuleAccessService } from '../../../common/config/module-access.service';
+import { TenantContext } from '../../../common/tenant/tenant-context';
+import { companyTimeZone } from '../../../common/utils/tenant-today';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { MetaGraphClient, MetaGraphError } from '../../whatsapp-business/meta-graph.client';
+import { WhatsAppBusinessService } from '../../whatsapp-business/whatsapp-business.service';
+import { nextWorkingMoment } from '../automations/working-hours';
+import { ContactPermissionService } from '../contact/contact-permission.service';
+import { filled } from '../inbox/template-text';
+import { TemplatesService } from '../inbox/templates.service';
+import { personWith } from '../people/same-person';
+import { CrmSetupService } from '../setup/crm-setup.service';
+import { CAMPAIGN_LIMITS } from './campaign-limits';
+import { refusalOf, valuesFor } from './campaign-words';
+
+type Account = NonNullable<Awaited<ReturnType<WhatsAppBusinessService['ownSender']>>>;
+const DAY = 86_400_000;
+
+/**
+ * Works through the lists of running campaigns, a few people a minute (#1098). A person is taken from the list
+ * before anything is sent, and only while the campaign runs, so a stop holds and nobody is written to twice, also
+ * after a crash. Whether they agreed is asked again at that moment.
+ */
+@Injectable()
+export class CampaignSender {
+  private readonly logger = new Logger(CampaignSender.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly setups: CrmSetupService,
+    private readonly modules: ModuleAccessService,
+    private readonly business: WhatsAppBusinessService,
+    private readonly graph: MetaGraphClient,
+    private readonly templates: TemplatesService,
+    private readonly permissions: ContactPermissionService,
+  ) {}
+
+  async sweep(now = new Date()): Promise<void> {
+    const companies = await TenantContext.runWithSystemAccess(async () => await this.prisma.crmCampaign.groupBy({ by: ['companyId'], where: { state: 'RUNNING' } }));
+    for (const { companyId } of companies) await this.company(companyId, now);
+  }
+
+  async company(companyId: string, now = new Date()): Promise<void> {
+    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
+      try {
+        // Sent or not, nobody knows: it is not sent again.
+        await this.prisma.crmCampaignRecipient.updateMany({ where: { companyId, state: 'SENDING', claimedAt: { lt: new Date(now.getTime() - CAMPAIGN_LIMITS.hungMs) } }, data: { state: 'UNKNOWN', note: 'It may or may not have gone' } });
+        const { document: setup } = await this.setups.live(companyId);
+        // Switched off, or after hours: the list waits.
+        if (!setup.features.campaigns || !setup.features.inbox || !(await this.modules.isEnabled(companyId, null, 'crm'))) return;
+        if (nextWorkingMoment(now, setup.workingHours, await companyTimeZone(this.prisma, companyId)).getTime() > now.getTime()) return;
+        const account = await this.business.ownSender(companyId);
+        for (const campaign of await this.prisma.crmCampaign.findMany({ where: { companyId, state: 'RUNNING' }, include: { template: true, shop: { select: { shopName: true } } }, orderBy: { approvedAt: 'asc' } })) {
+          if (!account) await this.halt(campaign.id, 'No WhatsApp number is connected');
+          else if (!(await this.round(campaign, account, setup.whatsapp.campaignsADay, now))) return;
+        }
+      } catch (error) {
+        this.logger.error(`Campaigns were not sent for ${companyId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  }
+
+  private async halt(id: string, reason: string): Promise<void> {
+    await this.prisma.crmCampaign.updateMany({ where: { id, state: 'RUNNING' }, data: { state: 'STOPPED', stopReason: reason.slice(0, 300) } });
+  }
+
+  /** One round of one campaign. False when the company's number should rest until the next one. */
+  private async round(campaign: { id: string; companyId: string; shopId: string; template: CrmWaTemplate | null; shop: { shopName: string } }, account: Account, aDay: number, now: Date): Promise<boolean> {
+    const stored = campaign.template;
+    if (!stored || stored.wabaId !== account.businessAccountId) {
+      await this.halt(campaign.id, stored ? 'Its message was approved for another number' : 'Its message was deleted');
+      return true;
+    }
+    const template = await this.templates.asOfNow(stored, account.accessToken());
+    if (template.status !== 'APPROVED') {
+      await this.halt(campaign.id, 'WhatsApp does not approve this message any more');
+      return true;
+    }
+    // Everybody who was taken from a list counts, also those a send failed for: Meta may count them.
+    const today = await this.prisma.crmCampaignRecipient.count({ where: { companyId: campaign.companyId, claimedAt: { gte: new Date(now.getTime() - DAY) }, state: { not: 'SKIPPED' } } });
+    let left = Math.min(CAMPAIGN_LIMITS.perRound, aDay - today);
+    if (left <= 0) return false;
+    // Those who may not be written to any more cost no message, but time: other companies wait.
+    for (let looked = 0; left > 0 && looked < CAMPAIGN_LIMITS.perRound * 10; looked += 1) {
+      const recipient = await this.claim(campaign.id);
+      if (recipient === 'STOPPED') return true;
+      if (recipient === 'EMPTY') {
+        // Somebody whose message is on its way still belongs to it.
+        const busy = await this.prisma.crmCampaignRecipient.count({ where: { campaignId: campaign.id, state: 'SENDING' } });
+        if (busy === 0) await this.prisma.crmCampaign.updateMany({ where: { id: campaign.id, state: 'RUNNING' }, data: { state: 'DONE', finishedAt: new Date() } });
+        return true;
+      }
+      const refused = await this.notAllowed(recipient);
+      if (refused) {
+        await this.prisma.crmCampaignRecipient.update({ where: { id: recipient.id }, data: { state: 'SKIPPED', note: refused } });
+        continue;
+      }
+      left -= 1;
+      const went = await this.send(recipient, template, account, campaign.shop.shopName);
+      if (went !== 'on') return went === 'halted';
+    }
+    return true;
+  }
+
+  /**
+   * Takes the next person from the list, for this sender alone. The lock on the campaign and a stop wait for each
+   * other: after a stop has answered nobody is taken any more.
+   */
+  private claim(campaignId: string): Promise<CrmCampaignRecipient | 'EMPTY' | 'STOPPED'> {
+    return this.prisma.$transaction(async (tx) => {
+      const running = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_campaigns WHERE id = ${campaignId}::uuid AND state = 'RUNNING' FOR SHARE`;
+      if (running.length === 0) return 'STOPPED' as const;
+      const [next] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_campaign_recipients WHERE campaign_id = ${campaignId}::uuid AND state = 'QUEUED' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`;
+      return next ? tx.crmCampaignRecipient.update({ where: { id: next.id }, data: { state: 'SENDING', claimedAt: new Date() } }) : ('EMPTY' as const);
+    });
+  }
+
+  /** Why this person is not written to now, or null. An offer needs a yes to offers, whatever Meta calls the message. */
+  private async notAllowed({ companyId, shopId, address }: CrmCampaignRecipient): Promise<string | null> {
+    // Whoever has the number now.
+    const personId = await personWith(this.prisma, companyId, [{ kind: 'PHONE', value: address }]);
+    if (!personId) return 'No permission for offers on record';
+    const [answering, offers] = await this.permissions.mayContact(companyId, shopId, personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }, { channel: 'WHATSAPP', purpose: 'PROMOTION' }], null);
+    if (answering!.state === 'NO' || offers!.state === 'NO') return 'Asked for no more messages';
+    return offers!.state === 'YES' ? null : 'No permission for offers on record';
+  }
+
+  private async send(recipient: CrmCampaignRecipient, template: CrmWaTemplate, account: Account, shop: string): Promise<'on' | 'rest' | 'halted'> {
+    const values = valuesFor(template.variables, { name: recipient.name, shop }) ?? [];
+    const body = filled(template.body, values);
+    const mine = { id: recipient.id, state: 'SENDING' };
+    try {
+      const externalId = await this.graph.sendTemplate(account.phoneNumberId, account.accessToken(), recipient.address.replace(/\D/g, ''), template.name, template.language, values.length > 0 ? [{ type: 'body', parameters: values.map((text) => ({ type: 'text', text })) }] : []);
+      await this.prisma.crmCampaignRecipient.updateMany({ where: { id: recipient.id }, data: { state: 'SENT', sentAt: new Date(), externalId, body, note: null } });
+      return 'on';
+    } catch (error) {
+      const refused = (error instanceof MetaGraphError && error.status < 500) || (error instanceof HttpException && error.getStatus() < 500);
+      if (!refused) {
+        // No answer is not a refusal: the message may be on its way.
+        await this.prisma.crmCampaignRecipient.updateMany({ where: mine, data: { state: 'UNKNOWN', note: 'WhatsApp did not answer: it may or may not have gone' } });
+        return 'on';
+      }
+      const reason = (error as Error).message.slice(0, 300);
+      const kind = refusalOf(error instanceof MetaGraphError ? error.code : undefined);
+      if (kind === 'slower' || kind === 'campaign') {
+        // Nothing went to this person, and nothing is wrong with them: they stay on the list.
+        await this.prisma.crmCampaignRecipient.updateMany({ where: mine, data: { state: 'QUEUED', claimedAt: null } });
+        if (kind === 'slower') return 'rest';
+        await this.halt(recipient.campaignId, `WhatsApp: ${reason}`);
+        return 'halted';
+      }
+      await this.prisma.crmCampaignRecipient.updateMany({ where: mine, data: { state: 'FAILED', note: reason } });
+      if (kind === 'stopped') await this.stopped(recipient);
+      return 'on';
+    }
+  }
+
+  /** Meta says that this person switched our offers off in WhatsApp. That is a stop like any other. */
+  async stopped({ id, companyId, shopId, address }: Pick<CrmCampaignRecipient, 'id' | 'companyId' | 'shopId' | 'address'>): Promise<void> {
+    const personId = await personWith(this.prisma, companyId, [{ kind: 'PHONE', value: address }]);
+    if (personId) await this.permissions.record(this.prisma, { companyId, shopId, personId, actorId: null }, [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }], { given: false, basis: 'PERMISSION', text: 'Switched off offers of this business in WhatsApp', source: 'WhatsApp' });
+    await this.prisma.crmCampaignRecipient.update({ where: { id }, data: { stoppedAt: new Date() } });
+  }
+}
