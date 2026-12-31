@@ -67,6 +67,11 @@ const NEVER: RegExp[] = [
   /\bwe(?:\s+will|'ll|\s+can|\s+shall)\s+(?:deliver|ship|send|give|provide|reduce|match|arrange)\b/i,
   /https?:|www\.|\b[a-z0-9-]+\.(?:com|in|org|net|co)\b/i,
   /விலை|ரூ|தள்ளுபடி|இலவச|இருப்பு|ஸ்டாக்/,
+  // Agreeing to what a customer asks for is a price or a promise, also in their own numbers.
+  /\d(?:[\d,]*\d)?\s+(?:is\s+)?(?:fine|ok|okay|done|possible|confirmed)\b|\bwe\s+(?:can\s+do|accept|agree)\b|\b(?:deal|agreed)\b|\bstock\b/i,
+  // "We will give / send / do": in Tamil, and in Tamil written in English letters.
+  /தருகிறோம்|தருவோம்|கொடுப்போம்|செய்வோம்|அனுப்புவோம்|அனுப்புகிறோம்|வழங்குவோம்|வழங்குகிறோம்|உத்தரவாத/,
+  /\b(?:tharom|tharrom|tharuvom|tharuven|kudupom|anupp?uvom|pannuvom|pannalam|mudiyum)\b/i,
 ];
 const digits = (text: string) => text.replace(/(\d),(?=\d)/g, '$1').match(/\d+/g) ?? [];
 
