@@ -80,7 +80,11 @@ export class MetaPagesService {
       if (!info.isValid || info.appId !== this.graph.appId()) throw new BadRequestException('This sign-in was not made for this app');
       const listed = await this.graph.listPages(token);
       if (listed.length > 0) return listed;
-      const each = await Promise.all(info.pageIds.slice(0, 50).map((pageId) => this.graph.getPage(pageId, token)));
+      // One Meta will not hand out does not spoil the others.
+      const each = await Promise.all(info.pageIds.slice(0, 50).map((pageId) => this.graph.getPage(pageId, token).catch((error: unknown) => {
+        if (error instanceof MetaGraphError) return null;
+        throw error;
+      })));
       return each.filter((page) => page !== null);
     });
     if (pages.length === 0) throw new BadRequestException('Meta gave no Page. Sign in again and choose your Page.');

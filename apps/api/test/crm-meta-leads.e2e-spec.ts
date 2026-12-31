@@ -25,6 +25,8 @@ function fakeMeta() {
     refuse: new Set<string>(),
     /** A sign-in whose Pages are not under /me/accounts: only its token says which they are. */
     onlyInToken: false,
+    /** A Page the token names and Meta will not hand out. */
+    gone: [] as string[],
   };
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url!, 'http://meta');
@@ -33,7 +35,7 @@ function fakeMeta() {
     const answer = (status: number, body: Json) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
     state.asked.push(`${req.method} ${url.pathname}`);
     if (path[0] === 'oauth') return url.searchParams.get('code') === 'bad' ? answer(400, { error: { message: 'This code has been used', code: 100 } }) : answer(200, { access_token: 'login-token' });
-    if (path[0] === 'debug_token') return answer(200, { data: { is_valid: true, app_id: APP_ID, scopes: ['leads_retrieval'], granular_scopes: [{ scope: 'pages_show_list', target_ids: state.pages.map((page) => page.id) }, { scope: 'whatsapp_business_messaging', target_ids: ['1'] }] } });
+    if (path[0] === 'debug_token') return answer(200, { data: { is_valid: true, app_id: APP_ID, scopes: ['leads_retrieval'], granular_scopes: [{ scope: 'pages_show_list', target_ids: [...state.gone, ...state.pages.map((page) => page.id)] }, { scope: 'whatsapp_business_messaging', target_ids: ['1'] }] } });
     if (path[0] === 'me' && path[1] === 'accounts') return answer(200, { data: state.onlyInToken ? [] : state.pages.map((page) => ({ ...page, access_token: `page-token-${page.id}` })) });
     const asPage = state.pages.find((page) => page.id === path[0]);
     if (asPage && path.length === 1) return answer(200, { ...asPage, access_token: `page-token-${asPage.id}` });
@@ -119,6 +121,7 @@ describe('CRM leads from Facebook and Instagram forms (e2e)', () => {
     meta.state.mode = 'ok';
     meta.state.refuse.clear();
     meta.state.onlyInToken = false;
+    meta.state.gone = [];
   });
 
   it("answers Meta's check of the address only with the right word", async () => {
@@ -237,6 +240,7 @@ describe('CRM leads from Facebook and Instagram forms (e2e)', () => {
     const page = { id: id(), name: 'Only in the token' };
     meta.state.pages = [page];
     meta.state.onlyInToken = true;
+    meta.state.gone = [id()];
     expect(await crm.call(crm.owner.token, 'post', '/crm/meta-pages/connect', 200, { code: 'one-time' })).toEqual({ added: 1, taken: [] });
     expect((await pagesOf(crm)).find((row) => row.pageId === page.id)).toMatchObject({ name: 'Only in the token' });
   });

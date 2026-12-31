@@ -11,7 +11,9 @@ describe('working through what waits, with Meta slow or refusing', () => {
     const counted: object[] = [];
     const prisma = {
       crmSubmission: {
-        findMany: async () => waiting,
+        // As the database would: the oldest of those asked for, no more than asked.
+        findMany: async ({ where, take }: { where: { via?: string | { not: string } }; take: number }) =>
+          waiting.filter((one) => (typeof where.via === 'string' ? one.via === where.via : where.via ? one.via !== where.via.not : true)).slice(0, take),
         updateMany: async ({ where }: { where: { id: string } }) => {
           failed.push(where.id);
           counted.push(where);
@@ -49,6 +51,14 @@ describe('working through what waits, with Meta slow or refusing', () => {
       throw new MetaGraphError('Meta did not answer in time', 504);
     });
     expect({ asked, done, failed }).toEqual({ asked: ['m1'], done: ['f1'], failed: ['m1'] });
+  });
+
+  it('reaches the other leads however many of Meta\'s wait', async () => {
+    const many = Array.from({ length: 600 }, (_, at) => row(`m${at}`, 'META'));
+    const { done } = await swept([...many, row('f1', 'FORM')], async () => {
+      throw new MetaGraphError('Meta did not answer in time', 504);
+    });
+    expect(done).toEqual(['f1']);
   });
 
   it('counts a failed try only if no other worker counted it meanwhile', async () => {

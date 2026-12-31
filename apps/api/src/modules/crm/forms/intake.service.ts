@@ -121,10 +121,11 @@ export class IntakeService {
 
   /** Works through what is waiting. One that fails is tried again later. Never throws for one row. */
   async sweep(now = new Date()): Promise<void> {
-    const waiting = await TenantContext.runWithSystemAccess(async () => await this.prisma.crmSubmission.findMany({ where: due(now), orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, companyId: true, attempts: true, via: true } }));
-    // Meta's leads last: asking Meta takes a while, and nothing else is to wait for that.
+    const oldest = (via: Prisma.CrmSubmissionWhereInput['via']) => this.prisma.crmSubmission.findMany({ where: { ...due(now), via }, orderBy: { createdAt: 'asc' }, take: 500, select: { id: true, companyId: true, attempts: true, via: true } });
+    // Meta's leads last, and counted apart: asking Meta takes a while, and nothing else is to wait for that.
+    const waiting = await TenantContext.runWithSystemAccess(async () => [...(await oldest({ not: 'META' })), ...(await oldest('META'))]);
     let metaSilent = false;
-    for (const row of [...waiting.filter((one) => one.via !== 'META'), ...waiting.filter((one) => one.via === 'META')]) {
+    for (const row of waiting) {
       if (metaSilent && row.via === 'META') continue;
       await this.in(row.companyId, async () => {
         try {

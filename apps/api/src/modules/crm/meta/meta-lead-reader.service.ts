@@ -34,6 +34,8 @@ export class MetaLeadReader {
     let lead: MetaLead;
     try {
       lead = await this.graph.getLead(row.externalId, pageToken(page.accessToken));
+      // An answer cut off on the way reads as empty: saved, it would be a lead with nothing in it.
+      if (!Array.isArray(lead.field_data)) throw new MetaGraphError('Meta sent no answers for this lead', 502);
     } catch (error) {
       // Shown beside the Page, so the company sees that it has to sign in again.
       if (error instanceof MetaGraphError) await this.prisma.crmMetaPage.updateMany({ where: { id: page.id }, data: { lastError: refusal(error) } });
