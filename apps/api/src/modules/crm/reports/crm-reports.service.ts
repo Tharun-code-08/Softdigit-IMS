@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, CrmActivityType, CrmStageKind, Prisma } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
-import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn } from '../../../common/utils/business-date';
+import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../../../common/utils/business-date';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
@@ -19,6 +19,8 @@ const DAY = 86_400_000;
 const BATCH = 5_000;
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
+/** The day (YYYY-MM-DD) of an instant in the company's calendar. */
+const dayIn = (instant: Date, timeZone: string) => day(toDateOnly(calendarDateIn(instant, timeZone)));
 
 @Injectable()
 export class CrmReportsService {
@@ -97,7 +99,7 @@ export class CrmReportsService {
   async calendar(user: RequestUser, month?: string) {
     const { scope, setup } = await this.leads.open(user);
     const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
-    const chosen = month ?? calendarDateIn(new Date(), timeZone).slice(0, 7);
+    const chosen = month ?? dayIn(new Date(), timeZone).slice(0, 7);
     const first = `${chosen}-01`;
     const next = day(new Date(Date.UTC(Number(chosen.slice(0, 4)), Number(chosen.slice(5, 7)), 1)));
     const [followUps, expected] = await Promise.all([
@@ -118,7 +120,7 @@ export class CrmReportsService {
     return {
       month: chosen,
       timeZone,
-      followUps: followUps.map((one) => ({ id: one.id, leadId: one.leadId, day: calendarDateIn(one.dueAt!, timeZone), dueAt: one.dueAt!, done: one.doneAt !== null, name: one.lead.contact.name, note: one.body, owner: who(one.lead.owner) })),
+      followUps: followUps.map((one) => ({ id: one.id, leadId: one.leadId, day: dayIn(one.dueAt!, timeZone), dueAt: one.dueAt!, done: one.doneAt !== null, name: one.lead.contact.name, note: one.body, owner: who(one.lead.owner) })),
       deals: expected.map((one) => ({ id: one.id, day: day(one.expectedOn!), title: one.title, value: one.value?.toString() ?? null, owner: who(one.owner) })),
     };
   }
@@ -136,7 +138,7 @@ export class CrmReportsService {
     if (!(REPORT_KEYS as readonly string[]).includes(key)) throw new NotFoundException('There is no such report');
     if (!this.shown(scope, setup).includes(key as ReportKey)) throw new ForbiddenException({ code: 'REPORT_NOT_SHARED', message: 'This report is not shown to you' });
     const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
-    const today = calendarDateIn(new Date(), timeZone);
+    const today = dayIn(new Date(), timeZone);
     const toDay = period.to ?? today;
     const fromDay = period.from ?? `${toDay.slice(0, 7)}-01`;
     if (fromDay > toDay) throw new BadRequestException('The first day is after the last');
