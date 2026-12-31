@@ -63,7 +63,7 @@ function askRate(line: DraftLine, unit: string): void {
 /** Edits from the web table, where "500 g" is shown as 0.5 KG: a figure typed there is in the unit shown, not the one written. */
 export const asShown = (draft: ReadingDraft, edits: DraftEdit[]): DraftEdit[] =>
   edits.flatMap((edit) => {
-    const line = edit.op === 'set' && edit.field === 'quantity' ? draft.lines.find((l) => l.index === edit.line) : undefined;
+    const line = edit.op === 'set' && edit.field === 'quantity' ? draft.lines?.find((l) => l.index === edit.line) : undefined;
     return line?.said && line.unit ? [edit, { op: 'set' as const, line: line.index, field: 'unit' as const, value: line.unit }] : [edit];
   });
 
