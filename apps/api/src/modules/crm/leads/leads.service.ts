@@ -1,6 +1,7 @@
 import { TO_VERIFY } from './lead-verify';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { AuditAction, CrmStatusKind, Prisma, type CrmLead } from '@prisma/client';
+import { addDealEvent } from '../deals/deal-events';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { phoneKey } from '../../../common/matching/name-matching';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -287,7 +288,11 @@ export class LeadsService {
     let now = await tx.crmLead.update({ where: { id: lead.id }, data: { ownerId, teamId: await teamOf(tx, lead.companyId, ownerId) } });
     await addEvent(tx, lead, 'OWNER', actorId, { rule, data: { to: owner ? (owner.name ?? owner.email) : null } });
     // Open deals that went with the lead go on with it.
-    await tx.crmDeal.updateMany({ where: { leadId: lead.id, stageKind: 'OPEN', OR: [{ ownerId: lead.ownerId }, { ownerId: null }] }, data: { ownerId } });
+    for (const deal of await tx.crmDeal.findMany({ where: { leadId: lead.id, stageKind: 'OPEN', OR: [{ ownerId: lead.ownerId }, { ownerId: null }] } })) {
+      if (deal.ownerId === ownerId) continue;
+      const given = await tx.crmDeal.update({ where: { id: deal.id }, data: { ownerId } });
+      await addDealEvent(tx, setup, given, 'CHANGED', actorId, { data: { owner: owner ? (owner.name ?? owner.email) : null } });
+    }
     // The chat of the lead goes with it.
     await tx.crmPeriod.updateMany({ where: { leadId: lead.id, endedAt: null }, data: { ownerId } });
     if (ownerId) now = await applyFact(tx, setup, now, 'given', actorId);

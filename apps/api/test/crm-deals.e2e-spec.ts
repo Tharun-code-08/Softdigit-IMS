@@ -77,6 +77,15 @@ describe('CRM deals (e2e)', () => {
     expect(changed.events.at(-1)).toMatchObject({ type: 'CHANGED' });
   });
 
+  it('keeps a worth that was agreed when the products change, and follows them when it was their sum', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const items = (quantity: number) => ({ items: [{ productId: crm.owner.productId, quantity, price: 100 }] });
+    const summed = await deal(priya.token, (await crm.lead(priya.token)).id, items(2));
+    expect(await crm.call(priya.token, 'patch', `/crm/deals/${summed.id}`, 200, items(3))).toMatchObject({ value: '300' });
+    const agreed = await deal(priya.token, (await crm.lead(priya.token)).id, { value: 180, ...items(2) });
+    expect(await crm.call(priya.token, 'patch', `/crm/deals/${agreed.id}`, 200, items(3))).toMatchObject({ value: '180' });
+  });
+
   it('asks for a shop and an open lead, and for a product of this company', async () => {
     if (!E2E_DB_ENABLED) return;
     const nowhere = await crm.lead(crm.owner.token, { shopId: null, owner: 'rule' });
@@ -157,7 +166,9 @@ describe('CRM deals (e2e)', () => {
     const [open, done] = [await deal(priya.token, lead.id), await deal(priya.token, lead.id)];
     await move(priya.token, done.id, { stageKey: 'won' });
     await crm.call(crm.owner.token, 'post', `/crm/leads/${lead.id}/owner`, 200, { ownerId: arun.id });
-    expect((await read(crm.owner.token, open.id)).owner.id).toBe(arun.id);
+    const moved = await read(crm.owner.token, open.id);
+    expect(moved.owner.id).toBe(arun.id);
+    expect(moved.events.at(-1)).toMatchObject({ type: 'CHANGED', data: { owner: 'Arun' } });
     expect((await read(crm.owner.token, done.id)).owner.id).toBe(priya.id);
   });
 

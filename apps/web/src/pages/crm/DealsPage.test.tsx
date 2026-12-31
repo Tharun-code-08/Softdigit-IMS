@@ -43,7 +43,7 @@ describe('the deals page', () => {
   it('moves a deal by choosing a stage, and by dragging it there', async () => {
     open();
     await stage(/^New, 1/);
-    await choose('Move Twenty chairs to', 'Quoted');
+    choose(await screen.findByRole('combobox', { name: 'Move Twenty chairs to' }), 'Quoted');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/stage', { stageKey: 'quoted' }));
     api.post.mockClear();
     const dataTransfer = carried();
@@ -55,12 +55,12 @@ describe('the deals page', () => {
   it('asks why before a deal is put under Lost', async () => {
     open();
     await stage(/^New, 1/);
-    await choose('Move Twenty chairs to', 'Lost');
+    choose(await screen.findByRole('combobox', { name: 'Move Twenty chairs to' }), 'Lost');
     const dialog = await screen.findByRole('dialog');
     expect(api.post).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as lost' }));
     expect(await within(dialog).findByText('Choose why the sale was lost')).toBeInTheDocument();
-    await choose('Why was it lost?', 'Price too high');
+    choose(await screen.findByRole('combobox', { name: 'Why was it lost?' }), 'Price too high');
     fireEvent.change(within(dialog).getByLabelText('Note (optional)'), { target: { value: 'Bought cheaper' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Mark as lost' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/stage', { stageKey: 'lost', lostReason: 'price', lostNote: 'Bought cheaper' }));

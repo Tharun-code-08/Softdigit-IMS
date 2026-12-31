@@ -5,6 +5,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { type CrmScope, managesShop, visibleDeals } from '../access/crm-access';
 import { LeadsService } from '../leads/leads.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
+import { addDealEvent } from './deal-events';
 import type { ChangeDealDto, CreateDealDto, DealFilterDto, DealItemDto, DealListDto, MoveDealDto } from './deals.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -123,7 +124,7 @@ export class DealsService {
           items: { create: items.map((one) => ({ ...one, companyId: scope.companyId })) },
         },
       });
-      await this.event(tx, setup, deal, 'CREATED', user.id);
+      await addDealEvent(tx, setup, deal, 'CREATED', user.id);
       return deal;
     });
     return this.get(user, made.id);
@@ -137,15 +138,17 @@ export class DealsService {
       if (dto.value !== undefined) data.value = dto.value;
       if (dto.items) {
         const items = await this.lines(tx, scope.companyId, dto.items);
+        const before = sumOf((await tx.crmDealItem.findMany({ where: { dealId: id } })).map((one) => ({ quantity: Number(one.quantity), price: one.price === null ? null : Number(one.price) })));
         await tx.crmDealItem.deleteMany({ where: { dealId: id } });
         await tx.crmDealItem.createMany({ data: items.map((one) => ({ ...one, companyId: scope.companyId, dealId: id })) });
-        // The products say what it is worth, unless somebody typed a figure or a price is missing.
+        // The products go on saying what it is worth only while the worth was their sum; an agreed figure stays.
         const sum = sumOf(items);
-        if (dto.value === undefined && sum !== null) data.value = sum;
+        const follows = deal.value === null || (before !== null && deal.value.equals(before));
+        if (dto.value === undefined && follows && sum !== null) data.value = sum;
       }
       const changed = await tx.crmDeal.update({ where: { id: deal.id }, data });
       const fields = Object.keys(dto).filter((key) => dto[key as keyof ChangeDealDto] !== undefined);
-      if (fields.length > 0) await this.event(tx, setup, changed, 'CHANGED', user.id, { data: { fields: fields.join(', ') } });
+      if (fields.length > 0) await addDealEvent(tx, setup, changed, 'CHANGED', user.id, { data: { fields: fields.join(', ') } });
     });
     return this.get(user, id);
   }
@@ -162,7 +165,7 @@ export class DealsService {
         where: { id },
         data: { stageKey: stage.key, stageKind: stage.kind, stageAt: now, closedAt: stage.kind === CrmStageKind.OPEN ? null : now, lostReason: lost ? dto.lostReason! : null, lostNote: lost ? (dto.lostNote ?? null) : null },
       });
-      await this.event(tx, setup, moved, 'STAGE', user.id, { fromStageKey: deal.stageKey, data: lost ? { lostReason: dto.lostReason! } : {} });
+      await addDealEvent(tx, setup, moved, 'STAGE', user.id, { fromStageKey: deal.stageKey, data: lost ? { lostReason: dto.lostReason! } : {} });
     });
     return this.get(user, id);
   }
@@ -176,7 +179,7 @@ export class DealsService {
       if (ownerId) await this.leads.assertAssignable(scope, deal.shopId, ownerId);
       const given = await tx.crmDeal.update({ where: { id }, data: { ownerId } });
       const owner = ownerId ? await tx.user.findUnique({ where: { id: ownerId }, select: { name: true, email: true } }) : null;
-      await this.event(tx, setup, given, 'CHANGED', user.id, { data: { owner: owner ? (owner.name ?? owner.email) : null } });
+      await addDealEvent(tx, setup, given, 'CHANGED', user.id, { data: { owner: owner ? (owner.name ?? owner.email) : null } });
     });
     // A deal just given to somebody else may no longer be this person's to see.
     return this.get(user, id).catch((error: unknown) => {
@@ -225,13 +228,6 @@ export class DealsService {
     });
   }
 
-  /** What happened, with the stage as it is called today. */
-  private async event(tx: Tx, setup: CrmSetup, deal: CrmDeal, type: string, actorId: string, more: { fromStageKey?: string; data?: Prisma.InputJsonValue } = {}): Promise<void> {
-    const stage = setup.pipelines.find((one) => one.key === deal.pipelineKey)?.stages.find((one) => one.key === deal.stageKey);
-    await tx.crmDealEvent.create({
-      data: { companyId: deal.companyId, dealId: deal.id, type, pipelineKey: deal.pipelineKey, stageKey: deal.stageKey, stageName: stage?.name ?? deal.stageKey, stageKind: deal.stageKind, chance: stage?.chance ?? 0, value: deal.value, shopId: deal.shopId, ownerId: deal.ownerId, actorId, ...more },
-    });
-  }
 }
 
 /** What the products come to, when every one has a price. */

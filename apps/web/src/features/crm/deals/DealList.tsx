@@ -2,6 +2,7 @@ import type { DragEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatMoney } from '@/lib/format-money';
+import { Due } from '../components/bits';
 import type { Deal, DealColumn, Setup } from '../types';
 import { plainDayText } from '../when';
 import { StageSelect, stageName } from './StageMove';
@@ -44,6 +45,7 @@ export function DealBoardView({ columns, setup, mayWrite, moving, onMove }: Boar
                     <span className="tabular-nums">{money(deal.value)}</span>
                     <span className="text-muted-foreground">{[deal.expectedOn ? plainDayText(deal.expectedOn) : '', deal.owner?.name ?? 'Unassigned'].filter(Boolean).join(', ')}</span>
                   </p>
+                  {deal.nextFollowUpAt ? <p className="text-xs"><Due at={deal.nextFollowUpAt} /></p> : null}
                   {mayWrite ? <StageSelect deal={deal} setup={setup} label={`Move ${deal.title} to`} disabled={moving} onMove={onMove} className="w-full" /> : null}
                 </li>
               ))}
@@ -62,7 +64,7 @@ export function DealTable({ deals, setup, showShop }: { deals: Deal[]; setup: Se
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead>Deal</TableHead><TableHead data-mobile-cell="wide">Customer</TableHead><TableHead>Stage</TableHead><TableHead>Worth</TableHead><TableHead>Expected by</TableHead><TableHead>Owner</TableHead>
+          <TableHead>Deal</TableHead><TableHead data-mobile-cell="wide">Customer</TableHead><TableHead>Stage</TableHead><TableHead>Worth</TableHead><TableHead>Expected by</TableHead><TableHead>Next follow-up</TableHead><TableHead>Owner</TableHead>
           {showShop ? <TableHead>Shop</TableHead> : null}
         </TableRow>
       </TableHeader>
@@ -74,6 +76,7 @@ export function DealTable({ deals, setup, showShop }: { deals: Deal[]; setup: Se
             <TableCell>{stageName(setup, deal)}</TableCell>
             <TableCell className="tabular-nums">{money(deal.value)}</TableCell>
             <TableCell>{deal.expectedOn ? plainDayText(deal.expectedOn) : ''}</TableCell>
+            <TableCell><Due at={deal.nextFollowUpAt} /></TableCell>
             <TableCell>{deal.owner?.name ?? <span className="text-muted-foreground">Unassigned</span>}</TableCell>
             {showShop ? <TableCell>{deal.shop.name}</TableCell> : null}
           </TableRow>

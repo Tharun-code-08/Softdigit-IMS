@@ -57,7 +57,7 @@ describe('the deal page', () => {
     open();
     await loaded();
     expect(region('The deal')).toHaveTextContent('Price too high: Bought cheaper');
-    await choose('Stage', 'Quoted');
+    choose(await screen.findByRole('combobox', { name: 'Stage' }), 'Quoted');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/stage', { stageKey: 'quoted' }));
   });
 
@@ -66,7 +66,7 @@ describe('the deal page', () => {
     open();
     await loaded();
     fireEvent.click(screen.getByRole('button', { name: 'Change owner' }));
-    await choose('New owner', 'Arun M');
+    choose(await screen.findByRole('combobox', { name: 'New owner' }), 'Arun M');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/owner', { ownerId: 'u-arun' }));
   });
 

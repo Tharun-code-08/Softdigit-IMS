@@ -44,6 +44,20 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('the lead page', () => {
+  it('asks which way of selling when the company has more than one', async () => {
+    const on = setup({ features: { ...setup().document.features, deals: true } });
+    const service = { key: 'service', name: 'Service', active: true, stages: on.document.pipelines[0]!.stages };
+    answerGet(api.get, answers({ '/crm/setup': setup({ features: on.document.features, pipelines: [...on.document.pipelines, service] }), [`${LEAD}/deals`]: [] }));
+    api.post.mockResolvedValue(ok(deal({ id: 'd-new' })));
+    open();
+    await loaded();
+    fireEvent.click(await within(await screen.findByRole('region', { name: 'Deals' })).findByRole('button', { name: 'Add a deal' }));
+    const dialog = await screen.findByRole('dialog');
+    choose(within(dialog).getByRole('combobox', { name: 'Pipeline' }), 'Service');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${LEAD}/deals`, { title: '20 office chairs', pipelineKey: 'service' }));
+  });
+
   it('lists the deals of the lead and makes a new one without typing the person again', async () => {
     answerGet(api.get, answers({ '/crm/setup': setup({ features: { ...setup().document.features, deals: true } }), [`${LEAD}/deals`]: [deal()] }));
     api.post.mockResolvedValue(ok(deal({ id: 'd-new' })));

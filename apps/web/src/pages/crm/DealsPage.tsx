@@ -24,7 +24,7 @@ export function DealsPage() {
   const [params, setParams] = useSearchParams();
   const list = params.get('view') === 'list';
   const page = Number(params.get('page')) || 1;
-  const filters: DealFilters = { q: params.get('q') ?? undefined, ownerId: params.get('owner') ?? undefined, shopId: params.get('shop') ?? undefined, pipeline: params.get('pipeline') ?? undefined, closed: params.get('closed') === '1' };
+  const asked: DealFilters = { q: params.get('q') ?? undefined, ownerId: params.get('owner') ?? undefined, shopId: params.get('shop') ?? undefined, pipeline: params.get('pipeline') ?? undefined, closed: params.get('closed') === '1' };
 
   /** Sets what is in the address; '' takes it out. Anything but a page change goes back to page 1. */
   const set = (changes: Record<string, string>, replace = false) =>
@@ -38,7 +38,7 @@ export function DealsPage() {
       return next;
     }, { replace });
 
-  const inAddress = filters.q ?? '';
+  const inAddress = asked.q ?? '';
   const [search, setSearch] = useState(inAddress);
   const typed = useDebouncedValue(search, 300);
   useEffect(() => setSearch(inAddress), [inAddress]);
@@ -49,12 +49,14 @@ export function DealsPage() {
 
   const setup = useSetup();
   const on = setup.data?.document.features.deals === true;
+  const pipelines = setup.data?.document.pipelines.filter((one) => one.active) ?? [];
+  // The board always shows one pipeline; the list shows all of them until one is chosen.
+  const filters: DealFilters = { ...asked, pipeline: asked.pipeline ?? (list ? undefined : pipelines[0]?.key) };
   const board = useDealBoard(filters, on && !list);
   const rows = useDeals(filters, page, on && list);
   const move = useStageMove(setup.data);
   const managesPeople = access.manage || access.company;
   const people = useShopPeople(filters.shopId ? [filters.shopId] : access.shops.slice(0, MOST_SHOPS).map((one) => one.id), on && managesPeople);
-  const pipelines = setup.data?.document.pipelines.filter((one) => one.active) ?? [];
   const manyShops = access.shops.length > 1 || access.company;
   const nothing = <EmptyState icon={Leads} title="No deal here" description="A deal is made on the page of a lead, when there is something to sell." action={<Button asChild variant="outline"><Link to="/crm/leads">Go to the leads</Link></Button>} />;
 
@@ -67,7 +69,7 @@ export function DealsPage() {
             <div className="m-filters flex flex-wrap items-center gap-3">
               <SearchInput className="m-wide min-w-56 flex-1" value={search} onChange={setSearch} placeholder="Search deal, person or company" ariaLabel="Search deals" isSearching={search.trim() !== inAddress} />
               {pipelines.length > 1 ? (
-                <ChoiceSelect aria-label="Pipeline" className="w-44" value={filters.pipeline ?? pipelines[0]!.key} onValueChange={(value) => set({ pipeline: value })} options={pipelines.map((one) => ({ value: one.key, label: one.name }))} />
+                <ChoiceSelect aria-label="Pipeline" className="w-44" value={filters.pipeline ?? ''} emptyLabel={list ? 'All pipelines' : undefined} onValueChange={(value) => set({ pipeline: value })} options={pipelines.map((one) => ({ value: one.key, label: one.name }))} />
               ) : null}
               {managesPeople ? (
                 <ChoiceSelect aria-label="Owner" className="w-40" value={filters.ownerId ?? ''} emptyLabel="All owners" onValueChange={(value) => set({ owner: value })} options={people.people.map((one) => ({ value: one.id, label: one.name }))} />

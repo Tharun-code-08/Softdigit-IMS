@@ -171,7 +171,7 @@ export type DealColumn = { key: string; name: string; kind: StageKind; chance: n
 export type DealBoard = { pipeline: { key: string; name: string }; stages: DealColumn[] };
 export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; closed?: boolean };
 /** What a deal is made with or changed to; only what is named changes. */
-export type DealInput = { title?: string; expectedOn?: string | null; value?: number | null; items?: { productId: string; quantity: number; price: number | null }[] };
+export type DealInput = { pipelineKey?: string; title?: string; expectedOn?: string | null; value?: number | null; items?: { productId: string; quantity: number; price: number | null }[] };
 export type DealMove = { id: string; stageKey: string; lostReason?: string; lostNote?: string };
 
 export type FormContent = {

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Leads } from '@/components/ui/icons';
 import { useCrmAccess } from '@/features/crm/access';
-import { Facts, Panel } from '@/features/crm/components/bits';
+import { Due, Facts, Panel } from '@/features/crm/components/bits';
 import { DealForm, type DealValues } from '@/features/crm/deals/DealForm';
 import { money } from '@/features/crm/deals/DealList';
 import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
@@ -59,6 +59,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
                 { label: 'Lost because', value: reason ? [reason, deal.lostNote].filter(Boolean).join(': ') : '' },
                 { label: 'Worth', value: money(deal.value), missing: 'not said' },
                 { label: 'Expected by', value: deal.expectedOn ? plainDayText(deal.expectedOn) : '', missing: 'not said' },
+                { label: 'Next follow-up', value: deal.nextFollowUpAt ? <Due at={deal.nextFollowUpAt} /> : '' },
                 { label: 'Person', value: [deal.contact.name, deal.contact.phone].filter(Boolean).join(', ') },
                 { label: 'Company', value: deal.contact.organisation },
                 { label: 'Shop', value: deal.shop.name },

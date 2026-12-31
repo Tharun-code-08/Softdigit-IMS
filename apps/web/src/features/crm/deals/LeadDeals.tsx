@@ -39,17 +39,17 @@ export function LeadDeals({ lead, setup, mayWrite }: { lead: LeadDetail; setup: 
             <DialogTitle>Add a deal</DialogTitle>
             <DialogDescription>For {lead.organisation ?? lead.name}.</DialogDescription>
           </DialogHeader>
-          {adding && lead.shop ? <NewDeal lead={lead} shopId={lead.shop.id} onClose={() => setAdding(false)} /> : null}
+          {adding && lead.shop ? <NewDeal lead={lead} setup={setup} shopId={lead.shop.id} onClose={() => setAdding(false)} /> : null}
         </DialogContent>
       </Dialog>
     </Panel>
   );
 }
 
-function NewDeal({ lead, shopId, onClose }: { lead: LeadDetail; shopId: string; onClose: () => void }) {
+function NewDeal({ lead, setup, shopId, onClose }: { lead: LeadDetail; setup: Setup | undefined; shopId: string; onClose: () => void }) {
   const create = useCreateDeal(lead.id);
   return (
-    <DealForm shopId={shopId} was={NO_DEAL} start={{ ...NO_DEAL, title: lead.need.slice(0, 120) || lead.name }} saving={create.isPending} onCancel={onClose}
+    <DealForm shopId={shopId} pipelines={setup?.document.pipelines.filter((one) => one.active)} was={NO_DEAL} start={{ ...NO_DEAL, title: lead.need.slice(0, 120) || lead.name }} saving={create.isPending} onCancel={onClose}
       onSave={(deal, failed) => create.mutate(deal, {
         onSuccess: () => { toast.success('Deal added'); onClose(); },
         onError: (error) => failed(getApiErrorMessage(error, 'Could not add the deal')),
