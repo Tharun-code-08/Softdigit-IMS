@@ -62,6 +62,21 @@ function send(res: Response, status: number, language: string, title: string, bo
 export const sendMessagePage = (res: Response, status: number, language: string, title: string, message: string) =>
   send(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
 
+export type FeedbackView = { shop: string; error?: string; rating?: string; words?: string };
+const STARS = ['Very bad', 'Bad', 'All right', 'Good', 'Very good'];
+/** A question after a sale: one choice, and words if somebody wants to write some. */
+export function sendFeedbackPage(res: Response, status: number, { shop, error, rating, words }: FeedbackView) {
+  const title = `How was it at ${shop}?`;
+  return send(res, status, 'en', title, () => `
+<h1>${escapeHtml(title)}</h1>
+${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
+<form method="post" accept-charset="utf-8">
+${STARS.map((label, i) => `<label class="tick"><input type="radio" name="rating" value="${i + 1}" required${rating === String(i + 1) ? ' checked' : ''}><span>${label}</span></label>`).join('')}
+<label>What should we know? (optional)<textarea name="words" rows="4" maxlength="1000">${escapeHtml(words ?? '')}</textarea></label>
+<button type="submit">Send</button>
+</form>`);
+}
+
 /**
  * Shows a conditional question only while its answer is chosen, without any script. Only positions go into the style,
  * never the company's words. A browser that cannot do this shows the question always, and the server ignores it.

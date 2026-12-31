@@ -37,7 +37,7 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     ai: { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null },
-    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false },
+    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false },
     automations: [],
     workingHours: { days: [1, 2, 3, 4, 5, 6], from: '09:30', to: '19:00', holidays: [] },
     pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [

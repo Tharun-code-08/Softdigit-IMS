@@ -1,0 +1,50 @@
+import { Prisma, type CrmCareRule } from '@prisma/client';
+import { withLine } from '../campaigns/segment-query';
+import { LATE_DAYS, type CareKind } from './care-kinds';
+
+export type Due = { key: string; customerId: string; about: string; aboutDate: Date | null };
+
+const day = (date: Date) => date.toISOString().slice(0, 10);
+const plus = (date: Date, days: number) => day(new Date(date.getTime() + days * 86_400_000));
+
+/**
+ * Who a rule has something for today, and has not found before. A rule that looks back starts with the sales whose
+ * day comes after it was switched on: nobody is written to about an old sale because a rule is new.
+ */
+export function dueFor(tx: Prisma.TransactionClient, rule: CrmCareRule, today: Date, since: Date, most: number): Promise<Due[]> {
+  const fresh = (key: Prisma.Sql) => Prisma.sql`NOT EXISTS (SELECT 1 FROM crm_care_items had WHERE had.rule_id = ${rule.id}::uuid AND had.source_key = ${key})`;
+  const customer = Prisma.sql`JOIN customers c ON c.id = found.customer_id AND c.shop_id = ${rule.shopId}::uuid AND c.is_active AND c.customer_code <> 'WALK-IN'`;
+  const take = (found: Prisma.Sql) => tx.$queryRaw<Due[]>`
+    SELECT found.key, found.customer_id AS "customerId", found.about, found.about_date AS "aboutDate"
+    FROM (${found}) found ${customer} WHERE ${fresh(Prisma.sql`found.key`)} ORDER BY found.about_date, found.key LIMIT ${most}`;
+
+  // The first sale day whose day has come after the start, and not long ago.
+  const start = day(new Date(Math.max(since.getTime(), today.getTime() - LATE_DAYS * 86_400_000)));
+  const [from, to] = [plus(new Date(start), -rule.days), plus(today, -rule.days)];
+  const sale = Prisma.sql`i.shop_id = ${rule.shopId}::uuid AND i.status NOT IN ('DRAFT', 'VOID') AND i.kind = 'INVOICE' AND NOT i.is_opening AND i.credited_value < i.total_value`;
+  const ofCategory = rule.category ? Prisma.sql`AND ${withLine(rule.category)}` : Prisma.empty;
+
+  switch (rule.kind as CareKind) {
+    case 'WARRANTY':
+      return take(Prisma.sql`
+        SELECT s.id::text || ':' || s.warranty_end::text AS key, s.customer_id, p.description || ' (' || s.serial || ')' AS about, s.warranty_end AS about_date
+        FROM serial_numbers s JOIN products p ON p.id = s.product_id
+        WHERE s.company_id = ${rule.companyId}::uuid AND s.status = 'SOLD' AND s.customer_id IS NOT NULL AND s.warranty_end >= ${day(today)}::date AND s.warranty_end <= ${plus(today, rule.days)}::date
+          AND (${rule.category}::text = '' OR lower(p.category) = lower(${rule.category}))`);
+    case 'RENEWAL':
+      return take(Prisma.sql`
+        SELECT s.id::text || ':' || s.end_date::text AS key, s.customer_id, s.subscription_number AS about, s.end_date AS about_date
+        FROM customer_subscriptions s
+        WHERE s.shop_id = ${rule.shopId}::uuid AND s.status = 'ACTIVE' AND s.end_date >= ${day(today)}::date AND s.end_date <= ${plus(today, rule.days)}::date`);
+    case 'REPEAT':
+      // Counted from the last time: whoever bought it again meanwhile is not reminded.
+      return take(Prisma.sql`
+        SELECT i.customer_id::text || ':' || max(i.invoice_date)::text AS key, i.customer_id, ${rule.category || 'your last purchase'}::text AS about, max(i.invoice_date) AS about_date
+        FROM invoice_header i WHERE ${sale} ${ofCategory}
+        GROUP BY i.customer_id HAVING max(i.invoice_date) >= ${from}::date AND max(i.invoice_date) <= ${to}::date`);
+    default:
+      return take(Prisma.sql`
+        SELECT i.id::text AS key, i.customer_id, i.invoice_number AS about, i.invoice_date AS about_date
+        FROM invoice_header i WHERE ${sale} AND i.invoice_date >= ${from}::date AND i.invoice_date <= ${to}::date ${ofCategory}`);
+  }
+}

@@ -10,7 +10,7 @@ const SALE = Prisma.sql`i.customer_id = c.id AND i.status NOT IN ('DRAFT', 'VOID
  * Whether an invoice has a line of this category. As in the sales reports: an invoice for a whole order counts the
  * order's lines, one for a delivery note or without an order its own.
  */
-const withLine = (category: string) => Prisma.sql`(
+export const withLine = (category: string) => Prisma.sql`(
   EXISTS (SELECT 1 FROM invoice_items ii JOIN products p ON p.id = ii.product_id WHERE ii.invoice_id = i.id AND lower(p.category) = lower(${category}))
   OR (i.delivery_note_id IS NULL AND EXISTS (SELECT 1 FROM sales_order_items soi JOIN products p ON p.id = soi.product_id WHERE soi.so_header_id = i.sales_order_id AND lower(p.category) = lower(${category}))))`;
 

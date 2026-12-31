@@ -17,20 +17,22 @@ import { getApiErrorMessage } from '@/lib/api-error';
 // Most people never open these: they are fetched when somebody does.
 const Groups = lazy(() => import('@/features/crm/campaigns/Groups'));
 const Campaigns = lazy(() => import('@/features/crm/campaigns/Campaigns'));
-const VIEWS = [{ value: 'people', label: 'People' }, { value: 'groups', label: 'Customer groups' }, { value: 'campaigns', label: 'Campaigns' }] as const;
+const AfterSale = lazy(() => import('@/features/crm/care/AfterSale'));
+const VIEWS = [{ value: 'people', label: 'People' }, { value: 'groups', label: 'Customer groups' }, { value: 'campaigns', label: 'Campaigns' }, { value: 'care', label: 'After the sale' }] as const;
 type View = (typeof VIEWS)[number]['value'];
-const SAYS: Record<View, string> = { people: 'Everybody who has a lead', groups: 'Groups that keep themselves up to date', campaigns: 'One WhatsApp message to customers who agreed to offers' };
+const SAYS: Record<View, string> = { people: 'Everybody who has a lead', groups: 'Groups that keep themselves up to date', campaigns: 'One WhatsApp message to customers who agreed to offers', care: 'Reminders, complaints and what customers say' };
 
 export function PeoplePage() {
   const { manage } = useCrmAccess();
-  const on = useSetup().data?.document.features.campaigns === true && manage;
+  const features = useSetup().data?.document.features;
   const [params, setParams] = useSearchParams();
-  const view = (on && VIEWS.find((one) => one.value === params.get('view'))?.value) || 'people';
+  const views = VIEWS.filter(({ value }) => value === 'people' || (value === 'care' ? features?.care === true : features?.campaigns === true && manage));
+  const view = views.find((one) => one.value === params.get('view'))?.value ?? 'people';
   return (
     <AppLayout>
       <PageHeader title="People" description={SAYS[view]} />
-      {on ? <Chips quiet className="mb-4" label="Show" options={VIEWS} value={view} onChange={(next) => setParams(next === 'people' ? {} : { view: next }, { replace: true })} /> : null}
-      {view === 'people' ? <Everybody /> : <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>{view === 'groups' ? <Groups /> : <Campaigns />}</Suspense>}
+      {views.length > 1 ? <Chips quiet className="mb-4" label="Show" options={views} value={view} onChange={(next) => setParams(next === 'people' ? {} : { view: next }, { replace: true })} /> : null}
+      {view === 'people' ? <Everybody /> : <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>{view === 'groups' ? <Groups /> : view === 'care' ? <AfterSale /> : <Campaigns />}</Suspense>}
     </AppLayout>
   );
 }

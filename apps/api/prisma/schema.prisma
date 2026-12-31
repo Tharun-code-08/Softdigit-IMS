@@ -820,6 +820,11 @@ model Company {
   crmSegments           CrmSegment[]
   crmCampaigns          CrmCampaign[]
   crmCampaignRecipients CrmCampaignRecipient[]
+  crmCareRules          CrmCareRule[]
+  crmCareItems          CrmCareItem[]
+  crmFeedback           CrmFeedback[]
+  crmComplaints         CrmComplaint[]
+  crmReferrals          CrmReferral[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -1271,6 +1276,7 @@ model Shop {
   crmDeals         CrmDeal[]
   crmSegments      CrmSegment[]
   crmCampaigns     CrmCampaign[]
+  crmCareRules     CrmCareRule[]
 
   @@index([gstRegistrationId])
   @@index([companyId, shopName])
@@ -4163,6 +4169,10 @@ model Customer {
   crmContacts CrmContact[]
   crmLeads    CrmLead[]
   crmCampaignRecipients CrmCampaignRecipient[]
+  crmCareItems  CrmCareItem[]
+  crmFeedback   CrmFeedback[]
+  crmComplaints CrmComplaint[]
+  crmReferrals  CrmReferral[]
 
 
   @@unique([shopId, customerCode])
@@ -16853,6 +16863,7 @@ model CrmLead {
   aiRuns       CrmAiRun[]
   deals        CrmDeal[]
   runs         CrmAutomationRun[]
+  referral     CrmReferral?
 
   @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
@@ -17241,6 +17252,7 @@ model CrmWaTemplate {
 
   company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
   campaigns CrmCampaign[]
+  careRules CrmCareRule[]
 
   @@unique([companyId, wabaId, name, language])
   @@map("crm_wa_templates")
@@ -17584,11 +17596,142 @@ model CrmCampaign {
   @@map("crm_campaigns")
 }
 
-/// One number on the list of a campaign, fixed when it is approved. It is written to at most once.
+/// What a shop does by itself after a sale: a message or a task, some days before or after a date (#1098).
+model CrmCareRule {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  shopId      String    @map("shop_id") @db.Uuid
+  name        String
+  /// WARRANTY | RENEWAL: days before the end. SERVICE | REPEAT | FEEDBACK: days after the sale.
+  kind        String
+  /// Only for products of this category; empty for all.
+  category    String    @default("")
+  days        Int
+  /// Without one, staff get a task and nothing is sent.
+  templateId  String?   @map("template_id") @db.Uuid
+  active      Boolean   @default(false)
+  activeSince DateTime? @map("active_since") @db.Timestamptz(6)
+  stopReason  String?   @map("stop_reason")
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop     Shop           @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  template CrmWaTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  items    CrmCareItem[]
+
+  @@index([companyId, shopId])
+  @@index([active])
+  @@map("crm_care_rules")
+}
+
+/// One customer a rule found: written to, or a task for staff.
+model CrmCareItem {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  shopId     String    @map("shop_id") @db.Uuid
+  ruleId     String?   @map("rule_id") @db.Uuid
+  kind       String
+  customerId String    @map("customer_id") @db.Uuid
+  /// What it is about, such as the product and its serial number.
+  about      String
+  aboutDate  DateTime? @map("about_date") @db.Date
+  /// What the rule found, so that it is found once.
+  sourceKey  String    @map("source_key")
+  /// WAITING | SENDING | SENT | TASK | DONE | SKIPPED
+  state      String    @default("WAITING")
+  note       String?
+  doneById   String?   @map("done_by_id") @db.Uuid
+  doneAt     DateTime? @map("done_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rule     CrmCareRule?           @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  customer Customer               @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  feedback CrmFeedback?
+  messages CrmCampaignRecipient[]
+
+  @@unique([ruleId, sourceKey])
+  @@index([companyId, shopId, state, createdAt])
+  @@index([customerId])
+  @@map("crm_care_items")
+}
+
+/// A question to a customer after a sale. The link is theirs alone; only its hash is kept.
+model CrmFeedback {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  shopId     String    @map("shop_id") @db.Uuid
+  itemId     String    @unique @map("item_id") @db.Uuid
+  customerId String    @map("customer_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash")
+  /// 1 to 5.
+  rating     Int?
+  words      String?
+  answeredAt DateTime? @map("answered_at") @db.Timestamptz(6)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  item      CrmCareItem   @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  customer  Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  complaint CrmComplaint?
+
+  @@index([companyId, shopId, answeredAt])
+  @@map("crm_feedback")
+}
+
+model CrmComplaint {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  shopId      String    @map("shop_id") @db.Uuid
+  customerId  String    @map("customer_id") @db.Uuid
+  /// Set when a bad answer to a feedback question made it.
+  feedbackId  String?   @unique @map("feedback_id") @db.Uuid
+  text        String
+  /// OPEN | WORKING | SOLVED
+  state       String    @default("OPEN")
+  ownerId     String?   @map("owner_id") @db.Uuid
+  solution    String?
+  solvedAt    DateTime? @map("solved_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  feedback CrmFeedback? @relation(fields: [feedbackId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, shopId, state, createdAt])
+  @@map("crm_complaints")
+}
+
+/// The customer who sent a new lead to the shop.
+model CrmReferral {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  leadId      String   @unique @map("lead_id") @db.Uuid
+  customerId  String   @map("customer_id") @db.Uuid
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lead     CrmLead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, customerId])
+  @@map("crm_referrals")
+}
+
+/// One number on the list of a campaign, fixed when it is approved, and written to at most once; or one message after
+/// a sale. They are sent, reported and answered the same way.
 model CrmCampaignRecipient {
   id          String    @id @default(uuid()) @db.Uuid
   companyId   String    @map("company_id") @db.Uuid
-  campaignId  String    @map("campaign_id") @db.Uuid
+  campaignId  String?   @map("campaign_id") @db.Uuid
+  careItemId  String?   @map("care_item_id") @db.Uuid
   shopId      String    @map("shop_id") @db.Uuid
   customerId  String?   @map("customer_id") @db.Uuid
   name        String
@@ -17611,8 +17754,9 @@ model CrmCampaignRecipient {
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   company  Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  campaign CrmCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  customer Customer?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  campaign CrmCampaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  careItem CrmCareItem? @relation(fields: [careItemId], references: [id], onDelete: Cascade)
+  customer Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@unique([campaignId, address])
   @@unique([companyId, externalId])
@@ -17620,6 +17764,7 @@ model CrmCampaignRecipient {
   @@index([companyId, address, sentAt])
   @@index([companyId, claimedAt])
   @@index([customerId, sentAt])
+  @@index([careItemId])
   @@map("crm_campaign_recipients")
 }
 

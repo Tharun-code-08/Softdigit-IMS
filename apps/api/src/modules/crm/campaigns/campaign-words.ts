@@ -1,13 +1,19 @@
 import { BadRequestException } from '@nestjs/common';
 
-/** What a blank of a message can stand for in a campaign: nobody fills them in by hand. */
-const BLANKS: Record<string, 'name' | 'shop'> = { name: 'name', customer: 'name', 'customer name': 'name', shop: 'shop', 'shop name': 'shop' };
+/** What a blank of a message can stand for: nobody fills them in by hand. */
+type Blank = 'name' | 'shop' | 'about' | 'date' | 'link';
+const BLANKS: Record<string, Blank> = { name: 'name', customer: 'name', 'customer name': 'name', shop: 'shop', 'shop name': 'shop', product: 'about', about: 'about', date: 'date', link: 'link' };
+export type Known = Partial<Record<Blank, string>>;
 
-/** The words for each blank, or null when a blank asks for something else. */
-export function valuesFor(variables: string[], known: { name: string; shop: string }): string[] | null {
-  const values = variables.map((label) => BLANKS[label.trim().toLowerCase()]);
-  // Meta refuses line breaks and long runs of spaces in a blank.
-  return values.every(Boolean) ? values.map((one) => known[one!].replace(/\s+/g, ' ').trim().slice(0, 60) || '-') : null;
+/** The words for each blank, or null when a blank asks for something that is not known here. */
+export function valuesFor(variables: string[], known: Known): string[] | null {
+  const values = variables.map((label) => {
+    const blank = BLANKS[label.trim().toLowerCase()];
+    const words = blank && known[blank];
+    // Meta refuses line breaks, long runs of spaces and an empty blank. An address is never cut.
+    return words === undefined ? null : words.replace(/\s+/g, ' ').trim().slice(0, blank === 'link' ? 500 : 100) || '-';
+  });
+  return values.includes(null) ? null : (values as string[]);
 }
 
 /** What a refusal of Meta means for the rest of the campaign (Meta's list of error codes, December 2026). */
