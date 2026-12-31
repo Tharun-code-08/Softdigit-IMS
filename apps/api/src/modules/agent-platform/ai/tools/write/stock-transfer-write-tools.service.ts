@@ -232,7 +232,7 @@ export class StockTransferWriteToolsService implements OnModuleInit {
     if (!allFound(read)) return askAll(read);
     const settled = stockLines(read);
     if ('clarify' in settled) return settled;
-    const lines: ResolvedLine[] = settled.map((l) => ({ productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.stock.unit, shown: l.shown === String(l.quantity) ? `${l.quantity} ${l.stock.unit}` : l.shown }));
+    const lines: ResolvedLine[] = settled.map((l) => ({ productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.stock.unit, shown: l.shown }));
 
     const payload = {
       fromShopId: fromShop.id,

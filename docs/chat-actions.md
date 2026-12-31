@@ -102,7 +102,8 @@ The model only has to understand what a person wants. Everything it could get wr
 |---|---|
 | Finding a product: code, barcode, a name learned before, plurals, word order, spelling, Tamil | `common/matching/name-matching.ts`, through `ProductFinderService` |
 | Finding a customer or supplier | `matchParty` in the same file, through `PartyFinderService` |
-| Figures, dates and units as they are written ("10 pcs", "28.12.26", "கிலோ") | `ai/tools/said-values.ts`, `unit-words.ts` |
+| Figures and dates as they are written ("10 pcs", "₹45/kg", "28.12.26") | `ai/tools/said-values.ts` |
+| Units: "500 g" of a product kept in KG, "2 Box", "கிலோ" | `modules/units/stock-unit.ts`, `unit-words.ts` (goods issues: `toStockIssueLines`, strict) |
 | A whole order, receipt or issue list pasted as text | `reading/pasted-document.ts`: drafted with no AI call |
 | An order with a product that is not surely known | kept as a list draft (`TypedReadingService.draftOpen`); each open line is a question to tap, or a code to type |
 | A name the person corrected | kept on approval (`LearnedNamesService`), known the next time |
@@ -111,6 +112,11 @@ Rules to keep:
 
 - A tool that cannot go on throws `ToolRefusal` with words for the person. Any other error reaches the model as "An internal error", so it cannot ask for what is missing.
 - A tool never asks about one line at a time: `readLines` reads them all first.
+- Every quantity goes through `inStockUnit` before it is saved. The document services take a unit they do not know as the product's own, so "500 g" would be 500 KG. Where only the person knows ("2 Box" with no box set up), ask how many are in one.
+- A list draft keeps what was written and is worked out again on every change (`settleUnits`), so quantity, unit and rate always go together. A record kept in stock units takes `stockQuantity` and `stockRate`.
+- A test of a new document approves it and reads the saved quantity and money back (`test/whatsapp-quantities.e2e-spec.ts`): a right-looking draft is not enough.
+- "ok" approves only as an answer to the draft itself, and never a draft that changed after it was sent.
+- Never make up an expiry date. Only products marked as needing one are asked about.
 - Never pick another size or colour. The matcher suggests it; a person takes it.
 - What the message names is looked up before the model is asked (`productsNote`), and our own failure replies are left out of the history: a model that reads them repeats them.
 - A reply that says a product is not there, with nothing looked up, is asked again, then answered by the app.

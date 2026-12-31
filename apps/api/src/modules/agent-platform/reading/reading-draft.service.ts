@@ -663,7 +663,7 @@ export class ReadingDraftService implements OnModuleInit {
             shopId: draft.shop.id,
             remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
             source: 'WHATSAPP',
-            items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.unit ?? '', condition: l.condition!, giNumber: l.giRef ?? null })),
+            items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.back?.quantity ?? l.quantity!, uom: l.back?.unit ?? l.unit ?? '', condition: l.condition!, giNumber: l.giRef ?? null })),
           },
           key,
         );
@@ -696,7 +696,7 @@ export class ReadingDraftService implements OnModuleInit {
             issueType,
             ...(issueType === 'Others' || issueType === 'Usage' ? { otherReason: draft.remarks ?? `From photo reading #${draft.readingNumber}` } : {}),
             remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
-            items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.unit ?? '' })),
+            items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.issue?.quantity ?? l.quantity!, uom: l.issue?.unit ?? l.unit ?? '' })),
           },
           key,
         )) as { id?: string; status?: string };

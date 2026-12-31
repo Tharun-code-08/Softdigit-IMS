@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { roundMoney } from '../../common/utils/money';
 import type { PrismaService } from '../../prisma/prisma.service';
+import { sameUnit } from './unit-words';
 import { builtInUnits, toStockQuantity, unitCode } from './units.service';
 import { companyIsGuestHouse } from '../../common/business-template';
 
@@ -197,7 +198,9 @@ export async function toStockIssueLines<T extends { productId: string; quantity:
   return items.map((item, index) => {
     const at = `Line ${index + 1}`;
     const info = units.get(item.productId);
-    const written = item.uom?.trim() || info?.stockUnit || '';
+    const said = item.uom?.trim() || info?.stockUnit || '';
+    // "packets" is the PKT of 24 set up on the product, before it can be taken for one piece.
+    const written = (options.strict && info && unitCode(said) !== info.stockCode && [...info.units.keys()].find((code) => sameUnit(code, said))) || said;
     const own = !info || unitCode(written) === info.stockCode || info.units.has(unitCode(written));
     const entered = own || !options.word ? written : options.word(written, info.stockUnit);
     const code = unitCode(entered);

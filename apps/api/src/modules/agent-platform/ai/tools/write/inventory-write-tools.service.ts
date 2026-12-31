@@ -168,7 +168,7 @@ export class InventoryWriteToolsService implements OnModuleInit {
       summary: [
         `🗑️ *Stock write-off draft*`,
         `Product: ${payload.productLabel}`,
-        `Quantity: ${shown === String(quantity) ? `${quantity}${product.uom ? ` ${product.uom}` : ''}` : shown}`,
+        `Quantity: ${shown}`,
         `Warehouse: ${shopName}`,
         `Reason: ${reason}`,
         '',

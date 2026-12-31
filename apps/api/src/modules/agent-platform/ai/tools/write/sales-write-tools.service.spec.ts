@@ -90,7 +90,7 @@ describe('SalesWriteToolsService — create_sales_order tool', () => {
     expect(result.task_number).toBe(512);
     expect(result.status).toBe('WAITING_APPROVAL');
     expect(result.summary).toContain('Acme Retail');
-    expect(result.summary).toContain('2 × LED Bulb 9W (ELEC0001)');
+    expect(result.summary).toMatch(/2 \w+ × LED Bulb 9W \(ELEC0001\)/);
 
     expect(h.tasks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({

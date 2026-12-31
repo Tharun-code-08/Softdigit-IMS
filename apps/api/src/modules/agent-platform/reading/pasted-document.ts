@@ -1,6 +1,6 @@
 import { saidDate, saidExpiry, saidNumber, saidRate } from '../ai/tools/said-values';
 import { withRatePer } from '@/modules/units/stock-unit';
-import { isUnitWord, measureRatio, unitSaid } from '@/modules/units/unit-words';
+import { isMeasure, isUnitWord, measureRatio, sameUnit, unitSaid } from '@/modules/units/unit-words';
 import type { DraftAction } from './reading-draft';
 import type { TypedLine } from './typed-reading.service';
 
@@ -66,20 +66,35 @@ const blank = (): Open => ({ code: null, name: null, quantity: null, unit: null,
 const PACKS = new RegExp(`^\\s*(${NUM})\\s*(${UNIT})\\s*[x×*]\\s*(${NUM})\\s*(${UNIT})\\.?\\s*(?:=\\s*(${NUM})\\s*(${UNIT})?\\.?\\s*)?$`, 'iu');
 const num = (raw: string) => Number(raw.replace(/,/g, ''));
 
-/** "10 Box x 180 Pkt = 1800 Pkt" is 1800 Pkt, with or without its sum; "30 கிலோ" is 30 கிலோ. */
-function quantityOf(value: string): { quantity: number; unit: string | null } | null {
+type Amount = { quantity: number; unit: string | null; /** The size of one, which belongs to the product's name ("80 g"). */ size?: string };
+
+/**
+ * "10 Box x 180 Pkt = 1800 Pkt" is 1800 Pkt, with or without its sum. "80 g x 10 pkt" is 10 packets of 80 g. "10 bag x 25 kg" is 250
+ * kg only when it says so: it may as well be ten bags. Null when it is none of these for sure.
+ */
+function packsOf(m: RegExpExecArray): Amount | null {
+  const [first, a, second, b] = [num(m[1]!), m[2]!, num(m[3]!), m[4]!];
+  const sum = m[5] ? { value: num(m[5]), unit: m[6] ?? b } : null;
+  if (isMeasure(a) && isMeasure(b)) return null;
+  if (isMeasure(a)) return sum && sameUnit(sum.unit, b) && sum.value !== second ? null : { quantity: second, unit: b, size: `${m[1]} ${a}` };
+  if (sum ? !sameUnit(sum.unit, b) || Math.abs(sum.value - first * second) > 0.001 : isMeasure(b)) return null;
+  return { quantity: first * second, unit: b };
+}
+
+/** "30 கிலோ" is 30 கிலோ. */
+function quantityOf(value: string): Amount | null {
   const packs = PACKS.exec(value);
-  if (packs && isUnitWord(packs[4]!)) {
-    const total = num(packs[1]!) * num(packs[3]!);
-    // Its own sum does not agree: not ours to settle.
-    return packs[5] && Math.abs(num(packs[5]) - total) > 0.001 ? null : { quantity: total, unit: packs[4]! };
-  }
+  if (packs && isUnitWord(packs[4]!)) return packsOf(packs);
   const text = value.includes('=') ? value.slice(value.lastIndexOf('=') + 1) : value;
   const m = new RegExp(`^\\s*(${NUM})\\s*(${UNIT})?\\.?\\s*$`, 'u').exec(text);
   return m ? { quantity: Number(m[1]!.replace(/,/g, '')), unit: m[2] ?? null } : null;
 }
+const COUNTED = new RegExp(`^\\s*${NUM}\\s*(${UNIT})\\.?\\s*$`, 'iu');
 /** "₹4.34 / Pkt" is 4.34 for a Pkt. */
 function rateOf(value: string): { rate: number; per: string | null } | null {
+  // "10 pcs" is a quantity, not ₹10.
+  const counted = COUNTED.exec(value)?.[1];
+  if (counted && isUnitWord(counted)) return null;
   const { rate, per } = saidRate(value);
   return rate === null || moneyOf(value) === null ? null : { rate, per };
 }
@@ -105,11 +120,17 @@ function priceOf(read: { quantity: number; unit: string | null }, said: string, 
 
 /** The same with no dashes: "Rice 10 kg ₹45", "Sugar 5 kg x 42". Only with a unit that is one, so "Sunrice 5" stays a name. */
 const PLAIN = new RegExp(`^(.*\\p{L}.*?)\\s+(${NUM}\\s*(${UNIT}))\\.?(?:\\s+([x×@])?\\s*(${MONEY}?\\s*${NUM}.*))?$`, 'iu');
+const PLAIN_PACKS = new RegExp(`^(.*?\\p{L}.*?)\\s+(${NUM}\\s*${UNIT}\\s*[x×*]\\s*${NUM}\\s*${UNIT}.*)$`, 'iu');
 function plainLine(line: string): (Open & { bare: boolean }) | null {
+  const packed = PLAIN_PACKS.exec(line);
+  if (packed && PACKS.test(packed[2]!) && isUnitWord(PACKS.exec(packed[2]!)![4]!)) {
+    const read = quantityOf(packed[2]!);
+    return read && { ...blank(), name: [packed[1]!.trim(), read.size].filter(Boolean).join(' '), quantity: read.quantity, unit: read.unit, bare: false };
+  }
   const m = PLAIN.exec(line);
   if (!m || !isUnitWord(m[3]!) || /[:|]/.test(line) || m[1]!.includes('=')) return null;
   const read = quantityOf(m[2]!);
-  if (!read) return null;
+  if (!read || /\d\s*[\p{L}\p{M}]+\s*[x×*]\s*$/u.test(m[1]!)) return null;
   const [price, sum] = (m[5] ?? '').split('=');
   const rate = m[5] ? priceOf(read, price!, sum) : null;
   if (rate && rate.rate === null) return null;
@@ -135,7 +156,12 @@ function productLine(line: string): (Open & { bare: boolean }) | null {
       if (read && (names.length || out.code)) {
         out.quantity = read.quantity;
         out.unit = read.unit;
-        if (times) Object.assign(out, priceOf(read, times[2]!, times[3]));
+        if (read.size && names.length) names.push(read.size);
+        if (times) {
+          const price = priceOf(read, times[2]!, times[3]);
+          if (price.rate === null) return null;
+          Object.assign(out, price);
+        }
         continue;
       }
       names.push(part);
@@ -149,7 +175,8 @@ function productLine(line: string): (Open & { bare: boolean }) | null {
       out.bare = price.per === null;
     }
   }
-  out.name = names.join(' - ') || null;
+  // The size of a packet stands behind the name, as products are called: "Parle-G 80 g".
+  out.name = names.join(' - ').replace(/ - (?=\d[\d.,]* \p{L}+$)/u, ' ') || null;
   return out.quantity !== null && (out.name || out.code) ? out : null;
 }
 

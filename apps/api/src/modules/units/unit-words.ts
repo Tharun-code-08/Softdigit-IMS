@@ -1,10 +1,10 @@
-/** Ways the same unit is written, in English and Tamil. Each row is one unit. */
+/** Ways the same unit is written, in English and Tamil, and as the codes on a GST bill (UNT, PAC, MLT). Each row is one unit. */
 const SAME: readonly ReadonlySet<string>[] = [
   ['kg', 'kgs', 'kilo', 'kilos', 'kilogram', 'kilograms', 'கிலோ', 'கி'],
   ['g', 'gm', 'gms', 'grm', 'gram', 'grams', 'கிராம்'],
   ['l', 'lt', 'ltr', 'ltrs', 'litre', 'litres', 'liter', 'liters', 'லிட்டர்'],
-  ['ml', 'mls', 'millilitre', 'millilitres', 'மில்லி'],
-  ['pkt', 'pkts', 'packet', 'packets', 'pack', 'packs', 'பாக்கெட்'],
+  ['ml', 'mls', 'millilitre', 'millilitres', 'mlt', 'மில்லி'],
+  ['pkt', 'pkts', 'packet', 'packets', 'pack', 'packs', 'pac', 'பாக்கெட்'],
   ['box', 'boxes', 'bx', 'பெட்டி'],
   ['ctn', 'ctns', 'carton', 'cartons'],
   ['case', 'cases'],
@@ -12,11 +12,11 @@ const SAME: readonly ReadonlySet<string>[] = [
   ['btl', 'btls', 'bottle', 'bottles', 'பாட்டில்'],
   ['bunch', 'bunches', 'kattu', 'கட்டு'],
   ['dozen', 'dozens', 'doz', 'dz', 'டஜன்'],
-  ['bundle', 'bundles'], ['roll', 'rolls'], ['tray', 'trays'], ['tin', 'tins'], ['can', 'cans'], ['crate', 'crates'], ['jar', 'jars'], ['strip', 'strips'], ['set', 'sets'], ['pair', 'pairs'],
+  ['bundle', 'bundles', 'bdl'], ['roll', 'rolls', 'rol'], ['tray', 'trays'], ['tin', 'tins'], ['can', 'cans'], ['crate', 'crates'], ['jar', 'jars'], ['strip', 'strips'], ['set', 'sets'], ['pair', 'pairs', 'prs'], ['m', 'mtr', 'mtrs', 'metre', 'metres', 'meter', 'meters'],
 ].map((row) => new Set(row));
-const COUNT = new Set(['pcs', 'pc', 'piece', 'pieces', 'nos', 'no', 'num', 'number', 'numbers', 'ea', 'each', 'unit', 'units', 'எண்ணிக்கை']);
+const COUNT = new Set(['pcs', 'pc', 'piece', 'pieces', 'nos', 'no', 'num', 'number', 'numbers', 'ea', 'each', 'unit', 'units', 'unt', 'எண்ணிக்கை']);
 /** Things counted one by one in a shop that keeps the product in pieces: a bunch of greens, a packet of biscuits. Never a box: it may hold many. */
-const COUNTED = new Set(['கட்டு', 'kattu', 'bunch', 'bunches', 'pkt', 'pkts', 'packet', 'packets', 'pack', 'packs', 'பாக்கெட்', 'bottle', 'bottles', 'btl', 'btls', 'பாட்டில்']);
+const COUNTED = new Set(['கட்டு', 'kattu', 'bunch', 'bunches', 'pkt', 'pkts', 'packet', 'packets', 'pack', 'packs', 'pac', 'பாக்கெட்', 'bottle', 'bottles', 'btl', 'btls', 'பாட்டில்']);
 /** What may stand where a unit belongs and is none. */
 const NOT_A_UNIT = new Set(['only', 'please', 'pls', 'ok', 'okay', 'sir', 'bro', 'qty', 'x', 'na', 'n/a', 'null', 'none', 'nil', '-', 'mattum']);
 /** Weight and volume in their smallest unit (g, ml), by the row they are in. */

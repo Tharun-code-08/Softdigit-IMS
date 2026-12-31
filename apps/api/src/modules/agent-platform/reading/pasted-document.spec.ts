@@ -55,6 +55,14 @@ describe('parsePastedDocument', () => {
     expect(one('Sugar - 500 g x ₹45 = ₹22.50')).toMatchObject({ quantity: 0.5, unit: 'kg', rate: 45 });
     expect(one('Rice 10 kg ₹45')).toMatchObject({ name: 'Rice', quantity: 10, unit: 'kg', rate: 45 });
   });
+  it('knows the size of a packet from the number of packets', () => {
+    const one = (line: string) => parsePastedDocument(['PURCHASE ORDER', 'Supplier: Kumar', line].join('\n'))?.lines[0] ?? null;
+    for (const line of ['Parle-G - 80 g x 10 pkt', 'Parle-G 80 g x 10 pkt', 'Parle-G - 80 g x 10 pkt = 800 g']) expect([line, one(line)]).toEqual([line, expect.objectContaining({ name: 'Parle-G 80 g', quantity: 10, unit: 'pkt', rate: null })]);
+    expect(one('Milk 500 ml x 10 pcs')).toMatchObject({ name: 'Milk 500 ml', quantity: 10, unit: 'pcs', rate: null });
+    expect(one('Rice - 10 bag x 25 kg = 250 kg')).toMatchObject({ name: 'Rice', quantity: 250, unit: 'kg' });
+    // Ten bags, or 250 kilos? Not ours to settle.
+    for (const line of ['Rice - 10 bag x 25 kg', 'Rice 10 bag x 25 kg', 'Parle-G - 10 pkt x 80 g']) expect([line, one(line)]).toEqual([line, null]);
+  });
   it('never drops a line of goods in silence: the whole message goes to the assistant', () => {
     for (const line of ['Rice - 10 kg - urgent', 'Biscuit - 10 Box - ₹4/Pkt', 'Biscuit - 10 Box x 180 Pkt = 1700 Pkt']) expect([line, parsePastedDocument(['PURCHASE ORDER', 'Supplier: Kumar', 'Sugar - 5 kg', line].join('\n'))]).toEqual([line, null]);
   });

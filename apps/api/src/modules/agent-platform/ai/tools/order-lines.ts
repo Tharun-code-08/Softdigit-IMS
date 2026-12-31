@@ -64,7 +64,7 @@ export type SettledLine = {
   uom?: string;
   rate: number;
   stock: { quantity: number; unit: string };
-  /** "10", "2 BOX (24 PCS)", "500 g = 0.5 KG": what the person checks. */
+  /** "10 KG", "2 BOX (24 PCS)", "500 g = 0.5 KG": what the person checks. */
   shown: string;
 };
 type Found = ReadLine & { found: FoundProduct };
@@ -112,6 +112,6 @@ function inStock(l: Found, quantity: number, unit: string | null): { settled: Om
   if (got.how === 'unit') return { settled: { ...base, uom: got.unit, stock: got.stock, shown: `${got.quantity} ${got.unit} (${got.stock.quantity} ${got.stock.unit})` }, uom: got.unit, factor: got.factor, measure: false };
   const stock = { quantity: got.quantity, unit: got.unit };
   return got.how === 'same'
-    ? { settled: { ...base, stock, shown: `${got.quantity}` }, factor: 1, measure: false }
+    ? { settled: { ...base, stock, shown: `${got.quantity} ${got.unit}` }, factor: 1, measure: false }
     : { settled: { ...base, stock, shown: `${quantity} ${unit} = ${got.quantity} ${got.unit}` }, factor: got.factor, measure: got.measure };
 }

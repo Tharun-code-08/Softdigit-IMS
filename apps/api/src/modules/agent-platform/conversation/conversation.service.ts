@@ -251,7 +251,6 @@ export class ConversationService {
     let chat = conversation;
     // When the person sent it, by Meta's clock, if that is earlier than when it reached us.
     const sentAt = inbound.timestamp && inbound.timestamp < inboundMessage.createdAt ? inbound.timestamp : inboundMessage.createdAt;
-    const queued = this.turns.has(link.userId);
     void this.inTurn(link.userId, () => this.links
       .touchLastSeen(link)
       // A tap or a message sent while the last question is still being answered waits for it, rather than being told
@@ -261,7 +260,7 @@ export class ConversationService {
       // with row-level security on, as the file path does, so an answer or an approval can only touch its own data.
       .then(async () => {
         // The turn before this one may have closed the chat ("start fresh"): this message then belongs to the new one.
-        if (queued) chat = await this.movedOn(link, conversation, inboundMessage.id);
+        chat = await this.movedOn(link, conversation, inboundMessage.id);
       })
       .then(() => TenantContext.run({ companyId: link.companyId, inRLSTx: false, systemAccess: false }, () => this.buildReply(link, chat, inbound.text, inboundMessage.id, sentAt).then((reply) => this.withChoices(chat.id, reply))))
       .then(async (reply) => {

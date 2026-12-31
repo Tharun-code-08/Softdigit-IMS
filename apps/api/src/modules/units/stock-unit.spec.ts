@@ -6,7 +6,7 @@ const boxed: UnitFacts = { uom: 'PCS', units: [{ factor: 12, uom: { code: 'BOX',
 
 describe('a quantity as written, in the unit the product is kept in', () => {
   it.each([
-    [kg, 10, null, 10, 'KG'], [kg, 10, 'கிலோ', 10, 'KG'], [kg, 10, 'only', 10, 'KG'], [pcs, 10, 'nos', 10, 'pcs'], [pcs, 10, 'packets', 10, 'pcs'], [{ uom: 'PKT' }, 10, 'nos', 10, 'PKT'], [{ uom: 'BOX' }, 2, 'boxes', 2, 'BOX'],
+    [kg, 10, null, 10, 'KG'], [kg, 10, 'கிலோ', 10, 'KG'], [kg, 10, 'only', 10, 'KG'], [pcs, 10, 'nos', 10, 'pcs'], [pcs, 10, 'UNT', 10, 'pcs'], [pcs, 10, 'PAC', 10, 'pcs'], [pcs, 10, 'packets', 10, 'pcs'], [{ uom: 'PKT' }, 10, 'nos', 10, 'PKT'], [{ uom: 'BOX' }, 2, 'boxes', 2, 'BOX'],
   ] as Array<[UnitFacts, number, string | null, number, string]>)('%j: %s %s is as it stands', (facts, quantity, unit, total, stock) => {
     expect(inStockUnit(facts, quantity, unit)).toEqual({ how: 'same', quantity: total, unit: stock, factor: 1 });
   });

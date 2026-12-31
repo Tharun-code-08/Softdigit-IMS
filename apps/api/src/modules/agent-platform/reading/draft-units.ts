@@ -67,12 +67,25 @@ export const asShown = (draft: ReadingDraft, edits: DraftEdit[]): DraftEdit[] =>
     return line?.said && line.unit ? [edit, { op: 'set' as const, line: line.index, field: 'unit' as const, value: line.unit }] : [edit];
   });
 
+/** The line's price for one stock unit, for a record that is kept in stock units. */
+export const stockRate = (line: DraftLine): number => perUnitMoney((line.rate ?? 0) / (line.rateFactor ?? 1));
+
 /** Before the line's quantity, unit or product changes: back to what was written, so it is worked out afresh. */
 export function editQuantity(line: DraftLine, quantity: number): void {
   if (line.said) line.said.quantity = quantity;
   line.quantity = quantity;
   // Asked how much it is in the stock unit, the answer is in the stock unit.
   if (line.unitAsk?.ask === 'quantity') answerInStockUnit(line, line.unitAsk.unit);
+}
+
+/** How many are in one: also a correction of what was said before, so the price goes back to the one for the whole box first. */
+export function editPack(line: DraftLine, pack: number): void {
+  if (line.said && !line.said.measure && line.rate !== null && !line.rateFromCatalog) {
+    line.rate = perUnitMoney(line.rate * line.said.factor);
+    delete line.rateFactor;
+  }
+  line.pack = pack;
+  delete line.unitAsk;
 }
 
 export function editUnit(line: DraftLine, unit: string | null): void {

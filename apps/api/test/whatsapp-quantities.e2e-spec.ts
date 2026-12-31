@@ -98,6 +98,28 @@ describeDb('WhatsApp: what is saved (e2e)', () => {
     });
   }
 
+  for (const unit of ['pkt', 'packets']) {
+    for (const how of ['tool', 'list'] as const) {
+      it(`goods issue: 2 ${unit} of 24 take 48 out (${how})`, async () => {
+        await shop.say(paste('PURCHASE INWARD', 'Masala - 100 pcs'));
+        await approve(undefined, '');
+        await received('MAS01', 0);
+        const before = await stockOf('MAS01');
+        if (how === 'tool') await shop.call('create_goods_issue', { issue_type: 'Production', items: [{ product_query: 'MAS01', quantity: 2, unit }] });
+        else await shop.say(['GOODS ISSUE', 'Purpose: production', `Masala - 2 ${unit}`].join('\n'));
+        await approve(undefined, '');
+        expect(before - (await stockOf('MAS01'))).toBe(48);
+      });
+    }
+  }
+
+  it('a customer return of 2 boxes is 24 pieces, at the price of a piece', async () => {
+    await shop.call('draft_sales_document_from_message', { action: 'customer_return', customer: 'Asha Stores', lines: [{ name: 'Biscuit', quantity: 2, unit: 'Box', rate: 180 }] });
+    await approve(undefined, '');
+    const row = (await asSystem(() => shop.prisma.customerReturnItem.findFirstOrThrow({ where: { productId: shop.id('BIS01') } })));
+    expect([Number(row.quantity), Number(row.unitPrice)]).toEqual([24, 15]);
+  });
+
   it('a sales order takes a box as a box', async () => {
     const { task } = await shop.call('create_sales_order', { customer_query: 'Asha Stores', items: [{ product_query: 'BIS01', quantity: 2, unit: 'box' }, { product_query: 'SUG01', quantity: 500, unit: 'g' }] });
     await approve(undefined, task?.summary ?? '');

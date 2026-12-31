@@ -33,6 +33,10 @@ describe("a draft's lines in their products' units", () => {
     expect(draftBlockers(d).map((b) => b.text).join()).toContain('how many pcs are in one Box?');
     expect(figures(edit(d, { op: 'set', line: 1, field: 'pack', value: 12 }))).toEqual([24, 'pcs', 10]);
   });
+  it('keeps what the boxes cost when the number in one is corrected', () => {
+    const twelve = edit(settled(draft({ productId: 'pcs', quantity: 2, unit: 'Box', rate: 120 })), { op: 'set', line: 1, field: 'pack', value: 12 });
+    expect(figures(edit(twelve, { op: 'set', line: 1, field: 'pack', value: 10 }))).toEqual([20, 'pcs', 12]);
+  });
   it('asks what the price was for when the quantity is given in another unit instead', () => {
     const d = settled(draft({ productId: 'pcs', quantity: 2, unit: 'Box', rate: 120 }));
     const other = edit(d, { op: 'set', line: 1, field: 'quantity', value: 24 }, { op: 'set', line: 1, field: 'unit', value: 'pcs' });

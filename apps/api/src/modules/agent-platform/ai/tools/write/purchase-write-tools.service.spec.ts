@@ -95,7 +95,7 @@ describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
     expect(result.task_number).toBe(421);
     expect(result.status).toBe('WAITING_APPROVAL');
     expect(result.summary).toContain('Acme Traders');
-    expect(result.summary).toContain('25 × Blue Pen (PEN-01)');
+    expect(result.summary).toMatch(/25 \w+ × Blue Pen \(PEN-01\)/);
 
     expect(h.tasks.createDraft).toHaveBeenCalledWith(
       expect.objectContaining({

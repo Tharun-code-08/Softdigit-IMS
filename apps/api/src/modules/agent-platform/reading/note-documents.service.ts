@@ -8,7 +8,8 @@ import { ReturnsService } from '@/modules/returns/returns.service';
 import { SupplierBillsService } from '@/modules/supplier-bills/supplier-bills.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import { activeLines, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
-import { stockQuantity } from './draft-units';
+import { perUnitMoney } from '@/modules/units/stock-unit';
+import { stockQuantity, stockRate } from './draft-units';
 
 const REASONS: DraftChoice[] = [
   { id: SupplierReturnReasonCode.DAMAGED, label: 'Damaged' },
@@ -196,7 +197,7 @@ export class NoteDocumentsService {
   private async billFields(draft: ReadingDraft, goodsReceiptId: string) {
     const receipt = await this.prisma.goodsReceiptHeader.findUniqueOrThrow({ where: { id: goodsReceiptId }, include: { items: true } });
     // Only where the bill's price differs from what the goods were received at.
-    const price = new Map(activeLines(draft).filter((l) => l.productId && l.rate !== null && !l.rateFromCatalog).map((l) => [l.productId!, l.rate!]));
+    const price = new Map(activeLines(draft).filter((l) => l.productId && l.rate !== null && !l.rateFromCatalog).map((l) => [l.productId!, stockRate(l)]));
     const lineCosts = receipt.items
       .filter((i) => price.has(i.productId) && price.get(i.productId) !== Number(i.purchaseRate))
       .map((i) => ({ grItemId: i.id, unitCost: price.get(i.productId)! }));
@@ -224,7 +225,7 @@ export class NoteDocumentsService {
       if (product.isSerialised || product.expiryTracking === 'MANDATORY') line.problem = 'needs serial numbers or a batch and expiry date: receive it on the Goods receipts page';
       else if (line.rate === null) {
         const price = Number(product.purchasePrice);
-        if (price > 0) Object.assign(line, { rate: price, rateFromCatalog: true });
+        if (price > 0) Object.assign(line, { rate: perUnitMoney(price * (line.rateFactor ?? 1)), rateFromCatalog: true });
         else line.problem = 'the price is missing';
       }
     }
@@ -326,7 +327,7 @@ export class NoteDocumentsService {
       customerId: draft.customer!.id!,
       returnDate: draft.poDate,
       reason: `From photo reading #${draft.readingNumber}`,
-      items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.quantity!, unitPrice: l.rate!, ...(l.unit ? { uom: l.unit } : {}) })),
+      items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: stockQuantity(l), unitPrice: stockRate(l), ...(l.stock?.unit || l.unit ? { uom: l.stock?.unit ?? l.unit } : {}) })),
     } as never);
   }
 

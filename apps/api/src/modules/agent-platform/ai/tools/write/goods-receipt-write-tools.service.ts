@@ -579,7 +579,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     }
     const lines: ResolvedLine[] = settled.map((l, i) => {
       const batchNumber = typeof l.raw.batch_number === 'string' && l.raw.batch_number.trim() ? l.raw.batch_number.trim() : undefined;
-      return { productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.uom ?? l.stock.unit, ...(l.shown === String(l.quantity) ? {} : { shown: l.shown }), purchaseRate: l.rate, ...(batchNumber ? { batchNumber } : {}), ...(expiries[i] ? { expiryDate: expiries[i] } : {}) };
+      return { productId: l.found.id, label: l.label, quantity: l.quantity, uom: l.uom ?? l.stock.unit, shown: l.shown, purchaseRate: l.rate, ...(batchNumber ? { batchNumber } : {}), ...(expiries[i] ? { expiryDate: expiries[i] } : {}) };
     });
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.purchaseRate, 0);

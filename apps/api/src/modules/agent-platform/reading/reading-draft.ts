@@ -1,5 +1,5 @@
 import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
-import { editQuantity, editUnit, forgetUnits, stockQuantity } from './draft-units';
+import { editPack, editQuantity, editUnit, forgetUnits, stockQuantity } from './draft-units';
 import { unitQuestion } from '@/modules/units/stock-unit';
 import { saidExpiry } from '../ai/tools/said-values';
 import { parseCondition, type ReturnCondition } from '@/modules/goods-issues/goods-issue-return-allocation';
@@ -535,8 +535,7 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
         const line = lineOf(next, edit.line);
         if (edit.field === 'quantity') editQuantity(line, positive(edit.value, 'The quantity', isStockFigure(next.action)));
         else if (edit.field === 'pack') {
-          line.pack = positive(edit.value, 'The number in one');
-          delete line.unitAsk;
+          editPack(line, positive(edit.value, 'The number in one'));
         } else if (edit.field === 'expiry') {
           if (next.action !== 'goods_receipt') throw new DraftEditError('Only goods received have an expiry date here.');
           const expiry = saidExpiry(String(edit.value));
