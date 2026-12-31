@@ -50,6 +50,9 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
+        env:
+          # The API's type check needs about 5 GB; Node's own limit on these machines is about 4 GB.
+          NODE_OPTIONS: --max-old-space-size=6144
       - name: Typecheck (web)
         # The web build is plain `vite build`, which strips types without
         # checking them, so type errors would otherwise reach main unnoticed.

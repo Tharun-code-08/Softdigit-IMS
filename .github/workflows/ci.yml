@@ -65,6 +65,9 @@ jobs:
       - name: Build
         # Compiles TypeScript for all workspaces; tsc errors surface here.
         run: npm run build
+        env:
+          # The API's type check needs about 5 GB; Node's own limit on these machines is about 4 GB.
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Typecheck (spec files)
         # nest build uses tsconfig.build.json which excludes **/*spec.ts.

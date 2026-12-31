@@ -161,7 +161,7 @@ export class PublicFormsService {
 
   /** A stranger's files: a few, small, photos or PDF by their content, and scanned or not taken. */
   private async checked(uploads: Upload[]): Promise<TakenFile[]> {
-    if (uploads.length > MOST_FILES || uploads.some((one) => one.buffer.length > MOST_FILE_BYTES)) throw new BadRequestException('Too much');
+    if (!Array.isArray(uploads) || uploads.length > MOST_FILES || uploads.some((one) => one.buffer.length > MOST_FILE_BYTES)) throw new BadRequestException('Too much');
     const files: TakenFile[] = [];
     // An empty file field sends a part without a file.
     for (const upload of uploads.filter((one) => one.buffer.length > 0)) {

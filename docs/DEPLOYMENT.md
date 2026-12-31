@@ -212,7 +212,7 @@ Tenant secrets (#195), webhook signing secrets, the bank and ID numbers of staff
 
 ## Troubleshooting and rollback
 
-**The deploy stops at the build step with `FATAL ERROR ... heap out of memory` (exit 134).** The API compile has outgrown its build heap. `deploy.sh` builds with `BUILD_HEAP_MB` (4608 MB by default; 3072 ran out on 2026-12-18) and rolls the code back by itself; no migration has run at that point. Retry with a larger value, for example `BUILD_HEAP_MB=6144 DEPLOY_SHA=<sha> ./scripts/deploy.sh prod`, but only while the server has the memory and swap for it (the script warns when it does not), and raise the default in the script in a pull request when the need is lasting.
+**The deploy stops at the build step with `FATAL ERROR ... heap out of memory` (exit 134).** The API compile has outgrown its build heap. `deploy.sh` builds with `BUILD_HEAP_MB` (6144 MB by default; 3072 ran out on 2026-12-18) and rolls the code back by itself; no migration has run at that point. Retry with a larger value, for example `BUILD_HEAP_MB=7168 DEPLOY_SHA=<sha> ./scripts/deploy.sh prod`, but only while the server has the memory and swap for it (the script warns when it does not), and raise the default in the script in a pull request when the need is lasting.
 
 1. Read the failed GitHub Actions step and `pm2 logs retail-ims-prod --lines 100`.
 2. Check local health and readiness before restarting or changing services.
