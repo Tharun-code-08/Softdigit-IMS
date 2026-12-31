@@ -33,7 +33,7 @@ export type CrmActionStep =
   | { kind: 'do'; action: 'webhook'; connection: string; path: string };
 export type CrmStep =
   | { kind: 'wait'; minutes: number; workingHours: boolean }
-  | { kind: 'wait_reply'; minutes: number; workingHours: boolean }
+  | { kind: 'wait_reply'; minutes: number; workingHours: boolean; stopIfAnswered?: boolean }
   | { kind: 'if'; all: CrmCondition[]; then: CrmStep[]; otherwise: CrmStep[] }
   | { kind: 'stop' }
   | CrmActionStep;

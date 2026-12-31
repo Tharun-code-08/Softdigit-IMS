@@ -7,6 +7,7 @@ import { ModuleAccessService } from '../../../common/config/module-access.servic
 import { AuditService } from '../../audit/audit.service';
 import { assignableNode } from '../../crm-groups/crm-nodes';
 import { preview, type Preview } from '../automations/automation-preview';
+import { unknownValue } from '../automations/automation-values';
 import { allSteps, stampAutomations, type Automation } from '../automations/automation.schema';
 import type { Facts } from '../automations/automation-steps';
 import { assignees, ruleFor } from '../leads/lead-assignment';
@@ -243,12 +244,10 @@ export class CrmSetupService {
     };
     const members = new Set((await this.prisma.companyMembership.findMany({ where: { companyId, status: MembershipStatus.ACTIVE }, select: { userId: true } })).map((one) => one.userId));
     const workers = new Set((await this.people(companyId)).flatMap((shop) => shop.people.map((one) => one.id)));
-    const stages = next.pipelines.flatMap((pipeline) => pipeline.stages.map((one) => one.key));
     for (const automation of on) {
-      const { type, to } = automation.trigger;
-      if (type === 'status_changed' && to && !next.statuses.some((one) => one.key === to)) refuse(automation, 'there is no such status');
-      if (type === 'deal_stage' && to && !stages.includes(to)) refuse(automation, 'there is no such stage');
-      if (type === 'date_reached' && to !== 'needed_by' && to !== 'expected_on') refuse(automation, 'choose which date starts it');
+      const { type } = automation.trigger;
+      const nothing = unknownValue(automation, next, workers);
+      if (nothing) refuse(automation, nothing);
       const steps = allSteps(automation.steps);
       for (const step of steps) {
         if (step.kind !== 'do') continue;

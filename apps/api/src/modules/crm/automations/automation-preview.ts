@@ -29,7 +29,7 @@ function sayAction(step: ActionStep, setup: CrmSetup, names: Names): string {
   if (step.action === 'points') return `${step.points < 0 ? 'take off' : 'add'} ${Math.abs(step.points)} points`;
   if (step.action === 'approval') return `ask ${names.person(step.approverId)} to say yes: ${step.text}`;
   if (step.action === 'message') return `send the WhatsApp message "${names.template(step.templateId)}", if the lead agreed to it`;
-  return `call the connection ${step.connection}`;
+  return `call the connection ${step.connection}${step.path ? ` at ${step.path}` : ''}`;
 }
 
 /** Walks the steps for a lead like this one. A choice takes the way the lead would take now. */
@@ -45,7 +45,13 @@ export function preview(automation: Automation, facts: Facts, setup: CrmSetup, n
         return false;
       }
       if (step.kind === 'wait') steps.push(`Would wait ${howLong(step.minutes)}${step.workingHours ? ', then for working hours' : ''}`);
-      else if (step.kind === 'wait_reply') steps.push(`Would wait for their answer, up to ${howLong(step.minutes)}`);
+      else if (step.kind === 'wait_reply') {
+        steps.push(`Would wait for their answer, up to ${howLong(step.minutes)}${step.stopIfAnswered ? ', and stop if they answer' : ''}`);
+        if (step.stopIfAnswered && facts.replied) {
+          steps.push('Stops here: they answered');
+          return false;
+        }
+      }
       else if (step.kind === 'if') {
         const yes = step.all.every((one) => holds(one, facts));
         steps.push(`Choice, ${yes ? 'yes' : 'no'}: ${step.all.map((one) => inWords(one, names.person)).join(' and ')}`);
@@ -67,7 +73,7 @@ export function describeAutomation(automation: Automation, setup: CrmSetup, name
         if (step.kind === 'stop') return 'stop';
         if (step.kind === 'if') return `if ${all(step.all)} [${say(step.then) || 'nothing'}] otherwise [${say(step.otherwise) || 'nothing'}]`;
         if (step.kind === 'do') return sayAction(step, setup, names);
-        return `${step.kind === 'wait' ? 'wait' : 'wait for their answer, up to'} ${howLong(step.minutes)}${step.workingHours ? ' (working hours)' : ''}`;
+        return `${step.kind === 'wait' ? 'wait' : 'wait for their answer, up to'} ${howLong(step.minutes)}${step.workingHours ? ' (working hours)' : ''}${step.kind === 'wait_reply' && step.stopIfAnswered ? ', stop if they answer' : ''}`;
       })
       .join(', then ');
   const { type, to } = automation.trigger;

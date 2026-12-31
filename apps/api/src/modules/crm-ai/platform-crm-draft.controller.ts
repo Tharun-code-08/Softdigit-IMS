@@ -35,8 +35,7 @@ export class PlatformCrmDraftController {
       const { setup, choices } = await this.setups.draftContext(companyId, input.data.document);
       const model = (await this.models.hasRoom(companyId, setup.ai.monthlyRuns, new Date())) ? await this.models.ready(companyId) : null;
       if (!model) throw unavailable();
-      const taken = setup.automations.map((one) => one.key);
-      const { answer, away } = await this.models.ask({ companyId, shopId: null, leadId: null, kind: 'ASSIST', model, ...draftPrompt(words, setup, choices), maxTokens: 2000, attempts: 2, parse: (text) => parseDraft(words, text, choices, taken) });
+      const { answer, away } = await this.models.ask({ companyId, shopId: null, leadId: null, kind: 'ASSIST', model, ...draftPrompt(words, setup, choices), maxTokens: 2000, attempts: 2, parse: (text) => parseDraft(words, text, choices, setup) });
       if (away) throw unavailable();
       if (!answer) throw new ConflictException({ code: 'AI_NO_DRAFT', message: 'The AI did not draw something that can be used. Say it another way, or build it by hand.' });
       return 'cannot' in answer ? { automation: null, reason: answer.cannot } : { automation: answer.automation, reason: null };

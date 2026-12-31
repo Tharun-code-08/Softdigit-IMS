@@ -19,6 +19,10 @@ describe('what a draft changes', () => {
     expect(changesBetween(automation(60, 't1'), automation(120, 't1'), names)).toEqual(said('Hello: when a new lead arrives: wait 2 hours, then send the WhatsApp message "First hello", if the lead agreed to it'));
     expect(changesBetween(automation(60, 't1'), automation(60, 't2'), names)).toEqual(said('Hello: when a new lead arrives: wait 1 hour, then send the WhatsApp message "Second hello", if the lead agreed to it'));
   });
+  it('shows a changed address of a call to another system', () => {
+    const call = (path: string) => ({ ...STARTER_SETUP, automations: [{ key: 'a', name: 'Tell', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'do' as const, action: 'webhook' as const, connection: 'sheet', path }] }] });
+    expect(changesBetween(call('/old'), call('/new'))).toHaveLength(1);
+  });
   it('speaks in names', () => {
     const draft = { ...STARTER_SETUP, assignment: [{ shopIds: ['s1'], cities: [], productGroups: [], userIds: ['u1', 'u2'] }] };
     expect(changesBetween(STARTER_SETUP, draft, new Map([['s1', 'Chennai'], ['u1', 'Priya'], ['u2', 'Arun']]))).toEqual([{ question: 'Who receives which lead?', live: 'Nothing', draft: '1. Chennai to Priya and Arun, in turn' }]);

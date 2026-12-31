@@ -143,7 +143,7 @@ export type ActionStep =
   | { kind: 'do'; action: 'webhook'; connection: string; path: string };
 export type AutomationStep =
   | { kind: 'wait'; minutes: number; workingHours: boolean }
-  | { kind: 'wait_reply'; minutes: number; workingHours: boolean }
+  | { kind: 'wait_reply'; minutes: number; workingHours: boolean; stopIfAnswered?: boolean }
   | { kind: 'if'; all: Condition[]; then: AutomationStep[]; otherwise: AutomationStep[] }
   | { kind: 'stop' }
   | ActionStep;

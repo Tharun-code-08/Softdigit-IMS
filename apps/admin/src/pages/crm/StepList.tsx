@@ -124,6 +124,12 @@ export function StepList({ steps, name, depth, setup, choices, onChange }: { ste
                     <input type="checkbox" checked={step.workingHours} onChange={(event) => change({ ...step, workingHours: event.target.checked })} />
                     Go on in working hours only
                   </label>
+                  {step.kind === 'wait_reply' && (
+                    <label className="flex items-center gap-1.5 text-sm text-slate-700">
+                      <input type="checkbox" checked={step.stopIfAnswered ?? false} onChange={(event) => change({ ...step, stopIfAnswered: event.target.checked })} />
+                      Stop here if they answer
+                    </label>
+                  )}
                 </div>
               )}
               {step.kind === 'do' && (

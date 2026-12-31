@@ -202,7 +202,8 @@ describe('automations', () => {
     const steps = [{ kind: 'wait' as const, minutes: 2880, workingHours: false }];
     const plain = { key: 'plain', name: 'Plain', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps };
     const not = { ...plain, key: 'not', name: 'Not walk-in', when: [{ field: 'source' as const, is: 'not' as const, value: 'walk_in' }] };
-    live = setup({ features: { ...setup().document.features, automations: true }, automations: [plain, not] }, ['automations']);
+    const open_ended = { ...plain, key: 'open_ended', name: 'Either way', steps: [{ kind: 'wait_reply' as const, minutes: 60, workingHours: false }] };
+    live = setup({ features: { ...setup().document.features, automations: true }, automations: [plain, not, open_ended] }, ['automations']);
     answerGet(api.get, { '/crm/setup': () => live, '/crm/automations/choices': { people: [], templates: [], connections: [] } });
     open();
     const panel = await part('Automations');
@@ -212,6 +213,7 @@ describe('automations', () => {
     expect(time).toHaveValue(3);
     expect(within(panel).getByRole('combobox', { name: 'step 1 of Plain, time, unit' })).toHaveTextContent('days');
     expect(within(panel).queryByRole('combobox', { name: 'Which leads Not walk-in is for' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('combobox', { name: 'Add a step to Either way' })).not.toBeInTheDocument();
   });
 
   it('only switches what has choices inside it, and hides all of it while the feature is off', async () => {

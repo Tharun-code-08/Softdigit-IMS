@@ -161,16 +161,22 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
 
   private async wait(tx: Tx, run: CrmAutomationRun, step: Extract<Step, { kind: 'wait' | 'wait_reply' }>, pinned: CrmSetup, live: CrmSetup, now: Date): Promise<'AGAIN' | 'STOP'> {
     const forReply = step.kind === 'wait_reply';
+    const stops = step.kind === 'wait_reply' && step.stopIfAnswered === true;
     const waiting = run.waitingFor === (forReply ? 'reply' : 'time');
     if (waiting) {
-      if (forReply) await this.write(tx, run, step.kind, 'DONE', (await repliedSince(tx, run.leadId, run.waitingSince!)) ? 'They answered' : 'No answer in time');
+      if (forReply) {
+        const answered = await repliedSince(tx, run.leadId, run.waitingSince!);
+        await this.write(tx, run, step.kind, 'DONE', answered ? (stops ? 'They answered: nothing more to do' : 'They answered') : 'No answer in time');
+        if (answered && stops) return this.end(tx, { ...run, seq: run.seq + 1 }, 'DONE', null);
+      }
       await this.move(tx, forReply ? { ...run, seq: run.seq } : { ...run, seq: run.seq - 1 });
       return 'AGAIN';
     }
     // An answer counts from the message it answers, also one that came before this wait began.
     const since = forReply ? ((await tx.crmAutomationStep.findFirst({ where: { runId: run.id, what: 'message', state: 'DONE' }, orderBy: { seq: 'desc' }, select: { createdAt: true } }))?.createdAt ?? run.createdAt) : null;
     if (since && (await repliedSince(tx, run.leadId, since))) {
-      await this.write(tx, run, step.kind, 'DONE', 'They had answered already');
+      await this.write(tx, run, step.kind, 'DONE', stops ? 'They had answered already: nothing more to do' : 'They had answered already');
+      if (stops) return this.end(tx, { ...run, seq: run.seq + 1 }, 'DONE', null);
       await this.move(tx, run, { waitingSince: since });
       return 'AGAIN';
     }

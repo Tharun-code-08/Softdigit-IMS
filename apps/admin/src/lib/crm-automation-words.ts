@@ -44,7 +44,8 @@ export const STEP_NAMES: Record<StepChoice, string> = {
 export const choiceOf = (step: CrmStep): StepChoice => (step.kind === 'do' ? step.action : step.kind);
 
 export function newStep(choice: StepChoice): CrmStep {
-  if (choice === 'wait' || choice === 'wait_reply') return { kind: choice, minutes: 1440, workingHours: false };
+  if (choice === 'wait') return { kind: choice, minutes: 1440, workingHours: false };
+  if (choice === 'wait_reply') return { kind: choice, minutes: 1440, workingHours: false, stopIfAnswered: true };
   if (choice === 'if') return { kind: 'if', all: [{ field: 'replied', is: 'equals', value: 'no' }], then: [], otherwise: [] };
   if (choice === 'stop') return { kind: 'stop' };
   if (choice === 'assign') return { kind: 'do', action: 'assign', to: 'rule' };

@@ -61,8 +61,8 @@ export type ActionStep = z.infer<typeof actionSchema>;
 
 export type Step =
   | { kind: 'wait'; minutes: number; workingHours: boolean }
-  /** Until they answer, or for this long. */
-  | { kind: 'wait_reply'; minutes: number; workingHours: boolean }
+  /** Until they answer, or for this long. With `stopIfAnswered` the rest is only for who did not answer. */
+  | { kind: 'wait_reply'; minutes: number; workingHours: boolean; stopIfAnswered?: boolean }
   | { kind: 'if'; all: Condition[]; then: Step[]; otherwise: Step[] }
   | { kind: 'stop' }
   | ActionStep;
@@ -70,7 +70,7 @@ export type Step =
 export const stepSchema: z.ZodType<Step> = z.lazy(() =>
   z.union([
     z.strictObject({ kind: z.literal('wait'), minutes, workingHours: z.boolean().default(false) }),
-    z.strictObject({ kind: z.literal('wait_reply'), minutes, workingHours: z.boolean().default(false) }),
+    z.strictObject({ kind: z.literal('wait_reply'), minutes, workingHours: z.boolean().default(false), stopIfAnswered: z.boolean().optional() }),
     z.strictObject({ kind: z.literal('if'), all: z.array(conditionSchema).min(1).max(5), then: z.array(stepSchema).max(20), otherwise: z.array(stepSchema).max(20).default([]) }),
     z.strictObject({ kind: z.literal('stop') }),
     actionSchema,

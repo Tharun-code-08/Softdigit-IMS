@@ -16,7 +16,7 @@ export const TRIGGERS: Record<TriggerType, string> = {
   order_created: 'An order is made',
 };
 
-export const STEPS = { wait: 'Wait', wait_reply: 'Wait for their answer', assign: 'Give the lead to somebody', status: 'Change the status', task: 'Plan a follow-up', notify: 'Tell a person', label: 'Add a label', message: 'Send a WhatsApp message' } as const;
+export const STEPS = { wait: 'Wait', wait_reply: 'Wait, and go on only if they do not answer', assign: 'Give the lead to somebody', status: 'Change the status', task: 'Plan a follow-up', notify: 'Tell a person', label: 'Add a label', message: 'Send a WhatsApp message' } as const;
 export type StepChoice = keyof typeof STEPS;
 
 /** The conditions the owner's form can set. */
@@ -29,11 +29,13 @@ export function isSimple({ when, steps, trigger }: Automation): boolean {
   const shown = (one: Condition) => one.field in (ONLY satisfies Partial<Record<ConditionField, string>>) && one.is === (one.field === 'budget' ? 'at_least' : 'equals');
   if (when.length > 1 || (when[0] && !shown(when[0]))) return false;
   if (trigger.type === 'deal_stage' || (trigger.type === 'date_reached' && trigger.to !== 'needed_by')) return false;
-  return steps.every((step) => (step.kind === 'do' ? step.action in STEPS : step.kind === 'wait' || step.kind === 'wait_reply'));
+  // A wait that goes on whether or not they answered needs a choice after it, which this form does not have.
+  return steps.every((step) => (step.kind === 'do' ? step.action in STEPS : step.kind === 'wait' || (step.kind === 'wait_reply' && step.stopIfAnswered === true)));
 }
 
 export function newStep(choice: StepChoice): AutomationStep {
-  if (choice === 'wait' || choice === 'wait_reply') return { kind: choice, minutes: 1440, workingHours: true };
+  if (choice === 'wait') return { kind: choice, minutes: 1440, workingHours: true };
+  if (choice === 'wait_reply') return { kind: choice, minutes: 120, workingHours: true, stopIfAnswered: true };
   if (choice === 'assign') return { kind: 'do', action: 'assign', to: 'rule' };
   if (choice === 'status') return { kind: 'do', action: 'status', statusKey: '' };
   if (choice === 'task') return { kind: 'do', action: 'task', title: 'Call them', inMinutes: 60 };
