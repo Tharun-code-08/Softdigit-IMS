@@ -66,7 +66,9 @@ describe('the deal page', () => {
     open();
     await loaded();
     fireEvent.click(screen.getByRole('button', { name: 'Change owner' }));
-    choose(await screen.findByRole('combobox', { name: 'New owner' }), 'Arun M');
+    // The list is read when it is asked for.
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'New owner' })).toBeEnabled());
+    choose(screen.getByRole('combobox', { name: 'New owner' }), 'Arun M');
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/owner', { ownerId: 'u-arun' }));
   });
 
