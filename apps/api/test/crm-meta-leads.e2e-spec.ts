@@ -215,6 +215,8 @@ describe('CRM leads from Facebook and Instagram forms (e2e)', () => {
     const form = await inCompany(other, () => other.prisma.crmForm.findUniqueOrThrow({ where: { id: hooked } }));
     await app.get(IntakeService, { strict: false }).keep({ form, via: 'HOOK', externalId: randomUUID(), typed: { name: 'Direct', phone: `+91${direct}`, email: null, city: null, message: null, answers: [], campaign: null, ticks: [], textVersion: null } });
     await work();
+    // The queue's own worker may be the one holding it.
+    for (let tries = 0; tries < 100 && (await leadsOf(other, direct)).length === 0; tries += 1) await new Promise((done) => setTimeout(done, 100));
     expect(await leadsOf(other, direct)).toHaveLength(1);
     expect(await leadsOf(crm, first)).toEqual([]);
     meta.state.mode = 'ok';

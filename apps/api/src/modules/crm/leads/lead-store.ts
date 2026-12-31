@@ -4,7 +4,7 @@ import type { CrmSetup } from '../setup/crm-setup.schema';
 import { FACT_RULE, isQualified, statusAfter, statusOf, type Answers, type LeadFact } from './lead-status';
 
 type Tx = Prisma.TransactionClient;
-export type EventData = Record<string, string | number | boolean | null>;
+export type EventData = Prisma.InputJsonObject;
 
 /** Reads the lead and keeps others from changing it until the transaction ends. */
 export async function lockLead(tx: Tx, id: string): Promise<CrmLead | null> {
