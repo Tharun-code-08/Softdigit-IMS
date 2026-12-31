@@ -5,10 +5,9 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
-import { PrismaService } from '../../prisma/prisma.service';
-import { allowanceMonthStart } from '../agent-platform/ai/usage/india-time';
 import { InboxService } from '../crm/inbox/inbox.service';
 import { CrmFeature, CrmFeatureGuard } from '../crm/setup/crm-feature.guard';
+import { assertFeature } from '../crm/setup/crm-features';
 import { assistPrompt, parseAssist, unsafeReply, type AssistKind } from './chat';
 import { CrmModelService } from './model.service';
 
@@ -29,7 +28,6 @@ const unavailable = () => new ConflictException({ code: 'AI_UNAVAILABLE', messag
 @Controller('crm/inbox')
 export class CrmAssistController {
   constructor(
-    private readonly prisma: PrismaService,
     private readonly inbox: InboxService,
     private readonly models: CrmModelService,
   ) {}
@@ -38,15 +36,15 @@ export class CrmAssistController {
   @Post(':id/assist')
   @HttpCode(200)
   async assist(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() { kind, messageId, to }: ChatAssistDto) {
-    const chat = await this.inbox.words(user, id);
+    const chat = await this.inbox.words(user, id, messageId);
+    assertFeature(chat.setup, 'inbox');
     const said = chat.messages.filter((one) => one.body).map((one) => ({ from: one.direction === 'IN' ? ('person' as const) : ('us' as const), text: one.body }));
-    const message = chat.messages.find((one) => one.id === messageId)?.body;
+    const message = chat.picked?.body;
     if (kind === 'translate' && !message) throw new BadRequestException('There are no words to translate in this message');
     if (kind === 'reply' && chat.ended) throw new ConflictException({ code: 'HANDED_OVER', message: 'This chat was handed to another shop' });
     if (said.length === 0) throw new BadRequestException('There are no words in this chat');
 
-    const used = await this.prisma.crmAiRun.count({ where: { companyId: chat.companyId, createdAt: { gte: allowanceMonthStart(new Date()) } } });
-    const model = used < chat.setup.ai.monthlyRuns ? await this.models.ready(chat.companyId) : null;
+    const model = (await this.models.hasRoom(chat.companyId, chat.setup.ai.monthlyRuns, new Date())) ? await this.models.ready(chat.companyId) : null;
     if (!model) throw unavailable();
     const prompt = assistPrompt(kind, kind === 'translate' ? { message: message!, to: to! } : { shopName: chat.shopName, messages: said });
     const { answer } = await this.models.ask({ companyId: chat.companyId, shopId: chat.shopId, leadId: null, kind: 'ASSIST', model, ...prompt, maxTokens: 800, attempts: 1, parse: parseAssist });

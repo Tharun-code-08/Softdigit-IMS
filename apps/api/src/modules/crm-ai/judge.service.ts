@@ -1,22 +1,20 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
 import { isCompanySuspended } from '../../common/auth/company-suspension';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import { DEFAULT_TIME_ZONE, calendarDateIn, toDateOnly } from '../../common/utils/business-date';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { allowanceDayStart, allowanceMonthStart } from '../agent-platform/ai/usage/india-time';
+import { allowanceDayStart } from '../agent-platform/ai/usage/india-time';
 import { CrmSetupService } from '../crm/setup/crm-setup.service';
 import { judgementPrompt, parseJudgement, PROMPT_VERSION, type Enquiry, type Judgement } from './judgement';
-import { CrmModelService } from './model.service';
+import { CrmModelService, companyADay } from './model.service';
 import { marksOf, pointsOf, temperatureOf } from './scoring';
 
 /** Leads of one company taken in one turn, so that a company with many does not hold up the others. */
 const PER_TURN = 20;
 /** Calls to the model, retries counted: for one lead in a day, and for a company in a day. */
 const LEAD_A_DAY = 6;
-const companyADay = (monthly: number) => Math.max(40, Math.ceil(monthly / 10));
 const MINUTE = 60_000;
 /** While a lead is being judged nobody else takes it; after a crash it comes up again. */
 const HELD_MS = 10 * MINUTE;
@@ -70,8 +68,8 @@ export class CrmJudgeService {
     });
     if (!lead) return null;
 
-    const since = (from: Date, more: Prisma.CrmAiRunWhereInput = {}) => this.prisma.crmAiRun.count({ where: { companyId, createdAt: { gte: from }, ...more } });
-    const [month, day, ofLead] = [await since(allowanceMonthStart(now)), await since(allowanceDayStart(now)), await since(allowanceDayStart(now), { leadId: id, kind: 'JUDGE' })];
+    const { month, day } = await this.models.used(companyId, now);
+    const ofLead = await this.prisma.crmAiRun.count({ where: { companyId, leadId: id, kind: 'JUDGE', createdAt: { gte: allowanceDayStart(now) } } });
     const { monthlyRuns } = setup.ai;
     // The month is used up: the lead stays "not judged" rather than waiting in the queue for weeks.
     if (month >= monthlyRuns) return null;

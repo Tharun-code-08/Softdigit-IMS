@@ -142,7 +142,7 @@ export const assistPrompt = (kind: AssistKind, input: { shopName: string; messag
 });
 export const parseAssist = (text: string): string | null => text.trim().slice(0, 2000) || null;
 
-const NOTES: Record<Handover | 'QUIET' | 'WINDOW' | 'FAILED', string> = {
+const NOTES: Record<Handover | 'QUIET' | 'WINDOW' | 'FAILED' | 'UNKNOWN' | 'FIRST', string> = {
   ASKED: 'The person asked for a person.',
   UPSET: 'The person seems unhappy.',
   ORDER: 'They ask about an order.',
@@ -154,6 +154,8 @@ const NOTES: Record<Handover | 'QUIET' | 'WINDOW' | 'FAILED', string> = {
   QUIET: 'No answer from them for a while.',
   WINDOW: 'The 24 hours are over.',
   FAILED: 'The AI could not answer.',
+  UNKNOWN: 'WhatsApp did not say whether the last message went.',
+  FIRST: 'The first message could not be sent.',
 };
 export type Why = keyof typeof NOTES;
 

@@ -9,8 +9,11 @@ import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provid
 import type { AiConversationRequest, AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
 import { CrmChatService } from '../src/modules/crm-ai/chat.service';
 import { CRM_AI_CHAT_QUEUE } from '../src/modules/crm-ai/chat.jobs';
+import { IntakeService } from '../src/modules/crm/forms/intake.service';
+import { TemplatesService } from '../src/modules/crm/inbox/templates.service';
+import * as turnstile from '../src/common/security/turnstile';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
-import { MetaGraphClient } from '../src/modules/whatsapp-business/meta-graph.client';
+import { MetaGraphClient, MetaGraphError } from '../src/modules/whatsapp-business/meta-graph.client';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
@@ -26,7 +29,9 @@ describe('the AI in the CRM inbox (e2e)', () => {
   let number: string;
   const sent: Array<{ to: string; body: string }> = [];
   let asked: AiConversationRequest[] = [];
-  let says: () => string;
+  let says: () => string | Promise<string>;
+  const templates: Array<{ to: string; name: string }> = [];
+  let send: jest.SpyInstance;
   const saved: Record<string, string | undefined> = {};
   jest.setTimeout(240_000);
 
@@ -57,15 +62,24 @@ describe('the AI in the CRM inbox (e2e)', () => {
     for (const [key, value] of Object.entries({ WHATSAPP_APP_SECRET: APP_SECRET, SMTP_CREDENTIALS_KEY: 'e2e-credentials-key-for-inbox' })) { saved[key] = process.env[key]; process.env[key] = value; }
     app = await createE2eApp();
     await app.get<Queue>(getQueueToken(CRM_AI_CHAT_QUEUE), { strict: false }).pause();
-    jest.spyOn(app.get(MetaGraphClient, { strict: false }), 'sendText').mockImplementation(async (_n, _t, address, body) => {
+    const graph = app.get(MetaGraphClient, { strict: false });
+    send = jest.spyOn(graph, 'sendText').mockImplementation(async (_n, _t, address, body) => {
       sent.push({ to: address, body });
       return `wamid.out-${randomUUID()}`;
     });
+    jest.spyOn(graph, 'sendTemplate').mockImplementation(async (_n, _t, address, name) => {
+      templates.push({ to: address, name });
+      return `wamid.tpl-${randomUUID()}`;
+    });
+    jest.spyOn(app.get(TemplatesService, { strict: false }), 'asOfNow').mockImplementation(async (row) => row);
+    process.env.TURNSTILE_SITE_KEY = 'site-key';
+    process.env.TURNSTILE_SECRET_KEY = 'secret-key';
+    jest.spyOn(turnstile, 'verifyTurnstile').mockResolvedValue(undefined);
     const provider = app.get<AiProvider>(AI_PROVIDER, { strict: false });
     jest.spyOn(provider, 'isConfigured').mockReturnValue(true);
     jest.spyOn(provider, 'runConversation').mockImplementation(async (one) => {
       asked.push(one);
-      const text = says();
+      const text = await says();
       one.onUsage?.({ model: one.model, provider: 'fake', inputTokens: 300, outputTokens: 60, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, attempt: 1, round: 0, estimated: false });
       return { text, model: one.model } as never;
     });
@@ -82,9 +96,11 @@ describe('the AI in the CRM inbox (e2e)', () => {
     await app.get<Queue>(getQueueToken(CRM_AI_CHAT_QUEUE), { strict: false }).resume();
     await app.close();
   });
-  beforeEach(() => {
+  beforeEach(async () => {
     asked = [];
     says = model();
+    // A chat an earlier test left waiting would take this test's turn.
+    if (E2E_DB_ENABLED) await db(() => crm.prisma.crmPeriod.updateMany({ where: { companyId: crm.owner.companyId, aiState: 'ON' }, data: { aiState: 'OFF', aiDueAt: null } }));
   });
 
   it('answers a new enquiry, says it is the assistant, and asks', async () => {
@@ -230,6 +246,123 @@ describe('the AI in the CRM inbox (e2e)', () => {
     await assist(400, { kind: 'translate', to: 'ta' });
     // Somebody of another shop does not reach the chat.
     await assist(404, { kind: 'summary' }, await crm.person('Meera', crm.shopB));
+  });
+
+  const notices = (periodId: string) => db(() => crm.prisma.outboxEvent.count({ where: { aggregateId: periodId, eventType: 'crm.chat-waiting' } }));
+
+  it('counts a send that got no answer as not sent, and calls a person', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const from = somebody();
+    await writes(from, 'I need 20 office chairs');
+    const before = await notices((await chat(from)).id);
+    send.mockImplementationOnce(async () => { throw new Error('socket hang up'); });
+    await turn();
+    const after = await chat(from);
+    expect(after).toMatchObject({ aiState: 'HANDED', aiNote: expect.stringContaining('did not say'), waitingSince: expect.any(Date) });
+    expect(after.messages.at(-1)!.status).toBe('UNKNOWN');
+    expect(after.lead!.statusKey).not.toBe('attempting');
+    expect(await notices(after.id)).toBeGreaterThan(before);
+  });
+
+  it('can be given back after a quiet time and after a message WhatsApp refused', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const quiet = somebody();
+    await writes(quiet, 'I need 20 office chairs');
+    await turn();
+    const { id } = await chat(quiet);
+    await db(() => crm.prisma.crmMessage.updateMany({ where: { periodId: id }, data: { createdAt: new Date(Date.now() - 6 * 3600_000) } }));
+    await crm.call(priya.token, 'post', `/crm/inbox/${id}/ai`, 200, { on: true });
+    await turn();
+    expect((await chat(quiet)).aiState).toBe('ON');
+
+    const refused = somebody();
+    send.mockImplementationOnce(async () => { throw new MetaGraphError('refused', 400); });
+    await writes(refused, 'I need 20 office chairs');
+    await turn();
+    const held = await chat(refused);
+    expect(held).toMatchObject({ aiState: 'HANDED', waitingSince: expect.any(Date) });
+    await crm.call(priya.token, 'post', `/crm/inbox/${held.id}/ai`, 200, { on: true });
+    await turn();
+    expect(to(refused)).toHaveLength(1);
+    expect((await chat(refused)).aiState).toBe('ON');
+  });
+
+  it('sends nothing when the chat was resolved while the reply was written', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const from = somebody();
+    await writes(from, 'I need 20 office chairs');
+    const { id } = await chat(from);
+    says = async () => {
+      await db(() => crm.prisma.crmPeriod.update({ where: { id }, data: { state: 'RESOLVED' } }));
+      return model()() as string;
+    };
+    await turn();
+    expect(to(from)).toEqual([]);
+  });
+
+  it('hands every chat to staff once the day has had its share of calls', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await crm.publish({ ai: { ...STARTER_SETUP.ai, monthlyRuns: 400 } });
+    await db(() => crm.prisma.crmAiRun.createMany({ data: Array.from({ length: 40 }, () => ({ companyId: crm.owner.companyId, kind: 'JUDGE', model: 'used' })) }));
+    const from = somebody();
+    await writes(from, 'I need 20 office chairs');
+    await turn();
+    expect(to(from)).toEqual([]);
+    const after = await chat(from);
+    expect(after.aiState).toBe('HANDED');
+    await crm.call(priya.token, 'post', `/crm/inbox/${after.id}/assist`, 409, { kind: 'summary' });
+    await db(() => crm.prisma.crmAiRun.deleteMany({ where: { companyId: crm.owner.companyId, model: 'used' } }));
+    await crm.publish({ ai: STARTER_SETUP.ai });
+  });
+
+  it('keeps the staff tools away from colleagues, other companies, and a switched-off inbox', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const from = somebody();
+    await writes(from, 'I need 20 office chairs');
+    const { id } = await chat(from);
+    const assist = (status: number, token: string) => crm.call(token, 'post', `/crm/inbox/${id}/assist`, status, { kind: 'summary' });
+    await assist(404, (await crm.person('Colleague')).token);
+    const other = await crmCompany(app);
+    await other.publish({ features: on });
+    await assist(404, other.owner.token);
+    await crm.publish({ features: { ...on, inbox: false } });
+    await assist(403, priya.token);
+    await crm.publish({ features: on });
+  });
+
+  it('writes first to somebody who ticked for it on a form, and answers when they reply', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const template = await db(() => crm.prisma.crmWaTemplate.create({ data: { companyId: crm.owner.companyId, wabaId: `waba-${number}`, title: 'Hello', name: `hello_${digits(6)}`, language: 'en', category: 'UTILITY', body: 'Thank you for your enquiry. May we ask a few questions?', status: 'APPROVED' } }));
+    await crm.publish({ features: { ...on, forms: true }, ai: { ...STARTER_SETUP.ai, firstTemplate: template.id } });
+    const ticks = [{ channel: 'WHATSAPP', purpose: 'SERVICE', text: 'Answer me on WhatsApp' }];
+    const made = await crm.call(crm.owner.token, 'post', '/crm/forms', 201, { name: `Form ${digits(6)}`, shopId: crm.shopA, active: true, content: { title: 'Ask us', ticks } });
+    const url = ((await crm.call(crm.owner.token, 'get', '/crm/forms', 200)).forms.find((one: Json) => one.id === made.id) as Json).path as string;
+    const fills = async (phone: string, more: Record<string, string>) => {
+      expect((await request(app.getHttpServer()).post(url).type('form').send({ nonce: randomUUID(), v: '1', 'cf-turnstile-response': 'ok', name: 'Meena', phone, message: 'Chairs', ...more })).status).toBe(200);
+      for (let tries = 0; tries < 50; tries += 1) {
+        await app.get(IntakeService, { strict: false }).sweep();
+        if ((await db(() => crm.prisma.crmSubmission.count({ where: { companyId: crm.owner.companyId, state: 'NEW', attempts: 0 } }))) === 0) return;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+    };
+    const silent = somebody();
+    const agreed = somebody();
+    await fills(silent, {});
+    await fills(agreed, { tick0: 'yes' });
+    await turn();
+    await turn();
+    expect(templates.filter((one) => one.to === silent)).toEqual([]);
+    expect(templates.filter((one) => one.to === agreed)).toEqual([{ to: agreed, name: template.name }]);
+    const opened = await chat(agreed);
+    expect(opened).toMatchObject({ aiState: 'ON', waitingSince: null });
+    expect(opened.lead!.statusKey).toBe('attempting');
+
+    says = model({ reply: 'What budget do you have in mind?' });
+    await writes(agreed, 'Yes, go ahead');
+    await turn();
+    expect(to(agreed)).toEqual([expect.stringMatching(/^Hello, I am .+'s assistant\. What budget do you have in mind\?$/)]);
+    expect((await chat(agreed)).lead!.statusKey).toBe('contacted');
+    await crm.publish({ features: on, ai: STARTER_SETUP.ai });
   });
 
   it('leaves every chat to staff while it is switched off', async () => {

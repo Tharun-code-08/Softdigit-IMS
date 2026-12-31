@@ -183,13 +183,15 @@ export class InboxService {
   }
 
   /** A chat's words as this person may read them, oldest first, for the AI's help beside the chat. */
-  async words(user: RequestUser, id: string) {
+  async words(user: RequestUser, id: string, messageId?: string) {
     const { scope, setup, row } = await this.visible(user, id);
     const [messages, shop] = await Promise.all([
       this.prisma.crmMessage.findMany({ where: { companyId: scope.companyId, direction: { not: 'NOTE' }, status: { not: 'FAILED' }, ...this.shown(row) }, orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 60, select: { id: true, direction: true, body: true } }),
       row.shopId ? this.prisma.shop.findUnique({ where: { id: row.shopId }, select: { shopName: true } }) : null,
     ]);
-    return { setup, companyId: scope.companyId, shopId: row.shopId, ended: row.endedAt !== null, shopName: shop?.shopName ?? '', messages: messages.reverse() };
+    // The one to translate may be older than these.
+    const picked = messageId ? await this.prisma.crmMessage.findFirst({ where: { companyId: scope.companyId, id: messageId, ...this.shown(row) }, select: { body: true } }) : null;
+    return { picked, setup, companyId: scope.companyId, shopId: row.shopId, ended: row.endedAt !== null, shopName: shop?.shopName ?? '', messages: messages.reverse() };
   }
 
   /** The messages of this part, and of the parts before it when a manager shared them. */

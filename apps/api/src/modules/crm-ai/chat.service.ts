@@ -6,7 +6,7 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { DEFAULT_TIME_ZONE, calendarDateIn, toDateOnly } from '../../common/utils/business-date';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
-import { allowanceDayStart, allowanceMonthStart } from '../agent-platform/ai/usage/india-time';
+import { allowanceDayStart } from '../agent-platform/ai/usage/india-time';
 import { ChatDeskService } from '../crm/inbox/chat-desk.service';
 import { windowOpen } from '../crm/inbox/wa-payload';
 import { openQuestions } from '../crm/leads/lead-status';
@@ -70,10 +70,11 @@ export class CrmChatService {
 
     const talk = chat.messages.filter((one) => one.direction !== 'NOTE' && one.status !== 'FAILED');
     const last = talk.at(-1);
-    if (!last) return this.desk.off(id);
     const pass = async (why: Why) => this.desk.handOver(id, noteOf(why, known(setup, (await this.desk.open(id))!.lead!)));
+    if (!last) return this.first(setup, chat, held, now, pass);
     if (last.direction === 'OUT') {
-      const until = new Date(last.createdAt.getTime() + setup.ai.quietHours * HOUR);
+      // Given back to the AI, the time without an answer starts again.
+      const until = new Date(Math.max(last.createdAt.getTime(), chat.aiSince?.getTime() ?? 0) + setup.ai.quietHours * HOUR);
       return until <= now ? pass('QUIET') : this.desk.wait(id, held, until);
     }
     if (!windowOpen(conversation.lastInboundAt, now)) return pass('WINDOW');
@@ -84,8 +85,9 @@ export class CrmChatService {
     const theirs = talk.filter((one) => one.direction === 'IN');
     const unanswered = talk.slice(talk.map((one) => one.direction).lastIndexOf('OUT') + 1);
     const lines = LINES[languageOf(last.body || theirs.map((one) => one.body).join(' '))];
-    const intro = talk.some((one) => one.byAi) ? null : lines.intro(chat.shop.shopName);
-    const say = (parts: (string | null | false)[]) => this.desk.send(id, account, conversation.address, parts.filter(Boolean).join(' '), last);
+    // The first message to a form lead does not say who is writing.
+    const intro = talk.some((one) => one.byAi && one.kind === 'text') ? null : lines.intro(chat.shop.shopName);
+    const say = (parts: (string | null | false)[]) => this.desk.sendText(id, account, conversation.address, parts.filter(Boolean).join(' '), last);
     const leave = async (why: Why) => {
       const sent = await say([intro, lines.handover]);
       if (sent === 'OVERTAKEN') return;
@@ -96,9 +98,8 @@ export class CrmChatService {
     // A voice note or a file is for a person: the AI reads neither.
     if (unanswered.some((one) => !WRITTEN.includes(one.kind))) return leave('FILE');
 
-    const runs = (from: Date, more = {}) => this.prisma.crmAiRun.count({ where: { companyId, createdAt: { gte: from }, ...more } });
-    if ((await runs(allowanceDayStart(now), { leadId: lead.id, kind: 'CHAT' })) >= CHAT_A_DAY) return leave('LIMIT');
-    const model = (await runs(allowanceMonthStart(now))) < setup.ai.monthlyRuns ? await this.models.ready(companyId) : null;
+    if ((await this.prisma.crmAiRun.count({ where: { companyId, leadId: lead.id, kind: 'CHAT', createdAt: { gte: allowanceDayStart(now) } } })) >= CHAT_A_DAY) return leave('LIMIT');
+    const model = (await this.models.hasRoom(companyId, setup.ai.monthlyRuns, now)) ? await this.models.ready(companyId) : null;
     if (!model) return pass('FAILED');
 
     const unfilled = openQuestions(setup, answersOf(lead)).filter((one) => !one.answered && !chat.aiFilled.includes(one.key));
@@ -127,9 +128,18 @@ export class CrmChatService {
       return pass(why);
     }
     const sent = await say([intro, answer.askedPrice && lines.price, answer.reply]);
-    if (sent === 'FAILED') return pass('FAILED');
     if (sent === 'OVERTAKEN') return;
+    if (sent !== 'SENT') return pass(sent === 'UNKNOWN' ? 'UNKNOWN' : 'FAILED');
     await this.desk.answered(setup, id, lead.id);
     await this.desk.wait(id, held, new Date(now.getTime() + setup.ai.quietHours * HOUR), true);
+  }
+
+  private async first(setup: CrmSetup, chat: Chat, held: Date, now: Date, pass: (why: Why) => Promise<void>): Promise<void> {
+    const sent = await this.desk.sendFirst(setup, chat, now).catch(() => 'FAILED' as const);
+    if (sent === 'OVERTAKEN') return;
+    if (sent === 'NOT_ALLOWED') return this.desk.off(chat.id);
+    if (sent !== 'SENT') return pass(sent === 'UNKNOWN' ? 'UNKNOWN' : 'FIRST');
+    await this.desk.answered(setup, chat.id, chat.lead!.id);
+    await this.desk.wait(chat.id, held, new Date(now.getTime() + setup.ai.quietHours * HOUR));
   }
 }

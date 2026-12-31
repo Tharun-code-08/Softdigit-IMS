@@ -73,8 +73,10 @@ export const aiSchema = z.strictObject({
   askLimit: z.number().int().min(1).max(20).default(6),
   /** As long as this without an answer, too. Under 24 hours, while a person can still write freely. */
   quietHours: z.number().int().min(1).max(22).default(4),
+  /** The approved WhatsApp message the AI sends first to a form lead who ticked for it. None: it does not write first. */
+  firstTemplate: z.string().uuid().nullable().default(null),
 });
-const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4 };
+const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
 export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];

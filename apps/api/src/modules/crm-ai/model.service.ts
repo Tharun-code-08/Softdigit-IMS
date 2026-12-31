@@ -5,11 +5,14 @@ import { PlatformHealthService } from '../agent-platform/ai/platform-health.serv
 import type { AiCallUsage, AiProvider } from '../agent-platform/ai/provider/ai-provider.interface';
 import { AI_PROVIDER } from '../agent-platform/ai/provider/ai-provider.token';
 import { AiGuardrailsService } from '../agent-platform/ai/usage/ai-guardrails.service';
+import { allowanceDayStart, allowanceMonthStart } from '../agent-platform/ai/usage/india-time';
 import { callCostMicros, isPriced, microsToCents } from '../agent-platform/ai/usage/model-cost';
 import { UsageLimitService } from '../agent-platform/ai/usage/usage-limit.service';
 import { AiSettingsService } from '../agent-platform/settings/ai-settings.service';
 
 const TIMEOUT_MS = 20_000;
+/** Questions of one company in a day, of every kind together, so that one busy day does not use up the month. */
+export const companyADay = (monthly: number) => Math.max(40, Math.ceil(monthly / 10));
 
 export type Question<T> = {
   companyId: string;
@@ -40,6 +43,17 @@ export class CrmModelService {
     private readonly usage: UsageLimitService,
     private readonly health: PlatformHealthService,
   ) {}
+
+  /** Questions of this company so far, this month and today. */
+  async used(companyId: string, now: Date): Promise<{ month: number; day: number }> {
+    const since = (from: Date) => this.prisma.crmAiRun.count({ where: { companyId, createdAt: { gte: from } } });
+    return { month: await since(allowanceMonthStart(now)), day: await since(allowanceDayStart(now)) };
+  }
+
+  async hasRoom(companyId: string, monthly: number, now: Date): Promise<boolean> {
+    const { month, day } = await this.used(companyId, now);
+    return month < monthly && day < companyADay(monthly);
+  }
 
   /** The company's model, or null when it is not to be asked just now. */
   async ready(companyId: string): Promise<string | null> {

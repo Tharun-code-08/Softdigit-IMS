@@ -2,6 +2,7 @@ import { HttpException, Injectable } from '@nestjs/common';
 import { CrmAiState, type CrmPeriod, type Prisma } from '@prisma/client';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { allowanceDayStart } from '../../agent-platform/ai/usage/india-time';
 import { MetaGraphClient, MetaGraphError } from '../../whatsapp-business/meta-graph.client';
 import { WhatsAppBusinessService } from '../../whatsapp-business/whatsapp-business.service';
 import { ContactPermissionService } from '../contact/contact-permission.service';
@@ -9,9 +10,15 @@ import { addEvent, applyFact, lockLead, qualifyIfReady } from '../leads/lead-sto
 import { BUILTIN_QUESTIONS, type CrmSetup } from '../setup/crm-setup.schema';
 import { ArrivalService } from './arrival.service';
 import { OVER, staffSince } from './chat-state';
+import { TemplatesService } from './templates.service';
 
 /** While a chat is being answered nobody else takes it; after a crash it comes up again. */
 const HELD_MS = 10 * 60_000;
+type Tx = Prisma.TransactionClient;
+/** First messages of one company in a day. */
+const FIRST_A_DAY = 50;
+type Sent = 'SENT' | 'FAILED' | 'UNKNOWN' | 'USED' | 'OVERTAKEN';
+type Sender = { phoneNumberId: string; accessToken: () => string };
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** An amount as a person or a model writes it: "40,000", "Rs 40000". Anything vaguer is left to staff. */
@@ -32,6 +39,7 @@ export class ChatDeskService {
     private readonly graph: MetaGraphClient,
     private readonly permissions: ContactPermissionService,
     private readonly arrivals: ArrivalService,
+    private readonly templates: TemplatesService,
   ) {}
 
   /** Companies with a chat to look at. */
@@ -88,30 +96,71 @@ export class ChatDeskService {
 
   /**
    * One message of the AI, once per message of the person, and only when nothing happened since it was written:
-   * no newer message, no staff, still switched on. A send that got no answer is never tried again.
+   * no newer message, no staff, the chat still this shop's and open. A send that got no answer is never tried again.
+   * `USED`: this was tried before and did not go.
    */
-  async send(periodId: string, account: { phoneNumberId: string; accessToken: () => string }, to: string, text: string, answering: { id: string; createdAt: Date }): Promise<'SENT' | 'OVERTAKEN' | 'FAILED'> {
-    const message = await this.prisma.$transaction(async (tx) => {
+  private async send(periodId: string, message: { kind: 'text' | 'template'; body: string }, post: () => Promise<string | null>, answering?: { id: string; createdAt: Date }): Promise<Sent> {
+    const created = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM crm_periods WHERE id = ${periodId}::uuid FOR UPDATE`;
       const period = await tx.crmPeriod.findUniqueOrThrow({ where: { id: periodId } });
-      if (period.aiState !== CrmAiState.ON || (await staffSince(tx, period, period.aiSince ?? period.startedAt))) return null;
-      if ((await tx.crmMessage.count({ where: { periodId, direction: 'IN', createdAt: { gt: answering.createdAt } } })) > 0) return null;
-      const clientKey = `ai:${answering.id}`;
-      if ((await tx.crmMessage.count({ where: { companyId: period.companyId, clientKey } })) > 0) return null;
-      return tx.crmMessage.create({ data: { companyId: period.companyId, conversationId: period.conversationId, periodId, direction: 'OUT', status: 'SENDING', clientKey, kind: 'text', body: text, byAi: true, at: new Date() } });
+      if (period.aiState !== CrmAiState.ON || period.endedAt || period.state === 'RESOLVED' || (await staffSince(tx, period, period.aiSince ?? period.startedAt))) return 'OVERTAKEN' as const;
+      if (answering && (await tx.crmMessage.count({ where: { periodId, direction: 'IN', createdAt: { gt: answering.createdAt } } })) > 0) return 'OVERTAKEN' as const;
+      // Giving the chat back to the AI is a new try; without that there is only one.
+      const clientKey = `ai:${answering?.id ?? periodId}:${period.aiSince?.getTime() ?? 0}`;
+      if ((await tx.crmMessage.count({ where: { companyId: period.companyId, clientKey } })) > 0) return 'USED' as const;
+      return tx.crmMessage.create({ data: { companyId: period.companyId, conversationId: period.conversationId, periodId, direction: 'OUT', status: 'SENDING', clientKey, ...message, byAi: true, at: new Date() } });
     });
-    if (!message) return 'OVERTAKEN';
+    if (typeof created === 'string') return created;
     let result: { status: 'SENT' | 'FAILED' | 'UNKNOWN'; externalId?: string | null; error?: string };
     try {
-      result = { status: 'SENT', externalId: await this.graph.sendText(account.phoneNumberId, account.accessToken(), to.replace(/\D/g, ''), text) };
+      result = { status: 'SENT', externalId: await post() };
     } catch (error) {
       // No answer is not a refusal: the message may be on its way.
       const refused = (error instanceof MetaGraphError && error.status < 500) || (error instanceof HttpException && error.getStatus() < 500);
       result = refused ? { status: 'FAILED', error: (error as Error).message.slice(0, 300) } : { status: 'UNKNOWN', error: 'WhatsApp did not answer: it may or may not have gone' };
     }
-    await this.prisma.crmMessage.update({ where: { id: message.id }, data: result });
-    if (result.status === 'FAILED') return 'FAILED';
-    return 'SENT';
+    await this.prisma.crmMessage.update({ where: { id: created.id }, data: result });
+    return result.status;
+  }
+
+  sendText(periodId: string, account: Sender, to: string, text: string, answering: { id: string; createdAt: Date }): Promise<Sent> {
+    // Read before anything is written down: a token that cannot be read sends nothing.
+    const token = account.accessToken();
+    return this.send(periodId, { kind: 'text', body: text }, () => this.graph.sendText(account.phoneNumberId, token, to.replace(/\D/g, ''), text), answering);
+  }
+
+  /**
+   * The first message to somebody who ticked for it on a form: the approved message chosen in the setup, and only
+   * with a permission on record. An enquiry alone is not enough (B3).
+   */
+  async sendFirst(setup: CrmSetup, chat: CrmPeriod & { conversation: { personId: string; address: string; channel: string; account: string } }, now: Date): Promise<Sent | 'NOT_ALLOWED'> {
+    const template = setup.ai.firstTemplate ? await this.prisma.crmWaTemplate.findFirst({ where: { id: setup.ai.firstTemplate, companyId: chat.companyId } }) : null;
+    const account = await this.account(chat);
+    if (!template || template.status !== 'APPROVED' || template.variables.length > 0 || !account || account.businessAccountId !== template.wabaId) return 'FAILED';
+    const [answering, service, offers] = await this.permissions.mayContact(chat.companyId, chat.shopId, chat.conversation.personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }, { channel: 'WHATSAPP', purpose: 'SERVICE' }, { channel: 'WHATSAPP', purpose: 'PROMOTION' }], null, now);
+    const fresh = await this.templates.asOfNow(template, account.accessToken());
+    if (fresh.status !== 'APPROVED') return 'FAILED';
+    // Anything Meta does not call a service message is treated as an offer.
+    if (answering.state === 'NO' || (fresh.category === 'UTILITY' ? service : offers).state !== 'YES') return 'NOT_ALLOWED';
+    // A form anybody can fill in must not turn into messages without end.
+    const today = await this.prisma.crmMessage.count({ where: { companyId: chat.companyId, byAi: true, kind: 'template', createdAt: { gte: allowanceDayStart(now) } } });
+    if (today >= FIRST_A_DAY) return 'FAILED';
+    const token = account.accessToken();
+    return this.send(chat.id, { kind: 'template', body: fresh.body }, () => this.graph.sendTemplate(account.phoneNumberId, token, chat.conversation.address.replace(/\D/g, ''), fresh.name, fresh.language, []));
+  }
+
+  /** A new lead from a form with its tick: a chat is opened for the first message. Nothing is sent from here. */
+  async openForForm(tx: Tx, setup: CrmSetup, leadId: string, point: string, now = new Date()): Promise<void> {
+    if (!setup.features.aiChat || !setup.features.inbox || !setup.ai.firstTemplate) return;
+    const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: leadId } });
+    const template = await tx.crmWaTemplate.findFirst({ where: { id: setup.ai.firstTemplate, companyId: lead.companyId } });
+    const account = await this.business.ownSender(lead.companyId);
+    if (!template || !account || account.businessAccountId !== template.wabaId) return;
+    const where = { companyId_channel_account_address: { companyId: lead.companyId, channel: 'WHATSAPP' as const, account: account.phoneNumberId, address: point } };
+    // Somebody who has a chat already is answered in it, by staff.
+    if (await tx.crmConversation.findUnique({ where })) return;
+    const conversation = await tx.crmConversation.create({ data: { companyId: lead.companyId, channel: 'WHATSAPP', account: account.phoneNumberId, address: point, personId: lead.personId } });
+    await tx.crmPeriod.create({ data: { companyId: lead.companyId, conversationId: conversation.id, shopId: lead.shopId, leadId, contactId: lead.contactId, ownerId: lead.ownerId, startedAt: now, lastMessageAt: now, aiState: CrmAiState.ON, aiSince: now, aiDueAt: now } });
   }
 
   /** What follows a message that went: nobody waits for the first answer any more, and the lead was tried. */
