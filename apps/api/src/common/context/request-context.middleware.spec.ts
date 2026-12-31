@@ -26,6 +26,25 @@ describe('requestContextMiddleware request id', () => {
   });
 });
 
+describe('requestContextMiddleware phone app version', () => {
+  const read = (headers: Record<string, string>) => {
+    let seen: { client?: string | null; appVersion?: string | null } = {};
+    requestContextMiddleware()({ headers, ip: '127.0.0.1' } as never, { setHeader: jest.fn(), on: jest.fn() } as never, () => {
+      const context = RequestContextStore.get();
+      seen = { client: context?.client, appVersion: context?.appVersion };
+    });
+    return seen;
+  };
+
+  it('keeps which phone app is asking and its version, and nothing for anyone else', () => {
+    const phone = { 'x-client': 'mobile-app', 'x-device-id': 'device-12345678', 'x-app-version': '1.2.0+41' };
+    expect(read(phone)).toEqual({ client: 'mobile-app', appVersion: '1.2.0+41' });
+    expect(read({ ...phone, 'x-app-version': 'not a version' })).toEqual({ client: 'mobile-app', appVersion: null });
+    expect(read({ ...phone, origin: 'https://app.example.com' })).toEqual({ client: null, appVersion: null });
+    expect(read({ 'x-app-version': '1.2.0' })).toEqual({ client: null, appVersion: null });
+  });
+});
+
 describe('requestContextMiddleware idempotency key', () => {
   it('keeps a usable Idempotency-Key or X-Idempotency-Key', () => {
     expect(run({ 'idempotency-key': 'send-42' }).idempotencyKey).toBe('send-42');

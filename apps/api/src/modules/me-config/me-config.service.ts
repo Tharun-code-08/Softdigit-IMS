@@ -23,6 +23,7 @@ import type { UserPreferences } from '../../common/config/user-preference.schema
 import { entitledTo, grantedFeatures } from '../../common/plans/feature-grants';
 import { planAllowsFeature } from '../../common/plans/plan-config';
 import type { RequestUser } from '../../common/types/request-user';
+import type { PhoneSection } from '../platform-notifications/phone-switches';
 import { cachedReference } from '../../common/cache/reference-cache';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
@@ -67,6 +68,8 @@ export type MeConfigResponse = {
   businessTemplate: string | null;
   /** Effective display policy; monetary records remain stored in canonical values. */
   regional: { locale: string; timeZone: string; currency: string; dateStyle: string; numberStyle: string };
+  /** Phone app only: the sections switched off for the build that asks. Not sent to the website or the desktop app. */
+  phoneOff?: PhoneSection[];
 };
 
 const ORG_ADMIN_ROLES: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.ADMIN]);
@@ -81,8 +84,8 @@ export class MeConfigService {
     private readonly extensions: ExtensionRuntimeService,
   ) {}
 
-  /** Everything the client needs to render for this user, plus a strong ETag over it. */
-  async build(user: RequestUser): Promise<{ body: MeConfigResponse; etag: string }> {
+  /** Everything the client needs to render for this user, plus a strong ETag over it. `phoneOff`: the phone app only. */
+  async build(user: RequestUser, phoneOff?: PhoneSection[]): Promise<{ body: MeConfigResponse; etag: string }> {
     const companyId = requireTenantCompanyId();
     const company = await cachedReference(this.prisma, ['Company', 'TenantRegionalSettings', 'CompanyFeatureGrant'], `me-config:${companyId}`, () => this.prisma.company.findUnique({
       where: { id: companyId },
@@ -174,6 +177,7 @@ export class MeConfigService {
     const body: MeConfigResponse = {
       version: config.version, modules, apps, sidebar, preferences, businessTemplate,
       regional: { locale: regionalOverride.locale ?? policy.locale, timeZone: regionalOverride.timeZone ?? policy.timeZone, currency: policy.accountingCurrency, dateStyle: policy.dateStyle, numberStyle: policy.numberStyle },
+      ...(phoneOff ? { phoneOff } : {}),
     };
     // Hash the whole payload: plan, role or permission changes alter it without a new version.
     const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;

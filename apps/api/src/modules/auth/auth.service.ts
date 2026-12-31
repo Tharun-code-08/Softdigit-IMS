@@ -24,11 +24,12 @@ import {
   DEFAULT_MOBILE_SESSION_MAX_AGE,
   HR_APP_CLIENT,
   isPhoneApp,
+  MOBILE_APP_CLIENT,
   secondsUntil,
   type ClientCapability,
   type SessionClient,
 } from '../../common/auth/app-session';
-import { signInEnded, type SignInEnd } from '../../common/auth/hr-app-refusals';
+import { ACCESS_ENDED_NO_HR, signInEnded, type SignInEnd } from '../../common/auth/hr-app-refusals';
 import { DEFAULT_REFRESH_EXPIRES, webSessionTtlMs } from '../../common/auth/session-cookie';
 import {
   idleTimeoutHoursFor,
@@ -60,9 +61,9 @@ import {
 } from '../platform/platform-admin.util';
 
 type RefreshPayload = { sub: string; sid: string; refreshId: string };
-/** HR app: how long a replaced renewal token still works while nobody used the one that replaced it. */
+/** Phone apps: how long a replaced renewal token still works while nobody used the one that replaced it. */
 const LOST_ANSWER_MS = 72 * 3600_000;
-/** HR app: how often a renewal starts again because another one of the same sign-in was faster. */
+/** Phone apps: how often a renewal starts again because another one of the same sign-in was faster. */
 const RENEWAL_TRIES = 5;
 /** `cid` = the session's active company: the request resolves role and shop from that membership. */
 /** `dev`: the phone app's device id, only on tokens of phone-app sessions (step-up, mobile A10). `sid`: the sign-in it belongs to. */
@@ -120,9 +121,9 @@ const SECURITY_EVENT_FOR_ALERT: Partial<Record<SecurityAlertKind, SecurityEventK
   token_reuse: 'refresh_token_reuse',
 };
 
-/** The request comes from the HR app on the phone this sign-in belongs to. */
-const isOnItsHrPhone = (session: Session, ctx: LoginContext) =>
-  session.client === HR_APP_CLIENT && ctx.client === HR_APP_CLIENT && Boolean(ctx.deviceId) && ctx.deviceId === session.deviceId;
+/** The request comes from the phone app this sign-in belongs to, on its own phone. */
+const isOnItsPhone = (session: Session, ctx: LoginContext) =>
+  isPhoneApp(session.client) && session.client === ctx.client && Boolean(ctx.deviceId) && ctx.deviceId === session.deviceId;
 
 @Injectable()
 export class AuthService {
@@ -648,20 +649,20 @@ export class AuthService {
     throw new ConflictException('This sign-in is being renewed already. Try again.');
   }
 
-  /** An HR app token whose time is over is still read: to say that the sign-in has ended, or because its answer was lost. */
+  /** A phone app token whose time is over is still read: to say that the sign-in has ended, or because its answer was lost. */
   private async readRefreshToken(refreshToken: string, ctx: LoginContext): Promise<{ payload: RefreshPayload; expired: boolean }> {
     const secret = this.config.getOrThrow<string>('REFRESH_SECRET');
     try {
       return { payload: await this.jwt.verifyAsync<RefreshPayload>(refreshToken, { secret }), expired: false };
     } catch (error) {
-      const expired = ctx.client === HR_APP_CLIENT && (error as Error)?.name === 'TokenExpiredError';
+      const expired = isPhoneApp(ctx.client) && (error as Error)?.name === 'TokenExpiredError';
       const payload = expired ? await this.jwt.verifyAsync<RefreshPayload>(refreshToken, { secret, ignoreExpiration: true }).catch(() => null) : null;
       if (!payload) throw new UnauthorizedException('Invalid refresh token');
       return { payload, expired };
     }
   }
 
-  /** Null when another renewal of the same HR app sign-in was faster: the caller starts again with the new state. */
+  /** Null when another renewal of the same phone app sign-in was faster: the caller starts again with the new state. */
   private async renewSession(payload: RefreshPayload, tokenExpired: boolean, ctx: LoginContext) {
     const session = await this.prisma.session.findUnique({ where: { id: payload.sid } });
     if (!session || session.userId !== payload.sub) {
@@ -720,18 +721,16 @@ export class AuthService {
     if (idleHours > 0 && idleFor > idleHours * 3600_000) {
       await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
       const message = `Signed out after ${idleHours} hours without activity. Please sign in again.`;
-      throw isHrApp ? signInEnded('SIGNED_OUT', message) : new UnauthorizedException(message);
+      throw isApp ? signInEnded('SIGNED_OUT', message) : new UnauthorizedException(message);
     }
 
-    if (isHrApp) {
-      // The role may have become a paid one since the last use: the sign-in ends as that role's would.
-      if (this.phoneSessionEnd(HR_APP_CLIENT, activeCompanyId ? role.name : null, session.createdAt, session.lastSeenAt).getTime() <= Date.now()) {
-        await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
-        throw signInEnded('SIGNED_OUT');
-      }
-      // The app sends the same token again after this refusal, so it comes before the token is replaced.
-      assertAppCanGoOn(user.onboardingStage, ctx.capabilities);
+    // HR app: the role may have become a paid one since the last use; the sign-in ends as that role's would.
+    if (isHrApp && this.phoneSessionEnd(HR_APP_CLIENT, activeCompanyId ? role.name : null, session.createdAt, session.lastSeenAt).getTime() <= Date.now()) {
+      await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+      throw signInEnded('SIGNED_OUT');
     }
+    // A phone app may send the same token again after this refusal, so it comes before the token is replaced.
+    if (isApp) assertAppCanGoOn(user.onboardingStage, ctx.capabilities);
 
     // Issue the new secret BEFORE rotating, then atomic compare-and-swap on the
     // OLD hash. Replays of the old cookie observe count=0 and are rejected.
@@ -763,16 +762,16 @@ export class AuthService {
       );
       return { accessToken, refreshCookieValue, sessionId: session.id, user: sessionUser };
     };
-    // HR app: everything that can fail comes before the token is replaced.
-    const prepared = isHrApp ? await prepareAnswer() : null;
+    // Phone apps: everything that can fail comes before the token is replaced.
+    const prepared = isApp ? await prepareAnswer() : null;
     const rotated = await this.prisma.session.updateMany({
-      // HR app: a change of company under way is not undone; the renewal starts again in the new one.
-      where: { id: session.id, refreshHash: session.refreshHash, revokedAt: null, ...(isHrApp ? { activeCompanyId: session.activeCompanyId } : {}) },
+      // Phone apps: a change of company under way is not undone; the renewal starts again in the new one.
+      where: { id: session.id, refreshHash: session.refreshHash, revokedAt: null, ...(isApp ? { activeCompanyId: session.activeCompanyId } : {}) },
       data: {
         expiresAt,
         refreshHash: newRefreshHash,
         // A lost answer keeps the first token and its time: the one that got lost is the one that is dead.
-        ...(isHrApp && !answerWasLost ? { previousRefreshHash: session.refreshHash, refreshReplacedAt: now } : {}),
+        ...(isApp && !answerWasLost ? { previousRefreshHash: session.refreshHash, refreshReplacedAt: now } : {}),
         // The last real activity: now, less what the browser reports as idle.
         lastSeenAt: new Date(Date.now() - (ctx.idleMs ?? 0)),
         ip: ctx.ip ?? session.ip,
@@ -780,7 +779,7 @@ export class AuthService {
         activeCompanyId,
       },
     });
-    if (rotated.count === 0 && isHrApp) return null;
+    if (rotated.count === 0 && isApp) return null;
     if (rotated.count === 0) {
       // Lost the race or someone else already rotated. Either way, revoke and
       // force a new login — never re-use a refreshId.
@@ -796,22 +795,25 @@ export class AuthService {
 
   /** The answer to the last renewal may never have arrived: the phone then sends the token it replaced once more. */
   private async isLostAnswer(session: Session, refreshId: string, ctx: LoginContext): Promise<boolean> {
-    if (!isOnItsHrPhone(session, ctx) || !session.previousRefreshHash || !session.refreshReplacedAt) return false;
+    if (!isOnItsPhone(session, ctx) || !session.previousRefreshHash || !session.refreshReplacedAt) return false;
     if (Date.now() - session.refreshReplacedAt.getTime() > LOST_ANSWER_MS) return false;
     return bcrypt.compare(refreshId, session.previousRefreshHash);
   }
 
-  /** Refuses a renewal. Only the HR app that holds the real token, on its own phone, hears why the sign-in ended. */
+  /** Refuses a renewal. Only a phone app that holds the real token, on its own phone, hears why the sign-in ended. */
   private async refuseRenewal(session: Session, refreshId: string, ctx: LoginContext, message: string): Promise<never> {
-    if (!isOnItsHrPhone(session, ctx)) throw new UnauthorizedException(message);
+    if (!isOnItsPhone(session, ctx)) throw new UnauthorizedException(message);
     const { refreshHash, previousRefreshHash } = session;
     const holdsToken = (await bcrypt.compare(refreshId, refreshHash)) || Boolean(previousRefreshHash && (await bcrypt.compare(refreshId, previousRefreshHash)));
-    throw holdsToken ? signInEnded(await this.endOf(session)) : new UnauthorizedException(message);
+    if (!holdsToken) throw new UnauthorizedException(message);
+    const end = await this.endOf(session);
+    throw signInEnded(end, end === 'ACCESS_ENDED' && session.client === MOBILE_APP_CLIENT ? ACCESS_ENDED_NO_HR : undefined);
   }
 
   /** Ending a sign-in keeps no reason, so it is worked out from how the person and the phone stand now. */
   private endOf(session: Session): Promise<SignInEnd> {
-    const { userId, activeCompanyId: companyId, deviceId, createdAt } = session;
+    const { userId, activeCompanyId: companyId, deviceId, createdAt, client } = session;
+    const isHrApp = client === HR_APP_CLIENT;
     return TenantContext.runWithSystemAccess(async () => {
       const user = await this.prisma.user.findUnique({
         where: { id: userId },
@@ -819,8 +821,11 @@ export class AuthService {
       });
       // A suspended company does not end this person's place in it, but it is no place to go on either.
       const goesOn = user?.memberships.some((m) => m.companyId === companyId || (m.company.isActive && !m.company.suspendedAt));
+      // The other phone app also signs in before a workspace exists: nothing has been taken from such a person.
+      if (!isHrApp && !companyId && user?.isActive) return 'SIGNED_OUT';
       if (!user?.isActive || !goesOn) return 'ACCESS_ENDED';
-      if (!companyId || !deviceId) return 'SIGNED_OUT';
+      // Only the HR app's phones are listed, and taken off one by one.
+      if (!isHrApp || !companyId || !deviceId) return 'SIGNED_OUT';
       const removed = await this.prisma.staffPhone.findFirst({
         where: { companyId, userId, deviceId, state: StaffPhoneState.REMOVED, removedAt: { gte: createdAt } },
         select: { id: true },

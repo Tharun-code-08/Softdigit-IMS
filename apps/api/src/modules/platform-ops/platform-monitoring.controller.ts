@@ -4,7 +4,7 @@ import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { PlatformAdminGuard } from '../platform/platform-admin.guard';
-import { AddReleaseDto, MinVersionsDto, PagerSettingsDto } from './platform-ops.dto';
+import { AddReleaseDto, MinVersionsDto, PagerSettingsDto, PhoneSwitchesDto } from './platform-ops.dto';
 import { PlatformMonitoringService } from './platform-monitoring.service';
 
 /** Release 12 (never miss a problem): on-call paging, scheduled jobs, releases and backups. */
@@ -62,5 +62,12 @@ export class PlatformMonitoringController {
   @ApiOperation({ summary: 'Set the lowest app versions still served (empty for none), with a reason' })
   setMinVersions(@CurrentUser() admin: RequestUser, @Body() dto: MinVersionsDto) {
     return this.monitoring.setMinVersions(admin, dto);
+  }
+
+  @Put('phone-switches')
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({ summary: 'Set which sections of the phone app are off, for every build or below a version, with a reason' })
+  setPhoneSwitches(@CurrentUser() admin: RequestUser, @Body() dto: PhoneSwitchesDto) {
+    return this.monitoring.setPhoneSwitches(admin, dto);
   }
 }

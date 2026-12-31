@@ -685,15 +685,13 @@ const SETTINGS: Record<string, string> = {
       }
     });
 
-    it('the other phone app and the website keep the strict rule', async () => {
+    it('the other phone app has the same rule; the website keeps the strict one', async () => {
       const { who } = await person();
       const d = device();
       const stock = await signIn(who.userId, d, 'mobile-app');
       await renew(stock.renewal, d, 'mobile-app');
-      expect(await sessionOf(stock)).toMatchObject({ previousRefreshHash: null, refreshReplacedAt: null });
-      expect(await refusal(renew(stock.renewal, d, 'mobile-app'))).toBe('401 plain');
-      expect(await alive(stock)).toBe(false);
-      expect(await refusal(renew(stock.renewal, d, 'mobile-app'))).toBe('401 plain');
+      await expect(renew(stock.renewal, d, 'mobile-app')).resolves.toBeTruthy();
+      expect(await alive(stock)).toBe(true);
 
       const website = await auth.issueSessionForUser(who.userId, {});
       const both = await Promise.allSettled([1, 2].map(() => auth.refreshFromToken(website.refreshCookieValue, {})));

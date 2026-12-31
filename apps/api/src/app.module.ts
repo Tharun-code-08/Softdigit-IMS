@@ -114,6 +114,7 @@ import { MetricsMiddleware } from './common/observability/metrics.middleware';
 import { TenantConfigModule } from './common/config/config.module';
 import { ConfigAdminModule } from './modules/config-admin/config-admin.module';
 import { MeConfigModule } from './modules/me-config/me-config.module';
+import { PlatformNotificationsModule } from './modules/platform-notifications/platform-notifications.module';
 import { ExtensionsModule } from './modules/extensions/extensions.module';
 import { FxModule } from './modules/fx/fx.module';
 import { MailModule } from './common/mail/mail.module';
@@ -237,6 +238,8 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     TenantConfigModule,
     ConfigAdminModule,
     MeConfigModule,
+    // AppVersionGuard reads the phone app's minimum version from here.
+    PlatformNotificationsModule,
     ExtensionsModule,
     FxModule,
     AuditModule,
@@ -353,7 +356,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
   providers: [
     // The throttler, recording each refusal (429) as a security event.
     { provide: APP_GUARD, useClass: SecurityThrottlerGuard },
-    // Before auth: an HR app that is too old hears that it must update, also when its sign-in has ended.
+    // Before auth: a phone app that is too old hears that it must update, also when its sign-in has ended.
     { provide: APP_GUARD, useClass: AppVersionGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // Right after auth: a user who has not finished onboarding only reaches the routes for their stage.

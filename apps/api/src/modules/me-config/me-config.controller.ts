@@ -2,16 +2,23 @@ import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import { Body, Controller, Get, Headers, HttpStatus, Param, Put, Res } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { MOBILE_APP_CLIENT, readNativeClient } from '../../common/auth/app-session';
+import { readAppVersion } from '../../common/auth/app-version';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { MeConfigService } from './me-config.service';
 import { CustomFieldsPassthrough } from '../../common/config/custom-field-values';
+import { phoneOffFor } from '../platform-notifications/phone-switches';
+import { PlatformReleasesService } from '../platform-notifications/platform-releases.service';
 
 @ApiTags('me')
 @CustomFieldsPassthrough()
 @Controller('me')
 export class MeConfigController {
-  constructor(private readonly meConfig: MeConfigService) {}
+  constructor(
+    private readonly meConfig: MeConfigService,
+    private readonly releases: PlatformReleasesService,
+  ) {}
 
   @AllowHrAlone()
   @Get('config')
@@ -19,9 +26,10 @@ export class MeConfigController {
   async config(
     @CurrentUser() user: RequestUser,
     @Headers('if-none-match') ifNoneMatch: string | undefined,
+    @Headers() headers: Record<string, string | string[] | undefined>,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { body, etag } = await this.meConfig.build(user);
+    const { body, etag } = await this.meConfig.build(user, await this.phoneOff(headers));
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, no-cache');
     if (ifNoneMatch?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)) {
@@ -29,6 +37,13 @@ export class MeConfigController {
       return undefined;
     }
     return body;
+  }
+
+  /** The sections switched off for this build of the phone app; undefined for everyone else, whose answer has no such field. */
+  private async phoneOff(headers: Record<string, string | string[] | undefined>) {
+    if (readNativeClient(headers).client !== MOBILE_APP_CLIENT) return undefined;
+    const { switches } = await this.releases.phoneRules();
+    return phoneOffFor(switches, readAppVersion(headers));
   }
 
   @AllowHrAlone()

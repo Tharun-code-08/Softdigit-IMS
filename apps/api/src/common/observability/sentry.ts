@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
+import { RequestContextStore } from '../context/request-context';
 
 let initialized = false;
 
@@ -50,6 +51,11 @@ export function captureServerError(
     if (context.requestId) scope.setTag('request_id', context.requestId);
     if (context.route) scope.setTag('route', context.route);
     if (context.userId) scope.setUser({ id: context.userId });
+    const request = RequestContextStore.get();
+    if (request?.client) {
+      scope.setTag('client', request.client);
+      scope.setTag('app_version', request.appVersion ?? 'unknown');
+    }
     Sentry.captureException(error);
   });
 }

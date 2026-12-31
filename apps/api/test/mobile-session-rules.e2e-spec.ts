@@ -17,9 +17,9 @@ const MINUTE = 60_000;
 /**
  * Mobile roadmap A1 over real HTTP: sessions of the new phone app (X-Client: mobile-app +
  * X-Device-Id) slide 60 days from each refresh inside a 180-day maximum, ignore the workspace
- * idle timeout, are one per device and refresh only from that device. Everything else (the
- * installed app, the desktop app, browsers) keeps the old rules. Rotation and reuse detection
- * are unchanged.
+ * idle timeout, are one per device and refresh only from that device. A lost refresh answer does
+ * not sign the phone out, and an ended sign-in says why. Everything else (the installed app, the
+ * desktop app, browsers) keeps the old rules.
  */
 describe('Mobile session rules (e2e)', () => {
   let app: INestApplication;
@@ -223,16 +223,48 @@ describe('Mobile session rules (e2e)', () => {
     expect(await sessionOf(auth.refreshToken)).toMatchObject({ client: null, deviceId: null });
   });
 
-  it('rotation is unchanged: an old token reused signs out every session of the person', async () => {
+  it('once the new token was used, an old one reused signs out every session of the person', async () => {
     if (!E2E_DB_ENABLED) return;
     const headers = appHeaders('device-aaaa-0010');
     const auth = body(await login(headers).expect(201));
     const elsewhere = body(await login(appHeaders('device-bbbb-0010')).expect(201));
     const refreshed = body(await refresh(auth.refreshToken, headers).expect(201));
     expect(refreshed.refreshToken).not.toBe(auth.refreshToken);
+    const next = body(await refresh(refreshed.refreshToken, headers).expect(201));
     await refresh(auth.refreshToken, headers).expect(401);
-    expect((await sessionOf(refreshed.refreshToken)).revokedAt).not.toBeNull();
+    expect((await sessionOf(next.refreshToken)).revokedAt).not.toBeNull();
     expect((await sessionOf(elsewhere.refreshToken)).revokedAt).not.toBeNull();
+  });
+
+  it('a lost refresh answer signs nobody out: the replaced token works again on the same phone, for 72 hours', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0014');
+    const auth = body(await login(headers).expect(201));
+    const elsewhere = body(await login(appHeaders('device-bbbb-0014')).expect(201));
+    await refresh(auth.refreshToken, headers).expect(201); // the answer that never arrived
+    const got = body(await refresh(auth.refreshToken, headers).expect(201));
+    expect((await sessionOf(got.refreshToken)).revokedAt).toBeNull();
+    expect((await sessionOf(elsewhere.refreshToken)).revokedAt).toBeNull();
+
+    await prisma.session.update({ where: { id: sidOf(auth.refreshToken) }, data: { refreshReplacedAt: new Date(Date.now() - 73 * 3600_000) } });
+    await refresh(auth.refreshToken, headers).expect(401);
+    expect((await sessionOf(got.refreshToken)).revokedAt).not.toBeNull();
+  });
+
+  it('a phone app whose sign-in ended hears why', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const headers = appHeaders('device-aaaa-0015');
+    const codeOf = (res: request.Response) => (res.body as { error: { code: string } }).error.code;
+
+    const revoked = body(await login(headers).expect(201));
+    await prisma.session.update({ where: { id: sidOf(revoked.refreshToken) }, data: { revokedAt: new Date() } });
+    expect(codeOf(await refresh(revoked.refreshToken, headers).expect(401))).toBe('SIGNED_OUT');
+    // Another phone that holds the token is told nothing.
+    expect(codeOf(await refresh(revoked.refreshToken, appHeaders('device-zzzz-0015')).expect(401))).toBe('UNAUTHORIZED');
+
+    const over = body(await login(headers).expect(201));
+    await prisma.session.update({ where: { id: sidOf(over.refreshToken) }, data: { expiresAt: new Date(Date.now() - MINUTE) } });
+    expect(codeOf(await refresh(over.refreshToken, headers).expect(401))).toBe('SIGNED_OUT');
   });
 
   it('two-step set-up: older apps get the message, an app that can set it up gets a set-up-only session', async () => {

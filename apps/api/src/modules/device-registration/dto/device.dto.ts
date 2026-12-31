@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, IsOptional, IsEnum } from 'class-validator';
+import { IsString, IsOptional, IsEnum, MaxLength } from 'class-validator';
 import { DevicePlatform } from '@prisma/client';
 
 export class RegisterDeviceDto {
@@ -27,11 +27,13 @@ export class RegisterDeviceDto {
   platform: DevicePlatform;
 
   @ApiProperty({
-    description: 'Firebase/APNS push notification token',
+    description: 'Firebase/APNS push notification token; left out while the phone has none',
     example: 'exponentPushToken[abcd...xyz]',
+    required: false,
   })
   @IsString()
-  pushToken: string;
+  @IsOptional()
+  pushToken?: string;
 
   @ApiProperty({
     description: 'Application version',
@@ -41,6 +43,16 @@ export class RegisterDeviceDto {
   @IsString()
   @IsOptional()
   appVersion?: string;
+
+  @ApiProperty({
+    description: 'Build number of the app; kept behind the version, as 1.0.0+123',
+    example: '123',
+    required: false,
+  })
+  @IsString()
+  @MaxLength(20)
+  @IsOptional()
+  buildNumber?: string;
 
   @ApiProperty({
     description: 'Operating system version',

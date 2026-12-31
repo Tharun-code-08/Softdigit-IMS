@@ -5,6 +5,7 @@ import {
   Patch,
   Delete,
   Body,
+  Headers,
   Param,
   UseGuards,
   HttpCode,
@@ -12,6 +13,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { readAppVersion } from '@/common/auth/app-version';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { DeviceRegistrationService } from './services';
@@ -34,14 +36,17 @@ export class DeviceRegistrationController {
 
   @Post('/register')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Register a device for push notifications' })
+  @ApiOperation({ summary: 'Register a device, with or without a push notification token' })
   @ApiResponse({ status: 201, type: DeviceResponseDto })
   async registerDevice(
     @Body() dto: RegisterDeviceDto,
     @CurrentUser() user: any,
+    @Headers() headers: Record<string, string | string[] | undefined>,
   ): Promise<DeviceResponseDto> {
     this.logger.debug(`Registering device ${dto.deviceId} for user ${user.id}`);
-    return this.deviceService.registerDevice(user.id, user.companyId!, dto);
+    // A body without a version: the one every phone request carries.
+    const appVersion = dto.appVersion ?? readAppVersion(headers) ?? undefined;
+    return this.deviceService.registerDevice(user.id, user.companyId!, { ...dto, appVersion });
   }
 
   @Get()

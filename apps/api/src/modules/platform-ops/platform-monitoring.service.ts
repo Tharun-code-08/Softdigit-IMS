@@ -4,10 +4,11 @@ import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { OpsPagerService, PAGER_KEY, validatePager } from '../platform-notifications/ops-pager.service';
 import { OpsQueuesService } from '../platform-notifications/ops-queues.service';
-import { MIN_VERSIONS_KEY, PlatformReleasesService, validateMinVersions } from '../platform-notifications/platform-releases.service';
+import { phoneSwitchRows, validatePhoneSwitches } from '../platform-notifications/phone-switches';
+import { MIN_VERSIONS_KEY, PHONE_SWITCHES_KEY, PlatformReleasesService, validateMinVersions } from '../platform-notifications/platform-releases.service';
 import { PlatformAuditService } from '../platform/platform-audit.service';
 import { runOnce } from '../platform/platform-once';
-import type { AddReleaseDto, MinVersionsDto, PagerSettingsDto } from './platform-ops.dto';
+import type { AddReleaseDto, MinVersionsDto, PagerSettingsDto, PhoneSwitchesDto } from './platform-ops.dto';
 
 /** Release 12: on-call paging, the Schedules page, and Releases & backups. Every change has a reason and runs once. */
 @Injectable()
@@ -72,9 +73,26 @@ export class PlatformMonitoringService {
       await this.releases.saveMinVersions(tx, value, admin.id);
       return { before };
     });
+    // After the commit, so that the next phone request reads the new value.
+    this.releases.forgetPhoneRules();
     if (!outcome.replayed) {
       await this.audit.logPlatformAction({ userId: admin.id, adminEmail: admin.email, action: 'platform_min_versions_set', entityType: 'SystemSetting', entityId: MIN_VERSIONS_KEY, reason: dto.reason, auditAction: AuditAction.UPDATE, oldValues: { value: outcome.value.before }, extra: { value } });
     }
     return { minimumVersions: value, replayed: outcome.replayed };
+  }
+
+  async setPhoneSwitches(admin: RequestUser, dto: PhoneSwitchesDto) {
+    const value = validatePhoneSwitches(dto.switches);
+    const rows = phoneSwitchRows(value);
+    const outcome = await runOnce(this.prisma, { scope: 'platform_phone_switches', requestId: dto.requestId, payload: { value: rows, reason: dto.reason }, adminId: admin.id }, async (tx: Prisma.TransactionClient) => {
+      const before = (await tx.systemSetting.findUnique({ where: { key: PHONE_SWITCHES_KEY }, select: { value: true } }))?.value ?? null;
+      await this.releases.savePhoneSwitches(tx, value, admin.id);
+      return { before };
+    });
+    this.releases.forgetPhoneRules();
+    if (!outcome.replayed) {
+      await this.audit.logPlatformAction({ userId: admin.id, adminEmail: admin.email, action: 'platform_phone_switches_set', entityType: 'SystemSetting', entityId: PHONE_SWITCHES_KEY, reason: dto.reason, auditAction: AuditAction.UPDATE, oldValues: { value: outcome.value.before }, extra: { value: rows } });
+    }
+    return { phoneSwitches: rows, replayed: outcome.replayed };
   }
 }

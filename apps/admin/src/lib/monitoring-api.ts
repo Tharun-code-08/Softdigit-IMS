@@ -21,6 +21,8 @@ export type ScheduleRow = {
   late: boolean;
 };
 export type MinVersions = { android: string | null; ios: string | null; desktop: string | null };
+/** A section of the phone app that is off: for every build (`below: null`), or for builds older than `below`. */
+export type PhoneSwitch = { section: string; below: string | null };
 export type AppVersionsPart = { versions: { version: string; devices: number }[]; devices: number; belowMinimum: number };
 export type ReleasesView = {
   running: string | null;
@@ -37,6 +39,7 @@ export type ReleasesView = {
     restoreDrillAgeDays: number | null;
   };
   minimumVersions: MinVersions;
+  phoneSwitches: PhoneSwitch[];
   apps: { android: AppVersionsPart; ios: AppVersionsPart; desktop: { reported: boolean; why: string } };
   heartbeat: { configured: boolean; lastPingAt: string | null; lastOk: boolean | null; lastError: string | null };
   sites: { url: string; ok: boolean; detail: string; certDaysLeft: number | null }[];
@@ -64,5 +67,9 @@ export const monitoringApi = {
   },
   async setMinVersions(body: MinVersions & Reasoned) {
     return unwrap<{ minimumVersions: MinVersions; replayed: boolean }>((await api.put('/platform/ops/min-versions', body)).data);
+  },
+  /** Replaces the whole list: a section left out is on again. */
+  async setPhoneSwitches(body: { switches: PhoneSwitch[] } & Reasoned) {
+    return unwrap<{ phoneSwitches: PhoneSwitch[]; replayed: boolean }>((await api.put('/platform/ops/phone-switches', body)).data);
   },
 };
