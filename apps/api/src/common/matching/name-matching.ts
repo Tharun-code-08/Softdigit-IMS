@@ -367,7 +367,7 @@ export function productsHinted(text: string, products: readonly ProductCandidate
   for (const word of new Set(nameWords(text.slice(0, 2000)).slice(0, 60))) {
     if (isFigure(word) || UNITS.has(word) || ASKING.has(word)) continue;
     const key = soundKey(word);
-    const inOtherLetters = key.length >= 2 ? (index.wordsBySound.get(key) ?? []).filter((w) => soundsAlike(w, word)) : [];
+    const inOtherLetters = key.length >= 2 ? (index.wordsBySound.get(key) ?? []).filter((w) => !ASKING.has(w) && soundsAlike(w, word)) : [];
     const entries = [...(word.length >= 3 ? [word] : []), ...inOtherLetters].flatMap((w) => index.byWord.get(w) ?? []);
     if (entries.length <= MAX_SUGGESTIONS) for (const e of entries) if (!named.has(e.product.id)) found.set(e.product.id, e.product);
   }
