@@ -69,6 +69,7 @@ describe('the CRM tab of a customer', () => {
       '1Which lead sources are on?',
       'Which statuses are there?',
       'Which fields does a lead have?',
+      'What does the lead page show to each role?',
       '2How does the AI score a lead?',
       '3When is a lead qualified?',
       '4Who receives which lead?',
