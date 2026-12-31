@@ -7,6 +7,7 @@ import { MetaGraphClient, MetaGraphError } from '../../whatsapp-business/meta-gr
 import { WhatsAppBusinessService } from '../../whatsapp-business/whatsapp-business.service';
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { addEvent, applyFact, lockLead, qualifyIfReady } from '../leads/lead-store';
+import { cleanAnswers } from '../leads/answers';
 import { BUILTIN_QUESTIONS, type CrmSetup } from '../setup/crm-setup.schema';
 import { ArrivalService } from './arrival.service';
 import { OVER, staffSince } from './chat-state';
@@ -27,6 +28,16 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function amountOf(text: string): number | null {
   const bare = text.replace(/₹|\brs\.?|\binr\b|[,\s]/gi, '');
   return /^\d{1,12}(\.\d{1,2})?$/.test(bare) ? Number(bare) : null;
+}
+
+/** The AI's words as the field wants them, or null when they do not fit it. */
+function fitting(setup: CrmSetup, key: string, value: string): string | number | boolean | null {
+  const yesNo = setup.fields.find((one) => one.key === key)?.type === 'yes_no';
+  try {
+    return cleanAnswers(setup, { [key]: yesNo && /^(yes|no)$/i.test(value.trim()) ? value.trim().toLowerCase() === 'yes' : value })[key] ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -266,15 +277,18 @@ export class ChatDeskService {
           if (lead.neededBy || !DAY.test(value) || Number.isNaN(Date.parse(value))) continue;
           data.neededBy = new Date(value);
         } else {
-          if ((BUILTIN_QUESTIONS as readonly string[]).includes(key) || !setup.questions.some((one) => one.key === key) || own[key]) continue;
-          own[key] = value;
+          if ((BUILTIN_QUESTIONS as readonly string[]).includes(key) || !setup.questions.some((one) => one.key === key) || (own[key] !== undefined && own[key] !== null && own[key] !== '')) continue;
+          // A field with a type may answer the question: what does not fit the type is not written.
+          const typed = fitting(setup, key, value);
+          if (typed === null) continue;
+          own[key] = typed;
           data.answers = own as Prisma.InputJsonValue;
         }
         filled.push(key);
       }
       if (filled.length === 0) return [];
       const changed = await tx.crmLead.update({ where: { id: leadId }, data });
-      const theirs = changed.answers as Record<string, string>;
+      const theirs = changed.answers as Record<string, string | number | boolean>;
       const asked = filled.filter((key) => !(BUILTIN_QUESTIONS as readonly string[]).includes(key));
       const wrote = {
         ...(filled.includes('need') ? { need: changed.need } : {}),

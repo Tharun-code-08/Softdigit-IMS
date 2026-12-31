@@ -99,19 +99,19 @@ export class ActivitiesService {
     const [overdue, today, fresh] = await Promise.all([
       this.mine(user, 'overdue'),
       this.mine(user, 'today'),
-      this.leads.where(user, { view: 'mine' }).then(({ where }) => this.prisma.crmLead.findMany({ where: { AND: [where, { firstContactAt: null, nextFollowUpAt: null, activities: { none: { type: 'CALL' } } }] }, include: LEAD_ROW, orderBy: { createdAt: 'desc' }, take: 50 })),
+      this.leads.where(user, { view: 'mine' }).then(async ({ where, hidden }) => ({ hidden, rows: await this.prisma.crmLead.findMany({ where: { AND: [where, { firstContactAt: null, nextFollowUpAt: null, activities: { none: { type: 'CALL' } } }] }, include: LEAD_ROW, orderBy: { createdAt: 'desc' }, take: 50 }) })),
     ]);
-    return { overdue, today, fresh: fresh.map(leadJson) };
+    return { overdue, today, fresh: fresh.rows.map((row) => leadJson(row, fresh.hidden)) };
   }
 
   private async mine(user: RequestUser, view: 'overdue' | 'today') {
-    const { where, scope } = await this.leads.where(user, { view });
+    const { where, scope, hidden } = await this.leads.where(user, { view });
     const rows = await this.prisma.crmLead.findMany({
       where: { AND: [where, { ownerId: scope.userId }] },
       include: { ...LEAD_ROW, activities: { where: { type: 'FOLLOW_UP', doneAt: null }, orderBy: { dueAt: 'asc' }, take: 1, select: { id: true, dueAt: true, body: true } } },
       orderBy: { nextFollowUpAt: 'asc' },
       take: 100,
     });
-    return rows.map((row) => ({ ...leadJson(row), followUp: row.activities[0] ?? null }));
+    return rows.map((row) => ({ ...leadJson(row, hidden), followUp: row.activities[0] ?? null }));
   }
 }

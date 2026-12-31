@@ -1,4 +1,4 @@
-import type { AiSignal, CallOutcome, Lead, LeadMark, Permission, Setup, SetupDocument, StatusKind, Temperature, VerifyState } from './types';
+import type { FieldType, AiSignal, CallOutcome, Lead, LeadMark, Permission, Setup, SetupDocument, StatusKind, Temperature, VerifyState } from './types';
 
 export const TEMPERATURES: { value: Temperature; label: string }[] = [{ value: 'HOT', label: 'Hot' }, { value: 'WARM', label: 'Warm' }, { value: 'COLD', label: 'Cold' }];
 export const temperatureName = (value: Temperature) => TEMPERATURES.find((one) => one.value === value)!.label;
@@ -43,7 +43,7 @@ export const PROGRAM_STATUSES: readonly string[] = ['new', 'assigned', 'attempti
 export const BUILTIN_QUESTIONS: readonly string[] = ['need', 'budget', 'needed_by'];
 
 /** The fields and questions a company added: shown and edited with what the lead needs. */
-export function ownFields(document: SetupDocument | undefined): { key: string; label: string; type: 'text' | 'number' | 'date' | 'yes_no' | 'choice'; choices: string[] }[] {
+export function ownFields(document: SetupDocument | undefined): { key: string; label: string; type: FieldType; choices: string[] }[] {
   if (!document) return [];
   const questions = document.questions.filter((one) => !BUILTIN_QUESTIONS.includes(one.key)).map(({ key, label }) => ({ key, label, type: 'text' as const, choices: [] }));
   const fields = document.fields.filter((one) => one.active);

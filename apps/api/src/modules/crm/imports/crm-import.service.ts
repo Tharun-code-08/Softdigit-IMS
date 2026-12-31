@@ -15,6 +15,7 @@ import { digitsOf, pointsOf } from '../people/same-person';
 import { FACT_STATUS } from '../setup/crm-setup.schema';
 import type { CheckLeadImportDto, SaveLeadImportDto } from './import.dto';
 import { IMPORT_TARGETS, guessColumns, headingRow, readRow, type ColumnMap, type ReadRow } from './import-rows';
+import { assertShown } from '../access/hidden-fields';
 
 export const MOST_ROWS = 2000;
 /** With empty lines in between. */
@@ -63,7 +64,8 @@ export class CrmImportService {
 
   /** Step 4: saves the good rows in one go, or none. */
   async save(user: RequestUser, file: File | undefined, dto: SaveLeadImportDto) {
-    const { scope, setup } = await this.leads.open(user);
+    const { scope, setup, hidden } = await this.leads.open(user);
+    assertShown(hidden, dto.columns.includes('budget') ? ['budget'] : []);
     assertCrmShop(scope, dto.shopId);
     const source = setup.sources.find((one) => one.key === dto.sourceKey && one.active);
     if (!source) throw new BadRequestException('Choose where the list comes from');
