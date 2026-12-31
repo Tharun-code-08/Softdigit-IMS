@@ -36,6 +36,8 @@ describe('CRM automations (e2e)', () => {
   let template: string;
   const templates: Array<{ to: string; name: string }> = [];
   let refuses = false;
+  /** The next send goes out and never comes back, like a server that is killed while it waits. */
+  let hangs = false;
   const saved: Record<string, string | undefined> = {};
   jest.setTimeout(240_000);
 
@@ -58,6 +60,7 @@ describe('CRM automations (e2e)', () => {
     jest.spyOn(app.get(MetaGraphClient, { strict: false }), 'sendTemplate').mockImplementation(async (_n, _t, address, name) => {
       if (refuses) throw new MetaGraphError('This number cannot be written to', 400);
       templates.push({ to: address, name });
+      if (hangs) { hangs = false; return new Promise<string>(() => undefined); }
       return `wamid.tpl-${randomUUID()}`;
     });
     jest.spyOn(app.get(TemplatesService, { strict: false }), 'asOfNow').mockImplementation(async (row) => row);
@@ -199,8 +202,8 @@ describe('CRM automations (e2e)', () => {
     await publish([auto('instagram', 'lead_created', [
       { kind: 'do', action: 'assign', to: 'rule' },
       { kind: 'do', action: 'message', templateId: template },
-      { kind: 'wait_reply', minutes: 60, workingHours: false },
-      noReply([{ kind: 'do', action: 'message', templateId: template }, { kind: 'wait_reply', minutes: 60, workingHours: false }, noReply([{ kind: 'do', action: 'task', title: 'Call them', inMinutes: 0 }])]),
+      { kind: 'wait_reply', minutes: 120, workingHours: false },
+      noReply([{ kind: 'do', action: 'message', templateId: template }, { kind: 'wait_reply', minutes: 120, workingHours: false }, noReply([{ kind: 'do', action: 'task', title: 'Call them', inMinutes: 0 }])]),
     ], { when: [{ field: 'source', is: 'equals', value: 'instagram' }] })], { features: { ...on, inbox: true }, assignment: [{ shopIds: [crm.shopA], cities: [], productGroups: [], userIds: [arun.id] }] });
     const phone = `9${digits(9)}`;
     const one = await lead({ phone, sourceKey: 'instagram' });
@@ -211,7 +214,9 @@ describe('CRM automations (e2e)', () => {
     await db(() => crm.prisma.crmMessage.create({ data: { companyId: crm.owner.companyId, conversationId: period.conversationId, periodId: period.id, direction: 'IN', status: 'READ', body: 'Earlier', externalId: `wamid.${randomUUID()}`, at: new Date(Date.now() - HOUR), createdAt: new Date(Date.now() - HOUR) } }));
     await settle();
     expect(await runs(one.id)).toMatchObject([{ state: 'WAITING', waitingFor: 'reply' }]);
-    for (const later of [2 * HOUR, 4 * HOUR]) { await tick(later); await tick(later); }
+    await tick(HOUR);
+    expect(templates.filter((sent) => sent.to === `91${phone}`)).toHaveLength(1);
+    for (const later of [3 * HOUR, 6 * HOUR]) { await tick(later); await tick(later); }
     expect(templates.filter((sent) => sent.to === `91${phone}`)).toHaveLength(2);
     expect(await runs(one.id)).toMatchObject([{ state: 'DONE' }]);
     expect((await stored(one.id)).activities.map((item) => item.body)).toContain('Call them');
@@ -344,6 +349,7 @@ describe('CRM automations (e2e)', () => {
     await settle();
     const [failed] = await runs(one.id);
     expect(failed).toMatchObject({ state: 'FAILED', reason: 'This number cannot be written to' });
+    expect((await crm.call(priya.token, 'get', '/crm/automation-runs?state=FAILED', 200)).map((run: Json) => run.leadId)).toContain(one.id);
     expect(templates.filter((sent) => sent.to === `91${phone}`)).toEqual([]);
     await crm.call(priya.token, 'post', `/crm/automation-runs/${failed.id}/retry`, 409, { sent: true });
     expect(await crm.call(priya.token, 'post', `/crm/automation-runs/${failed.id}/retry`, 200, {})).toMatchObject({ state: 'DONE' });
@@ -367,6 +373,26 @@ describe('CRM automations (e2e)', () => {
     expect((await stored(one.id)).labels).toEqual(['after']);
   });
 
+  it('does not send again what was on its way when the server died', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('killed', 'lead_created', [{ kind: 'do', action: 'message', templateId: template }, label('after')])], { features: { ...on, inbox: true } });
+    const phone = `9${digits(9)}`;
+    const one = await lead({ phone });
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
+    hangs = true;
+    const sentTo = () => templates.filter((sent) => sent.to === `91${phone}`);
+    // The round that sends never ends, so it is not waited for.
+    for (let turn = 0; turn < 6 && sentTo().length === 0; turn += 1) await Promise.race([tick(1_000), new Promise((done) => setTimeout(done, 2_000))]);
+    expect(sentTo()).toHaveLength(1);
+    await tick(10 * 60_000);
+    await tick(20 * 60_000);
+    expect(sentTo()).toHaveLength(1);
+    const [stuck] = await runs(one.id);
+    expect(stuck).toMatchObject({ state: 'FAILED' });
+    expect(stuck.steps.at(-1)).toMatchObject({ what: 'message', state: 'UNSURE' });
+    expect((await stored(one.id)).labels).toEqual([]);
+  });
+
   it('refuses to publish what only a fact or a person may do', async () => {
     if (!E2E_DB_ENABLED) return;
     for (const [steps, message] of [
@@ -377,5 +403,34 @@ describe('CRM automations (e2e)', () => {
     ] as const) {
       await expect(publish([auto('bad', 'lead_created', [...steps])])).rejects.toThrow(message);
     }
+  });
+
+  it('writes to a lead three times a day at most', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const message: Step = { kind: 'do', action: 'message', templateId: template };
+    await publish([auto('many', 'lead_created', [message, message, message, message])], { features: { ...on, inbox: true } });
+    const phone = `9${digits(9)}`;
+    const one = await lead({ phone });
+    await crm.call(priya.token, 'post', `/crm/leads/${one.id}/permissions`, 200, { given: true, agreed: [{ channel: 'WHATSAPP', purpose: 'SERVICE' }] });
+    await settle();
+    await settle();
+    expect(templates.filter((sent) => sent.to === `91${phone}`)).toHaveLength(3);
+    expect((await runs(one.id))[0].steps.at(-1)).toMatchObject({ state: 'SKIPPED', note: 'This lead had 3 automatic messages in the last day' });
+  });
+
+  // Last: it uses up the runs of the company for the day.
+  it('starts twenty runs a day for a lead and five hundred for a company at most', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([auto('limited', 'lead_created', [label('ran')])]);
+    const seed = (leadId: string, count: number) => db(() => crm.prisma.crmAutomationRun.createMany({ data: Array.from({ length: count }, () => ({ companyId: crm.owner.companyId, automationKey: 'seed', setupVersion: 1, recordType: 'lead', recordId: leadId, leadId, sourceKey: randomUUID(), state: 'DONE' })) }));
+    const busy = await lead();
+    await seed(busy.id, 20);
+    await settle();
+    expect((await runs(busy.id)).at(-1)).toMatchObject({ state: 'STOPPED', reason: 'This lead had 20 runs today' });
+    await seed(busy.id, 500);
+    const next = await lead();
+    await settle();
+    expect(await runs(next.id)).toMatchObject([{ state: 'STOPPED', reason: 'The company had 500 runs today' }]);
+    expect((await stored(next.id)).labels).toEqual([]);
   });
 });
