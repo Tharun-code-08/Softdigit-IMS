@@ -129,6 +129,10 @@ describe('CRM leads from Facebook and Instagram forms (e2e)', () => {
     const url = '/api/v1/public/crm/meta/webhook?hub.mode=subscribe&hub.challenge=12345&hub.verify_token=';
     expect((await web().get(`${url}verify-me`).expect(200)).text).toBe('12345');
     await web().get(`${url}wrong`).expect(403);
+    // What is echoed comes from the address, so it must never be read as a web page.
+    const echoed = await web().get(`/api/v1/public/crm/meta/webhook?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=${encodeURIComponent('<script>alert(1)</script>')}`).expect(200);
+    expect(echoed.headers['content-type']).toMatch(/^text\/plain/);
+    expect(echoed.text).not.toContain('<');
   });
 
   it('connects the Pages of a sign-in and never gives a token out', async () => {

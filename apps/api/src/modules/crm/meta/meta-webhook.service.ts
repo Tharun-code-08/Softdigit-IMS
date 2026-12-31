@@ -23,7 +23,7 @@ export class MetaWebhookService {
   /** Meta's check, when the address is entered, that it is ours. */
   verify(mode: unknown, token: unknown, challenge: unknown): string {
     const expected = this.config.get<string>('META_LEADS_VERIFY_TOKEN')?.trim();
-    if (mode === 'subscribe' && expected && token === expected) return typeof challenge === 'string' ? challenge : '';
+    if (mode === 'subscribe' && expected && token === expected) return typeof challenge === 'string' ? encodeURIComponent(challenge) : ''; // Meta sends a number, which stays as it is.
     throw new ForbiddenException('Webhook verification failed');
   }
 
