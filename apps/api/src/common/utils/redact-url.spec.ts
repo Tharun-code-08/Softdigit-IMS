@@ -13,4 +13,9 @@ describe('redactUrl', () => {
   it('masks token-like query values', () => {
     expect(redactUrl('/api/v1/x?token=abc&page=2')).toBe('/api/v1/x?token=[redacted]&page=2');
   });
+
+  it('never fails on an address that is not well formed: it runs outside any error handler', () => {
+    expect(redactUrl('/api/v1/x?%=1&token=abc')).toBe('/api/v1/x?%=1&token=[redacted]');
+    expect(redactUrl('/api/v1/x?tok%65n=abc')).toBe('/api/v1/x?tok%65n=[redacted]');
+  });
 });
