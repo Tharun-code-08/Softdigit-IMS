@@ -27,6 +27,7 @@ export type PastedDocument = {
 };
 
 const MAX_TEXT = 12_000;
+const MAX_ROW = 400;
 const HEADINGS: Array<[PastedAction, RegExp]> = [
   ['goods_receipt', /^(?:purchase\s*inward|goods\s*(?:receipts?|received|inward)|grn)$/],
   ['purchase_order', /^purchase\s*orders?$/],
@@ -205,7 +206,8 @@ function headingOf(line: string): { action: PastedAction; date: string | null } 
 export function parsePastedDocument(raw: string): PastedDocument | null {
   if (raw.length > MAX_TEXT || !raw.includes('\n')) return null;
   const rows = raw.split(/\r?\n/).map(clean).filter(Boolean);
-  if (rows.length < 3) return null;
+  // No line of an order is this long. Reading one would be slow, and it is not a list anyway.
+  if (rows.length < 3 || rows.some((row) => row.length > MAX_ROW)) return null;
 
   let action: PastedAction | null = null;
   let party: string | null = null;

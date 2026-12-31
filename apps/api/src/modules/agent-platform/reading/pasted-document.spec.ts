@@ -84,6 +84,8 @@ describe('parsePastedDocument', () => {
     const started = Date.now();
     parsePastedDocument(`${'a - '.repeat(2900)}\nb\nc`);
     parsePastedDocument(`PURCHASE ORDER\n${'1'.repeat(11_000)}\nx`);
+    // The longest lines that are read at all, as many as fit.
+    parsePastedDocument(`PURCHASE ORDER\n${`${'a - 1 '.repeat(65)}\n`.repeat(30)}`);
     expect(Date.now() - started).toBeLessThan(500);
   });
 });
