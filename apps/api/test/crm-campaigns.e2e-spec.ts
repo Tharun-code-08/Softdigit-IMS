@@ -1,7 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication } from '@nestjs/common';
-import { RoleName } from '@prisma/client';
 import type { Queue } from 'bullmq';
 import request = require('supertest');
 import { encryptSecret, getSmtpCredentialsKey } from '../src/common/crypto/secret-cipher';
@@ -155,12 +154,12 @@ describe('CRM campaigns (e2e)', () => {
 
     // Whoever manages the other shop finds neither, and cannot make one here.
     const key = rolePermissionsKey(crm.owner.companyId);
-    await crm.prisma.systemSetting.create({ data: { key, value: { INVENTORY_MANAGER: ['shop:read', 'crm_lead:read', 'crm_lead:write', 'crm_lead:manage'] } } });
-    const here = await crm.person('Here', crm.shopA, RoleName.INVENTORY_MANAGER);
+    await crm.prisma.systemSetting.create({ data: { key, value: { SALES: ['shop:read', 'crm_lead:read', 'crm_lead:write', 'crm_lead:manage'] } } });
+    const here = await crm.person('Here');
     expect(await crm.call(here.token, 'get', `/crm/campaigns/${mine.id}/preview`, 200)).toMatchObject({ people: 0, problem: expect.stringContaining('Nobody') });
     // Preparing one is not approving it.
     await crm.call(here.token, 'post', `/crm/campaigns/${mine.id}/approve`, 403, { people: 1, cost: '0.50' });
-    const there = await crm.person('There', crm.shopB, RoleName.INVENTORY_MANAGER);
+    const there = await crm.person('There', crm.shopB);
     expect(await crm.call(there.token, 'get', '/crm/campaigns', 200)).toEqual([]);
     expect(await crm.call(there.token, 'get', '/crm/segments', 200)).toEqual([]);
     await crm.call(there.token, 'get', `/crm/campaigns/${mine.id}/result`, 404);
@@ -330,7 +329,7 @@ describe('CRM campaigns (e2e)', () => {
 
   it('shows what came of it: read, answered, stopped, and the invoices, each counted once', async () => {
     if (!E2E_DB_ENABLED) return;
-    const [asha, banu, chitra] = await people('Resulton', ['Asha', 'Banu', 'Chitra']);
+    const [asha, banu, chitra] = await people('Resulton', ['Esha', 'Fathima', 'Gita']);
     const before = await invoice(asha!.id, 0, 999);
     const made = await campaign('Resulton');
     await approve(made.id);
@@ -352,7 +351,7 @@ describe('CRM campaigns (e2e)', () => {
     await invoice(asha!.id, 0, 5_000, { creditedValue: 500 });
     await invoice(banu!.id, 0, 700, { status: 'DRAFT' });
     const first = await result(made.id);
-    expect(first).toMatchObject({ people: { sent: 2, failed: 1, delivered: 2, read: 1, answered: 1, stopped: 1 }, sales: { count: 1, value: '4500.00', invoices: [{ customer: 'Asha', value: '4500.00' }] } });
+    expect(first).toMatchObject({ people: { sent: 2, failed: 1, delivered: 2, read: 1, answered: 1, stopped: 1 }, sales: { count: 1, value: '4500.00', invoices: [{ customer: 'Esha', value: '4500.00' }] } });
     expect(JSON.stringify(first.sales)).not.toContain(before.invoiceNumber);
 
     // A second campaign goes to whoever is left, and later sales are its own.
