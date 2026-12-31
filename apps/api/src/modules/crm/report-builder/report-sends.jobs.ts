@@ -2,6 +2,7 @@ import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
+import { TenantContext } from '../../../common/tenant/tenant-context';
 import { ReportSendsService } from './report-sends.service';
 
 export const REPORT_QUEUE = 'crm-report-sends';
@@ -33,6 +34,7 @@ export class ReportSendProcessor extends WorkerHost {
   }
 
   process() {
-    return this.sends.sweep();
+    // To find the companies. Each company's reports are sent as that company.
+    return TenantContext.runWithSystemAccess(() => this.sends.sweep());
   }
 }

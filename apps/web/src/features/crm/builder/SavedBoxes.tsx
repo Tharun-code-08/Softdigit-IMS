@@ -15,7 +15,7 @@ export function SavedBoxes() {
 function Box({ report }: { report: SavedReport }) {
   const worked = useWorked(report.id);
   return (
-    <Panel title={report.name} action={<Link to={`/crm/report-builder?report=${report.id}`} className="text-sm text-primary hover:underline">Open</Link>}>
+    <Panel title={report.name} action={<Link to={`/crm/reports?view=own&report=${report.id}`} className="text-sm text-primary hover:underline">Open</Link>}>
       <QueryState query={worked} what="report" rows={3} cols={2} isEmpty={() => false}>{(data) => <WorkedTable worked={data} most={8} />}</QueryState>
     </Panel>
   );

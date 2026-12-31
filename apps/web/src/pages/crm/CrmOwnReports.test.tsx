@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { SALES_RIGHTS, answerGet, ok, setup, show, signIn } from '@/features/crm/test-kit';
 import type { Definition } from '@/features/crm/builder/types';
-import { ReportBuilderPage } from './ReportBuilderPage';
+import { CrmReportsPage } from './CrmReportsPage';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
@@ -26,12 +26,13 @@ beforeEach(() => vi.clearAllMocks());
 const open = (answers: object = {}) => {
   answerGet(api.get, {
     '/crm/setup': on(),
+    '/crm/reports': [],
     '/crm/saved-reports': [report],
     '/crm/saved-reports/r-1/run': worked,
     '/crm/saved-reports/fields': [{ key: 'name', label: 'Name', kind: 'text', groups: false }, { key: 'status', label: 'Status', kind: 'choice', groups: true }, { key: 'added', label: 'Added', kind: 'date', groups: true }],
     ...answers,
   });
-  show('/crm/report-builder', { '/crm/report-builder': <ReportBuilderPage /> });
+  show('/crm/reports?view=own', { '/crm/reports': <CrmReportsPage /> });
 };
 
 describe('Your reports', () => {
@@ -55,10 +56,11 @@ describe('Your reports', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/saved-reports', expect.objectContaining({ name: 'Mine', sharedRoles: ['SALES'], onDashboard: false })));
   });
 
-  it('says so while the report builder is off', async () => {
+  it('is not there while the report builder is off', async () => {
     signIn();
     open({ '/crm/setup': setup() });
-    expect(await screen.findByText(/switched off/i)).toBeInTheDocument();
+    expect(await screen.findByText('No report is shared with you.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Your own reports' })).not.toBeInTheDocument();
     expect(api.get).not.toHaveBeenCalledWith('/crm/saved-reports', undefined);
   });
 });

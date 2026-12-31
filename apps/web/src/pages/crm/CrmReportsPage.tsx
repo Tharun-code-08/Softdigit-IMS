@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, QueryState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useCrmAccess } from '@/features/crm/access';
+import { OwnReports } from '@/features/crm/builder/OwnReports';
 import { Chips } from '@/features/crm/components/bits';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { useSetup } from '@/features/crm/hooks';
@@ -27,18 +28,25 @@ function periodOf(key: PeriodKey): Period {
   return {};
 }
 
-/** Sales reports, counted over what this person may see. */
+/** Sales reports, counted over what this person may see, and beside them the company's own where it builds them. */
 export function CrmReportsPage() {
   const setup = useSetup();
-  const off = setup.data?.document.features.dashboard === false;
-  const list = useReportList(!off);
+  const features = setup.data?.document.features;
+  const [params, setParams] = useSearchParams();
+  const fixed = features?.dashboard !== false;
+  const builder = features?.reportBuilder === true;
+  const own = builder && (!fixed || params.get('view') === 'own');
+  const list = useReportList(fixed && !own);
   return (
     <AppLayout>
-      <PageHeader title="Reports" description="Every number opens the records it was counted from" />
-      {setup.data?.document.features.reportBuilder ? <p className="mb-3 text-sm"><Link to="/crm/report-builder" className="text-primary hover:underline">Your own reports</Link></p> : null}
-      {off ? <SwitchedOff what="Reports" /> : (
+      <PageHeader title="Reports" description={own ? 'Reports you put together. Everyone sees only what they may see.' : 'Every number opens the records it was counted from'} />
+      {builder && fixed ? (
+        <Chips quiet className="mb-3" label="Kind of report" options={[{ value: 'sales', label: 'Sales reports' }, { value: 'own', label: 'Your own reports' }]} value={own ? 'own' : 'sales'}
+          onChange={(value) => setParams(value === 'own' ? { view: 'own' } : {}, { replace: true })} />
+      ) : null}
+      {own ? <OwnReports deals={features?.deals === true} mayExport={features?.export === true} /> : !fixed ? <SwitchedOff what="Reports" /> : (
         <QueryState query={list} what="reports" rows={6} cols={3} isEmpty={(data) => data.length === 0} empty={<p className="text-sm text-muted-foreground">No report is shared with you.</p>}>
-          {(data) => <Reports list={data} mayExport={setup.data?.document.features.export === true} />}
+          {(data) => <Reports list={data} mayExport={features?.export === true} />}
         </QueryState>
       )}
     </AppLayout>

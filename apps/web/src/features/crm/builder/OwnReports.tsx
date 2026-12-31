@@ -1,36 +1,25 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AppLayout } from '@/components/AppLayout';
-import { PageHeader, QueryState } from '@/components/shared';
+import { QueryState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
-import { useCrmAccess } from '@/features/crm/access';
-import { downloadReport, useRemoveReport, useSaved, useWorked } from '@/features/crm/builder/hooks';
-import { ReportForm } from '@/features/crm/builder/ReportForm';
-import type { Format, SavedReport } from '@/features/crm/builder/types';
-import { WorkedTable } from '@/features/crm/builder/WorkedTable';
-import { Chips, Panel } from '@/features/crm/components/bits';
-import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
-import { useSetup } from '@/features/crm/hooks';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useCrmAccess } from '../access';
+import { Chips, Panel } from '../components/bits';
+import { downloadReport, useRemoveReport, useSaved, useWorked } from './hooks';
+import { ReportForm } from './ReportForm';
+import type { Format, SavedReport } from './types';
+import { WorkedTable } from './WorkedTable';
 
 const FILES: { format: Format; label: string }[] = [{ format: 'xlsx', label: 'Excel' }, { format: 'csv', label: 'CSV' }, { format: 'pdf', label: 'PDF' }];
 
 /** Reports the company built for itself. */
-export function ReportBuilderPage() {
-  const setup = useSetup();
-  const features = setup.data?.document.features;
-  const off = features !== undefined && !features.reportBuilder;
-  const list = useSaved(false, features?.reportBuilder === true);
+export function OwnReports({ deals, mayExport }: { deals: boolean; mayExport: boolean }) {
+  const list = useSaved();
   return (
-    <AppLayout>
-      <PageHeader title="Your reports" description="Reports you put together. Everyone sees only what they may see." />
-      {off ? <SwitchedOff what="The report builder" /> : (
-        <QueryState query={list} what="reports" rows={5} cols={3} isEmpty={() => false}>
-          {(reports) => <Builder reports={reports} deals={features?.deals === true} mayExport={features?.export === true} />}
-        </QueryState>
-      )}
-    </AppLayout>
+    <QueryState query={list} what="reports" rows={5} cols={3} isEmpty={() => false}>
+      {(reports) => <Builder reports={reports} deals={deals} mayExport={mayExport} />}
+    </QueryState>
   );
 }
 
@@ -41,13 +30,14 @@ function Builder({ reports, deals, mayExport }: { reports: SavedReport[]; deals:
   const [editing, setEditing] = useState<string | null>(null);
   const chosen = reports.find((one) => one.id === params.get('report')) ?? reports[0];
   const exports = access.export && mayExport;
-  const show = (id?: string) => { setEditing(null); if (id) setParams({ report: id }, { replace: true }); };
+  const pick = (id: string) => setParams({ view: 'own', report: id }, { replace: true });
+  const show = (id?: string) => { setEditing(null); if (id) pick(id); };
 
   if (editing) return <ReportForm key={editing} report={editing === 'new' ? null : (reports.find((one) => one.id === editing) ?? null)} deals={deals} maySchedule={exports} onDone={show} />;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        {reports.length > 0 ? <Chips quiet label="Report" options={reports.map((one) => ({ value: one.id, label: one.name }))} value={chosen!.id} onChange={(id) => setParams({ report: id }, { replace: true })} /> : null}
+        {reports.length > 0 ? <Chips quiet label="Report" options={reports.map((one) => ({ value: one.id, label: one.name }))} value={chosen!.id} onChange={pick} /> : null}
         {access.manage ? <Button type="button" size="sm" className="ml-auto" onClick={() => setEditing('new')}>New report</Button> : null}
       </div>
       {chosen ? <Shown key={chosen.id} report={chosen} exports={exports} mayChange={access.manage && chosen.mayChange && chosen.definition !== undefined} onEdit={() => setEditing(chosen.id)} /> : <p className="text-sm text-muted-foreground">No report yet.</p>}
@@ -79,5 +69,3 @@ function Shown({ report, exports, mayChange, onEdit }: { report: SavedReport; ex
     </Panel>
   );
 }
-
-export default ReportBuilderPage;
