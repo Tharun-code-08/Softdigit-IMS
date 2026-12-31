@@ -162,14 +162,18 @@ function indexOf(products: readonly ProductCandidate[]): Index {
   return index;
 }
 
+/** No name, code or line of an order is longer: the rest of a longer text is not looked at. */
+const MAX_LINE = 2000;
+const MAX_WORD = 60;
+
 /** The products whose code stands somewhere in the text ("SPC-009 kadugu", "SKU: SPC 009", "Mustard (SPC009)"). */
 function codesIn(text: string, index: Index): Entry[] {
-  const parts = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const parts = (text.slice(0, MAX_LINE).toLowerCase().match(/[a-z0-9]+/g) ?? []).slice(0, 400);
   const found = new Map<string, Entry>();
-  for (let from = 0; from < parts.length; from++) {
+  for (const from of parts.keys()) {
     let joined = '';
-    for (let to = from; to < Math.min(parts.length, from + 5); to++) {
-      joined += parts[to];
+    for (const part of parts.slice(from, from + 5)) {
+      joined += part;
       // A code inside other words has letters and figures: a bare "250" or "blue" is part of a name.
       if (joined.length < 3 || !/[a-z]/.test(joined) || !/\d/.test(joined)) continue;
       for (const entry of index.byCode.get(joined) ?? []) found.set(entry.product.id, entry);
@@ -194,13 +198,14 @@ function wordSimilarity(a: string, b: string): number {
 }
 
 function editDistance(a: string, b: string): number {
-  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1]! + 1, row[j]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+  const [from, to] = [[...a.slice(0, MAX_WORD)], [...b.slice(0, MAX_WORD)]];
+  let row = [0, ...to.map((_, i) => i + 1)];
+  from.forEach((letter, i) => {
+    const next = [i + 1];
+    to.forEach((other, j) => next.push(Math.min(next[j]! + 1, row[j + 1]! + 1, row[j]! + (letter === other ? 0 : 1))));
     row = next;
-  }
-  return row[b.length]!;
+  });
+  return row.at(-1)!;
 }
 
 /** Whether the figures in two names can be the same product's: "atta 5 kg" is not "atta 10 kg"; no figure said is no clash. */
@@ -335,11 +340,11 @@ export function productsNamed(text: string, products: readonly ProductCandidate[
   for (const line of text.split('\n').slice(0, 200)) {
     take(codesIn(line, index));
     for (const digits of line.match(/\d{8,14}/g) ?? []) take([index.byBarcode.get(digits)].filter((e): e is Entry => Boolean(e)));
-    const words = nameWords(line).slice(0, 60);
-    for (let from = 0; from < words.length; from++) {
+    const words = nameWords(line.slice(0, MAX_LINE)).slice(0, 60);
+    for (const from of words.keys()) {
       let key = '';
-      for (let to = from; to < Math.min(words.length, from + 6); to++) {
-        key += words[to];
+      for (const word of words.slice(from, from + 6)) {
+        key += word;
         if (key.length >= 3) take(index.byKey.get(key));
       }
     }
@@ -356,14 +361,16 @@ export function productsSounded(text: string, products: readonly ProductCandidat
   const index = indexOf(products);
   const found = new Map<string, { said: string; product: ProductCandidate }>();
   for (const line of text.split('\n').slice(0, 200)) {
-    const words = nameWords(line).slice(0, 60);
-    const sounds = words.map(soundKey);
-    for (let from = 0; from < words.length; from++) {
-      for (let to = from; to < Math.min(words.length, from + 6) && sounds[to]; to++) {
-        const span = words.slice(from, to + 1);
+    const words = nameWords(line.slice(0, MAX_LINE)).slice(0, 60);
+    for (const from of words.keys()) {
+      const span: string[] = [];
+      for (const word of words.slice(from, from + 6)) {
+        if (!soundKey(word)) break;
+        span.push(word);
+        const sounds = span.map(soundKey);
         // Three sounds at least: with fewer, too many words are alike.
-        if (sounds.slice(from, to + 1).join('').length < 3 || span.every((w) => ASKING.has(w))) continue;
-        const alike = (index.bySound.get(sounds.slice(from, to + 1).join(' ')) ?? []).filter((e) => e.words.join(' ') !== span.join(' ') && e.words.every((w, i) => w === span[i] || soundsAlike(w, span[i]!)));
+        if (sounds.join('').length < 3 || span.every((w) => ASKING.has(w))) continue;
+        const alike = (index.bySound.get(sounds.join(' ')) ?? []).filter((e) => e.words.join(' ') !== span.join(' ') && e.words.every((w, i) => w === span[i] || soundsAlike(w, span[i]!)));
         if (alike.length === 1) found.set(alike[0]!.product.id, { said: span.join(' '), product: alike[0]!.product });
       }
     }
