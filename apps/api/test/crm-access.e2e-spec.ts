@@ -21,6 +21,7 @@ const ONE_LEAD: Record<string, Try> = {
   'POST leads/:id/owner': { path: (l) => `/crm/leads/${l.id}/owner`, body: { ownerId: null } },
   'POST leads/:id/status': { path: (l) => `/crm/leads/${l.id}/status`, body: { statusKey: 'nurturing' } },
   'POST leads/:id/undo': { path: (l) => `/crm/leads/${l.id}/undo` },
+  'POST leads/:id/history/:eventId/undo': { path: (l) => `/crm/leads/${l.id}/history/00000000-0000-4000-8000-000000000001/undo` },
   'POST leads/:id/permissions': { path: (l) => `/crm/leads/${l.id}/permissions`, body: { given: false, agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }] } },
   'POST leads/:id/calls': { path: (l) => `/crm/leads/${l.id}/calls`, body: { outcome: 'INTERESTED' } },
   'POST leads/:id/verify': { path: (l) => `/crm/leads/${l.id}/verify`, body: { result: 'INTERESTED' } },

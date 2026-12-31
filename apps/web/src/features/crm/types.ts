@@ -37,6 +37,8 @@ export type Lead = {
   /** What the AI made of it. None means not judged, which is not Cold. */
   temperature?: Temperature | null;
   points?: number | null;
+  /** Of the points, what automations added or took off. */
+  addedPoints?: number;
   marks?: LeadMark[];
   verify?: VerifyState | null;
 };
@@ -67,6 +69,8 @@ export type LeadEvent = {
   rule: string | null;
   undone: boolean;
   data: Record<string, unknown> | null;
+  /** A change the program made that can still be taken back. */
+  canUndo?: boolean;
 };
 export type Activity = {
   kind: 'ACTIVITY';
@@ -78,6 +82,8 @@ export type Activity = {
   body: string | null;
   dueAt: string | null;
   doneAt: string | null;
+  /** A follow-up an automation planned, still to be done. */
+  canUndo?: boolean;
 };
 export type TimelineEntry = LeadEvent | Activity;
 

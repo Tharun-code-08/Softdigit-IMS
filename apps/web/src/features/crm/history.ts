@@ -21,10 +21,12 @@ export type HistoryItem = {
   /** The status that came with it. */
   statusKey: string | null;
   undone: boolean;
+  canUndo: boolean;
   at: string;
   by: string | null;
 };
 
+const TAKEN_BACK: Record<string, string> = { label: 'Label taken back', points: 'Points taken back', owner: 'Assignment taken back', answers: 'AI answers taken back', task: 'Automatic follow-up taken back' };
 const text = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
 const FIELD: Record<string, string> = { need: 'need', productGroup: 'product group', quantity: 'quantity', budget: 'budget', neededBy: 'needed by', name: 'name', phone: 'phone', email: 'email', city: 'city', organisationId: 'company' };
 
@@ -58,8 +60,12 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
     case 'OWNER': return { icon: 'person', title: text(data.to) ? `Given to ${text(data.to)}` : 'Put back to the unassigned leads', text: rule };
     case 'SHOP': return { icon: 'person', title: `Given to the shop ${text(data.to)}`, text: '' };
     case 'STATUS': return { icon: 'status', title: 'Status changed', text: [text(data.reason), one.rule ?? ''].filter(Boolean).join('. ') };
-    case 'UNDO': return { icon: 'status', title: 'Status taken back', text: '' };
-    case 'CHANGED': return { icon: 'change', title: 'Details changed', text: fieldNames(setup, text(data.fields)) };
+    case 'UNDO': return { icon: 'status', title: TAKEN_BACK[text(data.what)] ?? 'Status taken back', text: '' };
+    case 'CHANGED': {
+      if (data.label) return { icon: 'change', title: `Label added: ${text(data.label)}`, text: one.rule ?? '' };
+      if (data.points !== undefined) return { icon: 'change', title: `Points ${Number(data.points) > 0 ? '+' : ''}${text(data.points)}`, text: one.rule ?? '' };
+      return { icon: 'change', title: data.ai ? 'Filled in by the AI' : 'Details changed', text: fieldNames(setup, text(data.fields)) };
+    }
     case 'CONVERTED': return { icon: 'customer', title: 'Made a customer', text: [text(data.customer), text(data.code) && `(${text(data.code)})`].filter(Boolean).join(' ') };
     case 'QUOTATION': return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: '' };
     case 'MERGED': return { icon: 'person', title: 'Two people merged', text: `${text(data.from)} into ${text(data.into)}` };
@@ -76,7 +82,7 @@ const apart = (one: HistoryItem, other: HistoryItem) => Math.abs(new Date(one.at
 export function historyOf(timeline: TimelineEntry[], setup: Setup | undefined): HistoryItem[] {
   const items = timeline.map((one): HistoryItem => {
     const event = one.kind === 'EVENT';
-    return { id: one.id, ...(event ? ofEvent(one, setup) : ofActivity(one)), statusKey: event && one.type !== 'CREATED' ? one.toStatusKey : null, undone: event && one.undone, at: one.at, by: one.by };
+    return { id: one.id, ...(event ? ofEvent(one, setup) : ofActivity(one)), statusKey: event && one.type !== 'CREATED' ? one.toStatusKey : null, undone: event && one.undone, canUndo: one.canUndo === true, at: one.at, by: one.by };
   });
   const byRule = new Set(timeline.flatMap((one) => (one.kind === 'EVENT' && one.type === 'STATUS' && one.rule && !one.undone ? [one.id] : [])));
   const taken = new Set<string>();

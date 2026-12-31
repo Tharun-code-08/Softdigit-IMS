@@ -193,6 +193,7 @@ export const useGiveLead = () => useWrite(({ id, ownerId }: { id: string; ownerI
 export const useGiveShop = (id: string) => useWrite((shopId: string) => post<LeadDetail>(`/crm/leads/${id}/shop`, { shopId }));
 export const useSetStatus = (id: string) => useWrite((to: { statusKey: string; reason?: string }) => post<LeadDetail>(`/crm/leads/${id}/status`, to));
 export const useUndo = (id: string) => useWrite(() => post<LeadDetail>(`/crm/leads/${id}/undo`));
+export const useTakeBack = (id: string) => useWrite((eventId: string) => post<LeadDetail | GivenAway>(`/crm/leads/${id}/history/${eventId}/undo`));
 export const useSetPermission = (id: string) => useWrite((said: { agreed: Agreed[]; given: boolean; proof?: string }) => post<Permission[]>(`/crm/leads/${id}/permissions`, said));
 export const useRecordCall = (id: string) => useWrite((call: { outcome: CallOutcome; note?: string; followUpAt?: string }) => post<LeadDetail>(`/crm/leads/${id}/calls`, call));
 export const useVerifyLead = (id: string) => useWrite((call: { result: VerifyResult; followUpAt?: string }) => post<LeadDetail>(`/crm/leads/${id}/verify`, call));

@@ -87,7 +87,7 @@ export class ActivitiesService {
       await this.leads.lockVisible(tx, scope, activity.leadId);
       await tx.crmActivity.update({
         where: { id },
-        data: { ...(dto.dueAt ? { dueAt: new Date(dto.dueAt), remindedAt: null } : {}), ...(dto.done === undefined ? {} : { doneAt: dto.done ? new Date() : null }) },
+        data: { changedAt: new Date(), ...(dto.dueAt ? { dueAt: new Date(dto.dueAt), remindedAt: null } : {}), ...(dto.done === undefined ? {} : { doneAt: dto.done ? new Date() : null }) },
       });
       await refreshFollowUp(tx, activity.leadId);
     });

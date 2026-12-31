@@ -5,6 +5,8 @@ import type { Queue } from 'bullmq';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provider.token';
 import type { AiConversationRequest, AiProvider } from '../src/modules/agent-platform/ai/provider/ai-provider.interface';
+import type { Automation, TriggerType } from '../src/modules/crm/automations/automation.schema';
+import { AutomationTriggers } from '../src/modules/crm/automations/automation-triggers.service';
 import { CRM_AI_QUEUE } from '../src/modules/crm-ai/judge.jobs';
 import { CrmJudgeService } from '../src/modules/crm-ai/judge.service';
 import { IntakeService } from '../src/modules/crm/forms/intake.service';
@@ -94,6 +96,25 @@ describe('CRM AI scoring of leads (e2e)', () => {
     // The stranger's name and number never go to the model.
     expect(asked.map((one) => `${one.system} ${one.userMessage}`).join(' ')).not.toMatch(/Asha|\+91/);
     expect(asked.every((one) => one.tools.length === 0)).toBe(true);
+  });
+
+  it('keeps what automations add apart, so that judging again does not wipe it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const points = (key: string, type: TriggerType, worth: number): Automation => ({ key, name: key, active: true, trigger: { type, to: '' }, when: [], steps: [{ kind: 'do', action: 'points', points: worth }], activeSince: null });
+    await crm.publish({ features: { ...on, automations: true }, automations: [points('bonus', 'lead_created', 10), points('unheard', 'no_answer', -20)] });
+    const sweep = async () => { for (let round = 0; round < 3; round += 1) await app.get(AutomationTriggers, { strict: false }).company(crm.owner.companyId, new Date(Date.now() + 1_000)); };
+    try {
+      const id = await arrived(crm);
+      await sweep();
+      expect(await detail(crm, id)).toMatchObject({ points: 10, addedPoints: 10, temperature: null, judgement: null });
+      await judge();
+      expect(await detail(crm, id)).toMatchObject({ points: 75, addedPoints: 10, temperature: 'HOT' });
+      await crm.call(crm.owner.token, 'post', `/crm/leads/${id}/calls`, 200, { outcome: 'NO_ANSWER' });
+      await sweep();
+      expect(await detail(crm, id)).toMatchObject({ points: 55, addedPoints: -10, temperature: 'WARM' });
+    } finally {
+      await crm.publish({ features: on, automations: [] });
+    }
   });
 
   it('puts a doubtful lead on Verify by call, where the caller says what it was', async () => {

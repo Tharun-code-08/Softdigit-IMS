@@ -6,9 +6,11 @@ import { DEFAULT_TIME_ZONE, calendarDateIn, toDateOnly } from '../../common/util
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { allowanceDayStart } from '../agent-platform/ai/usage/india-time';
+import type { CrmSetup } from '../crm/setup/crm-setup.schema';
 import { CrmSetupService } from '../crm/setup/crm-setup.service';
 import { judgementPrompt, parseJudgement, PROMPT_VERSION, type Enquiry, type Judgement } from './judgement';
 import { CrmModelService, companyADay } from './model.service';
+import { totalPoints } from '../crm/leads/temperature';
 import { marksOf, pointsOf, temperatureOf } from './scoring';
 
 /** Leads of one company taken in one turn, so that a company with many does not hold up the others. */
@@ -103,22 +105,23 @@ export class CrmJudgeService {
     if (!answer) return null;
     const points = pointsOf(answer.signals, setup.scoring.points);
     const marks = marksOf(answer, lead.contact.organisation?.gstin ?? null, setup.ai.marks);
-    await this.keep(companyId, id, { points, temperature: temperatureOf(points, setup.scoring), marks }, answer, model);
+    await this.keep(companyId, id, setup.scoring, { points, temperature: temperatureOf(points, setup.scoring), marks }, answer, model);
     return null;
   }
 
-  private async keep(companyId: string, leadId: string, scored: { points: number; temperature: ReturnType<typeof temperatureOf>; marks: string[] }, judgement: Judgement, model: string): Promise<void> {
+  private async keep(companyId: string, leadId: string, scoring: CrmSetup['scoring'], scored: { points: number; temperature: ReturnType<typeof temperatureOf>; marks: string[] }, judgement: Judgement, model: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM crm_leads WHERE id = ${leadId}::uuid FOR UPDATE`;
-      const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: leadId }, select: { verify: true } });
+      const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: leadId }, select: { verify: true, addedPoints: true } });
       await tx.crmLeadScore.create({
         data: { companyId, leadId, ...scored, reason: judgement.reason, signals: judgement.signals, facts: judgement.facts, model, promptVersion: PROMPT_VERSION },
       });
       // What a person found on a call is not undone by the AI.
       const unchecked = lead.verify === null || lead.verify === 'PENDING';
+      const total = totalPoints(scored.points, lead.addedPoints);
       await tx.crmLead.update({
         where: { id: leadId },
-        data: { temperature: scored.temperature, points: scored.points, ...(unchecked ? { marks: scored.marks, verify: scored.marks.length > 0 ? 'PENDING' : null } : {}) },
+        data: { temperature: temperatureOf(total, scoring), points: total, ...(unchecked ? { marks: scored.marks, verify: scored.marks.length > 0 ? 'PENDING' : null } : {}) },
       });
     });
   }

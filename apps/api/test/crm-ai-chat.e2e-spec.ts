@@ -145,6 +145,12 @@ describe('the AI in the CRM inbox (e2e)', () => {
     expect(after.waitingSince).not.toBeNull();
     expect(to(from).at(-1)).toBe('A colleague will reply to you here.');
     expect(await read(from)).toMatchObject({ ai: { state: 'HANDED', note: after.aiNote } });
+
+    // What the AI filled in can be taken back.
+    const detail = await crm.call(crm.owner.token, 'get', `/crm/leads/${after.leadId}`, 200);
+    const filled = (detail.timeline as Json[]).find((line) => line.type === 'CHANGED' && line.canUndo)!;
+    await crm.call(crm.owner.token, 'post', `/crm/leads/${after.leadId}/history/${filled.id}/undo`, 200);
+    expect((await chat(from)).lead).toMatchObject({ budget: null, neededBy: null });
   });
 
   it.each([
