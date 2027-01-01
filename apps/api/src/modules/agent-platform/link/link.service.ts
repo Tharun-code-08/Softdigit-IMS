@@ -34,6 +34,7 @@ import { REDIS_CLIENT } from '@/common/cache/redis.provider';
 import { MailService } from '@/common/mail/mail.service';
 import { AuditService } from '../../audit/audit.service';
 import { resolveRequestUser } from '../../../common/auth/membership-resolver';
+import { isCompanySuspended } from '../../../common/auth/company-suspension';
 import { NotificationService } from '../../notifications/services/notification.service';
 import { renderNoticeEmail } from '../../../common/mail/design/notice';
 import { PlatformWhatsApp } from '../../../common/whatsapp/platform-whatsapp';
@@ -470,9 +471,12 @@ export class LinkService {
    * link proven by token possession). Cached in Redis for 5 minutes; the cache
    * is dropped on revoke and on role change (users module) so authorization
    * never lags a demotion by more than one lookup. Null when the account is
-   * gone or deactivated: the caller must stop serving that number.
+   * gone or deactivated, or the workspace is closed: the caller must stop serving that number.
    */
   async buildRequestUser(link: UserChannelLink): Promise<RequestUser | null> {
+    // Before the cache: a workspace closed since it was filled must not be served from it.
+    if (await isCompanySuspended(this.prisma, link.companyId)) return null;
+
     const cacheKey = waAuthCacheKey(link.phoneNumber);
     try {
       const cached = await this.redis.get(cacheKey);

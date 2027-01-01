@@ -8,6 +8,7 @@ import { documentKinds, expandText } from './document-design';
 import type { RequestUser } from '../types/request-user';
 
 import { assertShopScope } from '../utils/shop-scope';
+import { baseCurrencyForShop } from '../utils/base-currency';
 
 import { PrismaService } from '../../prisma/prisma.service';
 import { BrandingResolverService } from '../branding/branding-resolver.service';
@@ -1102,9 +1103,13 @@ export class DocumentPdfService {
 
   /** The till's 80 mm receipt of an issued bill, wherever it was made, with what is still owed on it. */
   async renderTillReceipt(id: string): Promise<DocumentPdfRenderResult> {
-    const invoice = await this.prisma.invoiceHeader.findUnique({ where: { id }, select: { status: true } });
+    const invoice = await this.prisma.invoiceHeader.findUnique({ where: { id }, select: { status: true, shopId: true, currency: true, fxRateUsed: true } });
     if (!invoice) throw new NotFoundException('Invoice not found');
     if (invoice.status === 'DRAFT' || invoice.status === 'VOID') throw new BadRequestException('Only an issued bill has a receipt');
+    // The roll prints every figure in the company's own currency, so a bill in another one would read wrong.
+    if (invoice.currency && invoice.fxRateUsed != null && invoice.currency !== (await baseCurrencyForShop(this.prisma, invoice.shopId))) {
+      throw new BadRequestException(`This bill is in ${invoice.currency}: a receipt is printed only for a bill in your own currency. Use the invoice PDF.`);
+    }
     return this.renderPosBillPdfByIdWithRetry(id, 3, 500, { showDue: true });
   }
 

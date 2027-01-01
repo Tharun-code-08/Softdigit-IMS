@@ -75,4 +75,39 @@ describe('Account deletion', () => {
     expect(redis.set).not.toHaveBeenCalled();
     expect(mail.sendPlatformMail).not.toHaveBeenCalled();
   });
+
+  const asked = { id: 'r1', userId: 'u1', scope: 'LOGIN', source: 'WEB', companyIds: [], status: 'PENDING' };
+
+  it('leaves the workspaces only after the person is erased, so a run again still finds everyone', async () => {
+    const { service, prisma } = setup({ open: asked, otherOwners: 1 });
+    Object.assign(prisma, { userChannelLink: { findMany: jest.fn(async () => []) } });
+    const memberships = prisma.companyMembership.findMany.mockResolvedValue([{ companyId: 'c1' }] as never);
+    prisma.$transaction.mockRejectedValueOnce(new Error('database away'));
+
+    await expect(service.complete('r1', 'admin@x.test', 'Asked for')).rejects.toThrow('database away');
+    expect(memberships).not.toHaveBeenCalled();
+
+    await expect(service.complete('r1', 'admin@x.test', 'Asked for')).resolves.toMatchObject({ loginsErased: 1 });
+    // The failed erasure, then the erasure and leaving the one workspace.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(3);
+  });
+
+  it('matches an address as it is written: "_" in it is not a wildcard', async () => {
+    const { service, prisma } = setup({ open: asked, otherOwners: 1 });
+    await service.emailLink('A_b@x.test');
+    expect(prisma.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { email: 'a_b@x.test', deletedAt: null } }));
+
+    Object.assign(prisma, { userChannelLink: { findMany: jest.fn(async () => []) } });
+    prisma.user.findUnique.mockResolvedValue({ name: 'Asha', email: 'a_b@x.test', deletedAt: null });
+    prisma.companyMembership.findMany.mockResolvedValue([] as never);
+    // Every table of the erasure, keeping what each call asked for.
+    const calls = new Map<string, unknown>();
+    const table = (name: string) => new Proxy({}, { get: (_t, op: string) => async (args: unknown) => (calls.set(`${name}.${op}`, args), op === 'findMany' ? [] : {}) });
+    const tx = new Proxy({}, { get: (_t, name: string) => table(name) });
+    prisma.$transaction.mockImplementation((async (work: (db: unknown) => unknown) => work(tx)) as never);
+
+    await service.complete('r1', 'admin@x.test', 'Asked for');
+    expect(calls.get('signupVerification.deleteMany')).toEqual({ where: { email: 'a_b@x.test' } });
+    expect(calls.get('userInvitation.deleteMany')).toEqual({ where: { email: 'a_b@x.test' } });
+  });
 });

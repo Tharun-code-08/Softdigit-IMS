@@ -8,14 +8,22 @@ let initialized = false;
  * Takes what somebody sent out of an event: a request body can hold bank numbers, salaries, passwords or codes. Sentry
  * gets the error, the route and ids only (docs/platform-admin/data-processors.md).
  */
-export function withoutRequestContent<T extends { request?: { data?: unknown; cookies?: unknown; query_string?: unknown } }>(event: T): T {
+export function withoutRequestContent<T extends { request?: { data?: unknown; cookies?: unknown; query_string?: unknown; url?: string; headers?: Record<string, string> } }>(event: T): T {
   if (event.request) {
-    delete event.request.data;
-    delete event.request.cookies;
-    delete event.request.query_string;
+    const { request } = event;
+    delete request.data;
+    delete request.cookies;
+    delete request.query_string;
+    // The address carries the query too, and so does the page it was asked from: tokens and what was searched for.
+    if (request.url) request.url = withoutQuery(request.url);
+    for (const [name, value] of Object.entries(request.headers ?? {})) {
+      if (name.toLowerCase() === 'referer') request.headers![name] = withoutQuery(value);
+    }
   }
   return event;
 }
+
+const withoutQuery = (url: string) => url.split('?')[0]!;
 
 /**
  * Initialize Sentry once at boot. No-op if SENTRY_DSN is not set so dev/test

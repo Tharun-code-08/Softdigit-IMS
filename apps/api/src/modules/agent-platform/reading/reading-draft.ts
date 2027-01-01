@@ -594,7 +594,14 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
         const line = lineOf(next, edit.line);
         // Said by the person about a name the shop did not know (or only guessed): worth remembering. A change of mind about a known one is not.
         if (!line.productId || line.guessed) line.picked = true;
-        if (line.productId !== edit.productId) forgetUnits(line);
+        if (line.productId !== edit.productId) {
+          // A price read off a bill is the old product's. Dropped before the units are, so it is not rescaled and kept.
+          if (line.rateFromBill) {
+            line.rate = null;
+            delete line.rateFromBill;
+          }
+          forgetUnits(line);
+        }
         line.productId = edit.productId;
         line.label = edit.label;
         delete line.guessed;

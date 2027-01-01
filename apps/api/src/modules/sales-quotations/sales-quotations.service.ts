@@ -391,25 +391,28 @@ export class SalesQuotationsService {
     const portalToken = row.portalToken ?? this.newPortalToken();
     const whatsAppTo = await this.whatsAppOnly(row);
     const delivery = whatsAppTo ? null : await this.emailQuotation(user, row, { portalToken }, DocumentEmailTrigger.MANUAL);
+    const byHand = Boolean(whatsAppTo) && isPhoneAppRequest();
 
-    const updated = await withCrmNews(this.prisma, this.outbox, row, (db) =>
-      db.salesQuotationHeader.update({
-        where: { id },
-        data: {
-          status: SalesQuotationStatus.SENT,
-          portalToken,
-          customerRequestedTotal: null,
-          customerRequestNote: null,
-          customerRespondedAt: null,
-          updatedById: user.id,
-        },
-        include: {
-          customer: true,
-          shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
-          items: { include: { product: true } },
-        },
-      }),
-    );
+    const updated = await withCrmNews(this.prisma, this.outbox, row, async (db) => {
+      const data = {
+        status: SalesQuotationStatus.SENT,
+        portalToken,
+        customerRequestedTotal: null,
+        customerRequestNote: null,
+        customerRespondedAt: null,
+        updatedById: user.id,
+      };
+      const include = {
+        customer: true,
+        shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
+        items: { include: { product: true } },
+      } as const;
+      if (!byHand) return db.salesQuotationHeader.update({ where: { id }, data, include });
+      // A send by hand has no one-per-document guard of its own: only the request that takes it out of draft sends.
+      const claimed = await db.salesQuotationHeader.updateMany({ where: { id, status: SalesQuotationStatus.DRAFT }, data });
+      if (!claimed.count) throw new BadRequestException('Only draft quotations can be sent');
+      return db.salesQuotationHeader.findUniqueOrThrow({ where: { id }, include });
+    });
 
     // The phone app's WhatsApp-only send goes by hand, whether or not the shop sends quotations by itself.
     if (whatsAppTo && isPhoneAppRequest()) {

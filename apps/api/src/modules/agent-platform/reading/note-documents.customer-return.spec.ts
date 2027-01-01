@@ -1,5 +1,6 @@
+import { PreCommitTaskStepError } from '../tasks/task-executor.service';
 import { NoteDocumentsService, NO_BILL } from './note-documents.service';
-import type { ReadingDraft } from './reading-draft';
+import { applyDraftEdits, type ReadingDraft } from './reading-draft';
 
 /** A customer return drafted by the assistant names the bill the goods were sold on, or is not made. */
 const bill = (id: string, lines: Array<{ billLineNo: number; remaining: number; netUnitPrice: number }>, refusal: string | null = null) => ({
@@ -21,9 +22,12 @@ const draft = (quantity: number, line: Partial<ReadingDraft['lines'][number]> = 
     lines: [{ index: 1, name: 'Rice', productId: 'p-1', quantity, unit: 'KG', rate: 70, rateFromCatalog: true, removed: false, isNew: false, doubts: [], ...line }],
   }) as unknown as ReadingDraft;
 
+/** The bill as the search for it reads it: its own lines, enough to tell whether it ever held the goods. */
+const found = (b: ReturnType<typeof bill>) => ({ id: b.invoiceId, items: b.lines.map((line) => ({ productId: line.productId, quantity: line.remaining })), salesOrder: null });
+
 function setup(bills: Array<ReturnType<typeof bill>>) {
   const prisma = {
-    invoiceHeader: { findMany: jest.fn().mockResolvedValue(bills.map((b) => ({ id: b.invoiceId }))) },
+    invoiceHeader: { findMany: jest.fn().mockResolvedValue(bills.map(found)) },
     customerReturn: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   const returns = {
@@ -32,7 +36,7 @@ function setup(bills: Array<ReturnType<typeof bill>>) {
     createCustomerReturn: jest.fn().mockResolvedValue({ id: 'r1', returnNumber: 'CRT-1' }),
   };
   const none = {} as never;
-  return { service: new NoteDocumentsService(prisma as never, returns as never, none, none, none, none), returns };
+  return { service: new NoteDocumentsService(prisma as never, returns as never, none, none, none, none), returns, prisma };
 }
 
 const staff = { companyId: 'c', permissions: ['shop:write'] } as never;
@@ -87,8 +91,28 @@ describe('a customer return draft and the bill it is against', () => {
     expect(d.credit).toBeUndefined();
   });
 
+  it('looks past the latest bills until one still has the goods', async () => {
+    const newer = Array.from({ length: 50 }, (_, i) => bill(`n${i}`, [{ billLineNo: 1, remaining: 1, netUnitPrice: 60 }]));
+    const right = bill('old', [{ billLineNo: 1, remaining: 5, netUnitPrice: 60 }]);
+    const { service, prisma, returns } = setup([right]);
+    prisma.invoiceHeader.findMany.mockImplementation(async ({ skip }: { skip: number }) => (skip === 0 ? newer : [right]).map(found));
+    const d = draft(3);
+    await service.annotate(staff, d);
+    expect(ask(d).chosen?.id).toBe('old');
+    // A bill that never held this many is not read in full.
+    expect(returns.returnableBill).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the bill’s price when the line’s product changes', () => {
+    const next = applyDraftEdits(draft(3, { rate: 60, rateFromCatalog: false, rateFromBill: true }), [{ op: 'use_product', line: 1, productId: 'p-2', label: 'Wheat' }], '2027-01-01');
+    expect(next.lines[0]!.rate).toBeNull();
+    expect(next.lines[0]!.rateFromBill).toBeUndefined();
+  });
+
   it('does not make a return that names no bill and never asked', async () => {
     const { service, returns } = setup([]);
+    // Nothing was made, and the task has to record it so.
+    await expect(service.customerReturn(staff, draft(1), 'mark')).rejects.toThrow(PreCommitTaskStepError);
     await expect(service.customerReturn(staff, draft(1), 'mark')).rejects.toThrow('does not name an invoice');
     expect(returns.createCustomerReturn).not.toHaveBeenCalled();
   });

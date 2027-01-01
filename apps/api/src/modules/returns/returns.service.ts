@@ -37,7 +37,7 @@ import { StockValuationService } from '../stock/stock-valuation.service';
 import { BILLING_PORT, type BillingPort, type ReturnBill } from '../../common/ledger-port/billing-port';
 import { methodKey } from '../../common/finance/takings';
 import { POS_SERVICE_PLACEHOLDER } from '../pos/service-placeholder';
-import { assertLeftToReturn, billAvailability, billParts } from './bill-return';
+import { assertLeftToReturn, billAvailability, billParts, pricedBill } from './bill-return';
 import { CreateCustomerRefundDto } from './dto/create-customer-refund.dto';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
@@ -328,7 +328,7 @@ export class ReturnsService {
     }
     const earlier = await this.earlierBillReturns(db, bill, opts);
     const availability = billAvailability(bill, earlier);
-    const asked = billParts(bill, availability, request.items).map(({ item: sent, line, billLineNo, quantity, serialNumbers, ceiling }) => {
+    const asked = billParts(pricedBill(bill, availability), availability, request.items).map(({ item: sent, line, billLineNo, quantity, serialNumbers, ceiling }) => {
       const item = { ...sent, quantity: quantity.toNumber(), ...(serialNumbers ? { serialNumbers } : {}) };
       const net = new Prisma.Decimal(line.netUnitPrice);
       const most = roundMoney(net);
@@ -337,7 +337,7 @@ export class ReturnsService {
       const limit = opts.postedOnly ? most : ceiling;
       if (given.gt(limit)) {
         throw new BadRequestException(
-          `Return price cannot exceed the net price the product was sold at (${limit.toString()} ${bill.pricesIncludeTax ? 'including' : 'before'} GST)`,
+          `Return price cannot exceed the net price the product was sold at (${limit.toString()} ${bill.pricesIncludeTax ? 'including' : 'before'} GST${bill.credited.length ? ', after the credit notes on this bill' : ''})`,
         );
       }
       const rates = {
@@ -372,15 +372,16 @@ export class ReturnsService {
     const onlyBill = bill.salesOrderId
       ? (await db.invoiceHeader.count({ where: { salesOrderId: bill.salesOrderId, status: { not: InvoiceStatus.VOID } } })) <= 1
       : false;
-    return db.customerReturnItem.findMany({
+    const rows = await db.customerReturnItem.findMany({
       where: {
         header: {
           ...this.countedReturns(opts),
           OR: [{ invoiceId: bill.id }, ...(onlyBill ? [{ invoiceId: null, salesOrderId: bill.salesOrderId }] : [])],
         },
       },
-      select: { productId: true, billLineNo: true, quantity: true },
+      select: { productId: true, billLineNo: true, quantity: true, taxableValue: true, lineValue: true },
     });
+    return rows.map(({ productId, billLineNo, quantity, taxableValue, lineValue }) => ({ productId, billLineNo, quantity, value: bill.pricesIncludeTax ? lineValue : taxableValue }));
   }
 
   /** An order billed in parts can be returned against the order alone: all its returns together stay within it. */
@@ -590,7 +591,8 @@ export class ReturnsService {
       })),
       ...totals,
       settlesBill,
-      canBeHandedBack: money ? Prisma.Decimal.min(totals.totalValue.sub(settlesBill), money.left) : new Prisma.Decimal(0),
+      // What is still owed on the order's bills comes off first when the return names no bill.
+      canBeHandedBack: money ? Prisma.Decimal.min(Prisma.Decimal.max(totals.totalValue.sub(bill ? settlesBill : money.open), 0), money.left) : new Prisma.Decimal(0),
     };
   }
 
@@ -686,11 +688,11 @@ export class ReturnsService {
     });
   }
 
-  /** The money paid on a sale, what of it was already handed back, and the bill to hand it back on. */
+  /** The money paid on a sale, what of it was already handed back, what is still owed, and the bill to hand it back on. */
   private async saleMoney(db: Prisma.TransactionClient, sale: { invoiceId?: string | null; salesOrderId?: string | null }) {
     const bills = await db.invoiceHeader.findMany({
       where: sale.invoiceId ? { id: sale.invoiceId } : { salesOrderId: sale.salesOrderId!, status: { not: InvoiceStatus.VOID } },
-      select: { id: true, paidValue: true },
+      select: { id: true, status: true, totalValue: true, paidValue: true, creditedValue: true },
       orderBy: { createdAt: 'asc' },
     });
     const refunds = bills.length
@@ -698,22 +700,28 @@ export class ReturnsService {
       : null;
     const paid = bills.reduce((sum, bill) => sum.add(bill.paidValue), new Prisma.Decimal(0));
     const refunded = new Prisma.Decimal(refunds?._sum.amount ?? 0);
+    const issued = bills.filter((bill) => bill.status !== InvoiceStatus.DRAFT && bill.status !== InvoiceStatus.VOID);
     return {
       refunded,
+      open: issued.reduce((sum, bill) => sum.add(invoiceOpenBalance(bill)), new Prisma.Decimal(0)),
       left: Prisma.Decimal.max(paid.sub(refunded), 0),
       invoiceId: bills.find((bill) => new Prisma.Decimal(bill.paidValue).gt(0))?.id ?? null,
     };
   }
 
-  /** How much of a return can be handed back now: its note's unused credit, within the money paid on the sale. */
+  /**
+   * How much of a return can be handed back now: its note's unused credit, within the money paid on the sale. A return
+   * that names only its order set nothing against the order's bills, so what is still owed on them is kept back.
+   */
   private async refundable(
     db: Prisma.TransactionClient,
     ret: { status: ReturnStatus; invoiceId: string | null; salesOrderId: string | null },
     note: { amount: Prisma.Decimal; appliedAmt: Prisma.Decimal } | null | undefined,
   ) {
     if (ret.status !== ReturnStatus.POSTED || !note || (!ret.invoiceId && !ret.salesOrderId)) return new Prisma.Decimal(0);
-    const { left } = await this.saleMoney(db, ret);
-    return Prisma.Decimal.min(left, Prisma.Decimal.max(new Prisma.Decimal(note.amount).sub(note.appliedAmt), 0));
+    const { left, open } = await this.saleMoney(db, ret);
+    const unused = new Prisma.Decimal(note.amount).sub(note.appliedAmt).sub(ret.invoiceId ? 0 : open);
+    return Prisma.Decimal.min(left, Prisma.Decimal.max(unused, 0));
   }
 
   /** The till whose drawer the cash came out of: the one named, else the only open one, else the person's own. */
@@ -774,7 +782,7 @@ export class ReturnsService {
       const note = await tx.creditNote.findUniqueOrThrow({ where: { id: creditNoteId }, select: { amount: true, appliedAmt: true } });
       const most = await this.refundable(tx, ret, note);
       if (!money.invoiceId || most.lte(0)) {
-        throw new BadRequestException('Nothing can be handed back: the bill was not paid, or the credit has been used');
+        throw new BadRequestException('Nothing can be handed back: the bill was not paid, the credit has been used, or as much is still owed on the order');
       }
       if (amount.gt(most)) throw new BadRequestException(`At most ${most.toFixed(2)} can be handed back`);
       // Only cash comes out of a drawer, so only cash is counted with a till shift.

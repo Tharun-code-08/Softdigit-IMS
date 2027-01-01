@@ -109,8 +109,9 @@ export function TermsOfServicePage() {
               <Link to="/delete-account" className="text-primary underline">
                 delete your account
               </Link>{' '}
-              page. If you are the only owner of a business, its workspace closes with your request,
-              and only our support team can open it again.
+              page. If you are the only owner of a business, its workspace closes too: at once when you
+              ask in the phone app, or when we handle the request you made on the website. Only our
+              support team can open it again.
             </p>
             <p>
               GST records are kept for 72 months and company books for 8 years, as the law requires.

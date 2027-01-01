@@ -162,12 +162,61 @@ describe('customer return validation', () => {
       expect(saved(tx).lines).toEqual(lines);
     });
 
+    const credited = (...notes: Array<{ productId: string | null; description: string; value: number }>) => {
+      const built = onBill();
+      built.billing.billForReturn.mockResolvedValue({ ...bill, credited: notes.map((note) => ({ ...note, value: D(note.value) })) } as never);
+      return built;
+    };
+
+    it('takes every unit back after a credit note, for no more than is still owed on its line', async () => {
+      const { service, tx } = credited({ productId: 'p1', description: 'Widget', value: 500 });
+      await expect(service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 1000, billLineNo: 1 }))).rejects.toThrow('after the credit notes');
+      await service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 500, billLineNo: 1 }, { quantity: 10, unitPrice: 100, billLineNo: 2 }));
+      expect(saved(tx)).toMatchObject({ lines: [[1, 1, 500], [2, 10, 100]], total: 1770 });
+    });
+
+    it('shares a free-text credit that answers to no line over all of them', async () => {
+      // 2000 billed and 200 credited: nine tenths of every price is left.
+      const { service, tx } = credited({ productId: null, description: 'Goodwill', value: 200 });
+      await service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 900, billLineNo: 1 }, { quantity: 10, unitPrice: 90, billLineNo: 2 }));
+      expect(saved(tx)).toMatchObject({ lines: [[1, 1, 900], [2, 10, 90]], total: 2124 });
+    });
+
+    it('takes the cess charged per unit down with the price', async () => {
+      const { service, tx, billing } = onBill();
+      billing.billForReturn.mockResolvedValue({ ...bill, lines: [{ ...line(1, 2, 100), cessPerUnit: D(10) }], credited: [{ productId: 'p1', description: 'Widget', value: D(100) }] } as never);
+      await service.createCustomerReturn(user, ask({ quantity: 2, unitPrice: 50, billLineNo: 1 }));
+      // Half was credited: half of 200 + 36 GST + 20 cess is left.
+      expect(saved(tx)).toMatchObject({ lines: [[1, 2, 50]], total: 128 });
+    });
+
+    it.each([1, null])('credits only what neither a note nor an earlier return already has (earlier return on line %s)', async (billLineNo) => {
+      const { service, tx, billing, prisma } = onBill();
+      billing.billForReturn.mockResolvedValue({ ...bill, lines: [line(1, 10, 100)], credited: [{ productId: 'p1', description: 'Widget', value: D(300) }] } as never);
+      prisma.customerReturnItem.findMany.mockResolvedValue([{ productId: 'p1', billLineNo, quantity: D(4), taxableValue: D(400), lineValue: D(472) }]);
+      // 1000 billed, 300 on the note and 400 already back: 300 for the six still out.
+      await service.createCustomerReturn(user, ask({ quantity: 6, unitPrice: 50, billLineNo: 1 }));
+      expect(saved(tx)).toMatchObject({ lines: [[1, 6, 50]], total: 354 });
+    });
+
     it('refuses more than the lines hold, and a price above every one of them', async () => {
       const { service, tx } = onBill();
       await expect(service.createCustomerReturn(user, ask({ quantity: 12, unitPrice: 1000 }))).rejects.toThrow('exceeds');
       await expect(service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 1001 }))).rejects.toThrow('net price');
       expect(tx.customerReturn.create).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps back what is still owed on the order’s bill when a return names only the order', async () => {
+    const { service } = build();
+    const D = (value: number) => new Prisma.Decimal(value);
+    const db = {
+      invoiceHeader: { findMany: jest.fn().mockResolvedValue([{ id: 'inv-1', status: 'PARTIALLY_PAID', totalValue: D(1000), paidValue: D(600), creditedValue: D(0) }]) },
+      customerRefund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
+    };
+    const refundable = (service as unknown as { refundable: (...args: unknown[]) => Promise<Prisma.Decimal> }).refundable.bind(service);
+    // 500 returned, 400 still owed: 100 of the money paid can go back.
+    await expect(refundable(db, { status: 'POSTED', invoiceId: null, salesOrderId: 'so-1' }, { amount: D(500), appliedAmt: D(0) }).then(Number)).resolves.toBe(100);
   });
 
   describe('GST on returns (RET-04)', () => {

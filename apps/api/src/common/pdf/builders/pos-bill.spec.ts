@@ -69,7 +69,7 @@ describe('POS bill', () => {
     ['printed without saying what is owed', { paidValue: 0, creditedValue: 1000 }, false, undefined],
   ])('reads a bill %s', async (_label, money, showDue, settled) => {
     const invoice = {
-      invoiceNumber: 'INV-1', createdAt: new Date('2027-01-01T05:00:00Z'), shopId: 's1', posShiftId: null, posAmountReceived: null,
+      invoiceNumber: 'INV-1', invoiceDate: new Date('2027-01-01'), createdAt: new Date('2027-01-01T05:00:00Z'), shopId: 's1', posShiftId: null, posAmountReceived: null,
       totalValue: 1000, taxAmount: 0, totalIgst: 0, walkInName: null, walkInPhone: null,
       customer: { customerName: 'Ravi', phone: null, street: null, city: null, state: null, postalCode: null, taxId: null, customerCode: 'C-1' },
       items: [], payments: [], salesOrder: null, ...money,
@@ -80,6 +80,31 @@ describe('POS bill', () => {
       posProfile: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     expect((await loadPosBill(prisma as never, 'inv-1', { showDue })).settled).toEqual(settled);
+  });
+
+  it('dates a bill by its own date, with the time only for one made on that day', async () => {
+    const load = (invoiceDate: string, orderDate: string) => {
+      const invoice = {
+        invoiceNumber: 'INV-1', invoiceDate: new Date(invoiceDate), createdAt: new Date('2027-01-01T20:00:00Z'), shopId: 's1', posShiftId: null, posAmountReceived: null,
+        paidValue: 0, totalValue: 0, taxAmount: 0, totalIgst: 0, walkInName: null, walkInPhone: null,
+        customer: { customerName: 'Ravi', phone: null, street: null, city: null, state: null, postalCode: null, taxId: null, customerCode: 'C-1' },
+        items: [], payments: [], salesOrder: { soNumber: 'SO-1', orderDate: new Date(orderDate), items: [] },
+      };
+      const prisma = {
+        invoiceHeader: { findUnique: jest.fn().mockResolvedValue(invoice) },
+        shop: { findUnique: jest.fn().mockResolvedValue({ shopName: 'Main', address: null, taxId: null, companyId: null, company: null, gstRegistration: null }) },
+        posProfile: { findFirst: jest.fn().mockResolvedValue(null) },
+      };
+      return loadPosBill(prisma as never, 'inv-1');
+    };
+    // 20:00 UTC on the 1st is the 2nd in India: a bill of that day keeps its time.
+    const sameDay = await load('2027-01-02', '2027-01-02');
+    expect(sameDay.date).toContain('2/1/2027,');
+    expect(sameDay.orderDate).toBeUndefined();
+    const backDated = await load('2026-12-28', '2026-12-20');
+    expect(backDated.date).toBe('28/12/2026');
+    expect(backDated.orderDate).toBe('20/12/2026');
+    expect(posBillHtml(backDated)).toContain('Order Date:</span> 20/12/2026');
   });
 
   it('makes a safe file name', () => {

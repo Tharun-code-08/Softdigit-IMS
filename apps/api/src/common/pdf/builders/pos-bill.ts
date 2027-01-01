@@ -1,6 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { SO_LINE_ORDER } from '../../../modules/sales-orders/line-order';
+import { businessDate, DEFAULT_TIME_ZONE } from '../../utils/business-date';
 import { isWalkInCustomer } from '../../utils/casual-parties';
 import { invoiceOpenBalance } from '../../utils/invoice-balance';
 
@@ -24,6 +25,8 @@ export type PosBill = {
   invoiceNumber: string;
   date: string;
   orderNumber: string | null;
+  /** The order's own date, when it is not the bill's. */
+  orderDate?: string;
   seller: PosSeller;
   buyer: { name: string | null; phone: string | null; address: string | null; gstin: string | null };
   lines: PosBillLine[];
@@ -95,6 +98,13 @@ function methodLabel(method: string | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** A `@db.Date` column: midnight UTC, so it is read in UTC. */
+const dayOnly = (date: Date) => date.toLocaleDateString('en-IN', { timeZone: 'UTC' });
+
+/** The bill's own date. The time it was typed in is the time of the sale only when that was on the same day. */
+const billDate = (invoiceDate: Date, createdAt: Date) =>
+  businessDate(createdAt).getTime() === invoiceDate.getTime() ? createdAt.toLocaleString('en-IN', { timeZone: DEFAULT_TIME_ZONE }) : dayOnly(invoiceDate);
+
 export async function loadPosBill(prisma: PrismaService, invoiceId: string, options: { showDue?: boolean } = {}): Promise<PosBill> {
   const invoice = await prisma.invoiceHeader.findUnique({
     where: { id: invoiceId },
@@ -102,7 +112,7 @@ export async function loadPosBill(prisma: PrismaService, invoiceId: string, opti
       customer: true,
       items: { orderBy: { lineNo: 'asc' } },
       payments: { where: { reversedAt: null }, orderBy: { createdAt: 'asc' } },
-      salesOrder: { select: { soNumber: true, items: { orderBy: SO_LINE_ORDER, include: { product: { select: { description: true, hsnCode: true } } } } } },
+      salesOrder: { select: { soNumber: true, orderDate: true, items: { orderBy: SO_LINE_ORDER, include: { product: { select: { description: true, hsnCode: true } } } } } },
     },
   });
   if (!invoice) throw new NotFoundException('Invoice not found');
@@ -149,10 +159,12 @@ export async function loadPosBill(prisma: PrismaService, invoiceId: string, opti
   const settled = options.showDue && due <= 0 && (credited > 0 || (!invoice.posAmountReceived && paid < Number(invoice.totalValue))) ? { paid, credited } : null;
   const walkIn = isWalkInCustomer(invoice.customer);
   const customer = invoice.customer;
+  const orderDate = invoice.salesOrder?.orderDate;
   return {
     invoiceNumber: invoice.invoiceNumber,
-    date: invoice.createdAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+    date: billDate(invoice.invoiceDate, invoice.createdAt),
     orderNumber: invoice.salesOrder?.soNumber ?? null,
+    ...(orderDate && orderDate.getTime() !== invoice.invoiceDate.getTime() ? { orderDate: dayOnly(orderDate) } : {}),
     seller,
     buyer: walkIn
       ? { name: invoice.walkInName, phone: invoice.walkInPhone, address: null, gstin: null }
@@ -245,7 +257,7 @@ export function posBillHtml(bill: PosBill): string {
     : `<div class="label">Billing Address :</div><div>Walk-in customer</div>`;
   const orderBlock = [
     bill.orderNumber ? `<div><span class="strong">Order Number:</span> ${esc(bill.orderNumber)}</div>` : '',
-    `<div><span class="strong">Order Date:</span> ${esc(bill.date)}</div>`,
+    `<div><span class="strong">Order Date:</span> ${esc(bill.orderDate ?? bill.date)}</div>`,
   ].join('');
   const invoiceBlock = [
     `<div><span class="strong">Invoice Number :</span> ${esc(bill.invoiceNumber)}</div>`,

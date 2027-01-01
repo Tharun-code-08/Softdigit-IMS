@@ -256,7 +256,7 @@ export class BillingAdapter implements BillingPort {
         salesOrder: {
           select: { gstSupplyType: true, items: { select: { productId: true, lineNo: true, product: { select: { description: true } } }, orderBy: SO_LINE_ORDER } },
         },
-        creditNotes: { where: { returnId: null, status: { not: CreditNoteStatus.VOID } }, select: { items: { select: { productId: true, description: true, quantity: true } } } },
+        creditNotes: { where: { returnId: null, status: { not: CreditNoteStatus.VOID } }, select: { items: { select: { productId: true, description: true, taxableValue: true, lineValue: true } } } },
       },
     });
     if (!invoice) return null;
@@ -310,7 +310,8 @@ export class BillingAdapter implements BillingPort {
       openBalance: invoiceOpenBalance(invoice),
       refusal,
       lines,
-      credited: (invoice.creditNotes ?? []).flatMap((note) => note.items.map((item) => ({ productId: item.productId, description: item.description, quantity: item.quantity }))),
+      // A note against the invoice is priced on the invoice's own basis.
+      credited: (invoice.creditNotes ?? []).flatMap((note) => note.items.map((item) => ({ productId: item.productId, description: item.description, value: invoice.pricesIncludeTax ? item.lineValue : item.taxableValue }))),
     };
   }
 

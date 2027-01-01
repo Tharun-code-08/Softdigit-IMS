@@ -31,6 +31,16 @@ describe('Statement PDF wording (mobile A13)', () => {
     expect(vm.totals.at(-1)).toMatchObject({ label: 'In our favour', bold: true });
   });
 
+  it('does not count money handed back as invoiced', async () => {
+    const back = statement(3450);
+    back.entries.push({ date: new Date('2026-11-25T00:00:00Z'), type: 'REFUND', reference: 'CRT-1', description: 'Money handed back · CASH', debit: 500, credit: 0, balance: 3450 });
+    const vm = await buildStatementPdfViewModel({} as never, 'shop-1', back, {});
+    expect(vm.totals.map((t) => t.label)).toEqual(['Opening balance', 'Invoiced', 'Paid and credited', 'Money handed back', 'Balance due']);
+    expect(vm.totals[1]!.value).toContain('5,000');
+    expect(vm.totals[3]!.value).toContain('500');
+    expect(vm.lines.at(-1)!.description).toBe('Refund · Money handed back · CASH');
+  });
+
   it('keeps the customer wording unchanged', async () => {
     const vm = await buildStatementPdfViewModel({} as never, 'shop-1', statement(2950), {});
     expect(vm.partyLabel).toBe('Customer');

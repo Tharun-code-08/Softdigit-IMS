@@ -130,8 +130,11 @@ export interface ReturnBill {
   refusal: string | null;
   /** The bill's own lines; a bill that keeps none has its sales order's. */
   lines: ReturnBillLine[];
-  /** What credit notes made without a return already credited on this bill. */
-  credited: Array<{ productId: string | null; description: string; quantity: Money }>;
+  /**
+   * What credit notes made without a return already credited on this bill, on the bill's own price basis. They bring
+   * no goods back: they lower what a return of the bill can still credit.
+   */
+  credited: Array<{ productId: string | null; description: string; value: Money }>;
 }
 
 /** Money handed back to the customer out of a return's credit note. */

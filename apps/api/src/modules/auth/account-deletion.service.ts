@@ -238,7 +238,7 @@ export class AccountDeletionService {
     if (!this.mail.isConfigured()) throw new ServiceUnavailableException('We could not email a link right now. Write to SoftdigitIMS support instead.');
     const address = email.trim().toLowerCase();
     const user = hasRealEmail(address)
-      ? await this.system(() => this.prisma.user.findFirst({ where: { email: { equals: address, mode: 'insensitive' }, deletedAt: null }, select: { id: true, name: true, email: true } }))
+      ? await this.system(() => this.prisma.user.findFirst({ where: { email: address, deletedAt: null }, select: { id: true, name: true, email: true } }))
       : null;
     // Not awaited: how long the answer takes must not say whether there was somebody to write to.
     if (user) void this.sendLink(user).catch((error: unknown) => this.logger.warn(`A deletion link could not be sent: ${(error as Error).message}`));
@@ -419,7 +419,6 @@ export class AccountDeletionService {
     const user = await this.system(() => this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, deletedAt: true } }));
     if (!user || this.isAdmin(user.email)) return;
     await this.auth.endEverySession(userId);
-    await this.leaveWorkspaces(userId);
     await this.forgetWhatsAppSignIn(userId);
     const passwordHash = await bcrypt.hash(randomBytes(32).toString('base64url'), 10);
     await this.system(() =>
@@ -457,8 +456,10 @@ export class AccountDeletionService {
         await tx.notificationSubscription.deleteMany(own);
         // Sign-up: what was asked and typed. The free trial record stays.
         await tx.signupSurvey.deleteMany(own);
-        await tx.signupVerification.deleteMany({ where: { email: { equals: user.email, mode: 'insensitive' } } });
-        await tx.userInvitation.deleteMany({ where: { email: { equals: user.email, mode: 'insensitive' } } });
+        // Addresses are stored in lower case. Never a case-insensitive match: it reads "_" and "%" as wildcards.
+        const address = user.email.trim().toLowerCase();
+        await tx.signupVerification.deleteMany({ where: { email: address } });
+        await tx.userInvitation.deleteMany({ where: { email: address } });
         await tx.signupIntent.updateMany({ ...own, data: { profileName: null, profilePicture: null, verifiedEmail: null, googleSubject: null, attribution: Prisma.DbNull } });
         await tx.user.update({
           where: { id: userId },
@@ -488,6 +489,8 @@ export class AccountDeletionService {
         });
       }),
     );
+    // Last: a run again after a failure finds the people of a closed workspace by their memberships.
+    await this.leaveWorkspaces(userId);
   }
 
   /** As a removal from the Users page does, in each workspace's own context. */
