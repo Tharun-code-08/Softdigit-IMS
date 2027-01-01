@@ -7,6 +7,8 @@
 //   npm run test:aws -- --image          makes a new saved image (after many package updates)
 //   npm run test:aws -- --try-stops      proves on three small machines that each stop works
 //
+// scripts/practice-server/run.mjs calls it with --build=<commit> --site=<web address> --to=<bucket/key>: no test, only a build.
+//
 // See docs/aws-tests.md. Settings live in the Parameter Store of the AWS account, not here: this repository is public.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -38,6 +40,7 @@ if (!(aiPerFile > 0 && aiPerFile <= MOST_FOR_AI / 5)) throw new Error(`--ai-per-
 const mostForAi = realAi ? aiPerFile * 5 : 0;
 const only = option('only') || (realAi ? 'e2e' : '');
 const specs = option('specs') || (realAi ? 'whatsapp-ai' : '');
+const toBuild = option('build');
 const temp = mkdtempSync(join(tmpdir(), 'aws-tests-'));
 
 function aws(...command) {
@@ -55,17 +58,17 @@ const config = JSON.parse(aws('ssm', 'get-parameter', '--name', PARAMETER).Param
 const bucket = `s3://${config.bucket}`;
 const upload = (path, key) => execFileSync('aws', ['s3', 'cp', '--only-show-errors', path, `${bucket}/${key}`, '--profile', profile], { stdio: 'inherit' });
 /** A script for the machine, without the line ends that Windows gives it. */
-const uploadScript = (name, run) => upload(file(name, readFileSync(join(here, name), 'utf8').replaceAll('\r\n', '\n')), `input/${run}/${name}`);
+const uploadScript = (name, run, folder = here) => upload(file(name, readFileSync(join(folder, name), 'utf8').replaceAll('\r\n', '\n')), `input/${run}/${name}`);
 function readJson(key) {
   const path = join(temp, 'read.json');
   const done = spawnSync('aws', ['s3api', 'get-object', '--bucket', config.bucket, '--key', key, path, '--profile', profile], { encoding: 'utf8' });
   return done.status === 0 ? JSON.parse(readFileSync(path, 'utf8')) : null;
 }
 
-/** The code to test, packed. Ignored files stay out, as in a push. */
-function pack() {
-  const open = git(['status', '--porcelain']);
-  let tree = git(['rev-parse', 'HEAD']);
+/** The code to test or to build, packed. Ignored files stay out, as in a push. */
+function pack(commit = 'HEAD') {
+  const open = commit === 'HEAD' && git(['status', '--porcelain']);
+  let tree = git(['rev-parse', commit]);
   if (args.has('--with-changes')) {
     const index = { GIT_INDEX_FILE: join(temp, 'index') };
     git(['read-tree', 'HEAD'], index);
@@ -197,23 +200,24 @@ function askedModel(folder) {
   return lines.reduce((sum, line) => sum + JSON.parse(line).dollars, 0);
 }
 
-async function test() {
+/** Starts nothing that could pass the monthly limit. */
+function checkLimit() {
   const runs = runsOfMonth();
   const { spent, fits } = budget({ runs, hourly: config.hourly, limit: config.limit, fixed: config.fixed, ai: mostForAi });
   console.log(`This month: ${runs.length} runs, about ${dollars(spent)} of ${dollars(config.limit)}.`);
   if (!fits) throw new Error('No machine was started: this run could pass the monthly limit.');
+}
+const nameOfRun = (commit) => `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${git(['rev-parse', '--short', commit])}-${randomBytes(2).toString('hex')}`;
 
-  const run = `${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}-${git(['rev-parse', '--short', 'HEAD'])}-${randomBytes(2).toString('hex')}`;
-  upload(pack(), `input/${run}/repo.tar.gz`);
-  uploadScript('machine.sh', run);
+/** Runs machine.sh on a machine that is ended whatever happens. The status is null when the machine ended too early. */
+async function onMachine(run, env, minutes) {
   let status = null;
   let entry;
   for (const spot of args.has('--full-price') ? [false] : [true, false]) {
     const attempt = { run: spot ? run : `${run}-f` };
-    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} GROUPS_E2E=${config.groups} REAL_AI='${realAi}' REAL_AI_LIMIT=${aiPerFile} ONLY='${only}' SPECS='${specs}' UNIT_SPECS='${option('unit')}'`, minutes: config.minutes });
+    const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} ${env}`, minutes });
     if (!started) continue;
-    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: spot ? spotPrice(config.machine, started.Placement.AvailabilityZone) : config.hourly, ...(realAi ? { ai: mostForAi } : {}) };
-    note(entry);
+    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: config.hourly, ...(realAi ? { ai: mostForAi } : {}) };
     const stop = () => {
       end(started.InstanceId);
       note({ ...entry, endedAt: new Date().toISOString() });
@@ -221,8 +225,10 @@ async function test() {
       process.exit(130);
     };
     process.once('SIGINT', stop);
-    console.log(`Machine ${config.machine} at ${dollars(entry.hourly)} an hour. Ctrl+C ends it.`);
     try {
+      if (spot) entry.hourly = spotPrice(config.machine, started.Placement.AvailabilityZone);
+      note(entry);
+      console.log(`Machine ${config.machine} at ${dollars(entry.hourly)} an hour. Ctrl+C ends it.`);
       status = await follow(run, started.InstanceId);
     } finally {
       process.off('SIGINT', stop);
@@ -233,20 +239,58 @@ async function test() {
     if (status) break;
     if (spot) console.log('AWS took the machine back. Starting again at the full price.');
   }
-  if (!status) throw new Error('The machine ended before the tests did.');
+  return { status, entry };
+}
 
+/** The logs and reports of a run, on this computer. */
+function fetchResults(run) {
   const folder = join(root, 'test-results', 'aws', run);
   mkdirSync(folder, { recursive: true });
   execFileSync('aws', ['s3', 'cp', '--only-show-errors', '--recursive', `${bucket}/runs/${run}/results/`, folder, '--profile', profile]);
+  return folder;
+}
+const showFailed = (folder, job) => console.log(`\n${job.name}\n${explain(folder, job).map((line) => `  ${line}`).join('\n')}`);
+
+async function test() {
+  checkLimit();
+  const run = nameOfRun('HEAD');
+  upload(pack(), `input/${run}/repo.tar.gz`);
+  uploadScript('machine.sh', run);
+  const { status, entry } = await onMachine(run, `GROUPS_E2E=${config.groups} REAL_AI='${realAi}' REAL_AI_LIMIT=${aiPerFile} ONLY='${only}' SPECS='${specs}' UNIT_SPECS='${option('unit')}'`, config.minutes);
+  if (!status) throw new Error('The machine ended before the tests did.');
+
+  const folder = fetchResults(run);
   if (realAi) {
     entry.ai = askedModel(folder);
     note(entry);
     console.log(`\nThe AI model took about ${dollars(entry.ai)}.`);
   }
   const failed = status.jobs.filter((job) => !job.passed);
-  for (const job of failed) console.log(`\n${job.name}\n${explain(folder, job).map((line) => `  ${line}`).join('\n')}`);
+  for (const job of failed) showFailed(folder, job);
   console.log(`\n${failed.length === 0 ? (only || specs ? 'These checks passed (a quick look: run all of them before a push)' : 'Everything passed') : `${failed.length} of ${status.jobs.length} jobs failed`} in ${time(status.seconds)}, for about ${dollars(costOf(entry))}. Logs: ${folder}`);
   process.exitCode = failed.length === 0 ? 0 : 1;
+}
+
+/** Builds one commit for the practice server and puts the result where its script asked for it. */
+async function build() {
+  const [site, to] = [option('site'), option('to')];
+  if (!site || !to) throw new Error('--build needs --site and --to. Use scripts/practice-server/run.mjs deploy.');
+  checkLimit();
+  const run = nameOfRun(toBuild);
+  upload(pack(toBuild), `input/${run}/repo.tar.gz`);
+  uploadScript('machine.sh', run);
+  uploadScript('build.sh', run, join(here, '../practice-server'));
+  // About five minutes, so a machine that hangs is not paid for a whole hour.
+  const { status, entry } = await onMachine(run, `BUILD_FOR='${site}'`, 20);
+  if (!status) throw new Error('The machine ended before the build did.');
+  if (!status.jobs.some((job) => job.name === 'practice-build' && job.passed)) {
+    const folder = fetchResults(run);
+    for (const job of status.jobs) showFailed(folder, job);
+    throw new Error(`\nThe build failed. Logs: ${folder}`);
+  }
+  // The machine reaches only the bucket of the tests, and the practice server only its own.
+  execFileSync('aws', ['s3', 'cp', '--only-show-errors', `${bucket}/runs/${run}/built.tar.gz`, `s3://${to}`, '--profile', profile], { stdio: 'inherit' });
+  console.log(`Built in ${time(status.seconds)}, for about ${dollars(costOf(entry))}.`);
 }
 
 async function makeImage() {
@@ -314,7 +358,7 @@ async function tryStops() {
 }
 
 try {
-  await (args.has('--image') ? makeImage() : args.has('--try-stops') ? tryStops() : test());
+  await (args.has('--image') ? makeImage() : args.has('--try-stops') ? tryStops() : toBuild ? build() : test());
 } catch (error) {
   console.error(error.message);
   process.exitCode = 2;

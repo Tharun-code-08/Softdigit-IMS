@@ -29,8 +29,8 @@ describe('the screen in place of HR', () => {
   });
 
   it('asks for a sign-in with the own password, but not of the Owner', () => {
-    expect(words('TWO_STEP_REQUIRED')).toContain('sign in with your email and password');
-    expect(words('TWO_STEP_REQUIRED', { isOwner: true })).not.toContain('email and password');
+    expect(words('TWO_STEP_REQUIRED')).toContain('sign out and sign in with your email and password');
+    expect(words('TWO_STEP_REQUIRED', { isOwner: true })).not.toContain('sign out and sign in with your email and password');
   });
 
   it('names only ways to sign in that the person has', () => {
@@ -42,9 +42,16 @@ describe('the screen in place of HR', () => {
     expect(words('SIGN_IN_AGAIN', { hasEmail: false })).not.toContain('Google');
   });
 
-  it('leads to the website for codes to a mobile, which this app cannot turn off', () => {
-    const screen = doorScreen('NEW_TWO_STEP_REQUIRED', person({ twoStep: { app: false } }));
-    expect(screen.actions).toEqual(['open-website', 'sign-out']);
-    expect(screen.steps[0]).toContain('On the website');
+  it('turns two-step off in this app, also for codes to a mobile', () => {
+    for (const twoStep of [{ app: true }, { app: false }, null]) {
+      const screen = doorScreen('NEW_TWO_STEP_REQUIRED', person({ twoStep }));
+      expect(screen.actions).toEqual(['turn-off-two-step', 'sign-out']);
+      expect(screen.steps.join(' ')).not.toContain('website');
+    }
+  });
+
+  it('says which kind of two-step opens HR before it is turned on', () => {
+    expect(words('TWO_STEP_REQUIRED')).toContain('Codes to your mobile open HR only when you sign in with your email and password or with Google');
+    expect(words('TWO_STEP_REQUIRED', { hasEmail: false, isOwner: true })).toContain('use an authenticator app');
   });
 });

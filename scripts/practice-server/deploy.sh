@@ -1,11 +1,13 @@
 #!/bin/bash
 # Puts one commit on the practice server and starts it. Started as root by scripts/practice-server/run.mjs.
-#   deploy.sh <bucket> <commit> <web address> release|reset|seed
+#   deploy.sh <bucket> <commit> <web address> release|reset|seed [build-here]
+# The server and the website come built, next to the code; build-here builds them on this machine instead.
 set -Eeuo pipefail
 BUCKET=$1
 SHA=$2
 DOMAIN=$3
 MODE=${4:-release}
+BUILD=${5:-}
 REGION=ap-south-1
 BASE=/opt/softdigit-practice
 ETC=/etc/softdigit-practice
@@ -194,6 +196,13 @@ aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA.tar.gz" 
 mkdir -p "$REL"
 tar -xzf /tmp/practice-code.tar.gz -C "$REL"
 rm /tmp/practice-code.tar.gz
+if [ "$BUILD" = build-here ]; then
+  aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/build.sh" "$BASE/build.sh"
+else
+  aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/built.tar.gz" /tmp/practice-built.tar.gz
+  tar -xzf /tmp/practice-built.tar.gz -C "$REL"
+  rm /tmp/practice-built.tar.gz
+fi
 chown -R practice:practice "$REL"
 write_env
 
@@ -227,9 +236,22 @@ for _ in $(seq 1 90); do
 done
 dc exec -T postgres pg_isready -h 127.0.0.1 -U retail -d retail_ims
 
-say 'packages (several minutes)'
 cd "$REL"
-as_app npm ci --strict-allow-scripts --no-audit --no-fund
+# What npm ci goes by. The same in the running release means that its packages are the right ones.
+PACKAGES=$({ node -v && cat package-lock.json package.json; } | sha256sum)
+if [ "$BUILD" != build-here ] && [ "$(cat "$RUNNING/.packages" 2>/dev/null || true)" = "$PACKAGES" ]; then
+  say 'packages (the same as before)'
+  # Links to the same files: no copy, and deleting the old release leaves them. Only a build needs those of the other apps.
+  for dir in node_modules apps/api/node_modules; do
+    [ ! -d "$RUNNING/$dir" ] || cp -al "$RUNNING/$dir" "$REL/$dir"
+  done
+  # What Prisma writes there must not reach the running release.
+  rm -rf {,apps/api/}node_modules/{.prisma,.cache}
+else
+  say 'packages (several minutes)'
+  as_app npm ci --strict-allow-scripts --no-audit --no-fund
+fi
+echo "$PACKAGES" >.packages
 if [ -f deploy/api/install-chromium-pdf-deps.sh ] && [ ! -f "$STATE/chromium.done" ]; then
   bash deploy/api/install-chromium-pdf-deps.sh
   touch "$STATE/chromium.done"
@@ -237,24 +259,21 @@ fi
 ln -sfn "$ETC/api.env" apps/api/.env
 chown -h practice:practice apps/api/.env
 
-say 'server build'
-# The types are checked by `npm run test:aws`; checking them again would not fit in this machine's memory.
-echo '{ "extends": "./tsconfig.build.json", "compilerOptions": { "noCheck": true, "declaration": false, "sourceMap": false } }' >apps/api/tsconfig.practice.json
-chown practice:practice apps/api/tsconfig.practice.json
+say 'database client'
 (
   cd apps/api
   as_app npx prisma generate
-  as_app env NODE_OPTIONS=--max-old-space-size=6144 npx nest build -p tsconfig.practice.json
-  test -f dist/main.js
 )
 
-say 'website build'
-# The practice website never counts visits in the real analytics, and its links stay on this address.
-(
-  cd apps/web
-  as_app env NODE_OPTIONS=--max-old-space-size=6144 VITE_GOOGLE_ANALYTICS_ID=G-PRACTICE \
-    VITE_APP_URL="https://$DOMAIN" VITE_MARKETING_URL="https://$DOMAIN" VITE_PUBLIC_URL="https://$DOMAIN" npm run build
-)
+if [ "$BUILD" = build-here ]; then
+  say 'server build'
+  as_app bash "$BASE/build.sh" server
+  say 'website build'
+  as_app bash "$BASE/build.sh" website "$DOMAIN"
+fi
+# The last look before the running release is stopped.
+test -f apps/api/dist/main.js
+test -f apps/web/dist/index.html
 
 say 'database changes'
 systemctl stop softdigit-api || true

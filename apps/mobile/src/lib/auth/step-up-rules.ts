@@ -39,6 +39,11 @@ export function passStillGood(pass: StepUpPass | null, userId: string | null | u
   return Boolean(pass && userId && pass.userId === userId && pass.expiresAt - nowMs > 20_000);
 }
 
+/** The kept pass where it will do. `fresh`: the person is to confirm this very step, so an earlier confirmation does not count. */
+export function keptPass(pass: StepUpPass | null, userId: string, nowMs: number, fresh: boolean): string | null {
+  return !fresh && passStillGood(pass, userId, nowMs) ? pass.token : null;
+}
+
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /** Bytes → base64url without padding (no Buffer on the phone). */

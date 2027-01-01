@@ -50,6 +50,7 @@ export function useOpenOrders(shopId: string, search: string, enabled = true): P
     moreFailed: partly.moreFailed || open.moreFailed,
     loadingMore: partly.loadingMore || open.loadingMore,
     refreshing: partly.refreshing || open.refreshing,
+    pulled: partly.pulled || open.pulled,
     loadMore: () => {
       partly.loadMore();
       open.loadMore();

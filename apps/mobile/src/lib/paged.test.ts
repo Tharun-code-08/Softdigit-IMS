@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listView, mergeRows, nextPageAt, pageQuery, readPage } from './paged';
+import { listQuery, listView, mergeRows, nextPageAt, pageQuery, readPage } from './paged';
 
 const row = (raw: unknown) => raw as { id: string };
 const ids = (...list: string[]) => list.map((id) => ({ id }));
@@ -41,5 +41,20 @@ describe('readPage', () => {
     expect(listView({ hasData: false, rows: 0, isError: true })).toBe('error');
     expect(listView({ hasData: false, rows: 0, isError: false })).toBe('loading');
     expect(listView({ hasData: true, rows: 0, isError: false })).toBe('empty');
+  });
+});
+
+describe('what is asked for', () => {
+  const asked = { params: { status: 'DRAFT', shop_id: '' }, pagedParams: { search: 'asha', from: undefined }, sizeParam: 'take', pageSize: 25 } as const;
+
+  it('is a page with the filters that are on', () => {
+    expect(listQuery(asked, null)).toEqual({ status: 'DRAFT', search: 'asha', take: 25 });
+    expect(listQuery(asked, 'c1')).toEqual({ status: 'DRAFT', search: 'asha', take: 25, cursor: 'c1' });
+    expect(listQuery({ ...asked, sizeParam: 'limit' }, 2)).toEqual({ status: 'DRAFT', search: 'asha', limit: 25, page: 2 });
+  });
+
+  it('is the whole list, and nothing an older server would refuse, where it has no pages', () => {
+    expect(listQuery({ ...asked, paged: false }, null)).toEqual({ status: 'DRAFT' });
+    expect(listQuery({ ...asked, paged: false }, 'c1')).toEqual({ status: 'DRAFT' });
   });
 });

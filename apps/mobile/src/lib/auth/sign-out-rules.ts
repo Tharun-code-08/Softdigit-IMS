@@ -12,10 +12,13 @@ export type UnsentChoice = 'keep' | 'delete';
  */
 export type HeldWork = { unsent: number; unconfirmed: number; maybeThere?: number; elsewhere?: number };
 
-/** A stored key of this person's: a half-filled form, or a save whose end is not known. */
+/** What is kept for the convenience of one person: the shop they work in, and whom they have picked lately. It goes as a draft does. */
+const THEIR_OWN = new Set(['form-draft', 'working-shop', 'recent-picks']);
+
+/** A stored key of this person's: a half-filled form or the like, or a save whose end is not known. */
 export function storedKind(key: string, userId: string): 'draft' | 'save' | null {
   const parts = key.split(':');
-  if (parts[0] === 'form-draft') return parts.length > 2 && parts[parts.length - 1] === userId ? 'draft' : null;
+  if (THEIR_OWN.has(parts[0])) return parts.length > 2 && parts[parts.length - 1] === userId ? 'draft' : null;
   if (parts[0] === 'record-payment') return parts[1] === userId ? 'draft' : null;
   if (parts[0] === 'save-once') return parts.length > 3 && parts[2] === userId ? 'save' : null;
   return null;

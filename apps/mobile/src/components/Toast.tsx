@@ -1,5 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isDark } from '@/theme';
@@ -10,7 +10,9 @@ import { haptics } from '@/lib/haptics';
  * dialog. Call showToast() from anywhere; <ToastHost /> renders it.
  */
 export type ToastTone = 'success' | 'info' | 'error';
-type ToastState = { id: number; message: string; tone: ToastTone } | null;
+/** One thing to do about it, such as "Undo". The message goes with the tap. */
+export type ToastAction = { label: string; onPress: () => void };
+type ToastState = { id: number; message: string; tone: ToastTone; action?: ToastAction } | null;
 
 let current: ToastState = null;
 let nextId = 1;
@@ -18,16 +20,32 @@ let hideTimer: ReturnType<typeof setTimeout> | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
-export function showToast(message: string, tone: ToastTone = 'success', durationMs = 2600): void {
+function show(toast: Omit<NonNullable<ToastState>, 'id'>, durationMs: number): number {
+  const { tone } = toast;
   if (hideTimer) clearTimeout(hideTimer);
-  current = { id: nextId++, message, tone };
+  const id = nextId++;
+  current = { id, ...toast };
   if (tone === 'success') haptics.success();
   else if (tone === 'error') haptics.error();
   emit();
-  hideTimer = setTimeout(() => {
-    current = null;
-    emit();
-  }, durationMs);
+  hideTimer = setTimeout(() => hideToast(id), durationMs);
+  return id;
+}
+
+export function showToast(message: string, tone: ToastTone = 'success', durationMs = 2600): void {
+  show({ message, tone }, durationMs);
+}
+
+/** Long enough to read it and to reach the button. */
+const ACTION_MS = 6000;
+/** A message with a button, which a page offers with hooks/use-undo. Answers its number, for `hideToast`. */
+export const showToastAction = (message: string, action: ToastAction): number => show({ message, tone: 'info', action }, ACTION_MS);
+
+/** Takes this message away. One that came after it stays. */
+export function hideToast(id: number): void {
+  if (current?.id !== id) return;
+  current = null;
+  emit();
 }
 
 const ICONS: Record<ToastTone, keyof typeof Ionicons.glyphMap> = {
@@ -53,8 +71,10 @@ export function ToastHost() {
 
   if (!toast) return null;
   return (
-    <View pointerEvents="none" style={[styles.wrap, { bottom: insets.bottom + 72 }]}>
+    // Only its button takes a tap: what lies under the message can still be pressed.
+    <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + 72 }]}>
       <Animated.View
+        pointerEvents={toast.action ? 'box-none' : 'none'}
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"
         style={[
@@ -69,8 +89,25 @@ export function ToastHost() {
           color={toast.tone === 'error' ? '#fecaca' : toast.tone === 'success' ? '#86efac' : '#bfdbfe'}
         />
         <Text style={styles.text}>{toast.message}</Text>
+        {toast.action ? <ActionButton id={toast.id} action={toast.action} /> : null}
       </Animated.View>
     </View>
+  );
+}
+
+function ActionButton({ id, action: { label, onPress } }: { id: number; action: ToastAction }) {
+  return (
+    <Pressable
+      onPress={() => {
+        hideToast(id);
+        onPress();
+      }}
+      hitSlop={8}
+      style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
+      accessibilityRole="button"
+    >
+      <Text style={styles.actionText}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -96,4 +133,7 @@ const styles = StyleSheet.create({
   },
   error: { backgroundColor: '#7f1d1d' },
   text: { flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '500' },
+  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8, marginVertical: -8, borderRadius: 8 },
+  actionPressed: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
+  actionText: { color: '#bfdbfe', fontSize: 15, fontWeight: '700' },
 });

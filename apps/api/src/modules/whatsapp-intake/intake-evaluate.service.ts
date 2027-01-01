@@ -221,7 +221,7 @@ export class IntakeEvaluateService {
       issues.push({ code: 'amount_over_balance', severity: 'error', message: `${rupees(data.amount ?? 0)} is more than the ${rupees(invoice.openBalance)} still due on ${invoice.number}.` });
     }
     if (data.reference && invoice) {
-      const dup = await this.prisma.paymentReceipt.findFirst({ where: { reference: data.reference, invoiceId: invoice.id }, select: { id: true } });
+      const dup = await this.prisma.paymentReceipt.findFirst({ where: { reference: data.reference, invoiceId: invoice.id, reversedAt: null }, select: { id: true } });
       if (dup) issues.push({ code: 'duplicate_payment', severity: 'error', message: `A payment with reference ${data.reference} is already recorded on ${invoice.number}.` });
     }
     const shopId = customers.find((c) => c.id === customer.id)?.shopId ?? ctx.shopId;

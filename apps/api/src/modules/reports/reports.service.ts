@@ -381,7 +381,7 @@ export class ReportsService {
           SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,'')))='CARD') AS card,
           SUM(p.amount) FILTER (WHERE UPPER(TRIM(COALESCE(p.method,''))) NOT IN ('CASH','UPI','CARD')) AS other
         FROM payment_receipts p JOIN invoice_header i ON i.id=p.invoice_id AND i.shop_id=p.shop_id
-        WHERE p.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID')
+        WHERE p.shop_id=ANY(${scope}) AND i.status NOT IN ('DRAFT','VOID') AND p.reversed_at IS NULL
           AND p.receipt_date BETWEEN ${from} AND ${to}
         GROUP BY p.shop_id,p.receipt_date,p.currency
       ), keys AS (

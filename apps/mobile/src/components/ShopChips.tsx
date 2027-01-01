@@ -1,5 +1,4 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { Shop } from '@/hooks/use-shops';
 import { colors, spacing, typography } from '@/theme';
 
 /** Single-choice chips that wrap onto more lines, so every option stays visible. */
@@ -50,7 +49,7 @@ export function ShopChips({
   exclude,
   disabled,
 }: {
-  shops: Shop[];
+  shops: readonly { id: string; shopName: string }[];
   value: string;
   onChange: (shopId: string) => void;
   exclude?: string;

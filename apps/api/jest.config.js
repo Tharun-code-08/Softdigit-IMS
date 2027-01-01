@@ -2,6 +2,8 @@
 module.exports = {
   rootDir: '.',
   testEnvironment: 'node',
+  // A busy CI machine can need more than the 5 seconds of Jest for a test that opens a real connection.
+  testTimeout: 20_000,
   moduleFileExtensions: ['js', 'json', 'ts'],
   // Mirror the tsconfig "@/*" -> "src/*" path alias so specs that import
   // modules using the alias resolve under jest (ts-jest doesn't read paths).

@@ -23,4 +23,10 @@ describe('daily sales input and authorization boundaries', () => {
     await expect(service.dailySales(user, { date_from: '2026-01-01', date_to: '2026-01-31' })).resolves.toEqual([]);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
   });
+
+  it('counts no receipt that was reversed as money received', async () => {
+    await service.dailySales(user, { date_from: '2026-01-01', date_to: '2026-01-31' });
+    const { strings } = prisma.$queryRaw.mock.calls[0][0] as { strings: readonly string[] };
+    expect(strings.join('?')).toMatch(/FROM payment_receipts p [\s\S]*AND p\.reversed_at IS NULL/);
+  });
 });
