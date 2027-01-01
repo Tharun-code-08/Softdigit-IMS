@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication } from '@nestjs/common';
+import type { Queue } from 'bullmq';
 import request = require('supertest');
 import { MailService } from '../src/common/mail/mail.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
-import { FollowUpReminders } from '../src/modules/crm/activities/follow-up-reminders.jobs';
+import { FOLLOW_UP_QUEUE, FollowUpReminders } from '../src/modules/crm/activities/follow-up-reminders.jobs';
 import { MeetingInvites } from '../src/modules/crm/meetings/meeting-invites.service';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { WorkspaceMailService } from '../src/modules/email-senders/workspace-mail.service';
@@ -33,6 +35,8 @@ describe('CRM meetings (e2e)', () => {
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
+    // The program's own round, every minute, would send an invitation at the moment this counts them.
+    await app.get<Queue>(getQueueToken(FOLLOW_UP_QUEUE), { strict: false }).pause();
     sent = jest.spyOn(app.get(MailService, { strict: false }), 'sendTenantMail').mockImplementation(async (_company, args) => ({ messageId: `<${randomUUID()}@out.test>`, providerMessageId: randomUUID(), to: args.to, from: 'shop@mail.test', accepted: [args.to], rejected: [] } as never));
     jest.spyOn(app.get(WorkspaceMailService, { strict: false }), 'receivingAddress').mockResolvedValue('acme@mail.test');
     crm = await crmCompany(app);
@@ -40,7 +44,11 @@ describe('CRM meetings (e2e)', () => {
     [priya, arun, meera] = [await crm.person('Priya'), await crm.person('Arun'), await crm.person('Meera', crm.shopB)];
   });
   beforeEach(() => sent?.mockClear());
-  afterAll(async () => { if (app) await app.close(); });
+  afterAll(async () => {
+    if (!app) return;
+    await app.get<Queue>(getQueueToken(FOLLOW_UP_QUEUE), { strict: false }).resume();
+    await app.close();
+  });
 
   it('is off until it is switched on', async () => {
     if (!E2E_DB_ENABLED) return;

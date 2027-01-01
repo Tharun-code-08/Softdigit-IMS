@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication } from '@nestjs/common';
+import type { Queue } from 'bullmq';
 import request = require('supertest');
 import { MailService } from '../src/common/mail/mail.service';
 import * as turnstile from '../src/common/security/turnstile';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { FOLLOW_UP_QUEUE } from '../src/modules/crm/activities/follow-up-reminders.jobs';
 import { IntakeService } from '../src/modules/crm/forms/intake.service';
 import { MeetingInvites } from '../src/modules/crm/meetings/meeting-invites.service';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
@@ -50,6 +53,8 @@ describe('CRM booking page (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     for (const [key, value] of Object.entries({ TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET_KEY: 'secret-key' })) { saved[key] = process.env[key]; process.env[key] = value; }
     app = await createE2eApp();
+    // The program's own round, every minute, would send an invitation at the moment this counts them.
+    await app.get<Queue>(getQueueToken(FOLLOW_UP_QUEUE), { strict: false }).pause();
     jest.spyOn(turnstile, 'verifyTurnstile').mockResolvedValue(undefined);
     sent = jest.spyOn(app.get(MailService, { strict: false }), 'sendTenantMail').mockImplementation(async (_company, args) => ({ messageId: `<${randomUUID()}@out.test>`, providerMessageId: randomUUID(), to: args.to, from: 'shop@mail.test', accepted: [args.to], rejected: [] } as never));
     crm = await crmCompany(app);
@@ -58,7 +63,9 @@ describe('CRM booking page (e2e)', () => {
   });
   afterAll(async () => {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-    if (app) await app.close();
+    if (!app) return;
+    await app.get<Queue>(getQueueToken(FOLLOW_UP_QUEUE), { strict: false }).resume();
+    await app.close();
   });
 
   it('a salesperson gives away their own time only; a manager that of the shop', async () => {
