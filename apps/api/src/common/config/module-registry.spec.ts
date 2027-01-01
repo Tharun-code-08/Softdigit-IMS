@@ -182,8 +182,12 @@ describe('deriveSidebar', () => {
     expect(web.flatMap((s) => s.children).length).toBeGreaterThan(20);
     // The web's static sidebar is the fallback for modules every tenant has
     // unless switched off. Accounting is left out: it has been on by default only
-    // since 2026-12-12, after that sidebar was removed.
-    expect(deriveSidebar(modules.filter((mod) => mod.defaultEnabled && mod.key !== 'accounting'))).toEqual(web);
+    // since 2026-12-12, after that sidebar was removed, and the CRM since 2027-01-01.
+    expect(deriveSidebar(modules.filter((mod) => mod.defaultEnabled && !['accounting', 'crm'].includes(mod.key)))).toEqual(web);
+  });
+
+  it('has the CRM and HRMS on by default', () => {
+    expect([MODULE_REGISTRY.crm.defaultEnabled, MODULE_REGISTRY.employees.defaultEnabled]).toEqual([true, true]);
   });
 
   it('has accounting on by default and derives its own section', () => {

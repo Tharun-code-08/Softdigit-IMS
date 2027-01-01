@@ -10,8 +10,8 @@ export type BooksStatus = 'NOT_SET_UP' | 'SETTING_UP' | 'ACTIVE' | undefined;
 
 type LinkState = 'show' | 'locked' | 'hide';
 
-/** Modules nobody has until their company switches them on: hidden until `/me/config` says they are usable. */
-const OFF_UNTIL_SWITCHED_ON: ReadonlySet<string> = new Set(['crm']);
+/** Modules an older server does not know: hidden until `/me/config` says they are usable. */
+const HIDDEN_UNTIL_KNOWN: ReadonlySet<string> = new Set(['crm']);
 
 /**
  * Whether one page shows for this user. With a `/me/config` response the server has
@@ -31,7 +31,7 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
   if (link.template && config?.businessTemplate !== link.template) return 'hide';
   let state: LinkState = 'show';
   const mod = link.module && config ? config.modules[link.module] : undefined;
-  if (!mod && link.module && OFF_UNTIL_SWITCHED_ON.has(link.module)) return 'hide';
+  if (!mod && link.module && HIDDEN_UNTIL_KNOWN.has(link.module)) return 'hide';
   if (mod && !mod.usable) {
     if (mod.blockedBy !== 'plan') return 'hide';
     state = 'locked';

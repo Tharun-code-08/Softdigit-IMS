@@ -170,6 +170,18 @@ describe('FeatureFlagsService off switch', () => {
     expect(state).toMatchObject({ enabled: false, source: 'killed' });
   });
 
+  it('has HRMS on for a company nobody decided for, but for the notice, paying from a bank and the face check', async () => {
+    const { service } = withKills({});
+    const parts = WORKFLOW_FEATURES.filter((feature) => feature.startsWith('hr-'));
+    const on = await Promise.all(parts.map((feature) => service.isEnabled(COMPANY, feature)));
+    expect(parts.filter((_, at) => !on[at])).toEqual(['hr-notice', 'hr-bank-pay', 'hr-face']);
+  });
+
+  it('keeps a part of HRMS off where SoftDigit switched it off', async () => {
+    const { service } = withKills({}, { overrides: { 'hr-office': false } });
+    expect([await service.isEnabled(COMPANY, 'hr-office'), await service.isEnabled(COMPANY, 'hr-payroll'), await service.isEnabled(COMPANY, 'hr-leave')]).toEqual([false, false, true]);
+  });
+
   it('a part is off while a part it needs is off, whatever its own switch says', async () => {
     FEATURE_NEEDS['hr-notice'] = ['hr-people', 'hr-attendance'];
     try {
@@ -184,7 +196,8 @@ describe('FeatureFlagsService off switch', () => {
   });
 
   it('leave is on only together with attendance and the settings of HR', async () => {
-    const isOn = (...on: string[]) => withKills({}, { overrides: Object.fromEntries(on.map((feature) => [feature, true])) }).service.isEnabled(COMPANY, 'hr-leave');
+    const parts = ['hr-leave', 'hr-attendance', 'hr-people'];
+    const isOn = (...on: string[]) => withKills({}, { overrides: Object.fromEntries(parts.map((feature) => [feature, on.includes(feature)])) }).service.isEnabled(COMPANY, 'hr-leave');
     expect(await isOn('hr-leave', 'hr-attendance', 'hr-people')).toBe(true);
     expect([await isOn('hr-leave', 'hr-attendance'), await isOn('hr-leave', 'hr-people'), await isOn('hr-attendance', 'hr-people')]).toEqual([false, false, false]);
   });

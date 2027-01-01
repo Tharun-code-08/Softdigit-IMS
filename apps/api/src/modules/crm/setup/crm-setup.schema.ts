@@ -59,12 +59,13 @@ const STARTING_PIPELINES: z.infer<typeof pipelineSchema>[] = [
 const STARTING_LOST_REASONS = [['price', 'Price too high'], ['elsewhere', 'Bought elsewhere'], ['not_needed', 'Not needed any more'], ['cannot_supply', 'We could not supply'], ['silent', 'Stopped answering'], ['other', 'Other']].map(([reasonKey, label]) => ({ key: reasonKey, name: label, active: true }));
 
 /**
- * Which features are on. A setup from before a feature came has no entry for it: the parts of step 1 are then on.
- * The inbox and every other way strangers reach the CRM are off until SoftDigit switches them on, because it keeps what strangers write.
+ * Which features are on. A setup from before a feature came has no entry for it, and gets what a new workspace gets.
+ * On: what the shop's own people do with their own records. Off until SoftDigit switches them on: the inbox and every other way
+ * strangers reach the CRM, because it keeps what strangers write; the AI, and campaigns, which write to customers.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: z.boolean().default(false), automations: z.boolean().default(false), reportBuilder: z.boolean().default(false), campaigns: z.boolean().default(false), care: z.boolean().default(false), insights: z.boolean().default(false) });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: on, automations: on, reportBuilder: on, campaigns: z.boolean().default(false), care: on, insights: on });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: true, automations: true, reportBuilder: true, campaigns: false, care: true, insights: true };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({
   shopId: uuid.nullable().default(null),
