@@ -46,7 +46,7 @@ describe('workspace record search', () => {
     });
     const user = setup(); await user.type(screen.getByRole('textbox', { name:'Search records and pages' }), 'Ravi');
     expect(await screen.findByRole('button', { name:/Ravi Kumar/ })).toHaveTextContent('Lead · Chairs');
-    expect(screen.getByRole('button', { name:/Ravi K\b.*Person/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name:/Ravi K\s*Person/ })).toBeInTheDocument();
     expect(screen.queryByText(/Some records could not be searched/)).toBeNull();
     expect(api.get).toHaveBeenCalledWith('/crm/leads', expect.objectContaining({ params:{ q:'Ravi', limit:6, closed:'true' } }));
     expect(api.get).toHaveBeenCalledWith('/crm/people', expect.objectContaining({ params:{ q:'Ravi', limit:6 } }));
