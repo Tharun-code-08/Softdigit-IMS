@@ -6,7 +6,7 @@ import { confirmExtraRequest, correctRequest, holidayWorkRequest, keepClosedDayR
 
 const DAY = { employeeId: 'e1', date: '2026-12-22' };
 /** As it goes over the line: what is undefined is left out. */
-const sent = ({ method = 'POST', path, body, params }: HrRequest) => JSON.parse(JSON.stringify([`${method} ${path}`, body ?? null, ...(params ? [params] : [])]));
+const sent = ({ method, path, body, params }: HrRequest) => JSON.parse(JSON.stringify([`${method ?? 'POST'} ${path}`, body ?? null, ...(params ? [params] : [])]));
 
 describe('a correction by hand', () => {
   const change = { kind: 'TIMES', checkOut: '18:05' } as const;
