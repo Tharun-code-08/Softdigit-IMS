@@ -8,6 +8,7 @@ import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SectionHeader } from '@/components/SectionHeader';
+import { StaleNotice } from '@/components/StaleNotice';
 import { StatusBadge } from '@/components/StatusBadge';
 import { showToast } from '@/components/Toast';
 import { Button, Card, ListRow, Muted, Screen, Title } from '@/components/ui';
@@ -114,10 +115,12 @@ export default function SupplierReturnScreen() {
         <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
           {query.isLoading ? (
             <DetailSkeleton />
-          ) : query.isError || !ret ? (
+          ) : !ret ? (
             <ErrorState message={getApiErrorMessage(query.error, 'Could not load the return.')} onRetry={() => query.refetch()} />
           ) : (
             <>
+              {/* Read again on every return to the screen: a failed read keeps what is shown. */}
+              {query.isError ? <StaleNotice onRetry={() => void query.refetch()} /> : null}
               <Title>{ret.returnNumber}</Title>
               <View style={styles.badgeRow}>
                 <StatusBadge status={ret.status} />

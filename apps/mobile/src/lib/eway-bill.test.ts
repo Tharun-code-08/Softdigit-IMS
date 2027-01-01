@@ -32,6 +32,13 @@ describe('e-way bill transport', () => {
     expect(transportBody({ ...emptyTransport, transporterGstin: '123' }).problem).toMatch(/15 characters/);
   });
 
+  it('does not refuse the number a draft already holds, only one typed over it', () => {
+    const form = { ...emptyTransport, vehicleNumber: '22 BH 1234 AA', distanceKm: '40' };
+    expect(transportBody(form, '22BH1234AA').body).toEqual({ transportMode: 'ROAD', vehicleNumber: '22BH1234AA', distanceKm: 40 });
+    expect(transportBody({ ...form, vehicleNumber: '22BH1234AB' }, '22BH1234AA').problem).toMatch(/doesn’t look right/);
+    expect(transportBody(form).problem).toMatch(/doesn’t look right/);
+  });
+
   it('checks a hand-typed portal number', () => {
     expect(portalNumberProblem('3310 0987 6543')).toBeNull();
     expect(portalNumberProblem('12345')).toMatch(/12 digits/);

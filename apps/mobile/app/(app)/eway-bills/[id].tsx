@@ -295,7 +295,7 @@ function EditPanel({ bill, run, busy }: { bill: EwayBill; run: Run; busy: boolea
     transporterName: bill.transporterName ?? '',
     transporterGstin: bill.transporterGstin ?? '',
   });
-  const checked = transportBody(form);
+  const checked = transportBody(form, bill.vehicleNumber);
   const set = (patch: Partial<TransportForm>) => setForm((f) => ({ ...f, ...patch }));
   return (
     <Card>

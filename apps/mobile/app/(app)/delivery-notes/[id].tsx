@@ -11,6 +11,7 @@ import { useDeliveryNote, useDeliveryNoteAction, usePickList } from '@/hooks/use
 import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
 import { invoiceFromKey, useInvoiceFrom } from '@/hooks/use-invoice-from';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { saveOutcome } from '@/lib/documents/save-outcome';
 import { formatDate } from '@/lib/format';
@@ -33,11 +34,13 @@ export default function DeliveryNoteScreen() {
   const invoiceFrom = useInvoiceFrom();
   const modules = useMobileConfig().data?.modules;
   const usable = (key: string) => modules?.[key]?.usable !== false;
-  const canWrite = hasPermission(user, 'shop:write');
+  // On an ended plan nothing can be saved, so no action is offered.
+  const readOnly = useReadOnlyPlan();
+  const canWrite = !readOnly && hasPermission(user, 'shop:write');
   const liveInvoices = (note?.invoices ?? []).filter((i) => i.status !== 'VOID');
   // Mobile 3.4: an e-way bill (delivery challan) for the delivery's goods, before or after they leave (the server refuses a second one).
   const canEway = useCanMakeEwayBill() && !!note && note.status !== 'CANCELLED';
-  const canInvoice = note?.status === 'POSTED' && liveInvoices.length === 0 && usable('invoices') && canMakeBills(user);
+  const canInvoice = !readOnly && note?.status === 'POSTED' && liveInvoices.length === 0 && usable('invoices') && canMakeBills(user);
 
   function run(action: 'post' | 'cancel') {
     if (!note) return;

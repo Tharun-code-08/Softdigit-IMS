@@ -20,10 +20,11 @@ export function vehicleProblem(value: string): string | null {
   return VEHICLE.test(vehicle) ? null : `The vehicle number ${vehicle} doesn’t look right (like KA01AB1234).`;
 }
 
-export function transportBody(form: TransportForm): { body: TransportBody; problem: null } | { body: null; problem: string } {
+/** `saved` is the number the bill already holds: a draft takes plates the check here does not know (BH series), so it is not checked again. */
+export function transportBody(form: TransportForm, saved?: string | null): { body: TransportBody; problem: null } | { body: null; problem: string } {
   const body: TransportBody = { transportMode: 'ROAD' };
   const vehicle = cleanVehicle(form.vehicleNumber);
-  const badVehicle = vehicleProblem(vehicle);
+  const badVehicle = vehicle === cleanVehicle(saved ?? '') ? null : vehicleProblem(vehicle);
   if (badVehicle) return { body: null, problem: badVehicle };
   if (vehicle) body.vehicleNumber = vehicle;
   const distance = form.distanceKm.trim();
