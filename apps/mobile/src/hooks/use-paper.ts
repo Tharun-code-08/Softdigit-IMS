@@ -34,13 +34,13 @@ export function usePaper(paper: Paper | null) {
     return file;
   }
 
-  async function run(what: 'share' | 'print', use: (file: string) => Promise<unknown>): Promise<void> {
+  async function run(what: 'share' | 'print', hand: (file: string) => Promise<unknown>): Promise<void> {
     if (!paper || isBusy.current) return;
     isBusy.current = true;
     setBusy(what);
     setProblem(null);
     try {
-      await use(await fileOf(paper));
+      await hand(await fileOf(paper));
     } catch (error) {
       setProblem(paperProblem(error));
     } finally {
