@@ -8,6 +8,7 @@ import { ContactPermissionService } from '../src/modules/crm/contact/contact-per
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { settleRelay } from './helpers/relay';
 
 const features = { ...STARTER_SETUP.features, deals: true, care: true, inbox: true, email: true, comments: true };
 
@@ -36,7 +37,7 @@ describe('data care (e2e)', () => {
 
   /** Every text of every CRM table, of Mail, comments, notices and approvals of this company. */
   async function everythingSaid(): Promise<string> {
-    const tables = (await TenantContext.runWithSystemAccess(() => crm.prisma.$queryRaw<{ table_name: string }[]>`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'company_id' AND (table_name LIKE 'crm\\_%' OR table_name IN ('mail_messages', 'mail_threads', 'record_comments', 'notifications', 'approval_requests'))`)).map((one) => one.table_name);
+    const tables = (await TenantContext.runWithSystemAccess(() => crm.prisma.$queryRaw<{ table_name: string }[]>`SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'company_id' AND (table_name LIKE 'crm\\_%' OR table_name IN ('mail_messages', 'mail_threads', 'record_comments', 'notifications', 'approval_requests', 'outbox_events'))`)).map((one) => one.table_name);
     expect(tables.length).toBeGreaterThan(40);
     const parts = await TenantContext.runWithSystemAccess(async () => {
       const all: string[] = [];
@@ -83,6 +84,8 @@ describe('data care (e2e)', () => {
     expect(asked).toMatchObject({ staysCustomer: true, removed: { leads: 2, openDeals: 1, closedDeals: 1, chats: 1, messages: 1, emails: 1, comments: 3, tasks: 2, forms: 1, afterSale: 1 } });
     expect((await erase(lead.contactId)).removed).toEqual(asked.removed);
 
+    // Nothing that was on its way arrives afterwards.
+    await settleRelay(app, crm.owner.companyId);
     const left = await everythingSaid();
     for (const word of [tag, email, phone]) expect(left.split('\n').filter((one) => one.toLowerCase().includes(word.toLowerCase()))).toEqual([]);
     expect(await db(() => crm.prisma.crmSubmission.count({ where: { id: entry } }))).toBe(1);

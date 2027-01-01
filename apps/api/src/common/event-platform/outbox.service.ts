@@ -61,4 +61,13 @@ export class OutboxService {
 
     return eventId;
   }
+
+  /**
+   * Takes out what was told of these records, sent or not: somebody asked for their data to be deleted, and a payload may
+   * name them. One that is being sent just now is held by the relay (`EventRelayService.tick`), so this waits for it. What it
+   * made, such as a notice, is there afterwards: delete that after this, not before.
+   */
+  async forget(tx: Prisma.TransactionClient, companyId: string, aggregateIds: string[]): Promise<void> {
+    if (aggregateIds.length > 0) await tx.outboxEvent.deleteMany({ where: { companyId, aggregateId: { in: aggregateIds } } });
+  }
 }
