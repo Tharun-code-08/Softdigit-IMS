@@ -68,6 +68,13 @@ export const inWords = (name: string, why: Refusal): string =>
     ODD: `${name} sent an answer we could not read. We try again by ourselves. Ask SoftDigit to look if this stays.`,
   })[why];
 
+/** The records that can be read. When there are some and not one can be, the format is not what we think: the shop has to hear of it. */
+export function readable(rows: Row[], read: (row: Row) => Enquiry | null): Enquiry[] {
+  const enquiries = rows.flatMap((row) => read(row) ?? []);
+  if (rows.length > 0 && enquiries.length === 0) throw new MarketplaceRefusal('ODD');
+  return enquiries;
+}
+
 // ── reading what strangers' systems send ────────────────────────────────────
 
 export const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);

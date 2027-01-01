@@ -1,4 +1,4 @@
-import { asJson, emailOf, facts, indiaClock, indiaDay, indiaTime, isRow, MarketplaceRefusal, phoneOf, plain, type Answer, type Connector, type Enquiry, type Row } from './connector';
+import { asJson, emailOf, facts, indiaClock, indiaDay, indiaTime, isRow, MarketplaceRefusal, phoneOf, plain, readable, type Answer, type Connector, type Enquiry, type Row } from './connector';
 
 /**
  * IndiaMART. Both ways carry the same record, and both are described by IndiaMART:
@@ -79,7 +79,7 @@ export const INDIAMART: Connector = {
     overlapMinutes: 5,
     async read(ask, { key }, from, to) {
       const answer = await ask(ADDRESS, { glusr_crm_key: key, start_time: indiamartTime(from), end_time: indiamartTime(to) });
-      return rowsOf(answer).flatMap((row) => indiamartEnquiry(row) ?? []);
+      return readable(rowsOf(answer), indiamartEnquiry);
     },
   },
 };

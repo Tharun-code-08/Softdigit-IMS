@@ -82,7 +82,12 @@ describe('CRM leads from marketplaces (e2e)', () => {
     priya = await crm.person('Priya');
     await crm.publish({ features: on, assignment: [{ shopIds: [], sources: ['indiamart'], cities: ['Salem'], productGroups: ['Storage racks'], userIds: [priya.id] }] });
   });
-  afterAll(async () => { if (app) await app.close(); });
+  afterAll(async () => {
+    if (!app) return;
+    // Nothing stays that another suite would fetch from.
+    await TenantContext.runWithSystemAccess(async () => await crm.prisma.crmMarketplace.deleteMany());
+    await app.close();
+  });
 
   it('is off until SoftDigit switches it on', async () => {
     if (!E2E_DB_ENABLED) return;

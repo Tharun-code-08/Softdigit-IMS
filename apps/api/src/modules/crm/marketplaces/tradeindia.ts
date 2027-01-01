@@ -1,4 +1,4 @@
-import { asJson, emailOf, facts, indiaDay, indiaTime, isRow, MarketplaceRefusal, phoneOf, plain, type Answer, type Connector, type Enquiry, type Row } from './connector';
+import { asJson, emailOf, facts, indiaDay, indiaTime, isRow, MarketplaceRefusal, phoneOf, plain, readable, type Answer, type Connector, type Enquiry, type Row } from './connector';
 
 /**
  * TradeIndia's "My Inquiry API". NOT CONFIRMED: TradeIndia describes it only inside the seller's own account (My Profile,
@@ -44,6 +44,9 @@ export function tradeindiaEnquiry(row: Row): Enquiry | null {
   };
 }
 
+/** One without a number of its own and without a time is known again by the day it was listed under. */
+const numbered = (one: Enquiry, day: string): Enquiry => (one.id || one.at ? one : { ...one, id: JSON.stringify([day, one.name, one.phone, one.email, one.product, one.message]) });
+
 function rowsOf({ status, text }: Answer): Row[] {
   if (status === 401 || status === 403) throw new MarketplaceRefusal('KEY');
   if (status === 429) throw new MarketplaceRefusal('WAIT');
@@ -55,7 +58,8 @@ function rowsOf({ status, text }: Answer): Row[] {
     if (list) return (list as unknown[]).filter(isRow);
   }
   // No list: a sentence, by itself or in an object. Only a short one is read: a whole web page is no answer.
-  const said = isRow(body) ? (first(body, ['message', 'msg', 'error'], 200) ?? '') : text.length < 300 ? (plain(text, 300) ?? '') : '<';
+  // An object without a list and without a sentence has names we do not know: that is not "nothing".
+  const said = isRow(body) ? (first(body, ['message', 'msg', 'error'], 200) ?? '<') : text.length < 300 ? (plain(text, 300) ?? '') : '<';
   if (said === '' || /^\W*no\b/i.test(said)) return [];
   if (/\b(key|user ?id|profile|credential|login|account)/i.test(said) && /invalid|incorrect|wrong|not match|mismatch|unauthori|expired|denied|not valid/i.test(said)) throw new MarketplaceRefusal('KEY');
   throw new MarketplaceRefusal('ODD');
@@ -83,7 +87,7 @@ export const TRADEINDIA: Connector = {
           // The same page again: it does not turn pages as we think it does.
           const fresh = rows.filter((row) => !seen.has(JSON.stringify(row)));
           for (const row of fresh) seen.add(JSON.stringify(row));
-          found.push(...fresh.flatMap((row) => tradeindiaEnquiry(row) ?? []));
+          found.push(...readable(fresh, tradeindiaEnquiry).map((one) => numbered(one, day)));
           if (rows.length < PAGE || fresh.length === 0) break;
         }
       }

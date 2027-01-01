@@ -74,6 +74,7 @@ describe('IndiaMART', () => {
     ['too many calls, by the web server', answer('slow down', 429), 'WAIT'],
     ['a fault of theirs', answer({ CODE: 500, STATUS: 'FAILURE' }), 'DOWN'],
     ['a web page', answer('<html></html>'), 'ODD'],
+    ['records with other names', answer({ CODE: 200, RESPONSE: [{ QUERY: '1' }] }), 'ODD'],
   ])('knows %s', async (_what, said, why) => {
     expect(await refusal(INDIAMART.fetch!.read(async () => said, keys, from, to))).toBe(why);
   });
@@ -111,9 +112,19 @@ describe('TradeIndia', () => {
     ['a refusal', answer('', 403), 'KEY'],
     ['too many calls', answer('', 429), 'WAIT'],
     ['a fault of theirs', answer('', 502), 'DOWN'],
+    ['a list under another name', answer({ inquiry_list: [row(1)] }), 'ODD'],
+    ['records with other names', answer([{ buyer: 'Ravi' }]), 'ODD'],
     ['a web page', answer(`<html>${' '.repeat(400)}Invalid key</html>`), 'ODD'],
   ])('knows %s', async (_what, said, why) => {
     expect(await refusal(TRADEINDIA.fetch!.read(async () => said, keys, to, to))).toBe(why);
+  });
+
+  it('knows one without a number and a time again by the day it is listed under', async () => {
+    const bare = { sender_name: 'Ravi', sender_mobile: '9811100033', product_name: 'Racks' };
+    const read = (day: Date) => TRADEINDIA.fetch!.read(async () => answer([bare]), keys, day, day);
+    const [first, again, later] = [await read(from), await read(from), await read(to)];
+    expect(again[0]!.id).toBe(first[0]!.id);
+    expect(later[0]!.id).not.toBe(first[0]!.id);
   });
 
   it('reads a list in an object, and "no inquiry" as nothing', async () => {
