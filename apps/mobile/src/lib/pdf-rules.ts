@@ -25,6 +25,8 @@ export function needsFreshToken(token: string | null | undefined, nowMs = Date.n
 
 /** A document number may hold a slash ("INV/26/001"), which a file name cannot. */
 export function safeFileName(name: string): string {
+  // Control characters are not allowed in a file name either.
+  // eslint-disable-next-line no-control-regex
   return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.-]+/, '') || 'document.pdf';
 }
 
