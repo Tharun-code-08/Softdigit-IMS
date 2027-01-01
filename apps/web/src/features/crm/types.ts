@@ -126,6 +126,36 @@ export type PersonRow = {
 };
 export type OrganisationRow = { id: string; name: string; gstin: string | null; city: string | null; shop: Named | null; people: Named[]; leads: number };
 
+/** Of one part its newest rows, and how many there are. */
+export type Part<T> = { total: number; items: T[] };
+type Document = { id: string; number: string; status: string; total: string | null; createdAt: string };
+/** Everything the shop has with a person or a company. A part is null when this person may not open it, or it is switched off. */
+export type CustomerParts = {
+  leads: { open: number } & Part<{ id: string; need: string; statusKey: string; statusKind: StatusKind; createdAt: string; nextFollowUpAt: string | null; person: string; owner: string | null }>;
+  deals: ({ open: number; worth: string | null } & Part<{ id: string; title: string; pipelineKey: string; stageKey: string; stageKind: StageKind; value: string | null; createdAt: string; owner: string | null }>) | null;
+  chats: Part<{ id: string; state: string; channel: 'WHATSAPP' | 'EMAIL'; lastMessageAt: string; handedOver: boolean; owner: string | null }> | null;
+  quotations: Part<Document> | null;
+  orders: Part<Document> | null;
+  complaints: ({ open: number } & Part<{ id: string; text: string; state: string; createdAt: string }>) | null;
+  care: Part<{ id: string; kind: CareKindKey; about: string; aboutDate: string | null }> | null;
+  /** From Accounting. `balance` is what they owe; null when there were too many customers to add up. */
+  money: { balance: string | null; customerId: string | null; entries: { id: string; date: string; type: string; reference: string; amount: string }[] } | null;
+};
+export type CareKindKey = 'WARRANTY' | 'RENEWAL' | 'SERVICE' | 'REPEAT' | 'FEEDBACK';
+export type PersonDetail = {
+  id: string; name: string; phone: string | null; email: string | null; city: string | null; createdAt: string; organisation: (Named & { mayOpen: boolean }) | null;
+  customer: { id: string; code: string; name: string } | null; isCustomer: boolean; shop: Named | null; owner: Named | null; permissions: Permission[]; knownElsewhere: boolean; manages: boolean; parts: CustomerParts;
+};
+export type OrganisationDetail = {
+  id: string; name: string; gstin: string | null; gstinWrong: boolean; city: string | null; createdAt: string; shop: Named | null; parent: Named | null; branches: (Named & { city: string | null })[];
+  people: { id: string; name: string; phone: string | null; email: string | null; isCustomer: boolean }[]; manages: boolean; parts: CustomerParts;
+};
+export type PersonInput = { name?: string; phone?: string | null; email?: string | null; city?: string | null; organisation?: string | null; organisationId?: string };
+export type OrganisationInput = { name?: string; gstin?: string | null; city?: string | null; parentId?: string | null };
+export type DuplicatesOf = 'people' | 'organisations';
+export type DuplicateRow = { id: string; name: string; city: string | null; shop: Named | null; phone?: string | null; email?: string | null; organisation?: string | null; isCustomer?: boolean; leads?: number; gstin?: string | null; people?: number };
+export type Duplicate = { why: 'NUMBER' | 'GSTIN' | 'NAME'; a: DuplicateRow; b: DuplicateRow };
+
 export type Dashboard = Summary & {
   statuses: { key: string; name: string; kind: StatusKind; leads: number }[];
 };
@@ -136,7 +166,7 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type ConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -175,6 +205,7 @@ export type SetupDocument = {
   assignment: SetupRule[];
   conversion: { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
   shopSeesAll: boolean;
+  customerMoney: boolean;
   ownerMay: SetupPart[];
   /** What of the CRM is on for this company. */
   features: Record<CrmFeature, boolean>;
@@ -272,6 +303,8 @@ export type QuickView = 'mine' | 'unassigned' | 'today' | 'overdue';
 export type LeadFilters = { quick?: QuickView; q?: string; status?: string; source?: string; ownerId?: string; shopId?: string; closed?: boolean; temperature?: Temperature; verify?: boolean; by?: string; min?: string; max?: string; sort?: string; order?: 'asc' | 'desc' };
 
 export type NewLead = {
+  /** A person who is known already. */
+  contactId?: string;
   name: string;
   phone?: string;
   email?: string;

@@ -211,9 +211,9 @@ export class BinService {
     return removed.count > 0;
   }
 
-  /** A person nobody knows anything else about goes too. Never one who allowed or stopped messages: that is the proof. */
+  /** A person nobody knows anything else about goes too. Never one who was added by themselves, and never one who allowed or stopped messages: that is the proof. */
   private async removeAlone(tx: Tx, contactId: string, personId: string): Promise<void> {
-    await tx.crmContact.deleteMany({ where: { id: contactId, customerId: null, leads: { none: {} }, deals: { none: {} }, periods: { none: {} } } });
+    await tx.crmContact.deleteMany({ where: { id: contactId, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, periods: { none: {} } } });
     await tx.crmPerson.deleteMany({ where: { id: personId, contacts: { none: {} }, leads: { none: {} }, conversations: { none: {} }, mergedFrom: { none: {} }, contactPoints: { none: { permissions: { some: {} } } } } });
   }
 }

@@ -83,7 +83,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
                 { label: 'Worth', value: money(deal.value), missing: 'not said' },
                 { label: 'Expected by', value: deal.expectedOn ? plainDayText(deal.expectedOn) : '', missing: 'not said' },
                 { label: 'Next follow-up', value: deal.nextFollowUpAt ? <Due at={deal.nextFollowUpAt} /> : '' },
-                { label: 'Person', value: [deal.contact.name, deal.contact.phone].filter(Boolean).join(', ') },
+                { label: 'Person', value: <><Link to={`/crm/people/${deal.contact.id}`} className="text-primary hover:underline">{deal.contact.name}</Link>{deal.contact.phone ? `, ${deal.contact.phone}` : ''}</> },
                 { label: 'Company', value: deal.contact.organisation },
                 { label: 'Shop', value: deal.shop.name },
               ]} />

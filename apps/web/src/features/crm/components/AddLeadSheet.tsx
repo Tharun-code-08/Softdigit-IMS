@@ -12,7 +12,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
 import { isGivenAway, useCheckPerson, useCreateLead, useSetup, useShopPeople } from '../hooks';
-import type { Agreed, CheckAnswer, NewLead } from '../types';
+import type { Agreed, CheckAnswer, Named, NewLead } from '../types';
 import { dayFromToday, followUpProblem, plannedFor, toMoment, type DayTime } from '../when';
 import { Chips, Notice } from './bits';
 import { FollowUpField } from './FollowUpField';
@@ -33,29 +33,33 @@ type Typed = {
 };
 const empty = (): Typed => ({ phone: '', name: '', need: '', organisation: '', gstin: '', email: '', city: '', productGroup: '', budget: '', neededBy: '', agreed: CONSENT.map(() => false), followUp: plannedFor(dayFromToday(1)), answers: {} });
 
+export type KnownPerson = Pick<Typed, 'name' | 'phone' | 'email' | 'organisation' | 'city'> & { id: string; shop: Named | null };
+
 const digits = (text: string) => text.replace(/\D/g, '');
 const looksLikeEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
 
 /** Adding a lead by hand: the phone number first, because it says whether the person is known already. */
-export function AddLeadSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AddLeadSheet({ open, start, onClose }: { open: boolean; /** Of a person who is known already. */ start?: KnownPerson; onClose: () => void }) {
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetContent className="sm:w-full sm:max-w-md">
-        {open ? <AddLeadForm onClose={onClose} /> : null}
+        {open ? <AddLeadForm start={start} onClose={onClose} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function AddLeadForm({ onClose }: { onClose: () => void }) {
+function AddLeadForm({ start, onClose }: { start?: KnownPerson; onClose: () => void }) {
   const id = useId();
   const navigate = useNavigate();
   const access = useCrmAccess();
   const setup = useSetup();
   const create = useCreateLead();
-  const [typed, setTyped] = useState(empty);
+  const [typed, setTyped] = useState((): Typed => (start ? { ...empty(), name: start.name, phone: start.phone, email: start.email, organisation: start.organisation, city: start.city } : empty()));
+  /** Until "Save and add another": the next one is somebody else. */
+  const [known, setKnown] = useState(start ?? null);
   const [source, setSource] = useState<string | null>(null);
-  const [shop, setShop] = useState(access.homeShopId ?? NO_SHOP);
+  const [shop, setShop] = useState((start ? start.shop?.id : access.homeShopId) ?? NO_SHOP);
   const [owner, setOwner] = useState('me');
   /** The open lead this is not about; another number may have another one. */
   const [notAbout, setNotAbout] = useState<string | null>(null);
@@ -85,7 +89,11 @@ function AddLeadForm({ onClose }: { onClose: () => void }) {
     const text = (value: string) => value.trim() || undefined;
     const answers = answersFrom(document, typed.answers);
     const lead: NewLead = {
-      name, phone: text(typed.phone), email: text(typed.email), organisation: text(typed.organisation), gstin: text(typed.organisation) ? text(typed.gstin) : undefined, city: text(typed.city), need: text(typed.need), productGroup: text(typed.productGroup),
+      ...(known ? { contactId: known.id } : {}),
+      name,
+      // Somebody who is known is changed on their own page.
+      ...(known ? {} : { phone: text(typed.phone), email: text(typed.email), organisation: text(typed.organisation), gstin: text(typed.organisation) ? text(typed.gstin) : undefined, city: text(typed.city) }),
+      need: text(typed.need), productGroup: text(typed.productGroup),
       budget: budget ? Number(budget) : undefined, neededBy: typed.neededBy || undefined, answers: Object.keys(answers).length > 0 ? answers : undefined,
       sourceKey: sourceKey!, shopId, owner: shopId ? owner : 'rule',
       agreed: CONSENT.filter((_, i) => typed.agreed[i]).map(({ channel, purpose }) => ({ channel, purpose })),
@@ -97,7 +105,9 @@ function AddLeadForm({ onClose }: { onClose: () => void }) {
       toast.success(away ? `${name} was added and given to a colleague` : `${name} was added`);
       if (another) {
         setTyped(empty());
+        setKnown(null);
         setNotAbout(null);
+        // After a known person the field is not there yet, and takes the focus itself when it comes.
         window.document.getElementById(`${id}-phone`)?.focus();
         return;
       }
@@ -122,18 +132,24 @@ function AddLeadForm({ onClose }: { onClose: () => void }) {
         <SheetDescription>{shopName ? `For ${shopName}` : 'For the company list. Give it to a shop later.'}</SheetDescription>
       </SheetHeader>
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-phone`}>Phone number</Label>
-        <Input {...field('phone')} type="tel" inputMode="tel" autoComplete="off" maxLength={30} autoFocus aria-describedby={`${id}-phone-hint`} />
-        <p id={`${id}-phone-hint`} className="text-xs text-muted-foreground" aria-live="polite">{hint(asked, check.isFetching, check.isError, answer)}</p>
-      </div>
+      {known ? (
+        <Notice title={known.name}>{[known.phone, known.email, known.organisation, known.city].filter(Boolean).join(', ') || 'No number or email yet.'}</Notice>
+      ) : (
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-phone`}>Phone number</Label>
+          <Input {...field('phone')} type="tel" inputMode="tel" autoComplete="off" maxLength={30} autoFocus aria-describedby={`${id}-phone-hint`} />
+          <p id={`${id}-phone-hint`} className="text-xs text-muted-foreground" aria-live="polite">{hint(asked, check.isFetching, check.isError, answer)}</p>
+        </div>
+      )}
 
       {answer ? <Known answer={answer} dismissed={notAbout !== null && notAbout === answer.leads[0]?.id} onNewEnquiry={() => { setNotAbout(answer.leads[0]?.id ?? null); if (!typed.name.trim()) set({ name: answer.leads[0]?.name ?? '' }); }} onOpen={(leadId) => { onClose(); navigate(`/crm/leads/${leadId}`); }} /> : null}
 
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-name`}>Name</Label>
-        <Input {...field('name')} placeholder="Person or company" maxLength={150} autoComplete="off" />
-      </div>
+      {known ? null : (
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-name`}>Name</Label>
+          <Input {...field('name')} placeholder="Person or company" maxLength={150} autoComplete="off" />
+        </div>
+      )}
       <div className="space-y-1.5">
         <Label htmlFor={`${id}-need`}>What do they need?</Label>
         <Textarea {...field('need')} placeholder="Example: 20 office chairs, delivery in two weeks" maxLength={2000} />
@@ -157,15 +173,15 @@ function AddLeadForm({ onClose }: { onClose: () => void }) {
       <details className="rounded-lg border border-border p-3">
         <summary className="cursor-pointer text-sm font-medium">More details</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <div className="space-y-1.5"><Label htmlFor={`${id}-organisation`}>Company</Label><Input {...field('organisation')} maxLength={150} /></div>
-          {document?.conversion.askGstin && typed.organisation.trim() ? <div className="space-y-1.5"><Label htmlFor={`${id}-gstin`}>GSTIN</Label><Input {...field('gstin')} maxLength={15} /></div> : null}
-          <div className="space-y-1.5"><Label htmlFor={`${id}-email`}>Email</Label><Input {...field('email')} type="email" maxLength={254} /></div>
-          <div className="space-y-1.5"><Label htmlFor={`${id}-city`}>City</Label><Input {...field('city')} maxLength={100} /></div>
+          {known ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-organisation`}>Company</Label><Input {...field('organisation')} maxLength={150} /></div>}
+          {!known && document?.conversion.askGstin && typed.organisation.trim() ? <div className="space-y-1.5"><Label htmlFor={`${id}-gstin`}>GSTIN</Label><Input {...field('gstin')} maxLength={15} /></div> : null}
+          {known ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-email`}>Email</Label><Input {...field('email')} type="email" maxLength={254} /></div>}
+          {known ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-city`}>City</Label><Input {...field('city')} maxLength={100} /></div>}
           <div className="space-y-1.5"><Label htmlFor={`${id}-productGroup`}>Product group</Label><Input {...field('productGroup')} maxLength={100} /></div>
           {setup.data?.hiddenFields?.includes('budget') ? null : <div className="space-y-1.5"><Label htmlFor={`${id}-budget`}>Budget</Label><Input {...field('budget')} inputMode="numeric" placeholder="₹" /></div>}
           <div className="space-y-1.5"><Label htmlFor={`${id}-neededBy`}>Needed by</Label><Input {...field('neededBy')} type="date" /></div>
           <OwnFields document={document} value={typed.answers} onChange={(answers) => set({ answers })} shopId={shopId} />
-          {access.shops.length > 1 || access.company ? (
+          {!known && (access.shops.length > 1 || access.company) ? (
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-shop`}>Shop</Label>
               <ChoiceSelect id={`${id}-shop`} value={shop} onValueChange={(next) => { setShop(next); setOwner('me'); }}
