@@ -20,6 +20,8 @@ const HR_ANSWERS = [
   hrKeys.home, hrKeys.today, hrKeys.setupList, hrKeys.payChanges, hrKeys.history({}), hrKeys.history({ employeeId: 'e1', kind: 'pay', from: '2026-12-01' }),
   hrKeys.histories, hrKeys.peopleToChoose({}), hrKeys.peopleToChoose({ search: 'asha', state: 'all' }), hrKeys.employeeShops, hrKeys.logins, hrKeys.roster, hrKeys.months, hrKeys.payroll,
   hrKeys.personDay('e1', '2026-12-23'), hrKeys.leaveRequest('l1'), hrKeys.leaveTypes, hrKeys.permissionRequest('m1'),
+  hrKeys.leaveRequests({}), hrKeys.leaveRequests({ status: 'WAITING', search: 'asha' }), hrKeys.leaveCalendar('2026-12'), hrKeys.leaveAway('2026-12-23', 'shop-1'), hrKeys.leaveBalances({}), hrKeys.personLeave('e1', '2026'), hrKeys.permissionMonth('2026-12'),
+  hrKeys.leaveYears, hrKeys.leaveYear(2026, 'casual'), hrKeys.monthList, hrKeys.monthOpen({ month: '2026-12', kind: 'DAY' }), hrKeys.monthPeople('2026-12'), hrKeys.notice, hrKeys.noticeAvailable, hrKeys.noticeVersions, hrKeys.noticePeople({ state: 'NOT_YET' }),
 ];
 const kept = (keys: ReadonlyArray<readonly unknown[]>) => keys.filter((queryKey) => queryClient.getQueryData(queryKey) !== undefined);
 

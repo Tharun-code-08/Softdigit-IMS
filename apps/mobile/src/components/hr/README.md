@@ -34,6 +34,32 @@ its test), requests in `src/hooks/use-hr-*.ts`, what is drawn here, and the page
 | A list from Excel | `useHrImport` (`hooks/use-hr-import`) with `HrFileBox` and `HrImportProblems` |
 | How something stands | `HrStatus` with a name from `lib/hr/status-words`, which has every one of the website |
 
+### Leave, month close and the privacy notice
+
+- A page stands inside `HrLeaveSwitch` (the company has leave, and the person may see it) or `HrLeaveStarted` (leave also has a
+  first day, which it hands on), and one about permission also inside `HrPermissionOnly`. The lists have `HrLeaveTabs` on top.
+- A page about the privacy notice stands inside `HrNoticeOnly`. Month close is there once the company has the setting `CLOSE_FROM`.
+- The way to a month that is closed: `openHrAddress('/hr/month-close?month=…')` (`lib/hr/open-page`).
+- `HrEmployeeLeave` is the leave of one person for the page of an employee. It stands inside the scrolling of that page and has no
+  list that scrolls by itself. It opens a window with fields: `onWindow` says when, for the `resetKey` of a page with a button at its
+  foot.
+- What is read again after a change: `LEAVE_CHANGES` and `PERMISSION_CHANGES` (`lib/hr/leave-requests`), for `useHrSender`.
+- `leave-words.test.ts`, `month-words.test.ts` and `notice-words.test.ts` hold the words to those of the website.
+
+Pieces that came with it, for other pages too:
+
+| For | Use |
+|---|---|
+| A row that opens its page | `HrOpenCard` |
+| Any number of a few things, such as days | `HrCheckList` |
+| What a change would take, before it is saved | In a window: `HrFormSheet` with `endIsNew`, as `HrNewDatesSheet` (`HrLeaveChangeSheets`) does. From a page: a window over the form with the button that saves, as in `leave-record` |
+| Cancelling something that has a version | `HrCancelSheet` |
+| A list that comes in one piece, or without its rows in `data` | `wholeList` (`hooks/use-hr-leave`) makes one of it for `HrList` |
+| A list whose pages have numbers, beside sums of all of it | `useHrNumbered` (`hooks/use-hr-numbered`): `usePagedList` reads neither |
+| A list below what can be done with all of it, such as a month | `HrHeadedList`: its head stays while the rows load, are empty or fail |
+| Settings with their window | `<HrSettingCards keys={…} />`. Another setting is a line in both tables of `lib/hr/setting-forms` |
+| What follows, with a reason or without one | `HrReasonSheet`. Unlike `HrActionSheet` it says after a lost answer that the button can be pressed again |
+
 ### A form
 
 ```tsx

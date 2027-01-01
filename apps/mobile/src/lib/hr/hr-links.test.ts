@@ -17,6 +17,28 @@ describe('HR addresses of the website', () => {
     ['/hr/setup', '/hr/setup'],
     ['/hr/setup?show=Still+open', '/hr/setup?show=open'],
     ['/hr/setup?show=Still%20open', '/hr/setup?show=open'],
+    ['/hr/leave', '/hr/leave-requests'],
+    ['/hr/leave/requests', '/hr/leave-requests'],
+    [`/hr/leave/requests?status=WAITING&type=${ID}&shop=none`, `/hr/leave-requests?status=WAITING&type=${ID}&shop=none`],
+    ['/hr/leave/requests?status=SOON&open=../x', '/hr/leave-requests'],
+    ['/hr/leave/calendar?month=2027-01&shop=none', '/hr/leave-calendar?month=2027-01&shop=none'],
+    ['/hr/leave/calendar?month=2027-13', '/hr/leave-calendar'],
+    [`/hr/leave/calendar?month=2027-01&open=${ID}`, `/hr/leave-request?id=${ID}`],
+    ['/hr/leave/away?date=2027-01-04', '/hr/leave-away?date=2027-01-04'],
+    ['/hr/leave/balances', '/hr/leave-balances'],
+    [`/hr/leave/balances?open=${ID}&year=2027`, `/hr/leave-person?person=${ID}&year=2027`],
+    ['/hr/leave/permission?month=2026-12', '/hr/permission?month=2026-12'],
+    ['/hr/leave/balances/import', '/hr/leave-import'],
+    ['/hr/leave/types?archived=yes', '/hr/leave-types?archived=yes'],
+    ['/hr/leave/types?archived=no', '/hr/leave-types'],
+    [`/hr/leave/year-end?year=2026&type=${ID}`, `/hr/leave-year-end?year=2026&type=${ID}`],
+    ['/hr/settings/leave', '/hr/leave-settings'],
+    ['/hr/month-close', '/hr/month-close'],
+    ['/hr/month-close?month=2026-12&kind=NEW_PHONE&shop=none', '/hr/month-close?month=2026-12&kind=NEW_PHONE&shop=none'],
+    ['/hr/month-close?month=soon&kind=ALL', '/hr/month-close'],
+    ['/hr/settings/privacy-notice', '/hr/privacy-notice'],
+    ['/hr/settings/privacy-notice?view=Who+has+read+it&show=NOT_YET', '/hr/privacy-notice?view=people&show=NOT_YET'],
+    ['/hr/settings/privacy-notice?view=Who+has+read+it&show=ALL', '/hr/privacy-notice?view=people'],
   ])('%s opens here', (link, route) => {
     expect(hrRouteFor(link)).toBe(route);
   });
@@ -38,9 +60,9 @@ describe('HR addresses of the website', () => {
 
   it('stay with the website for the pages this app does not have yet', () => {
     for (const link of [
-      '/hr/payroll/changes', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/advances?open=d1', '/hr/roster/shops', '/hr/settings/company', '/hr/leave/balances',
+      '/hr/payroll/changes', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/advances?open=d1', '/hr/roster/shops', '/hr/settings/company',
       '/hr/employees', '/hr/employees/new', `/hr/employees/${ID}`, `/hr/employees/${ID}?tab=login`, `/hr/employees/${ID}/edit`,
-      '/hr/attendance', '/hr/attendance?date=2026-12-24&show=in', '/hr/leave/requests', '/hr/leave/permission?month=2026-12',
+      '/hr/attendance', '/hr/attendance?date=2026-12-24&show=in',
       '/hr/approvals/1', '/hr/../settings', '/hr/toString', '/hr//approvals', '/hr/employees/../x?tab=history',
     ]) expect(hrRouteFor(link), link).toBeNull();
   });

@@ -11,6 +11,10 @@ export const isHrPage = (path: string) => path === '/hr' || path.startsWith('/hr
 export const dayPage = ({ employeeId, date }: DayRef) => ({ pathname: '/hr/day', params: { person: employeeId, date } }) as unknown as Href;
 export const leavePage = (id: string) => ({ pathname: '/hr/leave-request', params: { id } }) as unknown as Href;
 export const permissionPage = (id: string) => ({ pathname: '/hr/permission-request', params: { id } }) as unknown as Href;
+/** What somebody has left of their leave. */
+export const balancePage = (employeeId: string) => ({ pathname: '/hr/leave-person', params: { person: employeeId } }) as unknown as Href;
+export const typeRulesPage = (id: string) => ({ pathname: '/hr/leave-type-rules', params: { id } }) as unknown as Href;
+export const awayPage = (date: string, shop?: string) => ({ pathname: '/hr/leave-away', params: { date, ...(shop && { shop }) } }) as unknown as Href;
 
 /** What a line opens, and the words for it. Null for a phone and the privacy notice: the person has no page here yet. */
 export function linePage({ kind, id, employeeId, date }: Pick<HrApproval, 'kind' | 'id' | 'employeeId' | 'date'>): { href: Href; label: string } | null {

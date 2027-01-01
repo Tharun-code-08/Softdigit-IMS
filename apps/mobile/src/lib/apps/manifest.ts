@@ -160,7 +160,13 @@ export const PHONE_APPS: PhoneApp[] = [
         links: [
           // No webId: the website has this page in the menu of HR, not in its page list.
           { id: 'hr-approvals', label: 'Approvals', description: 'Check-ins, leave, corrections and new phones', icon: 'checkmark-done-outline', route: r('/hr/approvals'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          // One line for all of leave, as in the website's menu of HR: its pages and permission stand beside each other there.
+          { id: 'hr-leave', label: 'Leave', description: 'Requests, calendar, balances, permission, year end and leave types', icon: 'sunny-outline', route: r('/hr/leave-requests'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          { id: 'hr-month-close', label: 'Month close', description: 'Settle the days of a month, and close it before pay', icon: 'lock-closed-outline', route: r('/hr/month-close'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-history', webId: 'hr-history', label: 'Change history', description: 'Who changed what in staff and pay', icon: 'time-outline', route: r('/hr/history'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          // Privacy notice, and the settings of leave. After the history, which is the first page of somebody who only reads.
+          { id: 'hr-notice', label: 'Privacy notice', description: 'What you collect about your staff, and who has read it', icon: 'shield-checkmark-outline', route: r('/hr/privacy-notice'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          { id: 'hr-leave-settings', label: 'Leave settings', description: 'First day of leave, leave year, and who decides', icon: 'options-outline', route: r('/hr/leave-settings'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           // The website has this one only in the menu of HR too.
           { id: 'hr-setup', label: 'Setup list', description: 'What is entered, and what is still missing', icon: 'list-outline', route: r('/hr/setup'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
         ],

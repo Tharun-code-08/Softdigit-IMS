@@ -51,6 +51,8 @@ export function HrDayPanel({ person, mayChange, busy, onAsk, onAccept, onConfirm
   // A day off and a holiday take no leave.
   const mayMarkLeave = canChange && leaveFrom !== null && day.date >= leaveFrom && !day.leave && (day.kind === 'SHIFT' || day.kind === 'NO_SHIFT') && !day.holiday;
   const line = dayLineOf(day);
+  /** Its month is closed, and something about the day came since. */
+  const closedMonth = day.locked?.changed ? day.locked.month : null;
 
   function decide(punch: Punch, yes: boolean) {
     // The others may have been refused at first, and then the server asks for a reason.
@@ -117,10 +119,13 @@ export function HrDayPanel({ person, mayChange, busy, onAsk, onAccept, onConfirm
         <Corrections day={day} busy={busy} onUndo={canChange ? (correction, text) => onAsk({ what: 'UNDO', correction, text }) : undefined} />
       </HrSection>
 
-      {day.locked?.changed ? (
+      {closedMonth ? (
         <HrSection title="Something came after this day was closed" warning>
-          <HrText>It changes nothing by itself. Keep the day as it was closed. Or open the month again, or change the paid day where it is paid: that is under Month close on the website.</HrText>
-          {!person.isOwn && mayChange ? <Button label="Keep the day" size="sm" fullWidth={false} disabled={busy} onPress={() => onAsk({ what: 'KEEP_LOCKED' })} /> : null}
+          <HrText>It changes nothing by itself. Under Month close you open the month again, or change the paid day where it is paid. Or keep the day as it was closed.</HrText>
+          <HrButtons>
+            {!person.isOwn && mayChange ? <Button label="Keep the day" size="sm" fullWidth={false} disabled={busy} onPress={() => onAsk({ what: 'KEEP_LOCKED' })} /> : null}
+            <Button label="Month close" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Open the month close of ${formatMonth(closedMonth)}`} onPress={() => openHrAddress(`/hr/month-close?month=${closedMonth}`)} />
+          </HrButtons>
         </HrSection>
       ) : null}
       {!person.canChange ? <HrLocked>{day.locked ? `${formatMonth(day.locked.month)} is closed. This is the day as it was then.` : isOwnToCome ? OWN_LEAVE : whyFixed(day.date, companyToday())}</HrLocked> : null}

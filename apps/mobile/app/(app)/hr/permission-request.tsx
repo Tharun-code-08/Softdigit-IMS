@@ -1,29 +1,49 @@
 import { useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { DetailField } from '@/components/DetailField';
-import { HrAnswersOnly } from '@/components/hr/HrAnswersOnly';
 import { HrAnswerSheet } from '@/components/hr/HrAnswerSheet';
-import { HrSection, HrText } from '@/components/hr/HrParts';
+import { HrCancelSheet } from '@/components/hr/HrCancelSheet';
+import { HrLeaveSwitch } from '@/components/hr/HrLeaveSwitch';
+import { HrNewTimesSheet } from '@/components/hr/HrNewTimesSheet';
+import { HrButtons, HrSection, HrText } from '@/components/hr/HrParts';
 import { HrRequestPage, HrSteps } from '@/components/hr/HrRequestPage';
-import { EmptyState } from '@/components/ui';
-import { useHrAnswers } from '@/hooks/use-hr-answers';
+import { Button, EmptyState } from '@/components/ui';
+import { answersBy, useHrSender } from '@/hooks/use-hr-answers';
 import { useHrPermissionRequest } from '@/hooks/use-hr-day';
-import { lineOfPermission, type HrApproval } from '@/lib/hr/approval-line';
-import { stampText } from '@/lib/hr/clock';
+import { readAgain } from '@/hooks/use-hr-leave';
+import { lineKey, lineOfPermission, type HrApproval } from '@/lib/hr/approval-line';
+import { companyToday, stampText } from '@/lib/hr/clock';
+import { aboutPermission, CHANGE_WORDS, whyPermissionIsFixed } from '@/lib/hr/leave-changes';
+import { cancelPermissionRequest, PERMISSION_CHANGES } from '@/lib/hr/leave-requests';
 import { deciderText, stepBy } from '@/lib/hr/leave-text';
 import { countText, minutesText, permissionStepText, permissionText, timesText } from '@/lib/hr/permission-text';
+import type { PermissionDetail } from '@/lib/hr/permission-types';
 
-/** One request for permission to be away for some of a shift, by its `id`, and the answer while it waits. */
+/** One permission to be away for some of a shift, by its `id`: the answer while it waits, and every change once it is approved. */
 export default function HrPermissionRequestScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  return <HrAnswersOnly>{id ? <Permission key={id} id={id} /> : <EmptyState icon="time-outline" message="This link does not name a permission. Open it from Approvals." />}</HrAnswersOnly>;
+  return <HrLeaveSwitch>{() => (id ? <Permission key={id} id={id} /> : <EmptyState icon="time-outline" message="This link does not name a permission. Open it from the month." />)}</HrLeaveSwitch>;
 }
+
+/** The window over the page. It keeps the request it was opened with: a yes sends back what it shows that it takes. */
+type Asking = { what: 'ANSWER'; line: HrApproval; yes: boolean } | { what: 'TIMES' | 'CANCEL'; permission: PermissionDetail };
 
 function Permission({ id }: { id: string }) {
   const query = useHrPermissionRequest(id);
-  const answers = useHrAnswers();
-  /** The window keeps the request it was opened with: a yes sends back what it shows that it takes. */
-  const [asking, setAsking] = useState<{ line: HrApproval; yes: boolean } | null>(null);
+  const sender = useHrSender(PERMISSION_CHANGES);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // An answer and a change are never under way together.
+  const sendAs = lineKey({ kind: 'PERMISSION', id });
+  const busy = sender.isBusy(sendAs);
+
+  function windowOf(open: Asking) {
+    const onClose = () => setAsking(null);
+    if (open.what === 'ANSWER') return <HrAnswerSheet line={open.line} yes={open.yes} answers={answersBy(sender)} onClose={onClose} />;
+    const shared = { read: () => readAgain(query), sendAs, sender, onClose };
+    if (open.what === 'TIMES') return <HrNewTimesSheet permission={open.permission} {...shared} />;
+    return <HrCancelSheet record={open.permission} about={aboutPermission} words={CHANGE_WORDS.CANCEL_PERMISSION} request={cancelPermissionRequest} {...shared} />;
+  }
+
   return (
     <HrRequestPage
       title="Permission"
@@ -31,11 +51,17 @@ function Permission({ id }: { id: string }) {
       failed="Could not load this permission."
       headOf={(permission) => ({
         person: permission.person, text: timesText(permission), status: permission.status, onlyOwner: permission.onlyOwner,
-        changing: permission.status === 'APPROVED' && permission.canChange ? 'New times and cancelling are on the website for now.' : null,
+        fixed: whyPermissionIsFixed(permission, companyToday()),
       })}
-      busy={answers.isBusy({ kind: 'PERMISSION', id })}
-      onAnswer={(yes) => query.data && setAsking({ line: lineOfPermission(query.data), yes })}
-      sheet={asking ? <HrAnswerSheet line={asking.line} yes={asking.yes} answers={answers} onClose={() => setAsking(null)} /> : null}
+      busy={busy}
+      onAnswer={(yes) => query.data && setAsking({ what: 'ANSWER', line: lineOfPermission(query.data), yes })}
+      actions={(permission) => (permission.canChange ? (
+        <HrButtons>
+          <Button label="New times" icon="create-outline" size="sm" fullWidth={false} disabled={busy} onPress={() => setAsking({ what: 'TIMES', permission })} />
+          <Button label="Cancel permission" variant="danger" size="sm" fullWidth={false} disabled={busy} onPress={() => setAsking({ what: 'CANCEL', permission })} />
+        </HrButtons>
+      ) : null)}
+      sheet={asking ? windowOf(asking) : null}
     >
       {({ status, count, waitingFor, reason, steps, person }) => (
         <>

@@ -1,17 +1,18 @@
 import { useRef, useState } from 'react';
-import { ErrorState } from '@/components/ErrorState';
-import { HrDateField, HrReasonField } from '@/components/hr/HrFields';
+import type { Href } from 'expo-router';
+import { HrReasonField } from '@/components/hr/HrFields';
+import { HrLeaveTypeField, HrPeriodFields, HrRecordAsField } from '@/components/hr/HrLeaveFields';
+import { HrRecorded } from '@/components/hr/HrRecorded';
 import { HrSheet, HrSheetText } from '@/components/hr/HrSheet';
-import { SelectField } from '@/components/SelectField';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
 import type { HrSender } from '@/hooks/use-hr-answers';
 import { useHrLeaveOn, useHrLeaveTypes } from '@/hooks/use-hr-setup';
 import { useHrWindow } from '@/hooks/use-hr-window';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { companyToday } from '@/lib/hr/clock';
 import { recordLeaveRequest } from '@/lib/hr/day-requests';
-import { countText, deciderText, mayBeHalf, PARTS, REASON_HELP, RECORD_AS } from '@/lib/hr/leave-text';
+import { SEE_FIRST } from '@/lib/hr/leave-changes';
+import { RECORD_VERB } from '@/lib/hr/leave-record';
+import { mayBeHalf, REASON_HELP } from '@/lib/hr/leave-text';
 import type { LeavePart, LeavePeriod, RecordAs, Recorded, RecordedLine } from '@/lib/hr/leave-types';
 import { NOT_DONE } from '@/lib/hr/save-problem';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
@@ -25,8 +26,8 @@ type Props = {
   sendAs: string;
   sender: HrSender;
   onClose: () => void;
-  /** Opens the leave that is there already. */
-  onOpenLeave: (requestId: string) => void;
+  /** Opens the leave or permission that is there already. */
+  onOpenLeave: (page: Href) => void;
 };
 
 /**
@@ -44,16 +45,13 @@ export function HrRecordLeaveSheet({ person, day, part, sendAs, sender, onClose,
   const [reason, setReason] = useState('');
   const [preview, setPreview] = useState<{ of: string; line: RecordedLine | undefined } | null>(null);
 
-  const offered = (types.data ?? []).filter(({ archived }) => !archived);
-  const type = offered.find(({ id }) => id === typeId);
+  const type = types.data?.find(({ id }) => id === typeId);
   const hasHalves = mayBeHalf(period, type);
   const { problem, sending, submit } = useHrWindow(['typeId', 'from', 'to', 'reason', ...(hasHalves ? ['part'] : [])]);
   const entry = { employeeIds: [person.employeeId], typeId, from: period.from, to: period.to, part: hasHalves ? period.part : ('WHOLE' as const), as };
   const asked = JSON.stringify(entry);
   const shown = preview?.of === asked ? preview : null;
   const saving = shown?.line?.ok === true;
-  const isSent = as === 'FILED';
-  const today = companyToday();
 
   const ask = async () => {
     const answer = await sender.send<Recorded>([sendAs], recordLeaveRequest(entry));
@@ -69,13 +67,10 @@ export function HrRecordLeaveSheet({ person, day, part, sendAs, sender, onClose,
     const line = answer.data.results?.[0];
     // The window stays, with what stands in the way.
     if (!line?.ok) return setPreview({ of: asked, line });
-    showToast(isSent ? 'Request sent' : 'Leave recorded');
+    showToast(RECORD_VERB[as].done);
     onClose();
   };
   const press = () => void submit({ ...(!typeId && { typeId: 'Choose a leave type from the list.' }), ...(saving && !reason.trim() && { reason: 'Write why.' }) }, saving ? save : ask, { changes: saving });
-
-  /** A single day stays one while another day is chosen. */
-  const setFirst = (from: string) => setPeriod((now) => ({ ...now, from, to: now.from === now.to || now.to < from ? from : now.to }));
 
   return (
     <HrSheet
@@ -88,39 +83,16 @@ export function HrRecordLeaveSheet({ person, day, part, sendAs, sender, onClose,
       footer={
         <>
           <Button label="Go back" variant="secondary" size="sm" disabled={sending} onPress={onClose} />
-          <Button label={!saving ? 'See what it takes' : isSent ? 'Send request' : 'Record leave'} size="sm" loading={sending} disabled={!types.data || sender.isBusy(sendAs)} onPress={press} />
+          <Button label={saving ? RECORD_VERB[as].label : SEE_FIRST} size="sm" loading={sending} disabled={!types.data || sender.isBusy(sendAs)} onPress={press} />
         </>
       }
     >
-      {types.isError && !types.data ? (
-        <ErrorState message={getApiErrorMessage(types.error, 'Could not load the list of leave types.')} onRetry={() => void types.refetch()} />
-      ) : (
-        <SelectField label="Leave type" placeholder={types.data ? 'Choose one' : 'Loading…'} disabled={!types.data} value={typeId} onChange={setTypeId} options={offered.map(({ id, name }) => ({ value: id, label: name }))} error={problem.fields.typeId} />
-      )}
-      <HrDateField label="First day" value={period.from} min={leaveFrom ?? undefined} max={oneYearAfter(today)} onChange={setFirst} error={problem.fields.from} />
-      <HrDateField label="Last day" value={period.to} min={period.from} max={oneYearAfter(today)} onChange={(to) => setPeriod((now) => ({ ...now, to }))} error={problem.fields.to} />
-      {hasHalves ? <SelectField label="Which part" value={period.part} onChange={(next) => setPeriod((now) => ({ ...now, part: next as LeavePart }))} options={PARTS} error={problem.fields.part} /> : null}
-      <SelectField label="What happens with it" value={as} onChange={(next) => setAs(next as RecordAs)} options={RECORD_AS} />
+      <HrLeaveTypeField types={types} value={typeId} onChange={setTypeId} error={problem.fields.typeId} />
+      <HrPeriodFields period={period} hasHalves={hasHalves} min={leaveFrom ?? undefined} errors={problem.fields} onChange={(patch) => setPeriod((now) => ({ ...now, ...patch }))} />
+      <HrRecordAsField value={as} onChange={setAs} />
       <HrReasonField hint={REASON_HELP} value={reason} onChange={setReason} error={problem.fields.reason} />
-      {shown ? <WhatItTakes line={shown.line} isSent={isSent} text={{ type: type?.name ?? 'Left', from: period.from, yearStart }} onOpenLeave={onOpenLeave} /> : null}
+      {shown ? <HrRecorded line={shown.line} about={{ type: type?.name ?? 'Left', from: period.from, yearStart, as }} onOpenLeave={onOpenLeave} /> : null}
       {problem.window ? <HrSheetText tone="problem">{problem.window}</HrSheetText> : null}
     </HrSheet>
-  );
-}
-
-/** The server takes no later day. */
-const oneYearAfter = (today: string) => `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
-
-function WhatItTakes({ line, isSent, text, onOpenLeave }: { line: RecordedLine | undefined; isSent: boolean; text: Parameters<typeof countText>[1]; onOpenLeave: (requestId: string) => void }) {
-  if (line?.ok && line.count) {
-    const goesTo = !isSent ? '' : line.decides ? ` It goes to ${deciderText(line.decides)}.` : ' It counts at once.';
-    return <HrSheetText tone="info">{`${countText(line.count, text)}${goesTo}`}</HrSheetText>;
-  }
-  const other = line?.details?.requestId;
-  return (
-    <>
-      <HrSheetText tone="problem">{line?.problem ?? NOT_DONE}</HrSheetText>
-      {other ? <Button label="Open that leave" variant="secondary" size="sm" onPress={() => onOpenLeave(other)} /> : null}
-    </>
   );
 }

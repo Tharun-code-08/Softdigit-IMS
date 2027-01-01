@@ -8,12 +8,20 @@ export type HrMenuFor = {
   /** The company has the newer parts of HR, such as its settings. */
   hasSettings: boolean;
   closesMonths: boolean;
+  /** The company has the privacy notice. */
+  hasNotice: boolean;
 };
 
 /** By the `id` of the page in the manifest. A page without a rule is there for everybody who has its right. */
 const RULES: Readonly<Record<string, ((has: HrMenuFor) => boolean) | undefined>> = {
   'hr-approvals': ({ answersApprovals, hasAttendance }) => answersApprovals && hasAttendance,
   'hr-setup': ({ changePeople, hasSettings }) => changePeople && hasSettings,
+  // Its pages lead to each other, and to permission.
+  'hr-leave': ({ changePeople, hasLeave }) => changePeople && hasLeave,
+  'hr-leave-settings': ({ changePeople, hasLeave }) => changePeople && hasLeave,
+  'hr-month-close': ({ changePeople, closesMonths }) => changePeople && closesMonths,
+  // Also for somebody who may look at it and not change it, as on the website.
+  'hr-notice': ({ hasNotice }) => hasNotice,
 };
 
 export const showsHrPage = (id: string, has: HrMenuFor): boolean => RULES[id]?.(has) ?? true;

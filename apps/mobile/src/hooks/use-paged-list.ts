@@ -30,6 +30,8 @@ export type PagedList<T> = {
   refreshFailed: boolean;
   /** The next page did not load. */
   moreFailed: boolean;
+  /** There are more rows, for a page that has a button for them (`retryMore`) in place of a list that scrolls. */
+  hasMore?: boolean;
   loadingMore: boolean;
   refreshing: boolean;
   /** For onEndReached. */
@@ -65,6 +67,7 @@ export function usePagedList<T>(options: PagedListOptions<T>): PagedList<T> {
     error: query.error ? describeError(query.error).message : null,
     refreshFailed: query.isRefetchError,
     moreFailed: query.isFetchNextPageError,
+    hasMore: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
     refreshing: query.isRefetching && !query.isFetchingNextPage,
     loadMore: () => {
