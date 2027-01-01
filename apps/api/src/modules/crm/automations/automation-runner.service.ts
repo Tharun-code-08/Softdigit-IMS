@@ -203,7 +203,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     const rule = `Automation: ${automation.name}`;
     if (step.action === 'assign') {
       if (!lead.shopId) return skipped('The lead has no shop yet');
-      const to = step.to === 'rule' ? (await new Assigner(this.prisma, lead.companyId, setup).ownerFor({ shopId: lead.shopId, city: lead.contact.city, productGroup: lead.productGroup }))?.userId : step.to;
+      const to = step.to === 'rule' ? (await new Assigner(this.prisma, lead.companyId, setup).ownerFor({ shopId: lead.shopId, city: lead.contact.city, productGroup: lead.productGroup, sourceKey: lead.sourceKey }))?.userId : step.to;
       if (!to) return skipped('No assignment rule fits this lead');
       if (to === lead.ownerId) return skipped('They have the lead already');
       if (!(await assignees(this.prisma, lead.companyId, lead.shopId)).some((one) => one.id === to)) return skipped('This person cannot work leads of this shop any more');

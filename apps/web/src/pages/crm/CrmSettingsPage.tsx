@@ -69,7 +69,7 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
       : people.failed
       ? <FormErrorBanner message={getApiErrorMessage(people.failed, 'Could not load the people of your shops.')} />
       : people.loading ? <p className="text-sm text-muted-foreground">Loading the people of your shops…</p>
-        : <RulesEditor value={draft.assignment} shops={access.shops} people={people.people} onChange={(assignment) => setDraft((now) => ({ ...now, assignment }))} />,
+        : <RulesEditor value={draft.assignment} shops={access.shops} sources={draft.sources} people={people.people} onChange={(assignment) => setDraft((now) => ({ ...now, assignment }))} />,
     dashboardBoxes: <BoxesEditor value={draft.dashboardBoxes} onChange={(dashboardBoxes) => setDraft((now) => ({ ...now, dashboardBoxes }))} />,
     customerMoney: <span className="flex items-center gap-2"><Switch id="crm-customer-money" checked={draft.customerMoney} onCheckedChange={(customerMoney) => setDraft((now) => ({ ...now, customerMoney }))} /><Label htmlFor="crm-customer-money">Show invoices, payments and the balance</Label></span>,
     cleanup: <div className="flex flex-wrap items-center gap-2 text-sm"><span>Closed leads that never bought</span><ChoiceSelect aria-label="Cleaning up" className="w-44" value={draft.cleanup.closedLeadMonths ? String(draft.cleanup.closedLeadMonths) : ''} emptyLabel="stay" onValueChange={(months) => setDraft((now) => ({ ...now, cleanup: { closedLeadMonths: months ? Number(months) : null } }))} options={[...new Set([6, 12, 24, 36, 60, ...(draft.cleanup.closedLeadMonths ? [draft.cleanup.closedLeadMonths] : [])])].sort((a, b) => a - b).map((months) => ({ value: String(months), label: `go after ${months} months` }))} /></div>,

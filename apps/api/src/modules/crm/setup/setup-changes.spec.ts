@@ -23,6 +23,10 @@ describe('what a draft changes', () => {
     const call = (path: string) => ({ ...STARTER_SETUP, automations: [{ key: 'a', name: 'Tell', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'do' as const, action: 'webhook' as const, connection: 'sheet', path }] }] });
     expect(changesBetween(call('/old'), call('/new'))).toHaveLength(1);
   });
+  it('names the source a rule asks for', () => {
+    const draft = { ...STARTER_SETUP, assignment: [{ shopIds: [], sources: ['indiamart', 'justdial'], cities: ['Salem'], productGroups: [], userIds: ['u1'] }] };
+    expect(changesBetween(STARTER_SETUP, draft, new Map([['u1', 'Priya']]))).toEqual([{ question: 'Who receives which lead?', live: 'Nothing', draft: '1. IndiaMART or JustDial, Salem to Priya' }]);
+  });
   it('speaks in names', () => {
     const draft = { ...STARTER_SETUP, assignment: [{ shopIds: ['s1'], cities: [], productGroups: [], userIds: ['u1', 'u2'] }] };
     expect(changesBetween(STARTER_SETUP, draft, new Map([['s1', 'Chennai'], ['u1', 'Priya'], ['u2', 'Arun']]))).toEqual([{ question: 'Who receives which lead?', live: 'Nothing', draft: '1. Chennai to Priya and Arun, in turn' }]);

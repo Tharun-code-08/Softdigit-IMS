@@ -1,5 +1,5 @@
 import { automationProblems } from './crm-automation-words';
-import type { AiSignal, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+import type { AiSignal, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmSource, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
 /** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
@@ -66,6 +66,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'hooks', label: 'Leads from other systems', note: 'A secret address per form that another program sends leads to. Off until you switch it on' },
   { key: 'googleLeads', label: 'Leads from Google Ads forms', note: 'Google sends the leads of its ad forms. Off until you switch it on' },
   { key: 'metaLeads', label: 'Leads from Facebook and Instagram forms', note: 'The company connects its Facebook Page. Needs Lead forms on. Off until you switch it on' },
+  { key: 'marketplaces', label: 'Leads from IndiaMART, TradeIndia and JustDial', note: 'The shop connects its own seller account, and each enquiry becomes a lead. Off until you switch it on' },
   { key: 'deals', label: 'Deals and sales stages', note: 'Staff follow each sale stage by stage, from offer to won or lost. Off until you switch it on' },
   { key: 'automations', label: 'Automations', note: 'The program follows up, gives leads away and sends approved messages by itself. Off until you switch it on' },
   { key: 'reportBuilder', label: 'Report builder', note: 'Managers build their own reports, put them on the dashboard and have them emailed. Off until you switch it on' },
@@ -256,13 +257,14 @@ export function packName(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export const isCatchAll = (rule: CrmRule) => rule.shopIds.length + rule.cities.length + rule.productGroups.length === 0;
+export const isCatchAll = (rule: CrmRule) => rule.shopIds.length + (rule.sources?.length ?? 0) + rule.cities.length + rule.productGroups.length === 0;
 
-export function ruleConditions(rule: CrmRule, shops: CrmShop[]): string {
+export function ruleConditions(rule: CrmRule, shops: CrmShop[], sources: CrmSource[] = []): string {
   if (isCatchAll(rule)) return 'Every lead';
   const shopNames = rule.shopIds.map((id) => shops.find((one) => one.id === id)?.name ?? 'a closed shop');
   const parts = [
     shopNames.length > 0 && `shop is ${inWords(shopNames, 'or')}`,
+    Boolean(rule.sources?.length) && `source is ${inWords(rule.sources!.map((key) => sources.find((one) => one.key === key)?.name ?? key), 'or')}`,
     rule.cities.length > 0 && `city is ${inWords(rule.cities, 'or')}`,
     rule.productGroups.length > 0 && `product group is ${inWords(rule.productGroups, 'or')}`,
   ].filter((one) => one !== false);
@@ -342,10 +344,10 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
 /** Questions a sample lead must answer besides the need, the budget and the delivery date, which have their own box. */
 export const extraQuestions = (questions: CrmQuestion[]) => questions.filter((one) => one.needed && !(one.key in BUILTIN_WORDS));
 
-const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ''));
+const filled = (values: Record<string, string | undefined>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value?.trim() ?? '']).filter(([, value]) => value !== ''));
 
 /** A sample as the API takes it: what is empty is left out, because an empty shop is not a shop. */
-export function sampleToSend({ answers, ...sample }: Required<SampleLead>, questions: CrmQuestion[]): SampleLead {
+export function sampleToSend({ answers, ...sample }: Required<Omit<SampleLead, 'source'>> & Pick<SampleLead, 'source'>, questions: CrmQuestion[]): SampleLead {
   const asked = extraQuestions(questions).map((one) => one.key);
   const given = filled(Object.fromEntries(Object.entries(answers).filter(([key]) => asked.includes(key))));
   return { ...filled(sample), ...(Object.keys(given).length > 0 ? { answers: given } : {}) };

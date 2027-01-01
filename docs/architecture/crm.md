@@ -33,7 +33,7 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
 5. **Customers and quotations** are written by `CustomersService` and `SalesQuotationsService`. `crm_lead:convert` and
    `crm_lead:quote` guard those calls, because the Sales role has no `shop:write`.
 
-6. **Features** (`setup/crm-features.ts`) are switches in the setup: import, export, dashboard, quotations, comments,
+6. **Features** (`setup/crm-features.ts`) are switches in the setup: import, export, marketplaces, dashboard, quotations, comments,
    assistant. A route says `@CrmFeature('…')`; anything else calls `assertFeature`. A setup without an entry has it on.
 7. **The AI assistant** only reads (`agent-platform/ai/tools/read/crm-read-tools.service.ts`). Its tools have
    `available`, so they are offered only while the module and the feature are on, and they refuse by themselves too.
@@ -70,6 +70,33 @@ undoes a stop, and records permission only for the number or address it typed. A
 shop gets an `ENQUIRED_AGAIN` entry, not a second lead. The "Chat on WhatsApp" link carries `(ref CODE)`, which
 keeps the form's shop and campaign for the chat. Forms, submissions and their files are not in the workspace backup file.
 Facebook and Instagram lead forms are not built.
+
+## Leads from marketplaces
+
+`crm/marketplaces` (#1174), one switch per company (`marketplaces`), off by default. A `Connector` turns what a marketplace
+sends or gives into one shape (`connector.ts`); `MarketplaceIntake` hands it to `IntakeService.keep`, so a marketplace lead
+goes the same way as one of a form: known person, rules, permissions, automations. Another marketplace is a file, a line in
+`registry.ts` and a source of the same key in `crm-setup.schema.ts`. `CrmMarketplace` is one shop's account at one
+marketplace. A submission with `via` `MARKETPLACE` has its id in `form_id`, and everything the lead needs in `data`, so the
+lead is made also after disconnecting.
+
+- **Sent to us** (IndiaMART Push, JustDial): `/public/crm/marketplaces/<key>/<secret>`, by POST, or GET with the enquiry in the
+  address; `redact-url.ts` keeps that query out of the log. Only a hash of the secret is kept. A wrong one is 404; a paused
+  connection is 503, so that it is sent again. What cannot be read is 200 with a message to the shop, because IndiaMART
+  switches its push off after two days of refusals.
+- **Fetched by us** (IndiaMART Pull, TradeIndia): `MarketplaceFetcher`, on a queue of its own, every 10 minutes for each
+  connection. The next turn is written before the marketplace is asked, so nobody is asked twice at once. A refused key
+  empties `next_fetch_at`: nothing is fetched until a new one is entered. Without an answer the wait doubles, up to an hour.
+  `fetched_to` moves only when everything was taken. A new connection starts a day back, a pause is made up for 7 days.
+- **Once only:** `CrmMarketplaceEnquiry` keeps a mark of each enquiry for the company, by marketplace. It outlives the
+  connection and the deletion of a person, or the next fetch would bring that person back. An enquiry from before the
+  deletion that only arrives afterwards makes no lead either.
+- **The lead:** the source is the marketplace, `product_group` its category or else the product, the need the product and the
+  message, `enquiry_at` the time the person asked. Assignment rules can ask for the source (`sources`, missing in older rules).
+- **Formats:** IndiaMART's are on its help pages. TradeIndia's and JustDial's are not published and NOT confirmed; each
+  connector says where its format comes from. Try each with a real account before it is switched on for others.
+
+Keys are encrypted like other passwords, never given back, and neither they nor connections are in the backup.
 
 ## The Bin, and many at once
 

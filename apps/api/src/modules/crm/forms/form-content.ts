@@ -68,6 +68,11 @@ export type Typed = {
   platform?: 'facebook' | 'instagram';
   /** Only Meta's notice is here; the lead itself is still to be asked for. */
   unread?: boolean;
+  /** An enquiry of a marketplace (#1174): which one, what was asked for, and when. The group of products is for rules and reports. */
+  marketplace?: string;
+  product?: string | null;
+  productGroup?: string | null;
+  askedAt?: string | null;
 };
 
 // The database refuses a nul character, and other control characters have no place in a name or a sentence.

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { buttonClass } from '@/components/ui/button';
-import type { CrmRule, CrmShop } from '@/lib/crm-setup-api';
+import type { CrmRule, CrmShop, CrmSource } from '@/lib/crm-setup-api';
 import { editedRule, isCatchAll, MOST, moved, peopleOf, removedAt, replacedAt, ruleConditions, ruleId, rulePeople, ruleReceivers } from '@/lib/crm-setup-editing';
 import { InWords, MoveButtons, RemoveButton, WordList, type EditorProps } from './parts';
 
@@ -33,7 +33,7 @@ export function RulesEditor({ setup, shops, change }: EditorProps) {
             <li key={id} className="py-2.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
                 <span className="w-5 text-slate-500">{i + 1}</span>
-                <span className="min-w-32 flex-1 break-words">{ruleConditions(rule, shops)}</span>
+                <span className="min-w-32 flex-1 break-words">{ruleConditions(rule, shops, setup.sources)}</span>
                 <span className="min-w-32 flex-1 break-words">{ruleReceivers(rule, shops)}</span>
                 <span className="flex flex-wrap gap-1 sm:w-56 sm:justify-end">
                   <button type="button" aria-expanded={open === id} aria-label={`${open === id ? 'Close' : 'Change'} ${name}`} onClick={() => setOpen(open === id ? null : id)} className={buttonClass('secondary', 'sm')}>
@@ -44,7 +44,7 @@ export function RulesEditor({ setup, shops, change }: EditorProps) {
                 </span>
               </div>
               {i === catchAll && i < rules.length - 1 && <p className="mt-1 pl-8 text-xs text-amber-800">This rule fits every lead, so the rules below it are never used.</p>}
-              {open === id && <RuleForm rule={rule} shops={shops} onChange={(patch) => change('assignment', replacedAt(rules, i, editedRule(rule, patch)))} />}
+              {open === id && <RuleForm rule={rule} shops={shops} sources={setup.sources} onChange={(patch) => change('assignment', replacedAt(rules, i, editedRule(rule, patch)))} />}
             </li>
           );
         })}
@@ -58,14 +58,14 @@ export function RulesEditor({ setup, shops, change }: EditorProps) {
       <button type="button" disabled={rules.length >= MOST.assignment} onClick={add} className={buttonClass('secondary', 'md', 'mt-3')}>
         Add a rule
       </button>
-      <InWords>A rule can use the shop, the city and the product group. A manager can always move a lead by hand.</InWords>
+      <InWords>A rule can use the shop, the source, the city and the product group. A manager can always move a lead by hand.</InWords>
     </>
   );
 }
 
 const toggled = (ids: string[], id: string) => (ids.includes(id) ? ids.filter((one) => one !== id) : [...ids, id]);
 
-function RuleForm({ rule, shops, onChange }: { rule: CrmRule; shops: CrmShop[]; onChange: (patch: Partial<CrmRule>) => void }) {
+function RuleForm({ rule, shops, sources, onChange }: { rule: CrmRule; shops: CrmShop[]; sources: CrmSource[]; onChange: (patch: Partial<CrmRule>) => void }) {
   const closedShops = rule.shopIds.filter((id) => !shops.some((shop) => shop.id === id));
   const people = peopleOf(shops, rule.shopIds);
   const others = rulePeople(rule, shops).filter((one) => !one.fits);
@@ -88,6 +88,13 @@ function RuleForm({ rule, shops, onChange }: { rule: CrmRule; shops: CrmShop[]; 
           onToggle={(id) => onChange({ userIds: toggled(rule.userIds, id) })}
         />
       </div>
+      <CheckList
+        legend="Sources"
+        options={sources.filter((one) => one.active || rule.sources?.includes(one.key)).map((one) => ({ id: one.key, name: one.name }))}
+        chosen={rule.sources ?? []}
+        empty="No source is on."
+        onToggle={(key) => onChange({ sources: toggled(rule.sources ?? [], key) })}
+      />
       {others.length > 0 && (
         <ul className="space-y-1 text-sm text-amber-800">
           {others.map((one) => (

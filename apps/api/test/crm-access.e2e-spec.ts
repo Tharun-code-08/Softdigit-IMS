@@ -12,6 +12,7 @@ import { ErasureController } from '../src/modules/crm/erasure/erasure.controller
 import { EmailController } from '../src/modules/crm/email/email.controller';
 import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
+import { MarketplacesController } from '../src/modules/crm/marketplaces/marketplaces.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { DealCommentsController, LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
@@ -113,6 +114,9 @@ const TASK_ROUTES = ['DELETE tasks/:id', 'GET shops/:id/staff', 'GET tasks', 'PA
 /** Mail that staff start, and its templates (#1171). Tested in crm-email-start. */
 const EMAIL_ROUTES = ['DELETE email-templates/:id', 'GET email-templates', 'GET email-templates/:id/filled', 'PATCH email-templates/:id', 'POST email-templates', 'POST emails'];
 
+/** The shop's accounts at marketplaces (#1174): only for who may change the setup, in the shops they work in. Tested in crm-marketplaces. */
+const MARKETPLACE_ROUTES = ['DELETE :id', 'DELETE :id/keys', 'GET /', 'POST /', 'POST :id/address', 'PUT :id', 'PUT :id/keys'];
+
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
 
@@ -151,6 +155,7 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
     expect(routesOf(TasksController).sort()).toEqual(TASK_ROUTES);
     expect(routesOf(EmailController).sort()).toEqual(EMAIL_ROUTES);
+    expect(routesOf(MarketplacesController).sort()).toEqual(MARKETPLACE_ROUTES);
     // Only the Owner. Tested in crm-erasure.
     expect(routesOf(ErasureController).sort()).toEqual(['GET erasures', 'GET people/:id/erase', 'POST people/:id/erase']);
     // Tested in crm-import-more.

@@ -38,7 +38,7 @@ FIELDS.crmLeadScores = ['id', 'leadId', 'temperature', 'points', 'reason', 'sign
 FIELDS.crmDeals = ['id', 'shopId', 'contactId', 'leadId', 'ownerId', 'title', 'pipelineKey', 'stageKey', 'stageKind', 'value', 'expectedOn', 'lostReason', 'lostNote', 'stageAt', 'closedAt', 'deletedAt', 'deletedById', 'createdById', 'createdAt'];
 FIELDS.crmDealItems = ['id', 'dealId', 'productId', 'name', 'quantity', 'price', 'position'];
 FIELDS.crmDealEvents = ['id', 'dealId', 'type', 'pipelineKey', 'fromStageKey', 'stageKey', 'stageName', 'stageKind', 'chance', 'value', 'shopId', 'ownerId', 'data', 'actorId', 'sourceKey', 'createdAt'];
-// Not in a file: the files of chats and forms, the addresses and secrets of forms, and the connections to Meta.
+// Not in a file: the files of chats and forms, the addresses and secrets of forms, and the connections to Meta and to marketplaces.
 FIELDS.crmConversations = ['id', 'channel', 'account', 'address', 'personId', 'profileName', 'lastInboundAt', 'createdAt'];
 FIELDS.crmPeriods = ['id', 'conversationId', 'shopId', 'ownerId', 'contactId', 'leadId', 'state', 'labels', 'waitingSince', 'lastMessageAt', 'sharesEarlier', 'startedAt', 'endedAt'];
 FIELDS.crmMessages = ['id', 'conversationId', 'periodId', 'direction', 'kind', 'body', 'externalId', 'status', 'error', 'sentById', 'byAi', 'at', 'mediaType', 'fileName', 'sizeBytes', 'createdAt'];

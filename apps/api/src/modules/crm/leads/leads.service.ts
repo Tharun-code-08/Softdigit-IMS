@@ -353,7 +353,7 @@ export class LeadsService {
       await this.assertAssignable(scope, shopId, dto.owner);
       return { userId: dto.owner };
     }
-    return new Assigner(this.prisma, scope.companyId, setup).ownerFor({ shopId, city: dto.city, productGroup: dto.productGroup });
+    return new Assigner(this.prisma, scope.companyId, setup).ownerFor({ shopId, city: dto.city, productGroup: dto.productGroup, sourceKey: dto.sourceKey });
   }
 
   async assertAssignable(scope: CrmScope, shopId: string | null, userId: string): Promise<void> {
@@ -464,7 +464,7 @@ export class LeadsService {
       const lead = await this.lockVisible(tx, scope, id);
       if (lead.shopId) throw new BadRequestException('This lead already belongs to a shop');
       const from = await tx.crmContact.findUniqueOrThrow({ where: { id: lead.contactId }, include: { organisation: true } });
-      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId, city: from.city, productGroup: lead.productGroup });
+      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId, city: from.city, productGroup: lead.productGroup, sourceKey: lead.sourceKey });
       const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId: lead.personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone, email: from.email, city: from.city, organisation: from.organisation?.name, gstin: from.organisation?.gstin });
       const moved = await tx.crmLead.update({ where: { id }, data: { shopId, contactId: contact.id, customerId: contact.customerId } });
       // A chat that waited in the company list comes to the shop with its lead.
