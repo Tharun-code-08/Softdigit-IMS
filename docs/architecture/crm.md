@@ -162,6 +162,23 @@ The backup holds every CRM list except files, secrets, connections to Meta and t
 nothing: forms are closed, campaigns and automations stopped. Whoever had their data deleted after the file was made is
 left out of it, as long as the workspace the file is from still exists.
 
+## In the phone app
+
+The CRM is the third app of the phone app (`apps/mobile/app/(app)/crm`, `src/lib/crm`, `src/components/crm`, #1172). It is
+offered while `/me/config` says that `crm` is usable and the server has the ability `crm` (`phone-abilities.ts`). Switched off,
+the app, its links and its notices go (`lib/route-gates.ts`). The pages use the routes of the website; there are none of their own.
+
+**Once for each key.** Without a connection the phone keeps calls, notes, follow-ups, tasks and new leads (`lib/crm/steps.ts`)
+and sends them until they are answered. These routes, and a new deal and a move to another stage, take `x-idempotency-key`: a new record through
+`saveSlot` (`crm-lead`, `crm-deal`, `crm-task`), a step on a record that is there through `access/one-step.ts`. The key is looked up
+before anything is checked and again inside the transaction, and only the id of the record is stored with it. A call says when it
+was made (`madeAt`, at most a week ago). A route that the phone is to keep needs the same.
+
+**Notices.** The kinds of the CRM (`isCrmNotice`, `push-text.ts`) are listed and pushed only to a build that says `crm` in
+`X-Client-Capabilities`, and to people who may open the CRM of that company while it is on (`common/auth/crm-openers.ts`). A push has
+a fixed phrase and never names a customer. Its link opens the record (`lib/crm/crm-links.ts`): a new address in
+`notification-rules.ts` needs a line there.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.

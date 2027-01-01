@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, Paths } from 'expo-file-system';
 import { elsewhereRows, isPersonalCacheEntry, maybeThereRows, planStoredWork, removedAtSignOut, storedKind, unsentRows, type HeldWork, type UnsentChoice } from '@/lib/auth/sign-out-rules';
+import { crmSteps } from '@/lib/crm/send-steps';
 import { warehouseQueue } from '@/lib/warehouse-queue';
 
 /**
@@ -15,7 +16,8 @@ async function storedWork(userId: string): Promise<{ drafts: string[]; unconfirm
 }
 
 export async function readHeldWork(userId: string, companyId?: string | null): Promise<HeldWork> {
-  const [rows, stored] = await Promise.all([warehouseQueue.list(), storedWork(userId)]);
+  const [documents, steps, stored] = await Promise.all([warehouseQueue.list(), crmSteps.list(), storedWork(userId)]);
+  const rows = [...documents, ...steps];
   return {
     unsent: unsentRows(rows, userId),
     unconfirmed: stored.unconfirmed.length,
@@ -47,6 +49,10 @@ export async function removePersonalData(userId: string | null | undefined, choi
     async () => {
       // Through the queue, in one write, so that its own writes are not raced.
       if (userId) await warehouseQueue.removeWhere((row) => removedAtSignOut(row, userId, choice));
+    },
+    async () => {
+      // What was done in the CRM names customers and their numbers.
+      if (userId) await crmSteps.removeWhere((row) => removedAtSignOut(row, userId, choice));
     },
     async () => removeCachedFiles(),
   ];

@@ -3,6 +3,7 @@ import { CrmStatusKind, type Prisma } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { leadNotFound, visibleLeads } from '../access/crm-access';
+import { holdStep, rememberStep, stepSlot, wasTaken } from '../access/one-step';
 import { applyFact, qualifyIfReady, refreshFollowUp } from '../leads/lead-store';
 import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
 import type { ChangeFollowUpDto, PlanFollowUpDto, RecordCallDto, VerifyLeadDto, VerifyResult, WriteNoteDto } from './activities.dto';
@@ -14,6 +15,14 @@ const VERIFY_CALL: Record<VerifyResult, CallOutcome> = { INTERESTED: 'INTERESTED
 /** What an ordinary call to a doubtful lead says about the doubt. Other results leave it for a person to settle. */
 const CALL_VERIFY: Partial<Record<CallOutcome, VerifyResult>> = { INTERESTED: 'INTERESTED', WANTS_PRICE: 'INTERESTED', CALL_BACK: 'TRY_AGAIN', NO_ANSWER: 'NO_ANSWER' };
 
+/** A call can be told of a week later at most. */
+const LATEST_MS = 7 * 86_400_000;
+/** When the call was made: now, or the time the phone noted. Never later than now, whatever the clock of the phone says. */
+function momentOf(madeAt: string | undefined, now = new Date()): Date {
+  if (!madeAt) return now;
+  return new Date(Math.min(now.getTime(), Math.max(new Date(madeAt).getTime(), now.getTime() - LATEST_MS)));
+}
+
 @Injectable()
 export class ActivitiesService {
   constructor(
@@ -21,9 +30,9 @@ export class ActivitiesService {
     private readonly leads: LeadsService,
   ) {}
 
-  /** A call that was made: its result, what was said, and what comes next. */
-  async recordCall(user: RequestUser, leadId: string, dto: RecordCallDto) {
-    return this.called(user, leadId, dto);
+  /** A call that was made: its result, what was said, and what comes next. A phone without a signal tells of it later. */
+  async recordCall(user: RequestUser, leadId: string, dto: RecordCallDto, key?: string) {
+    return this.called(user, leadId, dto, undefined, key);
   }
 
   /** A lead on Verify by call: the call is logged, and the list is told what came of it. */
@@ -31,19 +40,23 @@ export class ActivitiesService {
     return this.called(user, leadId, { outcome: VERIFY_CALL[result], note, followUpAt }, result);
   }
 
-  private async called(user: RequestUser, leadId: string, dto: RecordCallDto, verified?: VerifyResult) {
+  private async called(user: RequestUser, leadId: string, dto: RecordCallDto, verified?: VerifyResult, key?: string) {
+    const slot = stepSlot(user, key);
+    if (await wasTaken(this.prisma, slot, leadId)) return this.leads.getIfStillSeen(user, leadId);
     const { scope, setup } = await this.leads.visible(user, leadId);
     await this.prisma.$transaction(async (tx) => {
+      if (await holdStep(tx, slot, leadId)) return;
+      await rememberStep(tx, slot, leadId);
       const lead = await this.leads.lockVisible(tx, scope, leadId);
-      const now = new Date();
+      const made = momentOf(dto.madeAt);
       const doubtful = Boolean(lead.verify && TO_VERIFY.includes(lead.verify));
       if (verified && !doubtful) throw new BadRequestException('This lead is not waiting to be checked by a call');
       const found = verified ?? (doubtful ? CALL_VERIFY[dto.outcome] : undefined);
       // Spoken to and interested: the doubt is settled.
       if (found) await tx.crmLead.update({ where: { id: leadId }, data: { verify: found, ...(found === 'INTERESTED' ? { marks: [] } : {}) } });
-      await tx.crmActivity.create({ data: { companyId: lead.companyId, leadId, type: 'CALL', outcome: dto.outcome, body: dto.note || null, doneAt: now, createdById: user.id } });
+      await tx.crmActivity.create({ data: { companyId: lead.companyId, leadId, type: 'CALL', outcome: dto.outcome, body: dto.note || null, doneAt: made, createdById: user.id } });
       // The follow-up that was due is this call.
-      await tx.crmActivity.updateMany({ where: { leadId, type: 'FOLLOW_UP', doneAt: null, dueAt: { lte: now } }, data: { doneAt: now } });
+      await tx.crmActivity.updateMany({ where: { leadId, type: 'FOLLOW_UP', doneAt: null, dueAt: { lte: made } }, data: { doneAt: made } });
       if (dto.followUpAt) await this.plan(tx, lead.companyId, leadId, user.id, dto.followUpAt);
       await refreshFollowUp(tx, leadId);
       // "A mistake" and "try again" from the call list move nothing: the person closes the lead, or calls later.
@@ -54,18 +67,26 @@ export class ActivitiesService {
     return this.leads.get(user, leadId);
   }
 
-  async writeNote(user: RequestUser, leadId: string, { note }: WriteNoteDto) {
+  async writeNote(user: RequestUser, leadId: string, { note }: WriteNoteDto, key?: string) {
+    const slot = stepSlot(user, key);
+    if (await wasTaken(this.prisma, slot, leadId)) return this.leads.getIfStillSeen(user, leadId);
     const { scope } = await this.leads.visible(user, leadId);
     await this.prisma.$transaction(async (tx) => {
+      if (await holdStep(tx, slot, leadId)) return;
+      await rememberStep(tx, slot, leadId);
       const lead = await this.leads.lockVisible(tx, scope, leadId);
       await tx.crmActivity.create({ data: { companyId: lead.companyId, leadId, type: 'NOTE', body: note, createdById: user.id } });
     });
     return this.leads.get(user, leadId);
   }
 
-  async planFollowUp(user: RequestUser, leadId: string, { dueAt, note }: PlanFollowUpDto) {
+  async planFollowUp(user: RequestUser, leadId: string, { dueAt, note }: PlanFollowUpDto, key?: string) {
+    const slot = stepSlot(user, key);
+    if (await wasTaken(this.prisma, slot, leadId)) return this.leads.getIfStillSeen(user, leadId);
     const { scope } = await this.leads.visible(user, leadId);
     await this.prisma.$transaction(async (tx) => {
+      if (await holdStep(tx, slot, leadId)) return;
+      await rememberStep(tx, slot, leadId);
       const lead = await this.leads.lockVisible(tx, scope, leadId);
       if (lead.statusKind === CrmStatusKind.CLOSED) throw new BadRequestException('This lead is closed. Open it again first');
       await this.plan(tx, lead.companyId, leadId, user.id, dueAt, note);
@@ -79,11 +100,18 @@ export class ActivitiesService {
   }
 
   /** Done, or moved to another time. */
-  async changeFollowUp(user: RequestUser, id: string, dto: ChangeFollowUpDto) {
+  async changeFollowUp(user: RequestUser, id: string, dto: ChangeFollowUpDto, key?: string) {
+    const slot = stepSlot(user, key);
     const { scope } = await this.leads.open(user);
+    if (await wasTaken(this.prisma, slot, id)) {
+      const done = await this.prisma.crmActivity.findFirst({ where: { id, companyId: scope.companyId }, select: { leadId: true } });
+      if (done) return this.leads.getIfStillSeen(user, done.leadId);
+    }
     const activity = await this.prisma.crmActivity.findFirst({ where: { id, type: 'FOLLOW_UP', lead: visibleLeads(scope) }, select: { leadId: true } });
     if (!activity) throw leadNotFound();
     await this.prisma.$transaction(async (tx) => {
+      if (await holdStep(tx, slot, id)) return;
+      await rememberStep(tx, slot, id);
       await this.leads.lockVisible(tx, scope, activity.leadId);
       await tx.crmActivity.update({
         where: { id },
