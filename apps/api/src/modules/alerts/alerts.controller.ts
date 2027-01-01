@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -14,8 +14,8 @@ export class AlertsController {
 
   @RequirePermission('report:view')
   @Get()
-  list(@CurrentUser() user: RequestUser) {
-    return this.alerts.list(user);
+  list(@CurrentUser() user: RequestUser, @Query('shop_id', new ParseUUIDPipe({ optional: true })) shopId?: string) {
+    return this.alerts.list(user, shopId);
   }
 
   @RequirePermission('report:view')

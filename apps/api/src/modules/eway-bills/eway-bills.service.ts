@@ -39,6 +39,11 @@ export class EwayBillsService {
     return { shopId: '00000000-0000-0000-0000-000000000000' };
   }
 
+  /** One bill is found in every shop that the person may act in. Only the list goes by the shop of the request. */
+  private reachWhere(user: RequestUser): Prisma.EwayBillWhereInput {
+    return { shopId: { in: shopIdsForUser(user) ?? [] } };
+  }
+
   // ─── List ───────────────────────────────────────────────────────────────────
 
   async list(user: RequestUser, filter: EwayBillFilterDto) {
@@ -85,7 +90,7 @@ export class EwayBillsService {
 
   async get(user: RequestUser, id: string) {
     const bill = await this.prisma.ewayBill.findFirst({
-      where: { id, ...this.scopeWhere(user) },
+      where: { id, ...this.reachWhere(user) },
       include: {
         invoice: { select: { invoiceNumber: true } },
         shop: { select: { shopName: true } },
@@ -528,7 +533,7 @@ export class EwayBillsService {
     // The status guard makes the transition atomic: a double submit can't
     // record two different numbers.
     const { count } = await this.prisma.ewayBill.updateMany({
-      where: { id, ...this.scopeWhere(user), status: EwayBillStatus.DRAFT },
+      where: { id, ...this.reachWhere(user), status: EwayBillStatus.DRAFT },
       data: {
         status: EwayBillStatus.GENERATED,
         ewayBillNumber: dto.ewayBillNumber,

@@ -181,11 +181,11 @@ describe('typed questions from live data', () => {
   function withTools(products: unknown[], shops = ['s1']) {
     const h = harness();
     const check = jest.fn().mockResolvedValue(products);
-    const top = jest.fn().mockResolvedValue([{ description: 'Blue pen', total_issued_qty: '12' }]);
+    const top = jest.fn().mockResolvedValue({ products: [{ description: 'Blue pen', total_issued_qty: '12' }] });
     const registry = h.registry;
     registry.register({ name: 'check_stock', description: 'c', inputSchema: {}, requiredPermission: 'product:read', featureFlag: 'stock', handler: check });
     registry.register({ name: 'top_selling', description: 't', inputSchema: {}, requiredPermission: 'report:view', featureFlag: 'sales', handler: top });
-    const person = { ...user, role: 'SALES', shopId: shops[0], tenantShopIds: shops } as unknown as RequestUser;
+    const person = { ...user, role: 'SALES', shopId: shops[0], tenantShopIds: shops, accessibleShopIds: shops } as unknown as RequestUser;
     const ask = (text: string) => h.ask(text, { loadUser: () => Promise.resolve(person) });
     return { ...h, ask, check, top };
   }
@@ -206,6 +206,11 @@ describe('typed questions from live data', () => {
     h.check.mockResolvedValueOnce([]).mockResolvedValueOnce([pen]);
     expect((await h.ask('stock of blue pens'))?.body).toContain('Blue pen');
     expect(h.check).toHaveBeenLastCalledWith(expect.anything(), { query: 'blue pen' });
+  });
+
+  it('ranks what sells best for somebody with one store, and leaves it to the assistant to name one of several', async () => {
+    expect((await withTools([]).ask('top selling items this week'))?.body).toContain('1. Blue pen: 12');
+    await expect(withTools([], ['s1', 's2']).ask('top selling items this week')).resolves.toBeNull();
   });
 
   it('asks for last month by its own dates', async () => {

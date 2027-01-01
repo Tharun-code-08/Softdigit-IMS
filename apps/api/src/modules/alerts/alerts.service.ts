@@ -3,7 +3,7 @@ import { AlertType, DocumentStatus, InvoiceStatus, PurchaseOrderStatus } from '@
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
-import { accessibleShopIds, isShopScopedRole, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
+import { accessibleShopIds, assertShopScope, isShopScopedRole, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { UpdateNotificationConfigDto } from './dto/update-notification-config.dto';
 import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -93,11 +93,13 @@ export class AlertsService {
     return `${CONFIG_KEY_PREFIX}:company-${user.companyId}`;
   }
 
-  async list(user: RequestUser) {
+  /** The newest hundred: of one shop, or of every shop that the person may see. */
+  async list(user: RequestUser, shopId?: string) {
+    if (shopId) assertShopScope(user, shopId);
     return this.prisma.alertEvent.findMany({
       where: {
         // Include shop-scoped alerts the user can see, plus global (shopId=null) alerts.
-        OR: [{ shop: shopListWhere(user) }, { shopId: null }],
+        OR: [{ shop: shopListWhere(user), ...(shopId ? { shopId } : {}) }, { shopId: null }],
       },
       orderBy: { triggeredAt: 'desc' },
       take: 100,

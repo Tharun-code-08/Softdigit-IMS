@@ -33,7 +33,8 @@ export const giKeys = {
 
 export const alertKeys = {
   all: ['alerts'] as const,
-  list: () => [...alertKeys.all, 'list'] as const,
+  /** `shopId`: '' for every shop, whose copy on the phone stays where earlier versions of the app have put it. */
+  list: (shopId: string) => [...alertKeys.all, 'list', ...(shopId ? [shopId] : [])] as const,
 };
 
 export const notificationKeys = {

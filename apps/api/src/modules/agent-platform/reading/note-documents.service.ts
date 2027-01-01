@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, Injectable } from '@nestjs/commo
 import { DocumentStatus, InvoiceKind, InvoiceStatus, ReturnStatus, SalesOrderStatus, SupplierBillStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ModuleAccessService } from '@/common/config/module-access.service';
 import type { RequestUser } from '@/common/types/request-user';
+import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { DeliveryNotesService } from '@/modules/dispatch/delivery-notes.service';
 import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.service';
 import { ReturnsService } from '@/modules/returns/returns.service';
@@ -57,6 +58,14 @@ const wanted = (draft: ReadingDraft) =>
     stockQuantity,
   );
 
+/** What a receipt holds of each product. */
+const received = (items: Array<{ productId: string; quantity: unknown }>) =>
+  totals(
+    items,
+    (i) => i.productId,
+    (i) => Number(i.quantity),
+  );
+
 const covers = (have: Map<string, number>, want: Map<string, number>) => want.size > 0 && [...want].every(([id, qty]) => (have.get(id) ?? 0) >= qty);
 const same = (have: Map<string, number>, want: Map<string, number>) => have.size === want.size && [...want].every(([id, qty]) => have.get(id) === qty);
 
@@ -90,6 +99,7 @@ export class NoteDocumentsService {
     }
     if (!customerNote && !supplierNote) return;
     if (customerNote) await this.customerOnFile(draft);
+    const isOtherSupplier = supplierNote && !draft.supplier.id;
     if (supplierNote && draft.supplier.name && !draft.supplier.id) {
       const found = await this.prisma.supplier.findFirst({
         where: { companyId, isActive: true, supplierName: { equals: draft.supplier.name.trim(), mode: 'insensitive' } },
@@ -98,10 +108,15 @@ export class NoteDocumentsService {
       if (found) draft.supplier = { id: found.id, name: found.supplierName };
     }
 
-    const before = new Map((draft.asks ?? []).map((a) => [a.field, a.chosen]));
+    const before = new Map((draft.asks ?? []).map((a) => [a.field, a]));
+    // Receiving the goods was chosen by what the supplier named before has waiting.
+    if (draft.action === 'supplier_bill' && isOtherSupplier) before.delete('document');
     const asks: DraftAsk[] = [];
     const keep: Keep = (ask, fallback) => {
-      const chosen = ask.options.find((o) => o.id === before.get(ask.field)?.id) ?? fallback;
+      const earlier = before.get(ask.field);
+      // Receiving the goods stands only while the question is the one it was chosen for: that names the receipt of another shop.
+      const isAskedAnew = earlier?.chosen?.id === NEW_RECEIPT && earlier.question !== ask.question;
+      const chosen = (isAskedAnew ? undefined : ask.options.find((o) => o.id === earlier?.chosen?.id)) ?? fallback;
       asks.push({ ...ask, chosen });
     };
     const bills = draft.action === 'customer_return' ? await this.billsHolding(user, draft) : [];
@@ -323,20 +338,22 @@ export class NoteDocumentsService {
   /**
    * A bill is for goods on a receipt. An unbilled receipt with exactly these items is billed as it is; otherwise the
    * goods can be received now. Receiving is only filled in by itself when this supplier has no receipt waiting for a
-   * bill: with one waiting, receiving again could count the same goods twice, so the person says.
+   * bill, here or in another shop of this person: with one waiting, receiving again could count the same goods twice, so
+   * the person says.
    */
   private async billAsks(user: RequestUser, draft: ReadingDraft, keep: Keep): Promise<void> {
     draft.problem = null;
     const matching = await this.receipts(draft);
     const mayReceive = Boolean(draft.supplier.id) && user.permissions.includes('goods_receipt:create') && (await this.enabled(user.companyId!, draft.shop.id, 'goods-receipts'));
     const receive: DraftChoice = { id: NEW_RECEIPT, label: 'Receive these goods now (new goods receipt, expiry dates set to the receipt date)' };
-    const fallback = only(matching) ?? (mayReceive && !matching.length && (await this.waiting(draft)) === 0 ? receive : null);
+    const elsewhere = await this.waitingElsewhere(user, draft);
+    const fallback = only(matching) ?? (mayReceive && !matching.length && !elsewhere && (await this.waiting(draft)) === 0 ? receive : null);
     keep(
       {
         field: 'document',
         label: 'Goods receipt',
-        question: 'Which goods receipt is this bill for?',
-        none: 'No unbilled goods receipt from this supplier has exactly these items and quantities. Receive the goods first, or bill it on the Supplier bills page.',
+        question: `Which goods receipt is this bill for?${elsewhere}`,
+        none: `No unbilled goods receipt from this supplier has exactly these items and quantities. Receive the goods first, or bill it on the Supplier bills page.${elsewhere}`,
         options: mayReceive ? [...matching, receive] : matching,
       },
       fallback,
@@ -412,14 +429,34 @@ export class NoteDocumentsService {
 
   /** Receipts from this supplier still waiting for a bill, draft ones included. */
   private waiting(draft: ReadingDraft): Promise<number> {
-    return this.prisma.goodsReceiptHeader.count({
-      where: {
-        shopId: draft.shop.id,
-        status: { in: [DocumentStatus.DRAFT, DocumentStatus.POSTED] },
-        supplierName: { equals: draft.supplier.name!, mode: 'insensitive' },
-        supplierBills: { none: { status: { not: SupplierBillStatus.VOID } } },
-      },
+    return this.prisma.goodsReceiptHeader.count({ where: { shopId: draft.shop.id, ...this.unbilled(draft) } });
+  }
+
+  /** The same in the other shops that this person may act in, in words that go after a sentence. Empty when there are none. */
+  private async waitingElsewhere(user: RequestUser, draft: ReadingDraft): Promise<string> {
+    const others = accessibleShopIds(user).filter((id) => id !== draft.shop.id);
+    if (!draft.supplier.id || !others.length) return '';
+    const rows = await this.prisma.goodsReceiptHeader.findMany({
+      where: { shopId: { in: others }, ...this.unbilled(draft) },
+      select: { grNumber: true, grDate: true, shop: { select: { shopName: true } }, items: { select: { productId: true, quantity: true } } },
+      // The same one each time, as the answer stands for the question that names it.
+      orderBy: [{ grDate: 'desc' }, { id: 'desc' }],
+      take: 30,
     });
+    if (!rows.length) return '';
+    // One with exactly these goods says more than a later one.
+    const want = wanted(draft);
+    const { grNumber, grDate, shop } = rows.find(({ items }) => same(received(items), want)) ?? rows[0]!;
+    const which = `${grNumber} (${day(grDate)}) in ${shop.shopName}`;
+    return ` ${rows.length > 1 ? `${which} and others from this supplier wait` : `${which} from this supplier waits`} for a bill. If the goods are the same, record the bill there and do not receive them again.`;
+  }
+
+  private unbilled(draft: ReadingDraft) {
+    return {
+      status: { in: [DocumentStatus.DRAFT, DocumentStatus.POSTED] },
+      supplierName: { equals: draft.supplier.name!, mode: 'insensitive' as const },
+      supplierBills: { none: { status: { not: SupplierBillStatus.VOID } } },
+    };
   }
 
   private async enabled(companyId: string, shopId: string, key: 'goods-receipts'): Promise<boolean> {
@@ -469,18 +506,7 @@ export class NoteDocumentsService {
     });
     // A bill covers a whole receipt, so it must match it; a return takes back part of one.
     const fits = bill ? same : covers;
-    return receipts
-      .filter((r) =>
-        fits(
-          totals(
-            r.items,
-            (i) => i.productId,
-            (i) => Number(i.quantity),
-          ),
-          want,
-        ),
-      )
-      .map((r) => ({ id: r.id, label: `${r.grNumber} (${day(r.grDate)})` }));
+    return receipts.filter((r) => fits(received(r.items), want)).map((r) => ({ id: r.id, label: `${r.grNumber} (${day(r.grDate)})` }));
   }
 
   async customerReturn(user: RequestUser, draft: ReadingDraft, mark: string) {

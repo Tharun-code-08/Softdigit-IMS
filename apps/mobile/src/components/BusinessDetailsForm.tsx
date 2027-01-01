@@ -46,6 +46,8 @@ function DetailsForm({ details, submitLabel, top, below, route, onSaved }: { det
   const saveDetails = useSaveBusinessDetails();
   /** As they were read last. */
   const latest = useRef(details);
+  /** The address that was typed and sent last. After a save that broke off the shop can have it and the company not yet: it no longer counts as typed then. */
+  const sentAddress = useRef<string | null>(null);
   const form = useEditForm<BusinessForm>({
     form: `business-details:${shopId ?? companyId}`,
     opened: openedOf(details),
@@ -56,7 +58,12 @@ function DetailsForm({ details, submitLabel, top, below, route, onSaved }: { det
       latest.current = now;
       return openedOf(now);
     },
-    send: ({ values }) => saveDetails(latest.current, businessRequests(values, latest.current.records)),
+    send: ({ typed, values, opened }) => {
+      // A space more or less is no other address.
+      if (typed.address !== undefined && !BUSINESS_ALIKE.address(typed.address, opened.values.address)) sentAddress.current = values.address;
+      const isAddressTyped = sentAddress.current !== null && BUSINESS_ALIKE.address(values.address, sentAddress.current);
+      return saveDetails(latest.current, businessRequests(values, latest.current.records, isAddressTyped));
+    },
     // The server does not compare versions of these records.
     askFirst: (clashes) => confirmAction({ title: 'Save over it?', message: `Somebody changed these details while you were typing.${bothChangedText(clashes, BUSINESS_LABELS)}`, confirmLabel: 'Save my changes', cancelLabel: 'Back' }),
     what: 'business',

@@ -80,8 +80,11 @@ export type BusinessRequests = {
 
 const orNull = <T extends object>(value: T): T | null => (Object.keys(value).length > 0 ? value : null);
 
-/** What each of the three routes is sent; null for a record with nothing to change. */
-export function businessRequests(form: BusinessForm, records: BusinessRecords): BusinessRequests {
+/**
+ * What each of the three routes is sent; null for a record with nothing to change. `isAddressTyped`: the person has typed the address. What the form
+ * shows is that of a shop, and never becomes that of the company by itself.
+ */
+export function businessRequests(form: BusinessForm, records: BusinessRecords, isAddressTyped: boolean): BusinessRequests {
   const yourName = form.yourName.trim();
   const businessName = form.businessName.trim();
   const address = form.address.trim();
@@ -92,8 +95,8 @@ export function businessRequests(form: BusinessForm, records: BusinessRecords): 
   if (businessName !== records.companyName.trim()) company.companyName = businessName;
   const registered = records.companyAddress.trim();
   const branch = records.shopAddress?.trim() ?? null;
-  // The company's own address follows the form only when it had none, or matched the shop's.
-  if (address && address !== registered && (!registered || branch === null || registered === branch)) company.address = address;
+  // The company's own address follows what was typed only when it had none, or matched the shop's.
+  if (isAddressTyped && address && address !== registered && (!registered || branch === null || registered === branch)) company.address = address;
   if (branch !== null) {
     if (address && address !== branch) shop.address = address;
     // Sent empty when it was taken away.

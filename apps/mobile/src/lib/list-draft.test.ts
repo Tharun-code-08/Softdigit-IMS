@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headBlockers, lineBlockers, linesToCheck, listWideEdits, removedLines, reviewShape, setEdit, typedNumber, type DraftLine, type DraftView } from './list-draft';
+import { headBlockers, lineBlockers, linesToCheck, listWideEdits, removedLines, reviewShape, setEdit, shopLeftOut, typedNumber, type DraftLine, type DraftView } from './list-draft';
 
 const line = (over: Partial<DraftLine> = {}): DraftLine => ({
   index: 1, name: 'Sugar 1kg', written: 'sugar', productId: 'p1', label: 'Sugar 1kg pkt', suggestions: [], isNew: false, unit: 'PCS', quantity: 25, rate: 42, sellingPrice: null, removed: false, doubts: [], ...over,
@@ -25,6 +25,21 @@ describe('what each kind of list asks for', () => {
     expect(listWideEdits(unknown, false).addAll).toBe(false);
     expect(listWideEdits(view(), true)).toEqual({ addAll: false, samePrice: false });
     expect(listWideEdits(view({ action: 'stocktake', lines: [line({ productId: null })] }), true).addAll).toBe(false);
+  });
+});
+
+describe('the shop that a list goes to', () => {
+  it('is said beside the summary of an older server, and not twice', () => {
+    const bill = view({ action: 'supplier_bill', warehouse: 'Town' });
+    expect(shopLeftOut(bill, '📝 *Supplier bill draft*\nSupplier: Sri Traders')).toBe('Town');
+    expect(shopLeftOut(bill, '📝 *Supplier bill draft*\nWarehouse: Town\nSupplier: Sri Traders')).toBeNull();
+    // What somebody wrote below is no line of the draft itself.
+    expect(shopLeftOut(bill, 'Supplier: Sri Traders\nRemarks: see Warehouse: Main')).toBe('Town');
+  });
+
+  it('is left to the summary for every other kind, as it stands there', () => {
+    expect(['purchase_order', 'stocktake', 'price_change'].map((action) => shopLeftOut(view({ action }), ''))).toEqual([null, null, null]);
+    expect(shopLeftOut(view({ action: 'customer_return', warehouse: null }), '')).toBeNull();
   });
 });
 

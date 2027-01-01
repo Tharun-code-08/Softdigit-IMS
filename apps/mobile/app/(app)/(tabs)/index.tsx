@@ -14,6 +14,7 @@ import { HomeSearch } from '@/components/HomeSearch';
 import { ListGroup } from '@/components/ListGroup';
 import { Badge, Button, IconCircle, ListRow, Muted, Screen, type Tone } from '@/components/ui';
 import { ErrorState } from '@/components/ErrorState';
+import { Locked } from '@/components/kit/Parts';
 import { JobButtons } from '@/components/JobButtons';
 import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
 import { useLinkFilter, useSectionLinks } from '@/hooks/use-apps';
@@ -37,7 +38,7 @@ export default function HomeScreen() {
   const readOnly = useReadOnlyPlan();
   const query = useDashboard();
   const canViewReports = hasPermission(user, 'report:view');
-  const data = query.data;
+  const data = query.refused ? undefined : query.data;
   const visibleLink = useLinkFilter();
   const jobs = INVENTORY_JOBS.filter(visibleLink);
   const unsent = useUnsentCount();
@@ -118,9 +119,13 @@ export default function HomeScreen() {
           </ListGroup>
         ) : null}
 
-        {canViewReports && figuresOf ? <Muted style={styles.figuresOf}>{`The figures are of ${figuresOf}.`}</Muted> : null}
+        {canViewReports && figuresOf && !query.refused ? <Muted style={styles.figuresOf}>{`The figures are of ${figuresOf}.`}</Muted> : null}
         {canViewReports ? (
-          query.isError && !data ? (
+          query.refused ? (
+            <View style={styles.figuresOf}>
+              <Locked>{figuresOf ? `${figuresOf}: ${query.refused}` : query.refused}</Locked>
+            </View>
+          ) : query.isError && !data ? (
             <ErrorState message="Could not load the dashboard." onRetry={() => void query.refetch()} />
           ) : !data ? (
             <View style={styles.kpiGrid}>

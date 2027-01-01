@@ -6,13 +6,14 @@ import { ReplyText } from './ReplyText';
 import { Button, Card } from '@/components/ui';
 import { useDecideDraft, type DecisionInput } from '@/hooks/use-assistant';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { draftGate, draftState, isDraftOver, plainText, type AssistantDraft } from '@/lib/assistant';
 import { canRetry, confirmKind } from '@/lib/assistant-draft';
 import { fieldKey, fieldsReady, stillAsked, type FieldAnswer } from '@/lib/assistant-fields';
-import { CARD_WORDS } from '@/lib/assistant-words';
+import { CARD_WORDS, REVIEW_WORDS } from '@/lib/assistant-words';
 import { formatCurrency } from '@/lib/format';
-import { headBlockers, linesToCheck } from '@/lib/list-draft';
+import { headBlockers, linesToCheck, shopLeftOut } from '@/lib/list-draft';
 import { useAssistantStore } from '@/store/assistantStore';
 import { colors, radius, spacing, typography } from '@/theme';
 
@@ -53,6 +54,8 @@ export function DraftCard({ draft, chatId, disabled, listsOff, inReview, unsaved
   const retry = canRetry(draft) && !listsOff && !planEnded;
   const toCheck = draft.list ? linesToCheck(draft.list) : 0;
   const blockers = draft.list ? headBlockers(draft.list) : [];
+  const { shops } = useShopScope();
+  const shop = draft.list && shops.length > 1 ? shopLeftOut(draft.list, draft.summary) : null;
 
   async function run(action: DecisionInput['how']) {
     setPressed(action);
@@ -78,6 +81,7 @@ export function DraftCard({ draft, chatId, disabled, listsOff, inReview, unsaved
       {inReview ? null : <ReplyText text={draft.summary} />}
       {draft.list && !inReview ? (
         <View style={styles.facts}>
+          {shop ? <Text style={styles.fact}>{REVIEW_WORDS.warehouse(shop)}</Text> : null}
           {draft.list.total !== null ? <Text style={styles.fact}>{CARD_WORDS.total(formatCurrency(draft.list.total))}</Text> : null}
           {toCheck ? <Text style={styles.warn}>{CARD_WORDS.toCheck(toCheck)}</Text> : null}
           {blockers.slice(0, 2).map((text) => (
