@@ -10,6 +10,7 @@ import { ApprovalService } from '../../approvals/services/approval.service';
 import { ChatDeskService } from '../inbox/chat-desk.service';
 import { Assigner, assignees } from '../leads/lead-assignment';
 import { addEvent, lockLead, refreshFollowUp, setStatus } from '../leads/lead-store';
+import { momentText } from '../meetings/meeting-store';
 import { LeadsService } from '../leads/leads.service';
 import { scoreOf } from '../leads/temperature';
 import { storedSetup, type CrmSetup } from '../setup/crm-setup.schema';
@@ -200,11 +201,11 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       return 'AGAIN';
     }
     let until = new Date(now.getTime() + step.minutes * 60_000);
+    const timeZone = await companyTimeZone(this.prisma, run.companyId);
     if (step.workingHours) {
-      const timeZone = await companyTimeZone(this.prisma, run.companyId);
       until = nextWorkingMoment(until, live.workingHours ?? pinned.workingHours, timeZone);
     }
-    if (!forReply) await this.write(tx, run, step.kind, 'DONE', `Waits until ${until.toISOString()}`);
+    if (!forReply) await this.write(tx, run, step.kind, 'DONE', `Waits until ${momentText(until, timeZone)}`);
     await tx.crmAutomationRun.update({ where: { id: run.id }, data: { at: run.at, state: 'WAITING', waitingFor: forReply ? 'reply' : 'time', resumeAt: until, ...(since ? { waitingSince: since } : {}), ...(forReply ? {} : { seq: { increment: 1 } }) } });
     return 'STOP';
   }

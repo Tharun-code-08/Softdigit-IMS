@@ -127,6 +127,8 @@ describe('series (e2e)', () => {
     const ravi = await lead();
     const begun = await start(ravi.id, 'gentle');
     expect(begun.state).toBe('WAITING');
+    // A date as people write it.
+    expect((await run(ravi.id, begun.id)).steps.find((one: Json) => one.what === 'wait').note).toMatch(/^Waits until [A-Z][a-z]+day, \d/);
     await db(async () => {
       const thread = await crm.prisma.mailThread.create({ data: { companyId: crm.owner.companyId, subject: 'Chairs', subjectKey: 'chairs', counterpartyEmail: ravi.email, lastMessageAt: new Date() } });
       await crm.prisma.mailMessage.create({ data: { companyId: crm.owner.companyId, threadId: thread.id, direction: 'INBOUND', providerMessageId: randomUUID(), fromEmail: ravi.email, toEmails: ['acme@mail.test'], subject: 'Chairs', textBody: 'Call me', receivedAt: new Date() } });
