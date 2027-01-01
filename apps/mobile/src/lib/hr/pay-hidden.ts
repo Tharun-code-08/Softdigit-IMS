@@ -1,8 +1,8 @@
 import { describeError, refusalDetails } from '@/lib/errors';
 import { formatMonth } from '@/lib/hr/dates';
-import { inOneLine, monthOf } from '@/lib/hr/job-text';
+import { inOneLine } from '@/lib/hr/job-text';
 import type { RunOfMonth } from '@/lib/hr/job-types';
-import { isOtherRun, type RunType } from '@/lib/hr/payroll-format';
+import { isOtherRun, monthOf, type RunType } from '@/lib/hr/payroll-format';
 
 /** Hiding the pay of one person from everybody but the Owner, and showing it again. The website's features/hr/employees/PayHiddenCard. */
 

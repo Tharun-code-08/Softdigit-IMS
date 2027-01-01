@@ -1,7 +1,12 @@
 import { expect, it } from 'vitest';
 import type { HrApprovalKind } from './approval-counts';
 import { checkIn, correction, leave, newPhone, notice, permission } from './approval-fixtures';
-import { awayPage, balancePage, isHrPage, linePage, linkedPage, monthPage, reportPage, rosterPage, typeRulesPage } from './hr-pages';
+import { agreedRouteFor } from './hr-links';
+import {
+  advancePath, ADVANCES_PATH, awayPage, balancePage, bankPath, CHANGES_PATH, coversPath, duePath, DUES_PATH, isHrPage, linePage, linkedPage, monthPage, openingImportPath, openingPath, PAY_PARTS_PATH, payReportPath, PAYROLL_PATH, paySetupPath,
+  payslipPath, payslipsPath, reportPage, rosterPage, runPartPath, salaryPath, trialPath, typeRulesPage,
+} from './hr-pages';
+import { leaverRunPath, runPath } from './payroll-format';
 
 const day = (person: string, date: string) => ({ pathname: '/hr/day', params: { person, date } });
 
@@ -51,4 +56,40 @@ it('what somebody has left, who is away and the rules of a leave type have pages
   expect(typeRulesPage('casual')).toEqual({ pathname: '/hr/leave-type-rules', params: { id: 'casual' } });
   expect(balancePage('e1')).toEqual({ pathname: '/hr/leave-person', params: { person: 'e1' } });
   expect([awayPage('2027-01-04'), awayPage('2027-01-04', 'none')]).toEqual([{ pathname: '/hr/leave-away', params: { date: '2027-01-04' } }, { pathname: '/hr/leave-away', params: { date: '2027-01-04', shop: 'none' } }]);
+});
+
+it('every page of payroll has an address of the website, and one that is agreed for this app', () => {
+  const monthly = { month: '2027-01', id: 'r1' };
+  const leaver = { month: '2027-01', id: 'r2', type: 'LEAVER' as const };
+  const pages: [string, string][] = [
+    [PAYROLL_PATH, '/hr/payroll'],
+    [runPath(monthly), '/hr/payroll-run?id=2027-01'],
+    [runPath({ ...monthly, ownerOnly: true }), '/hr/payroll-run?id=r1'],
+    [runPartPath(monthly, { part: 'Payments' }), '/hr/payroll-run?id=2027-01&part=Payments'],
+    [runPartPath(leaver, { part: 'Inputs', person: 'e1', of: '2026-12' }), '/hr/payroll-run?id=r2&part=Inputs&person=e1&of=2026-12'],
+    [payslipPath(monthly, 'e1'), '/hr/payslip?run=2027-01&person=e1'],
+    [leaverRunPath('e1'), '/hr/payroll-leaver?person=e1'],
+    [trialPath(), '/hr/payroll-trial'],
+    [trialPath('2026-12'), '/hr/payroll-trial?month=2026-12'],
+    [salaryPath('e1'), '/hr/employee-salary?id=e1'],
+    [salaryPath('e1', '2027-01'), '/hr/employee-salary?id=e1&month=2027-01'],
+    [payslipsPath('e1'), '/hr/employee-payslips?id=e1'],
+    [bankPath('e1'), '/hr/employee-bank?id=e1'],
+    [coversPath(), '/hr/pay-covers'],
+    [coversPath({ month: '2027-01', onlyOpen: true }), '/hr/pay-covers?month=2027-01&show=open'],
+    [CHANGES_PATH, '/hr/pay-changes'],
+    [ADVANCES_PATH, '/hr/pay-advances'],
+    [advancePath('d1'), '/hr/pay-advance?id=d1'],
+    [DUES_PATH, '/hr/pay-dues'],
+    [duePath('PROFESSIONAL-2026-10'), '/hr/pay-due?id=PROFESSIONAL-2026-10'],
+    [payReportPath('salary-register'), '/hr/pay-report?report=salary-register'],
+    [payReportPath('cost-by-shop', { from: '2026-11', to: '2026-12', shopId: 'none' }), '/hr/pay-report?report=cost-by-shop&from=2026-11&to=2026-12&shop=none'],
+    [payReportPath('salary-register', { search: 'asha rao&x' }), '/hr/pay-report?report=salary-register&search=asha%20rao%26x'],
+    [PAY_PARTS_PATH, '/hr/pay-parts'],
+    [paySetupPath(), '/hr/pay-setup'],
+    [paySetupPath('2027-01'), '/hr/pay-setup?month=2027-01'],
+    [openingPath({ month: '2027-01', onlyMissing: true }), '/hr/pay-opening?month=2027-01&show=missing'],
+    [openingImportPath('2027-01'), '/hr/pay-opening-import?month=2027-01'],
+  ];
+  expect(pages.map(([address]) => [address, agreedRouteFor(address)])).toEqual(pages);
 });

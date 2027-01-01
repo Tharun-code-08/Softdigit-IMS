@@ -7,7 +7,7 @@ const everything: HrMenuFor = { answersApprovals: true, changePeople: true, hasA
 const pages = (patch: Partial<HrMenuFor> = {}) => (section('hr', 'hr-people')?.links ?? []).filter(({ id }) => showsHrPage(id, { ...everything, ...patch })).map(({ label }) => label);
 
 it('the Owner and HR find every page of HR that this app has', () => {
-  expect(pages()).toEqual(['Employees', 'Approvals', 'Attendance', 'Attendance by month', 'Selfie check', 'Leave', 'Shifts and roster', 'Reports', 'Month close', 'Change history', 'Privacy notice', 'Roles', 'Settings', 'Setup list']);
+  expect(pages()).toEqual(['Employees', 'Approvals', 'Attendance', 'Attendance by month', 'Selfie check', 'Leave', 'Shifts and roster', 'Reports', 'Month close', 'Payroll', 'Change history', 'Privacy notice', 'Roles', 'Settings', 'Setup list']);
 });
 
 it('a page whose part the company does not have is left out', () => {
@@ -21,9 +21,10 @@ it('a page whose part the company does not have is left out', () => {
   expect(without({ hasNotice: false })).toEqual(['Privacy notice']);
 });
 
-it('somebody who may look at staff records but not change them has the list, the roster, the change history, the privacy notice and the settings to look at', () => {
+it('somebody who may look at staff records but not change them has the list, the roster, payroll, the change history, the privacy notice and the settings to look at', () => {
+  // Each also needs its right (lib/apps/resolve): payroll that to see salaries.
   const reader = { answersApprovals: false, changePeople: false, needsRoles: false };
-  expect(pages(reader)).toEqual(['Employees', 'Shifts and roster', 'Change history', 'Privacy notice', 'Settings']);
+  expect(pages(reader)).toEqual(['Employees', 'Shifts and roster', 'Payroll', 'Change history', 'Privacy notice', 'Settings']);
   expect(pages({ ...reader, hasAttendance: false })).not.toContain('Shifts and roster');
 });
 

@@ -4,7 +4,7 @@ import { unwrapData } from '@/lib/envelope';
 import { describeError } from '@/lib/errors';
 import type { HrHome, HrToday, NoHome } from '@/lib/hr/home-types';
 import { hrKeys } from '@/lib/hr/hr-keys';
-import { isSwitchedOff } from '@/lib/hr/switched-off';
+import { isSwitchedOff, orPayrollOff } from '@/lib/hr/switched-off';
 
 /**
  * What HR and the Owner see first. `enabled` is true only while the page is in front: it stays under every other page of HR,
@@ -48,19 +48,15 @@ export function useHrToday(enabled: boolean) {
   });
 }
 
-/** How many changes of pay and accounts wait for a yes. Only the Owner may ask. Null without the new payroll. */
+/**
+ * How many changes of pay and accounts wait for a yes. Only the Owner may ask. Null without the new payroll. No more than the number is
+ * kept, as HR home stays below every other page: the pages of payroll have the changes themselves (`usePayChanges`, hooks/use-hr-payroll).
+ */
 export function useHrPayChanges(enabled: boolean) {
   return useQuery({
-    queryKey: hrKeys.payChanges,
+    queryKey: hrKeys.payChangesCount,
     enabled,
     ...FRESH,
-    queryFn: async () => {
-      try {
-        return unwrapData<{ waiting: unknown[] }>((await api.get('/payroll/changes')).data).waiting.length;
-      } catch (error) {
-        if (isSwitchedOff(error) || describeError(error).code === 'PAYROLL_OFF') return null;
-        throw error;
-      }
-    },
+    queryFn: () => orPayrollOff(async () => unwrapData<{ waiting: unknown[] }>((await api.get('/payroll/changes')).data).waiting.length),
   });
 }

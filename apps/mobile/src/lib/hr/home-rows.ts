@@ -6,7 +6,7 @@ import { formatDate, formatMonth } from '@/lib/hr/dates';
 import { groupName, type Group } from '@/lib/hr/day-text';
 import { lateText } from '@/lib/hr/home-text';
 import type { HomeRun, HrHome, HrToday, NoHome, OwnerHome, RunSince, ShopToday, TodayCounts } from '@/lib/hr/home-types';
-import { isOtherRun, people, runPath, titleOfRun } from '@/lib/hr/payroll-format';
+import { isOtherRun, people, RUN_STATUS, runPath, titleOfRun } from '@/lib/hr/payroll-format';
 import { statusWord, type StatusName } from '@/lib/hr/status-words';
 
 /** What stands in the cards of HR home, from the website's features/hr/home. Every address is one of the website (lib/hr/hr-links). */
@@ -51,8 +51,6 @@ export function toDoRows({ total, kinds, forOwner }: HrApprovalCounts, isOwner: 
     ...(ownersPart ? [{ title: ownersPart.text, to: FOR_OWNER }] : []),
   ];
 }
-
-export const RUN_STATUS: Record<HomeRun['status'], StatusName> = { DRAFT: 'run-draft', REVIEW: 'run-review', APPROVED: 'run-approved', PAID: 'run-paid' };
 
 /** A month can have the run of HR, the Owner's own, and leaver and extra runs. */
 const ofRun = (run: RunSince): Pick<HomeRow, 'title' | 'to'> => ({

@@ -11,6 +11,11 @@ const LEAVE = [...HR, 'leave'] as const;
 const PERMISSION = [...HR, 'permission'] as const;
 const HISTORY = [...HR, 'history'] as const;
 const EMPLOYEES = [...HR, 'employees'] as const;
+/** Pay lines, runs, dues and the setup feed each other, so a change reads all of it again. It leaves the memory sooner than the rest (lib/query-client). */
+const PAYROLL = [...HR, 'payroll'] as const;
+const RUNS = [...PAYROLL, 'runs'] as const;
+const ADVANCES = [...PAYROLL, 'advances'] as const;
+const DUES = [...PAYROLL, 'dues'] as const;
 
 export const hrKeys = {
   all: HR,
@@ -21,8 +26,6 @@ export const hrKeys = {
   settings: [...HR, 'settings'] as const,
   home: [...HR, 'home'] as const,
   setupList: [...HR, 'setup-list'] as const,
-  /** How many changes of pay and accounts wait for the Owner. */
-  payChanges: [...HR, 'pay-changes'] as const,
   history: ({ employeeId = '', kind = '', from = '', to = '' }: { employeeId?: string; kind?: string; from?: string; to?: string }) => [...HISTORY, employeeId, kind, from, to] as const,
   /** The change history with any filter: nearly every change adds a line to it. */
   histories: HISTORY,
@@ -36,7 +39,7 @@ export const hrKeys = {
   roster: [...HR, 'roster'] as const,
   /** The months that are closed, and what is open in them. */
   months: [...HR, 'months'] as const,
-  payroll: [...HR, 'payroll'] as const,
+  payroll: PAYROLL,
   attendance: ATTENDANCE,
   /** How many people are in now, for HR home. */
   today: [...ATTENDANCE, 'today'] as const,
@@ -98,9 +101,8 @@ export const hrKeys = {
   login: (employeeId: string) => [...HR, 'logins', 'one', employeeId] as const,
   loginPhones: (employeeId: string) => [...HR, 'logins', 'phones', employeeId] as const,
   loginsOf: (employeeIds: readonly string[]) => [...HR, 'logins', 'many', employeeIds] as const,
-  payStart: [...HR, 'payroll', 'start'] as const,
-  runsOfMonths: (kind: 'MONTHLY' | 'ALL') => [...HR, 'payroll', 'runs-of-months', kind] as const,
-  accountsOfPerson: (employeeId: string) => [...HR, 'payroll', 'accounts-of', employeeId] as const,
+  /** Only whether something about the accounts of a person waits. The accounts themselves are `payAccounts`. */
+  accountsOfPerson: (employeeId: string) => [...PAYROLL, 'accounts-of', employeeId] as const,
   bankYesOf: (employeeId: string) => [...HR, 'notice', 'bank-yes', employeeId] as const,
 
   // The rest of staff records: the papers, hidden pay, who works for HR, and what somebody answered to the privacy notice.
@@ -110,7 +112,50 @@ export const hrKeys = {
   /** Who can stand for HR. */
   contacts: [...HR, 'settings', 'contacts'] as const,
   noticeAnswer: (employeeId: string) => [...HR, 'notice', 'person', employeeId] as const,
+
+  // Payroll, each below `payroll`. `month` is '' for the one of the company.
+  /** Whether the company has the new payroll, since when, and what is missing before the start. */
+  paySetup: (month = '') => [...PAYROLL, 'setup', month] as const,
+  /** MONTHLY: those of HR, at most one a month. ALL: also leaver and extra runs, and for the Owner their own. */
+  payRuns: (kind: 'MONTHLY' | 'ALL') => [...RUNS, 'list', kind] as const,
+  /** One run: itself, its check and its payments, so that one call reads them again together. What is typed for its month stands apart. */
+  payRun: (id: string) => [...RUNS, 'one', id] as const,
+  payRunDetails: (id: string) => [...RUNS, 'one', id, 'run'] as const,
+  payRunCheck: (id: string) => [...RUNS, 'one', id, 'check'] as const,
+  payRunPayments: (id: string) => [...RUNS, 'one', id, 'payments'] as const,
+  payInputs: ({ month, ownerOnly = false, runId = '' }: { month: string; ownerOnly?: boolean; runId?: string }) => [...PAYROLL, 'inputs', month, ownerOnly, runId] as const,
+  /** The pay of one person: with PF, ESI and tax, or the pay lines of a company without the new payroll. */
+  payOf: (employeeId: string, month = '') => [...PAYROLL, 'pay', employeeId, month] as const,
+  payLinesOf: (employeeId: string) => [...PAYROLL, 'pay-lines', employeeId] as const,
+  payslipsOf: (employeeId: string) => [...PAYROLL, 'payslips', employeeId] as const,
+  payAccounts: (employeeId: string) => [...PAYROLL, 'accounts', employeeId] as const,
+  payCovers: ({ month = '', onlyOpen = false }: { month?: string; onlyOpen?: boolean }) => [...PAYROLL, 'covers', month, onlyOpen] as const,
+  /** What waits for a yes of the Owner. HR home keeps only how many they are, as it stays below every other page. */
+  payChanges: [...PAYROLL, 'changes', 'list'] as const,
+  payChangesCount: [...PAYROLL, 'changes', 'count'] as const,
+  payAdvances: (show: 'open' | 'all') => [...ADVANCES, 'list', show] as const,
+  payAdvanceLimits: (employeeId: string, givenOn: string) => [...ADVANCES, 'limits', employeeId, givenOn] as const,
+  payDues: [...DUES, 'list'] as const,
+  payDueCheck: (id: string, { what, ownerOnly }: { what: string; ownerOnly: boolean }) => [...DUES, 'check', id, what, ownerOnly] as const,
+  payDueCorrections: (id: string) => [...DUES, 'corrections', id] as const,
+  payReport: (report: string, { from, to, shopId = '' }: { from: string; to: string; shopId?: string }) => [...PAYROLL, 'report', report, from, to, shopId] as const,
+  payParts: [...PAYROLL, 'parts'] as const,
+  /** The places for professional tax, and the accounts of the books: of each line, and those that money can leave. */
+  payPlaces: [...PAYROLL, 'places'] as const,
+  payBookAccounts: [...PAYROLL, 'book-accounts'] as const,
+  payMoneyAccounts: [...PAYROLL, 'money-accounts'] as const,
+  payOpening: ({ month = '', onlyMissing = false }: { month?: string; onlyMissing?: boolean }) => [...PAYROLL, 'opening', month, onlyMissing] as const,
 };
+
+/**
+ * What is read again after any step of payroll, also after a refusal: for useHrSender (hooks/use-hr-answers). HR home has the runs and the
+ * debts, the setup list what is missing, and month close whether a month is paid.
+ */
+export const PAYROLL_CHANGES = [hrKeys.payroll, hrKeys.histories, hrKeys.home, hrKeys.setupList, hrKeys.months] as const;
+/** After a change of what one person is paid or where it goes: the record says it too, and whether their pay was hidden meanwhile. */
+export const PAY_CHANGES = [...PAYROLL_CHANGES, hrKeys.employees, hrKeys.notice] as const;
+/** After a step on Pay setup, such as the start: what hangs on it can no longer change in the settings of payroll. */
+export const PAY_SETUP_CHANGES = [...PAYROLL_CHANGES, hrKeys.settings] as const;
 
 /** How the door stands. Not below `hr`: a door that closes takes the data away, and has to remember why it closed. */
 export const hrAccessKeys = {

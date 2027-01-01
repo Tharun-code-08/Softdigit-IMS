@@ -5,11 +5,11 @@ import { useHrPayChanges } from '@/hooks/use-hr-home';
 import type { HrApprovalCounts } from '@/lib/hr/approval-counts';
 import { stampText } from '@/lib/hr/clock';
 import { formatMonth } from '@/lib/hr/dates';
-import { endedText, historyPath, lateRows, lookCount, needsYou, RUN_STATUS, SUMMARY } from '@/lib/hr/home-rows';
+import { endedText, historyPath, lateRows, lookCount, needsYou, SUMMARY } from '@/lib/hr/home-rows';
 import { hrChangedText, runText, sinceText } from '@/lib/hr/home-text';
 import type { OwnerHome } from '@/lib/hr/home-types';
 import { employeePath } from '@/lib/hr/hr-links';
-import { runPath } from '@/lib/hr/payroll-format';
+import { RUN_STATUS, runPath } from '@/lib/hr/payroll-format';
 
 /** What waits for the Owner. `approvals`: undefined until it is known. `isInFront`: nothing is asked behind another page. */
 export function HrNeedsYou({ owner, approvals, isInFront }: { owner: OwnerHome; approvals: Pick<HrApprovalCounts, 'total' | 'forOwner'> | undefined; isInFront: boolean }) {

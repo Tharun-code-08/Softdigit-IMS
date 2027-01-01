@@ -4,6 +4,9 @@ import type { HrApproval } from '@/lib/hr/approval-line';
 import type { DayRef, Person } from '@/lib/hr/attendance-types';
 import { dayIn } from '@/lib/hr/clock';
 import { mondayOf } from '@/lib/hr/dates';
+import { employeePath } from '@/lib/hr/hr-links';
+import type { PayReport } from '@/lib/hr/pay-types';
+import { runPath, type RunPart } from '@/lib/hr/payroll-format';
 import type { ReportName } from '@/lib/hr/report-text';
 import type { ReportAsked } from '@/lib/hr/report-types';
 import { nameToSearch } from '@/lib/hr/roster-text';
@@ -49,3 +52,39 @@ export function linkedPage({ open, leave, permission }: ApprovalsAddress, today:
   if (leave && ID.test(leave)) return leavePage(leave);
   return permission && ID.test(permission) ? permissionPage(permission) : null;
 }
+
+/**
+ * The pages of payroll, by their address on the website: open one with `openHrAddress` (lib/hr/open-page), or give it to a row of
+ * components/hr/HrLinks. So it opens here as soon as hr-links has the page, and on the website until then. The run of a month is `runPath`,
+ * and the leaver run of a person `leaverRunPath` (lib/hr/payroll-format).
+ */
+function withAsked(path: string, asked: Record<string, string | false | undefined>): string {
+  const query = Object.entries(asked).flatMap(([name, value]) => (value ? [`${name}=${encodeURIComponent(value)}`] : [])).join('&');
+  return query ? `${path}?${query}` : path;
+}
+type RunRef = Parameters<typeof runPath>[0];
+export const PAYROLL_PATH = '/hr/payroll';
+/** `of`: the month that the inputs are about, where a leaver or an extra run pays several. */
+export const runPartPath = (run: RunRef, { part, person, of }: { part: RunPart; person?: string; of?: string }) => withAsked(runPath(run), { part, open: person, of });
+/** `slip`: the person, or the id of the payslip where somebody has more than one in the run. */
+export const payslipPath = (run: RunRef, slip: string) => runPartPath(run, { part: 'Payslips', person: slip });
+export const trialPath = (month?: string) => withAsked('/hr/payroll/trial', { month });
+
+/** `month`: the one for which the pay is missing, or that is asked about before the start. */
+export const salaryPath = (employeeId: string, month?: string) => `${employeePath(employeeId, 'salary')}${month ? `&month=${month}` : ''}`;
+export const payslipsPath = (employeeId: string) => employeePath(employeeId, 'payslips');
+export const bankPath = (employeeId: string) => employeePath(employeeId, 'bank');
+export const coversPath = ({ month, onlyOpen }: { month?: string; onlyOpen?: boolean } = {}) => withAsked('/hr/payroll/covers', { month, show: onlyOpen && 'open' });
+export const CHANGES_PATH = '/hr/payroll/changes';
+export const ADVANCES_PATH = '/hr/advances';
+export const advancePath = (id: string) => withAsked(ADVANCES_PATH, { open: id });
+
+export const DUES_PATH = '/hr/statutory';
+/** Such as PF-2027-01. */
+export const duePath = (id: string) => withAsked(DUES_PATH, { open: id });
+/** Months as YYYY-MM. */
+export const payReportPath = (report: PayReport, { from, to, shopId, search }: { from?: string; to?: string; shopId?: string; search?: string } = {}) => withAsked(`/hr/reports/${report}`, { from, to, shop: shopId, search });
+export const PAY_PARTS_PATH = '/hr/payroll/components';
+export const paySetupPath = (month?: string) => withAsked('/hr/payroll/setup', { month });
+export const openingPath = ({ month, onlyMissing }: { month?: string; onlyMissing?: boolean } = {}) => withAsked('/hr/payroll/opening', { month, show: onlyMissing && 'missing' });
+export const openingImportPath = (month?: string) => withAsked('/hr/payroll/opening/import', { month });

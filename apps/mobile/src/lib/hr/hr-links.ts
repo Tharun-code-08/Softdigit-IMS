@@ -1,9 +1,12 @@
 import { DAY, ID, MONTH, PERSON_AND_DAY } from '@/lib/hr/address';
 import { HR_APPROVAL_KINDS } from '@/lib/hr/approval-counts';
 import { GROUP_NAMES } from '@/lib/hr/attendance-day';
+import { DUE_KINDS } from '@/lib/hr/due-text';
 import { HR_HISTORY_KINDS } from '@/lib/hr/history-types';
 import { OPEN_KINDS } from '@/lib/hr/month-types';
 import { NOTICE_STATES } from '@/lib/hr/notice-types';
+import type { PayReport } from '@/lib/hr/pay-types';
+import { RUN_PARTS } from '@/lib/hr/payroll-format';
 import type { ReportName } from '@/lib/hr/report-text';
 import { SELFIE_SHOWS } from '@/lib/hr/selfie-check';
 
@@ -27,6 +30,11 @@ const typedIn = (ask: Ask, name: string) => {
   const typed = ask(name, TYPED);
   return typed && encodeURIComponent(typed);
 };
+/** What the company owes for a month, a half-year or a year, such as PF-2027-01. */
+const DUE = /^[A-Z]{2,20}-20\d\d-(0[1-9]|1[0-2])$/;
+/** The salary register and the cost by shop are one page here. Their period is in months. */
+const payReportRoute = (report: PayReport) => (ask: Ask) =>
+  withQuery('/hr/pay-report', { report, from: ask('from', MONTH), to: ask('to', MONTH), shop: ask('shop', ID), search: typedIn(ask, 'search') });
 /** The reports are one page here, which begins with the first one the company has. A day that is open over one is a page of its own. */
 const reportRoute = (report?: ReportName) => (ask: Ask) => {
   const [person, date] = (ask('open', PERSON_AND_DAY) ?? '').split(':');
@@ -86,7 +94,32 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/employees\/new$/, route: () => '/hr/employee-form' },
   { address: /^\/hr\/employees\/import$/, route: () => '/hr/employee-import' },
   { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})\/edit$/, route: (_ask, id) => withQuery('/hr/employee-form', { id }) },
-  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})$/, route: (ask, id) => employeeRoute(ask('tab', /^[a-z]+$/), id) },
+  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})$/, route: (ask, id) => employeeRoute(ask, id) },
+
+  // Payroll: the runs. `open` names a person, or a payslip where somebody has more than one in the run.
+  {
+    address: /^\/hr\/payroll$/,
+    route: (ask) => (ask('leaver', ['choose']) ? '/hr/payroll-leaver' : only('/hr/payroll-leaver', { person: ask('leaver', ID) })) ?? '/hr/payroll',
+  },
+  {
+    address: /^\/hr\/payroll\/runs\/([A-Za-z0-9-]{1,64})$/,
+    route: (ask, id) => only('/hr/payslip', { run: ask('part', ['Payslips']) && id, person: ask('open', ID) })
+      ?? withQuery('/hr/payroll-run', { id, part: ask('part', RUN_PARTS), person: ask('open', ID), of: ask('of', MONTH) }),
+  },
+  { address: /^\/hr\/payroll\/trial$/, route: (ask) => withQuery('/hr/payroll-trial', { month: ask('month', MONTH) }) },
+  // Payroll: the pay of people. In a company without the new payroll the pay lines of a person are the page Salary too.
+  { address: /^\/hr\/payroll\/structures$/, route: (ask) => only('/hr/employee-salary', { id: ask('employee', ID) }, { month: ask('month', MONTH) }) ?? '/hr/pay-structures' },
+  { address: /^\/hr\/payroll\/covers$/, route: (ask) => withQuery('/hr/pay-covers', { month: ask('month', MONTH), show: ask('show', ['open']) }) },
+  { address: /^\/hr\/payroll\/changes$/, route: () => '/hr/pay-changes' },
+  { address: /^\/hr\/advances$/, route: (ask) => only('/hr/pay-advance', { id: ask('open', ID) }) ?? withQuery('/hr/pay-advances', { show: ask('show', ['all']) }) },
+  // Payroll: the setup, the dues and the reports.
+  { address: /^\/hr\/statutory$/, route: (ask) => only('/hr/pay-due', { id: ask('open', DUE) }) ?? withQuery('/hr/pay-dues', { kind: ask('kind', Object.keys(DUE_KINDS)) }) },
+  { address: /^\/hr\/reports\/salary-register$/, route: payReportRoute('salary-register') },
+  { address: /^\/hr\/reports\/cost-by-shop$/, route: payReportRoute('cost-by-shop') },
+  { address: /^\/hr\/payroll\/components$/, route: () => '/hr/pay-parts' },
+  { address: /^\/hr\/payroll\/setup$/, route: (ask) => withQuery('/hr/pay-setup', { month: ask('month', MONTH) }) },
+  { address: /^\/hr\/payroll\/opening$/, route: (ask) => withQuery('/hr/pay-opening', { month: ask('month', MONTH), show: ask('show', ['missing']) }) },
+  { address: /^\/hr\/payroll\/opening\/import$/, route: (ask) => withQuery('/hr/pay-opening-import', { month: ask('month', MONTH) }) },
 
   // The settings of HR. Those of leave and the privacy notice stand with their parts.
   { address: /^\/hr\/settings(?:\/company)?$/, route: () => '/hr/company-settings' },
@@ -94,12 +127,43 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/settings\/roles$/, route: () => '/hr/roles' },
 ];
 
-/** The tabs of a record are pages of their own here. Pay has none yet. Any other tab is the record itself, as on the website. */
-function employeeRoute(tab: string | undefined, id: string): string | null {
+/**
+ * Pages of payroll whose address is agreed and that are not built yet: a link to one opens on the website. Whoever builds a page takes its
+ * line out, and every link to it opens here. hr-links.test.ts holds this list to the files in app/(app)/hr.
+ */
+export const NOT_BUILT: ReadonlySet<string> = new Set([
+  // The runs.
+  '/hr/payroll-run',
+  '/hr/payslip',
+  '/hr/payroll-leaver',
+  '/hr/payroll-trial',
+  // The pay of people.
+  '/hr/employee-salary',
+  '/hr/employee-payslips',
+  '/hr/employee-bank',
+  '/hr/pay-structures',
+  '/hr/pay-covers',
+  '/hr/pay-changes',
+  '/hr/pay-advances',
+  '/hr/pay-advance',
+  // The setup, the dues and the reports.
+  '/hr/pay-dues',
+  '/hr/pay-due',
+  '/hr/pay-report',
+  '/hr/pay-parts',
+  '/hr/pay-setup',
+  '/hr/pay-opening',
+  '/hr/pay-opening-import',
+]);
+
+/** The tabs of a record are pages of their own here. Any other tab is the record itself, as on the website. */
+function employeeRoute(ask: Ask, id: string): string {
+  const tab = ask('tab', /^[a-z]+$/);
   switch (tab) {
-    case 'job': case 'leave': case 'login': case 'documents': return withQuery(`/hr/employee-${tab}`, { id });
+    case 'job': case 'leave': case 'login': case 'documents': case 'payslips': case 'bank': return withQuery(`/hr/employee-${tab}`, { id });
+    // A run names the month for which the pay is missing.
+    case 'salary': return withQuery('/hr/employee-salary', { id, month: ask('month', MONTH) });
     case 'history': return withQuery('/hr/history', { person: id });
-    case 'salary': case 'payslips': case 'bank': return null;
     default: return withQuery('/hr/employee', { id });
   }
 }
@@ -131,6 +195,12 @@ export function isHrLink(link: unknown): boolean {
 
 /** The page of this app for an HR address of the website, or null when it has none yet. */
 export function hrRouteFor(link: string): string | null {
+  const route = agreedRouteFor(link);
+  return route !== null && NOT_BUILT.has(route.split('?')[0]) ? null : route;
+}
+
+/** The same, also for a page that is agreed and not built yet. Only for the tests: nothing may open it. */
+export function agreedRouteFor(link: string): string | null {
   const [address, query = ''] = link.trim().split('#')[0].split('?');
   const said = new Map(query.split('&').map((part) => {
     const [name, value = ''] = part.split('=');
