@@ -108,13 +108,26 @@ const addedByThem = (scope: CrmScope) => ({ OR: [{ shopId: { in: scope.shopIds }
 /** People are seen through their leads, also through one in the Bin (only the enquiry was deleted, not the person), through their deals, and by whoever added them. */
 export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => (scope.company ? { companyId: scope.companyId } : {
   companyId: scope.companyId,
-  OR: [{ leads: { some: theirLeads(scope) } }, { deals: { some: visibleDeals(scope) } }, addedByThem(scope)],
+  OR: [{ leads: { some: theirLeads(scope) } }, { deals: { some: visibleDeals(scope) } }, { dealRoles: { some: { deal: visibleDeals(scope) } } }, addedByThem(scope)],
 });
 
 /** Companies are seen through their people, and by whoever added them. Whom of its people they see is decided for each. */
 export const visibleOrganisations = (scope: CrmScope): Prisma.CrmOrganisationWhereInput => (scope.company ? { companyId: scope.companyId } : {
   companyId: scope.companyId,
   OR: [{ contacts: { some: visibleContacts(scope) } }, addedByThem(scope)],
+});
+
+/**
+ * The tasks this person may see: their own, those they gave to others, and every one of a shop where they see all leads.
+ * None that hangs on a record in the Bin. What it hangs on is told only to whoever may open that (`tasks.service.ts`).
+ */
+export const visibleTasks = (scope: CrmScope): Prisma.CrmTaskWhereInput => ({
+  companyId: scope.companyId,
+  AND: [
+    { OR: [{ leadId: null }, { lead: { deletedAt: null } }] },
+    { OR: [{ dealId: null }, { deal: { deletedAt: null } }] },
+    scope.company ? {} : { shopId: { in: scope.shopIds }, OR: [{ assigneeId: { in: [scope.userId, ...scope.teamUserIds] } }, { createdById: scope.userId }, { shopId: { in: scope.seenShopIds } }] },
+  ],
 });
 
 /** What is in the Bin of the shops this person manages. The same condition fits leads and deals. */

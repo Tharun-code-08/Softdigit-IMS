@@ -111,7 +111,21 @@ export type Summary = { open: number; today: number; overdue: number; qualified:
 export type CheckAnswer = { valid: boolean; leads: Lead[]; colleague: boolean; knownElsewhere: boolean };
 
 export type FollowUp = { id: string; dueAt: string; body: string | null };
-export type MyDay = { overdue: (Lead & { followUp: FollowUp | null })[]; today: (Lead & { followUp: FollowUp | null })[]; fresh: Lead[] };
+export type MyDay = { overdue: (Lead & { followUp: FollowUp | null })[]; today: (Lead & { followUp: FollowUp | null })[]; fresh: Lead[]; tasks: { overdue: Task[]; today: Task[] } };
+
+export type TaskRepeat = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
+export type Task = {
+  id: string; title: string; note: string | null; dueAt: string; repeat: TaskRepeat; doneAt: string | null; createdAt: string;
+  assignee: Named | null; createdBy: Named | null; shop: Named;
+  /** What it hangs on, when this person may open that. */
+  about: { kind: 'lead' | 'deal' | 'person' | 'company'; id: string; name: string } | null;
+  mayDelete: boolean;
+};
+/** The one record a task hangs on. */
+export type TaskOf = { leadId: string } | { dealId: string } | { contactId: string } | { organisationId: string };
+export type TaskQuery = { of: 'mine' | 'given' | 'all'; done?: boolean; limit?: number; leadId?: string; dealId?: string; contactId?: string; organisationId?: string };
+export type NewTask = { title: string; note?: string; dueAt: string; repeat: TaskRepeat; assigneeId: string } & (TaskOf | { shopId: string });
+export type TaskChanges = { title?: string; note?: string | null; dueAt?: string; repeat?: TaskRepeat; assigneeId?: string; done?: boolean };
 
 export type PersonRow = {
   id: string;
@@ -238,7 +252,7 @@ export type Deal = {
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; stock?: string | null };
 export type DealEvent = {
   id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
-  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string };
+  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null };
   actor: string | null; createdAt: string;
 };
 /** One action on many records: each is done by the rules of one, and a refused one says why. */
@@ -248,7 +262,11 @@ export type BatchResult = { done: number; skipped: { id: string; name: string | 
 export type BinOf = 'leads' | 'deals';
 export type BinRow = { id: string; name: string; text: string; shop: Named | null; deletedAt: string; deletedBy: string | null; goneOn: string };
 export type DealQuotation = { id: string; number: string; status: string; total: string | null; validUntil: string | null; refused: boolean; expired: boolean; order: { id: string; number: string; status: string } | null };
-export type DealDetail = Deal & { items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
+export type DealRole = 'DECIDES' | 'PAYS' | 'USES' | 'OTHER';
+export type DealPerson = { id: string; name: string; phone: string | null; role: DealRole | null; main: boolean };
+/** A field and its values before and after, as the history tells them. */
+export type FieldChange = { field: string; from: string | number | boolean | null; to: string | number | boolean | null };
+export type DealDetail = Deal & { people: DealPerson[]; items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
 export type DealColumn = { key: string; name: string; kind: StageKind; chance: number; active: boolean; count: number; value: string | null; deals: Deal[] };
 export type DealBoard = { pipeline: { key: string; name: string }; stages: DealColumn[] };
 export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; stage?: string; closed?: boolean };
@@ -400,4 +418,5 @@ export type CrmCalendar = {
   timeZone: string;
   followUps: { id: string; leadId: string; day: string; dueAt: string; done: boolean; name: string; note: string | null; owner: string | null }[];
   deals: { id: string; day: string; title: string; value: string | null; owner: string | null }[];
+  tasks: { id: string; day: string; title: string; done: boolean; owner: string | null }[];
 };

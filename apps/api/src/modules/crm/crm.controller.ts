@@ -11,6 +11,7 @@ import { oneFileUpload } from '../../common/upload/one-file-upload';
 import { toCsv } from '../data-import/import-files';
 import { ChangeFollowUpDto, PlanFollowUpDto, RecordCallDto, VerifyLeadDto, WriteNoteDto } from './activities/activities.dto';
 import { ActivitiesService } from './activities/activities.service';
+import { TasksService } from './tasks/tasks.service';
 import { ConvertLeadDto, LeadQuotationDto } from './convert/convert.dto';
 import { ConvertService } from './convert/convert.service';
 import { CrmImportService, MOST_BYTES, tooLarge } from './imports/crm-import.service';
@@ -53,6 +54,7 @@ export class CrmController {
   constructor(
     private readonly leads: LeadsService,
     private readonly activities: ActivitiesService,
+    private readonly tasks: TasksService,
     private readonly converting: ConvertService,
     private readonly setups: CrmSetupService,
     private readonly imports: CrmImportService,
@@ -99,8 +101,9 @@ export class CrmController {
 
   @RequirePermission('crm_lead:read')
   @Get('my-day')
-  myDay(@CurrentUser() user: RequestUser) {
-    return this.activities.myDay(user);
+  async myDay(@CurrentUser() user: RequestUser) {
+    const [day, tasks] = await Promise.all([this.activities.myDay(user), this.tasks.ofToday(user)]);
+    return { ...day, tasks };
   }
 
   @RequirePermission('crm_lead:read')

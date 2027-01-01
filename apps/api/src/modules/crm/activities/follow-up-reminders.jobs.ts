@@ -39,14 +39,18 @@ export class FollowUpReminders {
     private readonly outbox: OutboxService,
   ) {}
 
-  /** Tells the owners of leads whose follow-up is due. Each follow-up once: the mark and the notice are one transaction. */
+  /** Tells the owners of leads whose follow-up is due, and whoever has a task to do. Each once: the mark and the notice are one transaction. */
   async run(now = new Date()): Promise<number> {
     const due = { type: 'FOLLOW_UP' as const, doneAt: null, remindedAt: null, dueAt: { lte: now, gte: new Date(now.getTime() - TOO_LATE) }, lead: { deletedAt: null } };
-    const companies = await TenantContext.runWithSystemAccess(() => this.prisma.crmActivity.findMany({ where: due, distinct: ['companyId'], select: { companyId: true } }));
+    const tasks = { doneAt: null, remindedAt: null, dueAt: due.dueAt, AND: [{ OR: [{ leadId: null }, { lead: { deletedAt: null } }] }, { OR: [{ dealId: null }, { deal: { deletedAt: null } }] }] };
+    const companies = await TenantContext.runWithSystemAccess(async () => {
+      const found = await Promise.all([this.prisma.crmActivity.findMany({ where: due, distinct: ['companyId'], select: { companyId: true } }), this.prisma.crmTask.findMany({ where: tasks, distinct: ['companyId'], select: { companyId: true } })]);
+      return [...new Set(found.flat().map((one) => one.companyId))];
+    });
     let sent = 0;
-    for (const { companyId } of companies) {
+    for (const companyId of companies) {
       try {
-        sent += await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () => this.remind(companyId, due));
+        sent += await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => (await this.remind(companyId, due)) + (await this.remindOfTasks(companyId, tasks)));
       } catch (error) {
         this.logger.error(`Reminders of company ${companyId} failed: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -54,14 +58,34 @@ export class FollowUpReminders {
     return sent;
   }
 
-  private async remind(companyId: string, due: object): Promise<number> {
-    const rows = await this.prisma.crmActivity.findMany({ where: { companyId, ...due }, take: 500, select: { id: true, body: true, createdById: true, lead: { select: { id: true, ownerId: true, shopId: true, statusKind: true, contact: { select: { name: true } } } } } });
-    // Somebody who left the shop is not told about its leads any more.
+  private async remindOfTasks(companyId: string, due: object): Promise<number> {
+    const rows = await this.prisma.crmTask.findMany({ where: { companyId, ...due }, take: 500, select: { id: true, title: true, note: true, assigneeId: true, shopId: true } });
+    const worksIn = this.workers(companyId);
+    let sent = 0;
+    for (const { id, title, note, assigneeId, shopId } of rows) {
+      const tell = assigneeId !== null && (await worksIn(assigneeId, shopId));
+      await this.prisma.$transaction(async (tx) => {
+        const marked = await tx.crmTask.updateMany({ where: { id, remindedAt: null, doneAt: null }, data: { remindedAt: new Date() } });
+        if (marked.count === 0 || !tell) return;
+        await this.outbox.emit(tx, { eventType: 'crm.task-due', eventVersion: 1, aggregateType: 'crm_task', aggregateId: id, companyId, payload: { userId: assigneeId, taskId: id, title, ...(note ? { note } : {}) } });
+        sent += 1;
+      });
+    }
+    return sent;
+  }
+
+  /** Somebody who left the shop is not told about its work any more. */
+  private workers(companyId: string): (userId: string, shopId: string) => Promise<boolean> {
     const able = new Map<string, Set<string>>();
-    const worksIn = async (userId: string, shopId: string) => {
+    return async (userId, shopId) => {
       if (!able.has(shopId)) able.set(shopId, new Set((await assignees(this.prisma, companyId, shopId)).map((one) => one.id)));
       return able.get(shopId)!.has(userId);
     };
+  }
+
+  private async remind(companyId: string, due: object): Promise<number> {
+    const rows = await this.prisma.crmActivity.findMany({ where: { companyId, ...due }, take: 500, select: { id: true, body: true, createdById: true, lead: { select: { id: true, ownerId: true, shopId: true, statusKind: true, contact: { select: { name: true } } } } } });
+    const worksIn = this.workers(companyId);
     let sent = 0;
     for (const { id, body, createdById, lead } of rows) {
       const userId = lead.ownerId ?? createdById;

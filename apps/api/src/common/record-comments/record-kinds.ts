@@ -17,6 +17,7 @@ export const RECORD_KINDS = {
   'sales-orders': { type: 'SALES_ORDER', permission: 'shop:read', module: 'sales' },
   'delivery-notes': { type: 'DELIVERY_NOTE', permission: 'shop:read', module: 'dispatch' },
   'crm/leads': { type: 'LEAD', permission: 'crm_lead:read', module: 'crm' },
+  'crm/deals': { type: 'DEAL', permission: 'crm_lead:read', module: 'crm' },
 } as const satisfies Record<string, { type: CommentedRecordType; permission: string; orPermission?: string; module: string }>;
 
 export type RecordKind = keyof typeof RECORD_KINDS;

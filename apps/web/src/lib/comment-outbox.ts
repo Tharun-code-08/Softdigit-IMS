@@ -7,7 +7,7 @@ import { useAuthStore } from '@/store/authStore';
  * closing a dialog or a failed upload loses nothing.
  */
 
-export type CommentDraftValue = { key: string; body: string; files: { key: string; file: File }[] };
+export type CommentDraftValue = { key: string; body: string; files: { key: string; file: File }[]; /** People named in the text, who are told. */ mentions?: { id: string; name: string }[] };
 export type { RecordKind };
 
 export const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -94,10 +94,13 @@ export async function postComment(
   if (isEmptyDraft(draft)) return { sent: false, failed: 0 };
   let comment: RecordComment;
   try {
+    // Whoever was named and then taken out of the text is not told.
+    const named = (draft.mentions ?? []).filter((one) => draft.body.includes(`@${one.name}`)).map((one) => one.id);
     comment = await recordCommentsApi.add(kind, recordId, {
       key: draft.key,
       body: draft.body.trim(),
       files: draft.files.map(({ key, file }) => ({ key, name: file.name, size: file.size })),
+      ...(named.length > 0 ? { mentions: [...new Set(named)] } : {}),
     });
   } catch (error) {
     keepDraft(kind, recordId, draft);

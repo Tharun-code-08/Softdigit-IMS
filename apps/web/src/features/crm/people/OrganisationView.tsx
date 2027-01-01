@@ -8,6 +8,7 @@ import { useCrmAccess } from '../access';
 import { Facts, Panel } from '../components/bits';
 import { isNotFound, useOrganisation, useSetup } from '../hooks';
 import type { OrganisationDetail } from '../types';
+import { TasksCard } from '../tasks/Tasks';
 import { AddDialog, ChangeCompany } from './forms';
 import { SalesParts, ServiceParts, inShort } from './Parts';
 
@@ -43,6 +44,7 @@ function View({ company }: { company: OrganisationDetail }) {
             )}
           </Panel>
           <SalesParts parts={company.parts} setup={setup} many />
+          <TasksCard of={{ organisationId: company.id }} shopId={company.shop?.id ?? null} />
         </div>
         <div className="min-w-0 space-y-4">
           <Panel title="Company">

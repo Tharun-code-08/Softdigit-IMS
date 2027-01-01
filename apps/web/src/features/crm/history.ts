@@ -1,6 +1,7 @@
-import type { Activity, LeadEvent, Setup, TimelineEntry } from './types';
-import { whenText } from './when';
-import { OUTCOMES } from './words';
+import { money } from './deals/DealList';
+import type { Activity, FieldChange, LeadEvent, Setup, TimelineEntry } from './types';
+import { plainDayText, whenText } from './when';
+import { OUTCOMES, statusName } from './words';
 
 /** What happened to a quotation, by the state it was told in. */
 export const QUOTED: Record<string, (number: string) => string> = {
@@ -28,11 +29,27 @@ export type HistoryItem = {
 
 const TAKEN_BACK: Record<string, string> = { label: 'Label taken back', points: 'Points taken back', owner: 'Assignment taken back', answers: 'AI answers taken back', task: 'Automatic follow-up taken back' };
 const text = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
-const FIELD: Record<string, string> = { need: 'need', productGroup: 'product group', quantity: 'quantity', budget: 'budget', neededBy: 'needed by', name: 'name', phone: 'phone', email: 'email', city: 'city', organisationId: 'company' };
+const FIELD: Record<string, string> = { need: 'need', productGroup: 'product group', quantity: 'quantity', budget: 'budget', neededBy: 'needed by', name: 'name', phone: 'phone', email: 'email', city: 'city', organisationId: 'company', organisation: 'company', gstin: 'GSTIN' };
 
 function fieldNames(setup: Setup | undefined, fields: string): string {
   const own = [...(setup?.document.fields ?? []), ...(setup?.document.questions ?? [])];
   return fields.split(', ').map((key) => FIELD[key] ?? own.find((one) => one.key === key)?.label ?? key).join(', ');
+}
+
+/** One value of a change, as a person reads it. */
+export function valueText(value: FieldChange['to'], type?: string): string {
+  if (value === null) return 'empty';
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (type === 'money') return money(String(value));
+  return type === 'date' ? plainDayText(String(value)) : String(value);
+}
+
+function changesText(setup: Setup | undefined, changes: FieldChange[]): string {
+  const typeOf = (key: string) => (key === 'budget' ? 'money' : key === 'neededBy' ? 'date' : setup?.document.fields.find((one) => one.key === key)?.type);
+  return changes.map(({ field, from, to }) => {
+    const name = fieldNames(setup, field);
+    return `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${valueText(from, typeOf(field))} → ${valueText(to, typeOf(field))}`;
+  }).join('\n');
 }
 
 function ofActivity(one: Activity): Pick<HistoryItem, 'icon' | 'title' | 'text'> {
@@ -57,15 +74,15 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
   switch (one.type) {
     case 'CREATED': return { icon: 'added', title: data.importId ? 'Lead imported' : 'Lead added', text: [text(data.source), text(data.need) && `“${text(data.need)}”`].filter(Boolean).join(': ') };
     case 'ENQUIRED_AGAIN': return { icon: 'added', title: 'Enquired again', text: [text(data.source), text(data.need) && `“${text(data.need)}”`].filter(Boolean).join(': ') };
-    case 'OWNER': return { icon: 'person', title: text(data.to) ? `Given to ${text(data.to)}` : 'Put back to the unassigned leads', text: rule };
+    case 'OWNER': return { icon: 'person', title: text(data.to) ? `Given to ${text(data.to)}` : 'Put back to the unassigned leads', text: [text(data.from) && `Before: ${text(data.from)}`, rule].filter(Boolean).join('. ') };
     case 'SHOP': return { icon: 'person', title: `Given to the shop ${text(data.to)}`, text: '' };
-    case 'STATUS': return { icon: 'status', title: 'Status changed', text: [text(data.reason), one.rule ?? ''].filter(Boolean).join('. ') };
+    case 'STATUS': return { icon: 'status', title: 'Status changed', text: [one.fromStatusKey ? `Before: ${statusName(setup, one.fromStatusKey)}` : '', text(data.reason), one.rule ?? ''].filter(Boolean).join('. ') };
     case 'UNDO': return { icon: 'status', title: TAKEN_BACK[text(data.what)] ?? 'Status taken back', text: '' };
     case 'CHANGED': {
       if (data.label) return { icon: 'change', title: `Label added: ${text(data.label)}`, text: one.rule ?? '' };
       if (data.unlabel) return { icon: 'change', title: `Label taken off: ${text(data.unlabel)}`, text: '' };
       if (data.points !== undefined) return { icon: 'change', title: `Points ${Number(data.points) > 0 ? '+' : ''}${text(data.points)}`, text: one.rule ?? '' };
-      return { icon: 'change', title: data.ai ? 'Filled in by the AI' : 'Details changed', text: fieldNames(setup, text(data.fields)) };
+      return { icon: 'change', title: data.ai ? 'Filled in by the AI' : 'Details changed', text: Array.isArray(data.changes) && data.changes.length > 0 ? changesText(setup, data.changes as FieldChange[]) : fieldNames(setup, text(data.fields)) };
     }
     case 'CONVERTED': return { icon: 'customer', title: 'Made a customer', text: [text(data.customer), text(data.code) && `(${text(data.code)})`].filter(Boolean).join(' ') };
     case 'QUOTATION': return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: '' };

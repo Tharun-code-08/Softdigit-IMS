@@ -42,6 +42,37 @@ describe('the deal page', () => {
     expect(region('What happened')).toHaveTextContent('Priya S made this deal in New');
   });
 
+  it('tells a colleague who is named in a comment', async () => {
+    answerGet(api.get, { ...answers(), [`/crm/shops/${SHOP.id}/staff`]: [{ id: ME, name: 'Priya S' }, { id: 'u-arun', name: 'Arun M' }] });
+    open();
+    await loaded();
+    const field = await screen.findByPlaceholderText(/Type @ to tell a colleague/);
+    fireEvent.change(field, { target: { value: 'Please price this @ar' } });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Tell a colleague' })).getByRole('button', { name: 'Arun M' }));
+    expect(field).toHaveValue('Please price this @Arun M ');
+    api.post.mockResolvedValue(ok({ id: 'c-1', files: [] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/d-chairs/comments', expect.objectContaining({ body: 'Please price this @Arun M', mentions: ['u-arun'] })));
+  });
+
+  it('keeps who has a say in the deal', async () => {
+    now = dealDetail({ people: [{ id: 'c-anu', name: 'Anu', phone: null, role: 'PAYS', main: false }] });
+    answerGet(api.get, { ...answers(), '/crm/people': { items: [{ id: 'c-kavi', name: 'Kavi', organisation: null, shop: SHOP }, { id: 'c-far', name: 'Kavitha', organisation: null, shop: { id: 's-other', name: 'Other' } }], total: 2, page: 1, limit: 25 } });
+    api.put.mockResolvedValue(ok(dealDetail()));
+    open();
+    await loaded();
+    const people = region('People in this deal');
+    // The main contact is always there, also without a role.
+    expect(within(people).getAllByRole('link').map((one) => one.textContent)).toEqual(['Ravi Kumar', 'Anu']);
+    choose(within(people).getByRole('combobox', { name: 'What Ravi Kumar does' }), 'Decides');
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/crm/deals/d-chairs/contacts/c-ravi', { role: 'DECIDES' }));
+    fireEvent.click(within(people).getByRole('button', { name: 'Add person' }));
+    fireEvent.change(within(people).getByLabelText('Find a person'), { target: { value: 'kav' } });
+    fireEvent.click(await within(people).findByRole('button', { name: 'Kavi' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/crm/deals/d-chairs/contacts/c-kavi', { role: 'OTHER' }));
+    expect(within(people).queryByRole('button', { name: 'Kavitha' })).toBeNull();
+  });
+
   it('saves only what was changed, so the worth still follows the products', async () => {
     open();
     await loaded();

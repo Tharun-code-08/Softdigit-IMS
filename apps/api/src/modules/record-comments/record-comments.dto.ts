@@ -32,6 +32,13 @@ export class AddCommentDto {
   @ValidateNested({ each: true })
   @Type(() => CommentFileDto)
   files?: CommentFileDto[];
+
+  /** People named in the text, who get a notice. On leads and deals. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsUUID(undefined, { each: true })
+  mentions?: string[];
 }
 
 export type FileDto = {

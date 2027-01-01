@@ -25,6 +25,8 @@ type Props = {
   recordId: string;
   /** Where the approval's own comments are already on screen. */
   hideApproval?: boolean;
+  /** Who can be told with an @ in a comment. */
+  people?: { id: string; name: string }[];
 };
 
 /** The internal comments and files of one saved record. */
@@ -33,7 +35,7 @@ export function CommentsPanel(props: Props) {
   return <Panel key={`${props.kind}:${props.recordId}`} {...props} />;
 }
 
-function Panel({ kind, recordId, hideApproval }: Props) {
+function Panel({ kind, recordId, hideApproval, people }: Props) {
   const comments = useRecordComments(kind, recordId);
   const actions = useRecordCommentActions(kind, recordId);
   const [draft, setDraft] = useState(() => keptDraft(kind, recordId) ?? emptyDraft());
@@ -81,7 +83,7 @@ function Panel({ kind, recordId, hideApproval }: Props) {
           ))}
         </ul>
       )}
-      <CommentDraft value={draft} onChange={write} disabled={actions.post.isPending} />
+      <CommentDraft value={draft} onChange={write} disabled={actions.post.isPending} people={people} />
       {problem && (
         <p role="alert" className="text-sm text-destructive">
           {problem}

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
+import { Card } from '@/components/ui/card';
 import { EmptyState, PageHeader, QueryErrorLine, QueryState } from '@/components/shared';
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Button } from '@/components/ui/button';
@@ -11,13 +13,16 @@ import { useCrmAccess } from '@/features/crm/access';
 import { Due, Facts, Panel } from '@/features/crm/components/bits';
 import { DealForm, type DealValues } from '@/features/crm/deals/DealForm';
 import { money } from '@/features/crm/deals/DealList';
+import { DEAL_ROLE, DealPeople } from '@/features/crm/deals/DealPeople';
 import { DealQuotations } from '@/features/crm/deals/DealQuotations';
+import { TasksCard } from '@/features/crm/tasks/Tasks';
+import { useStaff } from '@/features/crm/tasks/hooks';
 import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
 import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
 import { plainDayText, whenText } from '@/features/crm/when';
 import { DeleteDeal } from '@/features/crm/many/DeleteOne';
-import { QUOTED } from '@/features/crm/history';
+import { QUOTED, valueText } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
 
@@ -44,6 +49,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
   const move = useStageMove(setup);
   const navigate = useNavigate();
   const [changing, setChanging] = useState(false);
+  const staff = useStaff(deal.shop.id, setup?.document.features.comments === true);
   const who = deal.contact.organisation ?? deal.contact.name;
   const reason = setup?.document.lostReasons.find((one) => one.key === deal.lostReason)?.name ?? deal.lostReason;
   const nameOf = (key: string | null) => stagesOf(setup, deal.pipelineKey).find((one) => one.key === key)?.name ?? key ?? '';
@@ -105,13 +111,17 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
             )}
           </Panel>
           <DealQuotations deal={deal} setup={setup} />
+          <TasksCard of={{ dealId: deal.id }} shopId={deal.shop.id} />
         </div>
-        <div className="min-w-0">
+        <div className="min-w-0 space-y-4">
+          <DealPeople deal={deal} mayWrite={access.write} />
+          {setup?.document.features.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/deals" recordId={deal.id} people={staff.data} /></Card> : null}
           <Panel title="What happened">
             <ol className="space-y-3 text-sm">
               {[...deal.events].reverse().map((event) => (
                 <li key={event.id}>
                   <p>{said(event, deal, setup)}</p>
+                  {event.data.changes?.length ? <p className="whitespace-pre-line text-muted-foreground wrap-anywhere">{event.data.changes.map((one) => `${valueText(one.from, TYPE[one.field])} → ${valueText(one.to, TYPE[one.field])}`).join('\n')}</p> : null}
                   <p className="text-xs text-muted-foreground">{whenText(event.createdAt)}</p>
                 </li>
               ))}
@@ -134,6 +144,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
   );
 }
 
+const TYPE: Record<string, string> = { value: 'money', expectedOn: 'date' };
 const WORDS: Record<string, string> = { title: 'the name', expectedOn: 'the expected date', value: 'the worth', items: 'the products' };
 
 function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): string {
@@ -153,7 +164,8 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
     const from = stagesOf(setup, deal.pipelineKey).find((one) => one.key === event.fromStageKey)?.name ?? event.fromStageKey;
     return `${actor} moved it from ${from} to ${event.stageName}`;
   }
-  if (event.data.owner !== undefined) return event.data.owner ? `${actor} gave it to ${event.data.owner}` : `${actor} left it with nobody`;
+  if (event.data.owner !== undefined) return `${event.data.owner ? `${actor} gave it to ${event.data.owner}` : `${actor} left it with nobody`}${event.data.ownerFrom ? `. Before: ${event.data.ownerFrom}` : ''}`;
+  if (event.data.person) return event.data.role ? `${actor} noted for ${event.data.person}: ${DEAL_ROLE[event.data.role].toLowerCase()}` : `${actor} took ${event.data.person} off the deal`;
   return `${actor} changed ${(event.data.fields ?? '').split(', ').map((field) => WORDS[field] ?? field).join(', ')}`;
 }
 

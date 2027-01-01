@@ -71,7 +71,7 @@ const day = (value: unknown) => (value ? new Date(String(value)) : null);
  * Puts the CRM of a file into an empty company, with new ids. Shops and customers have theirs already.
  * Somebody who is not a member of the company owns and wrote nothing in it. Returns the new id of each lead.
  */
-export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string, payload: Partial<CrmBackup>, { shops, customers, products }: { shops: Ids; customers: Ids; products: Ids }): Promise<Map<string, string>> {
+export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string, payload: Partial<CrmBackup>, { shops, customers, products }: { shops: Ids; customers: Ids; products: Ids }): Promise<{ leads: Map<string, string>; deals: Map<string, string> }> {
   const list = (entity: CrmEntity) => payload[entity] ?? [];
   const newIds = (entity: CrmEntity) => new Map(list(entity).map((row) => [String(row.id), randomUUID() as string]));
   const [people, points, organisations, contacts, imports, leads] = (['crmPeople', 'crmContactPoints', 'crmOrganisations', 'crmContacts', 'crmImports', 'crmLeads'] as const).map(newIds);
@@ -163,7 +163,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     dealId: to(dealIds, row.dealId), type: row.type, pipelineKey: row.pipelineKey, fromStageKey: row.fromStageKey ?? null, stageKey: row.stageKey, stageName: row.stageName, stageKind: row.stageKind, chance: Number(row.chance),
     value: row.value ?? null, shopId: to(shops, row.shopId), ownerId: member(row.ownerId), data: row.data ?? {}, actorId: member(row.actorId), sourceKey: row.sourceKey ?? null, createdAt: day(row.createdAt) ?? new Date(), autoSeenAt: seen,
   })));
-  return leadIds;
+  return { leads: leadIds, deals: dealIds };
 }
 
 /** An import marks what it wrote with its own id, and taking it back looks for that mark. */

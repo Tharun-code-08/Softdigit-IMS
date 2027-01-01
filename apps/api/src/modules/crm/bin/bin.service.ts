@@ -196,7 +196,9 @@ export class BinService {
     await tx.$queryRaw`SELECT 1 FROM crm_leads WHERE id = ${id}::uuid FOR UPDATE`;
     const lead = await tx.crmLead.findFirst({ where: { id, ...due } });
     if (!lead) return false;
-    await tx.crmDeal.deleteMany({ where: { leadId: id, stageKind: { not: CrmStageKind.WON }, ...due } });
+    const deals = { leadId: id, stageKind: { not: CrmStageKind.WON }, ...due };
+    for (const deal of await tx.crmDeal.findMany({ where: deals, select: { id: true, deletedAt: true } })) await leaveComments(tx, lead.companyId, 'DEAL', deal.id, deal.deletedAt!);
+    await tx.crmDeal.deleteMany({ where: deals });
     await leaveComments(tx, lead.companyId, 'LEAD', id, lead.deletedAt!);
     await tx.crmSubmission.updateMany({ where: { companyId: lead.companyId, leadId: id }, data: { leadId: null } });
     await tx.crmLead.delete({ where: { id } });
@@ -206,14 +208,18 @@ export class BinService {
 
   private async removeDeal(tx: Tx, { id, contact }: { id: string; contact: { id: string; personId: string } }, due: { deletedAt: { lte: Date } }): Promise<boolean> {
     await lockPerson(tx, contact.personId);
-    const removed = await tx.crmDeal.deleteMany({ where: { id, stageKind: { not: CrmStageKind.WON }, ...due } });
-    if (removed.count > 0) await this.removeAlone(tx, contact.id, contact.personId);
-    return removed.count > 0;
+    await tx.$queryRaw`SELECT 1 FROM crm_deals WHERE id = ${id}::uuid FOR UPDATE`;
+    const deal = await tx.crmDeal.findFirst({ where: { id, stageKind: { not: CrmStageKind.WON }, ...due }, select: { companyId: true, deletedAt: true } });
+    if (!deal) return false;
+    await leaveComments(tx, deal.companyId, 'DEAL', id, deal.deletedAt!);
+    await tx.crmDeal.delete({ where: { id } });
+    await this.removeAlone(tx, contact.id, contact.personId);
+    return true;
   }
 
   /** A person nobody knows anything else about goes too. Never one who was added by themselves, and never one who allowed or stopped messages: that is the proof. */
   private async removeAlone(tx: Tx, contactId: string, personId: string): Promise<void> {
-    await tx.crmContact.deleteMany({ where: { id: contactId, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, periods: { none: {} } } });
+    await tx.crmContact.deleteMany({ where: { id: contactId, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, tasks: { none: {} }, periods: { none: {} } } });
     await tx.crmPerson.deleteMany({ where: { id: personId, contacts: { none: {} }, leads: { none: {} }, conversations: { none: {} }, mergedFrom: { none: {} }, contactPoints: { none: { permissions: { some: {} } } } } });
   }
 }

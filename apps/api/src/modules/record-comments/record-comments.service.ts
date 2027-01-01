@@ -16,6 +16,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { isShopScopedRole } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { participantWhere } from '../approvals/services/approval.service';
+import { CommentMentions } from './mentions.service';
 import { RecordAccess } from './record-access';
 import type { AddCommentDto, CommentDto, FileDto } from './record-comments.dto';
 
@@ -52,6 +53,7 @@ export class RecordCommentsService {
     private readonly storage: AttachmentStorage,
     private readonly accounting: TenantStorageService,
     private readonly scanner: ClamavScannerService,
+    private readonly mentions: CommentMentions,
   ) {}
 
   async list(user: RequestUser, type: CommentedRecordType, recordId: string): Promise<CommentDto[]> {
@@ -90,6 +92,7 @@ export class RecordCommentsService {
 
     const sent = await this.sentBefore(user, companyId, type, recordId, dto.key);
     if (sent) return sent;
+    const mentioned = dto.mentions?.length ? await this.mentions.check(companyId, type, recordId, dto.mentions) : null;
     const now = Date.now();
     try {
       const write = (db: Prisma.TransactionClient) => db.recordComment.create({
@@ -114,10 +117,12 @@ export class RecordCommentsService {
         include: WITH_FILES,
       });
       const row =
-        type === 'LEAD'
+        type === 'LEAD' || type === 'DEAL'
           ? await this.prisma.$transaction(async (tx) => {
               await this.access.hold(tx, type, recordId);
-              return write(tx);
+              const written = await write(tx);
+              if (mentioned) await this.mentions.tell(tx, user, companyId, mentioned, body ?? '');
+              return written;
             })
           : await write(this.prisma);
       return this.dto(user, row, await this.names([row.authorId]));

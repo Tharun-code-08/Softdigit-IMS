@@ -48,9 +48,11 @@ describe('push settings (mobile A12)', () => {
 
   const kindsOf = (start: string) => Object.values(AlertType).filter((type) => type.startsWith(start)).sort();
 
+  const ofTheCrm = [...kindsOf('CRM_'), ...kindsOf('LEAD_')];
+
   it('never pushes CRM notices, with or without saved settings, approvals included', () => {
-    expect([...NOT_IN_PHONE_APP].sort()).toEqual(kindsOf('LEAD_'));
-    for (const type of kindsOf('LEAD_')) {
+    expect([...NOT_IN_PHONE_APP].sort()).toEqual(ofTheCrm);
+    for (const type of ofTheCrm) {
       for (const module of [NotificationModule.SYSTEM, NotificationModule.CRM, NotificationModule.APPROVAL]) {
         expect(pushAllowed(null, { module, type })).toBe(false);
         expect(pushAllowed(on, { module, type })).toBe(false);
@@ -67,8 +69,8 @@ describe('push settings (mobile A12)', () => {
   });
 
   it('hides HR notices from a build without the HR pages and from who may not open HR, and CRM notices from every build', () => {
-    expect(hiddenInPhoneApp({ showsHr: false }).sort()).toEqual([...kindsOf('HR_'), ...kindsOf('LEAD_')].sort());
-    expect(hiddenInPhoneApp({ showsHr: true }).sort()).toEqual(kindsOf('LEAD_'));
+    expect(hiddenInPhoneApp({ showsHr: false }).sort()).toEqual([...kindsOf('HR_'), ...ofTheCrm].sort());
+    expect(hiddenInPhoneApp({ showsHr: true }).sort()).toEqual(ofTheCrm);
   });
 
   it('of HR only a changed bank account rings at night; nothing else waits', () => {

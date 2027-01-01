@@ -99,6 +99,16 @@ describe('the history', () => {
     expect(items.map((one) => [one.title, one.statusKey])).toEqual([['Details changed', 'qualified'], ['Call answered', 'contacted']]);
   });
 
+  it('tells the old and the new value, a person before, and a status before', () => {
+    const changes = [{ field: 'budget', from: '50000', to: 80000 }, { field: 'neededBy', from: null, to: '2027-02-01' }, { field: 'visit', from: false, to: true }, { field: 'organisation', from: 'Old Traders', to: null }];
+    const items = historyOf([
+      event('a', 'CHANGED', at(12, 29, 10), { data: { fields: 'budget, neededBy, visit, organisation', changes } }),
+      event('b', 'OWNER', at(12, 29, 9), { data: { to: 'Arun M', from: 'Priya S' } }),
+      event('c', 'STATUS', at(12, 29, 8), { fromStatusKey: 'new', toStatusKey: 'nurturing' }),
+    ], setup());
+    expect(items.map((one) => one.text)).toEqual(['Budget: ₹50,000 → ₹80,000\nNeeded by: empty → 1 Feb 2027\nWants a visit: no → yes\nCompany: Old Traders → empty', 'Before: Priya S', 'Before: New']);
+  });
+
   it('names changed fields in words, and survives an event it does not know', () => {
     const items = historyOf([event('a', 'CHANGED', at(12, 29), { data: { fields: 'budget, visit, organisationId' } }), event('b', 'SOMETHING_NEW', at(12, 28), { data: null })], setup());
     expect(items.map((one) => [one.title, one.text])).toEqual([['Details changed', 'budget, Wants a visit, company'], ['Changed', '']]);

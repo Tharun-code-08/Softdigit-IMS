@@ -830,6 +830,8 @@ model Company {
   crmComplaints         CrmComplaint[]
   crmReferrals          CrmReferral[]
   crmNotSame            CrmNotSame[]
+  crmTasks              CrmTask[]
+  crmDealContacts       CrmDealContact[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -1281,6 +1283,7 @@ model Shop {
   crmImports       CrmImport[]
   crmPeriods       CrmPeriod[]
   crmDeals         CrmDeal[]
+  crmTasks         CrmTask[]
   crmSegments      CrmSegment[]
   crmCampaigns     CrmCampaign[]
   crmCareRules     CrmCareRule[]
@@ -1961,6 +1964,8 @@ model User {
   crmActivities    CrmActivity[]  @relation("CrmActivityAuthor")
   crmLeadEvents    CrmLeadEvent[] @relation("CrmLeadEventActor")
   crmDealsOwned CrmDeal[]      @relation("CrmDealOwner")
+  crmTasksToDo  CrmTask[]      @relation("CrmTaskAssignee")
+  crmTasksMade  CrmTask[]      @relation("CrmTaskAuthor")
 
   @@index([deletedAt])
   @@index([phoneE164])
@@ -4148,6 +4153,8 @@ enum AlertType {
   LEAD_FOLLOW_UP_DUE
   LEAD_CHAT_WAITING
   LEAD_AUTOMATION
+  CRM_MENTION
+  CRM_TASK
 }
 
 model Customer {
@@ -16678,6 +16685,7 @@ enum CommentedRecordType {
   SALES_ORDER
   DELIVERY_NOTE
   LEAD
+  DEAL
 }
 
 enum RecordAttachmentState {
@@ -16868,6 +16876,7 @@ model CrmOrganisation {
   parent   CrmOrganisation?  @relation("CrmOrganisationParts", fields: [parentId], references: [id], onDelete: SetNull)
   parts    CrmOrganisation[] @relation("CrmOrganisationParts")
   contacts CrmContact[]
+  tasks    CrmTask[]
 
   @@index([parentId])
   @@index([companyId, shopId, name])
@@ -16908,6 +16917,8 @@ model CrmContact {
   leads        CrmLead[]
   periods      CrmPeriod[]
   deals          CrmDeal[]
+  dealRoles      CrmDealContact[]
+  tasks          CrmTask[]
 
   @@index([companyId, shopId, personId])
   @@index([personId])
@@ -16918,6 +16929,84 @@ model CrmContact {
 }
 
 /// Two people or two companies that only look the same: not offered for merging again. The smaller id first.
+enum CrmTaskRepeat {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+/// Work to be done by a day. It hangs on at most one record (a check in the database), or stands alone in its shop.
+model CrmTask {
+  id             String        @id @default(uuid()) @db.Uuid
+  companyId      String        @map("company_id") @db.Uuid
+  shopId         String        @map("shop_id") @db.Uuid
+  title          String
+  note           String?
+  dueAt          DateTime      @map("due_at") @db.Timestamptz(6)
+  repeat         CrmTaskRepeat @default(NONE)
+  /// The day of the month a monthly one was planned for: the 31st stays the 31st after a shorter month.
+  repeatDay      Int?          @map("repeat_day")
+  assigneeId     String?       @map("assignee_id") @db.Uuid
+  createdById    String?       @map("created_by_id") @db.Uuid
+  doneAt         DateTime?     @map("done_at") @db.Timestamptz(6)
+  doneById       String?       @map("done_by_id") @db.Uuid
+  remindedAt     DateTime?     @map("reminded_at") @db.Timestamptz(6)
+  /// The one before it, when it came by repeating.
+  previousId     String?       @unique @map("previous_id") @db.Uuid
+  leadId         String?       @map("lead_id") @db.Uuid
+  dealId         String?       @map("deal_id") @db.Uuid
+  contactId      String?       @map("contact_id") @db.Uuid
+  organisationId String?       @map("organisation_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company      Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop         Shop             @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  assignee     User?            @relation("CrmTaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  createdBy    User?            @relation("CrmTaskAuthor", fields: [createdById], references: [id], onDelete: SetNull)
+  previous     CrmTask?         @relation("CrmTaskRepeats", fields: [previousId], references: [id], onDelete: SetNull)
+  next         CrmTask?         @relation("CrmTaskRepeats")
+  lead         CrmLead?         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal         CrmDeal?         @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  contact      CrmContact?      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  organisation CrmOrganisation? @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, assigneeId, doneAt, dueAt])
+  @@index([companyId, shopId, dueAt])
+  @@index([leadId])
+  @@index([dealId])
+  @@index([contactId])
+  @@index([organisationId])
+  @@map("crm_tasks")
+}
+
+enum CrmDealRole {
+  DECIDES
+  PAYS
+  USES
+  OTHER
+}
+
+/// What a person has to say in a deal.
+model CrmDealContact {
+  id        String      @id @default(uuid()) @db.Uuid
+  companyId String      @map("company_id") @db.Uuid
+  dealId    String      @map("deal_id") @db.Uuid
+  contactId String      @map("contact_id") @db.Uuid
+  role      CrmDealRole
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  deal    CrmDeal    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  contact CrmContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([dealId, contactId])
+  @@index([companyId])
+  @@index([contactId])
+  @@map("crm_deal_contacts")
+}
+
 model CrmNotSame {
   id          String   @id @default(uuid()) @db.Uuid
   companyId   String   @map("company_id") @db.Uuid
@@ -17000,6 +17089,7 @@ model CrmLead {
   deals        CrmDeal[]
   runs         CrmAutomationRun[]
   referral     CrmReferral?
+  tasks        CrmTask[]
 
   @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
@@ -17569,6 +17659,9 @@ model CrmDeal {
   items   CrmDealItem[]
   events  CrmDealEvent[]
   runs    CrmAutomationRun[]
+  /// Everybody of the customer who has a say in it. `contact` is the main one, and may stand here with a role too.
+  contacts CrmDealContact[]
+  tasks   CrmTask[]
 
   @@index([companyId, shopId, stageKind])
   @@index([companyId, deletedAt])

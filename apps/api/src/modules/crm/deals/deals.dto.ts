@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { CrmDealRole } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const MOST_MONEY = 1_000_000_000_000;
@@ -36,6 +37,10 @@ export class MoveDealDto {
 
 export class GiveDealDto {
   @ApiPropertyOptional({ nullable: true, description: 'Null for nobody' }) @ValidateIf((_, value) => value !== null) @IsUUID() ownerId!: string | null;
+}
+
+export class DealContactDto {
+  @ApiProperty({ enum: CrmDealRole }) @IsEnum(CrmDealRole) role!: CrmDealRole;
 }
 
 export class DealFilterDto {
