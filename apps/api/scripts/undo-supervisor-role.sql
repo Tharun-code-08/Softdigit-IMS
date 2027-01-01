@@ -23,5 +23,5 @@ WHERE role_id = (SELECT id FROM roles WHERE name = 'SUPERVISOR');
 
 DELETE FROM roles WHERE name = 'SUPERVISOR';
 
--- So that the next release with the role makes its row again.
-DELETE FROM _prisma_migrations WHERE migration_name = '20270825000100_supervisor_role';
+-- So that the next release with the role makes its row again, with the till.
+DELETE FROM _prisma_migrations WHERE migration_name IN ('20270825000100_supervisor_role', '20270826000000_till_permission');
