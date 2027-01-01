@@ -73,7 +73,7 @@ Attendance:
 | A page of the roster | `HrRosterTabs` on top of it, and `useHrRosterWeek`, `useHrShifts`, `useHrHolidays` (`hooks/use-hr-roster`). What is read again after a change: `ROSTER_CHANGES`, and `SETUP_CHANGES` for shifts, holidays and shops |
 | Giving shifts to one person or many | `HrAssignSheet` with what it starts from: `startEmpty`, `startUsual`, `startDay` (`lib/hr/assign-form`) |
 | A reason that is asked for only when a day is over | `useHrReasonAsked` (`hooks/use-hr-reason`) around what is sent: the server can have the next day already |
-| A report about a period | `HrReportList`, a line in `REPORTS` (`lib/hr/report-text`) and its columns to sort by. The website has the reports about pay as tabs beside these: their chips belong into `app/(app)/hr/reports` |
+| A report about a period | `HrReportList`, a line in `REPORTS` (`lib/hr/report-text`) and its columns to sort by. The website has the reports about pay as tabs beside these. They have a page of their own here, `pay-report`, and `app/(app)/hr/reports` gets their chips, which lead to it |
 | The shop of a list | `useHrShopText` (`hooks/use-hr-setup`) says which one, in the line above the rows, and `HrShopSheet` changes it. What stands above the rows does not scroll, so a search, one stepper or chips and that line are enough on a small phone |
 | Sorting a list that is there as a whole | `sortRows` (`lib/hr/sort-rows`) |
 | What one does on a page, in the bar on top | `HrTopButton`, which is only an icon with large text |
@@ -103,6 +103,74 @@ Pieces that came with it, for other pages too:
 | A list below what can be done with all of it, such as a month | `HrHeadedList`: its head stays while the rows load, are empty or fail |
 | Settings with their window | `<HrSettingCards keys={…} />`. Another setting is a line in both tables of `lib/hr/setting-forms` |
 | What follows, with a reason or without one | `HrReasonSheet`. Unlike `HrActionSheet` it says after a lost answer that the button can be pressed again |
+
+### Payroll
+
+Built in three parts side by side: the **runs**, the **pay** of people, and the **setup** with the dues and the reports. What more than one
+of them needs is there already:
+
+| For | Use |
+|---|---|
+| A page of payroll | `HrPayrollGate page="…"` inside its `Screen`: whom it is for, loading and failure, no screenshots, and the tabs over it. It hands on `setup`, which is null without the new payroll and while that is switched off. `HrNewPayroll` for a page that only the new payroll has, and `HrPayrollStarted` once it has its first month. Every page has its line in `PAY_PAGES` (`lib/hr/payroll-pages`). `hasTabs={false}` on a page behind the one with the tabs |
+| What stands on it when it is no list | `HrPayScroll`. A list is `HrList` or `HrHeadedList`, as everywhere, with `useWholeList` |
+| What somebody may do | `usePayRights()` (`hooks/use-hr-payroll`): `sees`, `changes`, `takesFiles`, `isOwner`, `isOwnerOrHr`, `readOnly`, `isOwn(employeeId)`, and `of(employee)` for the pay of one person. Where an answer has `mayChange`, `mayDecide`, `canChange` or the `actions` of a run, that counts |
+| Setup, runs, pay parts, covers, changes that wait | `usePaySetup(month)`, `useHrRuns('MONTHLY' \| 'ALL')`, `usePayParts()`, `useCovers()`, `usePayChanges()`, `useChangesWait()` (`hooks/use-hr-payroll`). Another question gets a hook in a file of its part, such as `hooks/use-hr-pay-dues.ts` |
+| Keys, and what is read again | `hrKeys.pay…` has one for every answer of payroll. `useHrSender(PAYROLL_CHANGES)` after a step of a run, an advance or a due, `PAY_CHANGES` after a change of what one person is paid or where it goes, and `PAY_SETUP_CHANGES` after a step on Pay setup (`lib/hr/hr-keys`). Pay leaves the memory a minute after its last page |
+| Types of the answers | `lib/hr/pay-types`, as far as two parts read them |
+| Amounts | Text, as the server sends them: `rupees` to show one (`lib/hr/payroll-format`), `paise` to compare and `sumOf` to add up (`lib/hr/amounts`), never `Number(a) + Number(b)` |
+| A field for an amount | `HrMoneyField` (`HrFields`), with `wrongAmount(typed)` before and `sentAmount(typed)` in what is sent (`lib/hr/amounts`) |
+| A month | `HrMonthField` to go from one to the next, `HrMonthChoice` (`HrPayFields`) for one of a few |
+| The month that a page is about before the start | `useAskedMonth(setup.firstMonth)`: `months` to choose from, `asked` for the server, `setMonth`. It stands in the address as `month` |
+| From which account of the books something was paid | `useHrMoneyAccount({ how, date, isNeeded })` (`hooks/use-hr-money-account`) with `HrMoneyAccountField` (`HrPayFields`). `how: 'ANY'` where nobody says how. What else has to be confirmed about the books stands with the page |
+| A change that waits for the Owner | `<HrWaitsNote what="amount" />` in the window before it is saved, and `HrChangeList` for what waits or was refused. After a save `isWaiting(answer)` (`lib/hr/pay-types`) with `CHANGE_WORDS.sent` (`lib/hr/change-words`) in place of what was done |
+| A name with its amount, a line of a payslip, totals | `HrAmountRow`, `HrAmountLine`, `HrTotals` (`HrAmounts`) |
+| Names and states of a run | `titleOfRun`, `runInWords`, `runStatus`, `runMarks`, `isLateRun` (`lib/hr/payroll-format`). A run of the server gets its `month` with `withMonth` |
+| Words of pay | `salary-text` (PF, ESI, what a line pays), `pay-part-text` (kinds of parts), `payslip-text`, `change-words`, `inOwnersRunText` for those whose pay only the Owner sees |
+| Payslips of a person, and their files | `useEmployeePayslips`, `usePayslipFiles` (`hooks/use-hr-payslips`) and `HrEmailPayslipSheet` |
+
+The pages, with the file in `app/(app)/hr` and the helper for a link (`lib/hr/hr-pages`, and `runPath` in `payroll-format`):
+
+| Part | File | Asked for | Link |
+|---|---|---|---|
+| Runs | `payroll` | | `PAYROLL_PATH` |
+| | `payroll-run` | `id` (a month, or the id of a run), `part` (`RUN_PARTS`), `person`, `of` (month) | `runPath`, `runPartPath` |
+| | `payslip` | `run` (as `id` above), `person` (or the id of the payslip, where somebody has more than one in the run) | `payslipPath` |
+| | `payroll-leaver` | `person`, or nobody yet | `leaverRunPath` |
+| | `payroll-trial` | `month` | `trialPath` |
+| Pay | `employee-salary` | `id`, `month`. Without the new payroll it has the pay lines of the website's Pay structures | `salaryPath` |
+| | `employee-payslips` | `id` | `payslipsPath` |
+| | `employee-bank` | `id` | `bankPath` |
+| | `pay-structures` | Only without the new payroll: a person to choose, who opens `employee-salary` | `/hr/payroll/structures` |
+| | `pay-covers` | `month`, `show=open` | `coversPath` |
+| | `pay-changes` | | `CHANGES_PATH` |
+| | `pay-advances` | `show=all` | `ADVANCES_PATH` |
+| | `pay-advance` | `id` | `advancePath` |
+| Setup | `pay-dues` | `kind` | `DUES_PATH` |
+| | `pay-due` | `id`, such as `PF-2027-01` | `duePath` |
+| | `pay-report` | `report` (`PayReport`), `from`, `to` (months), `shop`, `search` | `payReportPath` |
+| | `pay-parts` | | `PAY_PARTS_PATH` |
+| | `pay-setup` | `month` | `paySetupPath` |
+| | `pay-opening` | `month`, `show=missing` | `openingPath` |
+| | `pay-opening-import` | `month` | `openingImportPath` |
+
+- Those helpers give the address of the website. Open it with `openHrAddress`, or give it to `HrRow`: it opens here as soon as the page is
+  built, and on the website until then. Links of the server, such as of a finding, go the same way. Never `router.push` to a page of
+  another part.
+- A page is switched on by taking its line out of `NOT_BUILT` in `lib/hr/hr-links`. Every link, the tabs and the rows of the record follow
+  by themselves, and `hr-links.test.ts` fails while a file is there and its line too. Its title goes into `_layout` under the comment of
+  its part.
+- A page about the pay of one person stands in `HrEmployeePage needs="payroll:read"` and not in the gate. It asks `usePayRights().of(employee)`
+  and `usePaySetup()`, has `<HrNoScreenshots />` of its own, and says `PAY_HIDDEN_NOTE` (`lib/hr/employee-record`) also after a refusal with
+  the code `PAY_HIDDEN`: then the pay was hidden while the page was open, and what was loaded before must not stay on the screen.
+- `employee-bank` is also for somebody who sees bank details and no pay, and the other way round. So it keeps the usual `needs` of
+  `HrEmployeePage` and shows what `of(employee)` allows: `seesAccounts` for the bank details, `sees` for the pay. It refuses only when
+  neither is true.
+- While the new payroll is switched off, an approved run of it can still be paid: the page of a run stands in `HrPayrollGate` and goes by the
+  `method` and the `actions` of the run, not by `setup`.
+- What a page says in the words of the website is held to its source in `payroll-words.test.ts`, or in a test of the part.
+- The windows of the website that are pages here and have no address there, such as giving an advance or starting an extra run, belong to
+  one part alone. Their names begin like the others (`payroll-extra`, `pay-advance-give`), and only their own part opens them.
+- `/hr/payroll` shows the list of the runs in its simplest form. Starting one, and the filters, are still to come there.
 
 ### A form
 
@@ -143,7 +211,8 @@ async function save() {
 
 1. **Route:** a file in `app/(app)/hr`, and its title in `app/(app)/hr/_layout.tsx`. `HrGate` and the route gate (`lib/route-gates`,
    by the first part of the address) cover everything below `/hr`.
-2. **Link:** a line in `PAGES` of `lib/hr/hr-links`, from the address on the website to the one here. Then the cards of HR home,
+2. **Link:** a line in `PAGES` of `lib/hr/hr-links`, from the address on the website to the one here (those of payroll are there: see
+   above). Then the cards of HR home,
    the setup list and the notices open it. Take its address out of the list "stay with the website" in `hr-links.test.ts`, and add
    it above. An address takes only values that the page knows.
 3. **Menu:** a line in the app `hr` of `lib/apps/manifest` with `module: 'employees'`, its right and `phoneSwitch: 'hr'`; `webId` only when

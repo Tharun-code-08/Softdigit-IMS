@@ -64,6 +64,12 @@ export default function HrLayout() {
         <Stack.Screen name="leave-year-end" options={{ ...sectionRootOptions, title: 'Leave year end' }} />
         <Stack.Screen name="leave-import" options={{ ...sectionRootOptions, title: 'Import opening balances' }} />
         <Stack.Screen name="leave-settings" options={{ ...sectionRootOptions, title: 'Leave settings' }} />
+        {/* Payroll: the runs. */}
+        <Stack.Screen name="payroll" options={{ ...sectionRootOptions, title: 'Payroll' }} />
+        {/* Payroll: the pay of people. */}
+
+        {/* Payroll: the setup, the dues and the reports. */}
+
         {/* Month close and the privacy notice. */}
         <Stack.Screen name="month-close" options={{ ...sectionRootOptions, title: 'Month close' }} />
         <Stack.Screen name="privacy-notice" options={{ ...sectionRootOptions, title: 'Privacy notice' }} />

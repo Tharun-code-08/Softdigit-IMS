@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hrRouteFor, isHrLink } from './hr-links';
+import { agreedRouteFor, hrRouteFor, isHrLink, NOT_BUILT } from './hr-links';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -99,10 +101,37 @@ describe('HR addresses of the website', () => {
 
   it('stay with the website for the pages this app does not have yet', () => {
     for (const link of [
-      '/hr/payroll/changes', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/advances?open=d1', '/hr/reports/salary-register', '/hr/roster/other', '/hr/settings/company/x', '/hr/leave/other',
-      `/hr/employees/${ID}?tab=bank`, `/hr/employees/${ID}?tab=salary&month=2027-01`, `/hr/employees/${ID}?tab=payslips`, `/hr/employees/${ID}/edit/x`, '/hr/attendance/reports',
+      '/hr/roster/other', '/hr/settings/company/x', '/hr/leave/other', `/hr/employees/${ID}/edit/x`, '/hr/attendance/reports', '/hr/payroll/runs', '/hr/payroll/other', '/hr/statutory/PF-2027-01', '/hr/reports/pay',
       '/hr/approvals/1', '/hr/../settings', '/hr/toString', '/hr//approvals', '/hr/employees/../x?tab=history',
     ]) expect(hrRouteFor(link), link).toBeNull();
+  });
+
+  it('open payroll, and a page of it as soon as it is built', () => {
+    expect(hrRouteFor('/hr/payroll')).toBe('/hr/payroll');
+    const isThere = (route: string) => existsSync(path.resolve(__dirname, `../../../app/(app)${route}.tsx`));
+    // A page whose file is there has to leave the list, or its links would go on opening the website.
+    expect([...NOT_BUILT].filter(isThere)).toEqual([]);
+    for (const link of [
+      '/hr/payroll', `/hr/payroll?leaver=${ID}`, '/hr/payroll/runs/2026-12', `/hr/payroll/runs/2026-12?part=Payslips&open=${ID}`, '/hr/payroll/trial', '/hr/payroll/structures', '/hr/payroll/covers', '/hr/payroll/changes', '/hr/payroll/components',
+      '/hr/payroll/setup', '/hr/payroll/opening', '/hr/payroll/opening/import', '/hr/advances', `/hr/advances?open=${ID}`, '/hr/statutory', '/hr/statutory?open=PF-2027-01', '/hr/reports/salary-register', '/hr/reports/cost-by-shop',
+      ...['salary', 'payslips', 'bank'].map((tab) => `/hr/employees/${ID}?tab=${tab}`),
+    ]) {
+      const agreed = agreedRouteFor(link) ?? '';
+      expect(agreed, link).toMatch(/^\/hr\/[a-z-]+/);
+      expect(hrRouteFor(link), link).toBe(isThere(agreed.split('?')[0]) ? agreed : null);
+    }
+  });
+
+  it('name for payroll what the website and the server ask for', () => {
+    expect([
+      '/hr/payroll?leaver=choose', `/hr/payroll?leaver=${ID}`, '/hr/payroll?leaver=../x', `/hr/payroll/runs/${ID}?part=Inputs&open=${ID}&of=2026-12`, '/hr/payroll/runs/2026-12?part=Everything&open=a%20b', `/hr/payroll/structures?employee=${ID}&month=2026-12`,
+      `/hr/employees/${ID}?tab=salary&month=2027-01`, '/hr/advances?show=all', '/hr/payroll/covers?month=2027-01&show=open', '/hr/statutory?kind=PROFESSIONAL_TAX', '/hr/statutory?open=../PF', '/hr/payroll/opening?month=2027-01&show=missing',
+      '/hr/reports/cost-by-shop?from=2026-11&to=2026-13',
+    ].map(agreedRouteFor)).toEqual([
+      '/hr/payroll-leaver', `/hr/payroll-leaver?person=${ID}`, '/hr/payroll', `/hr/payroll-run?id=${ID}&part=Inputs&person=${ID}&of=2026-12`, '/hr/payroll-run?id=2026-12', `/hr/employee-salary?id=${ID}&month=2026-12`,
+      `/hr/employee-salary?id=${ID}&month=2027-01`, '/hr/pay-advances?show=all', '/hr/pay-covers?month=2027-01&show=open', '/hr/pay-dues?kind=PROFESSIONAL_TAX', '/hr/pay-dues', '/hr/pay-opening?month=2027-01&show=missing',
+      '/hr/pay-report?report=cost-by-shop&from=2026-11',
+    ]);
   });
 
   it('open the staff records with their tabs, and the form', () => {

@@ -23,6 +23,9 @@ export const queryClient = new QueryClient({
 /** HR is not kept for days: what no page shows any more leaves the memory after a few minutes. */
 const HR_KEPT_MS = 5 * 60_000;
 queryClient.setQueryDefaults(hrKeys.all, { gcTime: HR_KEPT_MS });
+/** Pay leaves it sooner. After the line above, as of two that fit the later one counts. */
+const PAY_KEPT_MS = 60_000;
+queryClient.setQueryDefaults(hrKeys.payroll, { gcTime: PAY_KEPT_MS });
 
 export const asyncStoragePersister = createAsyncStoragePersister({
   storage: AsyncStorage,

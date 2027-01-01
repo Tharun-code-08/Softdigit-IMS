@@ -27,7 +27,8 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(pushTarget({ notificationId: ID, companyId: 'co-1', deepLink: '/hr/approvals' }).route).toBe('/hr/approvals');
     expect(phoneRouteFor(`/hr/employees/${ID}?tab=history`)).toBe(`/hr/history?person=${ID}`);
     expect(phoneRouteFor('/hr/history?from=2026-12-24&to=2026-12-24')).toBe('/hr/history?from=2026-12-24&to=2026-12-24');
-    const deepLink = '/hr/payroll/changes';
+    // The run of a month is there as /hr/payroll/runs/2026-12, so this one has no page anywhere.
+    const deepLink = '/hr/payroll/runs';
     expect(notificationRoute({ deepLink })).toBeNull();
     expect(afterTapWords(pushTarget({ notificationId: ID, deepLink }).route, null)).toBe('Opens on the website.');
   });

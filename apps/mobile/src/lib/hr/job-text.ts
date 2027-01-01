@@ -3,6 +3,7 @@ import { addDays, firstOpenDay, formatDay, formatMonth } from '@/lib/hr/dates';
 import { EMPLOYMENT_TYPES } from '@/lib/hr/employee-status';
 import type { EmployeeJob, JobFacts, JobField, RunOfMonth } from '@/lib/hr/job-types';
 import type { StaffLoginState } from '@/lib/hr/login-types';
+import { monthOf } from '@/lib/hr/payroll-format';
 
 /** What a job can say, and what follows from a change of it. The website's features/hr/job/job-text and leaver-draft. */
 
@@ -59,7 +60,6 @@ export const isOpenDay = (day: string, today: string) => day >= firstOpenDay(tod
 /** "October 2026", "October 2026 and November 2026" */
 export const inOneLine = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0]);
 
-export const monthOf = ({ periodYear, periodMonth }: Pick<RunOfMonth, 'periodYear' | 'periodMonth'>) => `${periodYear}-${String(periodMonth).padStart(2, '0')}`;
 /**
  * What is said about pay when the days from `first` to `last` count differently from now on. Null: there is no first or no last
  * one. `runs` is undefined for somebody who may not see them.

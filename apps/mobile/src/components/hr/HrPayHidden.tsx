@@ -6,8 +6,9 @@ import { HrWhatHappens } from '@/components/hr/HrWhatHappens';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
 import { useHrSender } from '@/hooks/use-hr-answers';
-import { useOwnRunsFrom, usePayInBooks, useRunsOfMonths } from '@/hooks/use-hr-employee-facts';
+import { useOwnRunsFrom, usePayInBooks } from '@/hooks/use-hr-employee-facts';
 import { STAFF_CHANGED } from '@/hooks/use-hr-employees';
+import { useHrRuns } from '@/hooks/use-hr-payroll';
 import { useHrWindow } from '@/hooks/use-hr-window';
 import type { Employee } from '@/lib/hr/employee-types';
 import { openHrAddress } from '@/lib/hr/open-page';
@@ -38,7 +39,7 @@ function HidePaySheet({ employee: { id, name, employeeCode, payHidden }, ownRuns
   const [result, setResult] = useState<HidePayResult | null>(null);
   const sender = useHrSender(STAFF_CHANGED);
   const inBooks = usePayInBooks(id, hide).data === true;
-  const runs = useRunsOfMonths('MONTHLY', unfinished.length > 0).data;
+  const runs = useHrRuns('MONTHLY', unfinished.length > 0).data;
   // What is hidden stays so however often it is sent.
   const { problem, sending, submit } = useHrWindow(['reason'], { noAnswer: noAnswerText(true) });
 

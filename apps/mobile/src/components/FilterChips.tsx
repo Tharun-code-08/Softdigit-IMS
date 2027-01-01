@@ -1,4 +1,5 @@
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { useRef } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native';
 import { colors, radius, spacing, typography } from '@/theme';
 import { humanizeCode } from '@/lib/format';
 
@@ -10,14 +11,20 @@ export function FilterChips({
   options,
   value,
   onChange,
+  keepsChosenInView = false,
 }: {
   /** Values; '' or 'ALL' means no filter. Labels are derived unless given. */
   options: Array<string | { value: string; label: string }>;
   value: string;
   onChange: (value: string) => void;
+  /** For a row longer than the screen whose chips are pages of their own: the one that is open could stand outside of it. */
+  keepsChosenInView?: boolean;
 }) {
+  const row = useRef<ScrollViewInstance>(null);
+  const { width } = useWindowDimensions();
+  const showChosen = ({ nativeEvent: { layout } }: LayoutChangeEvent) => row.current?.scrollTo({ x: Math.max(0, layout.x - (width - layout.width) / 2), animated: false });
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} style={styles.scroll}>
+    <ScrollView ref={row} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} style={styles.scroll}>
       {options.map((o) => {
         const v = typeof o === 'string' ? o : o.value;
         const label = typeof o === 'string' ? (v === '' || v === 'ALL' ? 'All' : humanizeCode(v)) : o.label;
@@ -26,6 +33,7 @@ export function FilterChips({
           <Pressable
             key={v || 'all'}
             onPress={() => onChange(v)}
+            onLayout={keepsChosenInView && selected ? showChosen : undefined}
             hitSlop={{ top: 4, bottom: 4 }}
             style={({ pressed }) => [styles.chip, selected && styles.chipSelected, pressed && !selected && styles.chipPressed]}
             accessibilityRole="button"
