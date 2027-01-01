@@ -14,7 +14,8 @@ export const dayOfMonth = (at: Date, timeZone: string): number => calendarDateIn
  */
 export function nextDue(dueAt: Date, repeat: Exclude<CrmTaskRepeat, 'NONE'>, monthDay: number | null, timeZone: string, now: Date): Date {
   const first = toDateOnly(calendarDateIn(dueAt, timeZone));
-  const minutes = Math.round((dueAt.getTime() - startOfDayIn(text(first), timeZone).getTime()) / 60_000);
+  const ofDay = dueAt.getTime() - startOfDayIn(text(first), timeZone).getTime();
+  const on = (day: Date) => new Date(instantIn(text(day), Math.floor(ofDay / 60_000), timeZone).getTime() + (ofDay % 60_000));
   const nth = (n: number): Date => {
     if (repeat === 'DAILY') return new Date(first.getTime() + n * DAY);
     if (repeat === 'WEEKLY') return new Date(first.getTime() + n * 7 * DAY);
@@ -24,7 +25,7 @@ export function nextDue(dueAt: Date, repeat: Exclude<CrmTaskRepeat, 'NONE'>, mon
   const every = { DAILY: 1, WEEKLY: 7, MONTHLY: 31 }[repeat] * DAY;
   // Close to now first, then step by step.
   let n = Math.max(1, Math.floor((now.getTime() - dueAt.getTime()) / every));
-  let next = instantIn(text(nth(n)), minutes, timeZone);
-  while (next <= now) next = instantIn(text(nth((n += 1))), minutes, timeZone);
+  let next = on(nth(n));
+  while (next <= now) next = on(nth((n += 1)));
   return next;
 }
