@@ -56,8 +56,9 @@ export class RecordCommentCleanupService {
     return total;
   }
 
+  /** Also those whose removal broke off: it is tried again. */
   private oldObjects(now: Date) {
-    return { storageKind: this.storage.kind(), status: 'ACTIVE' as const, createdAt: { lt: new Date(now.getTime() - DAY_MS) } };
+    return { storageKind: this.storage.kind(), status: { in: ['ACTIVE' as const, 'DELETING' as const] }, createdAt: { lt: new Date(now.getTime() - DAY_MS) } };
   }
 
   private async remove(companyId: string, key: string, total: CleanedUp): Promise<boolean> {
@@ -176,12 +177,14 @@ export class RecordCommentCleanupService {
         }),
       async (objects) => {
         const keys = objects.map((object) => object.objectKey);
-        const [known, chats] = await Promise.all([
+        const [known, chats, forms] = await Promise.all([
           this.prisma.recordAttachment.findMany({ where: { companyId, storageKey: { in: keys } }, select: { storageKey: true } }),
           // The files of CRM chats are kept in the same storage.
           this.prisma.crmMessage.findMany({ where: { companyId, storageKey: { in: keys } }, select: { storageKey: true } }),
+          // And those that came in through a form.
+          this.prisma.crmSubmissionFile.findMany({ where: { companyId, storageKey: { in: keys } }, select: { storageKey: true } }),
         ]);
-        const used = new Set([...known, ...chats].map((file) => file.storageKey));
+        const used = new Set([...known, ...chats, ...forms].map((file) => file.storageKey));
         for (const object of objects) if (!used.has(object.objectKey)) await this.remove(companyId, object.objectKey, total);
       },
     );

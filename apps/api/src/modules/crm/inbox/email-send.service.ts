@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { MailDirection } from '@prisma/client';
+import { MailDirection, type Prisma } from '@prisma/client';
 import { MailService } from '../../../common/mail/mail.service';
 import { StorageService } from '../../../common/storage/storage.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -51,12 +51,12 @@ export class EmailSendService {
   }
 
   async reply({ companyId, to, text, attachment }: MailReply): Promise<string | null> {
-    const last = await this.prisma.mailMessage.findFirst({
-      // Exactly this address: it is kept in small letters. A looser match reads "_" as "any letter".
-      where: { companyId, direction: MailDirection.INBOUND, fromEmail: to.toLowerCase() },
-      orderBy: { receivedAt: 'desc' },
-      select: { messageIdHeader: true, threadId: true, subject: true },
-    });
+    const address = to.toLowerCase();
+    const newest = (where: Prisma.MailMessageWhereInput) => this.prisma.mailMessage.findFirst({ where: { companyId, ...where }, orderBy: { receivedAt: 'desc' }, select: { messageIdHeader: true, threadId: true, subject: true } });
+    // Exactly this address: it is kept in small letters. A looser match reads "_" as "any letter".
+    const last = (await newest({ direction: MailDirection.INBOUND, fromEmail: address }))
+      // We wrote first and they have not answered yet: this one follows ours.
+      ?? (await newest({ direction: MailDirection.OUTBOUND, toEmails: { has: address } }));
     if (!last) throw new ConflictException({ code: 'NO_MAIL', message: 'There is no mail of this person to answer' });
     // The subject of their own mail: a conversation can hold what others wrote.
     const subject = `Re: ${stripSubjectPrefixes(last.subject)}`.slice(0, 300);

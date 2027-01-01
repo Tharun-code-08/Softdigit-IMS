@@ -14,6 +14,12 @@ export function useRecordComments(kind: RecordKind, recordId: string) {
   });
 }
 
+/** Colleagues who can be named here. Leads and deals have that; nothing else asks for it. */
+export function useCommentPeople(kind: RecordKind, recordId: string) {
+  const enabled = kind === 'crm/leads' || kind === 'crm/deals';
+  return useQuery({ queryKey: [...recordCommentsKey(kind, recordId), 'people'], queryFn: () => recordCommentsApi.people(kind, recordId), enabled, staleTime: 60_000 }).data;
+}
+
 export function useRecordCommentActions(kind: RecordKind, recordId: string) {
   const client = useQueryClient();
   const onSettled = () => client.invalidateQueries({ queryKey: recordCommentsKey(kind, recordId) });

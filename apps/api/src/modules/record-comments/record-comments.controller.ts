@@ -55,6 +55,12 @@ function recordCommentsController(kind: RecordKind, name: string) {
       return this.comments.list(user, type, recordId);
     }
 
+    @Get('people')
+    @ApiOperation({ summary: 'Who can be named in a comment here, and gets a notice' })
+    people(@CurrentUser() user: RequestUser, @Param('recordId', ParseUUIDPipe) recordId: string): Promise<{ id: string; name: string }[]> {
+      return this.comments.people(user, type, recordId);
+    }
+
     @Post()
     @ApiOperation({ summary: 'Add a comment, naming the files that follow' })
     add(

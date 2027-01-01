@@ -49,6 +49,7 @@ const COMMENT = '00000000-0000-4000-8000-000000000001';
 /** The comments and files of a lead: another controller, the same rule. */
 const COMMENTS: Record<string, Try> = {
   'GET /': { path: (l) => `/crm/leads/${l.id}/comments` },
+  'GET people': { path: (l) => `/crm/leads/${l.id}/comments/people` },
   'POST /': { path: (l) => `/crm/leads/${l.id}/comments`, body: { body: 'x', key: COMMENT } },
   'POST :commentId/files/:fileId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}/files/${COMMENT}` },
   'GET :commentId/files/:fileId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}/files/${COMMENT}` },
