@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
 import { useAuthStore } from '@/store/authStore';
-import { getWebOrigin, refreshSessionOnce } from '@/api/client';
+import { refreshSessionOnce } from '@/api/client';
 import { logoutSession } from '@/lib/session';
 import { needsSetup, setupCopy } from '@/lib/auth/start-route';
 import { PLANS_ON_WEBSITE } from '@/lib/plan-wording';
@@ -10,10 +10,9 @@ import { Button, Card, IconCircle, Muted, Screen, Subtitle, Title } from '@/comp
 import { spacing } from '@/theme';
 
 /**
- * Shown while the person still has a set-up step (sign-up plan, two-step for their role).
- * The server refuses everything else until it is done. The phone gets its own set-up screens
- * later (P6, P12); until then the step is finished on the website. Only two-step set-up has a
- * button to the website: the other steps lead to the plans, and the app links to none.
+ * Shown while the person still has a set-up step that this app has no screen for. The server
+ * refuses everything else until it is done, and it is finished on the website. There is no button
+ * to it: the steps there lead to the plans, and the app links to none.
  */
 export default function FinishSetupScreen() {
   const user = useAuthStore((s) => s.user);
@@ -23,9 +22,10 @@ export default function FinishSetupScreen() {
 
   if (!accessToken || !user) return <Redirect href="/(auth)/sign-in" />;
   if (!needsSetup(user)) return <Redirect href="/(app)/(tabs)" />;
+  // A renewed sign-in can bring it here.
+  if (user.onboardingStage === 'SECURITY') return <Redirect href="/security-setup" />;
 
   const copy = setupCopy(user.onboardingStage);
-  const twoStep = user.onboardingStage === 'SECURITY';
 
   const checkAgain = async () => {
     setChecking(true);
@@ -45,16 +45,13 @@ export default function FinishSetupScreen() {
   return (
     <Screen>
       <View style={styles.body}>
-        <IconCircle name={user.onboardingStage === 'SECURITY' ? 'shield-checkmark-outline' : 'construct-outline'} tone="default" size={64} />
+        <IconCircle name="construct-outline" tone="default" size={64} />
         <Title style={styles.center}>{copy.title}</Title>
         <Muted style={styles.center}>{copy.message}</Muted>
         <Card style={styles.card}>
           <Subtitle>Signed in as</Subtitle>
           <Muted>{user.email}</Muted>
         </Card>
-        {twoStep ? (
-          <Button label="Open the website" icon="open-outline" onPress={() => void Linking.openURL(`${getWebOrigin()}/security-setup`)} />
-        ) : null}
         {user.onboardingStage === 'PLAN' ? <Muted style={styles.center}>{PLANS_ON_WEBSITE}</Muted> : null}
         <Button label="I’ve finished" variant="secondary" loading={checking} onPress={() => void checkAgain()} />
         {note ? <Muted style={styles.center}>{note}</Muted> : null}
