@@ -28,8 +28,13 @@ function setup(status: SalesQuotationStatus, crmDealId: string | null = null, em
     },
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'c-1' }) },
   };
+  // A quotation of no CRM deal is written without a transaction, so the sends go through these.
   const prisma = {
-    salesQuotationHeader: { update: jest.fn(({ data }) => Promise.resolve({ ...row, ...data })) },
+    salesQuotationHeader: {
+      update: jest.fn(({ data }) => Promise.resolve({ ...row, ...data })),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ ...row, status: SalesQuotationStatus.SENT }),
+    },
     $transaction: jest.fn(async (work: (db: typeof tx) => Promise<unknown>) => work(tx)),
   };
   const audit = { logTenant: jest.fn() };
