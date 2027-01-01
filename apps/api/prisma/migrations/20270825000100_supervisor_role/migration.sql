@@ -4,8 +4,10 @@
 -- company's own lists (system_settings, key role_permissions_v1:company:<id>), so the role editor shows it as on.
 -- Every route still accepts the wider permission, so nobody gains or loses a page and API keys need no change.
 -- Production gets role permissions from migrations, not the seed, so this mirrors prisma/seed.ts. Data only, idempotent.
--- Rollback: older code ignores permission names it does not know. First give people with this role another one, because
--- older code cannot read the role name.
+-- Rollback: older code cannot read a roles row with this name, so its list of roles fails for every company while the row
+-- is there. Before going back, give the people with this role another one (users, company_memberships, user_shop_access),
+-- delete the open invitations to it (user_invitations), then: DELETE FROM roles WHERE name = 'SUPERVISOR';
+-- The same holds between this migration and the start of the new code, so keep the two close together.
 
 -- system_settings has row-level security: reach every company's rows for this change only.
 SELECT set_config('app.allow_unscoped_access', 'true', false);

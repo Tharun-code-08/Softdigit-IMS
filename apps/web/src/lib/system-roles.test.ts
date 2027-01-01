@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import source from '../../../api/src/common/auth/permission-catalog.ts?raw';
 import { assignableRolesForActor, PERMISSION_MATRIX, PERMISSION_OPTIONS, PERMISSION_TITLES, rolesForTemplate, SYSTEM_ROLE_ORDER, SYSTEM_ROLES } from './system-roles';
 
 describe('permission titles (B1.4)', () => {
@@ -22,7 +21,6 @@ describe('permission titles (B1.4)', () => {
 
 describe('advanced editor', () => {
   it('offers every permission the server knows, each with a plain name', () => {
-    const source = readFileSync(resolve(process.cwd(), '../api/src/common/auth/permission-catalog.ts'), 'utf8');
     const block = /export const SYSTEM_PERMISSIONS = \[([\s\S]*?)\] as const/.exec(source)?.[1] ?? '';
     const known = [...block.matchAll(/^\s*'([^']+)'/gm)].map((match) => match[1]);
     expect(known.length).toBeGreaterThan(50);

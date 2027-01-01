@@ -243,7 +243,7 @@ const SUPERVISOR_LEVELS: Record<string, AccessLevel> = {
   view_stock: 'full',
   receive_stock: 'full',
   dispatch_orders: 'partial',
-  create_po: 'full',
+  create_po: 'partial',
 };
 
 const MATRIX_ROWS: Array<Omit<MatrixRow, 'levels'> & { levels: Record<Exclude<SystemRoleName, 'SUPERVISOR'>, AccessLevel> }> = [

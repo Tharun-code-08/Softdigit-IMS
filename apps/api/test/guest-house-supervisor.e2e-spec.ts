@@ -62,7 +62,7 @@ describe('Guest house supervisor (e2e)', () => {
     const open = ['/shops', `/shops/${ctx.shopId}`, '/warehouse/inventory', '/reports/inventory', '/reports/low-stock', '/stocktakes', `/stocktakes/approvers?shop_id=${ctx.shopId}`, '/material-requests', '/material-requests/approvers', '/products', '/suppliers', '/purchase-orders', '/goods-receipts', '/goods-issues', '/stock-transfers', '/damaged-stock'];
     const closed = [
       '/invoices', `/invoices/${invoice.id}`, `/documents/invoice/${invoice.id}/pdf`, `/documents/pos-bill/${invoice.id}/pdf`, '/credit-notes', '/payments', '/sales-orders', '/sales-quotations', '/customers',
-      '/supplier-bills', '/supplier-payments', '/pos/menu', '/pos/shifts', '/pos/day-summary', '/store-closing',
+      '/supplier-bills', '/supplier-payments', `/pos/menu/${ctx.shopId}`, '/pos/shifts', '/pos/day-summary', '/store-closings',
       '/dashboard/summary', '/dashboard/executive', '/alerts',
       '/reports/sales-summary', '/reports/sold-items', '/reports/product-profitability', '/reports/executive-summary', '/reports/shop-summary', '/reports/analytics/overview', '/reports/gst-summary', '/reports/stock-ledger',
       `/finance/suppliers/${ctx.supplierId}`, '/users',
@@ -77,6 +77,11 @@ describe('Guest house supervisor (e2e)', () => {
     expect({ status: request.status, body: request.status < 300 ? null : request.body }).toEqual({ status: 201, body: null });
     expect((await supervisor.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, totalValue: 10, invoiceDate: today })).status).toBe(403);
     expect((await supervisor.patch(`/api/v1/shops/${ctx.shopId}`).send({ shopName: 'Mine' })).status).toBe(403);
+
+    // They order, and somebody else approves.
+    const order = await supervisor.post('/api/v1/purchase-orders').send({ supplier: 'E2E Supplier', shopId: ctx.shopId, poDate: today, items: [{ productId: ctx.productId, orderQty: 2, rate: 10 }] });
+    expect({ status: order.status, body: order.status < 300 ? null : order.body }).toEqual({ status: 201, body: null });
+    expect((await supervisor.post(`/api/v1/purchase-orders/${unwrap<{ id: string }>(order.body).id}/confirm`).send({})).status).toBe(403);
 
     // The menus follow the same rules.
     const { modules } = unwrap<{ modules: Record<string, { usable: boolean }> }>((await supervisor.get('/api/v1/me/config')).body);

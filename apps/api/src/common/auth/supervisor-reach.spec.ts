@@ -27,7 +27,7 @@ const REACH: Record<string, string[]> = {
   ProductCategoriesController: ['list'],
   ProductUnitsController: ['list'],
   ProductVariantsController: ['list'],
-  ProductsController: ['get', 'gstCategoryRules', 'gstRates', 'history', 'list', 'reorderSuggestion'],
+  ProductsController: ['get', 'gstCategoryRules', 'gstRates', 'history', 'list', 'reorderSuggestion', 'searchHsn'],
   PurchaseOrdersController: ['cancel', 'confirm', 'confirmCancel', 'create', 'exportPdf', 'get', 'list', 'requestCancel', 'send', 'update'],
   RegionalSettingsController: ['get'],
   ReportsController: ['inventory', 'lowStock'],
