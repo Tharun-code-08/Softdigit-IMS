@@ -186,13 +186,13 @@ export class CampaignsService {
       this.prisma.$queryRaw<{ count: number }[]>`
         SELECT count(DISTINCT l.id)::int AS count FROM crm_campaign_recipients r
         JOIN crm_contact_points p ON p.company_id = r.company_id AND p.kind = 'PHONE' AND p.value = r.address
-        JOIN crm_leads l ON l.person_id = p.person_id AND l.shop_id = r.shop_id AND l.created_at >= r.sent_at AND l.created_at < r.sent_at + ${window}
+        JOIN crm_leads l ON l.person_id = p.person_id AND l.shop_id = r.shop_id AND l.deleted_at IS NULL AND l.created_at >= r.sent_at AND l.created_at < r.sent_at + ${window}
         WHERE r.campaign_id = ${id}::uuid`,
       this.prisma.$queryRaw<{ count: number; won: number }[]>`
         SELECT count(DISTINCT d.id)::int AS count, count(DISTINCT d.id) FILTER (WHERE d.stage_kind = 'WON')::int AS won FROM crm_campaign_recipients r
         JOIN crm_contact_points p ON p.company_id = r.company_id AND p.kind = 'PHONE' AND p.value = r.address
         JOIN crm_contacts c ON c.person_id = p.person_id
-        JOIN crm_deals d ON d.contact_id = c.id AND d.shop_id = r.shop_id AND d.created_at >= r.sent_at AND d.created_at < r.sent_at + ${window}
+        JOIN crm_deals d ON d.contact_id = c.id AND d.shop_id = r.shop_id AND d.deleted_at IS NULL AND d.created_at >= r.sent_at AND d.created_at < r.sent_at + ${window}
         WHERE r.campaign_id = ${id}::uuid`,
       this.prisma.$queryRaw<Sale[]>`SELECT i.id, i.invoice_number AS number, i.invoice_date AS date, r.name AS customer, ${NET} AS value ${this.sales(id, window)} ORDER BY i.created_at DESC, i.id LIMIT ${MOST_SALES}`,
       this.prisma.$queryRaw<{ count: number; value: Prisma.Decimal | null }[]>`SELECT count(*)::int AS count, sum(${NET}) AS value ${this.sales(id, window)}`,

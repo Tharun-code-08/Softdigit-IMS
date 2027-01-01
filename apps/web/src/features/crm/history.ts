@@ -63,11 +63,14 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
     case 'UNDO': return { icon: 'status', title: TAKEN_BACK[text(data.what)] ?? 'Status taken back', text: '' };
     case 'CHANGED': {
       if (data.label) return { icon: 'change', title: `Label added: ${text(data.label)}`, text: one.rule ?? '' };
+      if (data.unlabel) return { icon: 'change', title: `Label taken off: ${text(data.unlabel)}`, text: '' };
       if (data.points !== undefined) return { icon: 'change', title: `Points ${Number(data.points) > 0 ? '+' : ''}${text(data.points)}`, text: one.rule ?? '' };
       return { icon: 'change', title: data.ai ? 'Filled in by the AI' : 'Details changed', text: fieldNames(setup, text(data.fields)) };
     }
     case 'CONVERTED': return { icon: 'customer', title: 'Made a customer', text: [text(data.customer), text(data.code) && `(${text(data.code)})`].filter(Boolean).join(' ') };
     case 'QUOTATION': return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: '' };
+    case 'DELETED': return { icon: 'change', title: 'Moved to the Bin', text: '' };
+    case 'RESTORED': return { icon: 'change', title: 'Restored from the Bin', text: one.rule ?? '' };
     case 'MERGED': return { icon: 'person', title: 'Two people merged', text: `${text(data.from)} into ${text(data.into)}` };
     default: return { icon: 'change', title: 'Changed', text: '' };
   }

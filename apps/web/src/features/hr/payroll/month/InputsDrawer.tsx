@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NUMBER_KINDS, useSaveNumbers, type InputPerson, type NumberKind, type NumberSaved, type NumberStep, type PayInput, type PayInputs } from '@/hooks/use-pay-inputs';
+import { NUMBER_KINDS, useSaveNumbers, type InputPerson, type NumberKind, type NumberSaved, type NumberStep, type PayInput, type PayInputsQuery } from '@/hooks/use-pay-inputs';
 import type { RunType } from '@/hooks/use-payroll';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { hasPermission } from '@/lib/permissions';
@@ -7,6 +7,7 @@ import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { activeSupportSessionId } from '@/lib/support-session';
 import { useAuthStore } from '@/store/authStore';
 import { stampText } from '../../attendance/clock';
+import { NotUpToDate } from '../../attendance/NotUpToDate';
 import { formatMonth } from '../../data/dates';
 import { changedMeanwhile } from '../../job/job-text';
 import { useOpenedRecord } from '../../job/opened-record';
@@ -19,7 +20,7 @@ import { AmountDialog, HoldDialog, TakeOutDialog } from './AmountDialogs';
 import { ClosedDaysPart, MaternityPart } from './ClosedDaysPart';
 import { helpText, mayTypeNow, moneyName, moneyText, needsLeaverRun, NUMBER_LABELS, numberText } from './input-text';
 import { LeaveOutDialog, TakeInDialog } from './LeaveOutDialogs';
-import { isUnanswered } from './unanswered';
+import { isNewest, isUnanswered } from './unanswered';
 
 type DrawerProps = {
   month: string;
@@ -32,8 +33,8 @@ type DrawerProps = {
   isOwnRun?: boolean;
   /** Of the run that the page is about. Nobody is left out of a leaver or an extra run. */
   runType?: RunType;
-  /** Reads them again from the server. */
-  read: () => Promise<{ data?: PayInputs | null; error?: unknown }>;
+  /** Where they come from. */
+  query: PayInputsQuery;
   onOpen: (employeeId: string) => void;
   onClose: () => void;
 };
@@ -60,7 +61,7 @@ const withSaved = (person: InputPerson, saved: NumberSaved[]): InputPerson =>
 /** As the server takes it. */
 const A_NUMBER = /^\d{1,6}(\.\d{1,2})?$/;
 
-function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, runType = 'MONTHLY', read, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
+function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = false, runType = 'MONTHLY', query, onOpen, onClose }: Omit<DrawerProps, 'people' | 'openId'> & { person: InputPerson; nextId?: string }) {
   const { employee, employedDays, takes, state, collectOutside } = person;
   const onlyLeaverRun = needsLeaverRun(person);
   const isOtherRun = runType !== 'MONTHLY';
@@ -74,7 +75,7 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
   const save = useSaveNumbers();
   // The numbers are those that the window was opened with, so nobody writes over what somebody else has typed since.
   const readNow = async () => {
-    const { data, error } = await read();
+    const { data, error } = await query.refetch();
     return { data: data?.people.find(({ employee: { id } }) => id === employee.id), error };
   };
   const { record, errors, show, clear, refused, restart, banner } = useOpenedRecord(person, [], readNow, 'This was not saved. Reload to see what is stored.');
@@ -247,7 +248,12 @@ function PersonDrawer({ month, person, nextId, isClosed = false, isOwnRun = fals
         {savedBefore.length > 0 && <Banner tone="info" title={`Saved before that: ${savedBefore.map((kind) => NUMBER_LABELS[kind]).join(', ')}.`} />}
         {banner}
         <TypedList inputs={listed} mayType={mayType} mayTakeOut={mayTypeMoney} onTakeOut={setAsking} />
-        {mayTypeMoney && isHere && <Button look="secondary" icon="plus" className="self-start" onClick={() => setAsking('ADD')}>Add an earning or a deduction</Button>}
+        {mayTypeMoney && isHere && (
+          <>
+            <NotUpToDate query={query} />
+            <Button look="secondary" icon="plus" className="self-start" disabled={!isNewest(query)} onClick={() => setAsking('ADD')}>Add an earning or a deduction</Button>
+          </>
+        )}
         {mayTypeMoney && isHere && !person.inputs.some(({ kind }) => kind === 'HOLD') && <Button look="secondary" className="self-start" onClick={() => setAsking('HOLD')}>Hold the salary</Button>}
         {mayLeaveOut && isHere && !leftOut && <Button look="secondary" className="self-start" onClick={() => setAsking('LEAVE_OUT')}>Leave out of this run</Button>}
       </Drawer>

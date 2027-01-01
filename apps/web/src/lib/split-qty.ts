@@ -33,7 +33,7 @@ export function combineSplitQty(mainRaw: string, subRaw: string): { main: string
     main = String((Number(main) || 0) + carry);
     sub = rest ? String(rest) : '';
   }
-  const total = Math.round(((Number(main) || 0) + (Number(sub) || 0) / 1000) * 1000) / 1000;
+  const total = Math.round(((Number(main) || 0) + (Number(sub) || 0) / 1000) * 10_000) / 10_000;
   return { main, sub, total };
 }
 
@@ -41,5 +41,5 @@ export function combineSplitQty(mainRaw: string, subRaw: string): { main: string
 export function formatStockQty(value: number | string | undefined): string {
   const n = Number(value);
   if (!Number.isFinite(n)) return '0';
-  return String(Math.round(n * 1000) / 1000);
+  return String(Math.round(n * 10_000) / 10_000);
 }

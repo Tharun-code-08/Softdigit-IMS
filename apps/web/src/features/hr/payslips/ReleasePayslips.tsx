@@ -6,7 +6,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { formatMonth } from '../data/dates';
-import { monthOf, people } from '../payroll/payroll-format';
+import { markInName, monthOf, people } from '../payroll/payroll-format';
 import { Banner, Button, Card } from '../ui/basics';
 import { Confirm, RowMenu, type MenuItem } from '../ui/dialogs';
 import { DataTable, Pagination, PersonCell, usePages, type Column } from '../ui/table';
@@ -92,7 +92,7 @@ export function ReleasePayslips({ run, payslips, amounts, monthText = () => '', 
           <h2 className="hr-headline">{out.length === payslips.length ? 'All payslips are released' : `${out.length} of ${payslips.length} payslips are released`}</h2>
           <p className="hr-sub mt-1 text-hr-muted">Nobody sees a payslip before it is released. It is due on the day of the payment at the latest.</p>
         </div>
-        {mayDownload && out.length > 0 && <Button look="secondary" icon="download" disabled={!ready || out.some(isMaking)} busy={saving && 'Downloading'} onClick={() => void saveAll({ month, runId: run.id })}>{ready && ready < out.length && !out.some(isMaking) ? `Download ${ready} of ${out.length}` : 'Download all'}</Button>}
+        {mayDownload && out.length > 0 && <Button look="secondary" icon="download" disabled={!ready || out.some(isMaking)} busy={saving && 'Downloading'} onClick={() => void saveAll({ month, mark: markInName(run, user?.role === 'OWNER'), runId: run.id })}>{ready && ready < out.length && !out.some(isMaking) ? `Download ${ready} of ${out.length}` : 'Download all'}</Button>}
         {mayRelease && open.length > 0 && <Button onClick={() => { release.reset(); setAsking(true); }}>{chosen.length ? `Release ${chosen.length}` : 'Release all'}</Button>}
       </Card>
       <DataTable

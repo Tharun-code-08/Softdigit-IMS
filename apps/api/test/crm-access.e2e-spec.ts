@@ -3,10 +3,12 @@ import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 import { AutomationsController } from '../src/modules/crm/automations/automations.controller';
 import { CampaignsController } from '../src/modules/crm/campaigns/campaigns.controller';
+import { BatchController } from '../src/modules/crm/batch/batch.controller';
 import { CareController } from '../src/modules/crm/care/care.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { SavedReportsController } from '../src/modules/crm/report-builder/saved-reports.controller';
 import { InsightsController } from '../src/modules/crm/insights/insights.controller';
+import { PeopleController } from '../src/modules/crm/people/people.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
@@ -24,6 +26,7 @@ const ONE_LEAD: Record<string, Try> = {
   'PATCH leads/:id': { path: (l) => `/crm/leads/${l.id}`, body: { need: 'changed' } },
   'POST leads/:id/owner': { path: (l) => `/crm/leads/${l.id}/owner`, body: { ownerId: null } },
   'POST leads/:id/status': { path: (l) => `/crm/leads/${l.id}/status`, body: { statusKey: 'nurturing' } },
+  'POST leads/:id/labels': { path: (l) => `/crm/leads/${l.id}/labels`, body: { label: 'x' } },
   'POST leads/:id/undo': { path: (l) => `/crm/leads/${l.id}/undo` },
   'POST leads/:id/history/:eventId/undo': { path: (l) => `/crm/leads/${l.id}/history/00000000-0000-4000-8000-000000000001/undo` },
   'POST leads/:id/permissions': { path: (l) => `/crm/leads/${l.id}/permissions`, body: { given: false, agreed: [{ channel: 'WHATSAPP', purpose: 'PROMOTION' }] } },
@@ -93,6 +96,12 @@ const CARE_ROUTES = [
   'PATCH complaints/:id', 'POST care/items/:id/done', 'POST care/rules', 'POST complaints', 'PUT care/rules/:id', 'PUT leads/:id/referral',
 ];
 
+/** One action on many records, and the Bin (#1171): each record by the rule of one. Tested in crm-bin. */
+const BATCH_ROUTES = ['DELETE deals/:id', 'DELETE leads/:id', 'GET bin', 'POST deals/:id/restore', 'POST deals/batch', 'POST leads/:id/restore', 'POST leads/batch'];
+
+/** People and companies (#1171): seen through their leads and deals, or by whoever added them. Tested in crm-people. */
+const PEOPLE_ROUTES = ['GET duplicates', 'GET organisations/:id', 'GET people/:id', 'PATCH organisations/:id', 'PATCH people/:id', 'POST duplicates/not-same', 'POST organisations', 'POST organisations/merge', 'POST people'];
+
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
 
@@ -128,6 +137,8 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(SavedReportsController).sort()).toEqual(SAVED_REPORT_ROUTES);
     expect(routesOf(CampaignsController).sort()).toEqual(CAMPAIGN_ROUTES);
     expect(routesOf(CareController).sort()).toEqual(CARE_ROUTES);
+    expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
+    expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
     // Figures of one shop, for whoever manages it. Tested in crm-insights.
     expect(routesOf(InsightsController)).toEqual(['GET /']);
   });

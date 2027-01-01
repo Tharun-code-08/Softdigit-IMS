@@ -14,7 +14,7 @@ import { AN_AMOUNT, isMoneyKind, MONEY_CHOICES, moneyName, moneyText, WRONG_AMOU
 import { monthOf, rupees } from '../payroll-format';
 import { SetupWindow } from '../setup/setup-window';
 
-type CardProps = { run: FullRun; typed: RunTyped; employee: InputPerson['employee']; /** Whether something can be typed for this person now. */ mayType: boolean };
+type CardProps = { run: FullRun; typed: RunTyped; employee: InputPerson['employee']; /** Whether something can be typed for this person now. */ mayType: boolean; /** Whether `typed` is the newest (`isNewest`). */ isFresh: boolean };
 type Asking = 'LEAVE' | 'ADD' | { takeOut: PayInput } | null;
 
 const LEAVE_KINDS = ['LEAVE_DAYS', 'DAYS_WORKED', 'PAY_BEFORE', 'EARLIER_DAYS', 'EARLIER_PAY'] as const satisfies readonly RunNumberKind[];
@@ -27,7 +27,7 @@ const furtherKinds = (worked: string, hasBefore: boolean): RunNumberKind[] => (
 const inputOf = (inputs: PayInput[], kind: RunNumberKind) => inputs.find((input) => input.kind === kind);
 
 /** What is typed for one person and this run alone. For a leaver also the unused leave. */
-export function RunInputsCard({ run, typed: { takes, inputs, leave }, employee, mayType }: CardProps) {
+export function RunInputsCard({ run, typed: { takes, inputs, leave }, employee, mayType, isFresh }: CardProps) {
   const [asking, setAsking] = useState<Asking>(null);
   const isLeaver = run.type === 'LEAVER';
   // A payment that was held stays held in the next approval, and stands here when the run comes back.
@@ -40,7 +40,7 @@ export function RunInputsCard({ run, typed: { takes, inputs, leave }, employee, 
   const month = monthOf(run);
   return (
     <Card tabIndex={-1} aria-label={isLeaver ? 'Last pay' : `Typed for ${employee.name}`}>
-      <CardTitle action={mayType && kinds.length > 0 && <Button look="secondary" size="small" aria-label={`Type an amount for ${employee.name}`} onClick={(event) => { focusCard(event.currentTarget); setAsking('ADD'); }}>Type an amount</Button>}>
+      <CardTitle action={mayType && kinds.length > 0 && <Button look="secondary" size="small" disabled={!isFresh} aria-label={`Type an amount for ${employee.name}`} onClick={(event) => { focusCard(event.currentTarget); setAsking('ADD'); }}>Type an amount</Button>}>
         {isLeaver ? 'Last pay' : employee.name}
       </CardTitle>
       {leave && (

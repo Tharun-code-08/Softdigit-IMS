@@ -8,7 +8,7 @@ import type { RequestKey } from '@/lib/request-key';
  */
 
 export const LAST_TRY = 'Your last try got no answer, and may have been stored.';
-/** Before something else is recorded while nobody knows what became of the last try. On the website the page behind the window shows it. */
+/** Before something else is recorded while nobody knows what became of the last try. */
 export const ANOTHER_ONE = { title: 'Record this as well?', message: `${LAST_TRY} Then both count.`, confirmLabel: 'Record it as well', cancelLabel: 'Go back' };
 
 /** Answers with which the server has looked at the request and refused it. Every other one says nothing about an earlier try. */

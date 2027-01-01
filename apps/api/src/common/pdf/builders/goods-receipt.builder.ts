@@ -4,6 +4,7 @@ import {
   documentPdfFilename,
   formatDocumentCurrency,
   formatDocumentDate,
+  formatDocumentRate,
   formatDocumentMoney,
 } from '../document-pdf.formatters';
 import {
@@ -62,7 +63,7 @@ export async function buildGoodsReceiptPdfViewModel(
     code: item.product?.productCode ?? item.productId.slice(0, 8),
     description: item.product?.description ?? '—',
     qty: `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
-    unitPrice: formatDocumentCurrency(Number(item.purchaseRate)),
+    unitPrice: formatDocumentRate(Number(item.purchaseRate)),
     amount: formatDocumentCurrency(Number(item.lineValue)),
   }));
 

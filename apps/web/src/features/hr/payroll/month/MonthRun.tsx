@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { usePayInputs, type InputPerson, type PayInputs } from '@/hooks/use-pay-inputs';
+import { usePayInputs, type InputPerson, type PayInputs, type PayInputsQuery } from '@/hooks/use-pay-inputs';
 import { useExportRun, useGeneratePayroll, type FullPayslip, type FullPayslipLine, type FullRun, type GenerateResult, type PayslipNote } from '@/hooks/use-payroll';
 import { showActionError } from '@/lib/action-feedback';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -23,7 +23,7 @@ import { useParam } from '../../ui/use-param';
 import { useSearchBox } from '../../ui/use-search-box';
 import { ReleasePayslips } from '../../payslips/ReleasePayslips';
 import { OwnerOnlyNote } from '../OwnerOnlyNote';
-import { companyToday, isOtherRun, kindInName, monthOf, noTotalText, people as peopleText, rupees, titleOfRun } from '../payroll-format';
+import { companyToday, isOtherRun, markInName, monthOf, noTotalText, people as peopleText, rupees, titleOfRun } from '../payroll-format';
 import { PaymentsPart } from '../payments/PaymentsPart';
 import { ReturnRunDialog } from '../ReturnRunDialog';
 import { ApproveDialog } from '../run/ApproveDialog';
@@ -38,7 +38,7 @@ import { MonthCloseLink } from './ClosedDaysPart';
 import { closedText, mayTypeNow, typedText } from './input-text';
 import { InputsDrawer } from './InputsDrawer';
 import { countedText, daysText, GROUP_TEXT, lineText, netChangeText } from './line-text';
-import { isUnanswered } from './unanswered';
+import { isNewest, isUnanswered } from './unanswered';
 
 type Part = 'Inputs' | 'Check' | 'Payslips' | 'Payments';
 /** Whether the server has the steps after the draft. An older one says no day for the salaries. */
@@ -117,7 +117,7 @@ export function MonthRun({ run }: { run: FullRun }) {
         title={title}
         browserTitle={isOther ? title : label}
         badge={<Badge status={run.status === 'APPROVED' && run.paid === 'PART' ? 'run-part' : RUN_STATUS[run.status]} />}
-        subtitle={run.payDue || run.lastDay ? <DueText run={run} /> : undefined}
+        subtitle={dueText(run)}
         actions={(
           <>
             {!hasPayslips && button('Calculate')}
@@ -167,7 +167,7 @@ export function MonthRun({ run }: { run: FullRun }) {
       {part === 'Inputs' && (
         <>
           {inputs.isRefetchError && <LoadProblem what="newest version of this list" error={inputs.error} onRetry={() => void inputs.refetch()} />}
-          <Loaded query={inputs}>{(data) => data && (isOther ? <OtherInputs run={run} inputs={data} read={inputs.refetch} /> : <Inputs run={run} inputs={data} read={inputs.refetch} />)}</Loaded>
+          <Loaded query={inputs}>{(data) => data && (isOther ? <OtherInputs run={run} inputs={data} query={inputs} /> : <Inputs run={run} inputs={data} query={inputs} />)}</Loaded>
         </>
       )}
       {asking?.step === 'approve' && <ApproveDialog run={run} reviewedAt={asking.reviewedAt} knowsBooks={asking.knowsBooks} onClose={() => setAsking(null)} onRefused={setNotice} />}
@@ -177,14 +177,17 @@ export function MonthRun({ run }: { run: FullRun }) {
   );
 }
 
-/** When the pay is due, and of a last pay for which day it is. An extra run is due on no day. Before there are payments nobody is told to pay by it. */
-function DueText({ run: { type, status, paid, lastDay, payDue } }: { run: FullRun }) {
+/**
+ * When the pay is due, and of a last pay for which day it is. An extra run is due on no day. Before there are payments nobody is told to pay by it,
+ * and not once nobody is left to pay. Undefined: there is nothing to say.
+ */
+function dueText({ type, status, paid, lastDay, payDue }: FullRun): ReactNode {
   const isLeaver = type === 'LEAVER';
-  const day = payDue && longDayText(payDue);
+  const day = payDue && paid !== 'ALL' ? longDayText(payDue) : '';
   const isLate = !!payDue && paid !== undefined && status === 'APPROVED' && paid !== 'ALL' && payDue < companyToday();
   const due = day && (paid === undefined ? `${isLeaver ? 'Due' : 'Salaries are due'} on ${day}` : `Pay by ${day}`);
   const text = isLeaver && lastDay ? [`Last working day ${longDate(lastDay)}.`, ...(due ? [`${due}.`] : [])].join(' ') : due;
-  return <span className={isLate ? 'text-hr-danger' : undefined}>{text}</span>;
+  return text ? <span className={isLate ? 'text-hr-danger' : undefined}>{text}</span> : undefined;
 }
 
 /** Whether the entry of an approved run stands in the books. */
@@ -197,13 +200,11 @@ function BooksState({ run: { books } }: { run: FullRun }) {
 function ExportButton({ run }: { run: FullRun }) {
   const exporting = useExportRun();
   const isOwner = useAuthStore((s) => s.user?.role === 'OWNER');
-  // Not each export of a month is for others. That of HR's run has whoever was hidden since only for the Owner.
-  const mark = run.ownerOnly ? '-own' : isOwner && run.hiddenSinceCount ? '-with-hidden-pay' : '';
   async function save() {
     if (!checkExportAllowed()) return;
     try {
       const { content, name } = await exporting.mutateAsync(run.id);
-      downloadCsv(name ?? `payroll-${monthOf(run)}${kindInName(run)}${mark}.csv`, content);
+      downloadCsv(name ?? `payroll-${monthOf(run)}${markInName(run, isOwner)}.csv`, content);
     } catch (error: unknown) {
       showActionError({ message: getApiErrorMessage(error, 'Could not export the salaries') });
     }
@@ -212,7 +213,7 @@ function ExportButton({ run }: { run: FullRun }) {
 }
 
 /** Of a leaver or an extra run: what is typed for the run itself, and for each month that it can pay. */
-function OtherInputs({ run, inputs, read }: InputsProps) {
+function OtherInputs({ run, inputs, query }: InputsProps) {
   const ofRun = monthOf(run);
   const months = inputs.run?.months ?? [];
   const [inAddress, setMonth] = useParam('of', ofRun);
@@ -223,12 +224,12 @@ function OtherInputs({ run, inputs, read }: InputsProps) {
     <>
       {inputs.run?.people.map((typed) => {
         const person = inputs.people.find(({ employee }) => employee.id === typed.employeeId);
-        return person && <RunInputsCard key={typed.employeeId} run={run} typed={typed} employee={person.employee} mayType={person.mayType && run.status === 'DRAFT'} />;
+        return person && <RunInputsCard key={typed.employeeId} run={run} typed={typed} employee={person.employee} mayType={person.mayType && run.status === 'DRAFT'} isFresh={isNewest(query)} />;
       })}
       {run.type === 'EXTRA' && <Note icon="info">The pay of an open month comes with its monthly run, and what is typed for that month too.</Note>}
       {months.length > 1 && <SelectField label="Month" value={month} onChange={setMonth} options={months.map((one) => ({ value: one, label: formatMonth(one) }))} className="w-full sm:w-[280px]" />}
       {/* Only a month that this run pays: what is typed for another one would count elsewhere. */}
-      {months.length > 0 && (isOwn ? <Inputs run={run} inputs={inputs} read={read} /> : <Loaded query={others}>{(data) => data && <Inputs key={month} run={run} inputs={data} read={others.refetch} />}</Loaded>)}
+      {months.length > 0 && (isOwn ? <Inputs run={run} inputs={inputs} query={query} /> : <Loaded query={others}>{(data) => data && <Inputs key={month} run={run} inputs={data} query={others} />}</Loaded>)}
     </>
   );
 }
@@ -269,9 +270,9 @@ function Report({ result: { created, removed }, openCount }: { result: GenerateR
   );
 }
 
-type InputsProps = { run: FullRun; inputs: PayInputs; read: () => Promise<{ data?: PayInputs | null; error?: unknown }> };
+type InputsProps = { run: FullRun; inputs: PayInputs; query: PayInputsQuery };
 
-function Inputs({ run, inputs: { month, daysFrom, people }, read }: InputsProps) {
+function Inputs({ run, inputs: { month, daysFrom, people }, query }: InputsProps) {
   const canManage = useAuthStore((s) => hasPermission(s.user, 'payroll:manage'));
   const [typed, setTyped, search] = useSearchBox();
   const [openId, setOpen] = useParam('open');
@@ -337,7 +338,7 @@ function Inputs({ run, inputs: { month, daysFrom, people }, read }: InputsProps)
         </>
       )}
       {/* Also when nobody is left in the list: the window says what was refused. */}
-      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} isOwnRun={run.ownerOnly} runType={run.type} read={read} onOpen={setOpen} onClose={() => setOpen(null)} />}
+      {openId && <InputsDrawer month={month} people={inOrder} openId={openId} isClosed={isClosed} isOwnRun={run.ownerOnly} runType={run.type} query={query} onOpen={setOpen} onClose={() => setOpen(null)} />}
     </>
   );
 }

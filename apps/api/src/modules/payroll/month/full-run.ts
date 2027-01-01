@@ -167,6 +167,9 @@ function detailsFor<T extends { month: Date | null; detail: unknown }>(user: Req
   });
 }
 
+/** In every run: its approval takes `knowsOutOfDate`, and asks for it once the run is out of date. A server from before refuses that field, and its runs do not have this one. */
+export const ASKS_OUT_OF_DATE = true as const;
+
 /** An approved run is compared with nothing, and nobody is left out of it. */
 const pointsOf = (now: MonthNow | null, status: PayrollRunStatus) => ({
   notCalculated: now && status === 'DRAFT' ? now.left.map(openPerson) : [], payGaps: now && status === 'DRAFT' ? now.payGaps : [],
@@ -264,5 +267,6 @@ export async function fullRun(db: Tx, user: RequestUser, runId: string, { isOn, 
     /** People whose month another run holds. One of the Owner's is told to nobody else. */
     elsewhere: now ? now.elsewhere.filter(({ person, ownerOnly }) => !isPayHiddenFrom(user, person) && (!ownerOnly || seesOwnersRuns(user))).map(({ person: { id, name }, runId: holder }) => ({ id, name, runId: holder })) : [],
     outOfDate: !!now && payslips.length > 0 && !isUpToDate,
+    asksOutOfDate: ASKS_OUT_OF_DATE,
   };
 }

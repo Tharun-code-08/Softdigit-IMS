@@ -1,5 +1,5 @@
 import type { CrmDeal, Prisma } from '@prisma/client';
-import { originRunId } from '../automations/automation-origin';
+import { heardAlready, originRunId } from '../automations/automation-origin';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 
 type More = { fromStageKey?: string; data?: Prisma.InputJsonValue; sourceKey?: string };
@@ -11,7 +11,7 @@ type More = { fromStageKey?: string; data?: Prisma.InputJsonValue; sourceKey?: s
 export async function addDealEvent(tx: Prisma.TransactionClient, setup: CrmSetup, deal: CrmDeal, type: string, actorId: string | null, more: More = {}): Promise<boolean> {
   const stage = setup.pipelines.find((one) => one.key === deal.pipelineKey)?.stages.find((one) => one.key === deal.stageKey);
   const written = await tx.crmDealEvent.createMany({
-    data: [{ companyId: deal.companyId, dealId: deal.id, type, pipelineKey: deal.pipelineKey, stageKey: deal.stageKey, stageName: stage?.name ?? deal.stageKey, stageKind: deal.stageKind, chance: stage?.chance ?? 0, value: deal.value, shopId: deal.shopId, ownerId: deal.ownerId, actorId, runId: originRunId(), ...more }],
+    data: [{ companyId: deal.companyId, dealId: deal.id, type, pipelineKey: deal.pipelineKey, stageKey: deal.stageKey, stageName: stage?.name ?? deal.stageKey, stageKind: deal.stageKind, chance: stage?.chance ?? 0, value: deal.value, shopId: deal.shopId, ownerId: deal.ownerId, actorId, runId: originRunId(), ...heardAlready(), ...more }],
     skipDuplicates: true,
   });
   return written.count > 0;

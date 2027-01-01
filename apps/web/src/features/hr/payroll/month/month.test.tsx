@@ -38,7 +38,7 @@ function Page({ start }: { start: string }) {
   useQuery({ queryKey: ['hr-history'], queryFn: () => api.get('/hr-history').then(() => null) });
   const [openId, setOpenId] = useState<string | null>(start);
   if (query.data === null) return <p>Switched off</p>;
-  return openId && query.data ? <InputsDrawer month="2027-01" people={query.data.people} openId={openId} runType={runType} read={query.refetch} onOpen={setOpenId} onClose={() => setOpenId(null)} /> : <p>Closed</p>;
+  return openId && query.data ? <InputsDrawer month="2027-01" people={query.data.people} openId={openId} runType={runType} query={query} onOpen={setOpenId} onClose={() => setOpenId(null)} /> : <p>Closed</p>;
 }
 async function open(start = '1') {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><Page start={start} /></MemoryRouter></QueryClientProvider>);
@@ -324,7 +324,8 @@ describe('the numbers of a month', () => {
     const answer = api.get.getMockImplementation()!;
     api.post.mockImplementationOnce(async (url, body) => { await store(url, body); api.get.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK')); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
     press('Save');
-    expect(await screen.findByText('Could not reach the API. Check your connection and try again.')).toBeInTheDocument();
+    // For the save, and for the list that could not be read since.
+    await waitFor(() => expect(screen.getAllByText('Could not reach the API. Check your connection and try again.')).toHaveLength(2));
     type('Unpaid days', '');
     press('Save');
     expect(await screen.findByText('No answer came, so nobody can say what is stored. Check the connection, then save again.')).toBeInTheDocument();
@@ -429,6 +430,72 @@ describe('earnings, deductions and arrears', () => {
     expect(await partsOffered(dialog.getByLabelText('Part'))).toEqual(['Damage']);
     choose(dialog.getByLabelText('Part'), 'Damage');
     expect(dialog.getByLabelText('Reason')).toHaveAccessibleDescription('Write what was damaged, and what the person said about it.');
+  });
+
+  it('asks before another amount is sent while nobody knows what became of the last one', async () => {
+    const dialog = await openDialog();
+    const fill = (label: string, value: string) => fireEvent.change(dialog.getByLabelText(label), { target: { value } });
+    const save = () => fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    fireEvent.click(dialog.getByRole('radio', { name: 'Arrears of earlier months' }));
+    fill('Amount', '700');
+    fill('Reason', 'December');
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
+    save();
+    await dialog.findByRole('alert');
+    // What is wrong with it comes before the question.
+    fill('Amount', '');
+    save();
+    expect(await dialog.findByText('Type an amount above 0, such as 5000 or 5000.50.')).toBeInTheDocument();
+    fill('Amount', '800');
+    save();
+    expect(await dialog.findByText('Record this as well?')).toBeInTheDocument();
+    expect(dialog.getByText('Your last try got no answer, and may have been stored. Then both count.')).toBeInTheDocument();
+    expect(dialog.queryByText('Type an amount above 0, such as 5000 or 5000.50.')).not.toBeInTheDocument();
+    // A second quick click records nothing.
+    expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(api.post).toHaveBeenCalledTimes(1);
+    // Another amount is another question.
+    fill('Amount', '900');
+    expect(dialog.queryByText('Record this as well?')).not.toBeInTheDocument();
+    save();
+    fireEvent.click(await dialog.findByRole('button', { name: 'Record it as well' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect([sent(0), sent(1)].map(({ amount }) => amount)).toEqual(['700', '900']);
+    expect(sent(1).key).not.toBe(sent(0).key);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an earning or a deduction' })).not.toBeInTheDocument());
+  });
+
+  it('sends the same amount again without a question, and with the same key', async () => {
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Arrears of earlier months' }));
+    fireEvent.change(dialog.getByLabelText('Amount'), { target: { value: '700' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'December' } });
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await dialog.findByRole('alert');
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(sent(1)).toEqual(sent(0));
+  });
+
+  it('opens no window for another amount before the list was read again', async () => {
+    const dialog = await openDialog();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Arrears of earlier months' }));
+    fireEvent.change(dialog.getByLabelText('Amount'), { target: { value: '700' } });
+    fireEvent.change(dialog.getByLabelText('Reason'), { target: { value: 'December' } });
+    const answer = api.get.getMockImplementation()!;
+    // It is stored, but neither its answer nor the list comes.
+    api.post.mockImplementationOnce(async (url, body) => { await store(url, body); api.get.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK')); throw new AxiosError('Network Error', 'ERR_NETWORK'); });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await dialog.findByRole('alert');
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add an earning or a deduction' })).not.toBeInTheDocument());
+    expect(screen.getByText(/^Not up to date since/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add an earning or a deduction' })).toBeDisabled();
+    api.get.mockImplementation(answer);
+    press('Try again');
+    expect(await screen.findByText('₹700')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add an earning or a deduction' })).toBeEnabled());
   });
 
   it('sends arrears without a part', async () => {

@@ -40,6 +40,9 @@ export class PayReportFileDto extends PayReportDto {
 export class PayReportAboutDto {
   @ApiProperty({ type: 'integer', description: "People of these months who are in the Owner's run and not in the report. Always 0 for the Owner" })
   inOwnersRun!: number;
+
+  @ApiPropertyOptional({ description: 'Only for the Owner: whether pay is in the report that nobody else sees, of an own run or of somebody whose pay is hidden. Left out for everybody else, whose reports never have any' })
+  holdsHidden?: boolean;
 }
 
 export class RegisterAnswerDto extends HrSetupAnswer {

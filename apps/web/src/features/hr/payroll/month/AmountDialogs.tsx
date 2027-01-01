@@ -8,6 +8,7 @@ import { ChoiceCards, SelectField, TextArea, TextField, type Choice } from '../.
 import { rupees } from '../payroll-format';
 import { SetupWindow, useSetupForm } from '../setup/setup-window';
 import { AN_AMOUNT, MONEY_CHOICES, moneyName, ONLY_IN_A_RUN, WRONG_AMOUNT } from './input-text';
+import { ANOTHER_ONE, useTries } from './use-tries';
 
 type DialogProps = { employee: InputPerson['employee']; month: string; onClose: () => void };
 
@@ -28,7 +29,6 @@ const PAYERS: Choice<PfMissedPayer>[] = [
  */
 export function AmountDialog({ employee: { id: employeeId, name }, month, missedPf: missedNow = [], run, onClose }: DialogProps & { missedPf?: MissedPf[]; run?: { id: string; kinds: MoneyKind[] } }) {
   const form = useSetupForm(useAddPayInput(), onClose);
-  const sent = useRef<RequestKey | null>(null);
   /** As the window opened: a month that was saved leaves the list, also when its answer got lost, and then the same is sent again. */
   const [missedPf] = useState(missedNow);
   const [kind, setKind] = useState<MoneyKind>(run?.kinds[0] ?? 'EARNING');
@@ -48,28 +48,29 @@ export function AmountDialog({ employee: { id: employeeId, name }, month, missed
   const amount = typed.trim();
   const missed = missedPf.find((one) => one.month === missedMonth);
   const isWithConsent = paidBy === 'EMPLOYEE';
+  const common = { employeeId, month, reason: reason.trim() };
+  const input = kind === 'PF_MISSED'
+    ? { ...common, kind, missedMonth, paidBy, consentReference: isWithConsent ? consent.trim() : null }
+    : { ...common, kind, ...(isOfPart && { componentId: part?.id }), amount, ...(run && { runId: run.id }) };
+  const tries = useTries(input, ANOTHER_ONE, form.clear);
 
   function submit() {
-    const common = { employeeId, month, reason: reason.trim() };
-    const input = kind === 'PF_MISSED'
-      ? { ...common, kind, missedMonth, paidBy, consentReference: isWithConsent ? consent.trim() : null }
-      : { ...common, kind, ...(isOfPart && { componentId: part?.id }), amount, ...(run && { runId: run.id }) };
-    sent.current = requestKeyFor(sent.current, input);
-    return form.submit({ ...input, key: sent.current.key }, {
+    const wrong = {
+      ...(isOfPart && !part && { componentId: 'Choose a part.' }),
+      ...(kind !== 'PF_MISSED' && !AN_AMOUNT.test(amount) && { amount: WRONG_AMOUNT }),
+      ...(kind === 'PF_MISSED' && !missedMonth && { missedMonth: 'Choose a month.' }),
+      ...(kind === 'PF_MISSED' && isWithConsent && !consent.trim() && { consentReference: "Type the reference of the inspector's written consent. Without it the company pays this share." }),
+      ...(!common.reason && { reason: 'Write why.' }),
+    };
+    return tries.send(wrong, (key) => form.submit({ ...input, key }, {
       done: `${part?.name ?? moneyName({ kind, component: null, missedMonth })} added for ${name}`,
       fields: [...(isOfPart ? ['componentId'] : []), ...(kind === 'PF_MISSED' ? ['missedMonth', 'paidBy', ...(isWithConsent ? ['consentReference'] : [])] : ['amount']), 'reason'],
-      wrong: {
-        ...(isOfPart && !part && { componentId: 'Choose a part.' }),
-        ...(kind !== 'PF_MISSED' && !AN_AMOUNT.test(amount) && { amount: WRONG_AMOUNT }),
-        ...(kind === 'PF_MISSED' && !missedMonth && { missedMonth: 'Choose a month.' }),
-        ...(kind === 'PF_MISSED' && isWithConsent && !consent.trim() && { consentReference: "Type the reference of the inspector's written consent. Without it the company pays this share." }),
-        ...(!common.reason && { reason: 'Write why.' }),
-      },
-    });
+      wrong,
+    }));
   }
   const { fields } = form.problem;
   return (
-    <SetupWindow title="Add an earning or a deduction" subtitle={`${name}, ${formatMonth(month)}`} form={form} onClose={onClose} onSubmit={() => void submit()}>
+    <SetupWindow title="Add an earning or a deduction" subtitle={`${name}, ${formatMonth(month)}`} form={form} isReady={!tries.isAsking} onClose={onClose} onSubmit={() => void submit()} more={tries.question(() => void submit())}>
       <ChoiceCards legend="What it is" hideLegend value={kind} onChange={setKind} choices={choices} />
       {run && <p className="hr-sub text-hr-muted">It counts in this run alone.</p>}
       {isOfPart && (

@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
+import { fileNameIn } from './use-payroll';
 
 /** Payslips of the new payroll that were given out. */
 
@@ -66,15 +67,15 @@ export function useEmailPayslip() {
 }
 
 export type PayslipAsked = { payslipId: string; version?: number; signatures?: 'true' };
-/** The file is never kept in the browser. Each time stands in the change history. */
+const readPdf = ({ payslipId, ...params }: PayslipAsked) => api.get(`/payroll/payslips/${payslipId}/pdf`, { params, responseType: 'blob' });
+/** The file, with the name that the server gave it. It is never kept in the browser. Each time stands in the change history. */
 export function useDownloadPayslip() {
   const after = useAfter();
   return useMutation({
     gcTime: 0,
     mutationFn: async (asked: PayslipAsked | { runId: string }) => {
-      if ('runId' in asked) return (await api.get(`/payroll/runs/${asked.runId}/payslips/zip`, { responseType: 'blob' })).data as Blob;
-      const { payslipId, ...params } = asked;
-      return (await api.get(`/payroll/payslips/${payslipId}/pdf`, { params, responseType: 'blob' })).data as Blob;
+      const { data, headers } = 'runId' in asked ? await api.get(`/payroll/runs/${asked.runId}/payslips/zip`, { responseType: 'blob' }) : await readPdf(asked);
+      return { file: data as Blob, name: fileNameIn(headers) };
     },
     onSettled: after,
   });

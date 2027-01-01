@@ -860,8 +860,8 @@ export function AppRoutes() {
           <Route path="/crm/leads/new" element={<LeadsRoute permission="crm_lead:write"><LeadsPage adding /></LeadsRoute>} />
           <Route path="/crm/leads/:id" element={<LeadsRoute><LeadPage /></LeadsRoute>} />
           <Route path="/crm/import" element={<LeadsRoute permission="crm_lead:import"><ImportLeadsPage /></LeadsRoute>} />
-          <Route path="/crm/people" element={<LeadsRoute><PeoplePage /></LeadsRoute>} />
-          <Route path="/crm/organisations" element={<LeadsRoute><OrganisationsPage /></LeadsRoute>} />
+          <Route path="/crm/people/:id?" element={<LeadsRoute><PeoplePage /></LeadsRoute>} />
+          <Route path="/crm/organisations/:id?" element={<LeadsRoute><OrganisationsPage /></LeadsRoute>} />
           <Route path="/crm/dashboard" element={<LeadsRoute><CrmDashboardPage /></LeadsRoute>} />
           <Route path="/crm/reports" element={<LeadsRoute><CrmReportsPage /></LeadsRoute>} />
           <Route path="/crm/calendar" element={<LeadsRoute><CrmCalendarPage /></LeadsRoute>} />

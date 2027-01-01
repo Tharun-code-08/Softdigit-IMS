@@ -80,6 +80,9 @@ describe('one of them', () => {
     // Something else has happened to it, or it came from a run: then it was no mistake.
     expect([inReviewText(advance(), inReview), inReviewText({ ...overpaid, moves: [move()] }, inReview)].every((text) => text?.includes('yet. Is all of it paid back?'))).toBe(true);
     expect([inReviewText(only, []), inReviewText(only, [{ id: 'run-1', status: 'PAID' }])]).toEqual([null, null]);
+    // A newer server says it with the run, and then the list does not count: it can be older.
+    const said = (isApproved: boolean) => move({ run: { id: 'run-1', month: '2027-01', isApproved } });
+    expect([isInReviewOf(said(false), []), isInReviewOf(said(true), inReview)]).toEqual([true, false]);
     const two = advance({ moves: [move(), move({ amount: '500.00', run: { id: 'run-2', month: '2027-01', ownerOnly: true } })] });
     expect(inReviewText(two, [...inReview, { id: 'run-2', status: 'REVIEW' }])).toContain('₹2,500 of this is cut by the payroll of January 2027 and your own run of January 2027, which are not approved yet.');
   });

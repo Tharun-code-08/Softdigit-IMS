@@ -26,6 +26,7 @@ import { runsFrom } from '../setup/setup.loader';
 import { loadCoverFacts } from '../statutory/cover-facts';
 import { later, openCovers } from '../statutory/covers';
 import { accountsOn, newAccounts } from './accounts';
+import { whenChanged } from './changed-pay';
 import type { SlipLine } from './compare';
 import type { CheckedPerson, leftAfterReview, Reader } from './findings';
 import { forMonthOf, type Held, heldMonths, linesOfMonthBefore, newestHeld } from './held';
@@ -46,6 +47,8 @@ type CheckFacts = {
   leftLater: { person: Named; lastDay: Date; paid: Parameters<typeof leftAfterReview>[2] }[];
   since: Date | null;
   salaryChanged: Named[];
+  /** Whose pay was changed after the review of the run itself. */
+  changedAfterReview: Named[];
   comparedWith: string | null;
   unread: number;
 };
@@ -167,11 +170,9 @@ export async function loadCheck(db: Tx, user: RequestUser, run: RunNow, now: Mon
     if (!one || one.runId !== last?.id || isInMonth.has(person.id) || !person.exitDate || person.exitDate >= month.start || hasLeaverRun(person)) return [];
     return isLater(person.exitDate, person.lastDays[0]?.enteredAt, one) ? [{ person: named(person), lastDay: person.exitDate, paid: { month: one.month, days: one.days } }] : [];
   });
-  const salaryChanged = covers.people.filter(({ id, entries }) => {
-    const at = held.get(id)?.reviewedAt;
-    return at && entries.some(({ createdAt, endedAt, voidedAt }) => [createdAt, endedAt, voidedAt].some((typed) => typed && typed > at));
-  });
-  return { people, leftOut, heldArrears, leftLater, since: last?.reviewedAt ?? null, salaryChanged: salaryChanged.map(named), comparedWith, unread };
+  const changed = covers.people.map((person) => ({ person: named(person), ...whenChanged(person.entries, { last: held.get(person.id)?.reviewedAt ?? null, own: run.reviewedAt }) }));
+  const [salaryChanged, changedAfterReview] = [changed.filter(({ since }) => since), changed.filter(({ afterReview }) => afterReview)].map((some) => some.map(({ person }) => person));
+  return { people, leftOut, heldArrears, leftLater, since: last?.reviewedAt ?? null, salaryChanged, changedAfterReview, comparedWith, unread };
 }
 
 /** Whether a payslip was sent for review without this last day. That of the payroll of before does not say what it knew, so there the time counts at which the day was entered. */

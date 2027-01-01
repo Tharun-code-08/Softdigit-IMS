@@ -11,6 +11,7 @@ import { searchTerm } from '../../common/utils/list-search';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { memberOf } from '../../common/auth/company-members';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
+import { assertEntryDecimals } from '../../common/utils/entry-decimals';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -272,6 +273,7 @@ export class MaterialRequestsService {
   private async lines(companyId: string, items: { productId: string; quantity: number; notes?: string }[]) {
     const ids = items.map((i) => i.productId);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('A product is listed twice; put it on one line');
+    await assertEntryDecimals(this.prisma, companyId, items);
     const products = await this.prisma.product.findMany({ where: { id: { in: ids }, companyId }, select: { id: true, isActive: true, isTemplate: true } });
     if (products.length !== ids.length) throw new BadRequestException("Every line must be one of this company's products");
     if (products.some((p) => p.isTemplate)) throw new BadRequestException('Ask for a variant, not its template');

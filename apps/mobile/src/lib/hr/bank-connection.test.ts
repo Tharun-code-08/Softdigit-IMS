@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { accountHint, BANK_TEST, BANK_WORDS, bankProblems, bankRequest, bankStart, connectionFacts, isOtherConnection, notReadyText, readyBanks, type BankConnection, type BankSettings } from './bank-connection';
+import { accountHint, BANK_NOTES, BANK_TEST, BANK_WORDS, bankProblems, bankRequest, bankStart, connectionFacts, isOtherConnection, notReadyText, readyBanks, type BankConnection, type BankSettings } from './bank-connection';
 
 const connection: BankConnection = { bank: 'ICICI', name: 'ICICI Bank', isOn: true, accountEnding: '7890', ifsc: 'ICIC0000123', monthlyLimit: '500000.00', testedAt: null };
 const banks = [{ code: 'ICICI', name: 'ICICI Bank', isReady: true }, { code: 'HDFC', name: 'HDFC Bank', isReady: false }, { code: 'SBI', name: 'State Bank of India', isReady: false }];
@@ -11,7 +11,7 @@ it('the bank for salaries has the words of the website', () => {
   const text = readFileSync(path.resolve(__dirname, '../../../../web/src/features/hr/payroll/setup/BankConnectionCard.tsx'), 'utf8').replace(/\r/g, '');
   const empty = { ...bankStart(settings({ connection: null })), bank: '' };
   const said = [
-    ...Object.values(BANK_WORDS), ...Object.values(bankProblems(settings({ connection: null }), empty)), ...connectionFacts(connection).map(({ label }) => `label="${label}"`), 'Not tested yet', 'Switched off', 'Tested ', 'Not ready yet: ', 'Leave empty to keep the account ending ',
+    ...Object.values(BANK_WORDS), ...Object.values(BANK_NOTES), ...Object.values(bankProblems(settings({ connection: null }), empty)), ...connectionFacts(connection).map(({ label }) => `label="${label}"`), 'Not tested yet', 'Switched off', 'Tested ', 'Not ready yet: ', 'Leave empty to keep the account ending ',
   ];
   expect(said.filter((words) => !text.includes(words))).toEqual([]);
 });

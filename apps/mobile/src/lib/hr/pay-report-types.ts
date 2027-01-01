@@ -45,5 +45,6 @@ export type ShopCost = {
  */
 export type Costs = { rows: ShopCost[]; withoutCompanyPart: number; adminCharge: string | null; total: string };
 
-/** `inOwnersRun`: people who are left out. Always 0 for the Owner. */
-export type PayReportAnswer<Report> = { report: Report; inOwnersRun: number };
+/** `inOwnersRun`: people who are left out. Always 0 for the Owner. `holdsHidden`: only for the Owner, whether pay is in it that nobody else sees. An older server leaves it out. */
+export type PayReportAbout = { inOwnersRun: number; holdsHidden?: boolean };
+export type PayReportAnswer<Report> = PayReportAbout & { report: Report };

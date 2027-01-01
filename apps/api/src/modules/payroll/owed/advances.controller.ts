@@ -102,7 +102,7 @@ export class AdvancesController {
   @ApiResponse({ status: 201, type: OwedAnswerDto })
   @ApiResponse({ status: 400, description: FIELD })
   @ApiResponse({ status: 404, description: 'Nothing like this in the company, or nothing that this reader is told of.' })
-  @ApiResponse({ status: 409, description: `NOT_STARTED. NOTHING_LEFT. CHANGED_MEANWHILE: another amount is left than the page showed. ALREADY_USED: something was taken or paid back, so it was no mistake. RUN_NOT_APPROVED. ${KEY}` })
+  @ApiResponse({ status: 409, description: `NOT_STARTED. NOTHING_LEFT. CHANGED_MEANWHILE: another amount is left than the page showed. ALREADY_USED: something was taken or paid back, so it was no mistake, or a run in review has cut it, which has to go back first. RUN_NOT_APPROVED. ${KEY}` })
   close(@CurrentUser() user: RequestUser, @Id() id: string, @Body(new NamedFields(CloseOwedDto)) dto: Checked<CloseOwedDto>): Promise<OwedDto> {
     return this.advances.close(user, id, dto);
   }

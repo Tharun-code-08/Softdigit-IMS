@@ -52,8 +52,7 @@ it('afterwards it says what was taken away', () => {
 
 it('what follows has the words of the website', () => {
   const website = readFileSync(path.resolve(__dirname, '../../../../web/src/features/hr/employees/PayHiddenCard.tsx'), 'utf8');
-  // Whoever reads it here is not on the website.
   const said = [...hideEffects('{name}', { ownRuns: null, inBooks: true }), ...hideEffects('{name}', { ownRuns: '2027-01', inBooks: false }), ...showEffects(null), ...showEffects('2027-01')];
-  const sentences = said.flatMap((text) => text.replace(/ January 2027 is lost\.$/, '').match(/[^.]+\.?/g) ?? []).map((sentence) => sentence.trim().replace(/\.$/, '').replace('outside payroll', 'outside the website'));
+  const sentences = said.flatMap((text) => text.replace(/ January 2027 is lost\.$/, '').match(/[^.]+\.?/g) ?? []).map((sentence) => sentence.trim().replace(/\.$/, ''));
   expect(sentences.filter((sentence) => !website.includes(sentence))).toEqual([]);
 });

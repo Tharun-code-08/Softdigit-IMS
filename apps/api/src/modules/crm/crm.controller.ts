@@ -15,7 +15,7 @@ import { ConvertLeadDto, LeadQuotationDto } from './convert/convert.dto';
 import { ConvertService } from './convert/convert.service';
 import { CrmImportService, MOST_BYTES, tooLarge } from './imports/crm-import.service';
 import { CheckLeadImportDto, SaveLeadImportDto } from './imports/import.dto';
-import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads/leads.dto';
+import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto, LabelLeadDto } from './leads/leads.dto';
 import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
 import type { CrmSetup } from './setup/crm-setup.schema';
@@ -238,6 +238,13 @@ export class CrmController {
   @HttpCode(200)
   setStatus(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: SetStatusDto) {
     return this.leads.setStatusByPerson(user, id, dto);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/labels')
+  @HttpCode(200)
+  label(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: LabelLeadDto) {
+    return this.leads.label(user, id, dto);
   }
 
   @RequirePermission('crm_lead:write')

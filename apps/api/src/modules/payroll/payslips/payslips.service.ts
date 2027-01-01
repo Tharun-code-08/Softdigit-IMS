@@ -13,6 +13,7 @@ import { AuditService } from '../../audit/audit.service';
 import { type PayslipAction, recordHrChanges } from '../../employees/hr-history';
 import { assertSignedIn } from '../../hr-setup/hr-attendance.guard';
 import { monthInWords, monthText } from '../pay-months';
+import { markInName } from '../run-method';
 import { groupBy } from '../run-staff';
 import { runsNotThere, runsOnlyOwnerSees, seenPayslips, seenVersions } from '../seen-pay';
 import type { KeptPayslip } from './kept-payslip';
@@ -114,9 +115,11 @@ export class PayslipsService {
     // One after the other: a file is a call to the store.
     for (const version of ready) entries.push({ name: nameOf(version), content: await this.files.read(version) });
     await this.record(user, 'PAYSLIP_DOWNLOADED', ready);
-    const run = await this.prisma.payrollRun.findUnique({ where: { id: runId }, select: { periodYear: true, periodMonth: true } });
+    const run = await this.prisma.payrollRun.findUnique({ where: { id: runId }, select: { id: true, type: true, ownerOnly: true, periodYear: true, periodMonth: true } });
     const month = run ? `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}` : monthText(versions[0].month);
-    return { name: `payslips-${month}.zip`, content: zipOf(withOtherNames(entries)) };
+    // By what is in the file. Nobody but the Owner gets a payslip of somebody whose pay is hidden.
+    const mark = run ? markInName(run, ready.some(({ employee }) => employee.payHiddenAt !== null)) : '';
+    return { name: `payslips-${month}${mark}.zip`, content: zipOf(withOtherNames(entries)) };
   }
 
   /** To the address of the record, which the page has shown and somebody has confirmed. The text of the email has no amount. */

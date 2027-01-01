@@ -189,7 +189,7 @@ export class IntakeService {
       campaign: typed.campaign,
     };
 
-    const open = await tx.crmLead.findFirst({ where: { companyId, personId, shopId, statusKind: { notIn: CLOSED } }, orderBy: { createdAt: 'desc' } });
+    const open = await tx.crmLead.findFirst({ where: { companyId, personId, shopId, deletedAt: null, statusKind: { notIn: CLOSED } }, orderBy: { createdAt: 'desc' } });
     if (open) {
       // Somebody enquired again: status, owner and what is written on the lead stay as they are.
       await tx.crmLead.update({ where: { id: open.id }, data: { latestSourceKey: sourceKey, ...(open.enquiryAt < row.createdAt ? { enquiryAt: row.createdAt } : {}) } });
@@ -200,7 +200,7 @@ export class IntakeService {
 
     const contact = await this.contactFor(tx, setup, row, typed, personId, theirs);
     const first = statusOf(setup, FACT_STATUS.created)!;
-    const previous = await tx.crmLead.findFirst({ where: { companyId, personId, shopId }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+    const previous = await tx.crmLead.findFirst({ where: { companyId, personId, shopId, deletedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true } });
     const lead = await tx.crmLead.create({
       data: {
         companyId, shopId, personId, contactId: contact.id, customerId: contact.customerId, need, statusKey: first.key, statusKind: first.kind,

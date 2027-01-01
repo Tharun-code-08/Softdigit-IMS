@@ -313,7 +313,15 @@ describe('the Owner', () => {
     answers['/payroll/setup'] = { firstMonth: '2099-01' };
     record = { ...hidden, ...pay, payHidden: false };
     open('/hr/employees/e1?tab=bank');
-    expect((await ask('Hide this pay')).getByText('No payroll run pays them any more')).toBeInTheDocument();
+    const asked = await ask('Hide this pay');
+    expect(asked.getByText('No payroll run pays them any more')).toBeInTheDocument();
+    expect(asked.getByText(/You pay them yourself, outside payroll\.$/)).toBeInTheDocument();
+  });
+
+  it('tells the Owner who pays the person before there are runs of their own', async () => {
+    record = { ...hidden, ...pay };
+    open('/hr/employees/e1?tab=bank');
+    expect(await screen.findByText('Only you. No payroll run pays this person: you pay them yourself, outside payroll.')).toBeInTheDocument();
   });
 
   it('has the new words before that month too, once a run of it is there', async () => {
@@ -350,7 +358,7 @@ describe('the Owner', () => {
     open('/hr/employees/e1?tab=bank');
     const asked = await ask('Hide this pay');
     expect(await asked.findByText('They go into your own run, with what was typed for them')).toBeInTheDocument();
-    expect(asked.queryByText(/outside the website/)).not.toBeInTheDocument();
+    expect(asked.queryByText(/outside payroll/)).not.toBeInTheDocument();
     expect(asked.getByText('They are taken out of every draft of HR. What was typed for a month before October 2026 is lost.')).toBeInTheDocument();
   });
 

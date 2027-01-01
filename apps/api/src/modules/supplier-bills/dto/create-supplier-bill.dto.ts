@@ -118,7 +118,8 @@ export class ReceiptBillLineDto {
 
   @ApiPropertyOptional({ example: 31.5, description: "The supplier's price, where it differs from the receipt's; the difference posts to Purchase Price Variance" })
   @IsOptional()
-  @IsNumber({ maxDecimalPlaces: 2 })
+  // Two outside the Guest house template (checked by the service).
+  @IsNumber({ maxDecimalPlaces: 4 })
   @Min(0)
   unitCost?: number;
 
@@ -184,8 +185,9 @@ export class SupplierBillLineDto {
   accountId?: string;
 
   @ApiProperty({ example: 1 })
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
+  // Three outside the Guest house template, and two for the cost (checked by the service).
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0.0001)
   quantity!: number;
 
   @ApiPropertyOptional({ example: 'NOS' })
@@ -195,7 +197,7 @@ export class SupplierBillLineDto {
   uom?: string;
 
   @ApiProperty({ example: 4200 })
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber({ maxDecimalPlaces: 4 })
   @Min(0)
   unitCost!: number;
 

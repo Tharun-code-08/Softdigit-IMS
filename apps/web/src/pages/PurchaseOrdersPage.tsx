@@ -29,7 +29,7 @@ import { cn } from '@/lib/cn';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { DraftNotice } from '@/components/shared/draft-notice';
 import { useAuthStore } from '@/store/authStore';
-import { formatRegionalDate } from '@/lib/format-money';
+import { formatRate, formatRegionalDate, rateText } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -739,7 +739,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         { header: 'Product Code', value: ({ item }) => item.product?.productCode ?? '' },
         { header: 'Description', value: ({ item }) => item.product?.description ?? '' },
         { header: 'Order Qty', value: ({ item }) => item.orderQty },
-        { header: 'Rate', value: ({ item }) => csvMoney(item.rate) },
+        { header: 'Rate', value: ({ item }) => guestHouseTax ? rateText(item.rate) : csvMoney(item.rate) },
         {
           header: 'Tax %',
           value: ({ po: current, item, index }) =>
@@ -773,7 +773,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       if (ok) toast.success('Purchase order exported');
       else if (ok === false) toast.error('No PO lines to export');
     },
-    [poFields.isHidden, productMap, rfqMap],
+    [poFields.isHidden, productMap, rfqMap, guestHouseTax],
   );
 
   const openCreate = useCallback(() => {
@@ -2220,8 +2220,8 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       {!rowUnits && (
                         <Input
                           type="number"
-                          min={1}
-                          step={1}
+                          min={guestHouseTax ? 0 : 1}
+                          step={guestHouseTax ? 'any' : 1}
                           aria-label={`Order quantity, line ${idx + 1}`}
                           className="h-9 w-full text-right"
                           {...form.register(`items.${idx}.orderQty`, {
@@ -2243,6 +2243,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         uom={row.uom || product?.uom || ''}
                         quantity={Number(row.orderQty ?? 0)}
                         rate={Number(row.rate ?? 0)}
+                        fourDecimals={guestHouseTax}
                         label={`Unit, line ${idx + 1}`}
                         onChange={(uom, rate) => {
                           form.setValue(`items.${idx}.uom`, uom, { shouldDirty: true });
@@ -2256,7 +2257,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                       <Input
                         type="number"
                         min={0}
-                        step={0.01}
+                        step={guestHouseTax ? 'any' : 0.01}
                         aria-label={`Rate, line ${idx + 1}`}
                         className="h-9 w-full text-right"
                         {...form.register(`items.${idx}.rate`, {
@@ -2943,7 +2944,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                             item.orderQty
                           )}
                         </TableCell>
-                        <TableCell className="text-right">{formatCurrency(item.entryUom ? Number(item.entryRate) : item.rate)}</TableCell>
+                        <TableCell className="text-right">{(guestHouseTax ? formatRate : formatCurrency)(item.entryUom ? Number(item.entryRate) : item.rate)}</TableCell>
                         <TableCell className="text-right">{taxPercent}%</TableCell>
                         <TableCell className="text-right font-medium">{formatCurrency(line.lineTotal)}</TableCell>
                       </TableRow>

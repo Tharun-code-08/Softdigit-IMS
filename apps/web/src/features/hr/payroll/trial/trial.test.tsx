@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AxiosError } from 'axios';
 import { MemoryRouter } from 'react-router-dom';
 import type { Trial, TrialPerson } from '@/hooks/use-pay-trial';
 import { useAuthStore } from '@/store/authStore';
@@ -165,6 +166,50 @@ describe('a month on trial', () => {
     await press('Work it out');
     await table();
     expect(screen.queryByText('Whoever has pay that only the Owner sees is not in this list.') !== null).toBe(isTold);
+  });
+
+  it('is worked out again when the page comes back to the front, because pay can be hidden meanwhile', async () => {
+    await open();
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(api.post).not.toHaveBeenCalled();
+    await press('Work it out');
+    await press('Type in for Devi Nair');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Devi Nair' }));
+    fireEvent.change(dialog.getByLabelText('Normal hours'), { target: { value: '176' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Take these numbers' }));
+    trial = { ...trial, people: [devi] };
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(async () => expect((await table()).queryByRole('row', { name: /Asha/ })).not.toBeInTheDocument());
+    // With what is typed, which stays.
+    expect(api.post.mock.calls[1]).toEqual(['/payroll/trial', { month: '2026-11', numbers: [{ employeeId: '4', kind: 'HOURS', number: '176' }] }]);
+    expect(screen.getByText('Typed: 176 hours')).toBeInTheDocument();
+  });
+
+  it.each([[400, 'numbers'], [400, 'month'], [403, undefined], [404, undefined]])('leaves nothing of an earlier answer after a refusal: %s %s', async (status, field) => {
+    await open();
+    await press('Work it out');
+    await press('Type in for Asha Rao');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Asha Rao' }));
+    fireEvent.change(dialog.getByLabelText('Unpaid days'), { target: { value: '2' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Take these numbers' }));
+    api.post.mockRejectedValueOnce({ response: { status, data: { success: false, error: { code: 'BAD_REQUEST', message: 'Load the page again.', details: { field } } } } });
+    await press('Work it out');
+    expect(await screen.findByRole('alert')).toHaveTextContent(field === 'numbers' ? /All the numbers that you typed were taken out/ : /Load the page again\./);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    // A number for somebody who is gone would be refused each time.
+    await press('Work it out');
+    await table();
+    expect(api.post.mock.calls[2][1].numbers).toEqual(field === 'numbers' ? [] : [{ employeeId: '1', kind: 'UNPAID_DAYS', number: '2' }]);
+  });
+
+  it('keeps what was worked out while nobody could look again', async () => {
+    await open();
+    await press('Work it out');
+    await table();
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
+    await press('Work it out');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The month was not worked out');
+    expect(await table()).toBeTruthy();
   });
 
   it("shows the server's sentence when it is refused", async () => {

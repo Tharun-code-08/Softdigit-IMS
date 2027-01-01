@@ -8,8 +8,9 @@ import { EmployeePicker } from '../employees/EmployeePicker';
 import { Banner, Button, LoadProblem, Note } from '../ui/basics';
 import { CancelButton, Drawer } from '../ui/dialogs';
 import { Checkbox, DateField, Field, SelectField, TextArea, TextField } from '../ui/fields';
-import { firstOpenDay, LEGAL_GROUPS, personsDay } from './job-text';
+import { LEGAL_GROUPS, personsDay } from './job-text';
 import { useJobWindow } from './job-window';
+import { useFirstDay } from './use-first-day';
 
 const NONE = 'none';
 const FIELDS = ['from', 'reason', 'shopId', 'departmentId', 'designation', 'managerId', 'employmentType', 'legalGroup'];
@@ -49,6 +50,7 @@ export function ChangeJobDrawer({ employeeId, name, today, job: openedWith, onCl
   const shops = useEmployeeShops();
   const departments = useEmployeeDepartments();
   const { job, errors, show, clear, refused, banner } = useJobWindow(employeeId, openedWith, FIELDS);
+  const firstDay = useFirstDay(today);
   const [typedFrom, setFrom] = useState<string>();
   const from = typedFrom ?? personsDay(job, today);
   const [reason, setReason] = useState('');
@@ -63,7 +65,7 @@ export function ChangeJobDrawer({ employeeId, name, today, job: openedWith, onCl
 
   async function submit() {
     const fields = {
-      ...(from < firstOpenDay(today) && { from: `Choose ${formatDay(firstOpenDay(today))} or later.` }),
+      ...(from < firstDay && { from: `Choose ${formatDay(firstDay)} or later.` }),
       ...(!reason.trim() && { reason: 'Write why. The reason stands in the job history.' }),
     };
     const nothing = Object.keys(changes).length === 0 ? 'Change at least one field.' : '';

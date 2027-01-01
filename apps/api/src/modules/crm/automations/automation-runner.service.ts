@@ -29,6 +29,7 @@ const LEASE = 5 * 60_000;
 const TRIES = 3;
 const RETRY_AFTER = 5 * 60_000;
 const MOST_MESSAGES_A_DAY = 3;
+export const LEAD_DELETED = 'The lead was deleted';
 
 export const LEAD_FOR_RUN = { contact: true } satisfies Prisma.CrmLeadInclude;
 export type RunLead = Prisma.CrmLeadGetPayload<{ include: typeof LEAD_FOR_RUN }>;
@@ -125,6 +126,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     // Staff who change the lead at this moment go first or wait.
     await lockLead(tx, run.leadId);
     const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: run.leadId }, include: LEAD_FOR_RUN });
+    if (lead.deletedAt) return this.end(tx, run, 'STOPPED', LEAD_DELETED);
     if (lead.statusKind === CrmStatusKind.CLOSED && lead.statusAt > run.createdAt) return this.end(tx, run, 'STOPPED', 'The lead was closed');
 
     const at = settle(automation.steps, run.at);
@@ -303,6 +305,8 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
 
   private async message(run: CrmAutomationRun, step: ActionStep, setup: CrmSetup, stepId: string, greeting: boolean, now: Date) {
     const lead = await this.prisma.crmLead.findUniqueOrThrow({ where: { id: run.leadId }, include: LEAD_FOR_RUN });
+    // Deleted after the step was claimed: it is not written to any more.
+    if (lead.deletedAt) return { state: 'SKIPPED' as const, note: LEAD_DELETED };
     const today = await this.prisma.crmAutomationStep.count({ where: { what: 'message', state: 'DONE', createdAt: { gte: new Date(now.getTime() - 86_400_000) }, run: { leadId: run.leadId } } });
     if (today >= MOST_MESSAGES_A_DAY) return { state: 'SKIPPED' as const, note: `This lead had ${MOST_MESSAGES_A_DAY} automatic messages in the last day` };
     const { templateId } = step as Extract<ActionStep, { action: 'message' }>;
@@ -317,6 +321,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
 
   private async webhook(run: CrmAutomationRun, automation: Automation, step: Extract<ActionStep, { action: 'webhook' }>) {
     const lead = await this.prisma.crmLead.findUniqueOrThrow({ where: { id: run.leadId }, include: LEAD_FOR_RUN });
+    if (lead.deletedAt) return { state: 'SKIPPED' as const, note: LEAD_DELETED };
     // Braces would be read as fields to fill in.
     const plain = (text: string | null) => (text ?? '').replace(/[{}]/g, '');
     const body = { event: 'crm.automation', automation: automation.key, lead: { id: lead.id, name: plain(lead.contact.name), phone: plain(lead.contact.phone), email: plain(lead.contact.email), status: lead.statusKey, source: lead.sourceKey } };

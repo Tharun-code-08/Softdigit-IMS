@@ -630,6 +630,34 @@ import { freeFromTax, payReady, sendForReview, setCovers, startedFrom } from './
       expect(await outcome(approve(own, runId))).toBe('done');
     });
 
+    it('a raise after the review needs a yes that says so, and the run says whose pay is not in its numbers', async () => {
+      const own = await payCompany();
+      const asha = await paid(own, 'Asha', 18_000);
+      const runId = await runOf(own);
+      await review(own, runId);
+      expect(await check(own, runId)).toMatchObject({ salaryChanged: [], changedAfterReview: [] });
+      at('2027-02-03');
+      await as(own, () => payroll.addStructureLine(own.hr, asha, { componentId: own.basic, amount: 20_000, effectiveFrom: '2027-01-01', reason: 'Raise' }));
+      const { netTotal, reviewedAt, ...run } = await read(own, runId);
+      expect([netTotal, run]).toMatchObject(['15705.00', { status: 'REVIEW', outOfDate: true, asksOutOfDate: true, actions: ['approve', 'return'] }]);
+      expect(await check(own, runId)).toMatchObject({ upToDate: false, salaryChanged: [], changedAfterReview: [{ id: asha, name: 'Asha' }] });
+      expect(await refusedWith(approve(own, runId))).toMatchObject({ status: 409, code: 'CHANGED_SINCE_REVIEW', message: expect.stringContaining('send the run back to draft and calculate again') });
+      expect(await read(own, runId)).toMatchObject({ status: 'REVIEW' });
+      expect(await prisma.hrPayment.count({ where: { runId } })).toBe(0);
+
+      const shown = { expectedNetTotal: netTotal!, reviewedAt: reviewedAt!.toISOString() };
+      await as(own, () => payroll.approve(own.owner, runId, { ...shown, knowsOutOfDate: true }));
+      const story = (await as(own, () => history.list(own.hr, { kind: 'run', take: 100 }))).data.find(({ action }) => action === 'RUN_APPROVED');
+      expect(story?.changes.map(({ field, to }) => `${field} ${to}`)).toEqual([`period ${JANUARY}`, 'netTotal 15705.00', 'outOfDate true']);
+      // The way that takes the raise in: back to draft, calculated and sent again. Then nobody has to say anything.
+      await sendBack(own, runId);
+      await calculate(own, runId);
+      await review(own, runId);
+      expect(await check(own, runId)).toMatchObject({ upToDate: true, changedAfterReview: [] });
+      await approve(own, runId);
+      expect(await read(own, runId)).toMatchObject({ status: 'APPROVED', netTotal: '17450.00' });
+    });
+
     it('is not paid as a whole, and is not exported before everybody is paid', async () => {
       const own = await payCompany();
       await paid(own, 'Asha', 18_000);

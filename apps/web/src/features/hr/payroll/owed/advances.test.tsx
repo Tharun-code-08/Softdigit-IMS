@@ -9,7 +9,7 @@ import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { actionText, changeText } from '../../history/history-text';
 import { HrApp } from '../../HrApp';
-import { cutsOf, moveText, owedName, planText } from './owed-text';
+import { cutsOf, inReviewText, moveText, owedName, planText } from './owed-text';
 
 // The real hooks run against a fake API, so these tests see exactly what is sent.
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn(), defaults: { headers: { common: {} } } }));
@@ -94,6 +94,17 @@ describe('the words', () => {
     expect([move(), move({ month: '2026-12' }), move({ run: null, day: '2027-01-31' }), move({ run: { id: 'o', month: '2027-01', ownerOnly: true } }), cash, move({ what: 'PAID_BACK', how: 'UPI' }), move({ what: 'GIVEN_UP' })].map(moveText)).toEqual([
       'Taken with the payroll of January 2027', 'Taken with the payroll of January 2027, from the payslip of December 2026', 'Taken on 31 January 2027', 'Taken with your own run of January 2027', 'Paid back, in cash', 'Paid back, by UPI', 'Given up',
     ]);
+  });
+
+  it('say that a run in review is not approved yet, and that it goes back first', () => {
+    const inReview = move({ run: { id: 'run-1', month: '2027-01', isApproved: false } });
+    expect([moveText(inReview), moveText(move({ run: { id: 'run-1', month: '2027-01', isApproved: true } }))]).toEqual(['In the payroll of January 2027, which is not approved yet', 'Taken with the payroll of January 2027']);
+    expect(inReviewText(advance({ moves: [inReview] }))).toBe('₹2,000 of this is cut by the payroll of January 2027, which is not approved yet. Was it entered by mistake, or is all of it paid back? Then send that run back to draft first.');
+    expect(inReviewText(advance({ moves: [inReview, cash] }))).toContain('yet. Is all of it paid back? Then send that run back to draft first.');
+    const own = move({ amount: '500.00', run: { id: 'run-2', month: '2027-01', ownerOnly: true, isApproved: false } });
+    expect(inReviewText(advance({ moves: [inReview, own] }))).toContain('₹2,500 of this is cut by the payroll of January 2027 and your own run of January 2027, which are not approved yet.');
+    // An older server does not say how far the run is.
+    expect([inReviewText(advance()), inReviewText(overpaid)]).toEqual([null, null]);
   });
 
   it('count the cuts to the paisa', () => {
@@ -312,6 +323,18 @@ describe('one debt', () => {
     expect(drawer.getByText('Asha Rao left on 15 January 2027.')).toBeInTheDocument();
     expect(drawer.getByText('The next leaver run takes what fits into the pay. No monthly run does.')).toBeInTheDocument();
     expect(drawer.queryByText(/^A run takes only/)).not.toBeInTheDocument();
+  });
+
+  it('warns whoever may change it that a run in review has cut it', async () => {
+    owed = [advance({ moves: [move({ run: { id: 'run-1', month: '2027-01', isApproved: false } })] })];
+    open('/hr/advances?open=a1');
+    const drawer = await window_('Asha Rao');
+    expect(drawer.getByText(/^₹2,000 of this is cut by the payroll of January 2027, which is not approved yet\./)).toBeInTheDocument();
+    expect(drawer.getByRole('link', { name: 'In the payroll of January 2027, which is not approved yet' })).toHaveAttribute('href', '/hr/payroll/runs/run-1');
+    cleanup();
+    owed = [{ ...owed[0], mayChange: false }];
+    open('/hr/advances?open=a1');
+    expect((await window_('Asha Rao')).queryByText(/of this is cut by/)).not.toBeInTheDocument();
   });
 
   it('offers only what fits it', async () => {

@@ -30,6 +30,21 @@ export function formatAmountRegional(value: number, { currency = true }: { curre
   }).format(value);
 }
 
+/** A rate or price per unit: two decimals, up to four when it has them (the Guest house template keeps four). */
+export function formatRate(value: number, { currency = true }: { currency?: boolean } = {}, format: RegionalFormat = getRegionalFormat()): string {
+  return new Intl.NumberFormat(format.locale, {
+    ...(currency ? { style: 'currency' as const, currency: format.currency } : {}),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(value);
+}
+
+/** A rate as it stands in an entry box or a file: "7.00", "7.0714". */
+export function rateText(value: number): string {
+  const four = value.toFixed(4);
+  return four.endsWith('00') ? four.slice(0, -2) : four.replace(/0$/, '');
+}
+
 /**
  * Short money for chart axes and tight tiles. Indian locales use lakh and crore
  * (₹1.2 L, ₹3.4 Cr); others use the locale's compact notation (₹1.2M).

@@ -34,6 +34,12 @@ describe('recordPriceUpdates', () => {
     expect(tx.product.findMany).not.toHaveBeenCalled();
   });
 
+  it('keeps four decimals of the rate', async () => {
+    const tx = db('guest-house');
+    await expect(recordPriceUpdates(tx as never, order([{ productId: 'rice', rate: D('40.0004') }]), by)).resolves.toBe(1);
+    expect(String((tx.productPriceUpdate.createMany.mock.calls[0][0].data[0] as Record<string, unknown>).newPrice)).toBe('40.0004');
+  });
+
   it('leaves out described lines, which have no product price', async () => {
     const tx = db('guest-house');
     await expect(recordPriceUpdates(tx as never, order([{ productId: 'svc', rate: D(500), lineDescription: 'Cleaning' }]), by)).resolves.toBe(0);
@@ -59,5 +65,34 @@ describe('PriceUpdatesService', () => {
   it('refuses dates the wrong way round or that do not exist', async () => {
     await expect(service.list(user as never, { from: '2026-12-15', to: '2026-12-01' })).rejects.toThrow(BadRequestException);
     await expect(service.list(user as never, { from: '2026-02-31' })).rejects.toThrow(BadRequestException);
+  });
+
+  describe('what was ordered at the new price', () => {
+    const change = (id: string, oldPrice: string, newPrice: string, items: { productId: string; orderQty: string; rate: string }[]) => ({
+      id, productId: 'p', changedOn: new Date('2026-12-10T00:00:00Z'), oldPrice: D(oldPrice), newPrice: D(newPrice), product: {}, shop: {},
+      purchaseOrder: { id: 'po', poNumber: 'PO-1', supplier: 'S', oneTimeSupplierName: null, status: 'CONFIRMED', items: items.map((i) => ({ productId: i.productId, orderQty: D(i.orderQty), rate: D(i.rate) })) },
+    });
+    const rows = [
+      change('fell', '9.5', '4.66', [{ productId: 'p', orderQty: '189', rate: '4.66' }]),
+      change('gone', '1', '2', [{ productId: 'p', orderQty: '5', rate: '3' }]),
+      change('small', '10', '11', [{ productId: 'p', orderQty: '2', rate: '11' }]),
+      // The same product twice at the new rate counts once over both lines; another product's line does not count.
+      change('big', '92', '140', [{ productId: 'p', orderQty: '60', rate: '140' }, { productId: 'p', orderQty: '40', rate: '140' }, { productId: 'x', orderQty: '7', rate: '140' }]),
+    ];
+    const findMany = jest.fn(({ where }: { where: { id?: { in: string[] } } }) => Promise.resolve(where.id ? rows.filter((r) => where.id!.in.includes(r.id)) : rows));
+    const sorted = new PriceUpdatesService({ productPriceUpdate: { fields: { oldPrice: 'OLD' }, findMany, count: jest.fn().mockResolvedValue(2) }, $transaction: (all: Promise<unknown>[]) => Promise.all(all) } as never);
+
+    it('gives the quantity and its value at both prices', async () => {
+      const { data } = await sorted.list(user as never, {});
+      expect(data.find((r) => r.id === 'big')).toMatchObject({ quantity: 100, oldValue: 9200, newValue: 14000, valueChange: 4800 });
+      expect(data.find((r) => r.id === 'fell')).toMatchObject({ quantity: 189, oldValue: 1795.5, newValue: 880.74, valueChange: -914.76 });
+      expect(data.find((r) => r.id === 'gone')).toMatchObject({ quantity: null, oldValue: null, newValue: null, valueChange: null });
+    });
+
+    it('puts the biggest rise first and the biggest fall last, over all pages', async () => {
+      const ids = async (page: number) => (await sorted.list(user as never, { sort: 'change', limit: 2, page })).data.map((r) => r.id);
+      expect(await ids(1)).toEqual(['big', 'small']);
+      expect(await ids(2)).toEqual(['gone', 'fell']);
+    });
   });
 });
