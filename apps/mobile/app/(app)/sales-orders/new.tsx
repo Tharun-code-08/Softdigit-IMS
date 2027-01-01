@@ -15,8 +15,7 @@ import { useCustomer } from '@/hooks/use-customers';
 import { useLinePrices } from '@/hooks/use-line-prices';
 import { useSaleTotals } from '@/hooks/use-sale-totals';
 import { postSalesOrder, useRefreshSalesOrders, type OrderPreview, type SalesOrder } from '@/hooks/use-sales-orders';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { companyProblems, ownBody } from '@/lib/company-fields';
 import { pickedCustomer } from '@/lib/customer-choice';
 import { emptyOrder, isEmptyOrder, orderCore, orderExtras, orderProblems, withCustomer, type OrderBody, type OrderForm } from '@/lib/documents/order-form';
@@ -50,7 +49,7 @@ export default function NewSalesOrderScreen() {
     groups: ['own'],
   });
   const { shopId, customer, orderDate, lines, own } = form.values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked, isGiven: Boolean(customer?.shopId) }, (id) => form.fillOver({ shopId: id }));
 
   // Opened from a customer's page: that customer, unless something is in the form already.
   const { data: linked } = useCustomer(params.customerId ?? '');

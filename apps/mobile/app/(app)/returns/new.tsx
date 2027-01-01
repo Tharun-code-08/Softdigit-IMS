@@ -24,7 +24,7 @@ import { useListAddress } from '@/hooks/use-list-address';
 import { fetchProduct, productKeys } from '@/hooks/use-products';
 import { useSerialsOn } from '@/hooks/use-serials';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
   billReturnProblems, creditRows, emptyBillReturn, emptyEntry, isEmptyBillReturn, mayReturnWithoutBill, RETURN_CONDITIONS, returnItems,
@@ -47,9 +47,9 @@ export default function NewCustomerReturnScreen() {
 function ChooseBill() {
   const user = useAuthStore((s) => s.user);
   const findsPhones = useServerCan('document-search');
-  const { listShopId } = useShopScope();
+  const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
-  const list = useSoldBills({ shopId: listShopId, search: asked.search });
+  const list = useSoldBills({ shopId: shop.shopId, search: asked.search });
 
   return (
     <Screen style={styles.screen}>
@@ -58,7 +58,7 @@ function ChooseBill() {
         about="the bills"
         part={JSON.stringify(asked)}
         search={{ value: asked.search, placeholder: findsPhones ? 'Search by bill, customer or mobile' : 'Search by bill or customer', onSearch: (search) => change({ search }) }}
-        shown="Which bill were the goods sold on?"
+        shown={`Which bill ${shop.shown ? `of ${shop.shown} ` : ''}were the goods sold on?`}
         empty={{ icon: 'receipt-outline', title: 'No bills yet', message: 'Goods come back on the bill they were sold on.' }}
         isFiltered={isFiltered}
         onShowAll={showAll}
@@ -69,8 +69,8 @@ function ChooseBill() {
             </ListBar>
           ) : undefined
         }
-        renderItem={({ id, number, buyer, date, total, currency }) => (
-          <OpenCard title={`${number} · ${buyer}`} about={`${formatDate(date)} · ${formatMoney(total, currency)}`} hint="Takes goods back on this bill" onPress={() => router.replace(`/returns/new?invoiceId=${id}` as Href)} />
+        renderItem={({ id, number, buyer, date, total, currency, shopId }) => (
+          <OpenCard title={`${number} · ${buyer}`} about={[formatDate(date), formatMoney(total, currency), shop.nameOf(shopId)].filter(Boolean).join(' · ')} hint="Takes goods back on this bill" onPress={() => router.replace(`/returns/new?invoiceId=${id}` as Href)} />
         )}
       />
     </Screen>

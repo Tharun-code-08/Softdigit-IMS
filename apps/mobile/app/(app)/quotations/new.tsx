@@ -11,8 +11,7 @@ import { useCustomer } from '@/hooks/use-customers';
 import { useLinePrices } from '@/hooks/use-line-prices';
 import { postQuotation, useRefreshQuotations, type Quotation } from '@/hooks/use-quotations';
 import { useSaleTotals } from '@/hooks/use-sale-totals';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { pickedCustomer } from '@/lib/customer-choice';
 import { withCustomer } from '@/lib/documents/order-form';
 import { emptyQuote, isEmptyQuote, quoteCore, quoteExtras, quoteProblems, type QuoteBody, type QuoteForm } from '@/lib/documents/quote-form';
@@ -43,7 +42,7 @@ export default function NewQuotationScreen() {
     lines: { lines: SALE_LINE_MARKS },
   });
   const { shopId, customer, quoteDate, lines } = form.values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked, isGiven: Boolean(customer?.shopId) }, (id) => form.fillOver({ shopId: id }));
 
   // Opened from a customer's page: that customer, unless something is in the form already.
   const { data: linked } = useCustomer(params.customerId ?? '');

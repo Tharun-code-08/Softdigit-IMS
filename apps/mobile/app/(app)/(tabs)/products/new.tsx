@@ -17,8 +17,7 @@ import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { sendProductPhoto } from '@/hooks/use-product-photo';
 import { useProductRules } from '@/hooks/use-product-rules';
 import { postProduct, refreshProducts, type Product } from '@/hooks/use-products';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import type { LocalPhoto } from '@/lib/chat-photos';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
@@ -71,7 +70,7 @@ export default function NewProductScreen() {
     if (wasBroughtBack.current && !isBroughtBack && isFresh) setPhoto(null);
     wasBroughtBack.current = isBroughtBack;
   }, [isBroughtBack, isFresh]);
-  useSoleShop(scope.shops, values.shopId, (shopId) => form.fillOver({ shopId }));
+  useShopOfForm(scope, { current: values.shopId, isFresh, locked }, (shopId) => form.fillOver({ shopId }));
 
   if (!hasPermission(user, 'product:write')) {
     return (

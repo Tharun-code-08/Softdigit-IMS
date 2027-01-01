@@ -19,8 +19,7 @@ import { postInvoice, useRefreshInvoices, type InvoicePreview, type SavedInvoice
 import { usePaymentTerms } from '@/hooks/use-payment-terms';
 import { useSaleTotals } from '@/hooks/use-sale-totals';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { companyProblems, ownBody } from '@/lib/company-fields';
 import { pickedCustomer } from '@/lib/customer-choice';
 import { anew, billBody, billCore, billExtras, billProblems, emptyBill, isEmptyBill, withBuyer, type BillBody, type BillForm } from '@/lib/documents/bill-form';
@@ -63,7 +62,7 @@ export default function NewInvoiceScreen() {
     groups: ['own'],
   });
   const { shopId, customer, isWalkIn, walkInName, invoiceDate, lines, overLimit, own } = form.values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked, isGiven: Boolean(customer?.shopId) }, (id) => form.fillOver({ shopId: id }));
 
   // Opened from a customer's page: that customer, unless something is in the form already.
   const { data: linked } = useCustomer(params.customerId ?? '');

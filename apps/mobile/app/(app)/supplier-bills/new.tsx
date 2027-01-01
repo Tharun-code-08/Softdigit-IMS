@@ -14,8 +14,7 @@ import { EmptyState, Screen, Subtitle } from '@/components/ui';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { postExpenseBill, useBillAccounts, useRefreshSupplierBills, useSupplierBillTerms, type BillPreview, type SupplierBill } from '@/hooks/use-supplier-bills';
 import { useSupplier } from '@/hooks/use-suppliers';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -53,7 +52,7 @@ export default function NewExpenseBillScreen() {
     lines: { lines: BILL_LINE_MARKS },
   });
   const { shopId, supplier, billDate, lines } = form.values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id }));
 
   // Opened from a supplier's page: that supplier, unless something is in the form already.
   const { data: linked } = useSupplier(params.supplierId ?? '');

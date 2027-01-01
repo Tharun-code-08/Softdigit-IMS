@@ -8,7 +8,7 @@ import { Screen } from '@/components/ui';
 import { useDeliveryNoteList, type DeliveryNote } from '@/hooks/use-delivery-notes';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate } from '@/lib/format';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
 
@@ -20,9 +20,9 @@ const linesOf = ({ _count }: DeliveryNote) => (_count ? `${_count.items} line${_
 /** Sales › Deliveries: notes to pick, and those delivered. A note is made from a confirmed order, so there is no button for a new one. */
 export default function DeliveriesScreen() {
   const canSearch = useServerCan('document-search');
-  const { listShopId, shops, across } = useShopScope();
+  const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
-  const list = useDeliveryNoteList({ shopId: listShopId, ...asked });
+  const list = useDeliveryNoteList({ shopId: shop.shopId, ...asked });
 
   return (
     <PermissionGate permission="shop:read">
@@ -33,12 +33,13 @@ export default function DeliveriesScreen() {
           part={JSON.stringify(asked)}
           search={canSearch ? { value: asked.search, placeholder: 'Search by number, customer or order', onSearch: (search) => change({ search }) } : undefined}
           empty={{ icon: 'cube-outline', title: 'No deliveries yet', message: 'Open a confirmed sales order and deliver it from there.' }}
+          shown={shop.shown}
           isFiltered={isFiltered}
           onShowAll={showAll}
           renderItem={(note) => (
             <OpenCard
               title={`${note.dnNumber} · ${note.customer?.customerName ?? 'Customer'}`}
-              about={[formatDate(note.dnDate), note.salesOrder?.soNumber, linesOf(note), across && shops.length > 1 ? note.shop?.shopName : null].filter(Boolean).join(' · ')}
+              about={[formatDate(note.dnDate), note.salesOrder?.soNumber, linesOf(note), shop.nameOf(note.shopId, note.shop?.shopName)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('delivery-note', note.status)]}
               hint="Opens the delivery"
               onPress={() => router.push(`/delivery-notes/${note.id}` as Href)}

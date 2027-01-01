@@ -8,7 +8,8 @@ import { parseQuantity } from '@/lib/quantity';
 import { addQuantity } from '@/lib/scan-add';
 import { serialProblem } from '@/lib/serials';
 
-export type TransferLineDraft = { productId: string; label: string; uom: string; quantity: string; available: number; serialised?: boolean; serials?: string[] };
+/** `available`: null while it is not known, such as for a product that the phone has from the list of another shop. */
+export type TransferLineDraft = { productId: string; label: string; uom: string; quantity: string; available: number | null; serialised?: boolean; serials?: string[] };
 
 export type TransferFormValues = {
   fromShopId: string;
@@ -46,7 +47,7 @@ export function transferProblems({ fromShopId, toShopId, transferDate, lines }: 
 
 /** A warning, not a refusal: the phone's stock figure may be old, so the server decides. */
 export function transferWarning(values: TransferFormValues): string | null {
-  const over = values.lines.find((l) => parseQuantity(l.quantity) > l.available);
+  const over = values.lines.find((l) => l.available !== null && parseQuantity(l.quantity) > l.available);
   return over ? `${over.label}: this phone shows ${over.available} ${over.uom} to send.` : null;
 }
 

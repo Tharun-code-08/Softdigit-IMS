@@ -42,12 +42,11 @@ describe('Customer and supplier money on the phone (mobile 2.2, N1)', () => {
     expect(statementFileName('Asha Stores & Co.', range)).toBe('Statement-Asha-Stores-Co-2026-11-29.pdf');
   });
 
-  it('asks a supplier statement for its shop, and offers its PDF only for the home shop', () => {
+  it('asks a supplier statement for its shop', () => {
     expect(statementUrl('SUPPLIER', ID, range, ID)).toBe(`/statements/suppliers/${ID}?date_from=2026-04-01&date_to=2026-11-29&shop_id=${ID}`);
-    expect(statementShop('SUPPLIER', '', '')).toEqual({ asks: true, shopId: undefined, isReady: false, hasPdf: false });
-    expect(statementShop('SUPPLIER', ID, 'home')).toMatchObject({ shopId: ID, isReady: true, hasPdf: false });
-    expect(statementShop('SUPPLIER', ID, ID)).toMatchObject({ shopId: ID, isReady: true, hasPdf: true });
-    expect(statementShop('CUSTOMER', ID, '')).toEqual({ asks: false, shopId: undefined, isReady: true, hasPdf: true });
+    expect(statementShop('SUPPLIER', '')).toEqual({ asks: true, shopId: undefined, isReady: false });
+    expect(statementShop('SUPPLIER', ID)).toEqual({ asks: true, shopId: ID, isReady: true });
+    expect(statementShop('CUSTOMER', ID)).toEqual({ asks: false, shopId: undefined, isReady: true });
   });
 
   it('opens the records of a statement that it knows the page of', () => {

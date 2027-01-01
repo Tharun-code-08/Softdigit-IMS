@@ -1,6 +1,6 @@
 /** How the stock of a product is said, on its page and in the list. Pure rules, tested in product-stock.test.ts. */
 import type { Status } from '@/lib/kit/status';
-import { stockStatus, type Product } from '@/lib/product-record';
+import { knowsStock, stockStatus, type Product } from '@/lib/product-record';
 
 const STOCK: Record<ReturnType<typeof stockStatus>, Status> = {
   in: { label: 'In stock', tone: 'success' },
@@ -12,7 +12,7 @@ const STOCK: Record<ReturnType<typeof stockStatus>, Status> = {
 export function productStatuses(product: Product, shopId?: string): Status[] {
   return [
     ...(product.isActive ? [] : [{ label: 'Switched off', tone: 'default' as const }]),
-    ...(product.isTemplate ? [{ label: 'Comes in sizes or colours', tone: 'info' as const }] : [STOCK[stockStatus(product, shopId)]]),
+    ...(product.isTemplate ? [{ label: 'Comes in sizes or colours', tone: 'info' as const }] : knowsStock(product) ? [STOCK[stockStatus(product, shopId)]] : []),
   ];
 }
 

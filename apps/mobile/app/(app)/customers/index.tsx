@@ -8,7 +8,7 @@ import { useCustomerList } from '@/hooks/use-customers';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { hasPermission } from '@/lib/permissions';
 import { NOT_IN_USE } from '@/lib/supplier-form';
 import { useAuthStore } from '@/store/authStore';
@@ -19,9 +19,9 @@ export default function CustomersScreen() {
   const isReadOnly = useReadOnlyPlan();
   const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
   const findsNumbers = useServerCan('document-search');
-  const { shops, listShopId } = useShopScope();
+  const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
-  const list = useCustomerList({ shopId: listShopId, search: asked.search });
+  const list = useCustomerList({ shopId: shop.shopId, search: asked.search });
 
   return (
     <PermissionGate permission="shop:read">
@@ -33,12 +33,13 @@ export default function CustomersScreen() {
           search={{ value: asked.search, placeholder: findsNumbers ? 'Search by name, code or mobile' : 'Search by name or code', onSearch: (search) => change({ search }) }}
           empty={{ icon: 'people-outline', title: 'No customers yet', message: 'Add whoever you sell to by name, to take their orders and to bill them.' }}
           add={canCreate ? { label: 'New customer', onPress: () => router.push('/customers/edit' as Href) } : null}
+          shown={shop.shown}
           isFiltered={isFiltered}
           onShowAll={showAll}
-          renderItem={({ id, customerName, customerCode, phone, city, shop, isActive }) => (
+          renderItem={({ id, customerName, customerCode, phone, city, shop: of, isActive }) => (
             <OpenCard
               title={customerName}
-              about={[customerCode, phone, city, shops.length > 1 ? shop?.shopName : null].filter(Boolean).join(' · ')}
+              about={[customerCode, phone, city, shop.nameOf(of?.id, of?.shopName)].filter(Boolean).join(' · ')}
               statuses={isActive ? [] : [NOT_IN_USE]}
               hint="Opens the customer"
               onPress={() => router.push(`/customers/${id}` as Href)}

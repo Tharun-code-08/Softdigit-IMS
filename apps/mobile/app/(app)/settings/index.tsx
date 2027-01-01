@@ -5,7 +5,9 @@ import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { getWebOrigin } from '@/api/client';
 import { PlanCard } from '@/components/PlanCard';
+import { WorkingShopSheet } from '@/components/WorkingShopSheet';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
 import { lockActive } from '@/lib/auth/app-lock-rules';
@@ -20,6 +22,7 @@ import { Badge, Button, Card, IconCircle, ListRow, Muted, Screen, Subtitle } fro
 import { DetailField } from '@/components/DetailField';
 import { colors, radius, spacing, typography } from '@/theme';
 import { confirmAlert } from '@/components/ConfirmSheet';
+import { shopLabel } from '@/lib/context-line';
 import { showToast } from '@/components/Toast';
 import { appVersion, currentVariant } from '@/lib/app-info';
 import { showsTestLabel } from '@/lib/build-variant';
@@ -88,7 +91,7 @@ export default function SettingsScreen() {
             <Muted>{user?.email ?? '—'}</Muted>
             <View style={styles.profileBadges}>
               {user?.role ? <Badge label={hrAlone ? 'HR' : humanizeCode(user.role)} tone="primary" /> : null}
-              {user?.shop ? <Badge label={user.shop.shopName} tone="default" /> : null}
+              {user?.shop ? <Badge label={(user.shops?.length ?? 0) > 1 ? `Home shop: ${user.shop.shopName}` : user.shop.shopName} tone="default" /> : null}
             </View>
           </View>
         </Card>
@@ -110,6 +113,8 @@ export default function SettingsScreen() {
             </View>
           </>
         ) : null}
+
+        {hrAlone ? null : <WorkingShop />}
 
         {hrAlone ? null : <PlanCard />}
 
@@ -154,7 +159,7 @@ export default function SettingsScreen() {
 
         {user?.shop ? (
           <>
-            <Subtitle>Shop</Subtitle>
+            <Subtitle>{(user.shops?.length ?? 0) > 1 ? 'Home shop' : 'Shop'}</Subtitle>
             <Card>
               <DetailField label="Name" value={user.shop.shopName} />
               <DetailField label="Number" value={user.shop.shopNumber} />
@@ -212,6 +217,28 @@ export default function SettingsScreen() {
         </View>
       </ScrollView>
     </Screen>
+  );
+}
+
+/** The shop that lists show and new documents start with, for who may work in several. It is asked about only here: HR names no shops. */
+function WorkingShop() {
+  const { shops, shopId, listShopId, across, canChoose } = useShopScope();
+  const [isChoosing, setChoosing] = useState(false);
+  if (!canChoose) return null;
+  const now = shops.find(({ id }) => id === shopId)?.shopName;
+  return (
+    <>
+      <Subtitle>Working shop</Subtitle>
+      <View style={styles.group}>
+        <ListRow
+          left={<IconCircle name="storefront-outline" tone="primary" size={36} />}
+          title={shopLabel(shops, listShopId) ?? 'Choose a shop'}
+          subtitle={across && now ? `New documents go to ${now}` : 'What lists show and new documents start with'}
+          onPress={() => setChoosing(true)}
+        />
+      </View>
+      <WorkingShopSheet visible={isChoosing} onClose={() => setChoosing(false)} />
+    </>
   );
 }
 

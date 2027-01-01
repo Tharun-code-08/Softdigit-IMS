@@ -1,11 +1,10 @@
 import { useCallback } from 'react';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import type { StoredFields } from '@/lib/company-fields';
 import { unwrapData } from '@/lib/envelope';
-import { fetchPage } from '@/lib/fetch-page';
 import { customerKeys, invoiceKeys, quoteKeys } from '@/lib/query-keys';
 
 export type Customer = {
@@ -45,16 +44,6 @@ function toCustomer(r: Record<string, unknown>): Customer {
     isActive: Boolean(r.isActive ?? true),
     shop: (r.shop as Customer['shop']) ?? null,
   };
-}
-
-export function useCustomersInfinite(search?: string) {
-  const term = search?.trim() || undefined;
-  return useInfiniteQuery({
-    queryKey: [...customerKeys.list({ search: term }), 'infinite'],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => fetchPage('/customers', { search: term }, pageParam, toCustomer),
-    getNextPageParam: (last) => last.nextCursor,
-  });
 }
 
 /** The list of customers, page by page. */

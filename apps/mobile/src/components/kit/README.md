@@ -52,7 +52,7 @@ const form = useCreateForm<OrderForm, OrderBody, SalesOrder>({
   names: { items: 'lines', customerId: 'customer' },
   lines: { lines: SALE_LINE_MARKS },
 });
-useSoleShop(scope.shops, form.values.shopId, (shopId) => form.fillOver({ shopId }));
+useShopOfForm(scope, { current: form.values.shopId, isFresh: form.isFresh, locked: form.locked }, (shopId) => form.fillOver({ shopId }));
 
 <FormPage form={form} foot={<SaveFooter {...form.foot} label="Save order" reason={reason} onSave={() => void form.submit(body)} />}>
   <DayField label="Order date" {...form.field('orderDate')} />
@@ -156,11 +156,25 @@ A company can add fields to eight kinds of records, and ask for or hide some sta
 
 ## The shop
 
-`useShopScope` (`hooks/use-shop-scope`, rules in `lib/working-shop`): `shops` for the chips of a form, `shopId` for what a new form starts with, `listShopId` for the
-`shop_id` of a list, `sole` when there is only one. Never write `shopId` over a form that somebody has begun. A transfer goes between two of `shops`, as the
-server wants both to be open to the person. Every shop of the company, such as for the name on an old record, comes from `useShops`. An answer that hangs on nothing but the
-shop of the request needs `shopKey` in its query key. Where the server narrows such a list to one shop, `narrowedTo` names it for the page, and a record of it is read and changed
-with `X-Shop-Id` of its own shop (`hooks/use-eway-bills`).
+Whoever may act in several shops chooses the one they work in, or "All shops", in the bar on top of a tab or in Settings (`components/WorkingShopSheet`, rules in `lib/working-shop`).
+The request client names that shop to the server (`X-Shop-Id`), which takes it for the default of a request and never for a right. With one shop there is nothing to choose, and nothing looks different.
+
+| For | Use |
+|---|---|
+| A list | `const shop = useListShop()` (`hooks/use-shop-scope`): `shop.shopId` for its `shop_id`, `shown={shop.shown}` so that a page without the bar says which shop it shows, and `shop.nameOf(row.shopId)` in the rows, which answers only while they are of several shops. `useListShop(useServerCan('…'))` where an older server knows no shop in that list |
+| A form that makes something new | `useShopScope`: `shops` for the chips, `shopId` for what it starts with, and `useShopOfForm` after it. A form that somebody has begun, and a draft, keep their own shop; an empty one goes along; a shop that is no longer theirs is taken out. `isGiven` where the shop is that of something in the form, such as the customer |
+| The figures of Home | `figuresShopId`: who is bound to shops gets them for one shop at a time |
+| Every shop of the company, such as for the name on an old record | `useShops` |
+
+- A transfer goes between two of `shops`, as the server wants both to be open to the person.
+- Without a signal the phone knows the stock only from the lists that it has read, and the list of one shop says nothing about another. `knownStock` (`lib/product-record`) answers null then: show no
+  figure, and never 0.
+- An answer that hangs on nothing but the shop of the request needs `shopKey` in its query key, or it would show under another shop. Where the server narrows such a list to one shop,
+  `narrowedTo` names it for the page, and a record of it is read and changed with `X-Shop-Id` of its own shop (`hooks/use-eway-bills`).
+- A request about another shop than the one they work in names it itself (`lib/in-shop`), such as a document out of the queue, or a PDF by the `shopId` of its `Paper`. HR is about the whole
+  company, and sends its changes as from the shop that the person belongs to (`hooks/use-hr-answers`).
+- Changing the shop goes only through `choose` of `useShopScope`, as the order of its steps matters (`lib/working-shop-move`): what is on its way is called off, the settings are lent, and
+  everything is read anew once the pages are drawn for the new shop.
 
 ## Customers and suppliers
 
@@ -172,7 +186,7 @@ search, as at the till.
 1. **Layout:** `_layout.tsx` becomes `sectionLayout({ index, new, id })`.
 2. **Hooks of the record:** the list on `usePagedList`, and plain functions beside the query: `readX(id)`, `postX(body, key)` with `idempotencyHeaders`, one for each step that takes the headers, and
    `useRefreshX` for the lists and figures that change with it. Carry `updatedAt` in the record.
-3. **List:** `ListPage` with `OpenCard`. Search and chips in the address, chips from `statusChips`, `shop_id` from `listShopId`. A route that an older server sends as a whole gets `paged: useServerCan('document-search')`; one
+3. **List:** `ListPage` with `OpenCard`. Search and chips in the address, chips from `statusChips`, the shop from `useListShop`. A route that an older server sends as a whole gets `paged: useServerCan('document-search')`; one
    that always had pages keeps them, and only its search waits for that name.
 4. **Form:** its start, its problems by field and its body as pure functions with a test (`lib/documents/order-form`), then `useCreateForm`. Keep the name of the form, and add a `restore` or `shownFrom`
    where the draft or the kept save had another shape. Take out `EarlierSavePanel`, the phone's own day (`localDateString`), `defaultShopId` and `isShopOnlyUser`.

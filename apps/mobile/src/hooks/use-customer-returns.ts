@@ -134,11 +134,11 @@ export function useCustomerReturn(id: string) {
   return useQuery({ queryKey: customerReturnKeys.detail(id), queryFn: () => readCustomerReturn(id), enabled: !!id, subscribed: useInFront(customerReturnKeys.detail(id)) });
 }
 
-export type SoldBill = { id: string; number: string; date: string; buyer: string; total: number; currency: string | null; status: string };
+export type SoldBill = { id: string; number: string; date: string; buyer: string; total: number; currency: string | null; status: string; shopId: string | null };
 
 function toSoldBill(raw: unknown): SoldBill {
-  const r = raw as { id?: string; invoiceNumber?: string; invoiceDate?: string; walkInName?: string | null; customer?: { customerName?: string } | null; totalValue?: unknown; currency?: string | null; status?: string };
-  return { id: r.id ?? '', number: r.invoiceNumber ?? '', date: r.invoiceDate ?? '', buyer: r.walkInName ?? r.customer?.customerName ?? 'Customer', total: num(r.totalValue), currency: r.currency ?? null, status: r.status ?? '' };
+  const r = raw as { id?: string; invoiceNumber?: string; invoiceDate?: string; walkInName?: string | null; customer?: { customerName?: string } | null; totalValue?: unknown; currency?: string | null; status?: string; shopId?: string };
+  return { id: r.id ?? '', number: r.invoiceNumber ?? '', date: r.invoiceDate ?? '', buyer: r.walkInName ?? r.customer?.customerName ?? 'Customer', total: num(r.totalValue), currency: r.currency ?? null, status: r.status ?? '', shopId: r.shopId ?? null };
 }
 
 /** The bills that goods can come back on. Drafts and voided ones are left out of what the server sends. */

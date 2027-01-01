@@ -40,6 +40,7 @@ export type CreditNote = {
   customer: { id: string; customerName: string; customerCode?: string | null } | null;
   invoice: { id: string; invoiceNumber: string } | null;
   return: { id: string; returnNumber: string } | null;
+  shopId: string | null;
   items: ServerLine[];
   updatedAt?: string;
 };
@@ -68,6 +69,7 @@ function toCreditNote(r: Record<string, unknown>): CreditNote {
     customer: (r.customer as CreditNote['customer']) ?? null,
     invoice: (r.invoice as CreditNote['invoice']) ?? null,
     return: (r.return as CreditNote['return']) ?? null,
+    shopId: (r.shopId as string) ?? null,
     items: Array.isArray(r.items) ? (r.items as ServerLine[]) : [],
     updatedAt: (r.updatedAt as string) ?? undefined,
   };

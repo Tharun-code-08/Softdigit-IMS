@@ -25,8 +25,7 @@ import { useProducts } from '@/hooks/use-products';
 import { useQueueForm } from '@/hooks/use-queue-form';
 import { useSalesOrder, useSalesOrders } from '@/hooks/use-sales-orders';
 import { useSerialsOn } from '@/hooks/use-serials';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useUndo } from '@/hooks/use-undo';
 import { useUnknownCode } from '@/hooks/use-unknown-code';
@@ -92,7 +91,7 @@ export default function NewGoodsIssueScreen() {
   const { values, set, fill, fillOver, locked, isFresh, correction } = form;
   const { issueType, salesOrder, shopId, lines } = values;
   useMissingFacts(lines.filter(({ label }) => label === UNNAMED).map(({ productId }) => productId), setFacts);
-  useSoleShop(scope.shops, shopId, (only) => fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked }, (id) => fillOver({ shopId: id }));
 
   // The settings can come after the form has opened.
   useEffect(() => {

@@ -7,6 +7,7 @@ import { outcomeOf, type Answered, type HrRequest } from '@/lib/hr/answer-reques
 import { lineKey, type HrApproval } from '@/lib/hr/approval-line';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { manyAnswered, type LineAnswered } from '@/lib/hr/together';
+import { inShop } from '@/lib/in-shop';
 import { isOnline } from '@/lib/network';
 
 export type HrSender = {
@@ -57,7 +58,9 @@ export function useHrSender(changed: readonly QueryKey[] = CHANGED): HrSender {
 
   const send = <T>(about: readonly string[], { method, path, body, params, preview, timeoutMs: timeout }: HrRequest) =>
     around<T>(about, async () => {
-      const { data } = await api.request<unknown>({ url: path, method: method ?? 'POST', data: method === 'DELETE' ? body : body ?? {}, params, ...(timeout ? { timeout } : {}) });
+      // HR is about the whole company and names no shop on its pages. So the numbers of new people and the shop of an invitation come from the one
+      // that the person belongs to, whichever they work in by now.
+      const { data } = await api.request<unknown>({ url: path, method: method ?? 'POST', data: method === 'DELETE' ? body : body ?? {}, params, headers: inShop(null), ...(timeout ? { timeout } : {}) });
       return unwrapData<T>(data);
     }, { preview });
 

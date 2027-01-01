@@ -31,6 +31,7 @@ export type SupplierBill = {
   supplierInvoiceDate: string | null;
   supplier: { id: string; supplierCode?: string | null; supplierName: string } | null;
   goodsReceiptId: string | null;
+  shopId: string | null;
   /** The order it came from; a one-time seller's name is kept there. */
   purchaseOrder?: { oneTimeSupplierName?: string | null } | null;
   updatedAt?: string;
@@ -63,6 +64,7 @@ export function toSupplierBill(raw: unknown): SupplierBill {
     supplierInvoiceDate: (r.supplierInvoiceDate as string) ?? null,
     supplier: (r.supplier as SupplierBill['supplier']) ?? null,
     goodsReceiptId: (r.goodsReceiptId as string) ?? null,
+    shopId: (r.shopId as string) ?? null,
     purchaseOrder: (r.purchaseOrder as SupplierBill['purchaseOrder']) ?? null,
     taxableValue: r.taxableValue === undefined ? undefined : num(r.taxableValue),
     totalCgst: r.totalCgst === undefined ? undefined : num(r.totalCgst),

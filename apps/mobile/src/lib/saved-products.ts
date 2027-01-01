@@ -15,17 +15,26 @@ export function isNetworkError(err: unknown): boolean {
   return !!e && e.isAxiosError === true && !e.response;
 }
 
-export function savedProducts(client: QueryClient): Product[] {
+/** A list of one shop says nothing about what there is in another one, or in all of them. */
+const withoutStock = ({ stockByShop: _byShop, totalStock: _total, currentStock: _current, ...product }: Product): Product => product;
+
+/** `shopId`: whose stock will be shown, '' for that of all shops. A product that is only known from the list of another shop comes without a figure. */
+export function savedProducts(client: QueryClient, shopId = ''): Product[] {
   const byId = new Map<string, Product>();
-  const lists = client.getQueriesData<ProductListResult | InfiniteData<ProductListResult>>({
-    queryKey: ['products', 'list'],
-  });
-  for (const [, data] of lists) {
+  const lists = client
+    .getQueriesData<ProductListResult | InfiniteData<ProductListResult>>({ queryKey: ['products', 'list'] })
+    .map(([key, data]) => {
+      const { shopId: of = '' } = (key[2] ?? {}) as { shopId?: string };
+      // One that was put together here, without an answer, has its figures from the others.
+      const isFromServer = !(data && 'fromSaved' in data && data.fromSaved);
+      return { data, knowsStock: isFromServer && (of === '' || of === shopId) };
+    });
+  for (const { data, knowsStock } of [...lists.filter((list) => list.knowsStock), ...lists.filter((list) => !list.knowsStock)]) {
     if (!data) continue;
     const pages = 'pages' in data ? data.pages : [data];
     for (const page of pages) {
       for (const product of page?.items ?? []) {
-        if (product?.id && !byId.has(product.id)) byId.set(product.id, product);
+        if (product?.id && !byId.has(product.id)) byId.set(product.id, knowsStock ? product : withoutStock(product));
       }
     }
   }
@@ -36,10 +45,10 @@ export function savedProducts(client: QueryClient): Product[] {
 export function searchSavedProducts(
   client: QueryClient,
   term: string,
-  { activeOnly = false, limit = 30 }: { activeOnly?: boolean; limit?: number } = {},
+  { activeOnly = false, limit = 30, shopId }: { activeOnly?: boolean; limit?: number; shopId?: string } = {},
 ): Product[] {
   const needle = term.trim().toLowerCase();
-  return savedProducts(client)
+  return savedProducts(client, shopId)
     .filter((p) => !activeOnly || p.isActive)
     .filter((p) => !needle || p.productCode.toLowerCase().includes(needle) || p.description.toLowerCase().includes(needle))
     .sort((a, b) => a.productCode.localeCompare(b.productCode))
@@ -57,7 +66,7 @@ export function findSavedProductByCode(client: QueryClient, code: string): Produ
 export function savedProductList(
   client: QueryClient,
   term: string,
-  options: { activeOnly?: boolean; limit?: number } = {},
+  options: { activeOnly?: boolean; limit?: number; shopId?: string } = {},
 ): ProductListResult {
   const items = searchSavedProducts(client, term, options);
   return {

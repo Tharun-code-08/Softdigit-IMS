@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeProduct } from './product-record';
+import { knownStock, normalizeProduct } from './product-record';
 import { productStatuses, shopStock, shopStockText } from './product-stock';
 
 const PEN = normalizeProduct({
@@ -14,9 +14,15 @@ describe('the stock of a product', () => {
     expect(shops.map(shopStockText)).toEqual(['Low-stock level 5 · maximum 50', '', '']);
   });
 
+  it('is not taken for nothing while it is not known', () => {
+    expect([knownStock(PEN, 's1'), knownStock(PEN, 's2'), knownStock(PEN)]).toEqual([4, 0, 6]);
+    expect(knownStock({ ...PEN, stockByShop: undefined, totalStock: undefined, currentStock: undefined }, 's1')).toBeNull();
+  });
+
   it('is low, out or there, and says when the product is switched off', () => {
     const labels = (product: typeof PEN, shopId?: string) => productStatuses(product, shopId).map(({ label }) => label);
     expect([labels(PEN, 's1'), labels(PEN, 's2'), labels({ ...PEN, isActive: false })]).toEqual([['Low stock'], ['Out of stock'], ['Switched off', 'Low stock']]);
     expect(labels({ ...PEN, isTemplate: true })).toEqual(['Comes in sizes or colours']);
+    expect(labels({ ...PEN, stockByShop: undefined, totalStock: undefined })).toEqual([]);
   });
 });

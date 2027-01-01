@@ -1,11 +1,14 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowedShops, choiceAfter, homeShop, isBoundToShops, looksAcross, narrowedTo, readChoice, shopHeader, shopKey, soleShop, workingShop } from './working-shop';
+import { afterLostShop, allowedShops, choiceAfter, chosenWords, EVERY_SHOP, figuresShop, homeShop, isBoundToShops, isLostShop, looksAcross, narrowedTo, readChoice, shopForForm, shopHeader, shopKey, soleShop, workingShop } from './working-shop';
 
 const shop = (id: string) => ({ id, shopNumber: id.toUpperCase(), shopName: `${id} shop` });
 const SHOPS = [shop('main'), shop('town')];
 const person = (more: object = {}) => ({ shopId: 'main', homeShopId: 'main', shops: SHOPS, ...more });
+const owner = (more: object = {}) => person({ role: 'OWNER', ...more });
+/** Somebody who is bound to shops. */
+const seller = (more: object = {}) => person({ role: 'SALES', ...more });
 const town = { shopId: 'town', across: false };
 
 describe('the shops of a person', () => {
@@ -54,8 +57,6 @@ it('keeps the keys of saved answers as they were while nothing is chosen', () =>
 });
 
 describe('a list that the server narrows to the shop of the request', () => {
-  const owner = (more: object = {}) => person({ role: 'OWNER', ...more });
-
   it('holds that one shop for somebody of the whole company', () => {
     expect([narrowedTo(owner(), null, SHOPS)?.id, narrowedTo(owner(), town, SHOPS)?.id]).toEqual(['main', 'town']);
   });
@@ -79,17 +80,104 @@ describe('a list that the server narrows to the shop of the request', () => {
   });
 });
 
-it('looks at every shop for now, whatever is kept', () => {
-  expect([looksAcross(person(), null), looksAcross(person(), town)]).toEqual([true, true]);
+const everyShop = { shopId: 'main', across: true };
+
+describe('whether the lists show every shop', () => {
+  it('hangs on the role until somebody has chosen', () => {
+    expect([looksAcross(owner(), null, SHOPS), looksAcross(seller(), null, SHOPS)]).toEqual([true, false]);
+  });
+
+  it('is then as they have chosen', () => {
+    expect([looksAcross(owner(), town, SHOPS), looksAcross(seller(), town, SHOPS), looksAcross(seller(), everyShop, SHOPS)]).toEqual([false, false, true]);
+  });
+
+  it('is always so with one shop, without any, and while no shop is theirs to work in', () => {
+    expect([looksAcross(seller(), { shopId: 'main', across: false }, [shop('main')]), looksAcross(seller(), null, [])]).toEqual([true, true]);
+    expect(looksAcross(seller({ shopId: null, homeShopId: null }), null, SHOPS)).toBe(true);
+  });
+});
+
+describe('the figures of Home', () => {
+  it('are about every shop or the chosen one for somebody of the whole company', () => {
+    expect([figuresShop(owner(), null, SHOPS), figuresShop(owner(), town, SHOPS), figuresShop(owner(), everyShop, SHOPS)]).toEqual(['', 'town', '']);
+  });
+
+  it('are about one shop for somebody who is bound to shops, whatever their lists show', () => {
+    expect([figuresShop(seller(), null, SHOPS), figuresShop(seller(), town, SHOPS), figuresShop(seller(), { shopId: 'town', across: true }, SHOPS)]).toEqual(['main', 'town', 'town']);
+  });
+
+  it('are asked for as before where there is only one shop', () => {
+    expect([figuresShop(seller(), null, [shop('main')]), figuresShop(owner(), null, [shop('main')])]).toEqual(['', '']);
+  });
 });
 
 describe('the choice', () => {
+  const named = { ...town, name: 'town shop' };
+
   it('leaves new documents where they went when somebody looks at all shops', () => {
-    expect([choiceAfter('town', 'main'), choiceAfter('ALL', 'town')]).toEqual([town, { shopId: 'town', across: true }]);
+    expect([choiceAfter('town', 'main', SHOPS), choiceAfter(EVERY_SHOP, 'town', SHOPS)]).toEqual([named, { ...named, across: true }]);
+    // An owner without a home shop, who has never chosen one: no shop is named to the server then.
+    const none = choiceAfter(EVERY_SHOP, '', SHOPS);
+    expect([none, shopHeader(owner({ shopId: null, homeShopId: null }), none)]).toEqual([{ shopId: '', across: true }, null]);
+  });
+
+  it('is said in words', () => {
+    expect([chosenWords(named), chosenWords({ ...named, across: true })]).toEqual(['Now in town shop', 'Now showing all shops']);
   });
 
   it('is read only as it was written', () => {
-    expect(readChoice(JSON.stringify(town))).toEqual(town);
+    expect([readChoice(JSON.stringify(town)), readChoice(JSON.stringify(named))]).toEqual([town, named]);
     for (const raw of [null, '', 'no json', '{}', '{"shopId":1,"across":true}', '"x"']) expect(readChoice(raw)).toBeNull();
+  });
+});
+
+describe('a shop that was taken from somebody', () => {
+  const gone = { shopId: 'gone', across: false, name: 'Gone shop' };
+
+  it('leaves them in their home shop, and is said', () => {
+    expect(afterLostShop(seller(), gone)).toEqual({ choice: { shopId: 'main', across: false, name: 'main shop' }, words: 'You can’t work in Gone shop any more. Now in main shop.' });
+    expect(afterLostShop(seller(), { ...gone, across: true })).toEqual({ choice: { shopId: 'main', across: true, name: 'main shop' }, words: 'You can’t work in Gone shop any more. New documents go to main shop.' });
+  });
+
+  it('leaves an owner without a home shop with all of them, and is not said twice', () => {
+    const nowhere = owner({ shopId: null, homeShopId: null });
+    const after = afterLostShop(nowhere, gone);
+    expect(after).toEqual({ choice: { shopId: '', across: true }, words: 'You can’t work in Gone shop any more. You see all your shops now.' });
+    expect(afterLostShop(nowhere, after?.choice ?? null)).toBeNull();
+  });
+
+  it('is nothing while the shop is theirs, while it is not known which are, and without a choice', () => {
+    expect([afterLostShop(seller(), town), afterLostShop({ shopId: 'main' }, gone), afterLostShop(seller(), null), afterLostShop(null, gone)]).toEqual([null, null, null, null]);
+  });
+});
+
+describe('the shop of a form that makes something new', () => {
+  const form = { shops: SHOPS, working: 'main', before: 'main', current: 'main', isFresh: true, isFixed: false };
+
+  it('goes along with the person while nothing is in the form, also when it was not known at first', () => {
+    expect(shopForForm({ ...form, working: 'town' })).toBe('town');
+    expect(shopForForm({ ...form, before: '', current: '' })).toBe('main');
+  });
+
+  it('stays once something is in it, and where the person or a customer has set another one', () => {
+    expect(shopForForm({ ...form, working: 'town', isFresh: false })).toBeNull();
+    expect(shopForForm({ ...form, working: 'town', current: 'town', before: 'main' })).toBeNull();
+    expect(shopForForm({ ...form, shops: [...SHOPS, shop('third')], working: 'town', current: 'third' })).toBeNull();
+    expect(shopForForm({ ...form, working: 'town', isFixed: true })).toBeNull();
+    expect(shopForForm(form)).toBeNull();
+  });
+
+  it('is taken out when they may not act in it any more', () => {
+    expect(shopForForm({ ...form, current: 'gone', isFresh: false })).toBe('');
+    expect([shopForForm({ ...form, current: 'gone', isFresh: false, isFixed: true }), shopForForm({ ...form, current: 'gone', isFresh: false, shops: [] })]).toEqual([null, null]);
+  });
+
+  it('is lost only once it is known which are theirs', () => {
+    expect([isLostShop(SHOPS, 'gone'), isLostShop(SHOPS, 'town'), isLostShop(SHOPS, ''), isLostShop([], 'gone')]).toEqual([true, false, false, false]);
+  });
+
+  it('is the only one there is, whatever was kept', () => {
+    const only = { ...form, shops: [shop('main')] };
+    expect([shopForForm({ ...only, current: 'town', isFresh: false }), shopForForm({ ...only, current: '', isFixed: true }), shopForForm(only)]).toEqual(['main', 'main', null]);
   });
 });

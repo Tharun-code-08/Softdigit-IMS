@@ -22,6 +22,7 @@ import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency } from '@/lib/format';
 import { hasPermission } from '@/lib/permissions';
+import { knowsStock } from '@/lib/product-record';
 import { productStatuses } from '@/lib/product-stock';
 import { useAuthStore } from '@/store/authStore';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -59,8 +60,8 @@ export default function ProductsScreen() {
 
   const [isScanning, setScanning] = useState(false);
   const [scanProblem, setScanProblem] = useState<string | null>(null);
-  // No document says which shop it is about: whoever has several chooses one for a new product.
-  const unknown = useUnknownCode({ shopId: listShopId, where: 'products', onResolved: ({ id }) => open(id) });
+  // No document says which shop it is about: whoever has several chooses one for a new product, which starts with the one they work in.
+  const unknown = useUnknownCode({ shopId: '', where: 'products', onResolved: ({ id }) => open(id) });
 
   async function onScanned(code: string): Promise<boolean> {
     setScanProblem(null);
@@ -92,7 +93,7 @@ export default function ProductsScreen() {
           <ListPage
             list={list}
             about="the products"
-            part={JSON.stringify(asked)}
+            part={`${listShopId}${JSON.stringify(asked)}`}
             empty={{ icon: 'cube-outline', title: 'No products yet', message: canAdd ? 'Add your first product, or scan its barcode.' : 'Products added by your team appear here.', ...(canAdd ? { actionLabel: 'New product', onAction: addNew } : {}) }}
             isFiltered={isFiltered}
             onShowAll={showAll}
@@ -115,7 +116,7 @@ export default function ProductsScreen() {
 
 function ProductRow({ product, shopId }: { product: Product; shopId?: string }) {
   const { id, productCode, description, uom, category, sellingPrice, thumbnailUrl } = product;
-  const stock = `${resolveProductStock(product, shopId)} ${uom}`;
+  const stock = product.isTemplate || !knowsStock(product) ? null : `${resolveProductStock(product, shopId)} ${uom}`;
   const statuses = productStatuses(product, shopId);
   return (
     <Card style={styles.card}>
@@ -123,7 +124,7 @@ function ProductRow({ product, shopId }: { product: Product; shopId?: string }) 
         onPress={() => open(id)}
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={[description, productCode, stock, ...statuses.map(({ label }) => label)].join(', ')}
+        accessibilityLabel={[description, productCode, stock, ...statuses.map(({ label }) => label)].filter(Boolean).join(', ')}
         accessibilityHint="Opens the product"
       >
         <ProductImage uri={thumbnailUrl} category={category} size={44} />
@@ -133,7 +134,7 @@ function ProductRow({ product, shopId }: { product: Product; shopId?: string }) 
             <Muted>{[productCode, category, formatCurrency(sellingPrice)].filter(Boolean).join(' · ')}</Muted>
           </View>
           <View style={styles.stock}>
-            {product.isTemplate ? null : <Text style={styles.quantity}>{stock}</Text>}
+            {stock ? <Text style={styles.quantity}>{stock}</Text> : null}
             <Statuses statuses={statuses} />
           </View>
         </View>

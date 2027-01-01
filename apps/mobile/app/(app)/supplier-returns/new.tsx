@@ -13,7 +13,7 @@ import { Button, Card, EmptyState, Input, Muted, Screen } from '@/components/ui'
 import { useCreateForm } from '@/hooks/use-create-form';
 import { useGoodsReceipt } from '@/hooks/use-goods-receipts';
 import { useSerialsOn } from '@/hooks/use-serials';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop, useShopScope } from '@/hooks/use-shop-scope';
 import { postSupplierReturnDraft, useRefreshSupplierReturns, type SupplierReturn, type SupplierReturnBody } from '@/hooks/use-supplier-returns';
 import { formatDate } from '@/lib/format';
 import { companyToday } from '@/lib/kit/clock';
@@ -36,7 +36,8 @@ export default function NewSupplierReturnScreen() {
   const params = useLocalSearchParams<{ grId?: string }>();
   const isOnline = useIsOnline();
   const serialsOn = useSerialsOn();
-  const { shops, listShopId } = useShopScope();
+  const { shops } = useShopScope();
+  const ofShop = useListShop();
   const refreshReturns = useRefreshSupplierReturns();
   const today = companyToday();
 
@@ -106,8 +107,8 @@ export default function NewSupplierReturnScreen() {
             </Card>
           ) : locked ? null : (
             <>
-              <Muted>Select a posted goods receipt</Muted>
-              <PostedReceiptPicker shopId={listShopId || undefined} showsShop={shops.length > 1} onPick={choose} />
+              <Muted>{`Select a posted goods receipt${ofShop.shown ? ` of ${ofShop.shown}` : ''}`}</Muted>
+              <PostedReceiptPicker shopId={ofShop.shopId || undefined} showsShop={shops.length > 1} onPick={choose} />
             </>
           )}
         </MarkedGroup>
