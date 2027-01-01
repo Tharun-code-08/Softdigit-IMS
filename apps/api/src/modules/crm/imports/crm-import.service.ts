@@ -136,7 +136,7 @@ export class CrmImportService {
       const commented = await commentedRecords(tx, scope.companyId, 'LEAD', quiet.map((one) => one.id));
       const leads = quiet.filter((one) => !commented.has(one.id));
       await tx.crmLead.deleteMany({ where: { id: { in: leads.map((one) => one.id) } } });
-      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, leads: { none: {} }, periods: { none: {} } };
+      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, createdById: null, leads: { none: {} }, periods: { none: {} } };
       await tx.crmContact.deleteMany({ where: alone });
       await tx.crmPerson.deleteMany({ where: { id: { in: leads.map((one) => one.personId) }, contacts: { none: {} }, leads: { none: {} }, conversations: { none: {} }, contactPoints: { none: { permissions: { some: { NOT: { source: this.mark(id) } } } } } } });
       await tx.crmImport.update({ where: { id }, data: { takenBackAt: new Date() } });

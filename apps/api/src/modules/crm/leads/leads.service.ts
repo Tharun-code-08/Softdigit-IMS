@@ -12,9 +12,9 @@ import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { teamOfLeader } from '../../crm-groups/teams';
-import { assertCrmShop, crmScope, leadNotFound, managesShop, unassigned, visibleContacts, visibleLeads, type CrmScope } from '../access/crm-access';
+import { assertCrmShop, crmScope, leadNotFound, managesShop, unassigned, visibleContacts, visibleLeads, visibleOrganisations, type CrmScope } from '../access/crm-access';
 import { ContactPermissionService } from '../contact/contact-permission.service';
-import { digitsOf, findOrMakeContact, findOrMakePerson, lockPerson, organisationOf, personWith, pointsOf, releasePoints } from '../people/same-person';
+import { changePoints, digitsOf, findOrMakeContact, findOrMakePerson, lockPerson, organisationOf, personWith, pointsOf } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
@@ -262,7 +262,7 @@ export class LeadsService {
   }
 
   /** Only yes or no: which shop, who and what stays there. */
-  private async knownElsewhere(scope: CrmScope, personId: string, shopId: string | null): Promise<boolean> {
+  async knownElsewhere(scope: CrmScope, personId: string, shopId: string | null): Promise<boolean> {
     return (await this.prisma.crmContact.count({ where: { companyId: scope.companyId, personId, AND: [shopId ? { OR: [{ shopId: null }, { shopId: { not: shopId } }] } : { shopId: { not: null } }, ...(scope.company ? [] : [{ OR: [{ shopId: null }, { shopId: { notIn: scope.shopIds } }] }])] } })) > 0;
   }
 
@@ -391,7 +391,7 @@ export class LeadsService {
       for (const field of ['need', 'productGroup', 'quantity', 'budget'] as const) if (own[field] !== undefined) data[field] = (own[field] ?? (field === 'need' ? '' : null)) as never;
       if (own.neededBy !== undefined) data.neededBy = own.neededBy ? new Date(own.neededBy) : null;
       if (answers) data.answers = { ...(lead.answers as object), ...answers } as Prisma.InputJsonValue;
-      if (phone !== undefined || email !== undefined) await this.changePoints(tx, scope.companyId, row, { phone, email });
+      if (phone !== undefined || email !== undefined) await changePoints(tx, scope.companyId, { ...row.contact, personId: row.personId }, { phone, email });
       const contact: Prisma.CrmContactUncheckedUpdateInput = {};
       if (name !== undefined) contact.name = name;
       if (phone !== undefined) Object.assign(contact, { phone, phoneDigits: digitsOf(phone) });
@@ -413,16 +413,6 @@ export class LeadsService {
       await qualifyIfReady(tx, setup, changed, user.id);
     });
     return this.get(user, id);
-  }
-
-  /** A corrected number belongs to the same person, unless it is somebody else's already. */
-  private async changePoints(tx: Prisma.TransactionClient, companyId: string, row: LeadRow, typed: { phone?: string | null; email?: string | null }) {
-    const points = pointsOf(typed);
-    const taken = await tx.crmContactPoint.findMany({ where: { companyId, personId: { not: row.personId }, OR: points.length > 0 ? points.map(({ kind, value }) => ({ kind, value })) : [{ id: { in: [] } }] } });
-    if (taken.length > 0) throw new ConflictException({ code: 'OTHER_PERSON', message: 'This number or email belongs to another person. A manager can merge the two.' });
-    const before = pointsOf({ phone: typed.phone === undefined ? null : row.contact.phone, email: typed.email === undefined ? null : row.contact.email });
-    await releasePoints(tx, companyId, row.personId, row.contact.id, before.filter((old) => !points.some((point) => point.kind === old.kind && point.value === old.value)));
-    await tx.crmContactPoint.createMany({ data: points.map((point) => ({ ...point, companyId, personId: row.personId })), skipDuplicates: true });
   }
 
   /** Give a lead away, take a free one, or put it back. */
@@ -598,8 +588,7 @@ export class LeadsService {
 
   async organisations(user: RequestUser, q: string | undefined, page = 1, limit = 25) {
     const { scope } = await this.open(user);
-    const seen = { some: visibleContacts(scope) };
-    const where: Prisma.CrmOrganisationWhereInput = { companyId: scope.companyId, contacts: seen, ...(q?.trim() ? { name: { contains: q.trim(), mode: 'insensitive' } } : {}) };
+    const where: Prisma.CrmOrganisationWhereInput = { AND: [visibleOrganisations(scope), ...(q?.trim() ? [{ name: { contains: q.trim(), mode: 'insensitive' as const } }] : [])] };
     const [rows, total] = await Promise.all([
       this.prisma.crmOrganisation.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit, include: { shop: { select: { id: true, shopName: true } }, contacts: { where: visibleContacts(scope), select: { id: true, name: true, leads: { where: visibleLeads(scope), select: { id: true } } } } } }),
       this.prisma.crmOrganisation.count({ where }),

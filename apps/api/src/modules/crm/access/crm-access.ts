@@ -99,8 +99,23 @@ export const unownedPeriod = (companyId: string): Prisma.CrmPeriodWhereInput => 
   NOT: { owner: { memberships: { some: { companyId, status: MembershipStatus.ACTIVE } } } },
 });
 
-/** Contacts and organisations are seen through the leads, also through one in the Bin: only the enquiry was deleted, not the person. */
-export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => ({ companyId: scope.companyId, leads: { some: theirLeads(scope) } });
+/**
+ * Who sees a person or a company that nobody has a lead of: whoever added it, their team leader, and those who see
+ * everything in the shop. Not a colleague: what was only written in a chat would show to everybody else.
+ */
+const addedByThem = (scope: CrmScope) => (scope.company ? {} : { OR: [{ shopId: { in: scope.shopIds }, ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, { shopId: { in: scope.seenShopIds } }] });
+
+/** People are seen through their leads, also through one in the Bin (only the enquiry was deleted, not the person), and through their deals. */
+export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => ({
+  companyId: scope.companyId,
+  OR: [{ leads: { some: theirLeads(scope) } }, { deals: { some: visibleDeals(scope) } }, { leads: { none: {} }, ...addedByThem(scope) }],
+});
+
+/** Companies are seen through their people; one without people by whoever added it. */
+export const visibleOrganisations = (scope: CrmScope): Prisma.CrmOrganisationWhereInput => ({
+  companyId: scope.companyId,
+  OR: [{ contacts: { some: visibleContacts(scope) } }, { contacts: { none: {} }, ...addedByThem(scope) }],
+});
 
 /** What is in the Bin of the shops this person manages. The same condition fits leads and deals. */
 export const binned = (scope: CrmScope) => ({ companyId: scope.companyId, deletedAt: { not: null }, ...(scope.company ? {} : { shopId: { in: scope.managedShopIds } }) });

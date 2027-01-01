@@ -829,6 +829,7 @@ model Company {
   crmFeedback           CrmFeedback[]
   crmComplaints         CrmComplaint[]
   crmReferrals          CrmReferral[]
+  crmNotSame            CrmNotSame[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -1954,6 +1955,8 @@ model User {
 
   aiFreeAnswerLogs AiFreeAnswerLog[]
   crmLeadsOwned    CrmLead[]      @relation("CrmLeadOwner")
+  crmContactsOwned CrmContact[]   @relation("CrmContactOwner")
+  crmOrganisationsOwned CrmOrganisation[] @relation("CrmOrganisationOwner")
   crmPeriodsOwned CrmPeriod[]  @relation("CrmPeriodOwner")
   crmActivities    CrmActivity[]  @relation("CrmActivityAuthor")
   crmLeadEvents    CrmLeadEvent[] @relation("CrmLeadEventActor")
@@ -16851,13 +16854,22 @@ model CrmOrganisation {
   name      String
   gstin     String?
   city      String?
+  /// Who sees it while nobody works there yet. Set when it was added by itself.
+  ownerId     String? @map("owner_id") @db.Uuid
+  createdById String? @map("created_by_id") @db.Uuid
+  /// The company it is a part of: the same shop's, and never one of its own parts.
+  parentId    String? @map("parent_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   shop     Shop?        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  owner    User?        @relation("CrmOrganisationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  parent   CrmOrganisation?  @relation("CrmOrganisationParts", fields: [parentId], references: [id], onDelete: SetNull)
+  parts    CrmOrganisation[] @relation("CrmOrganisationParts")
   contacts CrmContact[]
 
+  @@index([parentId])
   @@index([companyId, shopId, name])
   @@map("crm_organisations")
 }
@@ -16880,6 +16892,10 @@ model CrmContact {
   phoneDigits    String?  @map("phone_digits")
   email          String?
   city           String?
+  /// Who sees it while it has no lead: whoever added the person. With a lead, the lead decides.
+  ownerId        String?  @map("owner_id") @db.Uuid
+  /// Set when the person was added by themselves, not with a lead. Such a person stays when a lead is removed.
+  createdById    String?  @map("created_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -16888,6 +16904,7 @@ model CrmContact {
   person       CrmPerson        @relation(fields: [personId], references: [id], onDelete: Cascade)
   organisation CrmOrganisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
   customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  owner        User?            @relation("CrmContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   leads        CrmLead[]
   periods      CrmPeriod[]
   deals          CrmDeal[]
@@ -16896,7 +16913,23 @@ model CrmContact {
   @@index([personId])
   @@index([organisationId])
   @@index([customerId])
+  @@index([ownerId])
   @@map("crm_contacts")
+}
+
+/// Two people or two companies that only look the same: not offered for merging again. The smaller id first.
+model CrmNotSame {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  aId         String   @map("a_id") @db.Uuid
+  bId         String   @map("b_id") @db.Uuid
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, aId, bId])
+  @@map("crm_not_same")
 }
 
 /// One enquiry. The same person may have many.

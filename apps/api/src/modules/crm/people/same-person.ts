@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { CrmContactPointKind, type CrmContact, type Prisma } from '@prisma/client';
 import { toE164 } from '../../../common/otp/phone';
 import { isEmailAddress } from './email-address';
@@ -76,7 +77,11 @@ export async function organisationOf(tx: Tx, companyId: string, shopId: string |
 export type ContactPlace = { companyId: string; shopId: string | null; personId: string; /** Who will work the lead. */ ownerId: string | null; /** Everybody in the shop sees all leads. */ shared: boolean };
 
 /** A contact is used again only when whoever gets the lead works with it already; else they would read a colleague's words. */
-export const reusable = ({ companyId, shopId, personId, ownerId, shared }: ContactPlace): Prisma.CrmContactWhereInput => ({ companyId, shopId, personId, ...(shared ? {} : { leads: { some: { ownerId } } }) });
+export const reusable = ({ companyId, shopId, personId, ownerId, shared }: ContactPlace): Prisma.CrmContactWhereInput => ({
+  companyId, shopId, personId,
+  // Somebody they added themselves, before there was a lead, is the same relationship.
+  ...(shared ? {} : ownerId === null ? { leads: { some: { ownerId } } } : { OR: [{ leads: { some: { ownerId } } }, { leads: { none: {} }, ownerId }] }),
+});
 
 /** The relationship for a new lead: made when new; empty places are filled, nothing is overwritten. Lock the person first. */
 export async function findOrMakeContact(tx: Tx, place: ContactPlace, input: ContactInput): Promise<CrmContact> {
@@ -89,6 +94,16 @@ export async function findOrMakeContact(tx: Tx, place: ContactPlace, input: Cont
   const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city'] as const).filter((field) => !contact[field] && typed[field]).map((field) => [field, typed[field]]));
   if (!contact.organisationId && organisationId) Object.assign(missing, { organisationId });
   return Object.keys(missing).length > 0 ? tx.crmContact.update({ where: { id: contact.id }, data: missing }) : contact;
+}
+
+/** A corrected number belongs to the same person, unless it is somebody else's already. */
+export async function changePoints(tx: Tx, companyId: string, contact: Pick<CrmContact, 'id' | 'personId' | 'phone' | 'email'>, typed: TypedContact): Promise<void> {
+  const points = pointsOf(typed);
+  const taken = points.length === 0 ? 0 : await tx.crmContactPoint.count({ where: { companyId, personId: { not: contact.personId }, OR: points.map(({ kind, value }) => ({ kind, value })) } });
+  if (taken > 0) throw new ConflictException({ code: 'OTHER_PERSON', message: 'This number or email belongs to another person. A manager can merge the two.' });
+  const before = pointsOf({ phone: typed.phone === undefined ? null : contact.phone, email: typed.email === undefined ? null : contact.email });
+  await releasePoints(tx, companyId, contact.personId, contact.id, before.filter((old) => !points.some((point) => point.kind === old.kind && point.value === old.value)));
+  await tx.crmContactPoint.createMany({ data: points.map((point) => ({ ...point, companyId, personId: contact.personId })), skipDuplicates: true });
 }
 
 /**

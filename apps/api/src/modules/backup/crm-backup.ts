@@ -108,11 +108,13 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
 
   /** What belonged to a shop that did not come back does not become the company's. */
   const lostShop = (row: Row) => Boolean(row.shopId) && !shops.has(String(row.shopId));
-  await add('crmOrganisations', list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => ({ id: organisations.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, gstin: row.gstin ?? null, city: row.city ?? null, createdAt: day(row.createdAt) ?? new Date() })));
+  await add('crmOrganisations', list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => ({ id: organisations.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, gstin: row.gstin ?? null, city: row.city ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date() })));
+  const keptOrganisations = new Set(list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => String(row.id)));
+  for (const row of list('crmOrganisations')) if (row.parentId && keptOrganisations.has(String(row.id)) && keptOrganisations.has(String(row.parentId))) await tx.crmOrganisation.update({ where: { id: organisations.get(String(row.id)) }, data: { parentId: to(organisations, row.parentId) } });
   const keptContacts = list('crmContacts').filter((row) => !lostShop(row) && people.has(String(row.personId)));
   await add('crmContacts', keptContacts.map((row) => ({
     id: contacts.get(String(row.id)), shopId: to(shops, row.shopId), personId: to(people, row.personId), organisationId: to(organisations, row.organisationId), customerId: to(customers, row.customerId),
-    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, createdAt: day(row.createdAt) ?? new Date(),
+    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   await add('crmImports', list('crmImports').filter((row) => !lostShop(row)).map((row) => ({
     id: imports.get(String(row.id)), shopId: to(shops, row.shopId), key: row.key, checksum: row.checksum, fileName: row.fileName, rows: Number(row.rows), added: Number(row.added), known: Number(row.known), skipped: Number(row.skipped),
