@@ -12,7 +12,7 @@ import type { KnownOfJob } from '@/lib/hr/job-text';
 import type { RunOfMonth } from '@/lib/hr/job-types';
 import { isStillToCome, ownRunsFrom } from '@/lib/hr/pay-hidden';
 import type { AccountsOfPerson } from '@/lib/hr/pay-types';
-import { isSwitchedOff, orPayrollOff } from '@/lib/hr/switched-off';
+import { orPayrollOff } from '@/lib/hr/switched-off';
 
 /** What a staff record has to know of payroll and of the privacy notice. */
 
@@ -61,24 +61,6 @@ export function usePayInBooks(employeeId: string, enabled: boolean) {
     queryKey: hrKeys.payInBooks(employeeId),
     enabled,
     queryFn: async () => unwrapData<{ inBooks: boolean }>((await api.get(`/employees/${encodeURIComponent(employeeId)}/pay-hidden`)).data).inBooks,
-  });
-}
-
-/** `available`: the company has the privacy notice. `bankYesNeeded`: a new bank account needs the yes of the person now. */
-export function useNoticeOn(enabled: boolean) {
-  return useQuery({
-    queryKey: hrKeys.noticeOn,
-    enabled,
-    staleTime: NOW_AND_THEN,
-    queryFn: async () => {
-      try {
-        const { available, bankYesNeeded } = unwrapData<{ available: boolean; bankYesNeeded?: boolean }>((await api.get('/hr-notice/available')).data);
-        return { available, bankYesNeeded: bankYesNeeded === true };
-      } catch (error) {
-        if (isSwitchedOff(error)) return { available: false, bankYesNeeded: false };
-        throw error;
-      }
-    },
   });
 }
 

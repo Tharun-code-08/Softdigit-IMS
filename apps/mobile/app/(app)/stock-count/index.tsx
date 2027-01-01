@@ -8,7 +8,7 @@ import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui
 import { useStocktakes } from '@/hooks/use-stock-count';
 import { countProgress, countTitle, isCountable, statusLabel, type Stocktake } from '@/lib/stock-count';
 import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { formatDate } from '@/lib/format';
 
 /** Counting (including a recount) happens on the count screen; everything after submit is on the review screen. */
@@ -22,10 +22,10 @@ export default function StockCountListScreen() {
   const user = useAuthStore((s) => s.user);
   const query = useStocktakes();
   // Starting a count means choosing an approver; the server lists the people who may approve for this shop.
-  const canStart = hasPermission(user, 'shop:write');
+  const canStart = hasAnyPermission(user, 'shop:write', 'stock_count:write');
 
   return (
-    <PermissionGate permission="shop:read">
+    <PermissionGate permission={['shop:read', 'stock:read']}>
       {/* A labelled header button instead of a floating "+". */}
       <Stack.Screen
         options={{

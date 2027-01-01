@@ -90,7 +90,7 @@ export default function NewStockCountScreen() {
   const names = categories.data ?? [];
 
   return (
-    <PermissionGate permission="shop:write">
+    <PermissionGate permission={['shop:write', 'stock_count:write']}>
       <Screen
         footer={
           <>

@@ -154,5 +154,8 @@ export function otherVersionText(versions: readonly PublishedNotice[], noticeId:
     ? `This version has not started. It counts from ${formatDay(chosen.from)} on. Until then the person still has to read the version of today.`
     : 'This is an older version. It is recorded, but the person still has to read the version of today.';
 }
-export const isNothingSigned = ({ notice, bank }: Pick<PaperForm, 'notice' | 'bank'>) => !notice && bank === 'NONE';
+export function paperProblems({ signedOn, notice, bank }: PaperForm, today: string): Record<string, string> {
+  const day = !signedOn ? 'Choose the day on the paper.' : signedOn > today ? 'Choose today or an earlier day.' : '';
+  return { ...(day && { signedOn: day }), ...(!notice && bank === 'NONE' && { notice: NOTICE_WORDS.PAPER.nothing }) };
+}
 export const paperAnswer = (employeeId: string, { noticeId, signedOn, notice, bank }: PaperForm): PaperAnswer => ({ employeeId, noticeId, notice, bank: bank === 'NONE' ? null : bank, signedOn });

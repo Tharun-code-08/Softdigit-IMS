@@ -89,8 +89,9 @@ function extractRows(payload: unknown): SalesOrder[] {
   return [];
 }
 
-export function useSalesOrders(filters: SOFilters = {}) {
+export function useSalesOrders(filters: SOFilters = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: soKeys.list(filters),
     queryFn: async () => {
       const params: Record<string, string | number> = { take: filters.take ?? 100 };

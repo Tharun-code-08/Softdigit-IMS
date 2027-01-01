@@ -1,5 +1,7 @@
+import { Directory, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { EMAIL_HINT_KEY, removeLegacySignInData, type KeyStore } from '@/lib/auth/sign-in-rules';
+import { NETWORK_FOLDER } from '@/lib/auth/sign-out-rules';
 
 const secureStore: KeyStore = {
   getItem: (key) => SecureStore.getItemAsync(key),
@@ -7,8 +9,19 @@ const secureStore: KeyStore = {
   deleteItem: (key) => SecureStore.deleteItemAsync(key),
 };
 
-/** Once per install: removes the saved password and other old sign-in data (see sign-in-rules). */
+/** The app keeps nothing in the folder of the network client, so it starts without one. */
+function removeNetworkFolder(): void {
+  try {
+    const folder = new Directory(Paths.cache, NETWORK_FOLDER);
+    if (folder.exists) folder.delete();
+  } catch {
+    // In use: it goes at the next launch.
+  }
+}
+
+/** Before the first request. Once per install: removes the saved password and other old sign-in data (see sign-in-rules). */
 export async function cleanUpLegacySignIn(): Promise<void> {
+  removeNetworkFolder();
   try {
     await removeLegacySignInData(secureStore);
   } catch {

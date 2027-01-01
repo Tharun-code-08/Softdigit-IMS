@@ -103,7 +103,6 @@ export const hrKeys = {
   loginsOf: (employeeIds: readonly string[]) => [...HR, 'logins', 'many', employeeIds] as const,
   /** Only whether something about the accounts of a person waits. The accounts themselves are `payAccounts`. */
   accountsOfPerson: (employeeId: string) => [...PAYROLL, 'accounts-of', employeeId] as const,
-  noticeOn: [...HR, 'notice', 'on'] as const,
   bankYesOf: (employeeId: string) => [...HR, 'notice', 'bank-yes', employeeId] as const,
 
   // The rest of staff records: the papers, hidden pay, who works for HR, and what somebody answered to the privacy notice.
@@ -114,10 +113,7 @@ export const hrKeys = {
   roles: [...HR, 'roles'] as const,
   /** Who can stand for HR. */
   contacts: [...HR, 'settings', 'contacts'] as const,
-  /** Everything about the privacy notice. */
-  allOfNotice: [...HR, 'notice'] as const,
   noticeAnswer: (employeeId: string) => [...HR, 'notice', 'person', employeeId] as const,
-  noticesPublished: [...HR, 'notice', 'published'] as const,
 
   // Payroll, each below `payroll`. `month` is '' for the one of the company.
   /** Whether the company has the new payroll, since when, and what is missing before the start. */

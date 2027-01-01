@@ -30,7 +30,7 @@ import {
 } from '@/hooks/use-material-requests';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { RequestOrdersPanel } from '@/components/material-requests/RequestOrdersPanel';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { rowOpenProps } from '@/lib/row-open';
 import { useAuthStore } from '@/store/authStore';
 
@@ -297,7 +297,7 @@ function RequestDetail({ id, canEdit, onEdit, onClose }: { id: string; canEdit: 
 /** B3.3a: material requests: a shop asks for goods to buy or move, approved in the approvals inbox. */
 export function MaterialRequestsPage() {
   const user = useAuthStore((s) => s.user);
-  const canEdit = hasPermission(user, 'shop:write');
+  const canEdit = hasAnyPermission(user, 'shop:write', 'material_request:write');
   const [params, setParams] = useSearchParams();
   const record = params.get('record');
   const [status, setStatus] = useState('');

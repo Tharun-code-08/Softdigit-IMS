@@ -70,7 +70,8 @@ function Leave({ employeeId, name, onWindow, start }: Props & { start: LeaveStar
       {/* Not a list of its own, which could not scroll inside the page of the employee. */}
       {list.rows.map((leave) => <HrLeaveRow key={leave.id} leave={leave} ofOnePerson />)}
       {list.moreFailed ? <Muted>{`Could not load the rest of the list. ${list.error ?? ''}`}</Muted> : null}
-      {list.hasMore ? <Button label="Show more leave" variant="secondary" size="sm" loading={list.loadingMore} onPress={list.retryMore} /> : null}
+      {/* Asking for more stops a refresh that is under way, and then leave that was just recorded would not come. */}
+      {list.hasMore ? <Button label="Show more leave" variant="secondary" size="sm" loading={list.loadingMore} disabled={list.refreshing} onPress={list.retryMore} /> : null}
 
       {recording ? (
         <HrRecordLeaveSheet

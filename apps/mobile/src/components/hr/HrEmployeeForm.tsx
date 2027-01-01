@@ -10,9 +10,10 @@ import { showToast } from '@/components/Toast';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrSender } from '@/hooks/use-hr-answers';
 import { useHrAttendanceOn } from '@/hooks/use-hr-approvals';
-import { useAccountsOfPerson, useBankYes, useNoticeOn, usePayStart } from '@/hooks/use-hr-employee-facts';
+import { useAccountsOfPerson, useBankYes, usePayStart } from '@/hooks/use-hr-employee-facts';
 import { readEmployee, STAFF_CHANGED } from '@/hooks/use-hr-employees';
 import { useHrForm } from '@/hooks/use-hr-form';
+import { useHrNoticeFacts } from '@/hooks/use-hr-notice';
 import { useHrSettingKeys } from '@/hooks/use-hr-setup';
 import { companyToday } from '@/lib/hr/clock';
 import { employeeChanges, employeeFormErrors, employeeValues, newEmployee, refusalWithField, savedText, SERVER_NAMES, type EmployeeValues } from '@/lib/hr/employee-form';
@@ -63,7 +64,7 @@ export function HrEmployeeForm({ employee, hasJobPage }: { employee: Employee | 
   // With the new payroll the pay and the accounts have pages of their own, each from a day on.
   const payStart = usePayStart(canSeePay);
   const accounts = useAccountsOfPerson(employee?.id ?? '', employee !== null && canSetBank && canSeePay);
-  const notice = useNoticeOn(canSetBank);
+  const notice = useHrNoticeFacts(canSetBank);
   const asksForYes = notice.data?.bankYesNeeded === true;
   const saidYes = useBankYes(employee?.id ?? '', employee !== null && asksForYes);
 

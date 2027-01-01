@@ -16,12 +16,16 @@ import { STAFF_CHANGED } from '@/hooks/use-hr-employees';
 import { loginPath, useStaffLogin } from '@/hooks/use-hr-logins';
 import { useHrRefusals } from '@/hooks/use-hr-refusals';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useScreenOpen } from '@/hooks/use-screen-open';
 import { getApiErrorMessage } from '@/lib/api-error';
 import type { Employee } from '@/lib/hr/employee-types';
 import type { LastDay } from '@/lib/hr/job-types';
-import { APP_ACCESS, explainLogin, hasPhones, HIDDEN_LOGIN, INVITE_LABEL, INVITED_ONE, LOGIN_QUESTIONS, loginSteps, loginWarnings, NUMBER_UPDATED, OWN_LOGIN } from '@/lib/hr/login-text';
+import { APP_ACCESS, CODE_NOT_SHOWN, explainLogin, hasPhones, HIDDEN_LOGIN, INVITE_LABEL, INVITED_ONE, LOGIN_QUESTIONS, loginSteps, loginWarnings, NUMBER_UPDATED, OWN_LOGIN } from '@/lib/hr/login-text';
 import type { InviteResult, OneTimeCode, StaffLoginAction } from '@/lib/hr/login-types';
 import { saveProblem } from '@/lib/hr/save-problem';
+
+/** Long enough to read why there is no code. */
+const WHY_MS = 6_000;
 
 type Props = {
   employee: Employee;
@@ -40,6 +44,7 @@ export function HrStaffLogin({ employee, canInvite, isOwn, isPayHidden, lastDay 
   const readOnly = useReadOnlyPlan();
   const query = useStaffLogin(id);
   const sender = useHrSender(STAFF_CHANGED);
+  const screenOpen = useScreenOpen();
   const { refusal, refuse, next } = useHrRefusals('Login and phones');
   const [asking, setAsking] = useState<StaffLoginAction | null>(null);
   const [code, setCode] = useState<ShownCode | null>(null);
@@ -69,7 +74,12 @@ export function HrStaffLogin({ employee, canInvite, isOwn, isPayHidden, lastDay 
       if (result?.result === 'NOT_INVITED') refuse(name, result.message);
       else showToast(result?.result === 'NUMBER_UPDATED' ? NUMBER_UPDATED : INVITED_ONE);
     });
-  const getCode = () => run<OneTimeCode>('CODE', loginPath(id, 'code'), undefined, (answer) => setCode({ code: answer, until: Date.now() + answer.validForSeconds * 1000 }));
+  const getCode = () =>
+    run<OneTimeCode>('CODE', loginPath(id, 'code'), undefined, (answer) => {
+      // It can take a while: a code never opens over another page.
+      if (screenOpen()) setCode({ code: answer, until: Date.now() + answer.validForSeconds * 1000 });
+      else showToast(CODE_NOT_SHOWN, 'info', WHY_MS);
+    });
   const ask = (step: StaffLoginAction, variant: 'primary' | 'secondary' = 'secondary') => (
     <Button label={LOGIN_QUESTIONS[step].confirm} variant={variant} size="sm" fullWidth={false} disabled={sender.busy} onPress={() => setAsking(step)} />
   );

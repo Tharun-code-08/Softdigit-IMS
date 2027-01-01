@@ -36,8 +36,9 @@ export function useHrImport<Checked extends CheckedFile, Saved>({ path, about, t
   const [busy, setBusy] = useState<'checking' | 'saving' | null>(null);
   const isBusy = useRef(false);
 
-  async function run(what: 'checking' | 'saving' | null, work: () => Promise<void>, changes: boolean) {
-    if (isBusy.current) return;
+  /** Answers false when something was under way already, and nothing came of this one. */
+  async function run(what: 'checking' | 'saving' | null, work: () => Promise<void>, changes: boolean): Promise<boolean> {
+    if (isBusy.current) return false;
     isBusy.current = true;
     setBusy(what);
     setProblem('');
@@ -53,6 +54,7 @@ export function useHrImport<Checked extends CheckedFile, Saved>({ path, about, t
       isBusy.current = false;
       setBusy(null);
     }
+    return true;
   }
 
   return {
@@ -84,7 +86,7 @@ export function useHrImport<Checked extends CheckedFile, Saved>({ path, about, t
         if (answer) setResult({ checked: answer.data, key: newSaveKey() });
         else setProblem(STILL_SENDING);
       }, false),
-    /** The file goes a second time, as the server keeps nothing between the check and the save. */
+    /** The file goes a second time, as the server keeps nothing between the check and the save. Answers as `run`. */
     save: () =>
       run('saving', async () => {
         if (!file || !result) return;

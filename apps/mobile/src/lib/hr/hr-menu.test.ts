@@ -21,9 +21,11 @@ it('a page whose part the company does not have is left out', () => {
   expect(without({ hasNotice: false })).toEqual(['Privacy notice']);
 });
 
-it('somebody who may look at staff records but not change them has the list, payroll, the change history, the privacy notice and the settings to look at', () => {
+it('somebody who may look at staff records but not change them has the list, the roster, payroll, the change history, the privacy notice and the settings to look at', () => {
   // Each also needs its right (lib/apps/resolve): payroll that to see salaries.
-  expect(pages({ answersApprovals: false, changePeople: false, needsRoles: false })).toEqual(['Employees', 'Payroll', 'Change history', 'Privacy notice', 'Settings']);
+  const reader = { answersApprovals: false, changePeople: false, needsRoles: false };
+  expect(pages(reader)).toEqual(['Employees', 'Shifts and roster', 'Payroll', 'Change history', 'Privacy notice', 'Settings']);
+  expect(pages({ ...reader, hasAttendance: false })).not.toContain('Shifts and roster');
 });
 
 it('the roles are for the Owner, while there is something to give or to take away', () => {

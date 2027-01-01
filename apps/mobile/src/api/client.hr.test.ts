@@ -11,7 +11,7 @@ vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession }));
 vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: mocks.clearLocalSession }));
 vi.mock('@/lib/auth/client-identity', () => ({ clientIdentityHeaders: async () => ({ 'X-Client': 'mobile-app' }) }));
 
-import { api, refreshSessionOnce, setHrCodeHandler, setStepUpHandler } from './client';
+import { api, refreshSessionOnce, setHrAsker, setHrCodeHandler, setStepUpHandler } from './client';
 import { describeError } from '@/lib/errors';
 import { askForHrCode, hrCodeTaken, useHrCodeAsked } from '@/lib/hr/hr-code';
 import { keptToHrApp } from '@/lib/hr/who';
@@ -21,7 +21,7 @@ import { useAuthStore, type AuthUser } from '@/store/authStore';
 
 const hr: AuthUser = { id: 'u1', email: 'u@example.test', name: 'U', role: 'STAFF', isHr: true, shopId: null, permissions: ['employee:write'], companyId: 'A' };
 type Answer = { status: number; data?: unknown };
-type Sent = { url: string; stepUp?: string; auth?: string };
+type Sent = { url: string; stepUp?: string; auth?: string; cache?: string };
 const refusal = (code: string, status = 403): Answer => ({ status, data: { success: false, error: { code, message: `Refused: ${code}` } } });
 /** As the answer to a request for a file. */
 const inBytes = ({ status, data }: Answer): Answer => ({ status, data: new TextEncoder().encode(JSON.stringify(data)).buffer });
@@ -32,7 +32,7 @@ const renewed = (user: AuthUser): Answer => ({ status: 200, data: { data: { acce
 function serve(...answers: Answer[]) {
   const sent: Sent[] = [];
   const adapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => {
-    sent.push({ url: config.url ?? '', stepUp: config.headers?.['X-Step-Up'] as string | undefined, auth: config.headers?.Authorization as string | undefined });
+    sent.push({ url: config.url ?? '', stepUp: config.headers?.['X-Step-Up'] as string | undefined, auth: config.headers?.Authorization as string | undefined, cache: config.headers?.['Cache-Control'] as string | undefined });
     const answer = answers[Math.min(sent.length, answers.length) - 1];
     const response = { data: answer.data, status: answer.status, statusText: '', headers: {}, config };
     if (answer.status < 300) return response;
@@ -51,7 +51,15 @@ beforeEach(() => {
   forgetDoor();
   setDoor({ applies: true, state: 'OPEN', codeUntil: null, twoStep: null });
   setHrCodeHandler(null);
+  setHrAsker(null);
   setStepUpHandler(async () => null);
+});
+
+it('asks with every request that no answer is kept on the way', async () => {
+  const sent = serve(OK);
+  await api.get('/employees/e1');
+  await api.get('/products');
+  expect(sent.map(({ cache }) => cache)).toEqual(['no-store', 'no-store']);
 });
 
 describe('a login the server keeps out of a page', () => {
@@ -150,6 +158,24 @@ describe('a request that finds HR closed', () => {
     await expect(api.get('/employees')).rejects.toBeTruthy();
     expect(useHrDoor.getState().access).toBeNull();
   });
+});
+
+it('asks again who the person is when they may do less than this phone knows, once for all that is refused', async () => {
+  const ask = vi.fn(async () => undefined);
+  setHrAsker(ask);
+  const { isHr: _isHr, ...sales } = { ...hr, role: 'SALES' };
+  useAuthStore.getState().setSession('access', 'refresh', { ...sales, isHr: true });
+  setDoor({ applies: true, state: 'OPEN', can: { changePeople: true } });
+  const sent = serve(refusal('PEOPLE_READ_ONLY'), renewed(sales));
+  await expect(api.get('/hr-leave/requests')).rejects.toMatchObject({ response: { status: 403 } });
+  await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+  expect(useAuthStore.getState().user?.isHr).toBeUndefined();
+  expect(sent.map(({ url }) => url)).toEqual(['/hr-leave/requests', '/auth/mobile/refresh']);
+
+  const again = serve(refusal('FORBIDDEN'));
+  await expect(api.get('/employees')).rejects.toBeTruthy();
+  expect(again).toHaveLength(1);
+  expect(ask).toHaveBeenCalledTimes(1);
 });
 
 describe('a step that needs a fresh code', () => {

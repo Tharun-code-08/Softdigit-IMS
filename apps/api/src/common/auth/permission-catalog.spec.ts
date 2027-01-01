@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { COMPLIANCE_TWIN_OF, SYSTEM_PERMISSIONS, holdsPermission, isSystemPermission, withComplianceTwins } from './permission-catalog';
+import { COMPLIANCE_TWIN_OF, NARROW_STOCK_PERMISSIONS, SYSTEM_PERMISSIONS, holdsPermission, isSystemPermission, withComplianceTwins } from './permission-catalog';
 
 describe('system permission catalog', () => {
   it('matches the permissions the seed grants', () => {
@@ -15,6 +15,19 @@ describe('system permission catalog', () => {
     expect(seeded).toEqual(expect.arrayContaining(['accounting:read', 'product:read']));
     expect(seeded.length).toBeGreaterThan(0);
     expect([...SYSTEM_PERMISSIONS].sort()).toEqual([...seeded].sort());
+  });
+
+  it('gives the narrow stock permissions to the same holders in the catalog, the seed and the migration', () => {
+    const prisma = join(__dirname, '..', '..', '..', 'prisma');
+    const seed = readFileSync(join(prisma, 'seed.ts'), 'utf8');
+    const sql = readFileSync(join(prisma, 'migrations', '20270825000100_supervisor_role', 'migration.sql'), 'utf8');
+    for (const [narrow, wider] of Object.entries(NARROW_STOCK_PERMISSIONS)) {
+      const list = wider.map((permission) => `'${permission}'`).join(', ');
+      expect([narrow, ...wider].every(isSystemPermission)).toBe(true);
+      expect(seed).toContain(`['${narrow}', [${list}]]`);
+      // Once for the shared role lists and once for the companies' own.
+      expect(sql.split(`('${narrow}', ARRAY[${list}])`).length - 1).toBe(2);
+    }
   });
 
   it('recognises catalogued permissions only', () => {

@@ -9,7 +9,7 @@ import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useStockLedger } from '@/hooks/use-stock-ledger';
 import { useStockTransfers, useWarehouseInventory } from '@/hooks/use-warehouse';
 import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Badge, Card, EmptyState, ListRow, Muted, Screen, Title } from '@/components/ui';
 import { colors, spacing } from '@/theme';
@@ -22,13 +22,14 @@ export default function WarehouseDetailScreen() {
   const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
   const user = useAuthStore((s) => s.user);
   const canViewReports = hasPermission(user, 'report:view');
-  const [tab, setTab] = useState<Tab>(canViewReports ? 'Stock' : 'Bins');
+  const canViewStock = hasAnyPermission(user, 'report:view', 'stock:read');
+  const [tab, setTab] = useState<Tab>(canViewStock ? 'Stock' : 'Bins');
 
   const shopsQuery = useShops();
   const shop = (shopsQuery.data ?? []).find((s) => s.id === id);
 
   const inventoryQuery = useWarehouseInventory(
-    canViewReports && tab === 'Stock' ? id : undefined,
+    canViewStock && tab === 'Stock' ? id : undefined,
   );
   const binsQuery = useStorageLocations(tab === 'Bins' ? id : undefined);
   const transfersQuery = useStockTransfers(tab === 'Transfers' ? id : undefined);
@@ -37,8 +38,8 @@ export default function WarehouseDetailScreen() {
   });
 
   const visibleTabs = useMemo(
-    () => TABS.filter((t) => canViewReports || (t !== 'Stock' && t !== 'Movements')),
-    [canViewReports],
+    () => TABS.filter((t) => (t === 'Stock' ? canViewStock : t === 'Movements' ? canViewReports : true)),
+    [canViewStock, canViewReports],
   );
 
   const stock = inventoryQuery.data ?? [];
@@ -54,7 +55,7 @@ export default function WarehouseDetailScreen() {
     <>
       <Title>{shop?.shopName ?? 'Warehouse'}</Title>
       {shop ? <Muted>{`#${shop.shopNumber}`}</Muted> : null}
-      {canViewReports && tab === 'Stock' ? (
+      {canViewStock && tab === 'Stock' ? (
         <Card>
           <View style={styles.kpiRow}>
             <View style={styles.kpi}>
@@ -172,7 +173,7 @@ export default function WarehouseDetailScreen() {
   const body = renderBody();
 
   return (
-    <PermissionGate permission="shop:read">
+    <PermissionGate permission={['shop:read', 'store:read']}>
       <Screen style={styles.screen}>
         <FlatList
           data={body.data as Array<{ id: string }>}

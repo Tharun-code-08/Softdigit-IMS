@@ -15,7 +15,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
 import { canCancelRequest, leftToOrder } from '@/lib/material-request';
 import { isOnline } from '@/lib/network';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
 /**
@@ -28,7 +28,7 @@ export default function MaterialRequestScreen() {
   const user = useAuthStore((s) => s.user);
   const query = useMaterialRequest(id);
   const request = query.data;
-  const canWrite = hasPermission(user, 'shop:write');
+  const canWrite = hasAnyPermission(user, 'shop:write', 'material_request:write');
   const editable = request?.status === 'DRAFT' || request?.status === 'REJECTED';
   const approvers = useApprovers(canWrite && editable);
   const act = useMaterialRequestAction();
@@ -49,7 +49,7 @@ export default function MaterialRequestScreen() {
   }
 
   return (
-    <PermissionGate permission="shop:read">
+    <PermissionGate permission={['shop:read', 'material_request:read']}>
       <Screen>
         {query.isLoading ? (
           <DetailSkeleton />

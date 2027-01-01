@@ -1,4 +1,4 @@
-import { addDays, addMonths, firstOpenDay } from '@/lib/hr/dates';
+import { addDays, addMonths } from '@/lib/hr/dates';
 import { daysText, isDays, numberOf } from '@/lib/hr/leave-text';
 import type { NewLeaveLine } from '@/lib/hr/leave-requests';
 import type { BalanceRow, LeaveBalance, LeaveType, PersonLeave } from '@/lib/hr/leave-types';
@@ -42,8 +42,8 @@ export const mayEnterOpening = ({ canChange, opening }: Pick<PersonLeave, 'canCh
 
 /** The last day of the second month after a day: until then a day off that is owed is normally given. */
 export const lastDayToGive = (day: string) => addDays(`${addMonths(day.slice(0, 7), 3)}-01`, -1);
-/** From here a line can be entered: the first of last month, or the first day of leave when that is later. */
-export const firstDayToAdd = (today: string, leaveFrom: string) => [firstOpenDay(today), leaveFrom].sort()[1];
+/** From here a line can be entered: the first day that can still change, or the first day of leave when that is later. */
+export const firstDayToAdd = (firstDay: string, leaveFrom: string) => (leaveFrom > firstDay ? leaveFrom : firstDay);
 
 export type DaysForm = {
   typeId: string;

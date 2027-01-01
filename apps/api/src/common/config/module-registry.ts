@@ -122,6 +122,8 @@ export interface ModuleDefinition {
   alwaysEnabled: boolean;
   planGate: PlanFeature | null;
   requiredPermission: string | null;
+  /** Narrower permissions that open a part of the module, so holding one of them is enough to use it. */
+  orPermissions: string[];
   dependsOn: ModuleKey[];
   configSchema: z.ZodType<ModuleSettings>;
   defaults: ModuleSettings;
@@ -191,6 +193,7 @@ function defineModule(key: ModuleKey, input: ModuleInput): ModuleDefinition {
     alwaysEnabled: false,
     planGate: null,
     requiredPermission: null,
+    orPermissions: [],
     dependsOn: [],
     shopOverridable: [],
     supportsCustomFields: false,
@@ -237,6 +240,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     // Most screens read the company profile and shop list; disabling them would break the app shell.
     alwaysEnabled: true,
     requiredPermission: 'shop:read',
+    orPermissions: ['store:read'],
   }),
   'storage-locations': defineModule('storage-locations', {
     label: 'Storage Locations',
@@ -550,6 +554,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarPath: '/warehouse',
     sidebarIcon: 'warehouseOps',
     requiredPermission: 'report:view',
+    orPermissions: ['stock:read'],
     dependsOn: ['storage-locations'],
   }),
   reports: defineModule('reports', {

@@ -15,7 +15,7 @@ const formOf = (key: HrSettingKey) => {
 /** What a window sends, and what it says instead. */
 function typed(key: HrSettingKey, value: unknown, patch: Partial<SettingValues> = {}) {
   const form = formOf(key);
-  return settingChange(form, { value }, { ...settingStart(form, { value }, TODAY), reason: 'So it is better', ...patch }, TODAY);
+  return settingChange(form, { value, from: null }, { ...settingStart(form, { value }, TODAY), reason: 'So it is better', ...patch }, TODAY);
 }
 
 it('every setting of leave, and the first month, has its words and its window', () => {
@@ -32,6 +32,24 @@ describe('one of a few', () => {
   it('counts from the day that is chosen, with a reason', () => {
     expect(typed('DECIDES_LEAVE', 'MANAGER', { chosen: 'HR_ONLY', from: '2027-02-01' })).toEqual({ change: { value: 'HR_ONLY', from: '2027-02-01' }, wrong: {} });
     expect(typed('DECIDES_LEAVE', 'MANAGER', { from: '', reason: ' ' }).wrong).toEqual({ from: 'Choose a day.', reason: 'Write why.' });
+  });
+});
+
+describe('a value that is the one of now', () => {
+  const limits = { longestMinutes: 120, perMonth: 2 };
+  it('changes nothing from today on, so the window says so', () => {
+    expect(typed('DECIDES_LEAVE', 'MANAGER').wrong).toEqual({ chosen: 'Choose another one, or a later day.' });
+    expect(typed('FACE_CHECK', 'OFF', { reason: '' }).wrong).toEqual({ chosen: 'Choose another one, or a later day.', reason: 'Write why.' });
+    expect(typed('NOT_ENOUGH_LEAVE', 'UNPAID', { chosen: 'UNPAID' }).wrong).toEqual({ chosen: 'Choose another one, or a later day.' });
+    expect(typed('PERMISSION_LIMITS', limits).wrong).toEqual({ numbers: 'Change a number, or choose a later day.' });
+    // By the number, however it is typed and in whatever order the server sends them.
+    expect(typed('PERMISSION_LIMITS', { perMonth: 2, longestMinutes: 120 }, { numbers: { longest: ' 120 ', perMonth: '02' } }).wrong).toEqual({ numbers: 'Change a number, or choose a later day.' });
+  });
+
+  it('is a change for a later day, or with another reason on the day it started', () => {
+    expect([typed('DECIDES_LEAVE', 'MANAGER', { from: '2027-02-01' }).wrong, typed('PERMISSION_LIMITS', limits, { from: '2027-02-01' }).wrong]).toEqual([{}, {}]);
+    const form = formOf('DECIDES_LEAVE');
+    expect(settingChange(form, { value: 'MANAGER', from: TODAY }, { ...settingStart(form, { value: 'MANAGER' }, TODAY), reason: 'Said better' }, TODAY).wrong).toEqual({});
   });
 });
 

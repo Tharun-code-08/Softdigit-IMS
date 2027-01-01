@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { HrRequest } from './answer-request';
+import { hrKeys } from './hr-keys';
 import {
-  addDaysRequest, addTypeRequest, cancelLeaveRequest, cancelPermissionRequest, changeLeaveRequest, changePermissionRequest, confirmYearRequest, recordManyRequest, recordPermissionRequest, setOpeningRequest, setRulesRequest, takeBackRulesRequest, takeOutRequest,
+  addDaysRequest, addTypeRequest, cancelLeaveRequest, cancelPermissionRequest, changeLeaveRequest, changePermissionRequest, confirmYearRequest, LEAVE_CHANGES, PERMISSION_CHANGES, recordManyRequest, recordPermissionRequest, setOpeningRequest, setRulesRequest, takeBackRulesRequest, takeOutRequest,
   updateTypeRequest,
 } from './leave-requests';
 import { EARNED, leaveType } from './leave-type-fixtures';
@@ -33,6 +34,10 @@ describe('leave', () => {
     expect(sent(takeOutRequest(LEAVE, ['2027-01-05'], 'Came to work'))).toEqual(['POST /hr-leave/requests/l1/take-out', { version: 3, dates: ['2027-01-05'], reason: 'Came to work' }]);
     expect(sent(cancelLeaveRequest(LEAVE, 'Not needed'))).toEqual(['POST /hr-leave/requests/l1/cancel', { version: 3, reason: 'Not needed' }]);
   });
+});
+
+it('the first leave closes two settings, so they are read again after leave and after permission', () => {
+  for (const changes of [LEAVE_CHANGES, PERMISSION_CHANGES]) expect(changes).toContainEqual(hrKeys.settings);
 });
 
 it('a balance changes by a line, or by the opening balance with the numbers that were on screen', () => {

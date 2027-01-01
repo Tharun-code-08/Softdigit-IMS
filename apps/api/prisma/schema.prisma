@@ -21,6 +21,8 @@ enum RoleName {
   ACCOUNTANT
   /// A staff login: only the HR app, no permission, no paid place (StaffAccessGuard).
   STAFF
+  /// Guest houses only: stock and buying, without any sales figure or bill.
+  SUPERVISOR
 }
 
 enum DocumentStatus {

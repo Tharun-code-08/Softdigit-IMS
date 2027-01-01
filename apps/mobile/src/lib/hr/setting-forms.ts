@@ -116,17 +116,30 @@ export function settingStart(form: SettingForm, now: Pick<HrSettingLine, 'value'
 /** The field that the server calls `value`. */
 export const valueField = (form: SettingForm): 'chosen' | 'numbers' => (form.kind === 'NUMBERS' ? 'numbers' : 'chosen');
 
+/** Both as `typedOf` writes them, so 07 is 7. */
+const isSameNumbers = (one: Typed, other: Typed) => Object.keys(one).every((name) => one[name] === other[name]);
+
 export type SettingChange = { value: HrSettingValue; from: string };
+/**
+ * The server changes nothing when the value of now is to hold from today on. For a later day it is a change, as what holds before
+ * that day can still become another one, and so is another reason for a value that started today.
+ */
+const isAsItIs = (now: Pick<HrSettingLine, 'from'>, from: string, today: string) => from === today && now.from !== today;
 /** What is sent, and what is wrong before that. */
-export function settingChange(form: SettingForm, now: Pick<HrSettingLine, 'value'>, { chosen, numbers, from, reason }: SettingValues, today: string): { change: SettingChange; wrong: Record<string, string> } {
+export function settingChange(form: SettingForm, now: Pick<HrSettingLine, 'value' | 'from'>, { chosen, numbers, from, reason }: SettingValues, today: string): { change: SettingChange; wrong: Record<string, string> } {
   const why: Record<string, string> = reason.trim() ? {} : { reason: 'Write why.' };
   if (form.kind === 'LIST') {
     const wrong = !chosen ? 'Choose one.' : chosen === String(now.value ?? '') ? 'Choose another one.' : '';
     return { change: { value: form.valueOf(chosen), from: today }, wrong: { ...(wrong && { chosen: wrong }), ...why } };
   }
   const day: Record<string, string> = from ? {} : { from: 'Choose a day.' };
-  if (form.kind === 'CHOICES') return { change: { value: chosen, from }, wrong: { ...day, ...why } };
-  const { value, wrong } = form.read(numbers);
+  const stays = isAsItIs(now, from, today);
+  if (form.kind === 'CHOICES') {
+    const isSame = stays && chosen === String(now.value ?? '');
+    return { change: { value: chosen, from }, wrong: { ...(isSame && { chosen: 'Choose another one, or a later day.' }), ...day, ...why } };
+  }
+  const { value, wrong: notRead } = form.read(numbers);
+  const wrong = notRead ?? (stays && isSameNumbers(form.typedOf(value), form.typedOf(now.value)) ? 'Change a number, or choose a later day.' : null);
   return { change: { value, from }, wrong: { ...(wrong && { numbers: wrong }), ...day, ...why } };
 }
 

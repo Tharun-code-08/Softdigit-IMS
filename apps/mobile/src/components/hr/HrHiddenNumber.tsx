@@ -4,6 +4,7 @@ import { useFocusEffect } from 'expo-router';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
 import { useHrSender } from '@/hooks/use-hr-answers';
+import { isInSight, useForgetOutOfSight } from '@/hooks/use-out-of-sight';
 import { useScreenOpen } from '@/hooks/use-screen-open';
 import { getApiErrorMessage } from '@/lib/api-error';
 import type { HiddenNumberField } from '@/lib/hr/employee-types';
@@ -15,7 +16,7 @@ const WHY_MS = 6_000;
 
 /**
  * A masked number, with the full one on request: the server asks who it is and for the code, and writes down each time. The
- * full one is in this component only, and gone as soon as another page is in front. Its page has HrNoScreenshots.
+ * full one is in this component only, and gone as soon as another page is in front, or the app is not. Its page has HrNoScreenshots.
  */
 export function HrHiddenNumber({ employeeId, field, label, masked }: { employeeId: string; field: HiddenNumberField; label: string; masked: string | null | undefined }) {
   // The pay may have been hidden meanwhile, which the record says.
@@ -24,13 +25,14 @@ export function HrHiddenNumber({ employeeId, field, label, masked }: { employeeI
   const [full, setFull] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   useFocusEffect(useCallback(() => () => setFull(null), []));
+  useForgetOutOfSight(() => setFull(null));
   const action = full ? 'Hide' : 'Show full number';
 
   async function show() {
     setLoading(true);
     try {
       const sent = await send<{ value: string }>([field], { path: `/employees/${encodeURIComponent(employeeId)}/reveal`, body: { field } });
-      if (sent && screenOpen()) setFull(sent.data.value);
+      if (sent && screenOpen() && isInSight()) setFull(sent.data.value);
     } catch (error) {
       showToast(getApiErrorMessage(error, 'Could not show the number'), 'error', WHY_MS);
     } finally {

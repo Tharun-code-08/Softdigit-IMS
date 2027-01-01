@@ -23,10 +23,9 @@ export function HrPeopleImport() {
   const { file, checked, problem, changed, saved, busy, gettingTemplate, template, choose, save, another } = useHrImport<CheckedPeople, SavedPeople>({ path: '/employee-import', templateName: 'new-employees', sender });
   const [asking, setAsking] = useState(false);
 
-  // Whatever came of it stands on the page below.
+  // Whatever came of it stands on the page below. A second quick tap does not close the window while the first one is under way.
   async function saveAll() {
-    await save();
-    setAsking(false);
+    if (await save()) setAsking(false);
   }
 
   if (saved) {
@@ -35,7 +34,7 @@ export function HrPeopleImport() {
         <HrText>{savedText(saved, canInvite)}</HrText>
         <HrButtons>
           <Button label="Import another file" variant="secondary" size="sm" fullWidth={false} onPress={another} />
-          <Button label="Open the list" size="sm" fullWidth={false} onPress={() => router.replace(employeesPage)} />
+          <Button label="Open the list" size="sm" fullWidth={false} onPress={() => router.dismissTo(employeesPage)} />
         </HrButtons>
       </HrSection>
     );
@@ -48,7 +47,7 @@ export function HrPeopleImport() {
       <HrText tone="muted">{TEXT.intro}</HrText>
       <HrSection title="1. Fill in the template">
         <HrText>{`One row for each person, up to ${MOST_IN_FILE}. ${TEXT.template}`}</HrText>
-        <HrButtons><Button label="Get the template" icon="share-outline" variant="secondary" size="sm" fullWidth={false} loading={gettingTemplate} onPress={() => void template()} /></HrButtons>
+        <HrButtons><Button label="Download the template" icon="download-outline" variant="secondary" size="sm" fullWidth={false} loading={gettingTemplate} onPress={() => void template()} /></HrButtons>
       </HrSection>
       <HrSection title="2. Choose the file">
         <HrFileBox label="Excel file" file={file} hint={TEXT.file} error={checked ? undefined : problem} busy={busy !== null} sources={[{ label: file ? 'Choose another file' : 'Choose a file', icon: 'document-outline', onPress: () => void choose() }]} />

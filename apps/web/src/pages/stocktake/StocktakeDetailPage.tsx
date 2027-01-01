@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useCountAction, useStocktake } from '@/hooks/use-stocktakes';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { countName, isCountable, TYPE_LABEL, type CountClash, type CountDetail } from '@/lib/stocktake';
 import { useAuthStore } from '@/store/authStore';
 
@@ -36,11 +36,13 @@ function Count({ count }: { count: CountDetail }) {
   const action = useCountAction(count.id);
   const [cancelling, setCancelling] = useState(false);
   const [why, setWhy] = useState('');
+  // Deciding and posting change stock, so they need shop:write; counting alone does not.
   const canWrite = hasPermission(user, 'shop:write');
+  const canCount = hasAnyPermission(user, 'shop:write', 'stock_count:write');
   const isApprover = count.approvalAssigneeId === user?.id;
   const manager = MANAGERS.includes(String(user?.role));
   const onIt = [count.startedById, count.approvalAssigneeId, ...(count.assignedCounterIds ?? [])].includes(user?.id ?? '');
-  const canCancel = canWrite && !['POSTED', 'CANCELLED'].includes(count.status) && (manager || onIt);
+  const canCancel = canCount && !['POSTED', 'CANCELLED'].includes(count.status) && (manager || onIt);
   const name = (personId: string | null | undefined) => count.people.find((p) => p.id === personId)?.name;
   const counters = (count.assignedCounterIds?.length ? count.assignedCounterIds : [count.startedById]).map(name).filter(Boolean).join(', ');
 
@@ -66,9 +68,9 @@ function Count({ count }: { count: CountDetail }) {
       {count.status === 'CANCELLED' && count.cancelReason ? <p className="text-sm text-muted-foreground">Cancelled: {count.cancelReason}</p> : null}
 
       {count.status === 'DRAFT' ? (
-        <Draft count={count} canStart={canWrite && !isApprover} manager={manager} />
+        <Draft count={count} canStart={canCount && !isApprover} manager={manager} />
       ) : isCountable(count.status) ? (
-        canWrite && !isApprover ? (
+        canCount && !isApprover ? (
           <CountingPanel count={count} />
         ) : (
           <p className="rounded-lg border p-4 text-sm text-muted-foreground" role="status">
