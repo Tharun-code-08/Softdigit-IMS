@@ -197,7 +197,7 @@ export class MeConfigService {
       };
       // Same visibility rule as the web sidebar: org admins see every permission-gated
       // link, and plan-gated links stay visible but locked.
-      const permitted = !mod.requiredPermission || isOrgAdmin || permissions.has(mod.requiredPermission);
+      const permitted = !mod.requiredPermission || isOrgAdmin || [mod.requiredPermission, ...mod.orPermissions].some((permission) => permissions.has(permission));
       if (mod.inSidebar && enabled && roleAllows && permitted) visible.add(key);
     }
 

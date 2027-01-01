@@ -1,0 +1,86 @@
+import type { INestApplication } from '@nestjs/common';
+import { RoleName } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+import { BUSINESS_TEMPLATE_KEY, GUEST_HOUSE_TEMPLATE } from '../src/common/business-template';
+import { TenantContext } from '../src/common/tenant/tenant-context';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { authed, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
+import { seedWorkflowMasterData } from './helpers/workflow-fixture';
+
+const PASSWORD = 'E2eUser@123';
+const today = todayDateString();
+
+/** A guest house gives the Supervisor role; the person works with stock and buying and meets no sales anywhere. */
+describe('Guest house supervisor (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  jest.setTimeout(240_000);
+
+  beforeAll(async () => {
+    if (!E2E_DB_ENABLED) return;
+    app = await createE2eApp();
+    prisma = app.get(PrismaService);
+  });
+
+  afterAll(async () => {
+    if (app) await app.close();
+  });
+
+  const workspace = async (template: string | null) => {
+    const ctx = await seedWorkflowMasterData(app);
+    if (template) {
+      await TenantContext.runWithSystemAccess(() => prisma.companySetting.create({ data: { companyId: ctx.companyId, key: BUSINESS_TEMPLATE_KEY, value: template } }));
+    }
+    const owner = authed(app, ctx.token);
+    return { ctx, owner };
+  };
+
+  it('gives the role only in a guest house', async () => {
+    if (!E2E_DB_ENABLED) return;
+    for (const [template, status] of [[GUEST_HOUSE_TEMPLATE, 201], [null, 403]] as const) {
+      const { ctx, owner } = await workspace(template);
+      const made = await owner.post('/api/v1/users').send({ name: 'Ravi', email: `sup-${uniqueCode('U').toLowerCase()}@e2e.local`, password: PASSWORD, roleId: 'SUPERVISOR', shopId: ctx.shopId });
+      expect({ template, status: made.status }).toEqual({ template, status });
+      const names = unwrap<{ name: string }[]>((await owner.get('/api/v1/users/roles/list')).body).map((role) => role.name);
+      expect(names.includes('SUPERVISOR')).toBe(status === 201);
+    }
+  });
+
+  it('opens stock and buying, and refuses everything about sales', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, owner } = await workspace(GUEST_HOUSE_TEMPLATE);
+    const email = `sup-${uniqueCode('S').toLowerCase()}@e2e.local`;
+    await TenantContext.runWithSystemAccess(async () => {
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.SUPERVISOR } });
+      await prisma.user.create({ data: { name: 'Supervisor', email, passwordHash: await bcrypt.hash(PASSWORD, 4), roleId: role.id, shopId: ctx.shopId, isActive: true } });
+    });
+    const invoice = unwrap<{ id: string }>((await owner.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, totalValue: 500, invoiceDate: today, dueDate: today })).body);
+    expect(invoice.id).toBeTruthy();
+    const supervisor = authed(app, (await login(app, email, PASSWORD)).accessToken);
+
+    const open = ['/shops', `/shops/${ctx.shopId}`, '/warehouse/inventory', '/reports/inventory', '/reports/low-stock', '/stocktakes', `/stocktakes/approvers?shop_id=${ctx.shopId}`, '/material-requests', '/material-requests/approvers', '/products', '/suppliers', '/purchase-orders', '/goods-receipts', '/goods-issues', '/stock-transfers', '/damaged-stock'];
+    const closed = [
+      '/invoices', `/invoices/${invoice.id}`, `/documents/invoice/${invoice.id}/pdf`, `/documents/pos-bill/${invoice.id}/pdf`, '/credit-notes', '/payments', '/sales-orders', '/sales-quotations', '/customers',
+      '/supplier-bills', '/supplier-payments', '/pos/menu', '/pos/shifts', '/pos/day-summary', '/store-closing',
+      '/dashboard/summary', '/dashboard/executive', '/alerts',
+      '/reports/sales-summary', '/reports/sold-items', '/reports/product-profitability', '/reports/executive-summary', '/reports/shop-summary', '/reports/analytics/overview', '/reports/gst-summary', '/reports/stock-ledger',
+      `/finance/suppliers/${ctx.supplierId}`, '/users',
+    ];
+    const answers = async (paths: string[]) => Object.fromEntries(await Promise.all(paths.map(async (path) => [path, (await supervisor.get(`/api/v1${path}`)).status] as const)));
+    const all = (paths: string[], status: number) => Object.fromEntries(paths.map((path) => [path, status]));
+    expect(await answers(open)).toEqual(all(open, 200));
+    expect(await answers(closed)).toEqual(all(closed, 403));
+
+    // They may raise a request and nothing that sells or changes a store.
+    const request = await supervisor.post('/api/v1/material-requests').send({ shopId: ctx.shopId, purpose: 'PURCHASE', items: [{ productId: ctx.productId, quantity: 2 }] });
+    expect({ status: request.status, body: request.status < 300 ? null : request.body }).toEqual({ status: 201, body: null });
+    expect((await supervisor.post('/api/v1/invoices').send({ shopId: ctx.shopId, customerId: ctx.customerId, totalValue: 10, invoiceDate: today })).status).toBe(403);
+    expect((await supervisor.patch(`/api/v1/shops/${ctx.shopId}`).send({ shopName: 'Mine' })).status).toBe(403);
+
+    // The menus follow the same rules.
+    const { modules } = unwrap<{ modules: Record<string, { usable: boolean }> }>((await supervisor.get('/api/v1/me/config')).body);
+    expect(modules.warehouse.usable).toBe(true);
+    for (const key of ['invoices', 'sales', 'customers', 'payments', 'reports']) expect({ key, usable: modules[key].usable }).toEqual({ key, usable: false });
+  });
+});

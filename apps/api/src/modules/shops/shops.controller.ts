@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UploadedFile,
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { brandingMulterOptions } from '../../common/branding/branding-multer.options';
@@ -18,7 +19,7 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 export class ShopsController {
   constructor(private readonly shops: ShopsService) {}
 
-  @RequirePermission('shop:read')
+  @RequireAnyPermission('shop:read', 'store:read')
   @Get()
   list(
     @CurrentUser() user: RequestUser,
@@ -39,7 +40,7 @@ export class ShopsController {
     return this.shops.create(user, dto);
   }
 
-  @RequirePermission('shop:read')
+  @RequireAnyPermission('shop:read', 'store:read')
   @Get(':id')
   get(@CurrentUser() user: RequestUser, @Param('id') id: string) {
     return this.shops.get(user, id);

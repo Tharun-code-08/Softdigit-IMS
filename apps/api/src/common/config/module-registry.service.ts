@@ -31,7 +31,7 @@ export class ModuleRegistryService {
     return (
       this.isEnabledInConfig(key, config) &&
       (mod.planGate === null || entitledTo(plan, mod.planGate, grants)) &&
-      (mod.requiredPermission === null || permissions.has(mod.requiredPermission))
+      (mod.requiredPermission === null || [mod.requiredPermission, ...mod.orPermissions].some((permission) => permissions.has(permission)))
     );
   }
 

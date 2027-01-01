@@ -35,6 +35,8 @@ function build(prismaOverrides: Record<string, unknown> = {}) {
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     role: { findFirst: jest.fn(), findMany: jest.fn() },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
+    // The business template: none, unless a test says so.
+    companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
     // Who the person is here, asked again before their login is touched.
     companyMembership: { findUnique: jest.fn().mockResolvedValue({ ...ownerRow.memberships[0], status: 'ACTIVE', isHr: false, seesPay: null }) },
     ...prismaOverrides,
@@ -189,6 +191,36 @@ describe('UsersService logins that see salaries', () => {
     await expect(start(row(sales)).updateRolePermissions(admin, 'SALES', ['quote:read', 'payroll:read'])).rejects.toThrow(/Only the organisation owner/);
     await expect(start(row(sales)).updateRolePermissions(owner, 'SALES', ['quote:read', 'payroll:read'])).resolves.toBeDefined();
     await expect(start(row(sales)).updateRolePermissions(admin, 'ACCOUNTANT', ['accounting:read', 'shop:read', 'payroll:read'])).resolves.toBeDefined();
+  });
+});
+
+describe('UsersService Supervisor role (Guest house template only)', () => {
+  const supervisor = { id: 'r-sup', name: RoleName.SUPERVISOR, permissions: ['stock:read'] };
+  const sales = { id: 'r-sales', name: RoleName.SALES, permissions: [] };
+  const role = { findFirst: jest.fn().mockResolvedValue(supervisor), findUnique: jest.fn().mockResolvedValue(supervisor), findMany: jest.fn().mockResolvedValue([sales, supervisor]) };
+  const on = (template: string | null) => ({ role, companySetting: { findUnique: jest.fn().mockResolvedValue(template ? { value: template } : null) } });
+  const nobody = { user: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null) }, company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Acme' }) } };
+  const holding = (held: { id: string; name: RoleName }) => ({ user: { findFirst: jest.fn().mockResolvedValue({ ...ownerRow, id: 'u-2', role: held, memberships: [{ roleId: held.id, defaultShopId: 'shop-1', role: held, defaultShop: null }] }) } });
+
+  it('shows the role only to a guest house', async () => {
+    expect((await build(on('guest-house')).service.listRoles(owner)).map((r) => r.name)).toEqual([RoleName.SALES, RoleName.SUPERVISOR]);
+    for (const template of [null, 'retail']) expect((await build(on(template)).service.listRoles(owner)).map((r) => r.name)).toEqual([RoleName.SALES]);
+  });
+
+  it('refuses it in any other workspace: new person, invitation, change of role and change of rights', async () => {
+    const refused = /only for workspaces on the Guest house template/;
+    const { service, prisma } = build({ ...on('retail'), ...nobody });
+    await expect(service.create(owner, { name: 'Ravi', email: 'r@example.com', password: 'Passw0rd!x', roleId: 'SUPERVISOR', shopId: 'shop-1' } as any)).rejects.toThrow(refused);
+    await expect(service.invite(owner, { email: 'r@example.com', roleId: 'SUPERVISOR', shopId: 'shop-1' } as any)).rejects.toThrow(refused);
+    await expect(service.updateRolePermissions(owner, 'SUPERVISOR', ['product:read'])).rejects.toThrow(refused);
+    expect(prisma.systemSetting.upsert).not.toHaveBeenCalled();
+    await expect(build({ ...on(null), ...holding(sales) }).service.update(owner, 'u-2', { roleId: 'SUPERVISOR' } as any)).rejects.toThrow(refused);
+  });
+
+  it('lets a guest house change what its supervisors may do', async () => {
+    const { service, prisma } = build(on('guest-house'));
+    await service.updateRolePermissions(owner, 'SUPERVISOR', ['product:read']);
+    expect(prisma.systemSetting.upsert).toHaveBeenCalled();
   });
 });
 

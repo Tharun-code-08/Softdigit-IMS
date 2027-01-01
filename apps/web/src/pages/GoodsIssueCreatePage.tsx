@@ -49,6 +49,7 @@ import { useShops } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { ProductPicker } from '@/components/products/ProductPicker';
+import { hasPermission } from '@/lib/permissions';
 import { isShopOnlyUser } from '@/lib/shop-scope';
 import {
   ISSUE_TYPES,
@@ -108,6 +109,8 @@ function extractProducts(raw: unknown): Product[] {
 export function GoodsIssueCreatePage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
+  // Issuing against a sales order reads that order, which a supervisor may not.
+  const seesSales = hasPermission(user, 'shop:read');
   const lockedShopId = isShopOnlyUser(user) ? user!.shopId! : '';
   // The guest house gets the pre-filled defaults (Usage, Head Office, MAIN,
   // kg/g and l/ml boxes); other templates keep the plain goods issue form.
@@ -135,7 +138,7 @@ export function GoodsIssueCreatePage() {
   const shops = shopsQuery.data ?? [];
   const locationsQuery = useStorageLocations(shopId || undefined);
   const locations = locationsQuery.data ?? [];
-  const salesOrdersQuery = useSalesOrders();
+  const salesOrdersQuery = useSalesOrders(undefined, seesSales);
   const filteredSalesOrders = useMemo(() => {
     // A fulfilled order has nothing left to ship.
     const rows = (salesOrdersQuery.data ?? []).filter((so) => so.status === 'CONFIRMED');
@@ -194,8 +197,8 @@ export function GoodsIssueCreatePage() {
   // keep the plain form (Sales Order) unless the person or a draft chose otherwise.
   useEffect(() => {
     if (templateLoading || guestHouse) return;
-    if (issueType === 'Usage') setIssueType('Sales Order');
-  }, [templateLoading, guestHouse, issueType]);
+    if (issueType === 'Usage' && seesSales) setIssueType('Sales Order');
+  }, [templateLoading, guestHouse, issueType, seesSales]);
 
   // Default to the signed-in person's plant; the Head Office plant is the fallback when the workspace has one.
   useEffect(() => {
@@ -466,7 +469,7 @@ export function GoodsIssueCreatePage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {ISSUE_TYPES.map((t) => (
+                  {ISSUE_TYPES.filter((t) => seesSales || t !== 'Sales Order').map((t) => (
                     <SelectItem key={t} value={t}>
                       {t}
                     </SelectItem>
