@@ -98,6 +98,8 @@ const ALL_PERMISSIONS = [
   'stock_count:write',
   'material_request:read',
   'material_request:write',
+  // Selling at the till, without past bills and reports: see withNarrowStock.
+  'pos:sell',
   'report:view',
   'report:export',
   'audit_log:read',
@@ -252,8 +254,9 @@ const ACCOUNTANT_PERMISSIONS = [
 ];
 
 /**
- * Guest houses only: stock and buying, and nothing of sales. So no shop:read, shop:write or report:view (each opens bills
- * or sales totals), no customers, no till, no approval of orders. Mirrors the migration 20270825000100_supervisor_role.
+ * Guest houses only: stock and buying, and billing guests at the till. So no shop:read, shop:write
+ * or report:view (each opens bills or sales totals), no customers, no approval of orders. Mirrors the migrations
+ * 20270825000100_supervisor_role and 20270826000000_till_permission.
  */
 const SUPERVISOR_PERMISSIONS = [
   'company:read',
@@ -262,6 +265,7 @@ const SUPERVISOR_PERMISSIONS = [
   'stock_count:write',
   'material_request:read',
   'material_request:write',
+  'pos:sell',
   'product:read',
   'storage_location:read',
   'supplier:read',
@@ -284,6 +288,7 @@ const NARROW_STOCK: Array<[narrow: string, wider: string[]]> = [
   ['stock_count:write', ['shop:write']],
   ['material_request:read', ['shop:read']],
   ['material_request:write', ['shop:write']],
+  ['pos:sell', ['shop:write']],
 ];
 const withNarrowStock = (permissions: string[]): string[] => [
   ...new Set([...permissions, ...NARROW_STOCK.filter(([, wider]) => wider.every((p) => permissions.includes(p))).map(([narrow]) => narrow)]),

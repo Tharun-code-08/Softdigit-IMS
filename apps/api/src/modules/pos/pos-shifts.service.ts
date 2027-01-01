@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -23,6 +24,9 @@ const DAY_OPEN: StoreClosingStatus[] = [StoreClosingStatus.DRAFT, StoreClosingSt
 const SHIFT_INCLUDE = { posProfile: { select: { id: true, name: true } } } satisfies Prisma.PosShiftInclude;
 type ShiftRow = Prisma.PosShiftGetPayload<{ include: typeof SHIFT_INCLUDE }>;
 type Db = Prisma.TransactionClient | PrismaService;
+
+/** Whoever sells with pos:sell alone (a guest house supervisor) sees the shift they work in, and no earlier one. */
+const seesPastShifts = (user: RequestUser, shopId: string) => holdsPermission(user.shopPermissions?.[shopId] ?? user.permissions ?? [], 'shop:read');
 
 function day(value: string) {
   const date = new Date(value);
@@ -50,8 +54,11 @@ export class PosShiftsService {
     const shopId = query.shopId || user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     await verifyShopInTenant(this.prisma, user, shopId);
-    const status = query.status ? (query.status.toUpperCase() as PosShiftStatus) : undefined;
-    if (status && !Object.values(PosShiftStatus).includes(status)) throw new BadRequestException('status must be OPEN or CLOSED');
+    const asked = query.status ? (query.status.toUpperCase() as PosShiftStatus) : undefined;
+    if (asked && !Object.values(PosShiftStatus).includes(asked)) throw new BadRequestException('status must be OPEN or CLOSED');
+    const openOnly = !seesPastShifts(user, shopId);
+    if (openOnly && asked === PosShiftStatus.CLOSED) return [];
+    const status = openOnly ? PosShiftStatus.OPEN : asked;
     const shifts = await this.prisma.posShift.findMany({
       where: { companyId, shopId, ...(status ? { status } : {}), ...(query.date ? { businessDate: day(query.date) } : {}) },
       include: SHIFT_INCLUDE,
@@ -63,6 +70,7 @@ export class PosShiftsService {
 
   async detail(user: RequestUser, id: string) {
     const [shift] = await this.present([await this.get(user, id)]);
+    if (shift.status === PosShiftStatus.CLOSED && !seesPastShifts(user, shift.shopId)) throw new NotFoundException('Shift not found');
     return shift;
   }
 

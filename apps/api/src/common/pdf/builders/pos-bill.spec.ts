@@ -107,6 +107,26 @@ describe('POS bill', () => {
     expect(posBillHtml(backDated)).toContain('Order Date:</span> 20/12/2026');
   });
 
+  it('prints the timing the till billed the sale for, kept in its remarks', async () => {
+    const load = (remarks: string | null) => {
+      const invoice = {
+        invoiceNumber: 'INV-1', invoiceDate: new Date('2027-01-01'), createdAt: new Date('2027-01-01T07:30:00Z'), shopId: 's1', posShiftId: null, posAmountReceived: null, remarks,
+        paidValue: 0, totalValue: 0, taxAmount: 0, totalIgst: 0, walkInName: 'Executive Sales', walkInPhone: null, customer: { customerCode: 'WALK-IN', customerName: 'Walk-in customer' },
+        items: [], payments: [], salesOrder: { soNumber: 'SO-1', orderDate: new Date('2027-01-01'), items: [] },
+      };
+      const prisma = {
+        invoiceHeader: { findUnique: jest.fn().mockResolvedValue(invoice) },
+        shop: { findUnique: jest.fn().mockResolvedValue({ shopName: 'Main', address: null, taxId: null, companyId: null, company: null, gstRegistration: null }) },
+        posProfile: { findFirst: jest.fn().mockResolvedValue(null) },
+      };
+      return loadPosBill(prisma as never, 'inv-1');
+    };
+    const timed = posBillHtml(await load('POS sale · Lunch (12:30 PM – 1:30 PM)'));
+    expect(timed).toContain('<span class="strong">Timing:</span> Lunch (12:30 PM – 1:30 PM)');
+    expect(timed).toContain('<div class="strong">Executive Sales</div>');
+    for (const remarks of ['POS sale', 'Deliver by 5', null]) expect(posBillHtml(await load(remarks))).not.toContain('Timing:');
+  });
+
   it('makes a safe file name', () => {
     expect(posBillFilename('INV/26/0042')).toBe('Bill-INV-26-0042.pdf');
   });

@@ -6,8 +6,8 @@ import { PERMISSIONS_KEY } from '../decorators/require-permission.decorator';
 import { satisfiesRoute } from './shop-permissions';
 
 /**
- * Every route the Supervisor of a guest house can open through a permission. The role must never see a sales figure or a
- * bill. A route that appears here on its own shows something new to supervisors: add it only when it holds no sales.
+ * Every route the Supervisor of a guest house can open through a permission. Of sales the role sees the
+ * till and its open shift only. A route that appears here on its own shows something new to supervisors: add it only when it holds no sales.
  */
 const REACH: Record<string, string[]> = {
   BarcodesController: ['list', 'listAll', 'lookup', 'markInvalid', 'scanLogs'],
@@ -21,6 +21,11 @@ const REACH: Record<string, string[]> = {
   LandedCostController: ['create', 'get', 'list', 'post', 'remove', 'update'],
   MaterialRequestsController: ['approvers', 'cancel', 'create', 'get', 'list', 'makePurchaseOrder', 'makeTransfer', 'submit', 'update'],
   OnboardingController: ['checks', 'config', 'preview', 'previewTemplate', 'status', 'templates'],
+  PosController: ['completeSale', 'previewSale'],
+  PosMenuController: ['get', 'save'],
+  PosProfilesController: ['list'],
+  // Only the open shift, with its totals: pos-shifts.service.ts leaves closed ones out.
+  PosShiftsController: ['close', 'detail', 'list', 'open'],
   PriceUpdatesController: ['list'],
   PricingController: ['listItems', 'listPriceLists', 'listRules', 'resolve'],
   ProductAttributesController: ['list'],
@@ -78,7 +83,7 @@ function reached(permissions: string[]): Record<string, string[]> {
 }
 
 describe('what a guest house supervisor can open', () => {
-  it('is stock and buying, and nothing of sales', () => {
+  it('is stock, buying and the till, and no past bill, past shift or report', () => {
     expect(reached(supervisor())).toEqual(REACH);
   });
 

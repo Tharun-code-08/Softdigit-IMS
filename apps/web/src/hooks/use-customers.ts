@@ -38,7 +38,7 @@ const keys = {
   search: (search?: string) => [...keys.all, 'search', search ?? ''] as const,
 };
 
-export function useCustomers(search?: string, options?: { fetchAll?: boolean; customFieldFilter?: string }) {
+export function useCustomers(search?: string, options?: { fetchAll?: boolean; customFieldFilter?: string; enabled?: boolean }) {
   const cf = options?.customFieldFilter;
   const infinite = useInfiniteQuery({
     queryKey: [...keys.list(search), cf ?? ''],
@@ -58,7 +58,7 @@ export function useCustomers(search?: string, options?: { fetchAll?: boolean; cu
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.meta?.nextCursor ?? undefined,
-    enabled: options?.fetchAll !== true,
+    enabled: options?.fetchAll !== true && options?.enabled !== false,
   });
 
   const allPages = useQuery({
@@ -69,7 +69,7 @@ export function useCustomers(search?: string, options?: { fetchAll?: boolean; cu
         take: 100,
         cf,
       }),
-    enabled: options?.fetchAll === true,
+    enabled: options?.fetchAll === true && options?.enabled !== false,
   });
 
   if (options?.fetchAll) {

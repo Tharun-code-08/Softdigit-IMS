@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { CreatePosProfileDto, UpdatePosProfileDto } from './dto/pos-profile.dto';
@@ -10,7 +11,7 @@ import { PosProfilesService } from './pos-profiles.service';
 
 const uuid = new ParseUUIDPipe();
 
-/** B4a: till profiles. The till reads them with shop:read; setting them up needs shop:write. */
+/** B4a: till profiles. The till reads them with shop:read or pos:sell; setting them up needs shop:write. */
 @ApiTags('pos')
 @ApiBearerAuth()
 @RequiresModule('invoices')
@@ -20,7 +21,7 @@ const uuid = new ParseUUIDPipe();
 export class PosProfilesController {
   constructor(private readonly profiles: PosProfilesService) {}
 
-  @RequirePermission('shop:read')
+  @RequireAnyPermission('shop:read', 'pos:sell')
   @Get()
   list(@CurrentUser() user: RequestUser, @Query('shopId') shopId?: string) {
     return this.profiles.list(user, shopId || undefined);

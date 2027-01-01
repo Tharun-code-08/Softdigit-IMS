@@ -49,6 +49,8 @@ export const SYSTEM_PERMISSIONS = [
   'stock_count:write',
   'material_request:read',
   'material_request:write',
+  // Selling at the till without shop:write: the open shift and the menu with its prices, no past bills, past shifts or reports.
+  'pos:sell',
   'report:view',
   'report:export',
   'audit_log:read',
