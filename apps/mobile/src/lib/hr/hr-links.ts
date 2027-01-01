@@ -137,15 +137,6 @@ export const NOT_BUILT: ReadonlySet<string> = new Set([
   '/hr/payslip',
   '/hr/payroll-leaver',
   '/hr/payroll-trial',
-  // The pay of people.
-  '/hr/employee-salary',
-  '/hr/employee-payslips',
-  '/hr/employee-bank',
-  '/hr/pay-structures',
-  '/hr/pay-covers',
-  '/hr/pay-changes',
-  '/hr/pay-advances',
-  '/hr/pay-advance',
   // The setup, the dues and the reports.
   '/hr/pay-dues',
   '/hr/pay-due',

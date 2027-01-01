@@ -67,6 +67,16 @@ export default function HrLayout() {
         {/* Payroll: the runs. */}
         <Stack.Screen name="payroll" options={{ ...sectionRootOptions, title: 'Payroll' }} />
         {/* Payroll: the pay of people. */}
+        <Stack.Screen name="employee-salary" options={{ ...sectionRootOptions, title: 'Salary' }} />
+        <Stack.Screen name="employee-payslips" options={{ ...sectionRootOptions, title: 'Payslips' }} />
+        <Stack.Screen name="employee-bank" options={{ ...sectionRootOptions, title: 'Bank and pay' }} />
+        <Stack.Screen name="pay-structures" options={{ ...sectionRootOptions, title: 'Pay structures' }} />
+        <Stack.Screen name="pay-changes" options={{ ...sectionRootOptions, title: 'Waiting for you' }} />
+        <Stack.Screen name="pay-covers" options={{ ...sectionRootOptions, title: 'PF, ESI and tax' }} />
+        <Stack.Screen name="pay-advances" options={{ ...sectionRootOptions, title: 'Advances' }} />
+        {/* This one puts the name of the person in place of the title. */}
+        <Stack.Screen name="pay-advance" options={{ ...sectionRootOptions, title: 'Advance' }} />
+        <Stack.Screen name="pay-advance-give" options={{ ...sectionRootOptions, title: 'Give an advance' }} />
 
         {/* Payroll: the setup, the dues and the reports. */}
 

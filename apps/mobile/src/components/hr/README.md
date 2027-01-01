@@ -172,6 +172,36 @@ The pages, with the file in `app/(app)/hr` and the helper for a link (`lib/hr/hr
   one part alone. Their names begin like the others (`payroll-extra`, `pay-advance-give`), and only their own part opens them.
 - `/hr/payroll` shows the list of the runs in its simplest form. Starting one, and the filters, are still to come there.
 
+#### The pay of people
+
+Built: `employee-salary`, `employee-payslips`, `employee-bank`, `pay-structures`, `pay-changes`, `pay-covers`, `pay-advances`, `pay-advance`,
+and `pay-advance-give`, which the website has as a window and which only the list of advances opens. What other parts can use:
+
+| For | Use |
+|---|---|
+| The pay, the pay lines and the accounts of one person | `useEmployeePay`, `usePayLines`, `useBankAccounts` (`hooks/use-hr-pay-people`), with the types in `lib/hr/employee-pay-types`. Ask `isHiddenNow(query.error)` (`lib/hr/pay-hidden`) before anything is drawn: after such a refusal the last answer is still there |
+| Setting and ending a part of pay, in both payrolls | `HrSetPaySheet` and `HrEndPaySheet` (`HrPaySheets`), by the rules of `lib/hr/pay-line-form`. Pay lines have no version and no key: after a lost answer the window looks at the lines of now before it sends anything again, and sends nothing else once an earlier try turns out to be saved (`savedOf`) |
+| PF, ESI and the facts of a person | `HrCoverCard`, and `HrPfSheet`, `HrEsiSheet`, `HrFactsSheet` (`HrCoverSheets`, `lib/hr/cover-form`). `acceptRequest` takes many people; the server answers 200 also for those whom it left out |
+| Professional tax of a person | `HrTaxCard` and `HrTaxSheet` (`HrTaxCard`), with its buttons and sentences in `lib/hr/tax-text` |
+| One more look before a yes about pay, with nothing to type | `HrPayYesSheet`. It sends what the page showed when it opened, and its button stops once somebody else has changed it |
+| An account or a UPI ID from a day on | `HrAccountSheet` and `HrTakeBackAccountSheet`. What came of a save is `accountSaved` (`lib/hr/account-text`): `waits` in that answer only says whether a change by this person would wait |
+| The full account number | `HrHiddenNumber` with `check`, which throws the words to show when the number may belong to another account by now |
+| PF, ESI and tax of everybody | `HrCovers`. What a row says, and accepting for many in steps with who was left out, is `lib/hr/cover-list` |
+| Advances and what else is owed | `useAdvances`, `useOwedEntry`, `useAdvanceLimits` (`hooks/use-hr-pay-owed`), with the types in `lib/hr/owed-types`, the words in `owed-text`, and what can be done with one in `owed-steps`. Its page is `advancePath(id)` |
+| Money that is written down with a key | `useSentTries` (`hooks/use-hr-pay-owed`) in the page, not in the window: `send(content, (key) => sender.send(…), known)`. The same content keeps its key until it was answered, `isLost` says that exactly this got no answer, and `hasLost` that something may be stored: ask before something else is sent then (`ANOTHER_ONE`, `lib/hr/owed-steps`). `known` are the ids of what stands on the page: when a window opens and what got no answer has come since (`isStoredIn` with `knownOf`), the same once more is another one, and `settle` gives it a new key. `forget()` once something was taken back |
+
+- Each window keeps what the page had when it opened, and stands in the page and not in the card that it came from: that one can be gone
+  by the time of the answer. `outdatedText` (`lib/hr/pay-change-steps`) says when a change that waits cannot be decided any more.
+- A refusal about a field that is out of sight, such as the last day of a mistake, is said with `HrOtherProblems` (`HrPaySheets`): the
+  field has no room for it then.
+- While an account waits for the Owner, the other pages about the pay of the person say so with `HrBankWaits` (`HrEmployeeBank`).
+- Who sees the pay of a person stands on the record and on `employee-bank` (`HrPayHidden`), and the yes to the bank text of the privacy
+  notice under Login and phones (`HrNoticeAnswer`). `employee-bank` leads to the second while the yes is missing.
+- An entry of what is owed can go: its run was sent back, or the Owner has hidden the pay. Only the Owner still sees what stood there.
+- After a lost answer nothing is accepted for many people again from the same window: those who were saved would come back as changed by
+  somebody else. It closes, and the list that is read again says who is still open.
+- The words are held to the website in `employee-pay-words.test.ts` and `owed-words.test.ts`.
+
 ### A form
 
 ```tsx
