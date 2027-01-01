@@ -206,10 +206,16 @@ export type Deal = {
 };
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; stock?: string | null };
 export type DealEvent = {
-  id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
-  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string };
+  id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
+  data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string };
   actor: string | null; createdAt: string;
 };
+/** One action on many records: each is done by the rules of one, and a refused one says why. */
+export type ManyLeads = { ids: string[]; action: 'give' | 'status' | 'label' | 'unlabel' | 'delete'; ownerId?: string | null; statusKey?: string; reason?: string; label?: string; withDeals?: boolean };
+export type ManyDeals = { ids: string[]; action: 'give' | 'delete'; ownerId?: string | null };
+export type BatchResult = { done: number; skipped: { id: string; name: string | null; reason: string }[] };
+export type BinOf = 'leads' | 'deals';
+export type BinRow = { id: string; name: string; text: string; shop: Named | null; deletedAt: string; deletedBy: string | null; goneOn: string };
 export type DealQuotation = { id: string; number: string; status: string; total: string | null; validUntil: string | null; refused: boolean; expired: boolean; order: { id: string; number: string; status: string } | null };
 export type DealDetail = Deal & { items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
 export type DealColumn = { key: string; name: string; kind: StageKind; chance: number; active: boolean; count: number; value: string | null; deals: Deal[] };

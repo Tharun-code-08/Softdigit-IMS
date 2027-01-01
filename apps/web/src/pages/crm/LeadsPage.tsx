@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -6,7 +6,7 @@ import { DataTablePagination, EmptyState, KpiCard, PageHeader, QueryState, Searc
 import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Calendar, Check, Clock, Download, Leads, Plus, Upload } from '@/components/ui/icons';
+import { Calendar, Check, Clock, Download, Leads, Plus, Trash2, Upload } from '@/components/ui/icons';
 import { useCrmAccess } from '@/features/crm/access';
 import { AddLeadSheet } from '@/features/crm/components/AddLeadSheet';
 import { Chips } from '@/features/crm/components/bits';
@@ -15,12 +15,18 @@ import { SavedViews } from '@/features/crm/components/SavedViews';
 import { exportLeads } from '@/features/crm/export-leads';
 import { QUICK, hasFilters, readListState, writeListState } from '@/features/crm/filters';
 import { SortAndRange } from '@/features/crm/components/SortAndRange';
-import { isGivenAway, useBoard, useGiveLead, useLeads, useSetup, useShopPeople, useSummary } from '@/features/crm/hooks';
+import { ManyLeadsBar } from '@/features/crm/many/ManyBar';
+import { MOST_AT_ONCE, useSelection } from '@/features/crm/many/selection';
+import { useStatusMove } from '@/features/crm/lead/StatusDialog';
+import { isGivenAway, readLeadIds, useBoard, useGiveLead, useLeads, useSetup, useShopPeople, useSummary } from '@/features/crm/hooks';
 import type { Lead, LeadFilters, QuickView, Temperature } from '@/features/crm/types';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { TEMPERATURES } from '@/features/crm/words';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { checkExportAllowed } from '@/lib/export-gate';
+
+// Few people ever open it.
+const Bin = lazy(() => import('@/features/crm/many/Bin'));
 
 /** The status choice that also brings converted and closed leads. */
 const ALSO_CLOSED = '*closed';
@@ -33,6 +39,7 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { board, filters, page } = readListState(params);
+  const bin = params.get('view') === 'bin' && access.manage;
   const [clicked, setClicked] = useState(false);
   // The address counts as well as the button: search and Back move between the two without leaving the page.
   const addOpen = adding || clicked;
@@ -55,7 +62,9 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
   const setup = useSetup();
   const on = setup.data?.document.features;
   const summary = useSummary();
-  const list = useLeads(filters, page, !board);
+  const list = useLeads(filters, page, !board && !bin);
+  const selection = useSelection(JSON.stringify(filters));
+  const move = useStatusMove(setup.data);
   const columns = useBoard(filters, board);
   const managesPeople = access.manage || access.company;
   const people = useShopPeople(filters.shopId && filters.shopId !== 'none' ? [filters.shopId] : access.shops.slice(0, MOST_SHOPS).map((one) => one.id), managesPeople);
@@ -85,6 +94,15 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
     if (adding) navigate('/crm/leads', { replace: true });
   };
 
+  if (bin) {
+    return (
+      <AppLayout>
+        <PageHeader title="Bin" description="Deleted leads and deals. Each is removed for good after 30 days" breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Leads', href: '/crm/leads' }, { label: 'Bin' }]} />
+        <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}><Bin showShop={access.shops.length > 1 || access.company} withDeals={on?.deals === true} /></Suspense>
+      </AppLayout>
+    );
+  }
+
   const names = access.shops.map((one) => one.name).join(', ');
   const description = access.company ? 'All leads of the company' : `${seesAll ? 'All leads' : 'Your leads, and unassigned leads'}${names ? ` of ${names}` : ''}`;
   const figure = (value: number | undefined) => value ?? '–';
@@ -95,6 +113,7 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
   return (
     <AppLayout>
       <PageHeader title="Leads" description={description}>
+        {access.manage ? <Button variant="ghost" asChild><Link to="/crm/leads?view=bin"><Trash2 aria-hidden="true" /> Bin</Link></Button> : null}
         {access.export && on?.export ? <Button variant="outline" loading={exporting} onClick={() => void download()}><Download aria-hidden="true" /> Export CSV</Button> : null}
         {access.import && on?.import ? <Button variant="outline" asChild><Link to="/crm/import"><Upload aria-hidden="true" /> Import</Link></Button> : null}
         {access.write ? <Button onClick={() => setClicked(true)}><Plus aria-hidden="true" /> Add lead</Button> : null}
@@ -135,23 +154,25 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
           <Chips<QuickView | '' | 'verify'> quiet label="Which leads" options={on?.aiScore ? [...QUICK, { value: 'verify', label: 'Check by call' }] : QUICK} value={filters.verify ? 'verify' : (filters.quick ?? '')}
             onChange={(value) => only({ quick: value && value !== 'verify' ? value : undefined, verify: value === 'verify' || undefined })} />
           <SortAndRange setup={setup.data} filters={filters} sortable={!board} onChange={only} />
-          <SavedViews now={writeListState({ board, filters, page: 1 })} canSave={board || hasFilters(filters)} onOpen={(saved) => setParams(Object.fromEntries(Object.entries(saved).map(([name, value]) => [name, String(value ?? '')])))} />
+          <SavedViews now={writeListState({ board, filters, page: 1 })} canSave={board || hasFilters(filters)} onOpen={(saved) => setParams(saved)} />
         </div>
       </Card>
 
+      {access.write && !board ? <ManyLeadsBar setup={setup.data} selection={selection} total={list.data?.total ?? 0} readAll={() => readLeadIds(filters, MOST_AT_ONCE)} manages={managesPeople} people={managesPeople ? people.people : [{ id: access.userId, name: 'Me' }]} /> : null}
       {board ? (
-        <QueryState query={columns} what="board" isEmpty={(all) => all.every((one) => one.total === 0)} empty={nothing}>{(all) => <LeadBoard columns={all} />}</QueryState>
+        <QueryState query={columns} what="board" isEmpty={(all) => all.every((one) => one.total === 0)} empty={nothing}>{(all) => <LeadBoard columns={all} setup={setup.data} mayWrite={access.write} moving={move.moving} onMove={move.moveTo} />}</QueryState>
       ) : (
         <QueryState query={list} what="leads" rows={8} cols={6} isEmpty={(answer) => answer.total === 0} empty={nothing}>
           {(answer) => (
             <>
-              <LeadTable leads={answer.items} setup={setup.data} showShop={access.shops.length > 1 || access.company} onTake={access.write ? take : undefined} taking={give.isPending ? give.variables.id : null} />
+              <LeadTable leads={answer.items} selection={access.write ? selection : undefined} setup={setup.data} showShop={access.shops.length > 1 || access.company} onTake={access.write ? take : undefined} taking={give.isPending ? give.variables.id : null} />
               <DataTablePagination page={answer.page} total={answer.total} limit={answer.limit} totalPages={Math.ceil(answer.total / answer.limit)} onPageChange={(to) => setParams(writeListState({ board, filters, page: to }))} />
             </>
           )}
         </QueryState>
       )}
       <AddLeadSheet open={addOpen} onClose={closeAdd} />
+      {move.dialog}
     </AppLayout>
   );
 }

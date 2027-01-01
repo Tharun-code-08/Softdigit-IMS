@@ -6,7 +6,7 @@ import { useAuthStore } from '@/store/authStore';
 import { choose } from '@/test/choose';
 import { LeadsPage } from './LeadsPage';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), message: vi.fn() }));
@@ -157,6 +157,123 @@ describe('the lead list', () => {
     expect(useAuthStore.getState().meConfig?.data.preferences.crm.savedViews).toEqual(views);
     fireEvent.click(screen.getByRole('button', { name: 'Old' }));
     expect(address()).toBe('/crm/leads?quick=mine');
+  });
+});
+
+describe('many leads at once', () => {
+  const tick = (name: string) => fireEvent.click(screen.getByRole('checkbox', { name }));
+  const bar = () => screen.getByRole('region', { name: 'Ticked leads' });
+  const manager = { permissions: [...SALES_RIGHTS, 'crm_lead:manage'] };
+
+  it('gives the ticked ones to somebody, and shows which were not changed and why', async () => {
+    signIn(manager);
+    api.post.mockResolvedValue(ok({ done: 1, skipped: [{ id: free.id, name: 'Farhan Ali', reason: 'A colleague took this lead just now' }] }));
+    open();
+    await screen.findByRole('link', { name: 'Ravi Kumar' });
+    expect(screen.queryByRole('region', { name: 'Ticked leads' })).toBeNull();
+    tick('Choose all leads of this page');
+    expect(bar()).toHaveTextContent('2 chosen');
+    choose(within(bar()).getByRole('combobox', { name: 'Give to' }), 'Arun M');
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('1 lead given to Arun M'));
+    expect(api.post).toHaveBeenCalledWith('/crm/leads/batch', { ids: ['l-ravi', free.id], action: 'give', ownerId: 'u-arun' });
+    const left = await screen.findByRole('dialog', { name: '1 lead not changed' });
+    expect(left).toHaveTextContent('A colleague took this lead just now');
+    expect(left).toHaveTextContent('Farhan Ali');
+    fireEvent.click(within(left).getByRole('button', { name: 'OK' }));
+    // What was refused stays ticked.
+    expect(bar()).toHaveTextContent('1 chosen');
+  });
+
+  it('chooses all that fit the filters, page by page', async () => {
+    const many = Array.from({ length: 130 }, (_, at) => lead({ id: `l-${at}`, name: `Lead ${at}` }));
+    answerGet(api.get, { ...answers(), '/crm/leads': ({ page: at, limit }: { page: number; limit: number }) => ({ ...page(many.slice((at - 1) * limit, at * limit), 130), page: at, limit }) });
+    open('/crm/leads?quick=mine');
+    await screen.findByRole('link', { name: 'Lead 0' });
+    tick('Choose Lead 0');
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Choose all 130' }));
+    await waitFor(() => expect(bar()).toHaveTextContent('130 chosen'));
+    expect(asked('/crm/leads').slice(-2)).toEqual([{ view: 'mine', page: 1, limit: 100 }, { view: 'mine', page: 2, limit: 100 }]);
+    // Another filter is another list.
+    fireEvent.click(screen.getByRole('button', { name: 'Overdue' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Ticked leads' })).toBeNull());
+  });
+
+  it('asks why before it closes them, and lets a salesperson neither delete nor give to others', async () => {
+    api.post.mockResolvedValue(ok({ done: 1, skipped: [] }));
+    open();
+    await screen.findByRole('link', { name: 'Ravi Kumar' });
+    tick('Choose Ravi Kumar');
+    expect(within(bar()).queryByRole('button', { name: 'Delete' })).toBeNull();
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Status' }));
+    const dialog = screen.getByRole('dialog', { name: 'Change the status of 1 lead' });
+    expect(within(dialog).queryByRole('button', { name: 'Converted' })).toBeNull();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Lost' }));
+    expect(within(dialog).getByRole('button', { name: 'Close lead' })).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText('Why?'), { target: { value: 'Moved away' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close lead' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/leads/batch', { ids: ['l-ravi'], action: 'status', statusKey: 'lost', reason: 'Moved away' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Ticked leads' })).toBeNull());
+  });
+
+  it('labels and deletes them', async () => {
+    signIn(manager);
+    api.post.mockResolvedValue(ok({ done: 1, skipped: [] }));
+    open();
+    await screen.findByRole('link', { name: 'Ravi Kumar' });
+    tick('Choose Ravi Kumar');
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Label' }));
+    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Label'), { target: { value: ' Fair ' } });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Add label' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/crm/leads/batch', { ids: ['l-ravi'], action: 'label', label: 'Fair' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    tick('Choose Ravi Kumar');
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete 1 lead?' });
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/crm/leads/batch', { ids: ['l-ravi'], action: 'delete', withDeals: true }));
+  });
+});
+
+describe('the board', () => {
+  const columns = [{ key: 'new', name: 'New', kind: 'NEW', active: true, total: 1, items: [free] }, { key: 'contacted', name: 'Contacted', kind: 'WORKING', active: true, total: 0, items: [] }];
+  it('changes the status by dragging a card, and asks why when its choice closes the lead', async () => {
+    answerGet(api.get, { ...answers(), '/crm/leads/board': columns });
+    api.post.mockResolvedValue(ok({ ...lead(), timeline: [] }));
+    open('/crm/leads?view=board');
+    const card = (await screen.findByRole('link', { name: /Farhan Ali/ })).closest('li')!;
+    const data: Record<string, string> = {};
+    const dataTransfer = { setData: (type: string, value: string) => { data[type] = value; }, getData: (type: string) => data[type] ?? '' };
+    fireEvent.dragStart(card, { dataTransfer });
+    fireEvent.drop(screen.getByRole('region', { name: 'Contacted, 0' }), { dataTransfer });
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`/crm/leads/${free.id}/status`, { statusKey: 'contacted' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Status of Farhan Ali' })).toBeEnabled());
+    choose(screen.getByRole('combobox', { name: 'Status of Farhan Ali' }), 'Lost');
+    const dialog = screen.getByRole('dialog', { name: 'Close the lead of Farhan Ali' });
+    fireEvent.change(within(dialog).getByLabelText('Why?'), { target: { value: 'Too far' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close lead' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith(`/crm/leads/${free.id}/status`, { statusKey: 'lost', reason: 'Too far' }));
+  });
+});
+
+describe('the Bin', () => {
+  const gone = { id: 'l-gone', name: 'Gone Girl', text: 'A lamp', shop: SHOP, deletedAt: '2026-12-20T04:00:00.000Z', deletedBy: 'Arun M', goneOn: '2027-01-19T04:00:00.000Z' };
+  it('shows a manager what was deleted, and restores it', async () => {
+    signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:manage'] });
+    answerGet(api.get, { ...answers(), '/crm/bin': page([gone]) });
+    api.post.mockResolvedValue(ok({ id: gone.id }));
+    open('/crm/leads?view=bin');
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore Gone Girl' }));
+    expect(asked('/crm/bin')[0]).toEqual({ of: 'leads', page: 1, limit: 25 });
+    expect(asked('/crm/leads')).toEqual([]);
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/leads/l-gone/restore', undefined));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Gone Girl is back'));
+  });
+
+  it('is not there for a salesperson', async () => {
+    open('/crm/leads?view=bin');
+    await screen.findByRole('link', { name: 'Ravi Kumar' });
+    expect(screen.queryByRole('link', { name: 'Bin' })).toBeNull();
   });
 });
 

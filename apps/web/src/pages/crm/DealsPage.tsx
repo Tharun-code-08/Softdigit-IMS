@@ -12,7 +12,10 @@ import { useCrmAccess } from '@/features/crm/access';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { DealBoardView, DealTable } from '@/features/crm/deals/DealList';
 import { useStageMove } from '@/features/crm/deals/StageMove';
-import { useDealBoard, useDeals, useSetup, useShopPeople } from '@/features/crm/hooks';
+import { SavedViews } from '@/features/crm/components/SavedViews';
+import { ManyDealsBar } from '@/features/crm/many/ManyBar';
+import { MOST_AT_ONCE, useSelection } from '@/features/crm/many/selection';
+import { readDealIds, useDealBoard, useDeals, useSetup, useShopPeople } from '@/features/crm/hooks';
 import type { DealFilters } from '@/features/crm/types';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 
@@ -55,6 +58,8 @@ export function DealsPage() {
   const board = useDealBoard(filters, on && !list);
   const rows = useDeals(filters, page, on && list);
   const move = useStageMove(setup.data);
+  const selection = useSelection(JSON.stringify(filters));
+  const view = Object.fromEntries([...params].filter(([name, value]) => name !== 'page' && value));
   /** The list of one stage, over what the board is filtered to. */
   const listOf = (stage: string) => {
     const next = new URLSearchParams(params);
@@ -95,13 +100,15 @@ export function DealsPage() {
                 <button type="button" aria-pressed={!list} onClick={() => set({ view: '', stage: '' })}>Board</button>
                 <button type="button" aria-pressed={list} onClick={() => set({ view: 'list' })}>List</button>
               </div>
+              <SavedViews of="deals" now={view} canSave={Object.keys(view).length > 0} onOpen={(saved) => setParams(saved)} />
             </div>
           </Card>
+          {access.write && list ? <ManyDealsBar selection={selection} total={rows.data?.total ?? 0} readAll={() => readDealIds(filters, MOST_AT_ONCE)} manages={managesPeople} people={managesPeople ? people.people : [{ id: access.userId, name: 'Me' }]} /> : null}
           {list ? (
             <QueryState query={rows} what="deals" rows={8} cols={6} isEmpty={(answer) => answer.total === 0} empty={nothing}>
               {(answer) => (
                 <>
-                  <DealTable deals={answer.items} setup={setup.data} showShop={manyShops} />
+                  <DealTable deals={answer.items} selection={access.write ? selection : undefined} setup={setup.data} showShop={manyShops} />
                   <DataTablePagination page={answer.page} total={answer.total} limit={answer.limit} totalPages={Math.ceil(answer.total / answer.limit)} onPageChange={(to) => set({ page: String(to) })} />
                 </>
               )}

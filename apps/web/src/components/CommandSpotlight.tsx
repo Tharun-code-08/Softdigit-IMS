@@ -41,6 +41,10 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
   const sources = [
     { path: '/products', module: 'products', permission: 'product:read', name: 'Product', label: 'description', code: 'productCode', icon: Package },
     { path: '/customers', module: 'customers', permission: 'shop:read', name: 'Customer', label: 'customerName', code: 'customerCode', icon: Users },
+    { path: '/crm/leads', module: 'crm', permission: 'crm_lead:read', name: 'Lead', label: 'name', code: 'need', icon: Users },
+    { path: '/crm/deals', module: 'crm', permission: 'crm_lead:read', name: 'Deal', label: 'title', code: '', icon: ReceiptText },
+    { path: '/crm/people', module: 'crm', permission: 'crm_lead:read', name: 'Person', label: 'name', code: 'phone', icon: Users },
+    { path: '/crm/organisations', module: 'crm', permission: 'crm_lead:read', name: 'Company', label: 'name', code: 'city', icon: Truck },
     { path: '/suppliers', module: 'suppliers', permission: 'supplier:read', name: 'Supplier', label: 'supplierName', code: 'supplierCode', icon: Truck },
     { path: '/invoices', module: 'invoices', permission: 'shop:read', name: 'Invoice', label: 'invoiceNumber', code: 'invoiceNumber', icon: ReceiptText, document: 'INVOICE' },
     { path: '/supplier-bills', module: 'supplier-bills', permission: 'shop:read', name: 'Supplier bill', label: 'billNumber', code: 'supplierInvoiceNumber', icon: Receipt, document: 'SUPPLIER_BILL' },
@@ -53,14 +57,19 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
     staleTime: 15000,
     queryFn: async ({ signal }) => {
       const results = await Promise.allSettled(sources.map(async source => {
-        const response = await api.get(source.path, { signal, params: { search: debounced, ...(source.path === '/products' ? { page: 1, limit: 6 } : { take: 6 }) } });
+        const crm = source.module === 'crm';
+        // Deals answer 403 where they are switched off: then there are none to find.
+        const response = await api.get(source.path, { signal, params: crm ? { q: debounced, limit: 6, ...(/leads|deals/.test(source.path) ? { closed: 'true' } : {}) } : { search: debounced, ...(source.path === '/products' ? { page: 1, limit: 6 } : { take: 6 }) } })
+          .catch(error => { if (crm && error?.response?.status === 403) return { data: [] }; throw error; });
         return rows(response.data).slice(0, 6).map(row => {
           const id = String(row.id ?? '');
           const label = String(row[source.label] ?? row.name ?? row[source.code] ?? 'Untitled record');
           const code = String(row[source.code] ?? '');
           // A document opens its own page when documentPath has one for the record; otherwise the list opens on the record.
           const docPath = 'document' in source ? documentPath(source.document, id) : null;
-          const path = docPath && docPath !== source.path ? docPath : source.path + '?' + new URLSearchParams({ search: code || label, record: id });
+          // A lead and a deal have a page; people and companies are found in their list.
+          const crmPath = /leads|deals/.test(source.path) ? `${source.path}/${id}` : `${source.path}?${new URLSearchParams({ q: label })}`;
+          const path = crm ? crmPath : docPath && docPath !== source.path ? docPath : source.path + '?' + new URLSearchParams({ search: code || label, record: id });
           return { id, label, code, kind: source.name, path, icon: source.icon } satisfies SearchRecord;
         }).filter(row => row.id);
       }));

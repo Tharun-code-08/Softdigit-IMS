@@ -180,7 +180,8 @@ describe('the Bin and many at once (e2e)', () => {
 
   it('an order that comes from a deleted deal brings the deal back', async () => {
     if (!E2E_DB_ENABLED) return;
-    const lead = await crm.lead(priya.token, { name: `Orders ${randomUUID().slice(0, 6)}` });
+    const tag = randomUUID().slice(0, 6);
+    const lead = await crm.lead(priya.token, { name: `Orders ${tag}`, email: `orders-${tag}@example.com` });
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/convert`, 200, {});
     const sale = await deal(lead.id, { items: [{ productId: crm.owner.productId, quantity: 1, price: 100 }] });
     const quotation = await crm.call(priya.token, 'post', `/crm/deals/${sale.id}/quotations`, 201, {});
