@@ -32,6 +32,14 @@ describe('a label sheet', () => {
     }
   });
 
+  it('fits a full page of labels inside the A4 Android prints on, 296.9 mm high', () => {
+    for (const size of Object.keys(LABEL_SIZES) as LabelSizeKey[]) {
+      const margin = Number(/@page \{ size: A4; margin: ([\d.]+)mm /.exec(sheet({ size }))?.[1]);
+      expect(margin).toBeGreaterThan(0);
+      expect(2 * margin + LABEL_SIZES[size].h * LABEL_SIZES[size].rows).toBeLessThan(296.9);
+    }
+  });
+
   it('keeps the QR code inside every size of label, with room left for the words', () => {
     for (const size of Object.keys(LABEL_SIZES) as LabelSizeKey[]) {
       // Inside a label: 1mm of padding and a 0.2mm cutting guide on each side.

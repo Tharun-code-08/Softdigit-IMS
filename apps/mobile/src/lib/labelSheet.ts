@@ -9,6 +9,12 @@ export const LABEL_SIZES = {
 
 export type LabelSizeKey = keyof typeof LABEL_SIZES;
 
+/**
+ * The height the rows and the margins round them add up to. Android's A4 is a little under 297 mm, and a sheet that
+ * fills 297 exactly can lose its last row of labels to a second page.
+ */
+const SHEET_HEIGHT_MM = 296;
+
 /** What is printed for a scanner to read. Both carry the product code. */
 export type LabelCode = 'barcode' | 'qr';
 
@@ -103,7 +109,7 @@ export function buildSheetHtml(
 
   return `<!doctype html><html><head><meta charset="utf-8"/>
 <style>
-  @page { size: A4; margin: ${(297 - s.h * s.rows) / 2}mm ${(210 - s.w * s.cols) / 2}mm; }
+  @page { size: A4; margin: ${(SHEET_HEIGHT_MM - s.h * s.rows) / 2}mm ${(210 - s.w * s.cols) / 2}mm; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: -apple-system, Roboto, Helvetica, Arial, sans-serif; }
   .sheet { display: flex; flex-wrap: wrap; width: ${s.w * s.cols}mm; }
