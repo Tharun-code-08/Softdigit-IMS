@@ -13,6 +13,7 @@ import { EmailController } from '../src/modules/crm/email/email.controller';
 import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
+import { ArticlesController } from '../src/modules/crm/articles/articles.controller';
 import { SiteChatsController } from '../src/modules/crm/site-chat/site-chats.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { DealCommentsController, LeadCommentsController, TicketCommentsController } from '../src/modules/record-comments/record-comments.controller';
@@ -153,6 +154,8 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
     expect(routesOf(TasksController).sort()).toEqual(TASK_ROUTES);
     expect(routesOf(EmailController).sort()).toEqual(EMAIL_ROUTES);
+    // Everybody who works with leads reads the articles, managers write them. Tested in crm-articles.
+    expect(routesOf(ArticlesController).sort()).toEqual(['DELETE :id', 'GET /', 'POST /', 'PUT :id']);
     // The chat boxes of the website: only who may change the setup. Tested in crm-site-chat.
     expect(routesOf(SiteChatsController).sort()).toEqual(['GET /', 'POST /', 'PUT :id']);
     // Only the Owner. Tested in crm-erasure.
