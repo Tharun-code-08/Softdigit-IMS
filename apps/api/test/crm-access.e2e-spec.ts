@@ -85,7 +85,7 @@ const ELSEWHERE: Record<string, string> = {
 };
 
 /** The automations (#1095) have their own controller: whoever may see a run's lead sees the run. Tested in crm-automations. */
-const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GET leads/:id/automation-runs', 'POST automation-runs/:id/retry', 'POST automation-runs/:id/stop', 'POST automations/test'];
+const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GET leads/:id/automation-runs', 'POST automation-runs/:id/retry', 'POST automation-runs/:id/stop', 'POST automations/test', 'POST leads/:id/series'];
 
 /** Saved reports (#1097) are read with the reader's own rights. Tested in crm-saved-reports. */
 const SAVED_REPORT_ROUTES = ['DELETE :id', 'GET /', 'GET :id/export', 'GET :id/run', 'GET fields', 'GET recipients', 'PATCH :id', 'POST /', 'POST preview'];

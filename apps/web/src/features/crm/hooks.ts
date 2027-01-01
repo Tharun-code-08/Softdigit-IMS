@@ -315,6 +315,16 @@ export function useRunAction(leadId: string) {
   });
 }
 
+/** Puts a lead into a series. Its first step may go at once. */
+export function usePutInSeries(leadId: string) {
+  const key = useCrmKey();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (series: string) => post<AutomationRun>(`/crm/leads/${leadId}/series`, { key: series }),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: key('runs') }), client.invalidateQueries({ queryKey: key('lead', leadId) })]),
+  });
+}
+
 export function useTestAutomation(leadId: string) {
   return useMutation({ mutationFn: (automation: Automation) => post<AutomationPreview>('/crm/automations/test', { leadId, automation }) });
 }

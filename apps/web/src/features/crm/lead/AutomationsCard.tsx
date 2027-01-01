@@ -8,8 +8,8 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { Panel } from '../components/bits';
-import { useFailedRuns, useLeadRuns, useRunAction, useTestAutomation } from '../hooks';
-import type { AutomationRun, RunState, Setup } from '../types';
+import { useFailedRuns, useLeadRuns, usePutInSeries, useRunAction, useTestAutomation } from '../hooks';
+import type { Automation, AutomationRun, RunState, Setup } from '../types';
 import { whenText } from '../when';
 
 const STATE: Record<RunState, [string, BadgeProps['variant']]> = {
@@ -45,6 +45,25 @@ function Run({ run, mayWrite, withLead }: { run: AutomationRun; mayWrite: boolea
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** Puts the lead into a series by hand. It ends by itself when the person answers or asks for no more. */
+function Series({ leadId, series, runs }: { leadId: string; series: Automation[]; runs: AutomationRun[] }) {
+  const put = usePutInSeries(leadId);
+  const [chosen, setChosen] = useState('');
+  const going = new Set(runs.filter((run) => run.state === 'RUNNING' || run.state === 'WAITING' || run.state === 'APPROVAL').map((run) => run.automationKey));
+  const free = series.filter((one) => !going.has(one.key));
+  if (free.length === 0) return null;
+  const start = () => put.mutate(chosen, { onSuccess: () => { setChosen(''); toast.success('The series has started'); }, onError: (error) => toast.error(getApiErrorMessage(error, 'Could not start the series')) });
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <ChoiceSelect aria-label="Series" className="min-w-40 flex-1" value={chosen} emptyLabel="Put into a series…" onValueChange={setChosen} options={free.map((one) => ({ value: one.key, label: one.name }))} />
+        {chosen ? <Button type="button" size="sm" loading={put.isPending} onClick={start}>Start</Button> : null}
+      </div>
+      <p className="text-xs text-muted-foreground">A series ends by itself when the person answers, or asks for no more messages.</p>
+    </div>
   );
 }
 
@@ -88,11 +107,13 @@ export function AutomationsCard({ leadId, setup, mayWrite }: { leadId: string; s
   const runs = useLeadRuns(leadId);
   const user = useAuthStore((s) => s.user);
   const mayTry = hasPermission(user, 'crm_config:write') && Boolean(setup?.document.automations.length);
-  if (!runs.data?.length && !mayTry) return null;
+  const series = mayWrite && setup?.document.features.series ? setup.document.automations.filter((one) => one.active && one.trigger.type === 'by_hand') : [];
+  if (!runs.data?.length && !mayTry && series.length === 0) return null;
   return (
     <Panel title="Automations">
       <div className="space-y-3 text-sm">
         {runs.data?.length ? <ul className="space-y-3">{runs.data.map((run) => <Run key={run.id} run={run} mayWrite={mayWrite} />)}</ul> : <p className="text-muted-foreground">None has run for this lead.</p>}
+        {series.length > 0 && runs.data ? <Series leadId={leadId} series={series} runs={runs.data} /> : null}
         {mayTry && setup ? <TryOne leadId={leadId} setup={setup} /> : null}
       </div>
     </Panel>

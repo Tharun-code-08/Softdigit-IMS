@@ -9,6 +9,7 @@ import { CrmSetupService } from '../setup/crm-setup.service';
 import type { Automation, TriggerType } from './automation.schema';
 import { holds } from './automation-steps';
 import { AutomationRunner, LEAD_FOR_RUN, factsOf } from './automation-runner.service';
+import { wakeSeries } from './series';
 
 type Tx = Prisma.TransactionClient;
 /** Something that happened, as far as starting automations goes. */
@@ -128,7 +129,8 @@ export class AutomationTriggers {
       return call.type === 'CALL' && call.outcome === 'NO_ANSWER' ? { is: [{ type: 'no_answer' }], sourceKey: `call:${id}`, leadId: call.leadId, at: call.createdAt, runId: call.runId } : null;
     }
     if (table === 'crm_messages') {
-      const message = await tx.crmMessage.findUniqueOrThrow({ where: { id }, include: { period: { select: { leadId: true } } } });
+      const message = await tx.crmMessage.findUniqueOrThrow({ where: { id }, include: { period: { select: { leadId: true } }, conversation: { select: { personId: true } } } });
+      if (message.direction === 'IN') await wakeSeries(tx, message.companyId, message.conversation.personId);
       const leadId = message.period.leadId;
       if (message.direction !== 'IN' || !leadId) return null;
       // Only an answer: one that came before the question does not end the wait.

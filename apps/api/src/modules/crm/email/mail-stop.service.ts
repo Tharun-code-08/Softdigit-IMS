@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { wakeSeries } from '../automations/series';
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { readStop } from './stop-link';
 
@@ -38,6 +39,7 @@ export class MailStopService {
       await this.permissions.record(this.prisma, { companyId, shopId: null, personId, actorId: null }, [{ channel: 'EMAIL', purpose: 'PROMOTION' }], { given: false, basis: 'PERMISSION', text: 'Pressed the stop link of an email', source: 'Email' }, point.id);
       const last = await this.prisma.crmCampaignRecipient.findFirst({ where: { companyId, address, state: 'SENT', stoppedAt: null }, orderBy: { sentAt: 'desc' }, select: { id: true } });
       if (last) await this.prisma.crmCampaignRecipient.update({ where: { id: last.id }, data: { stoppedAt: new Date() } });
+      await wakeSeries(this.prisma, companyId, personId);
     });
     return point.company.companyName;
   }

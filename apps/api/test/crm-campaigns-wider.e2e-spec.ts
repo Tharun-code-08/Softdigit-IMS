@@ -244,8 +244,8 @@ describe('wider campaigns (e2e)', () => {
     const odd = (await owner('post', '/email-templates', 201, { name: 'Odd', subject: 'About {{need}}', body: 'x' })).id;
     await owner('post', '/campaigns', 400, { ...body, emailTemplateId: odd });
     await crm.publish({ features: { ...ON, emailCampaigns: false, leadCampaigns: false } });
-    expect(await owner('post', '/campaigns', 403, body)).toMatchObject({ feature: 'emailCampaigns' });
-    expect(await owner('post', '/segments', 403, { name: 'x', shopId: crm.shopA, definition: { of: 'leads', all: [] } })).toMatchObject({ feature: 'leadCampaigns' });
+    expect(await owner('post', '/campaigns', 403, body)).toMatchObject({ code: 'CRM_FEATURE_OFF', message: expect.stringContaining('Offers by email') });
+    expect(await owner('post', '/segments', 403, { name: 'x', shopId: crm.shopA, definition: { of: 'leads', all: [] } })).toMatchObject({ code: 'CRM_FEATURE_OFF', message: expect.stringContaining('leads') });
     await owner('post', `/campaigns/${made.id}/approve`, 400, { people: 1, cost: null });
   });
 

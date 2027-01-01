@@ -38,9 +38,10 @@ export class OfferMailService {
     return this.config.get<string>('PUBLIC_API_URL')?.trim().replace(/\/$/, '') || null;
   }
 
-  /** Why nothing could be sent as things stand, or null. */
-  async problem(companyId: string): Promise<string | null> {
+  /** Why nothing could be sent as things stand, or null. What is no offer may go from wherever the shop's other mail goes. */
+  async problem(companyId: string, purpose: MailPurpose = 'PROMOTION'): Promise<string | null> {
     if (!this.base()) return 'SoftDigit has not set the address of the page that stops emails yet';
+    if (purpose === 'SERVICE') return null;
     try {
       const { mode } = await this.senders.resolveBusinessSender(companyId);
       return mode === 'own_domain' || mode === 'tenant_smtp' ? null : 'Offers by email go only from your own email address. Connect your mail server or your domain in the settings first';
