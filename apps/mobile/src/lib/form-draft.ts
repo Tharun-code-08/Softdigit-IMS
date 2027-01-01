@@ -59,12 +59,15 @@ async function moveEarlierDraft(storage: DraftStorage, key: string, takes?: Take
   return raw;
 }
 
-export async function loadDraft<T>(
+export type KeptDraft<T> = { data: T; savedAt: number };
+
+/** The draft of a form with the moment it was last written, or null. */
+export async function readDraft<T>(
   storage: DraftStorage,
   key: string,
   now: number = Date.now(),
   takes?: TakesDraft,
-): Promise<T | null> {
+): Promise<KeptDraft<T> | null> {
   try {
     const raw = (await storage.getItem(key)) ?? (await moveEarlierDraft(storage, key, takes));
     if (!raw) return null;
@@ -77,11 +80,15 @@ export async function loadDraft<T>(
       await storage.removeItem(key);
       return null;
     }
-    return parsed.data as T;
+    return { data: parsed.data as T, savedAt: parsed.savedAt };
   } catch {
     // Unreadable draft: better to start clean than to block the form.
     return null;
   }
+}
+
+export async function loadDraft<T>(storage: DraftStorage, key: string, now?: number, takes?: TakesDraft): Promise<T | null> {
+  return (await readDraft<T>(storage, key, now, takes))?.data ?? null;
 }
 
 export async function saveDraft<T>(

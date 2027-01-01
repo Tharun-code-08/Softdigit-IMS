@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useMarkedSpot } from '@/components/kit/MarkedSpots';
 import { colors as themeColors, radius, spacing, typography } from '@/theme';
 
 export const colors = themeColors;
@@ -236,6 +237,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(function Input(
 ) {
   const [focused, setFocused] = React.useState(false);
   const [revealed, setRevealed] = React.useState(false);
+  const spot = useMarkedSpot(Boolean(error));
   const textField = (
     <TextInput
       ref={ref}
@@ -280,7 +282,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(function Input(
   );
   if (!label && !hint && !error) return field;
   return (
-    <View style={styles.field}>
+    <View ref={spot} collapsable={false} style={styles.field}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
       {field}
       {error ? (

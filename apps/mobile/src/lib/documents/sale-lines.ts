@@ -1,3 +1,5 @@
+import type { FieldErrors } from '@/lib/errors';
+
 /**
  * Lines of a sale document (an invoice or a credit note) as typed on the phone, and the request the server takes.
  * The phone never works out amounts: prices left empty take the server's suggested price, GST comes from the
@@ -33,6 +35,9 @@ export type SaleItem = {
   discountAmount?: number;
   gstRate?: number;
 };
+
+/** What SaleLinesEditor can mark in a line, in the server's words (`lines` of hooks/use-create-form). */
+export const SALE_LINE_MARKS = ['productId', 'description', 'quantity', 'unitPrice', 'discountAmount', 'gstRate', 'taxRate'] as const;
 
 /** The GST rates offered for a line without a product. */
 export const GST_RATES = ['0', '5', '12', '18', '28'] as const;
@@ -77,6 +82,28 @@ export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem:
     items.push(item);
   }
   return { items, problem: null };
+}
+
+/**
+ * What is wrong in the lines, all of it at once, for their marks: { 'lines.1.quantity': '…' }. The same rules as `saleItems`.
+ * `needsPrice`: a product line needs a price too, typed or the usual one (an order).
+ */
+export function lineProblems(lines: readonly SaleLineDraft[], { needsPrice = false }: { needsPrice?: boolean } = {}): FieldErrors {
+  return Object.fromEntries(lines.flatMap((line, index) => {
+    const quantity = decimal(line.quantity);
+    const price = decimal(line.unitPrice);
+    const discount = decimal(line.discount);
+    const rate = decimal(line.gstRate);
+    const isFree = !line.productId;
+    const found: [string, string | false][] = [
+      ['description', isFree && !line.label.trim() && 'Say what it is for'],
+      ['quantity', quantity === null || !Number.isFinite(quantity) || quantity <= 0 ? 'Enter a quantity greater than 0' : Math.round(quantity * 1000) !== quantity * 1000 && 'Use at most 3 decimals'],
+      ['unitPrice', price === null ? (isFree || (needsPrice && line.defaultPrice === undefined)) && 'Enter the price' : !Number.isFinite(price) && 'Enter the price as a number'],
+      ['discountAmount', discount !== null && !Number.isFinite(discount) && 'Enter the discount as a number'],
+      ['gstRate', isFree && (rate === null || !Number.isFinite(rate)) && 'Choose the GST rate'],
+    ];
+    return found.flatMap(([field, said]) => (said ? [[`lines.${index}.${field}`, said]] : []));
+  }));
 }
 
 /** Adds a product, or one more of it when it is already on the document. */

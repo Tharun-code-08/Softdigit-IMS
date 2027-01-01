@@ -6,11 +6,12 @@ import { ListSkeleton } from '@/components/ListSkeleton';
 import { StaleNotice } from '@/components/StaleNotice';
 import { Button, EmptyState, Muted } from '@/components/ui';
 import type { PagedList as PagedListState } from '@/hooks/use-paged-list';
-import { spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 
 /**
- * The list part for `usePagedList`: skeleton, rows that load more to the end, pull to refresh, the
- * rows kept when a refresh fails, and a retry under them when the next page fails.
+ * The list part for `usePagedList`: skeleton, rows that load more to the end, pull to refresh (the
+ * spinner turns only then), the rows kept when a refresh fails, and a retry under them when the next
+ * page fails.
  */
 export function PagedList<T>({
   list,
@@ -40,7 +41,7 @@ export function PagedList<T>({
         renderItem={({ item }) => renderItem(item)}
         onEndReached={list.loadMore}
         onEndReachedThreshold={0.5}
-        refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={list.refresh} />}
+        refreshControl={<RefreshControl refreshing={list.pulled ?? list.refreshing} onRefresh={list.refresh} tintColor={colors.primary} />}
         ListHeaderComponent={header}
         ListEmptyComponent={<EmptyState {...empty} />}
         ListFooterComponent={
