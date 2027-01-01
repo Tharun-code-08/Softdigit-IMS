@@ -7,6 +7,8 @@ export const monthOf = (date) => date.toISOString().slice(0, 7);
 
 /** What a run with the real AI model may spend on it; a run nobody saw the end of is counted with all of it. */
 export const MOST_FOR_AI = 5;
+/** The same for a voice trial, which is told not to spend more. */
+export const MOST_FOR_VOICE = 2;
 
 /** Dollars of one run, with what the AI model took. AWS counts at least one minute. */
 export function costOf({ startedAt, endedAt, hourly, ai = 0 }) {

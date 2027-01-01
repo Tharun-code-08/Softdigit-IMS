@@ -4,6 +4,7 @@
 # REAL_AI (all or few) sends the WhatsApp messages of the tests to the real chat model, through this machine's own role.
 # ONLY (job names with commas) and SPECS (part of a spec file's path) make it a quick look at some of the checks.
 # BUILD_FOR (a web address) makes it no test at all: it only builds the code for the practice server at that address.
+# VOICE_TRIAL (the most dollars it may spend) makes it no test either: it only sends the recorded sentences through Amazon Transcribe.
 #
 # Each job sees its own copy of the code at the same path (an overlay in memory), so no job disturbs another.
 # Each group of the API e2e suite has its own PostgreSQL and Redis, as on GitHub.
@@ -96,7 +97,7 @@ CI=true
 TURBO_TELEMETRY_DISABLED=1
 ENV
 : >/jobs/none.env
-[ -n "${BUILD_FOR:-}" ] || databases main 5500 6500
+[ -n "${BUILD_FOR:-}${VOICE_TRIAL:-}" ] || databases main 5500 6500
 if [ "$(sha256sum "$CODE/package-lock.json" | cut -d' ' -f1)" = "$(cat /image/lock)" ]; then
   zstd -dc /image/node_modules.tar.zst | tar -xf - -C "$CODE"
 else
@@ -123,6 +124,27 @@ JOB
       aws s3 cp --only-show-errors /work/built.tar.gz "s3://$BUCKET/runs/$RUN/built.tar.gz"
   } >"$OUT/practice-build.log" 2>&1 || passed=false
   record practice-build "$passed" "$((SECONDS - start))"
+  exit 0
+fi
+
+if [ -n "${VOICE_TRIAL:-}" ]; then
+  [ ! -d "$CODE/node_modules" ] || phase 'hearing the recordings'
+  start=$SECONDS passed=true
+  cat >/jobs/voice-trial.sh <<JOB
+set -ea
+. /jobs/path.env
+cd $CODE
+[ -d node_modules ] || npm ci --strict-allow-scripts --no-audit --no-fund
+npm run -s voice:trial --workspace=api -- --pay --most=$VOICE_TRIAL
+JOB
+  # The recordings lie in the code's folder and not in $OUT, which is stored with the results.
+  {
+    mkdir -p "$CODE/voice-recordings" &&
+      aws s3 cp --only-show-errors --recursive "s3://$BUCKET/voice-trial/recordings/" "$CODE/voice-recordings/" &&
+      chown -R runner:runner "$CODE/voice-recordings" &&
+      runuser -u runner -- env -i bash /jobs/voice-trial.sh
+  } >"$OUT/voice-trial.log" 2>&1 || passed=false
+  record voice-trial "$passed" "$((SECONDS - start))"
   exit 0
 fi
 

@@ -29,6 +29,7 @@ and everyday commands. Everything else lives here.
 | Guide | Use it for |
 | --- | --- |
 | [Business workflow testing](business-workflow-testing.md) | Running the API end-to-end workflow suites locally and in CI |
+| [Voice trial](voice-trial.md) | Finding out how well speech is heard in a shop, in English, Hindi, Tamil and mixed |
 
 ## Chat actions
 
