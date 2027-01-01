@@ -60,10 +60,12 @@ type Props<T> = {
   header?: ReactElement;
   /** Below the list, such as what can be done with the chosen rows (ListBar). */
   bar?: ReactNode;
+  /** As in PagedList: fewer rows stay drawn when there are thousands of them. */
+  windowSize?: number;
 };
 
 /** The whole page of a list below its title, inside a Screen. The search and the filters stand in the address (hooks/use-list-address). */
-export function ListPage<T>({ list, renderItem, about, part, empty, add, search, children, shown, isFiltered = false, onShowAll, onFilter, header, bar }: Props<T>) {
+export function ListPage<T>({ list, renderItem, about, part, empty, add, search, children, shown, isFiltered = false, onShowAll, onFilter, header, bar, windowSize }: Props<T>) {
   const insets = useSafeAreaInsets();
   const nothingFound: Empty = { icon: 'search-outline', title: 'Nothing found', message: 'Search for something else, choose other filters, or show everything.', ...(onShowAll ? { actionLabel: 'Show everything', onAction: onShowAll } : {}) };
   const nothingYet: Empty = add ? { actionLabel: add.label, onAction: add.onPress, ...empty } : empty;
@@ -78,6 +80,7 @@ export function ListPage<T>({ list, renderItem, about, part, empty, add, search,
         list={list}
         renderItem={renderItem}
         header={list.view === 'rows' ? header : undefined}
+        windowSize={windowSize}
         failedMessage={`Could not load ${about}.`}
         empty={isFiltered ? nothingFound : nothingYet}
         // The last row stays clear of the navigation bar of the phone.

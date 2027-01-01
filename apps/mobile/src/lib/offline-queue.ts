@@ -32,6 +32,11 @@ export type OfflineOperation = {
   companyId?: string;
   /** 'module': `config` holds only that section's rules. Absent: all the settings (an earlier build). */
   stamp?: 'module';
+  /**
+   * The shop whose settings `config` was made of, as a shop can have a section off that another one has on. Null: the person's own.
+   * Absent: an earlier build, which always took those.
+   */
+  rulesOf?: string | null;
   /** Post it once it is saved ("Save & Post"). */
   post?: boolean;
   documentId?: string;
@@ -50,7 +55,9 @@ export type OfflineOperation = {
 
 export type QueueStorage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<unknown> };
 
-export type QueueRules = { config: string; stamp: 'module' };
+export type QueueRules = { config: string; stamp: 'module'; rulesOf: string | null };
+/** The settings of today that a row is compared with: those of the shop it was saved under (`rulesShop`). */
+export type RulesFor = (row: OfflineOperation) => object | Promise<object>;
 
 export type QueueIo = {
   /** Sends the document; returns the server's answer. */
@@ -98,6 +105,21 @@ export function sameRules(row: Pick<OfflineOperation, 'config' | 'stamp' | 'path
     return false;
   }
 }
+
+/**
+ * The shop whose settings a row was saved under, or null for those without a shop. Like is compared with like: a receipt for one shop, made
+ * while the person worked in another, has not "changed settings" because the two shops differ. `own`: the shop they belong to.
+ */
+export const rulesShop = (row: Pick<OfflineOperation, 'rulesOf'>, own: string | null): string | null => row.rulesOf ?? own;
+
+/** Settings that are on the phone, each with the shop it was asked for. */
+export type KeptRules<C> = { shopId: string | null; readAt: number; config: C };
+/**
+ * The settings that a document is saved under: the newest on the phone, which are those of the shop that the person works in. Right after
+ * they have changed it there are none of that one without a signal, and those of another shop do as well: the document is compared
+ * with the same ones later (`rulesShop`), and the server looks at its own shop in any case.
+ */
+export const rulesToSaveUnder = <C>(kept: readonly KeptRules<C>[]): KeptRules<C> | null => [...kept].sort((one, other) => other.readAt - one.readAt)[0] ?? null;
 
 /** What a failed send means for the queue. */
 export type SendFate =
@@ -244,6 +266,7 @@ export class OfflineQueue {
       row.state = 'pending';
       row.config = rules.config;
       row.stamp = rules.stamp;
+      row.rulesOf = rules.rulesOf;
       delete row.error;
       delete row.refusal;
     });
@@ -300,14 +323,20 @@ export class OfflineQueue {
     });
   }
 
-  /** Sends what is waiting, oldest first, and posts what asked for it. */
-  sync(mine: (row: OfflineOperation) => boolean, config: object, io: QueueIo) {
+  /** Sends what is waiting, oldest first, and posts what asked for it. Nothing more is sent once the settings for a row cannot be read. */
+  sync(mine: (row: OfflineOperation) => boolean, rulesFor: RulesFor, io: QueueIo) {
     return this.serial(async () => {
       const rows = await this.list();
       for (const row of rows) {
         if (row.state !== 'pending' || !mine(row)) continue;
         if (!row.documentId) {
-          const sent = await this.sendOne(row, config, io, () => this.write(rows));
+          let rules: object;
+          try {
+            rules = await rulesFor(row);
+          } catch {
+            break;
+          }
+          const sent = await this.sendOne(row, rules, io, () => this.write(rows));
           await this.write(rows);
           if (sent === 'stop') break;
           if (sent !== 'post') continue;

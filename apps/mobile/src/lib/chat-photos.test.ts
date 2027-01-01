@@ -12,7 +12,7 @@ describe('photos sent from the chat', () => {
 
   it('refuses a format the server cannot read and a picture too large', () => {
     expect(usablePhoto({ uri: 'u', mimeType: 'image/heic' })).toHaveProperty('problem');
-    expect(usablePhoto({ uri: 'u', mimeType: 'image/jpeg', fileSize: MAX_PHOTO_BYTES + 1 })).toHaveProperty('problem');
+    expect(usablePhoto({ uri: 'u', mimeType: 'image/jpeg', fileSize: MAX_PHOTO_BYTES + 1 })).toEqual({ problem: 'That picture is larger than 12 MB. Take it again at a smaller size.' });
   });
 
   it('knows what the saved question will say', () => {

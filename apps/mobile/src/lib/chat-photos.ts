@@ -15,15 +15,17 @@ export const PHOTO_TIMEOUT_MS = 180_000;
 
 const EXTENSIONS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
+const MB = 1024 * 1024;
+
 /**
  * A picked picture ready to send, or why it cannot be. The name carries the type the bytes are, since the server
- * refuses a file whose name says otherwise.
+ * refuses a file whose name says otherwise. `largest`: what the server takes, in bytes.
  */
-export function usablePhoto(asset: { uri: string; mimeType?: string | null; fileSize?: number | null }): { photo: LocalPhoto } | { problem: string } {
+export function usablePhoto(asset: { uri: string; mimeType?: string | null; fileSize?: number | null }, largest = MAX_PHOTO_BYTES): { photo: LocalPhoto } | { problem: string } {
   const type = (asset.mimeType ?? 'image/jpeg').toLowerCase().replace('image/jpg', 'image/jpeg');
   const extension = Object.prototype.hasOwnProperty.call(EXTENSIONS, type) ? EXTENSIONS[type] : undefined;
   if (!extension) return { problem: 'That picture is in a format that cannot be read. Use a JPG, PNG or WebP picture.' };
-  if (asset.fileSize && asset.fileSize > MAX_PHOTO_BYTES) return { problem: 'That picture is larger than 12 MB. Take it again at a smaller size.' };
+  if (asset.fileSize && asset.fileSize > largest) return { problem: `That picture is larger than ${largest / MB} MB. Take it again at a smaller size.` };
   return { photo: { uri: asset.uri, name: `photo.${extension}`, type, ...(asset.fileSize ? { size: asset.fileSize } : {}) } };
 }
 

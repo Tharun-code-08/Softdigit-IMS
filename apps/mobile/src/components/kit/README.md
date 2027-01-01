@@ -151,9 +151,10 @@ A company can add fields to eight kinds of records, and ask for or hide some sta
 ## The shop
 
 `useShopScope` (`hooks/use-shop-scope`, rules in `lib/working-shop`): `shops` for the chips of a form, `shopId` for what a new form starts with, `listShopId` for the
-`shop_id` of a list, `sole` when there is only one. Never write `shopId` over a form that somebody has begun. All shops of the company, such as where a transfer goes to, still come
-from `useShops`. An answer that hangs on nothing but the shop of the request needs `shopKey` in its query key. Where the server narrows such a list to one shop, `narrowedTo` names it for the page,
-and a record of it is read and changed with `X-Shop-Id` of its own shop (`hooks/use-eway-bills`).
+`shop_id` of a list, `sole` when there is only one. Never write `shopId` over a form that somebody has begun. A transfer goes between two of `shops`, as the
+server wants both to be open to the person. Every shop of the company, such as for the name on an old record, comes from `useShops`. An answer that hangs on nothing but the
+shop of the request needs `shopKey` in its query key. Where the server narrows such a list to one shop, `narrowedTo` names it for the page, and a record of it is read and changed
+with `X-Shop-Id` of its own shop (`hooks/use-eway-bills`).
 
 ## Customers and suppliers
 
@@ -181,6 +182,6 @@ search, as at the till.
 | `invoices`, `delivery-notes`, `eway-bills`, `accounting/bills`, `pos/receipt` | `invoice`, `delivery-note`, `eway-bill` | `before` of `handOver` asks about a missing e-invoice number, and `paperVersion` (`lib/einvoice`) has the PDF made anew once it has come. A delivery is billed with `useMakeInvoice('dn', …)` and `InvoiceFieldsSheet`, as an order is. Links to an e-way bill name its shop (`ewayRoute`). `pos/receipt` is no `RecordPage`: the change has to be said before the bill is read |
 | `purchase-orders`, `supplier-bills`, `supplier-returns`, `material-requests` | `purchase-order`, `supplier-bill`, `supplier-return`, `material-request` | `PoLinesEditor` marks by `PO_LINE_MARKS`. The PDF of a purchase order comes from the shared route now. Choosing an approver or a supplier for a request goes into a `StepSheet` |
 | `customers`, `suppliers`, `credit-notes`, `returns`, `payments`, `supplier-payments`, `record-payment`, `statement` | `customer`, `supplier`, `credit-note`, `customer-return`, `payment`, `supplier-payment` | `customers/edit` and `suppliers/edit` keep `customer-new` and `supplier-new`, and take what `QuickParty` sends along. An older version kept some saves as the bare request: `shownFrom`. A statement has a paper of its own, made by hand for `HandOver`. Both lists of payments are `PaymentList`, and both pages `PaymentPage` |
-| `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: use `useTyped`, `useFormDraft` and `useLeaveGuard` there. A list that hangs on the shop of the request names it in its key |
+| `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key |
 | `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
 | `approvals`, `reports`, `settings`, `alerts`, `notifications`, `sync-status` | none | Lists and questions only |

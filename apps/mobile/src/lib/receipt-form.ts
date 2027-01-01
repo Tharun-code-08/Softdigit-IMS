@@ -3,9 +3,12 @@
  * and the request the server takes (POST /goods-receipts). The server checks it all again. Pure,
  * tested in receipt-form.test.ts.
  */
+import { ownBody, type CompanyField, type OwnAnswers } from '@/lib/company-fields';
 import type { FieldErrors } from '@/lib/errors';
 import { isValidDateString } from '@/lib/local-date';
+import { receiptRate } from '@/lib/po-form';
 import { parseQuantity } from '@/lib/quantity';
+import { answersSent, keptAnswers, lineName, UNNAMED, type Facts } from '@/lib/queued-form';
 import { addQuantity } from '@/lib/scan-add';
 import { serialProblem } from '@/lib/serials';
 
@@ -42,7 +45,16 @@ export type ReceiptForm = {
   lines: ReceiptLine[];
   /** The order the lines are for: '' once an order is left. Unset where none was ever laid over the form. */
   orderId?: string;
+  /** The answers to the company's own fields. */
+  own: OwnAnswers;
 };
+
+/** What can be marked in a line, in the server's words (`lines` of the form). */
+export const RECEIPT_LINE_MARKS = ['quantity', 'purchaseRate', 'expiryDate', 'batchNumber', 'storageLocationId', 'serialNumbers'] as const;
+
+export const emptyReceipt = (shopId: string, today: string): ReceiptForm => ({
+  shopId, grDate: today, receiptType: null, inwardShift: '', supplierName: '', supplierRef: '', remarks: '', lines: [], own: {},
+});
 
 let made = 0;
 export const newLineId = (): string => `l${Date.now().toString(36)}-${(made += 1)}`;
@@ -52,25 +64,119 @@ export function withLineIds(lines: ReadonlyArray<Omit<ReceiptLine, 'lineId'> & {
   return lines.map((line) => ({ ...line, lineId: line.lineId || newLineId() }));
 }
 
+const NOTHING_TYPED = { quantity: '', uom: '', purchaseRate: '', storageLocationId: '', expiryDate: '', batchNumber: '' };
+/** What a kept or queued entry holds, made whole: earlier builds left some of it out. */
+export function restoredReceipt(kept: unknown, start: ReceiptForm): ReceiptForm {
+  const was = (typeof kept === 'object' && kept !== null ? kept : {}) as Partial<ReceiptForm>;
+  return {
+    shopId: was.shopId || start.shopId,
+    grDate: was.grDate || start.grDate,
+    receiptType: was.receiptType ?? null,
+    inwardShift: was.inwardShift ?? '',
+    supplierName: was.supplierName ?? '',
+    supplierRef: was.supplierRef ?? '',
+    remarks: was.remarks ?? '',
+    lines: Array.isArray(was.lines) ? withLineIds(was.lines.map((line) => ({ ...NOTHING_TYPED, ...line }))) : [],
+    orderId: was.orderId,
+    own: keptAnswers(was.own),
+  };
+}
+
+/** Nothing is worth keeping yet. Against an order and in a correction only the lines count: the rest is filled in by itself. */
+export const isEmptyReceipt = ({ lines, supplierName, remarks, supplierRef, own, orderId }: ReceiptForm, { isCorrection = false } = {}): boolean =>
+  lines.length === 0 && (isCorrection || Boolean(orderId) || (!supplierName.trim() && !remarks.trim() && !supplierRef.trim() && Object.keys(own).length === 0));
+
+const typedIn = ({ productId, quantity, purchaseRate, storageLocationId, expiryDate, batchNumber, serials = [] }: ReceiptLine) => [productId, quantity, purchaseRate, storageLocationId, expiryDate, batchNumber, serials];
+/** Whether two lists of lines say the same of what a person types. What is read about a product or an order is none of that. */
+export const sameReceiptLines = (one: readonly ReceiptLine[], other: readonly ReceiptLine[]): boolean => JSON.stringify(one.map(typedIn)) === JSON.stringify(other.map(typedIn));
+
+/** Another shop has storage places of its own. */
+export const withReceivingShop = ({ lines }: ReceiptForm, shopId: string): Partial<ReceiptForm> => ({ shopId, lines: lines.map((line) => ({ ...line, storageLocationId: '' })) });
+
+/** A product without a purchase price leaves the rate empty, so that it is asked for: with 0 the stock would stand in the books at no value. */
+export function rateOf(price: unknown): string {
+  const rate = Number(price);
+  return Number.isFinite(rate) && rate > 0 ? String(rate) : '';
+}
+
+/** What a receipt reads of the order it is against. */
+export type OrderToReceive = {
+  id: string;
+  shopId: string;
+  supplier: string;
+  remarks: string | null;
+  items: readonly { productId: string; orderQty: number; rate: number; lineDescription: string | null; product?: { productCode: string; description: string; uom?: string } }[];
+  receiptProgress?: readonly { productId: string; remainingQty: number }[];
+};
+
+/** What the order still waits for, by product. */
+export function leftOnOrder({ items, receiptProgress = [] }: OrderToReceive): Map<string, number> {
+  const progress = new Map(receiptProgress.map(({ productId, remainingQty }) => [productId, Number(remainingQty)]));
+  const left = new Map<string, number>();
+  for (const { productId, orderQty } of items) left.set(productId, progress.get(productId) ?? addQuantity(left.get(productId) ?? 0, Number(orderQty)));
+  return left;
+}
+
+/** The order laid over the form: its shop, its supplier, and a line for each product that is still to come. */
+export function orderLaidOver(order: OrderToReceive): Pick<ReceiptForm, 'shopId' | 'supplierName' | 'orderId' | 'lines'> {
+  const left = leftOnOrder(order);
+  const lines: ReceiptLine[] = [];
+  for (const { productId, rate, lineDescription, product } of order.items) {
+    const stillToCome = left.get(productId) ?? 0;
+    if (stillToCome <= 0 || lines.some((line) => line.productId === productId)) continue;
+    lines.push({
+      lineId: `po-${productId}`,
+      productId,
+      label: lineName({ productCode: product?.productCode ?? '', description: product?.description ?? lineDescription ?? '' }),
+      quantity: String(stillToCome),
+      // The product's own unit. 'UNIT' only where an answer has none: it is then read from the product.
+      uom: product?.uom || 'UNIT',
+      // MRP pricing: the order's rate includes GST, which is not part of stock value, so the receipt starts without it (as on the web).
+      purchaseRate: String(receiptRate(order.remarks, productId, Number(rate ?? 0))),
+      storageLocationId: '',
+      expiryDate: '',
+      batchNumber: '',
+      remainingQty: stillToCome,
+      serials: [],
+    });
+  }
+  return { shopId: order.shopId, supplierName: order.supplier, orderId: order.id, lines };
+}
+
+/** The products whose unit, serial numbers and expiry rule are still to be read. */
+export const unknownProducts = (lines: readonly ReceiptLine[]): string[] => lines.filter(({ expiry }) => expiry === undefined).map(({ productId }) => productId);
+
+/**
+ * The lines with what was read about them since: of the product where a line came without it, and of the order, `left`, what it
+ * still waits for now. Nobody has typed this, so it is never taken for typed.
+ */
+export function linesAsKnown(lines: readonly ReceiptLine[], { facts, hasSerials, left }: { facts: Facts; hasSerials: boolean; left: ReadonlyMap<string, number> | null }): ReceiptLine[] {
+  return lines.map((line) => {
+    const product = line.expiry === undefined ? facts.get(line.productId) : undefined;
+    return {
+      ...line,
+      ...(product
+        ? {
+            expiry: product.expiryTracking ?? 'OPTIONAL',
+            uom: (!line.uom || line.uom === 'UNIT') && product.uom ? product.uom : line.uom,
+            serialised: hasSerials && Boolean(product.isSerialised),
+            label: line.label === UNNAMED ? lineName(product) : line.label,
+          }
+        : {}),
+      ...(left ? { remainingQty: left.get(line.productId) ?? 0 } : {}),
+    };
+  });
+}
+
 /** All of one product on the form, across its lines. */
 export function enteredOf(lines: ReadonlyArray<Pick<ReceiptLine, 'productId' | 'quantity'>>, productId: string): number {
   return lines.filter((l) => l.productId === productId).reduce((sum, l) => addQuantity(sum, parseQuantity(l.quantity) || 0), 0);
 }
 
-/** The first line of a product that brings in more than its order still waits for. */
-export function overReceived(lines: readonly ReceiptLine[]): { line: ReceiptLine; entered: number; remaining: number } | null {
-  for (const line of lines) {
-    if (line.remainingQty == null) continue;
-    const entered = enteredOf(lines, line.productId);
-    if (entered > line.remainingQty) return { line, entered, remaining: line.remainingQty };
-  }
-  return null;
-}
-
-/** "Full" only when every product the order still waits for is brought in, all of it. */
-export function typeFromLines(lines: readonly ReceiptLine[], stillOpen: ReadonlyMap<string, number> | null): 'FULL' | 'PARTIAL' {
-  if (!stillOpen) return 'FULL';
-  return [...stillOpen].every(([productId, remaining]) => enteredOf(lines, productId) === remaining) ? 'FULL' : 'PARTIAL';
+/** "Full" only when every product the order still waits for is brought in, all of it. `left`: `leftOnOrder`, or null without an order. */
+export function typeFromLines(lines: readonly ReceiptLine[], left: ReadonlyMap<string, number> | null): 'FULL' | 'PARTIAL' {
+  if (!left) return 'FULL';
+  return [...left].every(([productId, remaining]) => remaining <= 0 || enteredOf(lines, productId) === remaining) ? 'FULL' : 'PARTIAL';
 }
 
 export type NewReceiptLine = Pick<ReceiptLine, 'productId' | 'label' | 'uom' | 'purchaseRate' | 'serialised' | 'expiry'>;
@@ -123,28 +229,33 @@ export function keepsEnteredLines(count: number, restored: boolean, correcting: 
   return !correcting.linesOrderId || correcting.linesOrderId === correcting.orderId;
 }
 
-export type ReceiptProblem = { message: string; lineId?: string; field?: 'quantity' | 'purchaseRate' | 'expiryDate' | 'serials' };
+function lineProblems(line: ReceiptLine, lines: readonly ReceiptLine[], { isPost, hasPlace }: { isPost: boolean; hasPlace: boolean }): FieldErrors {
+  const wrong: FieldErrors = {};
+  const { quantity, purchaseRate, remainingQty, serialised, serials = [], label, storageLocationId } = line;
+  if (!(parseQuantity(quantity) > 0)) wrong.quantity = 'Enter a quantity greater than 0';
+  else if (remainingQty != null && enteredOf(lines, line.productId) > remainingQty) wrong.quantity = `Only ${remainingQty} still to come on this order`;
+  const rate = Number(purchaseRate);
+  if (purchaseRate.trim() === '') wrong.purchaseRate = 'Enter the purchase rate, or 0 when it costs nothing';
+  else if (!Number.isFinite(rate) || rate < 0) wrong.purchaseRate = 'The purchase rate is 0 or more';
+  const expiry = line.expiry === 'NONE' ? '' : line.expiryDate.trim();
+  if (expiry && !isValidDateString(expiry)) wrong.expiryDate = 'Choose the expiry date again';
+  else if (!expiry && isPost && line.expiry === 'MANDATORY') wrong.expiryDate = 'Choose the expiry date before posting';
+  if (!storageLocationId && !hasPlace) wrong.storageLocationId = 'Choose the storage location';
+  const serial = serialised ? serialProblem(label, quantity, serials) : null;
+  if (serial && !wrong.quantity) wrong.serialNumbers = serial;
+  return wrong;
+}
 
-/** The first thing to fix, or null. An expiry date is asked only where it is required, and only to post. */
-export function receiptProblem(form: ReceiptForm, today: string, options: { post: boolean }): ReceiptProblem | null {
-  if (!form.shopId) return { message: 'Select a shop.' };
-  if (!form.grDate) return { message: 'Date is required' };
-  if (form.grDate > today) return { message: 'The receipt date cannot be in the future.' };
-  if (!form.supplierName.trim()) return { message: 'Supplier name is required' };
-  if (form.lines.length === 0) return { message: 'Add at least one product line.' };
-  for (const line of form.lines) {
-    if (!(parseQuantity(line.quantity) > 0)) return { message: `${line.label}: enter a quantity greater than 0.`, lineId: line.lineId, field: 'quantity' };
-    const rate = Number(line.purchaseRate);
-    if (!Number.isFinite(rate) || rate < 0) return { message: `${line.label}: the purchase rate is 0 or more.`, lineId: line.lineId, field: 'purchaseRate' };
-    const expiry = line.expiry === 'NONE' ? '' : line.expiryDate.trim();
-    if (expiry && !isValidDateString(expiry)) return { message: `${line.label}: choose the expiry date again.`, lineId: line.lineId, field: 'expiryDate' };
-    if (!expiry && options.post && line.expiry === 'MANDATORY') return { message: `${line.label}: choose the expiry date before posting.`, lineId: line.lineId, field: 'expiryDate' };
-    const serial = line.serialised ? serialProblem(line.label, line.quantity, line.serials ?? []) : null;
-    if (serial) return { message: serial, lineId: line.lineId, field: 'serials' };
-  }
-  const over = overReceived(form.lines);
-  if (over) return { message: `${over.line.label}: only ${over.remaining} still to come on this order.`, lineId: over.line.lineId, field: 'quantity' };
-  return null;
+/** What is missing or wrong, by the fields of the form. An expiry date is asked for only where it is required, and only to post. `hasPlace`: the shop has a storage place to start with. */
+export function receiptProblems(form: ReceiptForm, { today, isPost, hasPlace }: { today: string; isPost: boolean; hasPlace: boolean }): FieldErrors {
+  const { shopId, grDate, supplierName, lines } = form;
+  return {
+    ...(shopId ? {} : { shopId: 'Choose the shop' }),
+    ...(grDate && grDate <= today ? {} : { grDate: grDate ? 'The receipt date cannot be in the future' : 'Choose a date' }),
+    ...(supplierName.trim() ? {} : { supplierName: 'Supplier name is required' }),
+    ...(lines.length > 0 ? {} : { lines: 'Add at least one product' }),
+    ...Object.fromEntries(lines.flatMap((line, index) => Object.entries(lineProblems(line, lines, { isPost, hasPlace })).map(([name, said]) => [`lines.${index}.${name}`, said]))),
+  };
 }
 
 export type ReceiptBody = {
@@ -167,9 +278,11 @@ export type ReceiptBody = {
     batchNumber?: string;
     serialNumbers?: string[];
   }>;
+  customFields?: Record<string, unknown>;
 };
 
-export function receiptBody(form: ReceiptForm, options: { purchaseOrderId?: string; receiptType: 'FULL' | 'PARTIAL'; defaultLocationId: string }): ReceiptBody {
+/** What is sent. The queue knows a document that it holds already by these very words, so their order stays as it is. */
+export function receiptBody(form: ReceiptForm, options: { purchaseOrderId?: string; receiptType: 'FULL' | 'PARTIAL'; defaultLocationId: string; own: readonly CompanyField[] }): ReceiptBody {
   const order = options.purchaseOrderId;
   return {
     grDate: form.grDate,
@@ -195,18 +308,8 @@ export function receiptBody(form: ReceiptForm, options: { purchaseOrderId?: stri
         ...(line.serialised ? { serialNumbers: line.serials ?? [] } : {}),
       };
     }),
+    ...ownBody(options.own, form.own),
   };
-}
-
-/** The server's "items.0.quantity" as the fields of this form's first line. */
-export function lineErrors(fields: FieldErrors, lines: ReadonlyArray<{ lineId: string }>): Record<string, Record<string, string>> {
-  const out: Record<string, Record<string, string>> = {};
-  for (const [path, message] of Object.entries(fields)) {
-    const match = /^items\.(\d+)\.(.+)$/.exec(path);
-    const line = match ? lines[Number(match[1])] : undefined;
-    if (line && match) (out[line.lineId] ??= {})[match[2]!] = message;
-  }
-  return out;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
@@ -225,7 +328,7 @@ export function receiptFormFromPayload(payload: Record<string, unknown>): Receip
     lines: items.map((item) => ({
       lineId: newLineId(),
       productId: text(item.productId),
-      label: 'Product',
+      label: UNNAMED,
       quantity: text(item.quantity),
       uom: text(item.uom),
       purchaseRate: text(item.purchaseRate),
@@ -235,5 +338,6 @@ export function receiptFormFromPayload(payload: Record<string, unknown>): Receip
       serialised: Array.isArray(item.serialNumbers),
       serials: Array.isArray(item.serialNumbers) ? (item.serialNumbers as string[]) : [],
     })),
+    own: answersSent(payload.customFields),
   };
 }

@@ -1,12 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { fetchProduct } from '@/hooks/use-products';
 import { unwrapData } from '@/lib/envelope';
-import { productKeys } from '@/lib/query-keys';
+import { linkOnce, type LinkEnd } from '@/lib/link-once';
+import { barcodeKeys, productKeys } from '@/lib/query-keys';
 import { queryClient } from '@/lib/query-client';
-import { fetchProduct, productKeys as productCacheKeys } from '@/hooks/use-products';
 import { scanAdds, type ScanAdd, type ScanLookup } from '@/lib/scan-add';
 import { findSavedProductByCode, isNetworkError } from '@/lib/saved-products';
-import { idempotencyHeaders } from '@/lib/save-once';
 
 /** Product shape returned by GET /barcodes/lookup (LOOKUP_PRODUCT_SELECT on the API). */
 export type ScannedProduct = {
@@ -21,6 +22,10 @@ export type ScannedProduct = {
   isSerialised?: boolean;
   isTemplate?: boolean;
   gstRate?: number | string;
+  /** Not from an older server. */
+  mrp?: number | string | null;
+  expiryTracking?: 'NONE' | 'OPTIONAL' | 'MANDATORY';
+  thumbnailUrl?: string | null;
 };
 
 export type BarcodeLookupResult = ScanLookup<ScannedProduct>;
@@ -52,7 +57,7 @@ export async function lookupBarcode(code: string, shopId?: string): Promise<Barc
 /** Whether the product only groups sizes or colours: the scan answer does not say, its page does. */
 async function isVariantParent(productId: string): Promise<boolean> {
   try {
-    const product = await queryClient.fetchQuery({ queryKey: productCacheKeys.detail(productId), queryFn: () => fetchProduct(productId), staleTime: 5 * 60_000 });
+    const product = await queryClient.fetchQuery({ queryKey: productKeys.detail(productId), queryFn: () => fetchProduct(productId), staleTime: 5 * 60_000 });
     return !!product.isTemplate;
   } catch {
     // No signal: let the scan through, the server checks the document.
@@ -71,127 +76,55 @@ export async function scanForDocument(code: string, shopId?: string): Promise<Sc
   return scanAdds(result, result.product.isTemplate ?? (await isVariantParent(result.product.id)));
 }
 
-/** Attach an additional barcode to an existing product (multi-barcode support). */
-export function useLinkBarcode() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ productId, barcode, supplierId }: { productId: string; barcode: string; supplierId?: string }) => {
-      const res = await api.post(`/barcodes/products/${productId}`, {
-        barcodeValue: barcode,
-        supplierId,
-      });
-      return unwrapData(res.data);
-    },
-    onSuccess: (_data, { productId }) => {
-      qc.invalidateQueries({ queryKey: productKeys.detail(productId) });
-      qc.invalidateQueries({ queryKey: ['barcodes'] });
-    },
-  });
-}
-
-export type QuickCreateProductPayload = {
-  productCode: string;
-  description: string;
-  uom: string;
-  category: string;
-  purchasePrice: number;
-  sellingPrice: number;
-  shopId: string;
-  /** Left out, the server suggests it from the name and category. */
-  gstRate?: number;
-};
-
-/** Minimal product creation for the scan-intake flow (no opening stock). */
-export function useQuickCreateProduct() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: QuickCreateProductPayload }) => {
-      const { shopId, ...product } = body;
-      const res = await api.post(
-        '/products',
-        { ...product, isActive: true, plants: [{ shopId, openingStock: 0, minStockLevel: 0 }] },
-        { headers: idempotencyHeaders(key) },
-      );
-      return unwrapData(res.data) as ScannedProduct;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: productKeys.all });
-    },
-  });
-}
-
-export function useBarcodeList(params: {
-  search?: string;
-  barcodeType?: string;
-  supplierId?: string;
-  page?: number;
-  limit?: number;
-}) {
-  return useQuery({
-    queryKey: ['barcodes', 'list', params],
-    queryFn: async () => {
-      const res = await api.get('/barcodes', { params });
-      return unwrapData(res.data) as {
-        items: Array<{
-          id: string;
-          barcode: string;
-          barcodeType: string;
-          isPrimary: boolean;
-          createdAt: string;
-          product: { id: string; productCode: string; description: string };
-          supplier?: { id: string; supplierName: string };
-        }>;
-        total: number;
-        page: number;
-        limit: number;
-      };
-    },
-  });
-}
-
 export type ProductBarcodeRow = {
   id: string;
   barcode: string;
   barcodeType: string;
   isPrimary: boolean;
   supplier?: { id: string; supplierName: string } | null;
+  /** It stands on a pack: one of the product's other units. */
+  uom?: { id: string; code: string } | null;
 };
+/** A code in the list of all of them, with its product. */
+export type BarcodeRow = ProductBarcodeRow & { product: { id: string; productCode: string; description: string } };
 
-/** All barcodes registered to one product (primary first). */
+async function fetchProductBarcodes(productId: string): Promise<ProductBarcodeRow[]> {
+  const rows = unwrapData<unknown>((await api.get(`/barcodes/products/${productId}`)).data);
+  return Array.isArray(rows) ? (rows as ProductBarcodeRow[]) : [];
+}
+
+/** All codes of one product, the main one first. */
 export function useProductBarcodes(productId: string) {
-  return useQuery({
-    queryKey: ['barcodes', 'product', productId],
-    queryFn: async () => {
-      const res = await api.get(`/barcodes/products/${productId}`);
-      const rows = unwrapData(res.data);
-      return (Array.isArray(rows) ? rows : []) as ProductBarcodeRow[];
-    },
-    enabled: !!productId,
+  return useQuery({ queryKey: barcodeKeys.ofProduct(productId), queryFn: () => fetchProductBarcodes(productId), enabled: !!productId });
+}
+
+/** The codes of every product, page by page. */
+export function useBarcodeList(search: string | undefined) {
+  return usePagedList<BarcodeRow>({
+    queryKey: [...barcodeKeys.list({ search }), 'pages'],
+    path: '/barcodes',
+    params: { search },
+    map: (raw) => raw as BarcodeRow,
+    rowId: (row) => row.id,
   });
 }
 
-export function useDeleteBarcode() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.delete(`/barcodes/${id}`);
-      return unwrapData(res.data);
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['barcodes'] });
-    },
-  });
-}
+/** After the codes of a product have changed. */
+export const refreshBarcodes = (): Promise<void> => queryClient.invalidateQueries({ queryKey: barcodeKeys.all });
 
-export function useMarkInvalid() {
-  return useMutation({
-    mutationFn: async ({ code, shopId }: { code: string; shopId?: string }) => {
-      const res = await api.post('/barcodes/mark-invalid', {
-        code,
-        source: 'CAMERA',
-        ...(shopId ? { shopId } : {}),
-      });
-      return unwrapData(res.data);
-    },
+/** Gives a product one more code. The code as the server reads it: that of the look-up. */
+export async function linkBarcode(productId: string, code: string): Promise<LinkEnd> {
+  const end = await linkOnce(productId, code, {
+    link: (id, barcodeValue) => api.post(`/barcodes/products/${id}`, { barcodeValue }),
+    codesOf: async (id) => (await fetchProductBarcodes(id)).map(({ barcode }) => barcode),
   });
+  void refreshBarcodes();
+  return end;
 }
+/** Makes a barcode of the code of the product, to print on labels. Asking twice gives the same one. */
+export const barcodeFromCode = (productId: string) => api.post(`/barcodes/products/${productId}/generate`, {});
+/** The others of the product are not its main one any more. */
+export const makeMainBarcode = (id: string) => api.patch(`/barcodes/${id}`, { isPrimary: true });
+export const removeBarcode = (id: string) => api.delete(`/barcodes/${id}`);
+/** Writes down that the code is no product, for whoever looks after the codes. */
+export const reportWrongCode = (code: string, shopId: string) => api.post('/barcodes/mark-invalid', { code, source: 'CAMERA', ...(shopId ? { shopId } : {}) });

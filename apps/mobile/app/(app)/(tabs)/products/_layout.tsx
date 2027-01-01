@@ -17,6 +17,7 @@ export default function ProductsLayout() {
         <Stack.Screen name="index" options={{ headerShown: false, title: 'Products' }} />
         <Stack.Screen name="[id]" options={{ title: 'Product' }} />
         <Stack.Screen name="new" options={{ title: 'New product' }} />
+        <Stack.Screen name="edit" options={{ title: 'Change product' }} />
       </Stack>
     </MobileConfigGate>
   );

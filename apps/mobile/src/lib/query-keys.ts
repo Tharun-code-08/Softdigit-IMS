@@ -11,6 +11,18 @@ export const productKeys = {
   detail: (id: string) => [...productKeys.details(), id] as const,
 };
 
+export const barcodeKeys = {
+  all: ['barcodes'] as const,
+  list: (filters: Record<string, unknown>) => [...barcodeKeys.all, 'list', filters] as const,
+  ofProduct: (productId: string) => [...barcodeKeys.all, 'product', productId] as const,
+};
+
+/** What a product is described with. */
+export const catalogueKeys = {
+  categories: ['product-categories'] as const,
+  units: ['uoms'] as const,
+};
+
 export const giKeys = {
   all: ['goods-issues'] as const,
   lists: () => [...giKeys.all, 'list'] as const,
