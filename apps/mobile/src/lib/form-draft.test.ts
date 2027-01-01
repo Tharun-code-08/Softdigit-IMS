@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DRAFT_MAX_AGE_MS, clearDraft, draftKey, loadDraft, saveDraft, type DraftStorage } from './form-draft';
+import { DRAFT_MAX_AGE_MS, clearDraft, draftKey, loadDraft, saveDraft, takesEarlierDraft, type DraftStorage } from './form-draft';
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -28,6 +28,33 @@ describe('form drafts', () => {
     expect(await loadDraft(storage, draftKey('credit-note:inv-1', { id: 'u1', companyId: 'c1' })!)).toEqual({ reason: 'x' });
     expect([...data.keys()]).toEqual(['form-draft:c1:credit-note:inv-1:u1']);
     expect(await loadDraft(storage, draftKey('credit-note:inv-1', { id: 'u1', companyId: 'c2' })!)).toBeNull();
+  });
+
+  it('leaves an earlier draft where it is for the company it belongs to', async () => {
+    const { storage, data } = memoryStorage();
+    await saveDraft(storage, 'form-draft:invoice-new:u1', { shopId: 'shop-a' });
+    const inCompany = (company: string, shops: string[]) => {
+      const key = draftKey('invoice-new', { id: 'u1', companyId: company })!;
+      return loadDraft(storage, key, Date.now(), (kept) => takesEarlierDraft(key, kept, { workspaces: 2, shopIds: async () => shops }));
+    };
+    expect(await inCompany('b', ['shop-b'])).toBeNull();
+    expect([...data.keys()]).toEqual(['form-draft:invoice-new:u1']);
+    expect(await inCompany('a', ['shop-a'])).toEqual({ shopId: 'shop-a' });
+    expect([...data.keys()]).toEqual(['form-draft:a:invoice-new:u1']);
+  });
+
+  it('takes an earlier draft that can only be the open company’s, without reading the shops', async () => {
+    const shopIds = async () => {
+      throw new Error('Not asked');
+    };
+    expect(await takesEarlierDraft('form-draft:c1:invoice-new:u1', {}, { workspaces: 1, shopIds })).toBe(true);
+    expect(await takesEarlierDraft('form-draft:c1:credit-note:inv-1:u1', {}, { workspaces: 2, shopIds })).toBe(true);
+  });
+
+  it('keeps an earlier draft back when nothing says whose it is', async () => {
+    const person = { workspaces: 2, shopIds: async () => null };
+    expect(await takesEarlierDraft('form-draft:c1:stock-transfer-new:u1', { fromShopId: 'shop-a' }, person)).toBe(false);
+    expect(await takesEarlierDraft('form-draft:c1:invoice-new:u1', { shopId: '' }, person)).toBe(false);
   });
 
   it('round-trips a saved draft', async () => {

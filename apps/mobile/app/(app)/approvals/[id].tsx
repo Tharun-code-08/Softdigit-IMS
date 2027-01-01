@@ -45,6 +45,12 @@ export default function ApprovalScreen() {
     setComment('');
     nextComment();
   }, [commentPhase, nextComment]);
+  // A comment held from an earlier visit: the box holds what was sent, and keeps it when the key was used for another.
+  useEffect(() => {
+    if (commentSave.unknown) setComment(commentSave.unknown.body.comment);
+    // Once for each held save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commentSave.unknown?.firstSentAt]);
 
   if (approval.isPending) {
     return <Screen><View style={styles.loading}><ActivityIndicator color={colors.primary} /></View></Screen>;
@@ -145,7 +151,14 @@ export default function ApprovalScreen() {
             />
             {shownCommentError ? <Text style={styles.error} accessibilityRole="alert">{shownCommentError}</Text> : null}
             {commentSave.unknown ? (
-              <UnknownSavePanel save={commentSave} what="comment" />
+              <UnknownSavePanel
+                save={commentSave}
+                what="comment"
+                onStartOver={() => {
+                  setComment('');
+                  setCommentError(null);
+                }}
+              />
             ) : (
               <Button label="Add comment" variant="secondary" size="sm" loading={commentSave.busy} disabled={!commentSave.ready} onPress={() => void onComment()} />
             )}

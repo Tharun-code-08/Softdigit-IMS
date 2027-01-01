@@ -41,6 +41,12 @@ export function putBackSale(form: TillDraft, key: string | undefined, now: numbe
   return { ...sale, editedAt: now, ...(key ? { key } : {}) };
 }
 
+/**
+ * The cart while a sale is held: the one on screen, or the held sale's own when there is none (signed out, or the kept
+ * cart is over a week old), under the key it was sent with, so that a refused "Charge again" does not lose the sale.
+ */
+export const withHeldSale = (cart: TillDraft, held: TillDraft, key: string, now?: number): TillDraft => (emptySale(cart) ? putBackSale(held, key, now) : cart);
+
 const decimal = (value: string): number | null => {
   const text = value.trim().replace(/,/g, '');
   if (!text) return null;

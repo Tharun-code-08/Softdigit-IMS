@@ -208,7 +208,20 @@ export type IntentOptions = {
   replaces?: string;
 };
 
-export async function createWarehouseIntent(path: QueuePath, payload: Record<string, unknown>, id?: string, options: IntentOptions = {}): Promise<SavedIntent> {
+/** Saves still on their way, so a second tap shares the first one's answer instead of racing it. */
+const saving = new Map<string, { sent: string; answer: Promise<SavedIntent> }>();
+
+export function createWarehouseIntent(path: QueuePath, payload: Record<string, unknown>, id?: string, options: IntentOptions = {}): Promise<SavedIntent> {
+  if (!id) return saveIntent(path, payload, undefined, options);
+  const sent = JSON.stringify([path, payload, options.post === true]);
+  const running = saving.get(id);
+  if (running?.sent === sent) return running.answer;
+  const answer = saveIntent(path, payload, id, options).finally(() => saving.delete(id));
+  saving.set(id, { sent, answer });
+  return answer;
+}
+
+async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id: string | undefined, options: IntentOptions): Promise<SavedIntent> {
   // New intents require a previously verified config. Once saved, retries survive
   // restarts and preserve the original key after an uncertain network outcome.
   const { user, companyId } = signedIn();
@@ -218,11 +231,14 @@ export async function createWarehouseIntent(path: QueuePath, payload: Record<str
   if (!config.modules[path.slice(1)]?.usable) throw new Error('Module unavailable');
   const operationId = id ?? newIdempotencyKey();
   const mine = actionable();
-  const existing = (await warehouseQueue.list()).find((row) => row.id === operationId && mine(row));
+  // A deleted row is not on its way any more: the document is queued anew.
+  const existing = (await warehouseQueue.list()).find((row) => row.id === operationId && mine(row) && !row.discardedAt);
   if (existing && (existing.path !== path || JSON.stringify(existing.payload) !== JSON.stringify(payload))) {
     throw new AlreadyQueuedError();
   }
-  if (!existing) {
+  if (existing) {
+    await warehouseQueue.setPost(operationId, mine, options.post === true);
+  } else {
     await warehouseQueue.enqueue(
       {
         id: operationId,

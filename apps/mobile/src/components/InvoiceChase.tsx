@@ -110,7 +110,16 @@ function AskForPaymentSheet({ open, invoiceId, invoiceNumber, balance, onClose }
           <Input label="Email" placeholder="The customer’s email" value={form.recipient} editable={!save.locked} onChangeText={(v) => set({ recipient: v })} keyboardType="email-address" autoCapitalize="none" />
           <Input label="Message" placeholder="Optional" value={form.message} editable={!save.locked} onChangeText={(v) => set({ message: v })} multiline maxLength={1000} />
           {problem ? <Text style={styles.error} accessibilityRole="alert">{problem}</Text> : null}
-          <SaveFooter save={save} what="payment request" label="Send" onSave={submit} />
+          <SaveFooter
+            save={save}
+            what="payment request"
+            label="Send"
+            onSave={submit}
+            onStartOver={() => {
+              setForm(EMPTY_REQUEST);
+              setProblem(null);
+            }}
+          />
           <Button label={save.unknown ? 'Close' : 'Cancel'} variant="secondary" onPress={onClose} />
         </View>
       </KeyboardAvoidingView>

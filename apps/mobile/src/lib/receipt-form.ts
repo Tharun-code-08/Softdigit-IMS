@@ -110,6 +110,14 @@ export function splitLine(lines: ReceiptLine[], lineId: string): ReceiptLine[] {
   return [...lines.slice(0, at + 1), copy, ...lines.slice(at + 1)];
 }
 
+/**
+ * When an order is laid over the form, the lines on it stay only if there are some: a restored entry, or a correction
+ * unless its lines were for another order or an order was left since. Otherwise the order's open lines are filled in.
+ */
+export function keepsEnteredLines(count: number, restored: boolean, correcting: { otherOrder: boolean } | null): boolean {
+  return count > 0 && (correcting ? !correcting.otherOrder : restored);
+}
+
 export type ReceiptProblem = { message: string; lineId?: string; field?: 'quantity' | 'purchaseRate' | 'expiryDate' | 'serials' };
 
 /** The first thing to fix, or null. An expiry date is asked only where it is required, and only to post. */

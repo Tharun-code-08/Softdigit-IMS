@@ -94,7 +94,7 @@ export default function NewPurchaseOrderScreen() {
   const save = useSaveOnce<{ request: PurchaseOrderBody; shown: Draft }, PurchaseOrder>({
     form: 'purchase-order-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       const sendNow = sendAfter.current;
       sendAfter.current = false;
       // Found by asking: the lists have not heard of it yet.
@@ -115,7 +115,7 @@ export default function NewPurchaseOrderScreen() {
       } else {
         showToast(sendNow ? `${number} is saved as a draft. Send it from the order.` : `${number} is saved as a draft`);
       }
-      router.replace(`/purchase-orders/${id}` as Href);
+      if (screenOpen()) router.replace(`/purchase-orders/${id}` as Href);
     },
   });
   const set = (patch: Partial<Draft>) => {
@@ -201,7 +201,8 @@ export default function NewPurchaseOrderScreen() {
     const keep = save.unknown?.why === 'key-used';
     await save.startNew();
     sendAfter.current = false;
-    if (keep) return;
+    // The form stays, without a key an earlier version left in it: that one is not taken up again.
+    if (keep) return setDraft((d) => ({ ...d, key: undefined }));
     await drafts.clear();
     setDraft(emptied);
   };

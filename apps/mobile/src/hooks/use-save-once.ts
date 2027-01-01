@@ -47,7 +47,11 @@ export type SaveOnceHandle<B, R> = SaveState<B> & {
 export function useSaveOnce<B, R>(options: {
   form: string | null;
   send: (body: B, key: string) => Promise<R>;
-  onSaved?: (saved: Saved<R>) => void | Promise<void>;
+  /**
+   * `screenOpen` is false once the screen that asked has been left: a save can be found after that, and must not move
+   * the person then. Ask it right before navigating; everything else is still done, as the save record is gone.
+   */
+  onSaved?: (saved: Saved<R>, screenOpen: () => boolean) => void | Promise<void>;
   /** The screen shows a refusal itself, so no message pops up. */
   quiet?: boolean;
   /** A refusal keeps the save on the phone instead of dropping it (a sale set aside). */
@@ -58,6 +62,13 @@ export function useSaveOnce<B, R>(options: {
   const recordKey = saveRecordKey(companyId, userId, options.form);
   const latest = useRef(options);
   latest.current = options;
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const engine = useMemo(
     () =>
@@ -68,7 +79,7 @@ export function useSaveOnce<B, R>(options: {
         check: checkSave,
         makeKey: newSaveKey,
         isOnline,
-        onSaved: (saved) => latest.current.onSaved?.(saved),
+        onSaved: (saved) => latest.current.onSaved?.(saved, () => open.current),
         keepRefused: latest.current.keepRefused,
       }),
     [recordKey],

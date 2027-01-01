@@ -16,7 +16,8 @@ export type Workspace = { companyId: string; companyName: string; role: string; 
 
 export type AuthUser = {
   id: string;
-  email: string;
+  /** Null for an account made with a mobile number only. */
+  email: string | null;
   name: string;
   role: string;
   shopId: string | null;

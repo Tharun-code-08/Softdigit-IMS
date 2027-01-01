@@ -2,7 +2,7 @@ import { Alert, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Button } from '@/components/ui';
-import { savedRoute, type UnknownSave } from '@/lib/save-once';
+import { savedRoute, startAfresh, type UnknownSave } from '@/lib/save-once';
 import { colors, radius, spacing, typography } from '@/theme';
 
 type Props = {
@@ -15,6 +15,10 @@ type Props = {
   };
   /** What is being saved, in one or two words: "payment", "sale", "receipt". */
   what: string;
+  /** Empties the form after "Start a new one". Not run when the form holds what was never saved. */
+  onStartOver?: () => unknown;
+  /** Runs instead when the form is kept: a key an earlier version left in its draft is dropped here. */
+  onKeep?: () => unknown;
 };
 
 /**
@@ -22,7 +26,7 @@ type Props = {
  * one after a warning. Renders nothing while the save's end is known. Put it where the save button
  * was (the footer), and hide that button.
  */
-export function UnknownSavePanel({ save, what }: Props) {
+export function UnknownSavePanel({ save, what, onStartOver, onKeep }: Props) {
   const { unknown, busy } = save;
   if (!unknown) return null;
 
@@ -43,7 +47,7 @@ export function UnknownSavePanel({ save, what }: Props) {
         : `The first one may already be saved. A new one can record the same ${what} twice. Check first, or look for it in the list.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Start a new one', style: 'destructive', onPress: () => void save.startNew() },
+        { text: 'Start a new one', style: 'destructive', onPress: () => void startAfresh(save, { empty: onStartOver, keep: onKeep }) },
       ],
     );
   }

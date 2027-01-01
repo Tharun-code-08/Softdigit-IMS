@@ -50,6 +50,24 @@ const noAnswer = async () => {
 };
 
 describe('durable warehouse intent queue', () => {
+  it('queues a deleted document anew when it is saved again under its key', async () => {
+    const { queue } = setup();
+    await queue.enqueue(intent('key', { state: 'done', discardedAt: Date.now() }));
+    await queue.enqueue(intent('key'));
+    expect(await queue.list()).toEqual([intent('key')]);
+    await expect(queue.enqueue(intent('key'))).rejects.toThrow('already queued');
+  });
+
+  it('takes the latest choice of posting only while the document is not saved', async () => {
+    const { queue } = setup();
+    await queue.enqueue(intent('waiting', { post: true }));
+    await queue.enqueue(intent('saved', { post: true, documentId: 'doc-1' }));
+    await queue.setPost('waiting', mine, false);
+    await queue.setPost('saved', mine, false);
+    await queue.setPost('gone', mine, false);
+    expect((await queue.list()).map((row) => [row.id, row.post])).toEqual([['waiting', false], ['saved', true]]);
+  });
+
   it('takes every matching row off at sign-out, a saved one that still waits to be posted included', async () => {
     const { queue } = setup();
     await queue.enqueue(intent('waiting'));

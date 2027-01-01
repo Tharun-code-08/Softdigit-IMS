@@ -52,10 +52,10 @@ export default function EditCustomerScreen() {
         throw error;
       }
     },
-    onSaved: (saved) => {
+    onSaved: (saved, screenOpen) => {
       void queryClient.invalidateQueries({ queryKey: customerKeys.all });
       showToast(saved.via === 'send' ? `${saved.result.customerName} added` : 'Customer added');
-      router.replace(`/customers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/customers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
   const locked = !id && create.locked;

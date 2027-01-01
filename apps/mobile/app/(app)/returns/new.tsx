@@ -59,11 +59,11 @@ export default function NewCustomerReturnScreen() {
   const save = useSaveOnce<{ request: CreateCustomerReturnPayload; shown: Shown }, CustomerReturn>({
     form: 'customer-return-new',
     send: (body, key) => create.mutateAsync({ key, payload: body.request }),
-    onSaved: (saved) => {
+    onSaved: (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       showToast('Return saved as draft');
-      router.replace(`/returns/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/returns/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
   const locked = save.locked;

@@ -62,11 +62,16 @@ export default function PasswordScreen() {
             <Button label="Change password" size="lg" loading={busy} onPress={submit} />
           </Card>
 
-          <Subtitle>No password yet?</Subtitle>
-          <Card style={styles.card}>
-            <Muted>If you made your account with Google or your number, set a password with a code sent to {email || 'your email'}.</Muted>
-            <Button label="Set a password by email" variant="secondary" onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email } } as never)} />
-          </Card>
+          {/* The code goes by email: an account made with a number has none to send it to. */}
+          {email ? (
+            <>
+              <Subtitle>No password yet?</Subtitle>
+              <Card style={styles.card}>
+                <Muted>If you made your account with Google or your number, set a password with a code sent to {email}.</Muted>
+                <Button label="Set a password by email" variant="secondary" onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email } } as never)} />
+              </Card>
+            </>
+          ) : null}
         </ScrollView>
       </KeyboardAvoider>
     </Screen>

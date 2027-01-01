@@ -10,6 +10,7 @@ import { usePostStockTransfer, useStockTransfer } from '@/hooks/use-stock-moveme
 import { useShops } from '@/hooks/use-shops';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
+import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
 import { showToast } from '@/components/Toast';
@@ -41,7 +42,10 @@ export default function StockTransferDetailScreen() {
               await post.mutateAsync(transfer.id);
               showToast('Transfer posted. Stock moved.');
             } catch (err) {
-              Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this transfer.'));
+              const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
+              if (end === 'done') showToast('Transfer posted. Stock moved.');
+              else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
+              else Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this transfer.'));
             }
           },
         },

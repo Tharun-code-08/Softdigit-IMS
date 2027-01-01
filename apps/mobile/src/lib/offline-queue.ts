@@ -189,7 +189,8 @@ export class OfflineQueue {
   /** Adds a row. With `replaces`, the refused row it corrects is taken out in the same write. */
   enqueue(operation: OfflineOperation, options: { replaces?: string } = {}) {
     return this.serial(async () => {
-      let existing = await this.list();
+      // A deleted document is never sent, so the same one saved again takes its place.
+      let existing = (await this.list()).filter((row) => !(row.id === operation.id && row.discardedAt));
       if (existing.some((row) => row.id === operation.id)) throw new Error('Operation already queued');
       if (options.replaces) {
         const old = existing.find((row) => row.id === options.replaces);
@@ -205,6 +206,20 @@ export class OfflineQueue {
       const rows = [...unsent, ...done, ...deleted];
       if (unsent.length >= 500) throw new Error('Offline queue full; reconcile existing operations first');
       rows.push(JSON.parse(JSON.stringify(operation)) as OfflineOperation);
+      await this.write(rows);
+    });
+  }
+
+  /**
+   * The same document saved again with the other button: the latest choice of posting counts while the server is not
+   * known to hold it. Once saved, what was asked stands, as its post may be on its way.
+   */
+  setPost(id: string, mine: (row: OfflineOperation) => boolean, post: boolean) {
+    return this.serial(async () => {
+      const rows = await this.list();
+      const row = rows.find((item) => item.id === id && mine(item));
+      if (!row || row.documentId || !isUnsent(row)) return;
+      row.post = post;
       await this.write(rows);
     });
   }

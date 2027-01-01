@@ -40,6 +40,7 @@ import { useSerialsOn } from '@/hooks/use-serials';
 import {
   addToReceipt,
   enteredOf,
+  keepsEnteredLines,
   lineErrors,
   receiptBody,
   receiptFormFromPayload,
@@ -152,6 +153,8 @@ export default function NewGoodsReceiptScreen() {
   // Raised when a kept entry is thrown away, so that the order's lines are filled in again.
   const [refill, setRefill] = useState(0);
   const prefilled = useRef('');
+  // "Not against a purchase order" was tapped: what a correction brought with it is no longer for its order.
+  const leftOrder = useRef(false);
 
   // What is being entered is kept on the device: one for receipts without an order, one per order, one per correction.
   const draftName = queued ? `goods-receipt:queued:${queued}` : !poId ? 'goods-receipt' : po ? `goods-receipt:order:${poId}` : null;
@@ -220,7 +223,10 @@ export default function NewGoodsReceiptScreen() {
     }
     if (!draft.ready || (queued && !seeded) || prefilled.current === `${po.id}:${refill}`) return;
     prefilled.current = `${po.id}:${refill}`;
-    const keep = draft.restored || !!queued;
+    // A refused receipt that had no order keeps its lines under the one picked now.
+    const itsOrder = (stuck?.payload as { purchaseOrderId?: string } | undefined)?.purchaseOrderId;
+    const otherOrder = leftOrder.current || Boolean(itsOrder && itsOrder !== po.id);
+    const keep = keepsEnteredLines(lines.length, draft.restored, queued ? { otherOrder } : null);
     // Nothing was kept, so this is a new receipt with a key of its own.
     if (!keep) setIdempotencyKey(newIdempotencyKey());
 
@@ -395,7 +401,8 @@ export default function NewGoodsReceiptScreen() {
       // The phone cannot change a saved draft: a missing date is added on the website.
       const dateHint = /expiry date is required/i.test(saved.postError ?? '') ? ' Add the date to this draft on the website.' : '';
       if (mode === 'post' && !saved.posted) Alert.alert('Saved as a draft', `${name} was not posted: ${saved.postError ?? 'open it and post it.'}${dateHint}`);
-      else showToast(mode === 'post' ? `${name} saved and posted. Stock updated.` : `${name} saved as draft`);
+      // Saved as a draft after "Save & Post" was already on its way: what really became of it is said.
+      else showToast(saved.posted ? `${name} saved and posted. Stock updated.` : saved.postError ? `${name} saved. ${saved.postError}` : `${name} saved as draft`);
       router.replace(`/goods-receipts/${saved.documentId}` as Href);
     } catch (err) {
       if (err instanceof QueuedOfflineError) {
@@ -488,6 +495,7 @@ export default function NewGoodsReceiptScreen() {
                   size="sm"
                   onPress={() => {
                     // Leaving the order starts a plain receipt again.
+                    leftOrder.current = true;
                     router.setParams({ poId: undefined });
                     set({ lines: [], supplierName: '' });
                   }}

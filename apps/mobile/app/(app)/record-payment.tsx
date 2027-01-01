@@ -155,6 +155,17 @@ export default function RecordPaymentScreen() {
     save.again();
   }
 
+  /** After "Start a new one": nothing of that payment stays to be sent by one tap, and what is open is read again. */
+  async function startOver(): Promise<void> {
+    // The open amount is not filled in again: the one on screen may be from before that payment.
+    prefilled.current = true;
+    sentAmount.current = null;
+    setProblems({});
+    await draft.clear();
+    setForm(emptyForm(today));
+    void refreshMoney();
+  }
+
   const title = side === 'customer' ? 'Receive payment' : 'Pay supplier';
   const methodChoices = modes.length ? modes.map((m) => m.name) : QUICK_METHODS;
   const wrong: PaymentProblems = { ...paymentFieldProblems(save.refusal?.fields ?? {}), ...problems };
@@ -207,7 +218,7 @@ export default function RecordPaymentScreen() {
         <>
           {message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}
           {save.unknown ? (
-            <UnknownSavePanel save={save} what="payment" />
+            <UnknownSavePanel save={save} what="payment" onStartOver={startOver} />
           ) : (
             <>
               <Button label="Save payment" size="lg" loading={save.busy} disabled={!save.ready || !draft.ready || modesQuery.isLoading || !doc} onPress={() => void submit()} />

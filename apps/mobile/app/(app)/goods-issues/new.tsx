@@ -327,7 +327,8 @@ export default function NewGoodsIssueScreen() {
       await resetForm();
       const name = saved.documentNumber ?? 'Goods issue';
       if (mode === 'post' && !saved.posted) Alert.alert('Saved as a draft', `${name} was not posted: ${saved.postError ?? 'open it and post it.'}`);
-      else showToast(mode === 'post' ? `${name} created and posted` : `${name} saved as draft`);
+      // Saved as a draft after "Create and post" was already on its way: what really became of it is said.
+      else showToast(saved.posted ? `${name} created and posted` : saved.postError ? `${name} saved. ${saved.postError}` : `${name} saved as draft`);
       router.replace(`/goods-issues/${saved.documentId}` as Href);
     } catch (err) {
       if (err instanceof QueuedOfflineError) {
