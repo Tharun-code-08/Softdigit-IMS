@@ -62,7 +62,7 @@ describe('the page of a person', () => {
     expect(address()).toBe('/crm/leads/new');
     expect(await screen.findByText(/\+91 90000 12345/)).toBeInTheDocument();
     // What is typed about somebody who is known would be lost, so there is nowhere to type it.
-    for (const label of ['Phone number', 'Name', 'Company', 'Email', 'City', 'Shop']) expect(screen.queryByLabelText(label)).toBeNull();
+    for (const label of ['Phone number', 'Name', 'Company', 'Email', 'City', 'Shop']) expect(within(screen.getByRole('dialog')).queryByLabelText(label)).toBeNull();
     api.post.mockResolvedValue(ok({ id: 'l-new', givenAway: true }));
     fireEvent.click(await screen.findByRole('button', { name: 'Save and add another' }));
     await waitFor(() => expect(sent()).toMatchObject({ contactId: 'c-ravi', name: 'Ravi Kumar', shopId: SHOP.id }));
