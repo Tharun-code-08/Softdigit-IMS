@@ -15,6 +15,8 @@ export type HrSender = {
    * all of it.
    */
   send: <T>(about: readonly string[], request: HrRequest) => Promise<{ data: T } | null>;
+  /** The same around a request that `work` sends by itself, such as one that is answered with a file (lib/hr/fetch-file). */
+  around: <T>(about: readonly string[], work: () => Promise<T>) => Promise<{ data: T } | null>;
   /** From the tap until the pages are read again: nothing else can be sent about it meanwhile. */
   isBusy: (about: string) => boolean;
   /** Anything at all is under way. */
@@ -34,7 +36,7 @@ export function useHrSender(changed: readonly QueryKey[] = CHANGED): HrSender {
   const underWay = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
 
-  async function send<T>(about: readonly string[], { method, path, body, params, preview, timeoutMs: timeout }: HrRequest): Promise<{ data: T } | null> {
+  async function around<T>(about: readonly string[], work: () => Promise<T>, { preview }: Pick<HrRequest, 'preview'> = {}): Promise<{ data: T } | null> {
     // Two quick taps come before anything is drawn again, so the state alone would let the second one through.
     if (about.some((one) => underWay.current.has(one))) return null;
     if (!isOnline()) throw new NotSentError(NO_SIGNAL_WORDS);
@@ -45,8 +47,7 @@ export function useHrSender(changed: readonly QueryKey[] = CHANGED): HrSender {
       setBusy(new Set(underWay.current));
     };
     try {
-      const { data } = await api.request<unknown>({ url: path, method: method ?? 'POST', data: method === 'DELETE' ? body : body ?? {}, params, ...(timeout ? { timeout } : {}) });
-      return { data: unwrapData<T>(data) };
+      return await work().then((data) => ({ data }));
     } finally {
       // Also after a refusal: then somebody else has often decided.
       if (preview) done();
@@ -54,7 +55,13 @@ export function useHrSender(changed: readonly QueryKey[] = CHANGED): HrSender {
     }
   }
 
-  return { send, isBusy: (about) => busy.has(about), busy: busy.size > 0 };
+  const send = <T>(about: readonly string[], { method, path, body, params, preview, timeoutMs: timeout }: HrRequest) =>
+    around<T>(about, async () => {
+      const { data } = await api.request<unknown>({ url: path, method: method ?? 'POST', data: method === 'DELETE' ? body : body ?? {}, params, ...(timeout ? { timeout } : {}) });
+      return unwrapData<T>(data);
+    }, { preview });
+
+  return { send, around: (about, work) => around(about, work), isBusy: (about) => busy.has(about), busy: busy.size > 0 };
 }
 
 type LineId = Pick<HrApproval, 'kind' | 'id'>;
@@ -67,7 +74,7 @@ export type HrAnswers = {
 };
 
 /** The answers to lines, by what sends them. A page that sends more than answers shares its sender with them. */
-export const answersBy = ({ send, isBusy }: HrSender): HrAnswers => ({
+export const answersBy = ({ send, isBusy }: Pick<HrSender, 'send' | 'isBusy'>): HrAnswers => ({
   send: async (line, request) => {
     const sent = await send<unknown>([lineKey(line)], request);
     return sent && outcomeOf(request, sent.data);

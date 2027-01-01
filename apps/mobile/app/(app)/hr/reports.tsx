@@ -9,10 +9,14 @@ import { EmptyState, Screen } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrAddress } from '@/hooks/use-hr-address';
 import { useHrAttendanceOn } from '@/hooks/use-hr-approvals';
+import { usePayRights, usePaySetup } from '@/hooks/use-hr-payroll';
 import { useHrDaysReport, useHrJoinersLeavers, useHrPeopleReport } from '@/hooks/use-hr-reports';
 import { useHrSettingKeys } from '@/hooks/use-hr-setup';
 import { ID } from '@/lib/hr/address';
 import { companyToday, isRealDay } from '@/lib/hr/clock';
+import { payReportPath } from '@/lib/hr/hr-pages';
+import { openHrAddress } from '@/lib/hr/open-page';
+import { PAY_REPORT_NAMES, PAY_REPORTS } from '@/lib/hr/pay-report-text';
 import {
   dayMissingText, daysColumns, isAboutAttendance, JOINERS_COLUMNS, notStartedText, peopleColumns, periodIn, periodProblem, REPORT_NAMES, REPORT_WORDS, REPORTS, type DaysReport, type ReportName,
 } from '@/lib/hr/report-text';
@@ -41,6 +45,15 @@ function Reports() {
   /** The order belongs to one report: another one has other columns. */
   const [order, setOrder] = useState<{ of: ReportName; sort: Sort }>({ of: report, sort: AS_SENT });
 
+  const { sees } = usePayRights();
+  const hasPayReports = !!usePaySetup('', sees).data && sees;
+  /** Those about pay have a page of their own, with months of their own, so they do not take the period with them. */
+  function show(next: string) {
+    const aboutPay = PAY_REPORT_NAMES.find((name) => name === next);
+    if (aboutPay) openHrAddress(payReportPath(aboutPay));
+    else change({ report: next });
+  }
+
   const has = (name: ReportName) => name === report || (isAboutAttendance(name) ? attendance.data === true : hasJobs);
   const page: ReportPage = {
     asked: { ...period, shopId },
@@ -59,7 +72,12 @@ function Reports() {
   return (
     <>
       <Stack.Screen options={{ title: REPORTS[report].title }} />
-      <FilterChips value={report} onChange={(next) => change({ report: next })} options={REPORT_NAMES.filter(has).map((name) => ({ value: name, label: REPORTS[name].tab }))} />
+      <FilterChips
+        value={report}
+        onChange={show}
+        options={[...REPORT_NAMES.filter(has).map((name) => ({ value: name, label: REPORTS[name].tab })), ...(hasPayReports ? PAY_REPORT_NAMES.map((name) => ({ value: name, label: PAY_REPORTS[name].title })) : [])]}
+        keepsChosenInView
+      />
       {report === 'joiners-and-leavers' ? <JoinersReport page={page} /> : (
         <HrAttendanceOnly>{report === 'attendance' ? <PeopleReport page={page} /> : <LateOrAbsentReport key={report} report={report} page={page} />}</HrAttendanceOnly>
       )}

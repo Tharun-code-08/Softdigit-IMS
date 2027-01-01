@@ -29,6 +29,8 @@ export function useHrMoneyAccount({ how, date, isNeeded = true }: { how: MoneyHo
     },
     /** False: nobody can know yet whether something is asked. */
     isReady: !isNeeded || data !== undefined,
+    /** The first day of the books. */
+    startsOn: data?.startsOn ?? null,
     /** The accounts did not load. */
     retry: isNeeded && isError && data === undefined ? () => void refetch() : null,
     wrong,

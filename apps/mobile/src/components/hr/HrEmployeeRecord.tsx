@@ -76,8 +76,9 @@ function Pages({ employee, job, login, documents, sees: { canChange, canEdit, ca
 }) {
   const { id, name } = employee;
   const to = (tab: string) => employeePath(id, tab);
-  // In a company with the new payroll the pay has pages of its own.
-  const hasSalary = !!usePayStart(canSeePay).data && canSeePay;
+  // In a company with the new payroll the pay has pages of its own. Undefined while nobody knows which one it has: then none of its rows is there.
+  const pay = usePayStart(canSeePay);
+  const payroll = !canSeePay || pay.data === undefined ? undefined : pay.data === null ? 'BEFORE' : 'NEW';
   const leave = useHrLeaveOn(canEdit);
   const attendance = useHrAttendanceOn();
   const notice = useHrNoticeOn(canChange);
@@ -87,17 +88,17 @@ function Pages({ employee, job, login, documents, sees: { canChange, canEdit, ca
   const rows: (HomeRow | false)[] = [
     canChange && (!!job.data || job.isError) && { title: 'Job history', to: to('job') },
     canEdit && leave.data?.available === true && leave.data.from !== null && { title: 'Leave', to: to('leave') },
-    hasSalary && { title: 'Salary', to: to('salary') },
-    hasSalary && { title: 'Payslips', to: to('payslips') },
+    payroll === 'NEW' && { title: 'Salary', to: to('salary') },
+    payroll === 'NEW' && { title: 'Payslips', to: to('payslips') },
     // Who sees the pay stands on the record itself here.
-    (canSeeBank || (canSeePay && !hasSalary)) && { title: canSeeBank ? 'Bank and pay' : 'Pay', to: to('bank') },
-    canSeePay && !hasSalary && { title: 'Pay structure', to: `/hr/payroll/structures?employee=${encodeURIComponent(id)}` },
+    (canSeeBank || payroll === 'BEFORE') && { title: canSeeBank ? 'Bank and pay' : 'Pay', to: to('bank') },
+    payroll === 'BEFORE' && { title: 'Pay structure', to: `/hr/payroll/structures?employee=${encodeURIComponent(id)}` },
     canSeeBank && (!!documents.data || documents.isError) && { title: 'Documents', to: to('documents') },
     hasLoginPage && { title: 'Login and phones', status: !hasLogin ? undefined : login.data?.phoneWaiting ? 'new-phone' : state && APP_ACCESS[state], to: to('login') },
     canChange && { title: 'Change history', to: to('history') },
   ];
   const shown = rows.filter((row) => row !== false);
-  const failed = [job, login, documents, leave, attendance, notice].filter((part) => part.isError && part.data === undefined);
+  const failed = [job, login, documents, pay, leave, attendance, notice].filter((part) => part.isError && part.data === undefined);
   if (shown.length === 0 && failed.length === 0) return null;
   return (
     <HrSection title={`More about ${name}`}>

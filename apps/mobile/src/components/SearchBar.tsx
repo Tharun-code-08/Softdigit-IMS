@@ -9,13 +9,16 @@ export function SearchBar({
   placeholder = 'Search…',
   initial = '',
   onSearch,
+  onSubmit,
   debounceMs = SEARCH.DEBOUNCE_MS,
   style,
 }: {
   placeholder?: string;
   /** What is searched for already, such as by a link. When it changes from outside, it takes the place of what is typed. */
   initial?: string;
-  onSearch: (term: string) => void;
+  onSearch?: (term: string) => void;
+  /** Once the search key of the keyboard is pressed: for a search whose results stand on another page. */
+  onSubmit?: (term: string) => void;
   debounceMs?: number;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -31,7 +34,7 @@ export function SearchBar({
   useEffect(() => {
     if (debouncedText === lastReported.current) return;
     lastReported.current = debouncedText;
-    report.current(debouncedText);
+    report.current?.(debouncedText);
   }, [debouncedText]);
   useEffect(() => {
     // The page may have left out the spaces around what was typed.
@@ -43,7 +46,7 @@ export function SearchBar({
   const clear = useCallback(() => {
     setText('');
     lastReported.current = '';
-    report.current('');
+    report.current?.('');
   }, []);
 
   return (
@@ -66,6 +69,7 @@ export function SearchBar({
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"
+        onSubmitEditing={() => onSubmit?.(text.trim())}
       />
       {text.length > 0 ? (
         <Pressable onPress={clear} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">

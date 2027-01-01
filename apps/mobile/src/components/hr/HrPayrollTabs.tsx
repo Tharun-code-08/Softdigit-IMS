@@ -1,10 +1,9 @@
-import { router, useIsFocused, type Href } from 'expo-router';
+import { useIsFocused } from 'expo-router';
 import { FilterChips } from '@/components/FilterChips';
 import { useAskedMonth, useChangesWait, useCovers, usePayChanges, usePayRights } from '@/hooks/use-hr-payroll';
-import { hrRouteFor } from '@/lib/hr/hr-links';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { openHrAddress, replaceHrAddress } from '@/lib/hr/open-page';
 import type { PaySetup } from '@/lib/hr/pay-types';
-import { keepsTabs, payrollTabs, tabChips, type PayrollTab } from '@/lib/hr/payroll-pages';
+import { keepsTabs, payrollTabs, type PayrollTab } from '@/lib/hr/payroll-pages';
 
 /**
  * The pages of payroll beside each other, as on the website. HrPayrollGate puts them over a page. `setup`: null in a company without the new
@@ -24,9 +23,8 @@ export function HrPayrollTabs({ tab, setup }: { tab: PayrollTab; setup: PaySetup
   function show(next: string) {
     const chosen = tabs.find((one) => one.tab === next);
     if (!chosen || chosen.tab === tab) return;
-    const route = hrRouteFor(chosen.to);
-    if (route && keepsTabs(chosen.tab)) router.replace(route as Href);
+    if (keepsTabs(chosen.tab)) replaceHrAddress(chosen.to);
     else openHrAddress(chosen.to);
   }
-  return <FilterChips value={tab} onChange={show} options={tabChips(tabs)} keepsChosenInView />;
+  return <FilterChips value={tab} onChange={show} options={tabs.map(({ tab: one, label }) => ({ value: one, label }))} keepsChosenInView />;
 }

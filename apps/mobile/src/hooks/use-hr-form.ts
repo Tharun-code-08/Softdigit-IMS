@@ -7,8 +7,11 @@ import { hasChanges, onNewerRecord, valuesOf, withTyped } from '@/lib/hr/form-va
 import { noAnswerText, saveProblem } from '@/lib/hr/save-problem';
 import { useAuthStore } from '@/store/authStore';
 
-const askToDiscard = () =>
-  confirmAction({ title: 'Discard unsaved changes?', message: 'What you typed here is not saved.', confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', tone: 'danger' });
+/** `mayBeSaved`: the last press got no answer, so nobody can say that it is not saved. */
+const askToDiscard = (mayBeSaved: boolean) =>
+  confirmAction(mayBeSaved
+    ? { title: 'Leave without an answer?', message: 'No answer came back the last time, so it may be saved already. Look whether it is there before you enter it again.', confirmLabel: 'Leave', cancelLabel: 'Keep editing' }
+    : { title: 'Discard unsaved changes?', message: 'What you typed here is not saved.', confirmLabel: 'Discard changes', cancelLabel: 'Keep editing', tone: 'danger' });
 const askToRepeat = () =>
   confirmAction({ title: 'Save it again?', message: 'No answer came back the last time, so it may be there already. Look in the list first, or it can be there twice.', confirmLabel: 'Save again', cancelLabel: 'Go back' });
 
@@ -48,7 +51,7 @@ export function useHrForm<T extends object>({ start, isTakenOnce, read, fields =
   const isSignedIn = useAuthStore((s) => s.accessToken !== null);
   const letGo = usePreventRemove(isSignedIn && (isChanged || sending), ({ repeat }) => {
     if (sending) return;
-    void askToDiscard().then((isSure) => {
+    void askToDiscard(unknown).then((isSure) => {
       if (!isSure) return;
       setDone(true);
       repeat();
@@ -121,7 +124,7 @@ export function useHrForm<T extends object>({ start, isTakenOnce, read, fields =
     },
     /** For the back button of a window and its "Go back": asks first when something would be lost. */
     close: async (onClose: () => void): Promise<void> => {
-      if (sending || (isChanged && !(await askToDiscard()))) return;
+      if (sending || (isChanged && !(await askToDiscard(unknown)))) return;
       setDone(true);
       onClose();
     },

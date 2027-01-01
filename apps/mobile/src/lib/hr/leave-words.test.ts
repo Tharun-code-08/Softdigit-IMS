@@ -65,7 +65,7 @@ describe('leave has the words of the website', () => {
     ['leave/YearEndPage.tsx', [YEAR_WORDS.about, YEAR_WORDS.notHere, ...[YEAR_WORDS.CHANGE, YEAR_WORDS.CONFIRM].flatMap((words) => Object.values(words))]],
     ['leave/OpeningImportPage.tsx', [...IMPORT_WORDS.template.split(/ \d+ /), IMPORT_WORDS.file, IMPORT_WORDS.correct, IMPORT_WORDS.warnings, ...IMPORT_WORDS.changed.split(/\. (?=Nothing)|\.$/), saveQuestion(2).message, saveQuestion(2).confirmLabel]],
     ['settings/settings-text.ts', [...Object.values(SETTING_ABOUT).flatMap((words) => Object.values(words)), ...FORMS.flatMap((form) => (form.kind === 'CHOICES' ? form.choices.map(({ body }) => body) : [])), sinceText({ from: null, by: null })]],
-    ['settings/SettingDialogs.tsx', FORMS.flatMap((form) => (form.kind === 'LIST' ? [form.label, ...form.warning.split(/(?<=leave|closed)\. /)] : [form.fromHint]))],
+    ['settings/SettingDialogs.tsx', FORMS.flatMap((form) => (form.kind === 'LIST' ? [form.label, ...form.warning.split(/(?<=leave|closed)\. /)] : 'fromHint' in form ? [form.fromHint] : []))],
     ['settings/SettingCard.tsx', [closedNote('CLOSE_FROM'), closedNote('LEAVE_FROM')]],
     ['leave/LeaveTabs.tsx', leaveTabs(true).filter(({ label }) => label !== 'Who is away').flatMap(({ address, label }) => [address, label])],
     ['leave/PersonLeaveDrawer.tsx', [lateText(2).replace('2 days ', ''), ...balanceNotes({ typeId: 'casual', name: '', shortName: '', kind: 'CASUAL', left: 1, creditedThisYear: 1, fromLastYear: null }).map((text) => text.replace('1 ', ''))]],

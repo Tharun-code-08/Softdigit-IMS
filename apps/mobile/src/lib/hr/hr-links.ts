@@ -1,7 +1,7 @@
 import { DAY, ID, MONTH, PERSON_AND_DAY } from '@/lib/hr/address';
 import { HR_APPROVAL_KINDS } from '@/lib/hr/approval-counts';
 import { GROUP_NAMES } from '@/lib/hr/attendance-day';
-import { DUE_KINDS } from '@/lib/hr/due-text';
+import { DUE_ID, DUE_KINDS } from '@/lib/hr/due-text';
 import { HR_HISTORY_KINDS } from '@/lib/hr/history-types';
 import { OPEN_KINDS } from '@/lib/hr/month-types';
 import { NOTICE_STATES } from '@/lib/hr/notice-types';
@@ -12,7 +12,8 @@ import { SELFIE_SHOWS } from '@/lib/hr/selfie-check';
 
 /**
  * The HR pages of this app, by their address on the website. The cards of HR home, the setup list, the notices and every
- * other link ask here, so a new page of this app is one more line. An HR page that is not here opens on the website.
+ * other link ask here, so a new page of this app is one more line. hr-links.test.ts holds the routes to the files in app/(app)/hr. An address that is not
+ * here comes from a newer server, and opens on the website.
  */
 type Page = {
   address: RegExp;
@@ -30,8 +31,6 @@ const typedIn = (ask: Ask, name: string) => {
   const typed = ask(name, TYPED);
   return typed && encodeURIComponent(typed);
 };
-/** What the company owes for a month, a half-year or a year, such as PF-2027-01. */
-const DUE = /^[A-Z]{2,20}-20\d\d-(0[1-9]|1[0-2])$/;
 /** The salary register and the cost by shop are one page here. Their period is in months. */
 const payReportRoute = (report: PayReport) => (ask: Ask) =>
   withQuery('/hr/pay-report', { report, from: ask('from', MONTH), to: ask('to', MONTH), shop: ask('shop', ID), search: typedIn(ask, 'search') });
@@ -90,7 +89,7 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/setup$/, route: (ask) => withQuery('/hr/setup', { show: ask('show', ['Still open']) && 'open' }) },
 
   // Staff records. The form and the import come before the record: their addresses look like one.
-  { address: /^\/hr\/employees$/, route: (ask) => withQuery('/hr/employees', { status: ask('status', ['ACTIVE', 'ON_NOTICE', 'EXITED']), department: ask('department', ID), rows: ask('rows', ['inactive', 'all']) }) },
+  { address: /^\/hr\/employees$/, route: (ask) => withQuery('/hr/employees', { status: ask('status', ['ACTIVE', 'ON_NOTICE', 'EXITED']), department: ask('department', ID), rows: ask('rows', ['inactive', 'all']), search: typedIn(ask, 'search') }) },
   { address: /^\/hr\/employees\/new$/, route: () => '/hr/employee-form' },
   { address: /^\/hr\/employees\/import$/, route: () => '/hr/employee-import' },
   { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})\/edit$/, route: (_ask, id) => withQuery('/hr/employee-form', { id }) },
@@ -113,7 +112,7 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/payroll\/changes$/, route: () => '/hr/pay-changes' },
   { address: /^\/hr\/advances$/, route: (ask) => only('/hr/pay-advance', { id: ask('open', ID) }) ?? withQuery('/hr/pay-advances', { show: ask('show', ['all']) }) },
   // Payroll: the setup, the dues and the reports.
-  { address: /^\/hr\/statutory$/, route: (ask) => only('/hr/pay-due', { id: ask('open', DUE) }) ?? withQuery('/hr/pay-dues', { kind: ask('kind', Object.keys(DUE_KINDS)) }) },
+  { address: /^\/hr\/statutory$/, route: (ask) => only('/hr/pay-due', { id: ask('open', DUE_ID) }) ?? withQuery('/hr/pay-dues', { kind: ask('kind', Object.keys(DUE_KINDS)) }) },
   { address: /^\/hr\/reports\/salary-register$/, route: payReportRoute('salary-register') },
   { address: /^\/hr\/reports\/cost-by-shop$/, route: payReportRoute('cost-by-shop') },
   { address: /^\/hr\/payroll\/components$/, route: () => '/hr/pay-parts' },
@@ -126,35 +125,6 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/settings\/departments$/, route: (ask) => withQuery('/hr/departments', { archived: ask('archived', ['yes']) }) },
   { address: /^\/hr\/settings\/roles$/, route: () => '/hr/roles' },
 ];
-
-/**
- * Pages of payroll whose address is agreed and that are not built yet: a link to one opens on the website. Whoever builds a page takes its
- * line out, and every link to it opens here. hr-links.test.ts holds this list to the files in app/(app)/hr.
- */
-export const NOT_BUILT: ReadonlySet<string> = new Set([
-  // The runs.
-  '/hr/payroll-run',
-  '/hr/payslip',
-  '/hr/payroll-leaver',
-  '/hr/payroll-trial',
-  // The pay of people.
-  '/hr/employee-salary',
-  '/hr/employee-payslips',
-  '/hr/employee-bank',
-  '/hr/pay-structures',
-  '/hr/pay-covers',
-  '/hr/pay-changes',
-  '/hr/pay-advances',
-  '/hr/pay-advance',
-  // The setup, the dues and the reports.
-  '/hr/pay-dues',
-  '/hr/pay-due',
-  '/hr/pay-report',
-  '/hr/pay-parts',
-  '/hr/pay-setup',
-  '/hr/pay-opening',
-  '/hr/pay-opening-import',
-]);
 
 /** The tabs of a record are pages of their own here. Any other tab is the record itself, as on the website. */
 function employeeRoute(ask: Ask, id: string): string {
@@ -193,14 +163,8 @@ export function isHrLink(link: unknown): boolean {
   return typeof link === 'string' && /^\/hr(?:[/?#]|$)/.test(link.trim());
 }
 
-/** The page of this app for an HR address of the website, or null when it has none yet. */
+/** The page of this app for an HR address of the website. Null when it has none, such as for a page of a newer server. */
 export function hrRouteFor(link: string): string | null {
-  const route = agreedRouteFor(link);
-  return route !== null && NOT_BUILT.has(route.split('?')[0]) ? null : route;
-}
-
-/** The same, also for a page that is agreed and not built yet. Only for the tests: nothing may open it. */
-export function agreedRouteFor(link: string): string | null {
   const [address, query = ''] = link.trim().split('#')[0].split('?');
   const said = new Map(query.split('&').map((part) => {
     const [name, value = ''] = part.split('=');

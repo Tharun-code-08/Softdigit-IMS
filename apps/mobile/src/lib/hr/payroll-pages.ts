@@ -1,4 +1,3 @@
-import { hrRouteFor } from '@/lib/hr/hr-links';
 import { coversPath } from '@/lib/hr/hr-pages';
 import type { HrRight } from '@/lib/hr/hr-rights';
 
@@ -41,8 +40,6 @@ export function payrollTabs({ hasNew, isOwner, changesWait, waiting, openCovers,
     line('/hr/payroll/setup', 'Pay setup'),
   ];
 }
-/** A page that this app does not have yet says so. */
-export const tabChips = (tabs: readonly PayrollTabLine[]) => tabs.map(({ tab, label, to }) => ({ value: tab, label: hrRouteFor(to) ? label : `${label}, on the website` }));
 /** The reports have tabs of their own in place of these, on the website too. So going back from them leads to payroll. */
 export const keepsTabs = (tab: PayrollTab) => tab !== '/hr/reports/salary-register';
 

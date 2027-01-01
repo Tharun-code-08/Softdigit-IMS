@@ -25,6 +25,12 @@ describe('a file of the server', () => {
     expect(h.request).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'GET', data: undefined }));
   });
 
+  it('has another name only when that of the server cannot be read', async () => {
+    const asked = { path: '/payroll/runs/r1/payment-file', method: 'POST', otherwise: 'salaries-2027-01-file-2.xlsx' } as const;
+    h.request.mockResolvedValueOnce({ data, headers: { 'content-disposition': 'attachment; filename="salaries-2027-01-leaver-7-run1-file-2.xlsx"' } }).mockResolvedValueOnce({ data, headers: {} });
+    expect([(await fetchHrFile(asked)).name, (await fetchHrFile(asked)).name]).toEqual(['salaries-2027-01-leaver-7-run1-file-2.xlsx', 'salaries-2027-01-file-2.xlsx']);
+  });
+
   it('is not asked for without a connection', async () => {
     setOnlineForTests(false);
     await expect(fetchHrFile({ path: '/employee-import/template' })).rejects.toThrow('Cannot reach the server.');

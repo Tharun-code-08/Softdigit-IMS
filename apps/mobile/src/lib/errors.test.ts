@@ -96,6 +96,13 @@ describe('describeError', () => {
     for (const other of [body, pdf, '{ not json', '<html>', null, undefined]) expect(readableBody(other)).toBe(other);
   });
 
+  it('reads a refusal as bytes that names everybody of a large company', () => {
+    const people = Array.from({ length: 2_000 }, (_, at) => ({ employeeId: `e${at}`, name: 'Asha Rao', text: 'The account number of Asha Rao cannot be read. Enter the account again.' }));
+    const data = new TextEncoder().encode(JSON.stringify({ success: false, error: { code: 'FILE_NOT_READY', message: '2000 people cannot stand in the file.', details: { people } } })).buffer;
+    expect(describeError({ response: { status: 409, data } })).toMatchObject({ code: 'FILE_NOT_READY', message: '2000 people cannot stand in the file.' });
+    expect(refusalDetails({ response: { status: 409, data } }).people).toEqual(people);
+  });
+
   it('reads what a refusal says beside its words', () => {
     expect(refusalDetails(answer(400, { message: 'Write why.', details: { field: 'reason' } }))).toEqual({ field: 'reason' });
     for (const error of [answer(400, { details: [{ path: 'name', message: 'Too long' }] }), answer(400, {}), new Error('x'), null]) expect(refusalDetails(error)).toEqual({});

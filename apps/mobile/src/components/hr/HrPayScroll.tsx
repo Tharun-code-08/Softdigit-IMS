@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from 'react';
-import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
+import { useState, type ReactNode, type RefObject } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, type ScrollViewInstance } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { colors, spacing } from '@/theme';
 
-/** What stands on a page of payroll that is no list, below the tabs of HrPayrollGate. A pull reads all of payroll again. */
-export function HrPayScroll({ children }: { children: ReactNode }) {
+/** What stands on a page of payroll that is no list, below the tabs of HrPayrollGate. A pull reads all of payroll again. `scroller`: for a page that leads to a part of itself. */
+export function HrPayScroll({ children, scroller }: { children: ReactNode; scroller?: RefObject<ScrollViewInstance | null> }) {
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   // Not what a query says: that is true too while it reads again by itself.
@@ -18,6 +18,7 @@ export function HrPayScroll({ children }: { children: ReactNode }) {
   }
   return (
     <ScrollView
+      ref={scroller}
       keyboardShouldPersistTaps="handled"
       // The last card stays clear of the navigation bar of the phone.
       contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl }]}

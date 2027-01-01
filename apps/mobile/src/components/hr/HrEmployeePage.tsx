@@ -19,8 +19,12 @@ import { employeePage } from '@/lib/hr/hr-pages';
 import type { HrRight } from '@/lib/hr/hr-rights';
 import { colors, radius, spacing, typography } from '@/theme';
 
+/** For whoever sees pay and may not see the staff: a role can have the one without the other. */
+export const STAFF_ONLY = 'Staff records are for the people who may see them.';
+
 /** A page about one person of the staff, whose `id` stands in the address. What a window over it needs stands in `children`. */
-export function HrEmployeePage({ needs = 'employee:read', refused = 'Staff records are for the people who may see them.', children }: {
+export function HrEmployeePage({ needs = 'employee:read', refused = STAFF_ONLY, children }: {
+  /** Besides the right to see the staff, without which the server does not say whom the page is about. */
   needs?: HrRight;
   /** For whoever does not have the right. */
   refused?: string;
@@ -28,7 +32,7 @@ export function HrEmployeePage({ needs = 'employee:read', refused = 'Staff recor
 }) {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const { holds } = useHrRights();
-  if (!holds(needs)) return <Screen><EmptyState icon="lock-closed-outline" message={refused} /></Screen>;
+  if (!holds(needs) || !holds('employee:read')) return <Screen><EmptyState icon="lock-closed-outline" message={holds(needs) ? STAFF_ONLY : refused} /></Screen>;
   if (!id) return <Screen><EmptyState icon="people-outline" message="This link does not name a person. Open the person from Employees." /></Screen>;
   return <Loaded key={id} id={id}>{children}</Loaded>;
 }

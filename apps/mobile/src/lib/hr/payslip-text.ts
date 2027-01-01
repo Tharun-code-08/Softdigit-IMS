@@ -27,7 +27,8 @@ export function releaseText({ released, version, file, opened }: PayslipRelease)
 /** Without the name of the person: the file is seen wherever it is sent to. `toSign`: with lines to sign on. */
 export const payslipFileName = ({ month, employeeCode }: { month: string; employeeCode: string }, toSign: boolean) =>
   `payslip-${month}-${employeeCode.replace(/[^A-Za-z0-9_-]+/g, '-')}${toSign ? '-to-sign' : ''}.pdf`;
-export const allPayslipsName = (month: string) => `payslips-${month}.zip`;
+/** `mark`: which run it is, and whose pay is in it (`markInName`, lib/hr/payment-text). */
+export const allPayslipsName = (month: string, mark = '') => `payslips-${month}${mark}.zip`;
 
 export const EMAIL_WORDS = {
   title: 'Send the payslip by email',

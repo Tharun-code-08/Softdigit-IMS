@@ -7,8 +7,8 @@ import type { HrFile } from '@/lib/hr/file-kinds';
 import { newSaveKey } from '@/lib/save-key';
 
 /**
- * A file with HR data that the person asked to share or to open in another app. It is the only HR data that is ever on the
- * phone's disk, and only until that is done. Pages use hooks/use-hr-files, which looks first whether they still may.
+ * A file with HR data that the person asked to share, to open in another app or to save. It is the only HR data that is ever on the
+ * phone's disk, and only until it is handed on. What somebody saves is theirs, and stays. Pages use hooks/use-hr-files, which looks first whether they still may.
  */
 
 /** The app that was chosen can still be reading the file when the person is back here. */
@@ -53,6 +53,32 @@ async function share(file: File, folder: Directory, { name, mimeType }: HrFile):
 
 /** Opens the phone's share sheet with the file. */
 export const shareHrFile = (made: HrFile): Promise<void> => handOn(made, (file, folder) => share(file, folder, made));
+
+/** What the phone says when somebody closes its list of folders. */
+const isGivenUp = (error: unknown): boolean => (error as { code?: unknown } | null)?.code === 'ERR_PICKER_CANCELLED';
+/**
+ * Puts the file into a folder that the person chooses. This app never takes it away: not after a while, and not at a sign-out. `mayGoOn` is asked
+ * once more after that, as choosing can take a while. Answers false when there is no file, because no folder was chosen or the app was locked.
+ */
+export async function saveHrFile({ name, mimeType, content }: HrFile, mayGoOn: () => boolean): Promise<boolean> {
+  let saved: File | null = null;
+  try {
+    const folder = await Directory.pickDirectoryAsync();
+    if (!mayGoOn()) return false;
+    saved = folder.createFile(name, mimeType);
+    await saved.write(content);
+    return true;
+  } catch (error) {
+    if (isGivenUp(error)) return false;
+    try {
+      // Nobody would see that a part of it is missing.
+      saved?.delete();
+    } catch {
+      // The folder does not let go of it. The page says that it was not saved.
+    }
+    throw new Error('', { cause: error });
+  }
+}
 
 /** Opens the file in the app that this phone has for its kind, or the share sheet when it has none. */
 export const openHrFile = (made: HrFile): Promise<void> =>
