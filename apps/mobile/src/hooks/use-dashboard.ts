@@ -5,8 +5,9 @@ import { unwrapData } from '@/lib/envelope';
 import { useInFront } from '@/hooks/use-in-front';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { figuresRefused } from '@/lib/home-figures';
-import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
+import { dashboardKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/store/authStore';
 
 export type DashboardSummary = {
   totalProducts: number;
@@ -58,11 +59,6 @@ const EMPTY: DashboardSummary = {
   recentGoodsReceipts: [],
   lowStockProducts: [],
   recentGoodsIssues: [],
-};
-
-export const dashboardKeys = {
-  all: ['dashboard'] as const,
-  summary: (shopId?: string) => [...dashboardKeys.all, 'summary', shopId ?? 'all'] as const,
 };
 
 function normalizeSummary(raw: unknown): DashboardSummary {

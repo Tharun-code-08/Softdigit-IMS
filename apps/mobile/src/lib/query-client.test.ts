@@ -14,7 +14,7 @@ import { crmKeys } from '@/lib/crm/crm-keys';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { filesIn, read } from '@/lib/kit/source-files';
 import { isKeptOnPhone } from '@/lib/persisted-keys';
-import { barcodeKeys, customerKeys, invoiceKeys, poKeys, productKeys, supplierKeys } from '@/lib/query-keys';
+import { barcodeKeys, closingKeys, customerKeys, invoiceKeys, poKeys, posKeys, productKeys, supplierKeys } from '@/lib/query-keys';
 import { asyncStoragePersister, OFFLINE_KEPT_MS, queryClient, RECORD_KINDS } from './query-client';
 
 const MINUTE = 60_000;
@@ -31,6 +31,10 @@ describe('how long an answer stays in the memory', () => {
 
   it('is a day for a record, which can be open behind another page', () => {
     expect([invoiceKeys.detail('i1'), customerKeys.detail('c1')].map(keptFor)).toEqual([DAY, DAY]);
+  });
+
+  it('is a day for the figures of money and for the till, which show what was read last while there is no signal', () => {
+    expect([['finance-overview', 'main'], ['party-finance', 'CUSTOMER', 'c1'], posKeys.tills('main'), closingKeys.list('main')].map(keptFor)).toEqual([DAY, DAY, DAY, DAY]);
   });
 
   it('is a day for what a salesperson needs on the way, and half an hour for the chats and everything else of the CRM', () => {

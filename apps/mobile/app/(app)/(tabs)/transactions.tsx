@@ -69,7 +69,7 @@ export default function TransactionsScreen() {
             ))}
           </ListGroup>
         ) : dashboard.isLoading ? null : (
-          <Muted style={styles.empty}>No receipts or issues yet.</Muted>
+          <Muted style={styles.empty}>{dashboard.refused ?? 'No receipts or issues yet.'}</Muted>
         )}
       </ScrollView>
     </Screen>

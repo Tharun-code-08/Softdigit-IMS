@@ -7,7 +7,7 @@ import { CRM_ON_THE_WAY } from '@/lib/crm/crm-keys';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { openCopy, signCopy } from '@/lib/kept-copy';
 import { joinSearches, KEPT_ON_PHONE } from '@/lib/persisted-keys';
-import { barcodeKeys, poKeys, supplierKeys } from '@/lib/query-keys';
+import { barcodeKeys, closingKeys, poKeys, posKeys, supplierKeys } from '@/lib/query-keys';
 import { mayTryAgain, waitBeforeTry } from '@/lib/retry-rule';
 import { forgetTaggedSettings } from '@/lib/settings-tag';
 import { useAuthStore } from '@/store/authStore';
@@ -39,6 +39,8 @@ export const RECORD_KINDS = [
 // Of two that fit the later one counts.
 for (const kind of RECORD_KINDS) queryClient.setQueryDefaults([kind, 'detail'], { gcTime: RECORD_KEPT_MS });
 for (const queryKey of CRM_ON_THE_WAY) queryClient.setQueryDefaults(queryKey, { gcTime: RECORD_KEPT_MS });
+/** Pages of figures, and the till: without a signal they go on showing what was read last. */
+for (const queryKey of [['finance-overview'], ['party-finance'], posKeys.all, closingKeys.all]) queryClient.setQueryDefaults(queryKey, { gcTime: RECORD_KEPT_MS });
 /** What is written to the phone, and what receiving without a signal lives on besides while the app is open. */
 for (const queryKey of [...KEPT_ON_PHONE.map((kind) => [kind]), poKeys.all, supplierKeys.all, barcodeKeys.all]) queryClient.setQueryDefaults(queryKey, { gcTime: OFFLINE_KEPT_MS });
 
