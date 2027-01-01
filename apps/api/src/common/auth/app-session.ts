@@ -30,8 +30,14 @@ export function isPhoneApp(client: string | null | undefined): client is Session
   return client != null && PHONE_APPS.includes(client);
 }
 
-/** What the new app can handle; `onboarding` = it can show the set-up screens (two-step, plan). */
-export type ClientCapability = 'onboarding';
+/**
+ * What a build of the phone app can handle, as it says with every request (`X-Client-Capabilities`): `onboarding` = it can
+ * show the set-up screens (two-step, plan); `hr` = it has the HR pages, so it also shows the notices of HR.
+ * Not read from the version: an over-the-air update brings new pages to a build and leaves its version as it was.
+ */
+const CLIENT_CAPABILITIES = ['onboarding', 'hr'] as const;
+export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
+const isCapability = (name: string): name is ClientCapability => (CLIENT_CAPABILITIES as readonly string[]).includes(name);
 
 export const DEFAULT_MOBILE_REFRESH_EXPIRES = '60d';
 export const DEFAULT_MOBILE_SESSION_MAX_AGE = '180d';
@@ -114,7 +120,7 @@ export function readNativeClient(headers: HeaderBag, bodyDeviceName?: string | n
   const capabilities = (header(headers, 'x-client-capabilities') ?? '')
     .split(',')
     .map((c) => c.trim().toLowerCase())
-    .filter((c): c is ClientCapability => c === 'onboarding');
+    .filter(isCapability);
   const appLockOff = header(headers, 'x-app-lock')?.trim().toLowerCase() === 'off';
   return { client, deviceId: rawDevice, deviceName, capabilities: [...new Set(capabilities)], appLockOff };
 }

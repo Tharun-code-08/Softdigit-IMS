@@ -14,6 +14,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { readNativeClient } from '@/common/auth/app-session';
 import { readAppVersion } from '@/common/auth/app-version';
 import { JwtAuthGuard } from '@/common/guards/jwt-auth.guard';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
@@ -48,7 +49,7 @@ export class DeviceRegistrationController {
     this.logger.debug(`Registering device ${dto.deviceId} for user ${user.id}`);
     // A body without a version: the one every phone request carries.
     const appVersion = dto.appVersion ?? readAppVersion(headers) ?? undefined;
-    return this.deviceService.registerDevice(user.id, user.companyId!, { ...dto, appVersion });
+    return this.deviceService.registerDevice(user.id, user.companyId!, { ...dto, appVersion }, readNativeClient(headers).capabilities);
   }
 
   @AllowHrAlone()

@@ -3,11 +3,11 @@ import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { signInEnded } from '../../common/auth/hr-app-refusals';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
+import { nextAt } from '../../common/utils/night';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MeService, type Headers, type Me } from '../attendance/me.service';
 import { isTaken } from '../employees/employee-number';
 import { MORNING } from './my-notices';
-import { nextAt } from './push-times';
 
 /** Where a phone with the HR app gets its pushes. The phone and the sign-in come from the access token, never from the body. */
 @Injectable()

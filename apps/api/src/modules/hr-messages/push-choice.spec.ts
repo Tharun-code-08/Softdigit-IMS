@@ -1,6 +1,5 @@
 import type { NoticeKind } from './my-notices';
 import { pushesFor, type Candidate } from './push-choice';
-import { isNight, nextAt } from './push-times';
 
 const NOW = new Date('2026-12-24T10:00:00Z');
 const minutesAgo = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
@@ -50,18 +49,5 @@ describe('which notices go to a phone', () => {
     expect(choose([notice('a', 'WORK'), notice('b', 'LEAVE_REJECTED')], { isHeard: (kind) => kind !== 'WORK' })).toMatchObject({ pushes: [{ of: ['b'] }], silent: ['a'] });
     // At night too.
     expect(choose([notice('a', 'WORK')], { night: true, isHeard: () => false })).toEqual({ pushes: [], silent: ['a'], isHeldBack: false });
-  });
-});
-
-describe('the night', () => {
-  const india = (time: string) => new Date(`2026-12-24T${time}+05:30`);
-  it('is from 21:00 to 07:00 by the clocks of the company', () => {
-    expect(['06:59:59', '07:00:00', '20:59:59', '21:00:00', '00:00:00'].map((time) => isNight(india(time), 'Asia/Kolkata'))).toEqual([true, false, false, true, true]);
-    expect(isNight(india('07:00:00'), 'Europe/London')).toBe(true);
-  });
-
-  it('finds the next time the clocks show an hour, today or tomorrow', () => {
-    expect(nextAt(7 * 60, india('06:00:00'), 'Asia/Kolkata')).toEqual(india('07:00:00'));
-    expect(nextAt(7 * 60, india('07:00:00'), 'Asia/Kolkata')).toEqual(new Date('2026-12-25T07:00:00+05:30'));
   });
 });

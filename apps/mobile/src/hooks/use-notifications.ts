@@ -6,6 +6,8 @@ import { unwrapData } from '@/lib/envelope';
 import { notificationKeys } from '@/lib/query-keys';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
 import { afterTapWords, needsWorkspaceSwitch, pushFromElsewhere, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
+import { isHrLink } from '@/lib/hr/hr-links';
+import { hrKeys } from '@/lib/hr/hr-keys';
 import { switchWorkspace } from '@/lib/session';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { useAuthStore } from '@/store/authStore';
@@ -110,12 +112,17 @@ export function useNotificationSetup() {
 export function useNotificationListener() {
   const qc = useQueryClient();
   useEffect(() => {
-    const refresh = () => void qc.invalidateQueries({ queryKey: notificationKeys.all });
+    const refresh = (data: Record<string, unknown>) => {
+      void qc.invalidateQueries({ queryKey: notificationKeys.all });
+      // Something new waits in HR: a page that shows it is read again.
+      if (isHrLink(data?.deepLink)) void qc.invalidateQueries({ queryKey: hrKeys.approvals });
+    };
     return subscribeToNotifications({
-      onReceive: refresh,
+      onReceive: (notification) => refresh(notification.request.content.data as Record<string, unknown>),
       onOpen: (notification) => {
         void (async () => {
-          const target = pushTarget(notification.request.content.data as Record<string, unknown>);
+          const data = notification.request.content.data as Record<string, unknown>;
+          const target = pushTarget(data);
           // The tap is kept while the app is locked, and dropped if the person signs out instead.
           if (!(await whenUnlocked())) return;
           const user = useAuthStore.getState().user;
@@ -139,7 +146,7 @@ export function useNotificationListener() {
             switchedTo = name ?? useAuthStore.getState().user?.workspaces?.find((w) => w.companyId === target.companyId)?.companyName ?? null;
           }
           if (target.notificationId) await api.patch(`/notifications/${target.notificationId}/read`).catch(() => undefined);
-          refresh();
+          refresh(data);
           router.push((target.route ?? '/notifications') as Href);
           const words = afterTapWords(target.route, switchedTo);
           if (words) showToast(words, 'info');

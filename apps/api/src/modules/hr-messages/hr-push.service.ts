@@ -3,6 +3,7 @@ import { MembershipStatus, type Prisma, StaffPhoneState } from '@prisma/client';
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { NOT_STAFF } from '../../common/auth/company-members';
 import { TenantContext } from '../../common/tenant/tenant-context';
+import { isNight, NIGHT_ENDS, nextAt } from '../../common/utils/night';
 import { companyTimeZone } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FirebaseAway } from './firebase-push.client';
@@ -12,7 +13,7 @@ import { MyNoticesService } from './my-notices.service';
 import { isHeard } from './notification-topics';
 import { pushesFor } from './push-choice';
 import { newsSince } from './push-news';
-import { isNight, LATE_LINES, NIGHT_ENDS, nextAt, TRY_AGAIN_AFTER } from './push-times';
+import { LATE_LINES, TRY_AGAIN_AFTER } from './push-times';
 
 const PHONE = {
   sessionId: true, employeeId: true, token: true, registeredAt: true, lookedAt: true, lookAgainAt: true, told: true,

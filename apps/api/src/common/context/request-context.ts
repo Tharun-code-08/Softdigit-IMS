@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { ClientCapability } from '../auth/app-session';
 
 /**
  * Per-request context propagated via Node's AsyncLocalStorage. Anything stored
@@ -19,6 +20,8 @@ export type RequestContext = {
   /** Which phone app is asking ('mobile-app' or 'hr-app') and its `X-App-Version`; not set for anything else. */
   client?: string | null;
   appVersion?: string | null;
+  /** What that build of the app can handle; empty for anything else. */
+  capabilities?: readonly ClientCapability[];
   /** B6.2a: the API key the request authenticated with (recorded on audit rows). */
   apiKeyId?: string | null;
   /** Warnings for whoever made the request, by key (see RequestWarnings); sent back in the X-Warnings header. */

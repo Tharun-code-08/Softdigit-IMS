@@ -4,7 +4,9 @@ import * as Device from 'expo-device';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerDevice } from '@/lib/device-info';
 import { reportError } from '@/lib/error-reporting';
-import { shouldExplainPush } from '@/lib/notification-rules';
+import { worksOnlyForHr } from '@/lib/hr/who';
+import { pushReason, shouldExplainPush } from '@/lib/notification-rules';
+import { useAuthStore } from '@/store/authStore';
 
 /** The Android channel pushes arrive on (app.config.ts names the same one). */
 const CHANNEL = 'default';
@@ -14,7 +16,6 @@ const DECLINED_KEY = 'push_ask_declined_at';
 /** Why notifications are wanted, said once before the phone's own question. */
 const ASK = {
   title: 'Notifications',
-  message: 'Get told when something needs your approval or your stock runs low.',
   allow: 'Continue',
   later: 'Not now',
 };
@@ -39,7 +40,7 @@ const explain = () =>
   new Promise<boolean>((resolve) => {
     Alert.alert(
       ASK.title,
-      ASK.message,
+      pushReason(worksOnlyForHr(useAuthStore.getState().user)),
       [
         { text: ASK.later, style: 'cancel', onPress: () => resolve(false) },
         { text: ASK.allow, onPress: () => resolve(true) },

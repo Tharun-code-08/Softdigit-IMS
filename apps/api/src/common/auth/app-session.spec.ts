@@ -83,6 +83,13 @@ describe('app-session rules', () => {
       expect(readNativeClient(app)).toEqual({ client: MOBILE_APP_CLIENT, deviceId: 'dev-1234-abcd', deviceName: null, capabilities: ['onboarding'], appLockOff: false });
     });
 
+    it('knows a build with the HR pages by what it says, whatever its version is', () => {
+      const build = { ...app, 'x-app-version': '1.0.0+4' };
+      expect(readNativeClient({ ...build, 'x-client-capabilities': 'onboarding,stocktake-reasons,hr' }).capabilities).toEqual(['onboarding', 'hr']);
+      expect(readNativeClient({ ...build, 'x-client-capabilities': 'onboarding,stocktake-reasons' }).capabilities).toEqual(['onboarding']);
+      expect(readNativeClient({ 'x-client-capabilities': 'hr' }).capabilities).toEqual([]);
+    });
+
     it('reads X-App-Lock: off only from the phone app', () => {
       expect(readNativeClient({ ...app, 'x-app-lock': 'off' }).appLockOff).toBe(true);
       expect(readNativeClient({ ...app, 'x-app-lock': 'on' }).appLockOff).toBe(false);

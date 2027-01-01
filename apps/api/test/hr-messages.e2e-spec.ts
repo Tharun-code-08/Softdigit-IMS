@@ -25,6 +25,7 @@ import { NoticePeopleService } from '../src/modules/hr-notice/notice-people.serv
 import { HrShopsService } from '../src/modules/hr-setup/hr-shops.service';
 import { RosterService } from '../src/modules/hr-setup/roster.service';
 import { ShiftsService } from '../src/modules/hr-setup/shifts.service';
+import type { PushService } from '../src/modules/notifications/push/push.service';
 import { parseDay } from '../src/modules/payroll/pay-lines';
 import { StaffPhonesService } from '../src/modules/staff-logins/staff-phones.service';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -57,6 +58,8 @@ const RIGHTS = ['employee:read', 'employee:write'];
   const companies: string[] = [];
   const users: string[] = [];
   const mails: PlatformMailArgs[] = [];
+  /** The notices that were given to the phones, as one list for each time. */
+  const rings: string[][] = [];
   let isMailBroken = false;
   jest.setTimeout(180_000);
 
@@ -128,6 +131,12 @@ const RIGHTS = ['employee:read', 'employee:write'];
     await TenantContext.runWithSystemAccess(() => waiting.run());
   };
   const bell = async (userId: string) => (await prisma.notification.findMany({ where: { userId, type: 'HR_WAITING' }, orderBy: { createdAt: 'asc' } })).map(({ message, deepLink, isRead }) => [message, deepLink, isRead]);
+  /** Who was rung since the last time, with what their notice says now. */
+  const rung = async () => {
+    const ids = rings.splice(0);
+    const rows = new Map((await prisma.notification.findMany({ where: { id: { in: ids.flat() } }, select: { id: true, userId: true, type: true, message: true } })).map((row) => [row.id, row]));
+    return ids.map((of) => of.map((id) => rows.get(id)).map((row) => [row?.userId, row?.type, row?.message]));
+  };
   const mailed = async () => {
     const sent = mails.splice(0);
     const names = new Map((await prisma.user.findMany({ where: { id: { in: users } } })).map(({ email, name }) => [email, name]));
@@ -164,13 +173,15 @@ const RIGHTS = ['employee:read', 'employee:write'];
     shifts = new ShiftsService(prisma, audit);
     roster = new RosterService(prisma, audit, hrOffice);
     employees = new EmployeesService(prisma, {} as never, audit, hrOffice, { isNeeded: async () => false } as never);
-    waiting = new HrWaitingService(prisma, flags, approvals, mailer, { get: () => undefined } as unknown as ConfigService);
+    const push = { queueFor: async (ids: string[]) => { rings.push(ids); } } as unknown as PushService;
+    waiting = new HrWaitingService(prisma, flags, approvals, push, mailer, { get: () => undefined } as unknown as ConfigService);
     notices = new MyNoticesService(prisma, flags, me, new MyAttendanceService(prisma, flags, me));
   });
   beforeEach(() => {
     // The job works for every company, so the others of this file are switched off.
     companies.forEach((id) => off.add(`${id} hr-messages`));
     mails.length = 0;
+    rings.length = 0;
     isMailBroken = false;
     clock('23 08:00');
   });
@@ -302,6 +313,65 @@ const RIGHTS = ['employee:read', 'employee:write'];
       expect(await bell(of.owner.id)).toEqual([]);
       await run('23 09:05');
       expect(await mailed()).toEqual([]);
+    });
+
+    it('rings once for each new thing, with a notice that is there, and not when one is only rewritten or taken away', async () => {
+      const of = await company();
+      const asha = await worker(of, 'Asha', { joiningDate: '2026-12-21' });
+      await works(asha, ['21', '22']);
+      const notice = (message: string) => [[of.owner.id, 'HR_WAITING', message]];
+      clock('23 08:01');
+      const first = await ask(asha, '21');
+      await run('23 08:02');
+      expect(await rung()).toEqual([notice('1 request for a correction.')]);
+      // Nothing new.
+      await run('23 08:20');
+      expect(await rung()).toEqual([]);
+
+      clock('23 08:21');
+      const second = await ask(asha, '22');
+      await run('23 08:22');
+      expect(await rung()).toEqual([notice('2 requests for a correction.')]);
+
+      await say(of, first.id, 'REJECTED');
+      await run('23 08:40');
+      expect(await bell(of.owner.id)).toEqual([['1 request for a correction.', '/hr/approvals', false]]);
+      await say(of, second.id, 'REJECTED');
+      await run('23 08:56');
+      expect(await bell(of.owner.id)).toEqual([]);
+      expect(await rung()).toEqual([]);
+    });
+
+    it('looks once more before the phones ring in the morning, and takes away what was decided in the night', async () => {
+      const of = await company();
+      const asha = await worker(of, 'Asha', { joiningDate: '2026-12-22' });
+      await works(asha, ['22']);
+      clock('22 22:00');
+      const { id } = await ask(asha, '22');
+      await run('22 22:01');
+      await run('23 06:50');
+      clock('23 06:51');
+      await say(of, id, 'REJECTED');
+      await run('23 06:52');
+      expect(await bell(of.owner.id)).toHaveLength(1);
+      await run('23 06:59');
+      expect(await bell(of.owner.id)).toEqual([]);
+    });
+
+    it('rings only for the one who is told behind the bell', async () => {
+      const of = await company();
+      const [meena, asha] = [await worker(of, 'Meena', { isHr: true, joiningDate: '2026-12-22' }), await worker(of, 'Asha', { joiningDate: '2026-12-22' })];
+      await standsForHr(meena);
+      await works(asha, ['22']);
+      await works(meena, ['22']);
+      clock('23 08:11');
+      await ask(asha, '22');
+      await run('23 08:12');
+      expect((await rung()).flat().map(([userId]) => userId)).toEqual([meena.userId]);
+      clock('23 08:13');
+      await ask(meena, '22');
+      await run('23 08:14');
+      expect((await rung()).flat().map(([userId]) => userId)).toEqual([of.owner.id]);
     });
 
     it('leaves what was read, and puts a new one beside it', async () => {

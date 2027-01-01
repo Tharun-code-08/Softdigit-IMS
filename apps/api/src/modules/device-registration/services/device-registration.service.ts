@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import type { ClientCapability } from '@/common/auth/app-session';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import { PrismaService } from '@/prisma/prisma.service';
 import { RegisterDeviceDto, UnregisterDeviceDto, UpdatePushTokenDto } from '../dto';
@@ -18,11 +19,14 @@ export class DeviceRegistrationService {
 
   /**
    * Register or update a device. A phone registers also without a push token, so that its app version is known.
+   * `capabilities`: what its build can handle, as every request of it says. Always written, so that an older build put
+   * back on the phone is not taken for the newer one.
    */
   async registerDevice(
     userId: string,
     companyId: string,
     dto: RegisterDeviceDto,
+    capabilities: readonly ClientCapability[] = [],
   ): Promise<DeviceRegistration> {
     const details = {
       // None sent (notifications refused, or not set up): a token already stored stays.
@@ -30,6 +34,7 @@ export class DeviceRegistrationService {
       deviceName: dto.deviceName,
       appVersion: storedVersion(dto.appVersion, dto.buildNumber),
       osVersion: dto.osVersion,
+      capabilities: [...capabilities],
       isActive: true,
       lastActiveAt: new Date(),
     };
