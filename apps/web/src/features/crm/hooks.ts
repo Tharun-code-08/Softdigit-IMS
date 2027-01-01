@@ -5,7 +5,7 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
-  Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BatchResult, BinOf, BinRow, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Duplicate, DuplicatesOf, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, DealRole, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
+  Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BatchResult, BinOf, BinRow, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Duplicate, DuplicatesOf, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, DealRole, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportKind, ImportResult, Lead,
   LeadChanges, LeadDetail, LeadFilters, LeadQuotation, ManyDeals, ManyLeads, MyDay, Named, NewLead, OrganisationDetail, OrganisationInput, OrganisationRow, Page, Permission, PersonDetail, PersonInput, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
 } from './types';
 
@@ -277,12 +277,14 @@ function upload(file: File, fields: Record<string, string> = {}): FormData {
   form.append('file', file);
   return form;
 }
-export const useReadFile = () => useMutation({ mutationFn: async (file: File) => apiData<ReadFile>(await api.post('/crm/imports/read', upload(file))) });
+/** Leads are what a list is when nothing is said. */
+const kindOf = (what: ImportKind): Record<string, string> => (what === 'leads' ? {} : { what });
+export const useReadFile = () => useMutation({ mutationFn: async ({ file, what }: { file: File; what: ImportKind }) => apiData<ReadFile>(await api.post('/crm/imports/read', upload(file, kindOf(what)))) });
 export const useCheckImport = () =>
-  useMutation({ mutationFn: async ({ file, columns, shopId }: { file: File; columns: ColumnMap; shopId: string }) => apiData<ImportCheck>(await api.post('/crm/imports/check', upload(file, { columns: JSON.stringify(columns), shopId }))) });
+  useMutation({ mutationFn: async ({ file, what, columns, shopId }: { file: File; what: ImportKind; columns: ColumnMap; shopId: string }) => apiData<ImportCheck>(await api.post('/crm/imports/check', upload(file, { ...kindOf(what), columns: JSON.stringify(columns), shopId }))) });
 export const useSaveImport = () =>
-  useWrite(async ({ file, columns, key, proof, ...choices }: ImportChoices & { file: File; columns: ColumnMap; key: string }) =>
-    apiData<ImportResult>(await api.post('/crm/imports', upload(file, { columns: JSON.stringify(columns), ...choices, ...(choices.agreed === 'unknown' || !proof.trim() ? {} : { proof: proof.trim() }), key }))));
+  useWrite(async ({ file, what, columns, key, proof, ...choices }: ImportChoices & { file: File; what: ImportKind; columns: ColumnMap; key: string }) =>
+    apiData<ImportResult>(await api.post('/crm/imports', upload(file, { ...kindOf(what), columns: JSON.stringify(columns), ...choices, ...(choices.agreed === 'unknown' || !proof.trim() ? {} : { proof: proof.trim() }), key }))));
 export const useTakeBackImport = () => useWrite((id: string) => post<{ removed: number; kept: number }>(`/crm/imports/${id}/take-back`));
 
 // ── automations ─────────────────────────────────────────────────────────────

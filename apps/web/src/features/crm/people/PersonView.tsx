@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { EmptyState, PageHeader, QueryState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,8 @@ import { TasksCard } from '../tasks/Tasks';
 import { ChangePerson } from './forms';
 import { SalesParts, ServiceParts, inShort } from './Parts';
 
+const EmailDialog = lazy(() => import('../email/EmailDialog'));
+
 /** The page of one person: who they are, and everything the shop has with them. */
 export default function PersonView({ id }: { id: string }) {
   const person = usePerson(id);
@@ -27,12 +29,14 @@ function View({ person }: { person: PersonDetail }) {
   const setup = useSetup().data;
   const navigate = useNavigate();
   const [changing, setChanging] = useState(false);
+  const [mailing, setMailing] = useState(false);
   const { name, phone, email, city, organisation } = person;
   const addLead = () => navigate('/crm/leads/new', { state: { person: { id: person.id, shop: person.shop, name, phone: phone ?? '', email: email ?? '', organisation: organisation?.name ?? '', city: city ?? '' } } });
   return (
     <>
       <PageHeader title={name} description={[organisation?.name, city].filter(Boolean).join(', ') || 'Person'} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'People', href: '/crm/people' }, { label: name }]}>
         {phone ? <Button asChild variant="outline"><a href={telLink(phone)}><Phone aria-hidden="true" /> Call</a></Button> : null}
+        {setup?.document.features.email && access.write && email ? <Button variant="outline" onClick={() => setMailing(true)}>Email</Button> : null}
         {access.write ? <Button variant="outline" onClick={() => setChanging(true)}>Edit</Button> : null}
         {access.write ? <Button onClick={addLead}><Plus aria-hidden="true" /> Add lead</Button> : null}
       </PageHeader>
@@ -57,6 +61,7 @@ function View({ person }: { person: PersonDetail }) {
         </div>
       </div>
       {changing ? <ChangePerson person={person} onClose={() => setChanging(false)} /> : null}
+      {mailing && email ? <Suspense fallback={null}><EmailDialog about={{ contactId: person.id }} to={email} name={name} permissions={person.permissions} onClose={() => setMailing(false)} /></Suspense> : null}
     </>
   );
 }

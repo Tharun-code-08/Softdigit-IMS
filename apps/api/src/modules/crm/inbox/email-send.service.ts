@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { MailDirection } from '@prisma/client';
+import { MailDirection, type Prisma } from '@prisma/client';
 import { MailService } from '../../../common/mail/mail.service';
 import { StorageService } from '../../../common/storage/storage.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -12,7 +12,7 @@ const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;
 
 export type MailReply = { companyId: string; to: string; text: string; attachment?: { filename: string; content: Buffer; contentType: string } };
 
-/** Answers a mail from the inbox: from the company's own sender, in the same thread as what it answers. */
+/** Sends mail of the inbox from the company's own sender: an answer in the thread of what it answers, or a first mail. */
 @Injectable()
 export class EmailSendService {
   private readonly logger = new Logger(EmailSendService.name);
@@ -25,30 +25,43 @@ export class EmailSendService {
     private readonly addresses: WorkspaceMailService,
   ) {}
 
-  async reply({ companyId, to, text, attachment }: MailReply): Promise<string | null> {
-    const last = await this.prisma.mailMessage.findFirst({
-      // Exactly this address: it is kept in small letters. A looser match reads "_" as "any letter".
-      where: { companyId, direction: MailDirection.INBOUND, fromEmail: to.toLowerCase() },
-      orderBy: { receivedAt: 'desc' },
-      select: { messageIdHeader: true, threadId: true, subject: true },
-    });
-    if (!last) throw new ConflictException({ code: 'NO_MAIL', message: 'There is no mail of this person to answer' });
+  /** A first mail, not an answer. Its conversation in Mail is made once it has gone, so that their answer finds it. */
+  async start({ companyId, to, toName, subject, text }: { companyId: string; to: string; toName: string; subject: string; text: string }): Promise<string | null> {
+    const sent = await this.post(companyId, { to, subject, text });
+    await this.replies
+      .start({ companyId, toName, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null })
+      .catch((error) => this.logger.warn(`A mail started by company ${companyId} was not filed in Mail: ${error instanceof Error ? error.message : String(error)}`));
+    return sent.messageId ? `mailout:${sent.messageId}` : null;
+  }
+
+  /** From the company's own sender. Whatever that is, their answer has to come back into this inbox. */
+  private async post(companyId: string, { to, subject, text, headers, attachment }: Pick<MailReply, 'to' | 'text' | 'attachment'> & { subject: string; headers?: Record<string, string> }) {
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } });
-    // The subject of their own mail: a conversation can hold what others wrote.
-    const subject = `Re: ${stripSubjectPrefixes(last.subject)}`.slice(0, 300);
-    const header = last.messageIdHeader ? (last.messageIdHeader.startsWith('<') ? last.messageIdHeader : `<${last.messageIdHeader}>`) : null;
-    // Whatever the company sends from, their answer has to come back into this inbox.
     const replyTo = await this.addresses.receivingAddress(companyId);
-    const sent = await this.mail.sendTenantMail(companyId, {
+    return this.mail.sendTenantMail(companyId, {
       ...(replyTo ? { replyTo } : {}),
       to,
       subject,
       text,
       html: `<div style="white-space:pre-wrap;font:14px sans-serif">${escape(text)}</div>`,
       fromName: company.companyName,
-      ...(header ? { headers: { 'In-Reply-To': header, References: header } } : {}),
+      ...(headers ? { headers } : {}),
       ...(attachment ? { attachments: [attachment] } : {}),
     });
+  }
+
+  async reply({ companyId, to, text, attachment }: MailReply): Promise<string | null> {
+    const address = to.toLowerCase();
+    const newest = (where: Prisma.MailMessageWhereInput) => this.prisma.mailMessage.findFirst({ where: { companyId, ...where }, orderBy: { receivedAt: 'desc' }, select: { messageIdHeader: true, threadId: true, subject: true } });
+    // Exactly this address: it is kept in small letters. A looser match reads "_" as "any letter".
+    const last = (await newest({ direction: MailDirection.INBOUND, fromEmail: address }))
+      // We wrote first and they have not answered yet: this one follows ours.
+      ?? (await newest({ direction: MailDirection.OUTBOUND, toEmails: { has: address } }));
+    if (!last) throw new ConflictException({ code: 'NO_MAIL', message: 'There is no mail of this person to answer' });
+    // The subject of their own mail: a conversation can hold what others wrote.
+    const subject = `Re: ${stripSubjectPrefixes(last.subject)}`.slice(0, 300);
+    const header = last.messageIdHeader ? (last.messageIdHeader.startsWith('<') ? last.messageIdHeader : `<${last.messageIdHeader}>`) : null;
+    const sent = await this.post(companyId, { to, subject, text, attachment, ...(header ? { headers: { 'In-Reply-To': header, References: header } } : {}) });
     // It has gone: a failure to file our copy must not look like a failure to send, or it is sent twice.
     await this.replies
       .record({ companyId, threadId: last.threadId, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null })

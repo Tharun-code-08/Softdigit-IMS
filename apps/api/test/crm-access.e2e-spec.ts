@@ -8,6 +8,8 @@ import { CareController } from '../src/modules/crm/care/care.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { SavedReportsController } from '../src/modules/crm/report-builder/saved-reports.controller';
 import { InsightsController } from '../src/modules/crm/insights/insights.controller';
+import { EmailController } from '../src/modules/crm/email/email.controller';
+import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
@@ -46,6 +48,7 @@ const COMMENT = '00000000-0000-4000-8000-000000000001';
 /** The comments and files of a lead: another controller, the same rule. */
 const COMMENTS: Record<string, Try> = {
   'GET /': { path: (l) => `/crm/leads/${l.id}/comments` },
+  'GET people': { path: (l) => `/crm/leads/${l.id}/comments/people` },
   'POST /': { path: (l) => `/crm/leads/${l.id}/comments`, body: { body: 'x', key: COMMENT } },
   'POST :commentId/files/:fileId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}/files/${COMMENT}` },
   'GET :commentId/files/:fileId': { path: (l) => `/crm/leads/${l.id}/comments/${COMMENT}/files/${COMMENT}` },
@@ -77,6 +80,7 @@ const ELSEWHERE: Record<string, string> = {
   'POST imports/check': 'crm-import',
   'POST imports': 'crm-import',
   'POST imports/:id/take-back': 'crm-import',
+  'GET imports/:id/old-values': 'crm-import-more',
 };
 
 /** The automations (#1095) have their own controller: whoever may see a run's lead sees the run. Tested in crm-automations. */
@@ -105,6 +109,9 @@ const PEOPLE_ROUTES = ['GET duplicates', 'GET organisations/:id', 'GET people/:i
 
 /** Tasks (#1171): one's own, those one gave, and all of a shop for who sees its leads. Tested in crm-tasks. */
 const TASK_ROUTES = ['DELETE tasks/:id', 'GET shops/:id/staff', 'GET tasks', 'PATCH tasks/:id', 'POST tasks'];
+
+/** Mail that staff start, and its templates (#1171). Tested in crm-email-start. */
+const EMAIL_ROUTES = ['DELETE email-templates/:id', 'GET email-templates', 'GET email-templates/:id/filled', 'PATCH email-templates/:id', 'POST email-templates', 'POST emails'];
 
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
@@ -143,6 +150,9 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(CareController).sort()).toEqual(CARE_ROUTES);
     expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
     expect(routesOf(TasksController).sort()).toEqual(TASK_ROUTES);
+    expect(routesOf(EmailController).sort()).toEqual(EMAIL_ROUTES);
+    // Tested in crm-import-more.
+    expect(routesOf(ListExportsController).sort()).toEqual(['GET deals/export', 'GET people/export']);
     // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.
     expect(routesOf(DealCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);

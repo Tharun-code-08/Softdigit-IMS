@@ -299,6 +299,12 @@ export class InboxService {
     });
   }
 
+  /** A mail that staff start: the caller has found the chat and asked whether it may go. */
+  async sendOwn(user: RequestUser, setup: CrmSetup, periodId: string, { key, body }: { key: string; body: string }, post: () => Promise<string | null>) {
+    const row = await this.prisma.crmPeriod.findUniqueOrThrow({ where: { id: periodId }, include: ROW });
+    return messageJson(await this.deliver(user, row, setup, { key, kind: 'email', body }, post));
+  }
+
   async send(user: RequestUser, id: string, { text, key }: SendTextDto) {
     const { setup, row, account } = await this.sending(user, id);
     const to = row.conversation.address;

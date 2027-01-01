@@ -12,6 +12,7 @@ import { useCrmAccess } from '@/features/crm/access';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { DealBoardView, DealTable } from '@/features/crm/deals/DealList';
 import { useStageMove } from '@/features/crm/deals/StageMove';
+import { ExportButton } from '@/features/crm/components/ExportButton';
 import { SavedViews } from '@/features/crm/components/SavedViews';
 import { ManyDealsBar } from '@/features/crm/many/ManyBar';
 import { MOST_AT_ONCE, useSelection } from '@/features/crm/many/selection';
@@ -77,7 +78,7 @@ export function DealsPage() {
 
   return (
     <AppLayout>
-      <PageHeader title="Deals" description="Sales in progress, stage by stage" />
+      <PageHeader title="Deals" description="Sales in progress, stage by stage">{on ? <ExportButton of="deals" params={{ ...filters, closed: filters.closed ? 'true' : undefined }} /> : null}</PageHeader>
       {setup.data && !on ? <SwitchedOff what="Deals" /> : (
         <>
           <Card className="mb-4 p-4">

@@ -139,6 +139,40 @@ describe('importing leads', () => {
     expect(csv.split('\r\n')).toEqual(['Name,Phone,Email,Company,GSTIN,City,Needs,Product group,Quantity,Budget,Row in your file,Problem', "'=cmd,90000 1,,,,,Table,,,,4,Phone number is not a mobile number"]);
   });
 
+  it('brings people without an enquiry, and changes the known ones only after saying what', async () => {
+    const known = row(2, { name: 'Meena R', known: true });
+    const answersFor: Record<string, unknown> = {
+      '/crm/imports/read': { ...read, targets: [{ key: 'name', label: 'Name' }, { key: 'phone', label: 'Phone' }] },
+      '/crm/imports/check': { rows: 1, fresh: 0, known: 1, errors: 0, sample: [known], problems: [], changing: 1, updates: [{ id: 'c-1', row: 2, name: 'Meena R', changes: [{ field: 'name', from: 'Meena', to: 'Meena R' }, { field: 'city', from: null, to: 'Salem' }] }], leftOut: 1, leftOutSample: [{ row: 3, name: 'X', reason: 'A colleague works with this person' }] },
+      '/crm/imports': { ...batch, what: 'people', added: 0, updated: 1, hasOldValues: true, owners: [] },
+    };
+    api.post.mockImplementation(async (url: string) => ok(answersFor[url]));
+    show('/crm/import', { '/crm/import': <ImportLeadsPage /> });
+    choose(await screen.findByRole('combobox', { name: 'What is in the list?' }), 'People, without an enquiry');
+    fireEvent.change(screen.getByLabelText('List of people'), { target: { files: [new File(['x'], 'people.csv')] } });
+    await screen.findByText('5 rows, 3 columns');
+    // People have no source: that belongs to an enquiry.
+    expect(screen.queryByRole('combobox', { name: 'Where does the list come from?' })).toBeNull();
+    choose(screen.getByRole('combobox', { name: 'Did these people agree to be contacted?' }), 'I do not know');
+    next();
+    await step('Match columns');
+    next();
+    await step('Check');
+    next();
+    expect(screen.getByRole('alert')).toHaveTextContent('No row can be imported');
+    choose(screen.getByRole('combobox', { name: 'People already known in this shop' }), 'Change their details to what the list says');
+    expect(screen.getByText('Row 2, Meena R: Name Meena → Meena R; City empty → Salem')).toBeInTheDocument();
+    expect(screen.getByText('1 row left alone: A colleague works with this person.')).toBeInTheDocument();
+    next();
+    await step('Import');
+    fireEvent.click(screen.getByRole('button', { name: 'Change 1' }));
+    await step('Done');
+    expect(sent('/crm/imports')[0]).toMatchObject({ what: 'people', known: 'update', owner: 'rule', agreed: 'unknown' });
+    expect(screen.getByRole('button', { name: 'Download the old values' })).toBeInTheDocument();
+    // Nothing was added, so there is nothing to take back.
+    expect(screen.queryByRole('button', { name: 'Take back this import' })).toBeNull();
+  });
+
   it('says why a file cannot be read', async () => {
     api.post.mockRejectedValueOnce(refusal(400, 'BAD_FILE', 'This file has no rows under its headings.'));
     show('/crm/import', { '/crm/import': <ImportLeadsPage /> });
