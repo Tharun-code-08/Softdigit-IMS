@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useCustomers, type Customer } from '@/hooks/use-customers';
-import { invoiceBuyerName, isWalkInCustomer, WALK_IN_OPTION, walkInProblem } from '@/lib/casual-parties';
+import { invoiceBuyerName, isWalkInCustomer, namesSaleType, WALK_IN_OPTION, walkInProblem } from '@/lib/casual-parties';
 import { useCreateInvoice, useInvoices, type Invoice } from '@/hooks/use-invoices';
 import { useTableColumns } from '@/hooks/use-table-columns';
 import { ColumnPicker } from '@/components/shared/column-picker';
@@ -74,7 +74,7 @@ const INVOICE_COLUMNS: TableColumn<Invoice>[] = [
       inv.walkInName ? (
         <>
           {inv.walkInName}
-          <span className="ml-1.5 text-xs text-muted-foreground">walk-in{inv.walkInPhone ? ` · ${inv.walkInPhone}` : ''}</span>
+          <span className="ml-1.5 text-xs text-muted-foreground">{[namesSaleType(inv.walkInName) ? null : 'walk-in', inv.walkInPhone].filter(Boolean).join(' · ')}</span>
         </>
       ) : (
         inv.customer?.customerName ?? '-'

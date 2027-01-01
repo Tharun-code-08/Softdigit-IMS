@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useUpdateExportDetails } from '@/hooks/use-invoices';
 import { countryName, invoiceTypeLabel, isExport } from '@/lib/gst-invoice-type';
+import { namesSaleType } from '@/lib/casual-parties';
 import { formatPlaceOfSupply } from '@/lib/gst-states';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -74,7 +75,7 @@ function Details({ inv }: { inv: InvoiceDetail }) {
                 // A walk-in buyer: their own name and mobile number (booked to the plant's walk-in customer).
                 <>
                   {inv.walkInName}
-                  <span className="block text-xs text-muted-foreground">Walk-in customer{inv.walkInPhone ? ` · ${inv.walkInPhone}` : ''}</span>
+                  <span className="block text-xs text-muted-foreground">{[namesSaleType(inv.walkInName) ? null : 'Walk-in customer', inv.walkInPhone].filter(Boolean).join(' · ')}</span>
                 </>
               ) : inv.customer ? (
                 <Link to={`/customers?record=${inv.customerId}`} className="hover:underline">{inv.customer.customerName}</Link>

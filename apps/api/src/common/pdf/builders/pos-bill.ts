@@ -25,6 +25,8 @@ export type PosBill = {
   invoiceNumber: string;
   date: string;
   orderNumber: string | null;
+  /** The parcel timing the sale was billed for, e.g. "Lunch (12:30 PM – 1:30 PM)"; only on a till that asks for one. */
+  timing?: string;
   /** The order's own date, when it is not the bill's. */
   orderDate?: string;
   seller: PosSeller;
@@ -105,6 +107,9 @@ const dayOnly = (date: Date) => date.toLocaleDateString('en-IN', { timeZone: 'UT
 const billDate = (invoiceDate: Date, createdAt: Date) =>
   businessDate(createdAt).getTime() === invoiceDate.getTime() ? createdAt.toLocaleString('en-IN', { timeZone: DEFAULT_TIME_ZONE }) : dayOnly(invoiceDate);
 
+/** The till keeps the timing in the sale's remarks: "POS sale · Lunch (12:30 PM – 1:30 PM)" (apps/web PosPage). */
+const billTiming = (remarks: string | null | undefined) => /^POS sale · (.+)$/.exec(remarks?.trim() ?? '')?.[1];
+
 export async function loadPosBill(prisma: PrismaService, invoiceId: string, options: { showDue?: boolean } = {}): Promise<PosBill> {
   const invoice = await prisma.invoiceHeader.findUnique({
     where: { id: invoiceId },
@@ -160,10 +165,12 @@ export async function loadPosBill(prisma: PrismaService, invoiceId: string, opti
   const walkIn = isWalkInCustomer(invoice.customer);
   const customer = invoice.customer;
   const orderDate = invoice.salesOrder?.orderDate;
+  const timing = billTiming(invoice.remarks);
   return {
     invoiceNumber: invoice.invoiceNumber,
     date: billDate(invoice.invoiceDate, invoice.createdAt),
     orderNumber: invoice.salesOrder?.soNumber ?? null,
+    ...(timing ? { timing } : {}),
     ...(orderDate && orderDate.getTime() !== invoice.invoiceDate.getTime() ? { orderDate: dayOnly(orderDate) } : {}),
     seller,
     buyer: walkIn
@@ -257,6 +264,7 @@ export function posBillHtml(bill: PosBill): string {
     : `<div class="label">Billing Address :</div><div>Walk-in customer</div>`;
   const orderBlock = [
     bill.orderNumber ? `<div><span class="strong">Order Number:</span> ${esc(bill.orderNumber)}</div>` : '',
+    bill.timing ? `<div><span class="strong">Timing:</span> ${esc(bill.timing)}</div>` : '',
     `<div><span class="strong">Order Date:</span> ${esc(bill.orderDate ?? bill.date)}</div>`,
   ].join('');
   const invoiceBlock = [
