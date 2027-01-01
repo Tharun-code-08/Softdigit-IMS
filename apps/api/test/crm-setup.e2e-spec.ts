@@ -90,13 +90,15 @@ describe('CRM setup (e2e)', () => {
   it('the owner changes the everyday parts only, and a draft from before must be looked at again', async () => {
     if (!E2E_DB_ENABLED) return;
     const { version, document, mayChange } = await crm.call(crm.owner.token, 'get', '/crm/setup', 200);
-    expect(mayChange).toEqual(['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'service', 'moreFields', 'checks', 'pipelines', 'lostReasons', 'dealRules']);
+    expect(mayChange).toEqual(['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'loyalty', 'visits', 'service', 'moreFields', 'checks', 'pipelines', 'lostReasons', 'dealRules']);
     expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).mayChange).toEqual([]);
     await platform('put', '/draft', 200, { revision: 0, basedOn: version, document: { ...document, shopSeesAll: true } });
     const change = (token: string, status: number, changes: Json, at = version) => crm.call(token, 'patch', '/crm/setup', status, { version: at, changes });
     await change(priya.token, 403, { sources: document.sources });
     await change(crm.owner.token, 403, { shopSeesAll: true });
     await change(crm.owner.token, 403, { ownerMay: ['questions'] });
+    // Points need a first day, or years of old sales would count.
+    await change(crm.owner.token, 400, { loyalty: { pointsPer100: 1, expiryMonths: null, referralPoints: 0, startsOn: null } });
     const field = { key: 'wood', label: 'Wood', type: 'choice', choices: ['Teak', 'Oak'], active: true };
     const next = await change(crm.owner.token, 200, { statuses: document.statuses.map((one: Json) => (one.key === 'contacted' ? { ...one, name: 'Spoken to' } : one)), fields: [field] });
     expect(next.version).toBe(version + 1);

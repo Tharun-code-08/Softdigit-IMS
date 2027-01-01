@@ -120,6 +120,27 @@ export async function restoreMore({ list, add, to, member, shops, customers, rep
     return a && b ? [{ aId: a, bId: b, createdById: member(row.createdById), createdAt: made(row) }] : [];
   }));
 
+  // ── meetings and visits: the calendars of customers keep following the workspace this came from, so nothing is sent from here ──
+  const pages = list('crmBookingPages').filter((row) => inShop(row) && formIds.has(String(row.formId)));
+  const pageIds = ids(pages);
+  await add('crmBookingPages', pages.map((row) => ({
+    id: pageIds.get(String(row.id)), shopId: to(shops, row.shopId), formId: to(formIds, row.formId), publicKey: randomBytes(24).toString('base64url'), title: row.title, intro: row.intro ?? '', hostIds: ((row.hostIds ?? []) as unknown[]).flatMap((id) => member(id) ?? []),
+    minutes: Number(row.minutes), gapMinutes: Number(row.gapMinutes ?? 0), noticeHours: Number(row.noticeHours ?? 0), daysAhead: Number(row.daysAhead ?? 14), place: row.place ?? null, link: row.link ?? null, active: false, createdById: member(row.createdById), createdAt: made(row),
+  })));
+  const about = { leadId: leads, dealId: deals, contactId: contacts } as const;
+  const meetings = list('crmMeetings').filter((row) => inShop(row) && (Object.keys(about) as (keyof typeof about)[]).every((key) => !row[key] || about[key].has(String(row[key]))));
+  const meetingIds = ids(meetings);
+  await add('crmMeetings', meetings.map((row) => ({
+    id: meetingIds.get(String(row.id)), shopId: to(shops, row.shopId), title: row.title, startsAt: day(row.startsAt), endsAt: day(row.endsAt), place: row.place ?? null, link: row.link ?? null, note: row.note ?? null, state: row.state, outcome: row.outcome ?? null, hostId: member(row.hostId), createdById: member(row.createdById),
+    leadId: to(leads, row.leadId), dealId: to(deals, row.dealId), contactId: to(contacts, row.contactId), bookingPageId: to(pageIds, row.bookingPageId), sequence: Number(row.sequence ?? 0), remindedAt: day(row.remindedAt), createdAt: made(row),
+  })));
+  await add('crmMeetingPeople', list('crmMeetingPeople').filter((row) => meetingIds.has(String(row.meetingId)) && !row.removedAt && (member(row.userId) !== null || contacts.has(String(row.contactId)))).map((row) => ({ meetingId: to(meetingIds, row.meetingId), userId: member(row.userId), contactId: to(contacts, row.contactId), invite: row.invite === 'SENT' ? 'SENT' : 'NONE', createdAt: made(row) })));
+  // Where somebody was is not in the file: it is removed after some days, and a file would keep it.
+  await add('crmVisits', list('crmVisits').filter((row) => inShop(row) && member(row.userId) !== null && (leads.has(String(row.leadId)) || contacts.has(String(row.contactId)) || customers.has(String(row.customerId)))).map((row) => ({
+    shopId: to(shops, row.shopId), userId: member(row.userId), onDay: day(row.onDay), position: Number(row.position ?? 0), purpose: row.purpose ?? '', leadId: to(leads, row.leadId), contactId: to(contacts, row.contactId), customerId: to(customers, row.customerId),
+    checkedInAt: day(row.checkedInAt), checkedOutAt: day(row.checkedOutAt), outcome: row.outcome ?? null, createdById: member(row.createdById), createdAt: made(row),
+  })));
+
   // ── targets, and the dashboards people made for themselves: only of who is a member here ──
   await add('crmTargets', list('crmTargets').filter((row) => inShop(row) && member(row.userId)).map((row) => ({ shopId: to(shops, row.shopId), userId: row.userId, month: day(row.month), wonValue: row.wonValue ?? null, dealsWon: row.dealsWon ?? null, newLeads: row.newLeads ?? null, calls: row.calls ?? null, callsADay: row.callsADay ?? null, setById: member(row.setById), createdAt: made(row) })));
   await add('crmDashboards', list('crmDashboards').filter((row) => member(row.userId)).map((row) => ({

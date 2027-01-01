@@ -21,7 +21,7 @@ import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/c
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
 const digits = (length: number) => String(Math.floor(Math.random() * 10 ** length)).padStart(length, '0');
-const ON = { ...STARTER_SETUP.features, automations: true, inbox: true, email: true, emailCampaigns: true, automationEmails: true, series: true };
+const ON = { ...STARTER_SETUP.features, automations: true, inbox: true, email: true, emailCampaigns: true, automationEmails: true, series: true, visits: true };
 const DAY = 86_400_000;
 const wait: Step = { kind: 'wait', minutes: 1440, workingHours: false };
 const label = (text: string): Step => ({ kind: 'do', action: 'label', label: text });
@@ -127,6 +127,8 @@ describe('series (e2e)', () => {
     const ravi = await lead();
     const begun = await start(ravi.id, 'gentle');
     expect(begun.state).toBe('WAITING');
+    // A date as people write it.
+    expect((await run(ravi.id, begun.id)).steps.find((one: Json) => one.what === 'wait').note).toMatch(/^Waits until [A-Z][a-z]+day, \d/);
     await db(async () => {
       const thread = await crm.prisma.mailThread.create({ data: { companyId: crm.owner.companyId, subject: 'Chairs', subjectKey: 'chairs', counterpartyEmail: ravi.email, lastMessageAt: new Date() } });
       await crm.prisma.mailMessage.create({ data: { companyId: crm.owner.companyId, threadId: thread.id, direction: 'INBOUND', providerMessageId: randomUUID(), fromEmail: ravi.email, toEmails: ['acme@mail.test'], subject: 'Chairs', textBody: 'Call me', receivedAt: new Date() } });
@@ -148,6 +150,15 @@ describe('series (e2e)', () => {
     await as(priya, 'post', `/leads/${spoken.id}/calls`, 200, { outcome: 'INTERESTED' });
     await tick(DAY + 60_000);
     expect(await run(spoken.id, second.id)).toMatchObject({ state: 'DONE', reason: 'Somebody talked to them' });
+
+    const seen = await lead();
+    const third = await start(seen.id, 'gentle');
+    const visit = await as(priya, 'post', '/visits', 201, { onDay: new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10), leadId: seen.id });
+    await as(priya, 'post', `/visits/${visit.id}/check-in`, 200, {});
+    await as(priya, 'post', `/visits/${visit.id}/check-out`, 200, { met: true });
+    await tick(DAY + 60_000);
+    expect(await run(seen.id, third.id)).toMatchObject({ state: 'DONE', reason: 'Somebody met them' });
+    expect(sentTo(seen.email)).toEqual([]);
   });
 
   it('ends when the lead is closed without a call', async () => {

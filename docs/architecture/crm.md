@@ -168,6 +168,47 @@ into an open stage whose rules the row meets. Columns can go to the shop's own f
 details of the people the importer works with and never a phone number or email; what was there before is kept in
 `old_values` for 30 days. Deals and people can be exported as leads are (`reports/list-exports.*`).
 
+## Meetings, the booking page and calendars
+
+A meeting (`CrmMeeting`, `crm/meetings/`, #1176) hangs on at most one lead, deal or person. `visibleMeetings` decides who
+sees it: the host, colleagues who come, whoever planned it, and who sees its lead, its deal or the whole shop. Who of the
+customer comes is told to everybody who sees the meeting; the record it is about only to who may open it. A meeting that
+took place counts for the lead like an answered call. Everybody of the shop who comes is reminded half an hour before, by
+the job of the follow-ups.
+
+`MeetingInvites` mails an invitation with a calendar file (`calendar-file.ts`) to people of the customer: only after a yes
+to service messages or within an enquiry, and never after a stop. Whoever has one hears of changes and the cancellation.
+Invitations wait in `crm_meeting_people.invite` and are taken one by one, so each goes once. At most 200 a day.
+
+A booking page (`crm/booking/`) gives away the time of its hosts within the working hours of the setup. The request takes a
+lock on the hosts (`lockTimeOf`), looks again whether the time is free, and writes the meeting and a `CrmSubmission`
+together: two customers never get one time. Whoever plans a meeting takes the same lock. The lead is then made by the
+`IntakeService` of the forms. Each page has a closed form of its own behind it, which keeps the versions of its words; it is
+left out of every list of forms. The page shows free times only, and is protected like a form.
+
+`CrmCalendarFeed` is a private address per person that other calendars read (`/public/crm/calendar/<secret>`). Only the
+hash of the secret is kept. Each reading asks again whether the person still works here. There is no connection to the
+accounts of Google or Microsoft.
+
+## Points and birthdays
+
+`crm/loyalty/` (#1176) counts points from issued invoices, without tax. One `CrmLoyaltyEntry` per invoice (`source_key`),
+however often it is counted; a credit note or a void changes that line, by the rate it was first counted with. The balance
+is never stored: `points.ts` works it out from the lines, what ends first is used first. Nothing here writes an invoice, a
+price or a payment. The lines of one customer are counted when they are shown, and those of everybody once an hour in the
+`crm-bin` job. The reward for a referral is given once per person who was sent, with their first purchase.
+
+Birthdays stand on `CrmContact`, the year only when it is known. They show in My day, and the after-sale rule `BIRTHDAY`
+sends a greeting to customers who agreed to offers, or makes a task for staff.
+
+## Visits
+
+`CrmVisit` (`crm/visits/`, #1176) is planned for a day, in an order. Check-in and check-out are done by the person
+themselves, and sending one twice counts once, so a phone may repeat it. Where they were (`CrmVisitPlace`) is asked for at
+those two moments only; `seesPlace` shows it to that person and the managers of the shop, not to a team leader. It is
+removed after `visits.keepPlaceDays` of the setup by the `crm-bin` job, also while visits are switched off, and is not in
+the backup.
+
 ## Deleting a person, and what a shop keeps
 
 `erasure/erasure.service.ts` (#1171) deletes one person in every shop, for the Owner only. Won and lost deals stay as
@@ -273,4 +314,5 @@ a fixed phrase and never names a customer. Its link opens the record (`lib/crm/c
 
 ## Jobs
 
-`crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.
+`crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox. It also
+reminds of tasks and meetings, and sends invitations that are still waiting.

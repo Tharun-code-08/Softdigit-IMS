@@ -46,7 +46,7 @@ export class MetaPagesService {
   async list(user: RequestUser) {
     const companyId = await this.companyOf(user);
     const pages = await this.prisma.crmMetaPage.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' }, take: 100 });
-    const forms = await this.prisma.crmForm.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true } });
+    const forms = await this.prisma.crmForm.findMany({ where: { companyId, bookingPage: null }, orderBy: { createdAt: 'desc' }, take: 100, select: { id: true, name: true } });
     return {
       login: this.login(),
       forms,
@@ -119,7 +119,7 @@ export class MetaPagesService {
     const companyId = await this.companyOf(user);
     const page = await this.one(companyId, id);
     if (formId) {
-      if (!(await this.prisma.crmForm.count({ where: { companyId, id: formId } }))) throw new BadRequestException('Choose one of your lead forms');
+      if (!(await this.prisma.crmForm.count({ where: { companyId, id: formId, bookingPage: null } }))) throw new BadRequestException('Choose one of your lead forms');
       await this.asked(() => this.graph.subscribePageLeads(page.pageId, pageToken(page.accessToken)));
     } else {
       await this.stopHearing(page);

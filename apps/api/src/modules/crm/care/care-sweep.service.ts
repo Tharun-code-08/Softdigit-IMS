@@ -23,7 +23,7 @@ const ITEM = { rule: { include: { template: true, shop: { select: { shopName: tr
 type Item = Prisma.CrmCareItemGetPayload<{ include: typeof ITEM }>;
 /** What it is about is over, or it waited through a pause or behind a full day: a message now would only puzzle. */
 const late = (item: Pick<Item, 'kind' | 'aboutDate' | 'createdAt'>, now: Date, today: Date) =>
-  ((item.kind === 'WARRANTY' || item.kind === 'RENEWAL') && item.aboutDate !== null && item.aboutDate < today) || item.createdAt.getTime() < now.getTime() - LATE_DAYS * 86_400_000;
+  ((item.kind === 'WARRANTY' || item.kind === 'RENEWAL' || item.kind === 'BIRTHDAY') && item.aboutDate !== null && item.aboutDate < today) || item.createdAt.getTime() < now.getTime() - LATE_DAYS * 86_400_000;
 export const hashOfToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /**
@@ -63,7 +63,7 @@ export class CareSweep {
         if (!setup.features.care || !(await this.modules.isEnabled(companyId, null, 'crm'))) return;
         const timeZone = await companyTimeZone(this.prisma, companyId);
         const today = businessDate(now, timeZone);
-        for (const rule of await this.prisma.crmCareRule.findMany({ where: { companyId, active: true } })) {
+        for (const rule of await this.prisma.crmCareRule.findMany({ where: { companyId, active: true, ...(setup.features.loyalty ? {} : { kind: { not: 'BIRTHDAY' } }) } })) {
           if (rule.kind === 'SOLVED' && !setup.features.serviceDesk) continue;
           const since = businessDate(rule.activeSince ?? now, timeZone);
           const found = await timed(this.prisma, 15_000, (tx) => dueFor(tx, rule, today, since, CARE_LIMITS.found, timeZone), 'Took too long');

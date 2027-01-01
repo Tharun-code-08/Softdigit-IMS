@@ -12,6 +12,8 @@ export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'assignment', title: 'Who receives which lead', hint: 'The first rule that fits is used. A manager can always give a lead to somebody else.' },
   { part: 'customerMoney', title: 'Money on customer pages', hint: 'Invoices, payments and the balance of a customer, taken from Accounting. Only people who may read Accounting see them.' },
   { part: 'cleanup', title: 'Cleaning up old leads', hint: 'Closed leads that never bought anything go to the Bin by themselves. You can take one back for 30 days, then it is removed for good.' },
+  { part: 'loyalty', title: 'Points for purchases', hint: 'Counted from your invoices, without tax. What comes back is taken off. Using points is only written down: it changes no invoice and no price.' },
+  { part: 'visits', title: 'Visits at customers', hint: 'Where somebody was is kept only for a check-in and a check-out, and only for so long.' },
   { part: 'service', title: 'By when a ticket is solved', hint: 'Hours the company is at work, for each priority. A ticket that takes longer is told to the manager.' },
   { part: 'dashboardBoxes', title: 'Dashboard boxes', hint: 'The reports shown on the first page, in this order.' },
   { part: 'automations', title: 'Automations', hint: 'What the program does by itself. A change counts for what happens from now on.' },
@@ -25,7 +27,7 @@ export const MOST_STAGES = 20;
 
 export type Draft = Required<SetupChanges>;
 /** The parts of the setup that this page can change. */
-export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, service, moreFields, checks, pipelines, lostReasons, dealRules }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, service, moreFields, checks, pipelines, lostReasons, dealRules });
+export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, loyalty, visits, service, moreFields, checks, pipelines, lostReasons, dealRules }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, loyalty, visits, service, moreFields, checks, pipelines, lostReasons, dealRules });
 
 /** The parts that differ from what is live, each as a whole, the way the API takes them. */
 export function changedParts(live: SetupDocument, draft: Draft, may: readonly SetupPart[]): SetupChanges {
@@ -38,6 +40,12 @@ export function draftProblem(draft: Draft): string | null {
   if (Object.values(points).some((one) => !Number.isInteger(one) || one < -100 || one > 100)) return 'Give each sign a whole number from -100 to 100';
   if (![hotFrom, warmFrom].every((one) => Number.isInteger(one) && one >= 0 && one <= 700) || hotFrom < 1) return 'Type where Hot and Warm start as whole numbers';
   if (warmFrom > hotFrom) return 'Warm has to start below Hot';
+  const { pointsPer100, referralPoints, expiryMonths, startsOn } = draft.loyalty;
+  const whole = (value: number, from: number, to: number) => Number.isInteger(value) && value >= from && value <= to;
+  if (!whole(pointsPer100, 0, 1000) || !whole(referralPoints, 0, 100_000)) return 'Type the points as whole numbers';
+  if (expiryMonths !== null && !whole(expiryMonths, 1, 120)) return 'Points end after 1 to 120 months';
+  if ((pointsPer100 > 0 || referralPoints > 0) && !startsOn) return 'Choose from which day sales count for points';
+  if (!whole(draft.visits.keepPlaceDays, 1, 365)) return 'The place of a visit is kept for 1 to 365 days';
   if (Object.values(draft.service.hours).some((one) => !Number.isInteger(one) || one < 1 || one > 720)) return 'Type the hours until a ticket is solved as whole numbers from 1 to 720';
   if (draft.statuses.some((one) => !one.name.trim())) return 'Give every status a name';
   if (draft.sources.some((one) => !one.name.trim())) return 'Give every source a name';

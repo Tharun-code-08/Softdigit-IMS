@@ -18,6 +18,7 @@ const QUOTED: Record<string, (number: string) => string> = {
   CONVERTED: (number) => `Quotation ${number} became an order`,
   EXPIRED: (number) => `Quotation ${number} ran out`,
 };
+const MEETING_NEWS: Record<string, string> = { PLANNED: 'Meeting planned', BOOKED: 'The customer booked a meeting', MOVED: 'Meeting moved', HELD: 'Meeting took place', NO_SHOW: 'Nobody came to the meeting', CANCELLED: 'Meeting cancelled' };
 const TAKEN_BACK: Record<string, string> = { label: 'Label taken back', points: 'Points taken back', owner: 'Assignment taken back', answers: 'AI answers taken back', task: 'Automatic follow-up taken back' };
 const FIELD: Record<string, string> = { need: 'need', productGroup: 'product group', quantity: 'quantity', budget: 'budget', neededBy: 'needed by', name: 'name', phone: 'phone', email: 'email', city: 'city', organisationId: 'company', organisation: 'company', gstin: 'GSTIN' };
 const DEAL_FIELD: Record<string, string> = { title: 'name', expectedOn: 'expected date', value: 'worth', items: 'products' };
@@ -78,6 +79,8 @@ function ofEvent(one: LeadEvent, doc: Doc): Said {
     case 'RESTORED': return { icon: 'change', title: 'Restored from the Bin', text: one.rule ?? '' };
     case 'LEADS_MERGED': return { icon: 'change', title: data.kept ? 'Another lead was merged into this one' : 'Merged into another lead', text: text(data.need) && `“${text(data.need)}”` };
     case 'MERGED': return { icon: 'person', title: 'Two people merged', text: `${text(data.from)} into ${text(data.into)}` };
+    case 'MEETING': return { icon: 'person', title: `${MEETING_NEWS[text(data.what)] ?? 'Meeting'}: ${text(data.title)}`, text: joined(text(data.at) && whenText(text(data.at)), text(data.outcome)) };
+    case 'VISIT': return { icon: 'person', title: data.met ? 'Visited them' : 'Visited, and met nobody', text: text(data.outcome) };
     default: return { icon: 'change', title: 'Changed', text: '' };
   }
 }
@@ -103,6 +106,7 @@ function ofDeal(event: DealEvent, deal: Pick<Deal, 'pipelineKey'>, doc: Doc): Sa
   if (event.type === 'QUOTATION') return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: money(text(data.total)) };
   if (event.type === 'DELETED') return { icon: 'change', title: 'Moved to the Bin', text: '' };
   if (event.type === 'RESTORED') return { icon: 'change', title: 'Restored from the Bin', text: text(data.why) };
+  if (event.type === 'MEETING') return { icon: 'person', title: `${MEETING_NEWS[text(data.what)] ?? 'Meeting'}: ${text(data.title)}`, text: joined(text(data.at) && whenText(text(data.at)), text(data.outcome)) };
   if (event.type === 'DEALS_MERGED') return { icon: 'change', title: 'Another deal was merged into this one', text: text(data.from) };
   if (event.type === 'MERGED') return data.back ? { icon: 'change', title: 'The stages were taken apart again', text: `Back in ${text(data.to)}` } : { icon: 'change', title: `${text(data.from)} became part of ${text(data.to)}`, text: 'The deal moved with it' };
   if (event.type === 'APPROVAL') {

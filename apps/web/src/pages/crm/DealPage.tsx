@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -23,9 +23,12 @@ import type { DealDetail, DealEvent, DealItem, DealScore, Setup } from '@/featur
 import { plainDayText, whenText } from '@/features/crm/when';
 import { DeleteDeal } from '@/features/crm/many/DeleteOne';
 import { MergeDeal } from '@/features/crm/many/Merge';
-import { QUOTED, valueText } from '@/features/crm/history';
+import { MEETING_NEWS, QUOTED, valueText } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
+
+// Fetched only where meetings are on.
+const MeetingsCard = lazy(() => import('@/features/crm/meetings/Meetings').then((one) => ({ default: one.MeetingsCard })));
 
 export function DealPage() {
   const { id = '' } = useParams();
@@ -113,6 +116,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
             )}
           </Panel>
           <DealQuotations deal={deal} setup={setup} />
+          {setup?.document.features.meetings ? <Suspense fallback={null}><MeetingsCard of={{ dealId: deal.id }} shopId={deal.shop.id} /></Suspense> : null}
           <TasksCard of={{ dealId: deal.id }} shopId={deal.shop.id} />
         </div>
         <div className="min-w-0 space-y-4">
@@ -176,6 +180,7 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   if (event.type === 'QUOTATION') return quoted(event, actor);
   if (event.type === 'DELETED') return `${actor} moved it to the Bin`;
   if (event.type === 'RESTORED') return event.data.why ? `It came back from the Bin: ${event.data.why}` : `${actor} restored it from the Bin`;
+  if (event.type === 'MEETING') return [`${MEETING_NEWS[event.data.what ?? ''] ?? 'Meeting'}: ${event.data.title ?? ''}${event.data.at ? `, ${whenText(event.data.at)}` : ''}`, event.data.outcome].filter(Boolean).join('. ');
   if (event.type === 'DEALS_MERGED') return `${actor} merged the deal ${event.data.from ?? ''} into this one`;
   if (event.type === 'MERGED') return event.data.back ? `The stages were taken apart again: it is back in ${event.data.to}` : `${event.data.from} became part of ${event.data.to}, and the deal with it`;
   if (event.type === 'APPROVAL') {

@@ -17,7 +17,7 @@ import { count } from '../words';
 
 const KINDS: [keyof Erased, string, string][] = [
   ['leads', 'lead', 'leads'], ['openDeals', 'open deal', 'open deals'], ['chats', 'chat', 'chats'], ['messages', 'message', 'messages'], ['emails', 'email', 'emails'], ['comments', 'comment', 'comments'],
-  ['files', 'file', 'files'], ['tasks', 'task', 'tasks'], ['forms', 'form entry', 'form entries'], ['campaigns', 'place on a campaign list', 'places on campaign lists'], ['afterSale', 'after-sale record', 'after-sale records'],
+  ['files', 'file', 'files'], ['tasks', 'task', 'tasks'], ['meetings', 'meeting', 'meetings'], ['visits', 'visit', 'visits'], ['forms', 'form entry', 'form entries'], ['campaigns', 'place on a campaign list', 'places on campaign lists'], ['afterSale', 'after-sale record', 'after-sale records'],
 ];
 export const removedText = (removed: Erased) => KINDS.filter(([key]) => removed[key] > 0).map(([key, one, many]) => count(removed[key], one, many)).join(', ');
 const ASKED_BY = { PERSON: 'The person', FOR_THEM: 'Somebody for them', AUTHORITY: 'An authority', COMPANY: 'Nobody: we decided it' } as const;

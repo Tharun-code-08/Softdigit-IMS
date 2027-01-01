@@ -8,6 +8,10 @@ import { assertCrmShop, managesShop, visibleContacts, visibleOrganisations, type
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { cleanAnswers } from '../leads/answers';
 import { LeadsService } from '../leads/leads.service';
+import { businessDate } from '../../../common/utils/business-date';
+import { companyTimeZone } from '../../../common/utils/tenant-today';
+import { NO_BIRTHDAY, birthdayText, birthdaysOn, readBirthday } from '../loyalty/birthday';
+import { assertFeature } from '../setup/crm-features';
 import { assertChecks } from '../setup/checks';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CustomerPartsService } from './customer-parts.service';
@@ -47,7 +51,7 @@ export class PeopleService {
 
   async person(user: RequestUser, id: string) {
     const opened = await this.leads.open(user);
-    const { scope } = opened;
+    const { scope, setup } = opened;
     const row = await this.prisma.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { id }] }, include: PERSON });
     if (!row) throw personNotFound();
     const [parts, permissions, knownElsewhere, company] = await Promise.all([
@@ -61,15 +65,25 @@ export class PeopleService {
       organisation: row.organisation && { ...row.organisation, mayOpen: company > 0 },
       // The same right as for the customer's own page.
       customer: row.customer && parts.orders !== null ? { id: row.customer.id, code: row.customer.customerCode, name: row.customer.customerName } : null,
-      isCustomer: row.customerId !== null,
+      isCustomer: row.customerId !== null, customerId: row.customerId, birthday: setup.features.loyalty ? birthdayText(row) : null,
       shop: shopJson(row.shop), owner: row.owner && { id: row.owner.id, name: row.owner.name ?? row.owner.email },
       permissions, knownElsewhere, manages: managesShop(scope, row.shopId), parts,
     };
   }
 
+  /** Whose birthday it is today, of the people this person may see. Null while it is switched off. */
+  async birthdays(user: RequestUser) {
+    const { scope, setup } = await this.leads.open(user);
+    if (!setup.features.loyalty) return null;
+    const today = businessDate(new Date(), await companyTimeZone(this.prisma, scope.companyId));
+    return this.prisma.crmContact.findMany({ where: { AND: [visibleContacts(scope), { OR: birthdaysOn(today) }] }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: 50, select: { id: true, name: true, phone: true } });
+  }
+
   async addPerson(user: RequestUser, dto: AddPersonDto) {
     const { scope, setup } = await this.leads.open(user);
     assertCrmShop(scope, dto.shopId);
+    if (dto.birthday) assertFeature(setup, 'loyalty');
+    const birthday = dto.birthday ? readBirthday(dto.birthday) : NO_BIRTHDAY;
     const answers = ownAnswers(setup, 'person', dto.answers);
     assertChecks(setup, 'person', { ...answers, phone: dto.phone, email: dto.email, city: dto.city });
     const phone = dto.phone?.trim() || null;
@@ -81,7 +95,7 @@ export class PeopleService {
       if (dto.organisationId && (await tx.crmOrganisation.count({ where: { AND: [visibleOrganisations(scope), { id: dto.organisationId, shopId: dto.shopId }] } })) === 0) throw organisationNotFound();
       const organisationId = dto.organisationId ?? (await organisationOf(tx, scope.companyId, dto.shopId, dto));
       const made = await tx.crmContact.create({
-        data: { companyId: scope.companyId, shopId: dto.shopId, personId, organisationId, name: dto.name, phone, phoneDigits: digitsOf(phone), email: dto.email?.toLowerCase() ?? null, city: dto.city ?? null, answers, ownerId: user.id, createdById: user.id },
+        data: { companyId: scope.companyId, shopId: dto.shopId, personId, organisationId, name: dto.name, phone, phoneDigits: digitsOf(phone), email: dto.email?.toLowerCase() ?? null, city: dto.city ?? null, ...birthday, answers, ownerId: user.id, createdById: user.id },
         select: { id: true },
       });
       await this.permissions.record(tx, { companyId: scope.companyId, shopId: dto.shopId, personId, actorId: user.id }, dto.agreed ?? [], { given: true, basis: 'PERMISSION', text: 'Agreed when the person was added', source: 'Person page' });
@@ -93,8 +107,9 @@ export class PeopleService {
 
   async changePerson(user: RequestUser, id: string, dto: ChangePersonDto) {
     const { scope, setup } = await this.leads.open(user);
+    if (dto.birthday !== undefined) assertFeature(setup, 'loyalty');
     const answers = ownAnswers(setup, 'person', dto.answers);
-    const fields = [...(['name', 'phone', 'email', 'city', 'organisation'] as const).filter((one) => dto[one] !== undefined), ...Object.keys(answers)];
+    const fields = [...(['name', 'phone', 'email', 'city', 'organisation', 'birthday'] as const).filter((one) => dto[one] !== undefined), ...Object.keys(answers)];
     await this.prisma.$transaction(async (tx) => {
       const find = () => tx.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { id }] } });
       const before = await find();
@@ -109,6 +124,7 @@ export class PeopleService {
       if (dto.phone !== undefined) Object.assign(data, { phone: dto.phone, phoneDigits: digitsOf(dto.phone) });
       if (dto.email !== undefined) data.email = dto.email?.toLowerCase() ?? null;
       if (dto.city !== undefined) data.city = dto.city;
+      if (dto.birthday !== undefined) Object.assign(data, dto.birthday ? readBirthday(dto.birthday) : NO_BIRTHDAY);
       if (dto.organisation !== undefined) data.organisationId = await organisationOf(tx, scope.companyId, row.shopId, { organisation: dto.organisation, city: dto.city ?? row.city });
       if (dto.answers) data.answers = { ...(row.answers as object), ...answers };
       const changed = await tx.crmContact.update({ where: { id }, data });

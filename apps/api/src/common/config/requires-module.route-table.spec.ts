@@ -12,6 +12,8 @@ import { ALSO_REQUIRES_MODULES_KEY, REQUIRES_MODULE_KEY } from './requires-modul
 const EXEMPT: Record<string, string> = {
   // Identity, billing, platform and personal routes (spec §9.1).
   AuthController: 'sign-in and session',
+  PublicBookingController: 'no sign-in: the service checks that the page is open and the company has the CRM and the feature on',
+  PublicCalendarController: 'no sign-in: the secret address is one person’s; the service checks that the company has the CRM and the feature on',
   PublicChatController: 'no sign-in: the service checks that the chat box is open and the company has the CRM and the feature on',
   PublicMailStopController: 'no sign-in: the signed link is one person’s, and a stop is taken whatever the company has switched on',
   PublicFeedbackController: 'no sign-in: the link is one customer’s; the service checks that the company has the CRM and the feature on',

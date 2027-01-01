@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { QueryState } from '@/components/shared';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,26 +12,29 @@ import { Chips } from '../components/bits';
 import { useSetup } from '../hooks';
 import { dayText } from '../when';
 import { Complaints, Who } from './Complaints';
-import { useFeedback, useItemDone, useItems, useReferrals, type CareItem } from './hooks';
+import { CustomerPick } from './CustomerPick';
+import { useFeedback, useItemDone, useItems, useReferrals, type CareCustomer, type CareItem } from './hooks';
 import { Rules } from './Rules';
 import { KIND, itemWords } from './words';
 
-type Part = 'todo' | 'complaints' | 'feedback' | 'sent' | 'referrals' | 'rules';
+const PointsCard = lazy(() => import('../loyalty/PointsCard'));
+type Part = 'points' | 'todo' | 'complaints' | 'feedback' | 'sent' | 'referrals' | 'rules';
 const failed = (error: unknown, fallback: string) => toast.error(getApiErrorMessage(error, fallback));
 const None = ({ children }: { children: string }) => <p className="text-sm text-muted-foreground">{children}</p>;
 
 /** What a shop does after a sale. Staff see what is to be done; whoever manages the shop also what makes it. */
 export default function AfterSale() {
   const { manage } = useCrmAccess();
+  const points = useSetup().data?.document.features.loyalty === true;
   const [params] = useSearchParams();
   const desk = useSetup().data?.document.features.serviceDesk === true;
   // A notice about a ticket opens it here.
   const [part, setPart] = useState<Part>(params.get('part') === 'complaints' ? 'complaints' : 'todo');
-  const parts: { value: Part; label: string }[] = [{ value: 'todo', label: 'To do' }, { value: 'complaints', label: desk ? 'Service desk' : 'Complaints' }, { value: 'feedback', label: 'Feedback' }, { value: 'sent', label: 'History' }, ...(manage ? [{ value: 'referrals', label: 'Referrals' } as const, { value: 'rules', label: 'Reminders' } as const] : [])];
+  const parts: { value: Part; label: string }[] = [{ value: 'todo', label: 'To do' }, { value: 'complaints', label: desk ? 'Service desk' : 'Complaints' }, { value: 'feedback', label: 'Feedback' }, { value: 'sent', label: 'History' }, ...(points ? [{ value: 'points', label: 'Points' } as const] : []), ...(manage ? [{ value: 'referrals', label: 'Referrals' } as const, { value: 'rules', label: 'Reminders' } as const] : [])];
   return (
     <div className="space-y-4">
       <Chips quiet label="Part" options={parts} value={part} onChange={setPart} />
-      {part === 'todo' ? <Items view="todo" /> : part === 'sent' ? <Items view="all" /> : part === 'complaints' ? <Complaints desk={desk} first={params.get('ticket')} /> : part === 'feedback' ? <FeedbackList /> : part === 'referrals' ? <Referrers /> : <Rules />}
+      {part === 'todo' ? <Items view="todo" /> : part === 'sent' ? <Items view="all" /> : part === 'complaints' ? <Complaints desk={desk} first={params.get('ticket')} /> : part === 'feedback' ? <FeedbackList /> : part === 'points' ? <PointsOf /> : part === 'referrals' ? <Referrers /> : <Rules />}
     </div>
   );
 }
@@ -74,6 +78,20 @@ function FeedbackList() {
         </div>
       )}
     </QueryState>
+  );
+}
+
+/** The points of any customer of the shop, also one who never was a lead. */
+function PointsOf() {
+  const access = useCrmAccess();
+  const [shopId, setShopId] = useState(access.homeShopId ?? '');
+  const [customer, setCustomer] = useState<CareCustomer | null>(null);
+  return (
+    <div className="max-w-2xl space-y-4">
+      {access.shops.length > 1 && !customer ? <ChoiceSelect aria-label="Shop" className="w-full sm:w-56" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
+      {customer ? <p className="flex items-center gap-2 text-sm"><Who customer={customer} /><Button type="button" size="sm" variant="ghost" onClick={() => setCustomer(null)}>Another one</Button></p> : <CustomerPick shopId={shopId} onPick={setCustomer} />}
+      {customer ? <Suspense fallback={null}><PointsCard customerId={customer.id} /></Suspense> : null}
+    </div>
   );
 }
 

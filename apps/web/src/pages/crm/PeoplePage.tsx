@@ -26,7 +26,7 @@ const AddDialog = lazy(() => import('@/features/crm/people/forms').then((one) =>
 const loading = <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
 const VIEWS = [{ value: 'people', label: 'People' }, { value: 'groups', label: 'Customer groups' }, { value: 'campaigns', label: 'Campaigns' }, { value: 'care', label: 'After the sale' }, { value: 'duplicates', label: 'Here twice' }] as const;
 type View = (typeof VIEWS)[number]['value'];
-const SAYS: Record<View, string> = { people: 'Everybody you deal with', groups: 'Groups that keep themselves up to date', campaigns: 'One WhatsApp message to customers who agreed to offers', care: 'Reminders, complaints and what customers say', duplicates: 'People who are probably the same' };
+const SAYS: Record<View, string> = { people: 'Everybody you deal with', groups: 'Groups that keep themselves up to date', campaigns: 'One message to people who agreed to offers', care: 'Reminders, complaints and what customers say', duplicates: 'People who are probably the same' };
 
 /** `/crm/people` is the list and what goes with it, `/crm/people/:id` one person. */
 export function PeoplePage() {

@@ -32,7 +32,8 @@ export class FormsService {
 
   private async scoped(user: RequestUser) {
     const { scope, setup } = await this.leads.open(user);
-    return { scope, setup, where: { companyId: scope.companyId, ...(scope.company ? {} : { shopId: { in: scope.shopIds } }) } satisfies Prisma.CrmFormWhereInput };
+    // The form behind a booking page is that page's own.
+    return { scope, setup, where: { companyId: scope.companyId, bookingPage: null, ...(scope.company ? {} : { shopId: { in: scope.shopIds } }) } satisfies Prisma.CrmFormWhereInput };
   }
 
   private async one(user: RequestUser, id: string): Promise<CrmForm> {
@@ -98,7 +99,7 @@ export class FormsService {
 
   async create(user: RequestUser, dto: FormDto) {
     const { companyId, content, data } = await this.checked(user, dto);
-    if ((await this.prisma.crmForm.count({ where: { companyId } })) >= 100) throw new BadRequestException('A company can have 100 forms. Change one of them instead.');
+    if ((await this.prisma.crmForm.count({ where: { companyId, bookingPage: null } })) >= 100) throw new BadRequestException('A company can have 100 forms. Change one of them instead.');
     const form = await this.prisma.crmForm.create({
       data: { ...data, companyId, publicKey: randomBytes(24).toString('base64url'), waCode: waCode(), createdById: user.id, versions: { create: { companyId, version: 1, content: content as unknown as Prisma.InputJsonValue, createdById: user.id } } },
     });

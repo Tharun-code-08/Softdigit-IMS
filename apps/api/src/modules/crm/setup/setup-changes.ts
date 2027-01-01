@@ -12,7 +12,7 @@ export type Names = ReadonlyMap<string, string>;
 const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice', money: 'money', phone: 'phone number', email: 'email address', link: 'web address', calculated: 'worked out', person: 'team member', product: 'product', file: 'file' } as const;
 const PRIORITY_NAME = { URGENT: 'Urgent', HIGH: 'High', NORMAL: 'Normal', LOW: 'Low' } as const;
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
-const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', service: 'By when a ticket is solved', moreFields: 'Fields of deals, people and companies', checks: 'Rules for what may be saved', pipelines: 'Sales stages', lostReasons: 'Why a sale is lost', dealRules: 'Which deals need an approval' } as const;
+const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', loyalty: 'Points for purchases', visits: 'Visits at customers', service: 'By when a ticket is solved', moreFields: 'Fields of deals, people and companies', checks: 'Rules for what may be saved', pipelines: 'Sales stages', lostReasons: 'Why a sale is lost', dealRules: 'Which deals need an approval' } as const;
 
 function ruleInWords(rule: CrmSetup['assignment'][number], names: Names, sources: CrmSetup['sources']): string {
   const name = (id: string) => names.get(id) ?? 'somebody who left';
@@ -42,6 +42,12 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['Does everybody in a shop see all its leads?', (s) => [s.shopSeesAll ? 'Yes' : 'No']],
   ["Do the CRM's customer pages show invoices, payments and the balance?", (s) => [s.customerMoney ? 'Yes, to those who may read Accounting' : 'No']],
   ['Are old closed leads removed?', (s) => [s.cleanup.closedLeadMonths ? `After ${s.cleanup.closedLeadMonths} months` : 'No']],
+  ['Which points do customers get?', ({ loyalty: l }) => [
+    ...(l.pointsPer100 > 0 ? [`${l.pointsPer100} for each 100 of a sale`] : []),
+    ...(l.referralPoints > 0 ? [`${l.referralPoints} for sending somebody who buys`] : []),
+    ...(l.startsOn ? [`Sales count from ${l.startsOn}`, l.expiryMonths ? `They end after ${l.expiryMonths} months` : 'They do not end'] : []),
+  ]],
+  ['How long is the place of a visit kept?', (s) => [`${s.visits.keepPlaceDays} days`]],
   ['By when is a ticket solved?', ({ features, service }) => (features.serviceDesk ? PRIORITIES.map((one) => `${PRIORITY_NAME[one]}: ${service.hours[one]} working hours`) : [])],
   ['How many people may get an offer by email in a day?', ({ features, emailOffers }) => (features.emailCampaigns || features.automationEmails ? [String(emailOffers.aDay)] : [])],
   ['Which features are on?', (s) => (Object.keys(FEATURE_NAME) as CrmFeatureKey[]).filter((one) => s.features[one]).map((one) => FEATURE_NAME[one])],

@@ -45,7 +45,7 @@ export class MergeService {
       for (const id of [keepId, otherId].sort()) found.set(id, await this.service.lockVisible(tx, scope, id));
       const [keep, other] = [found.get(keepId)!, found.get(otherId)!];
       if (keep.shopId !== other.shopId || !managesShop(scope, keep.shopId)) throw new ForbiddenException('Only a manager of this shop merges its leads');
-      if (keep.contactId !== other.contactId) throw twoPeople('These leads are of two people. If they are the same, merge the people first');
+      if (keep.personId !== other.personId) throw twoPeople('These leads are of two people. If they are the same, merge the people first');
       if (other.statusKind === CrmStatusKind.CONVERTED) throw new BadRequestException('This lead became a customer. Keep that one');
 
       await this.moveLead(tx, keep, other);
@@ -79,15 +79,24 @@ export class MergeService {
 
   private async moveLead(tx: Tx, keep: CrmLead, other: CrmLead): Promise<void> {
     const [from, to] = [{ leadId: other.id }, { leadId: keep.id }];
+    // One person can have a card for each colleague who works with them: what moves stands on the card of the lead that stays.
+    const card = { contactId: keep.contactId };
+    if (keep.contactId !== other.contactId) {
+      const theirs = { contactId: other.contactId, deal: from };
+      await tx.crmDealContact.deleteMany({ where: { ...theirs, deal: { ...from, contacts: { some: card } } } });
+      await tx.crmDealContact.updateMany({ where: theirs, data: card });
+    }
     await tx.crmActivity.updateMany({ where: from, data: to });
     await tx.crmTask.updateMany({ where: from, data: to });
-    await tx.crmDeal.updateMany({ where: from, data: to });
+    await tx.crmDeal.updateMany({ where: from, data: { ...to, ...card } });
+    await tx.crmMeeting.updateMany({ where: from, data: to });
+    await tx.crmVisit.updateMany({ where: from, data: to });
     await tx.crmSubmission.updateMany({ where: from, data: to });
     // An answer to a campaign goes to the lead it was sent to.
     await tx.crmCampaignRecipient.updateMany({ where: from, data: to });
     // Two chats of one person: the AI asks in one of them only.
     if ((await tx.crmPeriod.count({ where: { ...to, aiState: CrmAiState.ON } })) > 0) await tx.crmPeriod.updateMany({ where: { ...from, aiState: CrmAiState.ON }, data: { aiState: CrmAiState.OFF, aiDueAt: null } });
-    await tx.crmPeriod.updateMany({ where: from, data: to });
+    await tx.crmPeriod.updateMany({ where: from, data: { ...to, ...card } });
     // A lead is recommended by one person: who is named on the one that stays remains.
     if ((await tx.crmReferral.count({ where: to })) === 0) await tx.crmReferral.updateMany({ where: from, data: to });
     await tx.crmLead.updateMany({ where: { previousLeadId: other.id, id: { not: keep.id } }, data: { previousLeadId: keep.id } });
@@ -122,6 +131,7 @@ export class MergeService {
   private async moveDeal(tx: Tx, keep: CrmDeal, other: CrmDeal): Promise<void> {
     const [from, to] = [{ dealId: other.id }, { dealId: keep.id }];
     await tx.crmTask.updateMany({ where: from, data: to });
+    await tx.crmMeeting.updateMany({ where: from, data: to });
     // Each person once, with the role they have on the one that stays.
     await tx.crmDealContact.deleteMany({ where: { ...from, contactId: { in: (await tx.crmDealContact.findMany({ where: to, select: { contactId: true } })).map((one) => one.contactId) } } });
     await tx.crmDealContact.updateMany({ where: from, data: to });

@@ -9,9 +9,10 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { outsideAddress } from '../hooks';
 import type { SiteChat } from '../types';
 import { useSaveSiteChat, useSiteChats } from './hooks';
-import { Copy, outsideAddress } from './Share';
+import { Copy } from './Share';
 
 type Shop = { id: string; name: string };
 const FRESH = { name: '', active: false, colour: '#1d4ed8', greeting: 'Hello! How can we help you?', consent: 'You may contact me about my question.', origins: [] as string[] };
@@ -26,7 +27,7 @@ export function SiteChats({ shops }: { shops: Shop[] }) {
   return (
     <section aria-label="Chat boxes" className="mt-6 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-semibold">Chat on your website</h2>
+        <h2 className="text-sm font-semibold">Chat on your website</h2>
         <Button type="button" size="sm" variant="outline" className="ml-auto" onClick={() => setOpen('new')}>New chat box</Button>
       </div>
       <QueryState query={chats} what="chat boxes" rows={2} cols={2} isEmpty={() => false}>

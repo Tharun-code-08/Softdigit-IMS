@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import type { Response } from 'express';
 import type { FormContent } from './form-content';
 
-const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const TURNSTILE = 'https://challenges.cloudflare.com';
+export const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+export const TURNSTILE = 'https://challenges.cloudflare.com';
 
 const STYLE = `
 *{box-sizing:border-box}
@@ -39,7 +39,7 @@ export type FormView = {
  * These pages are shown inside other people's websites, so they alone may be framed. They run nothing but the check
  * that a person is there, load nothing else, and send only to this server.
  */
-function send(res: Response, status: number, language: string, title: string, body: (nonce: string) => string, css = '') {
+export function sendPage(res: Response, status: number, language: string, title: string, body: (nonce: string) => string, css = '') {
   const nonce = randomBytes(16).toString('base64');
   res.removeHeader('X-Frame-Options');
   res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'nonce-${nonce}'; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; form-action 'self'; base-uri 'none'; frame-ancestors *`);
@@ -60,7 +60,7 @@ function send(res: Response, status: number, language: string, title: string, bo
 
 /** A title and a sentence: the thank-you, or why nothing can be sent. */
 export const sendMessagePage = (res: Response, status: number, language: string, title: string, message: string) =>
-  send(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
+  sendPage(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
 
 /** `solved`: whether a ticket was solved, instead of how a sale was. */
 export type FeedbackView = { shop: string; asks?: 'sale' | 'solved'; error?: string; rating?: string; words?: string };
@@ -69,7 +69,7 @@ const YES_NO = [{ value: '5', label: 'Yes, it is solved' }, { value: '1', label:
 /** A question after a sale: one choice, and words if somebody wants to write some. */
 export function sendFeedbackPage(res: Response, status: number, { shop, asks, error, rating, words }: FeedbackView) {
   const title = asks === 'solved' ? `${shop}: was it solved?` : `How was it at ${shop}?`;
-  return send(res, status, 'en', title, () => `
+  return sendPage(res, status, 'en', title, () => `
 <h1>${escapeHtml(title)}</h1>
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 <form method="post" accept-charset="utf-8">
@@ -81,7 +81,7 @@ ${(asks === 'solved' ? YES_NO : STARS).map(({ value, label }) => `<label class="
 
 /** One button: the emails stop only when somebody presses it. */
 export const sendStopPage = (res: Response, company: string) =>
-  send(res, 200, 'en', 'No more emails', () => `
+  sendPage(res, 200, 'en', 'No more emails', () => `
 <h1>No more offers by email?</h1>
 <p>${escapeHtml(company)} will send you no more offers by email. You still get bills and answers to your questions.</p>
 <form method="post"><button type="submit">Stop these emails</button></form>`);
@@ -116,7 +116,7 @@ export function sendFormPage(res: Response, status: number, view: FormView) {
   });
   const ticks = content.ticks.map((tick, i) => `<label class="tick"><input type="checkbox" name="tick${i}" value="yes"${values[`tick${i}`] ? ' checked' : ''}><span>${escapeHtml(tick.text)}</span></label>`);
 
-  return send(res, status, content.language, content.title, () => `
+  return sendPage(res, status, content.language, content.title, () => `
 <h1>${escapeHtml(content.title)}</h1>
 ${content.intro ? `<p>${escapeHtml(content.intro)}</p>` : ''}
 ${view.error ? `<p class="error" role="alert">${escapeHtml(view.error)}</p>` : ''}

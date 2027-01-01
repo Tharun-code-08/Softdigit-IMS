@@ -6,7 +6,7 @@ import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { type CrmScope, visibleDeals, visibleLeads, visibleTargets, visibleTasks, visibleTickets } from '../access/crm-access';
+import { type CrmScope, visibleDeals, visibleLeads, visibleMeetings, visibleTargets, visibleTasks, visibleTickets } from '../access/crm-access';
 import { DEAL_ROW, dealJson } from '../deals/deals.service';
 import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
 import { assertFeature } from '../setup/crm-features';
@@ -118,7 +118,7 @@ export class CrmReportsService {
     const chosen = month ?? dayIn(new Date(), timeZone).slice(0, 7);
     const first = `${chosen}-01`;
     const next = day(new Date(Date.UTC(Number(chosen.slice(0, 4)), Number(chosen.slice(5, 7)), 1)));
-    const [followUps, expected, tasks] = await Promise.all([
+    const [followUps, expected, tasks, meetings] = await Promise.all([
       this.prisma.crmActivity.findMany({
         where: { type: CrmActivityType.FOLLOW_UP, dueAt: { gte: startOfDayIn(first, timeZone), lt: startOfDayIn(next, timeZone) }, lead: visibleLeads(scope) },
         select: { id: true, dueAt: true, doneAt: true, body: true, leadId: true, lead: { select: { contact: { select: { name: true } }, owner: { select: { name: true, email: true } } } } },
@@ -136,6 +136,13 @@ export class CrmReportsService {
         select: { id: true, title: true, dueAt: true, doneAt: true, assignee: { select: { name: true, email: true } } },
         orderBy: [{ dueAt: 'asc' }, { id: 'asc' }], take: 1000,
       }),
+      setup.features.meetings
+        ? this.prisma.crmMeeting.findMany({
+          where: { AND: [visibleMeetings(scope), { state: { not: 'CANCELLED' }, startsAt: { gte: startOfDayIn(first, timeZone), lt: startOfDayIn(next, timeZone) } }] },
+          select: { id: true, title: true, startsAt: true, state: true, host: { select: { name: true, email: true } } },
+          orderBy: [{ startsAt: 'asc' }, { id: 'asc' }], take: 1000,
+        })
+        : [],
     ]);
     const who = (owner: { name: string | null; email: string } | null) => (owner ? (owner.name ?? owner.email) : null);
     return {
@@ -144,6 +151,7 @@ export class CrmReportsService {
       followUps: followUps.map((one) => ({ id: one.id, leadId: one.leadId, day: dayIn(one.dueAt!, timeZone), dueAt: one.dueAt!, done: one.doneAt !== null, name: one.lead.contact.name, note: one.body, owner: who(one.lead.owner) })),
       deals: expected.map((one) => ({ id: one.id, day: day(one.expectedOn!), title: one.title, value: one.value?.toString() ?? null, owner: who(one.owner) })),
       tasks: tasks.map((one) => ({ id: one.id, day: dayIn(one.dueAt, timeZone), title: one.title, done: one.doneAt !== null, owner: who(one.assignee) })),
+      meetings: meetings.map((one) => ({ id: one.id, day: dayIn(one.startsAt, timeZone), startsAt: one.startsAt, title: one.title, done: one.state !== 'PLANNED', owner: who(one.host) })),
     };
   }
 

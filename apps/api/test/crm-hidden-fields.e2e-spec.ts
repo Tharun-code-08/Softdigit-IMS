@@ -94,7 +94,8 @@ describe('a company\'s own fields (e2e)', () => {
     const seen = (await crm.call(priya.token, 'get', `/crm/leads/${lead.id}`, 200)).answers;
     expect(seen).toMatchObject({ cost: 7654.5, twice: 15309 });
     expect(seen).not.toHaveProperty('gain');
-    expect((await crm.send(priya.token, 'get', '/crm/leads/export').expect(200)).text).not.toMatch(/Gain|79999/);
+    // With the point: a made-up phone number can have the same digits.
+    expect((await crm.send(priya.token, 'get', '/crm/leads/export').expect(200)).text).not.toMatch(/Gain|79999\.5/);
     expect((await crm.send(crm.owner.token, 'get', '/crm/leads/export').expect(200)).text).toContain('79999.5');
     // A formula that reads something that is not a number field is refused before it is published.
     await expect(crm.publish({ features: STARTER_SETUP.features, fields: [...fields, field('bad', 'Bad', 'calculated', 'mail * 2')] })).rejects.toThrow(/not a number field/);

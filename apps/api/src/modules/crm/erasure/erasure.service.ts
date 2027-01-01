@@ -24,7 +24,7 @@ export const DELETED_PERSON = 'Deleted person';
 
 /** Everything that hangs on one person, in every shop of the company. */
 type Found = Awaited<ReturnType<ErasureService['find']>>;
-export type Removed = Record<'leads' | 'openDeals' | 'closedDeals' | 'chats' | 'messages' | 'emails' | 'comments' | 'files' | 'tasks' | 'forms' | 'campaigns' | 'afterSale', number>;
+export type Removed = Record<'leads' | 'openDeals' | 'closedDeals' | 'chats' | 'messages' | 'emails' | 'comments' | 'files' | 'tasks' | 'meetings' | 'visits' | 'forms' | 'campaigns' | 'afterSale', number>;
 
 /**
  * Deletes one person's data on request (#1171). Only the Owner. Invoices and other tax documents stay, with the customer
@@ -123,14 +123,17 @@ export class ErasureService {
     const commentFiles = (await db.recordAttachment.findMany({ where: { companyId, commentId: { in: comments }, storageKey: { not: null }, fileRemovedAt: null }, select: { storageKey: true } })).map((one) => one.storageKey!);
     const tasks = (await db.crmTask.findMany({ where: { companyId, OR: [{ leadId: { in: leadIds } }, { dealId: { in: dealIds } }, { contactId: { in: contactIds } }] }, select: { id: true } })).map((one) => one.id);
     const submissions = await this.submissions(db, companyId, { personIds, leadIds, emails, phones });
+    const meetings = (await db.crmMeeting.findMany({ where: { companyId, OR: [{ leadId: { in: leadIds } }, { dealId: { in: dealIds } }, { contactId: { in: contactIds } }, { submissionId: { in: submissions } }] }, select: { id: true } })).map((one) => one.id);
     const formFiles = (await db.crmSubmissionFile.findMany({ where: { companyId, submissionId: { in: submissions } }, select: { storageKey: true } })).map((one) => one.storageKey);
     const mails = await this.mails.of(db, companyId, emails);
     const recipients = (await db.crmCampaignRecipient.findMany({ where: { companyId, address: { in: values } }, select: { id: true } })).map((one) => one.id);
 
     const afterSale = (await db.crmCareItem.count({ where: { companyId, customerId: { in: aloneCustomers } } })) + tickets.length;
 
+    const visits = (await db.crmVisit.findMany({ where: { companyId, OR: [{ leadId: { in: leadIds } }, { contactId: { in: contactIds } }, { customerId: { in: aloneCustomers } }] }, select: { id: true } })).map((one) => one.id);
+
     return {
-      personIds, contacts, contactIds, values, leadIds, openDeals, closedDeals, dealIds, conversations, periods, tickets, comments, tasks, submissions, recipients, customerIds, aloneCustomers, afterSale,
+      personIds, contacts, contactIds, values, leadIds, openDeals, closedDeals, dealIds, conversations, periods, tickets, comments, tasks, meetings, visits, submissions, recipients, customerIds, aloneCustomers, afterSale,
       messages: await db.crmMessage.count({ where: { companyId, conversationId: { in: conversations } } }),
       mails, mailFiles: mails.flatMap((one) => one.files),
       keptFiles: [...chatFiles, ...commentFiles, ...formFiles],
@@ -150,7 +153,7 @@ export class ErasureService {
   private counts(found: Found): Removed {
     return {
       leads: found.leadIds.length, openDeals: found.openDeals.length, closedDeals: found.closedDeals.length, chats: found.conversations.length, messages: found.messages, emails: found.mails.length, comments: found.comments.length,
-      files: found.keptFiles.length + found.mailFiles.length, tasks: found.tasks.length, forms: found.submissions.length, campaigns: found.recipients.length, afterSale: found.afterSale,
+      files: found.keptFiles.length + found.mailFiles.length, tasks: found.tasks.length, meetings: found.meetings.length, visits: found.visits.length, forms: found.submissions.length, campaigns: found.recipients.length, afterSale: found.afterSale,
     };
   }
 
@@ -159,11 +162,15 @@ export class ErasureService {
   private async remove(tx: Tx, companyId: string, found: Found): Promise<void> {
     const of = { companyId };
     await this.closeApprovals(tx, companyId, found);
-    const toldOf = [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks, ...found.tickets];
+    const toldOf = [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks, ...found.meetings, ...found.tickets];
     // The news first, then the notices made of it: in the other order one that is on its way would arrive afterwards.
     await this.outbox.forget(tx, companyId, toldOf);
     await tx.notification.deleteMany({ where: { ...of, referenceId: { in: toldOf } } });
     await tx.crmTask.deleteMany({ where: { ...of, id: { in: found.tasks } } });
+    await tx.crmMeeting.deleteMany({ where: { ...of, id: { in: found.meetings } } });
+    await tx.crmVisit.deleteMany({ where: { ...of, id: { in: found.visits } } });
+    // Points are figures of the customer's invoices, which stay. What staff typed beside them goes.
+    await tx.crmLoyaltyEntry.updateMany({ where: { ...of, customerId: { in: found.aloneCustomers } }, data: { note: null } });
     await tx.recordComment.deleteMany({ where: { ...of, id: { in: found.comments } } });
     await tx.crmSubmission.deleteMany({ where: { ...of, id: { in: found.submissions } } });
     // The figures of a campaign stay, its people do not.

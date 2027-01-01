@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { businessDate } from '../../common/utils/business-date';
 import { restoreMore } from './crm-backup-more';
 
 /**
@@ -45,6 +46,11 @@ export const CRM_LIMITS = {
   crmTasks: 100_000,
   crmDealContacts: 100_000,
   crmNotSame: 100_000,
+  crmBookingPages: 5_000,
+  crmMeetings: 100_000,
+  crmMeetingPeople: 200_000,
+  crmVisits: 100_000,
+  crmLoyaltyEntries: 300_000,
   crmTargets: 100_000,
   crmDashboards: 5_000,
   crmAutomationRuns: 50_000,
@@ -66,7 +72,7 @@ type Table = { count(args: unknown): Promise<number>; findFirst(args: unknown): 
 const table = (db: object, entity: CrmEntity): Table => {
   const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport',
     crmConversations: 'crmConversation', crmPeriods: 'crmPeriod', crmMessages: 'crmMessage', crmQuickReplies: 'crmQuickReply', crmWaTemplates: 'crmWaTemplate', crmEmailTemplates: 'crmEmailTemplate', crmForms: 'crmForm', crmFormVersions: 'crmFormVersion', crmSubmissions: 'crmSubmission', crmSegments: 'crmSegment', crmCampaigns: 'crmCampaign',
-    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmTargets: 'crmTarget', crmDashboards: 'crmDashboard', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep', crmSiteChats: 'crmSiteChat', crmArticles: 'crmArticle' }[entity];
+    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmBookingPages: 'crmBookingPage', crmMeetings: 'crmMeeting', crmMeetingPeople: 'crmMeetingPerson', crmVisits: 'crmVisit', crmLoyaltyEntries: 'crmLoyaltyEntry', crmTargets: 'crmTarget', crmDashboards: 'crmDashboard', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep', crmSiteChats: 'crmSiteChat', crmArticles: 'crmArticle' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
@@ -159,7 +165,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   const keptContacts = list('crmContacts').filter((row) => !lostShop(row) && people.has(String(row.personId)));
   await add('crmContacts', keptContacts.map((row) => ({
     id: contacts.get(String(row.id)), shopId: to(shops, row.shopId), personId: to(people, row.personId), organisationId: to(organisations, row.organisationId), customerId: to(customers, row.customerId),
-    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, answers: row.answers ?? {}, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, birthDay: row.birthDay ?? null, birthMonth: row.birthMonth ?? null, birthYear: row.birthYear ?? null, answers: row.answers ?? {}, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   await add('crmImports', list('crmImports').filter((row) => !lostShop(row)).map((row) => ({
     id: imports.get(String(row.id)), shopId: to(shops, row.shopId), key: row.key, checksum: row.checksum, fileName: row.fileName, what: row.what ?? 'leads', rows: Number(row.rows), added: Number(row.added), known: Number(row.known), skipped: Number(row.skipped),
@@ -213,6 +219,24 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   return { leads: leadIds, deals: dealIds };
 }
 
+/**
+ * Points, once the invoices of the file have their new ids. They are not worked out again (`rate` is left out), because the
+ * returns that took points off are not in the file; the key keeps a sale from being counted a second time.
+ */
+export async function restoreLoyalty(tx: Prisma.TransactionClient, companyId: string, payload: Partial<CrmBackup>, { shops, customers, invoices }: { shops: Ids; customers: Ids; invoices: Ids }): Promise<void> {
+  const members = new Set((await tx.companyMembership.findMany({ where: { companyId }, select: { userId: true } })).map((one) => one.userId));
+  const keyOf = (row: Row) => {
+    const [what, id] = String(row.sourceKey).split(':', 2) as [string, string | undefined];
+    const now = what === 'invoice' ? invoices.get(id ?? '') : what === 'referral' ? customers.get(id ?? '') : undefined;
+    return now ? `${what}:${now}` : `restored:${randomUUID()}`;
+  };
+  const rows = (payload.crmLoyaltyEntries ?? []).filter((row) => shops.has(String(row.shopId)) && customers.has(String(row.customerId))).map((row) => ({
+    companyId, shopId: shops.get(String(row.shopId))!, customerId: customers.get(String(row.customerId))!, kind: String(row.kind), points: Number(row.points), onDay: day(row.onDay) ?? new Date(), expiresOn: day(row.expiresOn), sourceKey: keyOf(row), about: String(row.about ?? ''),
+    note: (row.note as string | null) ?? null, createdById: members.has(String(row.createdById)) ? String(row.createdById) : null, createdAt: day(row.createdAt) ?? new Date(),
+  }));
+  for (let at = 0; at < rows.length; at += 1_000) await tx.crmLoyaltyEntry.createMany({ data: rows.slice(at, at + 1_000), skipDuplicates: true });
+}
+
 /** An import marks what it wrote with its own id, and taking it back looks for that mark. */
 function movedSource(source: unknown, imports: Ids): unknown {
   const old = /^Import (.+)$/.exec(String(source))?.[1];
@@ -232,8 +256,12 @@ function movedSetup(document: Row, shops: Ids, members: ReadonlySet<string>): Ro
     return approverIds.length > 0 ? [{ ...rule, approverIds }] : [];
   });
   // Customer groups are not in the file.
+  // Points that were counted come with the file. Older sales do not count again: of what came back, and of balances taken
+  // on from another system, the file says too little.
+  const loyalty = document.loyalty as { startsOn: string | null } | undefined;
+  const today = businessDate(new Date()).toISOString().slice(0, 10);
   const whatsapp = document.whatsapp as { shopId: string | null } | undefined;
   // Automations come back switched off: they name people, messages and connections, and they act by themselves.
   const automations = document.automations as Row[] | undefined;
-  return { ...document, assignment, ...(document.dealRules ? { dealRules } : {}), ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
+  return { ...document, assignment, ...(loyalty?.startsOn && loyalty.startsOn < today ? { loyalty: { ...loyalty, startsOn: today } } : {}), ...(document.dealRules ? { dealRules } : {}), ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
 }

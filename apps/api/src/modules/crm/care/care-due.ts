@@ -39,6 +39,15 @@ export function dueFor(tx: Prisma.TransactionClient, rule: CrmCareRule, today: D
         SELECT s.id::text || ':' || s.end_date::text AS key, s.customer_id, s.subscription_number AS about, s.end_date AS about_date
         FROM customer_subscriptions s
         WHERE s.shop_id = ${rule.shopId}::uuid AND s.status = 'ACTIVE' AND s.end_date >= ${day(today)}::date AND s.end_date <= ${plus(today, rule.days)}::date`);
+    case 'BIRTHDAY':
+      // Of this year or the next, for the days around New Year. The 29th of February is the 28th in other years.
+      return take(Prisma.sql`
+        SELECT k.customer_id::text || ':' || b.on_day::text AS key, k.customer_id, min(k.name) || ${more} AS about, b.on_day AS about_date
+        FROM crm_contacts k CROSS JOIN (VALUES (${today.getUTCFullYear()}::int), (${today.getUTCFullYear() + 1}::int)) years(y)
+        CROSS JOIN LATERAL (SELECT CASE WHEN k.birth_month = 2 THEN LEAST(make_date(y, 2, 1) + (k.birth_day - 1), make_date(y, 3, 1) - 1) ELSE make_date(y, k.birth_month, k.birth_day) END AS on_day) b
+        WHERE k.company_id = ${rule.companyId}::uuid AND k.shop_id = ${rule.shopId}::uuid AND k.customer_id IS NOT NULL AND k.birth_day IS NOT NULL AND k.birth_month IS NOT NULL
+          AND b.on_day >= ${day(today)}::date AND b.on_day <= ${plus(today, rule.days)}::date
+        GROUP BY k.customer_id, b.on_day`);
     case 'REPEAT':
       // Counted from the last time: whoever bought it again meanwhile is not reminded.
       return take(Prisma.sql`

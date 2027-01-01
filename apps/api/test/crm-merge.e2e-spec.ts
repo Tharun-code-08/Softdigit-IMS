@@ -5,7 +5,7 @@ import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
-const features = { ...STARTER_SETUP.features, deals: true, comments: true };
+const features = { ...STARTER_SETUP.features, deals: true, comments: true, meetings: true };
 
 /** Two leads, or two deals, that are one (#1176). */
 describe('merging leads and deals (e2e)', () => {
@@ -45,6 +45,7 @@ describe('merging leads and deals (e2e)', () => {
     await mine('post', `/leads/${other.id}/comments`, 201, { key: randomUUID(), body: 'Ask about delivery' });
     const task = await mine('post', '/tasks', 201, { title: 'Send photos', dueAt: '2027-12-01T04:30:00.000Z', leadId: other.id });
     const deal = await mine('post', `/leads/${other.id}/deals`, 201, { title: 'Table deal' });
+    const meeting = await mine('post', '/meetings', 201, { title: 'Look at wood', startsAt: '2027-12-02T04:30:00.000Z', minutes: 30, leadId: other.id });
 
     expect(await boss('post', '/leads/merge', 200, { keepId: keep.id, otherId: other.id })).toEqual({ id: keep.id });
     const now = await mine('get', `/leads/${keep.id}`, 200);
@@ -55,9 +56,22 @@ describe('merging leads and deals (e2e)', () => {
     expect((await mine('get', `/leads/${keep.id}/comments`, 200)).map((one: Json) => one.body)).toEqual(['Ask about delivery']);
     expect((await mine('get', `/leads/${keep.id}/deals`, 200)).map((one: Json) => one.id)).toEqual([deal.id]);
     expect(await db(() => crm.prisma.crmTask.findUniqueOrThrow({ where: { id: task.id }, select: { leadId: true } }))).toEqual({ leadId: keep.id });
+    expect(await db(() => crm.prisma.crmMeeting.findUniqueOrThrow({ where: { id: meeting.id }, select: { leadId: true } }))).toEqual({ leadId: keep.id });
     // The other waits in the Bin.
     await boss('get', `/leads/${other.id}`, 404);
     expect((await boss('get', '/bin?of=leads&limit=100', 200)).items.map((one: Json) => one.id)).toContain(other.id);
+  });
+
+  it('two colleagues had a card each of one person: what moves stands on the card of the lead that stays', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const number = phone();
+    const keep = await crm.lead(priya.token, { name: 'Ours Both', phone: number });
+    const other = await crm.lead(arun.token, { name: 'Ours Both', phone: number });
+    expect(other.contactId).not.toBe(keep.contactId);
+    const deal = await crm.call(arun.token, 'post', `/crm/leads/${other.id}/deals`, 201, { title: 'Sofa deal' });
+    expect((await boss('get', `/leads/${keep.id}`, 200)).otherLeads.map((one: Json) => one.id)).toEqual([other.id]);
+    await boss('post', '/leads/merge', 200, { keepId: keep.id, otherId: other.id });
+    expect(await db(() => crm.prisma.crmDeal.findUniqueOrThrow({ where: { id: deal.id }, select: { leadId: true, contactId: true } }))).toEqual({ leadId: keep.id, contactId: keep.contactId });
   });
 
   it('only whoever manages the shop merges, only leads of one person, and never away from a customer', async () => {

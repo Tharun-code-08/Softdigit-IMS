@@ -22,6 +22,8 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'automations', label: 'Automations' },
   { part: 'customerMoney', label: 'Money from Accounting on customer pages' },
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
+  { part: 'loyalty', label: 'Points for purchases' },
+  { part: 'visits', label: 'How long the place of a visit is kept' },
   { part: 'service', label: 'By when a ticket is solved' },
   { part: 'moreFields', label: 'Fields of deals, people and companies' },
   { part: 'checks', label: 'Rules for what may be saved' },
@@ -90,6 +92,10 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'series', label: 'Series that staff start', note: 'Staff put a lead into a few steps by hand: messages, waits and tasks. It ends when the person answers. Needs Automations. Off until you switch it on' },
   { key: 'siteChat', label: 'Chat box for the website', note: 'Visitors of the company’s website write in a small chat box, and staff answer in the inbox. Needs the inbox. Off until you switch it on' },
   { key: 'insights', label: 'Estimates from past sales', note: 'Sales of the month, customers who may be leaving and what a new one is worth, each beside how good the estimate was. Off until you switch it on' },
+  { key: 'meetings', label: 'Meetings', note: 'Staff plan meetings with customers, send invitations by email and see them in their own calendar. Off until you switch it on' },
+  { key: 'booking', label: 'Booking page', note: 'A public page where a customer picks a free time. Needs Meetings on, and the spam protection of the lead forms. Off until you switch it on' },
+  { key: 'loyalty', label: 'Points and birthdays', note: 'Customers collect points for what they buy. Using points is only written down: it changes no invoice and no price. Off until you switch it on' },
+  { key: 'visits', label: 'Visits at customers', note: 'A plan of visits for each day, with check-in and check-out. The place is kept only for a while. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {
@@ -108,6 +114,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   shopSeesAll: 'Who sees the leads of a shop',
   customerMoney: 'Money from Accounting on customer pages',
   cleanup: 'Cleaning up old closed leads',
+  loyalty: 'Points for purchases',
+  visits: 'Visits at customers',
   service: 'By when a ticket is solved',
   emailOffers: 'Offers by email in a day',
   ownerMay: 'What the shop owner may change',

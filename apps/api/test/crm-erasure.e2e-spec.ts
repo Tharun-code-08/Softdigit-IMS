@@ -10,7 +10,7 @@ import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/c
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { settleRelay } from './helpers/relay';
 
-const features = { ...STARTER_SETUP.features, deals: true, care: true, inbox: true, email: true, comments: true };
+const features = { ...STARTER_SETUP.features, deals: true, care: true, inbox: true, email: true, comments: true, meetings: true, visits: true, loyalty: true };
 
 /** A person's data deleted on request, old leads cleaned up, and both in a backup (#1171). */
 describe('data care (e2e)', () => {
@@ -62,6 +62,10 @@ describe('data care (e2e)', () => {
     await boss('post', '/tasks', 201, { title: `Ask ${tag}`, leadId: lead.id, assigneeId: priya.id, dueAt: '2027-06-01T10:00:00Z' });
     await call(priya.token, 'post', '/emails', 200, { leadId: lead.id, subject: `Hello ${tag}`, text: 'x', key: randomUUID() });
     await boss('post', '/complaints', 201, { customerId, text: `${tag} is angry` });
+    // A meeting, a visit, and what staff typed beside their points.
+    await boss('post', '/meetings', 201, { title: `Meet ${tag}`, leadId: lead.id, hostId: priya.id, contactIds: [lead.contactId], invite: true, startsAt: new Date(Date.now() + 86_400_000).toISOString(), minutes: 30 });
+    await call(priya.token, 'post', '/visits', 201, { contactId: lead.contactId, onDay: new Date().toISOString().slice(0, 10), purpose: `See ${tag}` });
+    await boss('post', `/loyalty/customers/${customerId}/correct`, 200, { points: 5, note: `For ${tag}`, key: randomUUID() });
     // What they typed into a form, and what somebody with a longer address typed.
     const entry = await db(async () => {
       const companyId = crm.owner.companyId;
@@ -81,7 +85,7 @@ describe('data care (e2e)', () => {
     await call(priya.token, 'post', `/people/${lead.contactId}/erase`, 403, { askedBy: 'PERSON', confirmed: true });
     await boss('post', `/people/${lead.contactId}/erase`, 400, { askedBy: 'PERSON', confirmed: false });
     const asked = await boss('get', `/people/${lead.contactId}/erase`, 200);
-    expect(asked).toMatchObject({ staysCustomer: true, removed: { leads: 2, openDeals: 1, closedDeals: 1, chats: 1, messages: 1, emails: 1, comments: 3, tasks: 2, forms: 1, afterSale: 1 } });
+    expect(asked).toMatchObject({ staysCustomer: true, removed: { leads: 2, openDeals: 1, closedDeals: 1, chats: 1, messages: 1, emails: 2, comments: 3, tasks: 2, meetings: 1, visits: 1, forms: 1, afterSale: 1 } });
     expect((await erase(lead.contactId)).removed).toEqual(asked.removed);
 
     // Nothing that was on its way arrives afterwards.
@@ -95,6 +99,8 @@ describe('data care (e2e)', () => {
     expect(await boss('get', `/deals/${won.id}`, 200)).toMatchObject({ title: 'Deleted person', value: '5000', stageKind: 'WON', leadId: null, contact: { name: 'Deleted person', phone: null } });
     expect((await boss('get', `/deals/${others.id}`, 200)).title).toBe('Not theirs');
     expect(await db(() => crm.prisma.customer.findUniqueOrThrow({ where: { id: customerId } }))).toMatchObject({ customerName: expect.stringContaining(tag) });
+    // The points stand for invoices, which stay too.
+    expect((await boss('get', `/loyalty/customers/${customerId}`, 200)).entries).toMatchObject([{ kind: 'CORRECTION', points: 5, note: null }]);
     const [request] = await boss('get', '/erasures', 200);
     expect(request).toMatchObject({ askedBy: 'PERSON', removed: asked.removed });
     expect(JSON.stringify(request)).not.toContain(tag);

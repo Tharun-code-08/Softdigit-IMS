@@ -28,7 +28,7 @@ export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date
 export type SampleLead = { shopId?: string | null; source?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
-const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', service: 'service', moreFields: 'moreFields', checks: 'checks', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
+const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', loyalty: 'loyalty', visits: 'visits', service: 'service', moreFields: 'moreFields', checks: 'checks', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
 
 @Injectable()
 export class CrmSetupService {

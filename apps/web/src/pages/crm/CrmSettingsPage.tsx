@@ -17,7 +17,7 @@ import { PARTS, changedParts, draftOf, draftProblem } from '@/features/crm/setup
 import { DealRulesEditor } from '@/features/crm/setup/deal-rules';
 import { LostReasonsEditor, PipelinesEditor } from '@/features/crm/setup/pipelines';
 import { Versions } from '@/features/crm/setup/Versions';
-import { BoxesEditor, FieldsEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
+import { BoxesEditor, FieldsEditor, LoyaltyEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
 import type { CrmFeature, Setup, SetupPart } from '@/features/crm/types';
 import { count, PRIORITIES } from '@/features/crm/words';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -25,7 +25,7 @@ import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 const Erasures = lazy(() => import('@/features/crm/people/ErasePerson').then((one) => ({ default: one.Erasures })));
 
 /** A part that means nothing while its feature is off. */
-const NEEDS_FEATURE: Partial<Record<SetupPart, CrmFeature>> = { scoring: 'aiScore', dashboardBoxes: 'dashboard', automations: 'automations', pipelines: 'deals', lostReasons: 'deals', dealRules: 'deals', service: 'serviceDesk' };
+const NEEDS_FEATURE: Partial<Record<SetupPart, CrmFeature>> = { scoring: 'aiScore', dashboardBoxes: 'dashboard', automations: 'automations', pipelines: 'deals', lostReasons: 'deals', dealRules: 'deals', service: 'serviceDesk', loyalty: 'loyalty', visits: 'visits' };
 
 /** The parts of the CRM setup that SoftDigit opened to the owner. The rest is changed in the Control Center. */
 export function CrmSettingsPage() {
@@ -83,6 +83,8 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
     dashboardBoxes: <BoxesEditor value={draft.dashboardBoxes} onChange={(dashboardBoxes) => setDraft((now) => ({ ...now, dashboardBoxes }))} />,
     customerMoney: <span className="flex items-center gap-2"><Switch id="crm-customer-money" checked={draft.customerMoney} onCheckedChange={(customerMoney) => setDraft((now) => ({ ...now, customerMoney }))} /><Label htmlFor="crm-customer-money">Show invoices, payments and the balance</Label></span>,
     cleanup: <div className="flex flex-wrap items-center gap-2 text-sm"><span>Closed leads that never bought</span><ChoiceSelect aria-label="Cleaning up" className="w-44" value={draft.cleanup.closedLeadMonths ? String(draft.cleanup.closedLeadMonths) : ''} emptyLabel="stay" onValueChange={(months) => setDraft((now) => ({ ...now, cleanup: { closedLeadMonths: months ? Number(months) : null } }))} options={[...new Set([6, 12, 24, 36, 60, ...(draft.cleanup.closedLeadMonths ? [draft.cleanup.closedLeadMonths] : [])])].sort((a, b) => a - b).map((months) => ({ value: String(months), label: `go after ${months} months` }))} /></div>,
+    loyalty: <LoyaltyEditor value={draft.loyalty} onChange={(loyalty) => setDraft((now) => ({ ...now, loyalty }))} />,
+    visits: <div className="flex flex-wrap items-center gap-2 text-sm"><span>The place of a visit</span><ChoiceSelect aria-label="The place of a visit" className="w-44" value={String(draft.visits.keepPlaceDays)} onValueChange={(days) => setDraft((now) => ({ ...now, visits: { keepPlaceDays: Number(days) } }))} options={[...new Set([7, 30, 60, 90, 180, 365, draft.visits.keepPlaceDays])].sort((a, b) => a - b).map((days) => ({ value: String(days), label: `is kept for ${days} days` }))} /></div>,
     service: <div className="flex flex-wrap items-center gap-3 text-sm">{PRIORITIES.map(({ value, label }) => <label key={value} className="flex items-center gap-2">{label} <Input type="number" min={1} max={720} className="w-20" aria-label={`Working hours, ${label}`} value={draft.service.hours[value] || ''} onChange={(event) => setDraft((now) => ({ ...now, service: { hours: { ...now.service.hours, [value]: Math.round(Number(event.target.value)) } } }))} /> hours</label>)}</div>,
     pipelines: <PipelinesEditor value={draft.pipelines} live={setup.document.pipelines} version={setup.version} unsaved={many > 0} onChange={(pipelines) => setDraft((now) => ({ ...now, pipelines }))} />,
     lostReasons: <LostReasonsEditor value={draft.lostReasons} live={setup.document.lostReasons.map((one) => one.key)} onChange={(lostReasons) => setDraft((now) => ({ ...now, lostReasons }))} />,
@@ -102,7 +104,7 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
       {access.owner ? <Suspense fallback={null}><Erasures /></Suspense> : null}
       <FormErrorBanner message={problem} />
       {many > 0 ? (
-        <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-lg max-md:bottom-20" role="region" aria-label="Unsaved changes">
+        <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-lg max-md:bottom-20 md:pr-36" role="region" aria-label="Unsaved changes">
           <p className="text-sm font-medium">{overtaken ? 'These settings are old. Load them again and repeat your change.' : `${count(many, 'part')} changed, not saved yet`}</p>
           <div className="ml-auto flex gap-2">
             <Button type="button" variant="outline" disabled={change.isPending} onClick={onStartAgain}>{overtaken ? 'Load again' : 'Discard'}</Button>

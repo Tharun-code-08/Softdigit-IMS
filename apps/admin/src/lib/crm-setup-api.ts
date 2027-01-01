@@ -26,7 +26,7 @@ export type CrmDealRule = { by: 'amount' | 'discount'; from: number; stages: str
 export type CrmLostReason = { key: string; name: string; active: boolean };
 export type CrmRule = { shopIds: string[]; /** A rule from before it could ask for the source has none. */ sources?: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
-export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'service' | 'moreFields' | 'checks' | 'pipelines' | 'lostReasons' | 'dealRules';
+export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'loyalty' | 'visits' | 'service' | 'moreFields' | 'checks' | 'pipelines' | 'lostReasons' | 'dealRules';
 /** Hours the company is at work until a ticket has to be solved. */
 export type CrmPriority = 'URGENT' | 'HIGH' | 'NORMAL' | 'LOW';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
@@ -81,6 +81,9 @@ export type CrmSetup = {
   shopSeesAll: boolean;
   customerMoney: boolean;
   cleanup: { closedLeadMonths: number | null };
+  /** Points for purchases: for each full 100 of an invoice, from a day on. */
+  loyalty: { pointsPer100: number; expiryMonths: number | null; referralPoints: number; startsOn: string | null };
+  visits: { keepPlaceDays: number };
   service: { hours: Record<CrmPriority, number> };
   /** People who may get an offer by email in 24 hours. */
   emailOffers: { aDay: number };
@@ -101,7 +104,7 @@ export type CrmSetup = {
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'marketplaces' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights' | 'serviceDesk' | 'articles' | 'leadCampaigns' | 'emailCampaigns' | 'automationEmails' | 'series' | 'siteChat';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'marketplaces' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights' | 'meetings' | 'booking' | 'loyalty' | 'visits' | 'serviceDesk' | 'articles' | 'leadCampaigns' | 'emailCampaigns' | 'automationEmails' | 'series' | 'siteChat';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */

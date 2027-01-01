@@ -1,3 +1,5 @@
+import type { Meeting } from './meetings/hooks';
+
 /** What the CRM API answers (apps/api/src/modules/crm). Moments are ISO texts; a day is `YYYY-MM-DD`. */
 
 export type StatusKind = 'NEW' | 'WORKING' | 'QUALIFIED' | 'CONVERTED' | 'CLOSED';
@@ -111,7 +113,7 @@ export type Summary = { open: number; today: number; overdue: number; qualified:
 export type CheckAnswer = { valid: boolean; leads: Lead[]; colleague: boolean; knownElsewhere: boolean };
 
 export type FollowUp = { id: string; dueAt: string; body: string | null };
-export type MyDay = { overdue: (Lead & { followUp: FollowUp | null })[]; today: (Lead & { followUp: FollowUp | null })[]; fresh: Lead[]; tasks: { overdue: Task[]; today: Task[] }; /** Counted only while somebody set a goal for the day. */ calls?: { made: number; goal: number | null } };
+export type MyDay = { overdue: (Lead & { followUp: FollowUp | null })[]; today: (Lead & { followUp: FollowUp | null })[]; fresh: Lead[]; tasks: { overdue: Task[]; today: Task[] }; /** Null while they are switched off. */ meetings?: { today: Meeting[]; open: Meeting[] } | null; birthdays?: { id: string; name: string; phone: string | null }[] | null; /** Counted only while somebody set a goal for the day. */ calls?: { made: number; goal: number | null } };
 
 export type TaskRepeat = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
 export type Task = {
@@ -155,16 +157,16 @@ export type CustomerParts = {
   /** From Accounting. `balance` is what they owe; null when there were too many customers to add up. */
   money: { balance: string | null; customerId: string | null; entries: { id: string; date: string; type: string; reference: string; amount: string }[] } | null;
 };
-export type CareKindKey = 'WARRANTY' | 'RENEWAL' | 'SERVICE' | 'REPEAT' | 'FEEDBACK';
+export type CareKindKey = 'WARRANTY' | 'RENEWAL' | 'SERVICE' | 'REPEAT' | 'FEEDBACK' | 'BIRTHDAY';
 export type PersonDetail = {
   id: string; name: string; phone: string | null; email: string | null; city: string | null; answers?: Record<string, unknown>; createdAt: string; organisation: (Named & { mayOpen: boolean }) | null;
-  customer: { id: string; code: string; name: string } | null; isCustomer: boolean; shop: Named | null; owner: Named | null; permissions: Permission[]; knownElsewhere: boolean; manages: boolean; parts: CustomerParts;
+  customer: { id: string; code: string; name: string } | null; isCustomer: boolean; customerId?: string | null; /** MM-DD, or YYYY-MM-DD when the year is known. */ birthday?: string | null; shop: Named | null; owner: Named | null; permissions: Permission[]; knownElsewhere: boolean; manages: boolean; parts: CustomerParts;
 };
 export type OrganisationDetail = {
   id: string; name: string; gstin: string | null; gstinWrong: boolean; city: string | null; answers?: Record<string, unknown>; createdAt: string; shop: Named | null; parent: Named | null; branches: (Named & { city: string | null })[];
   people: { id: string; name: string; phone: string | null; email: string | null; isCustomer: boolean }[]; manages: boolean; parts: CustomerParts;
 };
-export type PersonInput = { name?: string; phone?: string | null; email?: string | null; city?: string | null; organisation?: string | null; organisationId?: string; answers?: Record<string, Answer> };
+export type PersonInput = { name?: string; phone?: string | null; email?: string | null; city?: string | null; organisation?: string | null; organisationId?: string; birthday?: string | null; answers?: Record<string, Answer> };
 export type OrganisationInput = { name?: string; gstin?: string | null; city?: string | null; parentId?: string | null; answers?: Record<string, Answer> };
 export type DuplicatesOf = 'people' | 'organisations';
 export type DuplicateRow = { id: string; name: string; city: string | null; shop: Named | null; phone?: string | null; email?: string | null; organisation?: string | null; isCustomer?: boolean; leads?: number; gstin?: string | null; people?: number };
@@ -180,7 +182,9 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; /** A rule from before it could ask for the source has none. */ sources?: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'service' | 'moreFields' | 'checks' | 'pipelines' | 'lostReasons' | 'dealRules';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'loyalty' | 'visits' | 'service' | 'moreFields' | 'checks' | 'pipelines' | 'lostReasons' | 'dealRules';
+/** Points for purchases: for each full 100 of an invoice without tax, from a day on. */
+export type LoyaltyRule = { pointsPer100: number; expiryMonths: number | null; referralPoints: number; startsOn: string | null };
 export type Priority = 'URGENT' | 'HIGH' | 'NORMAL' | 'LOW';
 export type MoreOf = 'deal' | 'person' | 'company';
 export type CheckOf = 'lead' | MoreOf;
@@ -227,6 +231,9 @@ export type SetupDocument = {
   shopSeesAll: boolean;
   customerMoney: boolean;
   cleanup: { closedLeadMonths: number | null };
+  loyalty: LoyaltyRule;
+  /** How long the place of a check-in is kept. */
+  visits: { keepPlaceDays: number };
   /** Hours the company is at work until a ticket has to be solved. */
   service: { hours: Record<Priority, number> };
   /** The shop's own fields of a deal, a person and a company. */
@@ -249,7 +256,7 @@ export type SetupDocument = {
   dashboardBoxes: ReportKey[];
   automations: Automation[];
 };
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'marketplaces' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights' | 'serviceDesk' | 'articles' | 'leadCampaigns' | 'emailCampaigns' | 'automationEmails' | 'series' | 'siteChat';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'marketplaces' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights' | 'meetings' | 'booking' | 'loyalty' | 'visits' | 'serviceDesk' | 'articles' | 'leadCampaigns' | 'emailCampaigns' | 'automationEmails' | 'series' | 'siteChat';
 
 export type StageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */
@@ -267,8 +274,8 @@ export type Deal = {
 };
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; listPrice?: string | null; stock?: string | null };
 export type DealEvent = {
-  id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED' | 'DEALS_MERGED' | 'MERGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
-  data: { from?: string; back?: boolean; then?: string; fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null };
+  id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED' | 'MEETING' | 'DEALS_MERGED' | 'MERGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
+  data: { from?: string; back?: boolean; then?: string; fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null; what?: string; title?: string; at?: string; outcome?: string };
   actor: string | null; createdAt: string;
 };
 /** One action on many records: each is done by the rules of one, and a refused one says why. */
@@ -384,7 +391,7 @@ export type ImportResult = ImportBatch & { owners: (Named & { leads: number })[]
 export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' | 'update' };
 
 /** How many of each kind deleting a person removes. */
-export type Erased = Record<'leads' | 'openDeals' | 'closedDeals' | 'chats' | 'messages' | 'emails' | 'comments' | 'files' | 'tasks' | 'forms' | 'campaigns' | 'afterSale', number>;
+export type Erased = Record<'leads' | 'openDeals' | 'closedDeals' | 'chats' | 'messages' | 'emails' | 'comments' | 'files' | 'tasks' | 'meetings' | 'visits' | 'forms' | 'campaigns' | 'afterSale', number>;
 export type Erasure = { id: string; askedBy: 'PERSON' | 'FOR_THEM' | 'AUTHORITY' | 'COMPANY'; at: string; by: string | null; removed: Erased };
 
 /** Whom a mail is for. */
@@ -462,4 +469,5 @@ export type CrmCalendar = {
   followUps: { id: string; leadId: string; day: string; dueAt: string; done: boolean; name: string; note: string | null; owner: string | null }[];
   deals: { id: string; day: string; title: string; value: string | null; owner: string | null }[];
   tasks: { id: string; day: string; title: string; done: boolean; owner: string | null }[];
+  meetings?: { id: string; day: string; startsAt: string; title: string; done: boolean; owner: string | null }[];
 };

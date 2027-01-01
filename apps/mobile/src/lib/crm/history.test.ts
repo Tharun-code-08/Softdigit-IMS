@@ -33,6 +33,11 @@ describe('the history of a lead', () => {
     expect(line(event('OWNER', { to: 'Arun', from: 'Priya' }, { rule: 'Rule 2' }))).toEqual(['Given to Arun', "Before: Priya. By the shop's rule 2"]);
   });
 
+  it('tells of meetings and visits', () => {
+    expect(line(event('MEETING', { what: 'HELD', title: 'Look at wood', outcome: 'Wants teak' }))).toEqual(['Meeting took place: Look at wood', 'Wants teak']);
+    expect(line(event('VISIT', { met: false, outcome: 'Shop was closed' }))).toEqual(['Visited, and met nobody', 'Shop was closed']);
+  });
+
   it('has words for a kind it does not know', () => {
     expect(line(event('SOMETHING_NEW'))).toEqual(['Changed', '']);
   });
