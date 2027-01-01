@@ -47,11 +47,11 @@ export default function NewDamagedStockScreen() {
   const save = useSaveOnce<Body, DamagedStock>({
     form: 'damage-new',
     send: (body, key) => create.mutateAsync({ body: body.request, key }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       await draft.clear();
       void qc.invalidateQueries({ queryKey: damageKeys.all });
       showToast('Damage report saved as draft');
-      router.replace(`/damaged-stock/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/damaged-stock/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 
@@ -113,6 +113,12 @@ export default function NewDamagedStockScreen() {
     });
   }
 
+  const startOver = async () => {
+    await draft.clear();
+    setProblem(null);
+    setForm((f) => emptyDamage(f.shopId));
+  };
+
   const message = save.refusal?.message ?? problem;
 
   return (
@@ -122,7 +128,7 @@ export default function NewDamagedStockScreen() {
           <>
             {message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}
             {save.unknown ? (
-              <UnknownSavePanel save={save} what="damage report" />
+              <UnknownSavePanel save={save} what="damage report" onStartOver={startOver} />
             ) : (
               <Button label="Save draft" onPress={() => void onSave()} loading={save.busy} disabled={!save.ready || !draft.ready || save.locked} />
             )}

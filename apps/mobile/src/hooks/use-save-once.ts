@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
+import { useScreenOpen } from '@/hooks/use-screen-open';
 import { unwrapData } from '@/lib/envelope';
 import { haptics } from '@/lib/haptics';
 import { isOnline } from '@/lib/network';
@@ -47,7 +48,13 @@ export type SaveOnceHandle<B, R> = SaveState<B> & {
 export function useSaveOnce<B, R>(options: {
   form: string | null;
   send: (body: B, key: string) => Promise<R>;
-  onSaved?: (saved: Saved<R>) => void | Promise<void>;
+  /**
+   * `screenOpen` is false once the person is no longer on the screen that asked (left, or behind another screen or tab):
+   * a save can be found after that, and must not move them then. Ask it right before navigating; everything else is
+   * still done, as the save record is gone. A screen that stays mounted then stays locked; one that has emptied its
+   * form may call `again()` to take the next entry.
+   */
+  onSaved?: (saved: Saved<R>, screenOpen: () => boolean) => void | Promise<void>;
   /** The screen shows a refusal itself, so no message pops up. */
   quiet?: boolean;
   /** A refusal keeps the save on the phone instead of dropping it (a sale set aside). */
@@ -58,6 +65,7 @@ export function useSaveOnce<B, R>(options: {
   const recordKey = saveRecordKey(companyId, userId, options.form);
   const latest = useRef(options);
   latest.current = options;
+  const screenOpen = useScreenOpen();
 
   const engine = useMemo(
     () =>
@@ -68,10 +76,11 @@ export function useSaveOnce<B, R>(options: {
         check: checkSave,
         makeKey: newSaveKey,
         isOnline,
-        onSaved: (saved) => latest.current.onSaved?.(saved),
+        onSaved: (saved) => latest.current.onSaved?.(saved, screenOpen),
         keepRefused: latest.current.keepRefused,
       }),
-    [recordKey],
+    // `screenOpen` never changes: a new engine would lose a save on its way.
+    [recordKey, screenOpen],
   );
   const state = useSyncExternalStore(engine.subscribe, engine.getState);
   useEffect(() => {

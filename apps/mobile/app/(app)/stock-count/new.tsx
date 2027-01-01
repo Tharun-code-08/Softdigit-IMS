@@ -38,10 +38,10 @@ export default function NewStockCountScreen() {
   const save = useSaveOnce<NewStocktake, Stocktake>({
     form: 'stock-count-new',
     send: (body, key) => create.mutateAsync({ body, key }),
-    onSaved: (saved) => {
+    onSaved: (saved, screenOpen) => {
       void qc.invalidateQueries({ queryKey: stockCountKeys.all });
       showToast('Count started');
-      router.replace(`/stock-count/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/stock-count/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 
@@ -78,6 +78,14 @@ export default function NewStockCountScreen() {
     });
   }
 
+  function startOver() {
+    setCountType('FULL');
+    setCategory('');
+    setApproverId('');
+    setRemarks('');
+    setProblem(null);
+  }
+
   const message = save.refusal?.message ?? problem;
   const names = categories.data ?? [];
 
@@ -88,7 +96,7 @@ export default function NewStockCountScreen() {
           <>
             {message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}
             {save.unknown ? (
-              <UnknownSavePanel save={save} what="count" />
+              <UnknownSavePanel save={save} what="count" onStartOver={startOver} />
             ) : (
               <Button label="Start counting" onPress={() => void onStart()} loading={save.busy} disabled={!save.ready || save.locked} />
             )}

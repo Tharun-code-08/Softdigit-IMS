@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToCart, cartExpired, cashMethodNames, cashTaken, changeDue, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, withReferences, type TillDraft } from './till';
+import { addToCart, cartExpired, cashMethodNames, cashTaken, changeDue, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, withHeldSale, withReferences, type TillDraft } from './till';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
 
@@ -110,5 +110,19 @@ describe('a set-aside sale put back', () => {
     expect(emptySale(sold)).toBe(false);
     expect(emptySale({ ...sold, cart: [] })).toBe(true);
     expect(emptySale({ ...sold, cart: [], walkInName: 'Ravi' })).toBe(false);
+  });
+});
+
+describe('the cart while a sale is held', () => {
+  const held: TillDraft = { shopId: 's1', tillId: 't1', customer: null, walkIn: false, walkInName: '', walkInPhone: '', cart: addToCart([], product), method: 'CASH', split: null, received: '', references: { UPI: 'R1' } };
+  const empty: TillDraft = { ...held, cart: [], references: {} };
+
+  it('comes back from the sale when the phone no longer has it, under the same key', () => {
+    expect(withHeldSale(empty, held, 'k1', 5_000)).toEqual({ ...held, key: 'k1', editedAt: 5_000 });
+  });
+
+  it('is left alone when it is there', () => {
+    const cart = { ...held, received: '500' };
+    expect(withHeldSale(cart, held, 'k1')).toBe(cart);
   });
 });

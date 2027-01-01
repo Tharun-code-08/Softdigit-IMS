@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLinkBarcode, useQuickCreateProduct, useMarkInvalid, type QuickCreateProductPayload, type ScannedProduct } from '@/hooks/use-barcodes';
@@ -112,17 +112,22 @@ export function UnknownBarcodeSheet({ barcode, policy, shopId, onClose, onResolv
     [mode, productsQuery.data],
   );
 
+  /** The new product's fields as they start for a scanned code. */
+  const resetFields = useCallback((code: string) => {
+    setProductCode(suggestProductCode(code));
+    setDescription('');
+    setUom('UNIT');
+    setCategory('');
+    setPurchasePrice('0');
+    setSellingPrice('0');
+  }, []);
+
   // Reset everything each time a new unknown barcode comes in.
   useEffect(() => {
     if (barcode) {
       setError(null);
       setSearch('');
-      setProductCode(suggestProductCode(barcode));
-      setDescription('');
-      setUom('UNIT');
-      setCategory('');
-      setPurchasePrice('0');
-      setSellingPrice('0');
+      resetFields(barcode);
 
       if (policy === 'AUTO_CREATE') {
         setMode('create');
@@ -130,7 +135,7 @@ export function UnknownBarcodeSheet({ barcode, policy, shopId, onClose, onResolv
         setMode('menu');
       }
     }
-  }, [barcode, policy]);
+  }, [barcode, policy, resetFields]);
 
   async function linkTo(product: Product) {
     if (!barcode) return;
@@ -293,7 +298,14 @@ export function UnknownBarcodeSheet({ barcode, policy, shopId, onClose, onResolv
               </View>
               <Muted>The GST rate is filled in from the name and category. Check it on the product’s page.</Muted>
               {save.unknown ? (
-                <UnknownSavePanel save={save} what="product" />
+                <UnknownSavePanel
+                  save={save}
+                  what="product"
+                  onStartOver={() => {
+                    setError(null);
+                    if (barcode) resetFields(barcode);
+                  }}
+                />
               ) : (
                 <>
                   <Button label="Save product" onPress={() => void onCreate()} loading={busy} disabled={!save.ready || save.locked} />

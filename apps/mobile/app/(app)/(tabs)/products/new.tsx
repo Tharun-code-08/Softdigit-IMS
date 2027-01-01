@@ -57,7 +57,7 @@ export default function NewProductScreen() {
   const save = useSaveOnce<Body, CreatedProduct>({
     form: 'product-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       await draft.clear();
       void qc.invalidateQueries({ queryKey: productKeys.all });
       const id = saved.via === 'send' ? saved.result.id : saved.id;
@@ -65,6 +65,11 @@ export default function NewProductScreen() {
       const rate = saved.via === 'send' && saved.result.gstRate !== undefined ? ` · GST ${Number(saved.result.gstRate)}%` : '';
       showToast(saved.via === 'send' ? `${saved.result.productCode} added${rate}` : 'Product added');
       setEntry((e) => ({ form: emptyProduct, shopId: e.shopId }));
+      if (!screenOpen()) {
+        // The tab was left: nobody is moved, and the emptied form takes the next product.
+        save.again();
+        return;
+      }
       // The product opens with the list under it, so its page has a way back.
       router.dismissTo('/products' as Href);
       router.push(`/products/${id}` as Href);
@@ -106,6 +111,12 @@ export default function NewProductScreen() {
     );
   }
 
+  const startOver = async () => {
+    await draft.clear();
+    setHsnSearch('');
+    setEntry((e) => ({ form: emptyProduct, shopId: e.shopId }));
+  };
+
   async function submit() {
     if (!checked.body) return;
     await save.submit({ request: checked.body, shown: entry });
@@ -118,7 +129,7 @@ export default function NewProductScreen() {
         <>
           {save.refusal ? <Text style={styles.error} accessibilityRole="alert">{save.refusal.message}</Text> : checked.problem ? <Muted>{checked.problem}</Muted> : null}
           {save.unknown ? (
-            <UnknownSavePanel save={save} what="product" />
+            <UnknownSavePanel save={save} what="product" onStartOver={startOver} />
           ) : (
             <Button label="Save product" onPress={() => void submit()} loading={save.busy} disabled={!!checked.problem || !save.ready || !draft.ready || locked} />
           )}

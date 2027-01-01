@@ -41,8 +41,9 @@ const navigationTheme: Theme = {
   },
 };
 
-// mobile-config is saved too, so module access is known when the app starts offline.
-const PERSISTED_KEYS = ['dashboard', 'products', 'alerts', 'shops', 'mobile-config'];
+// mobile-config is saved too, so module access is known when the app starts offline; storage locations, because a
+// goods receipt made offline needs one on every line.
+const PERSISTED_KEYS = ['dashboard', 'products', 'alerts', 'shops', 'storage-locations', 'mobile-config'];
 
 export default function RootLayout() {
   const [booting, setBooting] = useState(true);

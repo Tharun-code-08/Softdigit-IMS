@@ -353,6 +353,8 @@ export async function switchWorkspace(companyId: string): Promise<void> {
   const res = await api.post('/auth/mobile/workspaces/switch', { companyId, refreshToken });
   await clearQueryCache();
   clearWorkspaceChat();
+  // "Plan ended" was about the company being left.
+  useAccessStore.getState().dismissReadOnly();
   await storeSignedInSession(res.data, { fresh: false });
   // The next sign-in on this phone opens this one (P7).
   await setPhoneWorkspace(user.id, companyId);
@@ -391,6 +393,7 @@ export async function joinInvite(token: string): Promise<void> {
   const res = await api.post('/auth/mobile/invite/join', { token, refreshToken });
   await clearQueryCache();
   clearWorkspaceChat();
+  useAccessStore.getState().dismissReadOnly();
   await storeSignedInSession(res.data, { fresh: false });
   await setPhoneWorkspace(user.id, useAuthStore.getState().user?.companyId);
 }
@@ -431,7 +434,7 @@ export async function completePasswordReset(email: string, otp: string, newPassw
   const challenge = extractMfaChallenge(res.data);
   // Settings opens this screen too: whoever is signed in here goes before the new sign-in.
   const before = useAuthStore.getState().user;
-  if (before && before.email.toLowerCase() !== email.toLowerCase()) {
+  if (before && before.email?.toLowerCase() !== email.toLowerCase()) {
     await logoutSession();
   } else if (before) {
     // The same account: its sign-in on the server is already over.

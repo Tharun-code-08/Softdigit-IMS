@@ -119,7 +119,8 @@ export function usePostGoodsIssue() {
       const res = await api.post(`/goods-issues/${id}/post`);
       return unwrapData<GoodsIssue>(res.data);
     },
-    onSuccess: (_data, id) => {
+    // Also after a failure: a lost answer does not mean nothing was posted.
+    onSettled: (_data, _error, id) => {
       qc.invalidateQueries({ queryKey: giKeys.lists() });
       qc.invalidateQueries({ queryKey: giKeys.detail(id) });
       qc.invalidateQueries({ queryKey: productKeys.all });

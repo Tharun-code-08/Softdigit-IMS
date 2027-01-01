@@ -21,6 +21,7 @@ vi.mock('@/lib/auth/step-up', () => ({ clearStepUp: vi.fn(), registerStepUpKey: 
 vi.mock('@/lib/auth/workspace-choice', () => ({ setPhoneWorkspace: h.remember, useWorkspaceChoice: { getState: () => ({ setPending: h.setPending }) } }));
 
 import { switchWorkspace } from './session';
+import { useAccessStore } from '@/store/accessStore';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
 
@@ -44,6 +45,13 @@ describe('Switching workspace on the phone', () => {
     // A switch is not a fresh sign-in, and the next sign-in on this phone opens B (P7).
     expect(h.setPending).toHaveBeenCalledWith(false);
     expect(h.remember).toHaveBeenCalledWith('u1', 'B');
+  });
+
+  it('does not carry "plan ended" to the other company', async () => {
+    useAccessStore.getState().markReadOnly();
+    h.post.mockResolvedValue({ data: { accessToken: 'a', refreshToken: 'r', user: { ...user, companyId: 'B' } } });
+    await switchWorkspace('B');
+    expect(useAccessStore.getState().readOnlySince).toBeNull();
   });
 
   it('never opens the app lock', async () => {

@@ -181,7 +181,8 @@ export function usePostGoodsReceipt() {
       const res = await api.post(`/goods-receipts/${id}/post`);
       return normalizeGR(unwrapData(res.data));
     },
-    onSuccess: (_data, id) => {
+    // Also after a failure: a lost answer does not mean nothing was posted.
+    onSettled: (_data, _error, id) => {
       qc.invalidateQueries({ queryKey: grKeys.lists() });
       qc.invalidateQueries({ queryKey: grKeys.detail(id) });
       qc.invalidateQueries({ queryKey: productKeys.all });

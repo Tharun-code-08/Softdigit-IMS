@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addToReceipt,
+  keepsEnteredLines,
   lineErrors,
   overReceived,
   receiptBody,
@@ -106,5 +107,24 @@ describe('the receipt sent to the server', () => {
     const again = receiptFormFromPayload({ shopId: 's1', grDate: '2027-01-01', supplierName: 'A', items: [{ productId: 'p1', quantity: 3, uom: 'KG', purchaseRate: 5, storageLocationId: 'bin' }] });
     expect(again.lines[0]).toMatchObject({ productId: 'p1', quantity: '3', purchaseRate: '5', expiryDate: '' });
     expect(withLineIds([{ ...line(), lineId: undefined }])[0]!.lineId).toBeTruthy();
+  });
+});
+
+describe('an order laid over the form', () => {
+  it('keeps only lines that are there and are not for another order', () => {
+    expect(keepsEnteredLines(2, true, null)).toBe(true);
+    expect(keepsEnteredLines(2, false, null)).toBe(false);
+    expect(keepsEnteredLines(0, true, null)).toBe(false);
+    expect(keepsEnteredLines(2, false, { linesOrderId: 'po1', orderId: 'po1' })).toBe(true);
+    // Emptied by "Not against a purchase order", or entered for another order.
+    expect(keepsEnteredLines(0, true, { linesOrderId: '', orderId: 'po1' })).toBe(false);
+    expect(keepsEnteredLines(2, true, { linesOrderId: 'po1', orderId: 'po2' })).toBe(false);
+  });
+
+  it('keeps the lines of a correction that are for no order, whichever order is picked', () => {
+    // Typed or scanned since the order was left.
+    expect(keepsEnteredLines(2, false, { linesOrderId: '', orderId: 'po2' })).toBe(true);
+    // A refused receipt that never had an order.
+    expect(keepsEnteredLines(2, false, { linesOrderId: undefined, orderId: 'po1' })).toBe(true);
   });
 });

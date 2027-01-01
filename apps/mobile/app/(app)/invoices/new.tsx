@@ -58,13 +58,13 @@ export default function NewInvoiceScreen() {
   const save = useSaveOnce<{ request: InvoiceBody; shown: Draft }, Made>({
     form: 'invoice-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       await drafts.clear();
       setDraft((d) => freshDraft(d.shopId));
       showToast(saved.via === 'send' ? `Invoice ${saved.result.invoiceNumber} saved` : 'Invoice saved');
-      router.replace(`/invoices/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/invoices/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 
@@ -163,7 +163,7 @@ export default function NewInvoiceScreen() {
             onRelease={() => set({ unconfirmed: false, key: undefined })}
           />
         ) : (
-          <SaveFooter save={save} what="invoice" label="Save invoice" onSave={confirmSave} reason={reason} wrong={Boolean(blocked || preview.isError)} disabled={!drafts.ready} onStartOver={startOver} />
+          <SaveFooter save={save} what="invoice" label="Save invoice" onSave={confirmSave} reason={reason} wrong={Boolean(blocked || preview.isError)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
         )
       }
     >

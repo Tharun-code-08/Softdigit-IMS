@@ -8,6 +8,7 @@ import {
   saveRecordKey,
   SaveOnce,
   savedRoute,
+  startAfresh,
   usableKey,
   type SaveCheck,
   type Saved,
@@ -309,6 +310,34 @@ describe('SaveOnce', () => {
     save.adoptKey('m-old-key');
     await save.submit({ amount: 5 });
     expect(sent[0].key).toBe('m-old-key');
+  });
+});
+
+describe('"Start a new one" on a screen', () => {
+  const ways = () => {
+    const ran: string[] = [];
+    return { ran, form: { empty: () => void ran.push('empty'), keep: () => void ran.push('keep') } };
+  };
+  const handle = (save: SaveOnce<Body, string>) => ({ unknown: save.getState().unknown, startNew: () => save.startNew() });
+
+  it('empties the form of a save that got no answer, once the new key is taken', async () => {
+    const { save } = setup({ sends: [silence()], checks: [new Error('no signal')] });
+    await save.load();
+    await save.submit({ amount: 5 });
+    const { ran, form } = ways();
+    await startAfresh(handle(save), form);
+    expect(ran).toEqual(['empty']);
+    expect(save.getState()).toMatchObject({ phase: 'ready', key: 'key-2' });
+  });
+
+  it('keeps a form that was never saved, when the key holds something else', async () => {
+    const { save } = setup({ sends: [answer(409, 'IDEMPOTENCY_KEY_REUSED')], checks: [{ saved: true, kind: 'invoice', id: 'i1' }] });
+    await save.load();
+    await save.submit({ amount: 5 });
+    const { ran, form } = ways();
+    await startAfresh(handle(save), form);
+    expect(ran).toEqual(['keep']);
+    expect(save.getState()).toMatchObject({ phase: 'ready', key: 'key-2' });
   });
 });
 
