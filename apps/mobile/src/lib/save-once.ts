@@ -22,7 +22,7 @@ export type SaveKind =
   | 'goods-issue-return' | 'payment' | 'supplier-payment' | 'credit-note' | 'delivery-note' | 'eway-bill'
   | 'material-request' | 'supplier-return' | 'sales-quotation' | 'supplier-bill' | 'supplier' | 'customer' | 'product'
   | 'customer-return' | 'damage-report' | 'stock-count' | 'payment-request' | 'approval-comment' | 'store-day'
-  | 'record-comment' | 'customer-refund';
+  | 'record-comment' | 'customer-refund' | 'crm-lead' | 'crm-deal' | 'crm-task' | 'crm-step';
 
 const ROUTES: Partial<Record<SaveKind, string>> = {
   invoice: '/invoices',

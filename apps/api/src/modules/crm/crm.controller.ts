@@ -6,6 +6,7 @@ import type { Response } from 'express';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { oneFileUpload } from '../../common/upload/one-file-upload';
 import { sendCsv } from './reports/send-csv';
@@ -247,8 +248,8 @@ export class CrmController {
 
   @RequirePermission('crm_lead:write')
   @Post('leads')
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateLeadDto) {
-    return this.leads.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateLeadDto, @SaveKey() key?: string) {
+    return this.leads.create(user, dto, key);
   }
 
   @RequirePermission('crm_lead:read')
@@ -326,28 +327,28 @@ export class CrmController {
   @RequirePermission('crm_lead:write')
   @Post('leads/:id/calls')
   @HttpCode(200)
-  recordCall(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: RecordCallDto) {
-    return this.activities.recordCall(user, id, dto);
+  recordCall(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: RecordCallDto, @SaveKey() key?: string) {
+    return this.activities.recordCall(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')
   @Post('leads/:id/notes')
   @HttpCode(200)
-  writeNote(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: WriteNoteDto) {
-    return this.activities.writeNote(user, id, dto);
+  writeNote(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: WriteNoteDto, @SaveKey() key?: string) {
+    return this.activities.writeNote(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')
   @Post('leads/:id/follow-ups')
   @HttpCode(200)
-  planFollowUp(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: PlanFollowUpDto) {
-    return this.activities.planFollowUp(user, id, dto);
+  planFollowUp(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: PlanFollowUpDto, @SaveKey() key?: string) {
+    return this.activities.planFollowUp(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')
   @Patch('follow-ups/:id')
-  changeFollowUp(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ChangeFollowUpDto) {
-    return this.activities.changeFollowUp(user, id, dto);
+  changeFollowUp(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ChangeFollowUpDto, @SaveKey() key?: string) {
+    return this.activities.changeFollowUp(user, id, dto, key);
   }
 
   // ── customer and quotation ────────────────────────────────────────────────

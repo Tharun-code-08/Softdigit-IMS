@@ -30,7 +30,8 @@ export const fieldSchema = z.strictObject({
   active: z.boolean(),
 });
 export const ruleSchema = z.strictObject({
-  /** All that are filled in must fit. */
+  /** All that are filled in must fit. `sources` came later, so a rule from before has none. */
+  sources: z.array(key).max(40).optional(),
   shopIds: z.array(uuid).max(50).default([]),
   cities: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
   productGroups: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
@@ -76,8 +77,8 @@ const STARTING_LOST_REASONS = [['price', 'Price too high'], ['elsewhere', 'Bough
  * strangers reach the CRM, because it keeps what strangers write; the AI, and campaigns, which write to customers.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: on, automations: on, reportBuilder: on, campaigns: z.boolean().default(false), care: on, insights: on });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: true, automations: true, reportBuilder: true, campaigns: false, care: true, insights: true };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), marketplaces: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: on, automations: on, reportBuilder: on, campaigns: z.boolean().default(false), care: on, insights: on });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, marketplaces: false, aiScore: false, aiChat: false, deals: true, automations: true, reportBuilder: true, campaigns: false, care: true, insights: true };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({
   shopId: uuid.nullable().default(null),
@@ -236,6 +237,7 @@ export const crmSetupSchema = z
     }
     if (!setup.statuses.some((one) => one.active && one.kind === CrmStatusKind.CLOSED)) problem('statuses', 'Keep at least one status that closes a lead');
     if (!setup.sources.some((one) => one.active)) problem('sources', 'Keep at least one source on');
+    if (setup.assignment.some((rule) => rule.sources?.some((named) => !setup.sources.some((one) => one.key === named)))) problem('assignment', 'A rule names a source that is not there');
     if (!setup.questions.some((one) => one.key === 'need' && one.needed)) problem('questions', 'The need is always asked');
     for (const field of setup.fields) if (field.type === 'choice' && field.choices.length === 0) problem('fields', `Give "${field.label}" at least one choice`);
   });
@@ -252,11 +254,13 @@ export const GOOGLE_ADS_SOURCE = { key: 'google_ads', name: 'Google Ads', active
 /** Meta says which of the two a lead of its forms came from. */
 export const FACEBOOK_SOURCE = { key: 'facebook', name: 'Facebook', active: true };
 export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: true };
+/** The marketplaces a shop can connect (`marketplaces/registry.ts`), by the same keys. */
+export const MARKETPLACE_SOURCES = [{ key: 'indiamart', name: 'IndiaMART', active: true }, { key: 'tradeindia', name: 'TradeIndia', active: true }, { key: 'justdial', name: 'JustDial', active: true }];
 
 /** A stored document, with what the schema got since it was stored: every part that has a default (`stored-setup.spec.ts`). */
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
-  const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
+  const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE, ...MARKETPLACE_SOURCES].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
   return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], customerMoney: setup.customerMoney ?? false, cleanup: setup.cleanup ?? NO_CLEANUP, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, dealRules: setup.dealRules ?? [], automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
@@ -310,7 +314,7 @@ export const STARTER_SETUP: CrmSetup = {
     status('not_suitable', 'Not suitable', CrmStatusKind.CLOSED),
     status('lost', 'Lost', CrmStatusKind.CLOSED),
   ],
-  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp'), source('email', 'Email'), source('website', 'Website'), source('google_ads', 'Google Ads'), source('facebook', 'Facebook'), source('instagram', 'Instagram')],
+  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp'), source('email', 'Email'), source('website', 'Website'), source('google_ads', 'Google Ads'), source('facebook', 'Facebook'), source('instagram', 'Instagram'), ...MARKETPLACE_SOURCES],
   questions: [
     { key: 'need', label: 'Need is clear', needed: true },
     { key: 'budget', label: 'Budget given', needed: true },

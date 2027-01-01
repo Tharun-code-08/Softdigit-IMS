@@ -851,6 +851,8 @@ model Company {
   crmLeadScores CrmLeadScore[]
   crmAiRuns     CrmAiRun[]
   crmMetaPages          CrmMetaPage[]
+  crmMarketplaces       CrmMarketplace[]
+  crmMarketplaceEnquiries CrmMarketplaceEnquiry[]
   crmDeals              CrmDeal[]
   crmAutomationRuns     CrmAutomationRun[]
   crmAutomationSteps    CrmAutomationStep[]
@@ -17655,6 +17657,7 @@ model CrmFormVersion {
 model CrmSubmission {
   id          String             @id @default(uuid()) @db.Uuid
   companyId   String             @map("company_id") @db.Uuid
+  /// The form it was sent to; of a marketplace, the connection it came through (CrmMarketplace), which may be gone.
   formId      String             @map("form_id") @db.Uuid
   shopId      String             @map("shop_id") @db.Uuid
   via         CrmSubmissionVia
@@ -17703,6 +17706,7 @@ enum CrmSubmissionVia {
   HOOK
   GOOGLE
   META
+  MARKETPLACE
 }
 
 /// A Facebook Page whose lead forms feed the CRM (#1092). A Page belongs to one company only.
@@ -17726,6 +17730,59 @@ model CrmMetaPage {
 
   @@index([companyId])
   @@map("crm_meta_pages")
+}
+
+/// A shop's own account at a marketplace such as IndiaMART, whose enquiries become leads (#1174).
+model CrmMarketplace {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  shopId       String    @map("shop_id") @db.Uuid
+  /// Which one: a key of `marketplaces/registry.ts`. Text, so another marketplace needs no change here.
+  marketplace  String
+  /// In the address the marketplace sends to.
+  publicKey    String    @unique @map("public_key")
+  /// SHA-256 of the secret in that address. Shown once, never readable again. None: nothing can be sent here.
+  secretHash   String?   @map("secret_hash")
+  /// What we fetch with. Encrypted via common/crypto/secret-cipher.ts (never plaintext). None: nothing is fetched.
+  credentials  String?
+  /// False: paused by the shop.
+  active       Boolean   @default(true)
+  /// Everything up to this moment was fetched.
+  fetchedTo    DateTime? @map("fetched_to") @db.Timestamptz(6)
+  /// None while there are keys: the marketplace refused them, and nothing is fetched until new ones are entered.
+  nextFetchAt  DateTime? @map("next_fetch_at") @db.Timestamptz(6)
+  /// When it was last asked, whatever came of it: a marketplace blocks whoever asks too often.
+  triedAt      DateTime? @map("tried_at") @db.Timestamptz(6)
+  /// When it last answered as it should.
+  answeredAt   DateTime? @map("answered_at") @db.Timestamptz(6)
+  /// Tries without an answer since then. The wait grows with them.
+  failures     Int       @default(0)
+  /// What went wrong last, in our own words for the shop. Never what the marketplace wrote.
+  lastError    String?   @map("last_error")
+  createdById  String?   @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, shopId, marketplace])
+  @@index([nextFetchAt])
+  @@map("crm_marketplaces")
+}
+
+/// An enquiry that was taken from a marketplace, so the same one never makes a second lead, also not after its person
+/// was deleted or the account was connected again. Only a mark of the marketplace's own number for it.
+model CrmMarketplaceEnquiry {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  marketplace String
+  mark        String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, marketplace, mark])
+  @@map("crm_marketplace_enquiries")
 }
 
 enum CrmSubmissionState {

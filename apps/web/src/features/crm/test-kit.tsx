@@ -43,7 +43,7 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     cleanup: { closedLeadMonths: null },
     ownerMay: [],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
-    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false },
+    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, marketplaces: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false },
     automations: [],
     pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [
       { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true, needs: NO_NEEDS }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true, needs: NO_NEEDS },

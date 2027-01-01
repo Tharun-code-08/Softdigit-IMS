@@ -6,12 +6,14 @@ import { NotificationStatus, type AlertType, type NotificationModule } from '@pr
 import { Job, Queue, type JobsOptions } from 'bullmq';
 import { type ClientCapability, MOBILE_APP_CLIENT } from '../../../common/auth/app-session';
 import { mayOpenHrAt } from '../../../common/auth/company-members';
+import { crmOpeners } from '../../../common/auth/crm-openers';
+import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { isNight, nextAt, NIGHT_ENDS } from '../../../common/utils/night';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ExpoPushClient, isExpoPushToken, type ExpoMessage } from './expo-push.client';
-import { asksAboutPay, isHrNotice, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
+import { asksAboutPay, isCrmNotice, isHrNotice, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
 
 export const PUSH_QUEUE = 'push';
 /** `waited`: kept back over the night, so it goes out now whatever the clock says. */
@@ -42,9 +44,10 @@ export function expoClientFrom(config: ConfigService): ExpoPushClient {
 const SEND_OPTIONS: JobsOptions = { attempts: 4, backoff: { type: 'exponential', delay: 5_000 }, removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_400 } };
 
 type TokenStore = Pick<PrismaService, 'deviceRegistration' | 'session'>;
-/** `showsHr`: the app on it has the HR pages. Each phone says it for itself: one person can have an old build beside a new one. */
-type Phone = { token: string; showsHr: boolean };
+/** `showsHr`, `showsCrm`: the app on it has those pages. Each phone says it for itself: one person can have an old build beside a new one. */
+type Phone = { token: string; showsHr: boolean; showsCrm: boolean };
 const HR: ClientCapability = 'hr';
+const CRM: ClientCapability = 'crm';
 
 /**
  * Each person's Expo tokens on phones that still hold a live phone-app sign-in for them: not signed
@@ -67,11 +70,11 @@ export async function livePhones(prisma: TokenStore, userIds: string[], now = ne
     if (!live.has(`${d.userId}|${d.deviceId}`) || !isExpoPushToken(d.pushToken)) continue;
     const phones = phonesOf.get(d.userId) ?? [];
     const token = d.pushToken.trim();
-    const showsHr = d.capabilities.includes(HR);
+    const [showsHr, showsCrm] = [d.capabilities.includes(HR), d.capabilities.includes(CRM)];
     // One app that is registered twice rings once.
     const known = phones.find((phone) => phone.token === token);
-    if (known) known.showsHr = known.showsHr || showsHr;
-    else phones.push({ token, showsHr });
+    if (known) Object.assign(known, { showsHr: known.showsHr || showsHr, showsCrm: known.showsCrm || showsCrm });
+    else phones.push({ token, showsHr, showsCrm });
     phonesOf.set(d.userId, phones);
   }
   return phonesOf;
@@ -109,7 +112,8 @@ type Told = { id: string; companyId: string; userId: string; module: Notificatio
  * person's settings allow it. The lock screen shows a fixed phrase (push-text.ts), never the
  * notification's own words. Tokens Expo reports as gone are cleared.
  *
- * Of HR it tells only who may open HR, on phones whose app has the HR pages, and at night only what is urgent.
+ * Of HR it tells only who may open HR, on phones whose app has the HR pages, and at night only what is urgent. Of the CRM it
+ * tells only who may open the CRM, on phones whose app has its pages, and nobody once it is switched off for the company.
  *
  * Expo accepting a message does not mean a phone got it, so a second job on the same queue reads the
  * receipts: a missing or wrong Google key shows only there.
@@ -124,6 +128,8 @@ export class PushProcessor extends WorkerHost {
     @Optional() private readonly signals?: OpsSignalsService,
     /** Absent in hand-built unit tests: no receipts are asked for then. */
     @Optional() @InjectQueue(PUSH_QUEUE) private readonly queue?: Queue,
+    /** Absent in hand-built unit tests: nothing of the CRM is pushed then. */
+    @Optional() private readonly modules?: ModuleAccessService,
   ) {
     super();
   }
@@ -237,6 +243,14 @@ export class PushProcessor extends WorkerHost {
     return ({ companyId, userId }) => open.has(`${companyId} ${userId}`);
   }
 
+  /** The same for the CRM, which the company may also have switched off since. */
+  private async whoOpensCrm(notifications: Told[]): Promise<(notice: Told) => boolean> {
+    const aboutCrm = notifications.filter(({ type }) => isCrmNotice(type));
+    if (!aboutCrm.length || !this.modules) return () => false;
+    const open = await crmOpeners(this.prisma, this.modules, aboutCrm);
+    return ({ companyId, userId }) => open.has(`${companyId} ${userId}`);
+  }
+
   async send(notificationIds: string[], client: Pick<ExpoPushClient, 'send'>, { waited = false, now = new Date() } = {}): Promise<PushOutcome> {
     const outcome: PushOutcome = { sent: 0, failed: 0, removed: 0, skipped: 0 };
     const unread = await this.prisma.notification.findMany({
@@ -247,18 +261,19 @@ export class PushProcessor extends WorkerHost {
     if (!notifications.length) return outcome;
 
     const userIds = [...new Set(notifications.map((n) => n.userId))];
-    const [prefs, phonesOf, opensHr] = await Promise.all([
+    const [prefs, phonesOf, opensHr, opensCrm] = await Promise.all([
       this.prisma.notificationPreference.findMany({ where: { userId: { in: userIds } } }),
       livePhones(this.prisma, userIds),
       this.whoOpensHr(notifications, now),
+      this.whoOpensCrm(notifications),
     ]);
     const prefsOf = new Map(prefs.map((p) => [p.userId, p]));
 
     const messages: ExpoMessage[] = [];
     for (const n of notifications) {
-      const isHr = isHrNotice(n.type);
-      const phones = (phonesOf.get(n.userId) ?? []).filter(({ showsHr }) => showsHr || !isHr);
-      if (!phones.length || (isHr && !opensHr(n)) || !pushAllowed(prefsOf.get(n.userId) ?? null, n)) {
+      const [isHr, isCrm] = [isHrNotice(n.type), isCrmNotice(n.type)];
+      const phones = (phonesOf.get(n.userId) ?? []).filter(({ showsHr, showsCrm }) => (showsHr || !isHr) && (showsCrm || !isCrm));
+      if (!phones.length || (isHr && !opensHr(n)) || (isCrm && !opensCrm(n)) || !pushAllowed(prefsOf.get(n.userId) ?? null, n)) {
         outcome.skipped += 1;
         continue;
       }

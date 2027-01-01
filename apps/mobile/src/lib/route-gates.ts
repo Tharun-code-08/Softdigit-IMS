@@ -25,6 +25,7 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   'barcode-management': { module: 'products' },
   'barcode-print': { module: 'barcode-print' },
   'credit-notes': { module: 'invoices' },
+  crm: { module: 'crm' },
   customers: { module: 'customers' },
   'delivery-notes': { module: 'dispatch' },
   'eway-bills': { module: 'eway-bills', phoneSwitch: 'eway-bills' },
@@ -98,11 +99,14 @@ export function gateFor(routeName: string, input: GateInput): GateState {
   return { kind: 'open' };
 }
 
+/** Apps of their own behind a gate. */
+const WHOLE_APPS = ['hr', 'crm'];
+
 /**
- * HR is an app of its own, and the app used last opens by itself. Where HR is closed for this person, this company or on
- * phones, it gives way to another app, as Accounting does (useAppShell). Not when the settings themselves were refused:
- * then nothing says which app is open.
+ * HR and the CRM are apps of their own, and the app used last opens by itself. Where one is closed for this person, this
+ * company or on phones, it gives way to another app, as Accounting does (useAppShell). Not when the settings themselves were
+ * refused: then nothing says which app is open.
  */
 export function givesWay(routeName: string, state: GateState): boolean {
-  return routeName.split('/')[0] === 'hr' && (state.kind === 'switched-off' || (state.kind === 'blocked' && state.module !== undefined));
+  return WHOLE_APPS.includes(routeName.split('/')[0]) && (state.kind === 'switched-off' || (state.kind === 'blocked' && state.module !== undefined));
 }

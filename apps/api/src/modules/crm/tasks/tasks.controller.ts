@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import { SaveKey } from '../../../common/decorators/save-key.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeatureGuard } from '../setup/crm-feature.guard';
 import { AddTaskDto, ChangeTaskDto, TaskListDto } from './tasks.dto';
@@ -27,14 +28,14 @@ export class TasksController {
 
   @RequirePermission('crm_lead:write')
   @Post('tasks')
-  add(@CurrentUser() user: RequestUser, @Body() dto: AddTaskDto) {
-    return this.tasks.add(user, dto);
+  add(@CurrentUser() user: RequestUser, @Body() dto: AddTaskDto, @SaveKey() key?: string) {
+    return this.tasks.add(user, dto, key);
   }
 
   @RequirePermission('crm_lead:write')
   @Patch('tasks/:id')
-  change(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ChangeTaskDto) {
-    return this.tasks.change(user, id, dto);
+  change(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: ChangeTaskDto, @SaveKey() key?: string) {
+    return this.tasks.change(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')

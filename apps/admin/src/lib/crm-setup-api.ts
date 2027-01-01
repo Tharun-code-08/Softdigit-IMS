@@ -18,7 +18,7 @@ export type CrmPipeline = { key: string; name: string; active: boolean; stages: 
 /** A deal that needs a yes: by its worth or its discount, before the stages named as "pipeline:stage", or before it is won. */
 export type CrmDealRule = { by: 'amount' | 'discount'; from: number; stages: string[]; approverIds: string[] };
 export type CrmLostReason = { key: string; name: string; active: boolean };
-export type CrmRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
+export type CrmRule = { shopIds: string[]; /** A rule from before it could ask for the source has none. */ sources?: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
 export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'pipelines' | 'lostReasons' | 'dealRules';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
@@ -87,7 +87,7 @@ export type CrmSetup = {
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'marketplaces' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */
@@ -110,7 +110,7 @@ export type CrmPack = { key: string; name: string; version: number };
 /** `customerGroups`: the ones a new customer can be put into. `templates`: the messages the AI may write first. */
 export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[]; connections: string[]; aiUse: AiUse[]; packs: CrmPack[] };
 
-export type SampleLead = { shopId?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
+export type SampleLead = { shopId?: string; source?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 export type SampleResult = { goesTo: string[] | null; rule: number | null; qualified: boolean; missing: string[] };
 
 const path = (companyId: string) => `/platform/tenants/${encodeURIComponent(companyId)}/crm-setup`;

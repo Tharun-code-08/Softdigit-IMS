@@ -8,7 +8,7 @@ import type { CrmSetup } from '../setup/crm-setup.schema';
 
 type Db = Prisma.TransactionClient;
 export type Assignee = { id: string; name: string };
-export type LeadPlace = { shopId: string | null; city?: string | null; productGroup?: string | null };
+export type LeadPlace = { shopId: string | null; city?: string | null; productGroup?: string | null; sourceKey?: string | null };
 
 /** The people who can work leads of this shop: members with CRM rights whose shops include it. */
 export function assignees(db: Db, companyId: string, shopId: string): Promise<Assignee[]> {
@@ -46,6 +46,7 @@ export function ruleFor(setup: Pick<CrmSetup, 'assignment'>, place: LeadPlace): 
   const index = setup.assignment.findIndex(
     (rule) =>
       (rule.shopIds.length === 0 || (place.shopId !== null && rule.shopIds.includes(place.shopId))) &&
+      (!rule.sources?.length || (place.sourceKey != null && rule.sources.includes(place.sourceKey))) &&
       (rule.cities.length === 0 || rule.cities.some((city) => same(city, place.city))) &&
       (rule.productGroups.length === 0 || rule.productGroups.some((group) => same(group, place.productGroup))),
   );

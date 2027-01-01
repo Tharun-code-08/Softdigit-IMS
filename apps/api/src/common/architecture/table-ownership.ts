@@ -66,7 +66,7 @@ export const TABLES: Readonly<Record<TableOwner, readonly string[]>> = {
   ],
   crm: [
     'CrmPerson', 'CrmContactPoint', 'CrmContactPermission', 'CrmOrganisation', 'CrmContact', 'CrmLead', 'CrmActivity', 'CrmLeadEvent',
-    'CrmSetupVersion', 'CrmImport', 'CrmConversation', 'CrmPeriod', 'CrmMessage', 'CrmInbound', 'CrmQuickReply', 'CrmWaTemplate', 'CrmForm', 'CrmFormVersion', 'CrmSubmission', 'CrmSubmissionFile', 'CrmMetaPage', 'CrmLeadScore', 'CrmAiRun', 'CrmDeal', 'CrmDealItem', 'CrmDealEvent', 'CrmAutomationRun', 'CrmAutomationStep', 'CrmReport', 'CrmSegment', 'CrmCampaign', 'CrmCampaignRecipient', 'CrmCareRule', 'CrmCareItem', 'CrmFeedback', 'CrmComplaint', 'CrmReferral', 'CrmNotSame', 'CrmTask', 'CrmDealContact', 'CrmEmailTemplate', 'CrmErasure', 'CrmErasedPoint', 'CrmTarget', 'CrmDashboard',
+    'CrmSetupVersion', 'CrmImport', 'CrmConversation', 'CrmPeriod', 'CrmMessage', 'CrmInbound', 'CrmQuickReply', 'CrmWaTemplate', 'CrmForm', 'CrmFormVersion', 'CrmSubmission', 'CrmSubmissionFile', 'CrmMetaPage', 'CrmLeadScore', 'CrmAiRun', 'CrmDeal', 'CrmDealItem', 'CrmDealEvent', 'CrmAutomationRun', 'CrmAutomationStep', 'CrmReport', 'CrmSegment', 'CrmCampaign', 'CrmCampaignRecipient', 'CrmCareRule', 'CrmCareItem', 'CrmFeedback', 'CrmComplaint', 'CrmReferral', 'CrmNotSame', 'CrmTask', 'CrmDealContact', 'CrmEmailTemplate', 'CrmErasure', 'CrmErasedPoint', 'CrmTarget', 'CrmDashboard', 'CrmMarketplace', 'CrmMarketplaceEnquiry',
   ],
   accounting: [
     // Billing documents

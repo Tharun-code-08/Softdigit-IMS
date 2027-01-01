@@ -25,7 +25,7 @@ type Db = Prisma.TransactionClient | PrismaService;
 /** Many deals may move with a version. */
 const LONG = { timeout: 60_000, maxWait: 10_000 };
 export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
-export type SampleLead = { shopId?: string | null; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
+export type SampleLead = { shopId?: string | null; source?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
 const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
@@ -237,7 +237,7 @@ export class CrmSetupService {
     const setup = this.read(input);
     return Promise.all(
       samples.map(async (sample) => {
-        const rule = ruleFor(setup, { shopId: sample.shopId ?? null, city: sample.city, productGroup: sample.productGroup });
+        const rule = ruleFor(setup, { shopId: sample.shopId ?? null, city: sample.city, productGroup: sample.productGroup, sourceKey: sample.source });
         const able = sample.shopId ? await assignees(this.prisma, companyId, sample.shopId) : [];
         const people = (rule?.userIds ?? []).flatMap((id) => able.find((one) => one.id === id)?.name ?? []);
         const answers = { need: sample.need ?? '', budget: sample.budget ?? null, neededBy: sample.neededBy ? new Date(sample.neededBy) : null, answers: sample.answers ?? {} };

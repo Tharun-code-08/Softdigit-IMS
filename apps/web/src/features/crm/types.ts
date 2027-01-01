@@ -179,7 +179,7 @@ export type SetupSource = { key: string; name: string; active: boolean };
 export type SetupQuestion = { key: string; label: string; needed: boolean; ask?: string };
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
-export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
+export type SetupRule = { shopIds: string[]; /** A rule from before it could ask for the source has none. */ sources?: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'pipelines' | 'lostReasons' | 'dealRules';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
@@ -238,7 +238,7 @@ export type SetupDocument = {
   dashboardBoxes: ReportKey[];
   automations: Automation[];
 };
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'marketplaces' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
 
 export type StageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */
@@ -312,8 +312,14 @@ export type MetaPages = {
   forms: { id: string; name: string }[];
   pages: MetaPage[];
 };
+export type Marketplace = { key: string; name: string; /** It sends each enquiry to an address of ours. */ sends: boolean; /** What we fetch with; none when it only sends. */ keys: { name: string; label: string }[] };
+export type MarketplaceConnection = {
+  id: string; marketplace: string; shopId: string; active: boolean; addressSet: boolean; keysSet: boolean; stopped: boolean; problem: string | null;
+  lastLead: { at: string; product: string | null } | null; answeredAt: string | null; received: number; waiting: number; failed: number;
+};
+export type Marketplaces = { base: string | null; marketplaces: Marketplace[]; connections: MarketplaceConnection[] };
 export type Submission = {
-  id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE' | 'META'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
+  id: string; at: string; via: 'FORM' | 'HOOK' | 'GOOGLE' | 'META' | 'MARKETPLACE'; form: string; name: string; phone: string | null; email: string | null; city: string | null;
   message: string | null; answers: { question: string; answer: string }[]; agreed: string[]; campaign: string | null; files: { id: string; name: string; size: number }[]; filesLost: number;
 };
 export type Setup = { version: number; document: SetupDocument; publishedAt: string | null; mayChange: SetupPart[]; hiddenFields?: string[]; pageCards?: string[] | null };

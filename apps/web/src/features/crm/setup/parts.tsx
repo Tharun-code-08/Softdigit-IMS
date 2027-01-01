@@ -144,7 +144,7 @@ export function ScoringEditor({ value, onChange }: { value: Scoring; onChange: (
   );
 }
 
-export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule[]> & { shops: Named[]; people: Named[] }) {
+export function RulesEditor({ value, onChange, shops, sources, people }: Editor<SetupRule[]> & { shops: Named[]; sources: SetupSource[]; people: Named[] }) {
   // The text boxes of a rule must move and go with it, so each rule keeps an id of its own while the page is open.
   const [ids, setIds] = useState(() => value.map((_, i) => i));
   const [next, setNext] = useState(value.length);
@@ -168,6 +168,7 @@ export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-3">
                   {shops.length > 1 ? <CheckList label={`Rule ${i + 1} shops`} caption="Shop is (none ticked: any)" options={names(shops)} chosen={rule.shopIds} onChange={(shopIds) => change(i, { shopIds })} /> : null}
+                  <CheckList label={`Rule ${i + 1} sources`} caption="Source is (none ticked: any)" options={sources.filter((one) => one.active || rule.sources?.includes(one.key)).map((one) => ({ value: one.key, label: one.name }))} chosen={rule.sources ?? []} onChange={(chosen) => change(i, { sources: chosen })} />
                   <WordsField label="City is" value={rule.cities} placeholder="Any city. Example: Madurai, Trichy" onChange={(cities) => change(i, { cities })} />
                   <WordsField label="Product group is" value={rule.productGroups} placeholder="Any product. Example: Furniture" onChange={(productGroups) => change(i, { productGroups })} />
                 </div>
