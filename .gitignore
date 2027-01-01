@@ -33,6 +33,9 @@ dump.rdb
 *.json.gz
 *.pdf
 
+# Recorded voices for npm run voice:trial (docs/voice-trial.md): never in the repository
+/voice-recordings/
+
 # Logs
 *.log
 

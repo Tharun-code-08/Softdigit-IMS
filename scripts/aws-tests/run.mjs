@@ -4,6 +4,7 @@
 //   npm run test:aws -- --with-changes   tests the files as they are now, also what is not committed
 //   npm run test:aws -- --only=e2e,types-api --specs=whatsapp   some checks only: a quick look, never the gate
 //   npm run test:aws -- --real-ai        the WhatsApp messages through the real chat model (--real-ai=few for a try, --real-ai=po-hindi,po-tamil for these three times); costs AI money
+//   npm run test:aws -- --voice-trial    no test: the recorded sentences of docs/voice-trial.md through Amazon Transcribe; costs AI money
 //   npm run test:aws -- --image          makes a new saved image (after many package updates)
 //   npm run test:aws -- --try-stops      proves on three small machines that each stop works
 //
@@ -17,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { MOST_FOR_AI, budget, costOf, monthOf } from './cost.mjs';
+import { MOST_FOR_AI, MOST_FOR_VOICE, budget, costOf, monthOf } from './cost.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // The checkout the command is called in, which may be another worktree than the one of this file.
@@ -37,7 +38,8 @@ const realAi = args.has('--real-ai') ? 'all' : option('real-ai');
 /** Dollars each of the five files may spend on the model: a few chosen messages need far less than all of them. */
 const aiPerFile = Number(option('ai-per-file')) || (realAi === 'all' ? MOST_FOR_AI / 5 : 0.3);
 if (!(aiPerFile > 0 && aiPerFile <= MOST_FOR_AI / 5)) throw new Error(`--ai-per-file is more than 0 and at most ${MOST_FOR_AI / 5}.`);
-const mostForAi = realAi ? aiPerFile * 5 : 0;
+const voiceTrial = args.has('--voice-trial');
+const mostForAi = voiceTrial ? MOST_FOR_VOICE : realAi ? aiPerFile * 5 : 0;
 const only = option('only') || (realAi ? 'e2e' : '');
 const specs = option('specs') || (realAi ? 'whatsapp-ai' : '');
 const toBuild = option('build');
@@ -213,11 +215,12 @@ const nameOfRun = (commit) => `${new Date().toISOString().slice(0, 19).replace(/
 async function onMachine(run, env, minutes) {
   let status = null;
   let entry;
-  for (const spot of args.has('--full-price') ? [false] : [true, false]) {
+  // The voice trial pays for each recording, so it never starts a second time because AWS took the machine back.
+  for (const spot of args.has('--full-price') || voiceTrial ? [false] : [true, false]) {
     const attempt = { run: spot ? run : `${run}-f` };
     const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} ${env}`, minutes });
     if (!started) continue;
-    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: config.hourly, ...(realAi ? { ai: mostForAi } : {}) };
+    entry = { ...attempt, machine: config.machine, spot, startedAt: started.LaunchTime, hourly: config.hourly, ...(mostForAi ? { ai: mostForAi } : {}) };
     const stop = () => {
       end(started.InstanceId);
       note({ ...entry, endedAt: new Date().toISOString() });
@@ -293,6 +296,22 @@ async function build() {
   console.log(`Built in ${time(status.seconds)}, for about ${dollars(costOf(entry))}.`);
 }
 
+/** Sends the recorded sentences through the speech service. The recordings come from the bucket and end with the machine. */
+async function hearVoices() {
+  checkLimit();
+  const run = nameOfRun('HEAD');
+  upload(pack(), `input/${run}/repo.tar.gz`);
+  uploadScript('machine.sh', run);
+  const { status, entry } = await onMachine(run, `VOICE_TRIAL=${mostForAi}`, 55);
+  if (!status) throw new Error('The machine ended before the trial did.');
+  const folder = fetchResults(run);
+  const failed = status.jobs.filter((job) => !job.passed);
+  if (!failed.some((job) => job.name !== 'voice-trial')) console.log(`\n${readFileSync(join(folder, 'voice-trial.log'), 'utf8')}`);
+  else for (const job of failed) showFailed(folder, job);
+  console.log(`${failed.length === 0 ? 'Done' : 'It failed'} in ${time(status.seconds)}, for at most ${dollars(costOf(entry))}. Logs: ${folder}`);
+  process.exitCode = failed.length === 0 ? 0 : 1;
+}
+
 async function makeImage() {
   const run = `image-${new Date().toISOString().slice(0, 19).replace(/\D/g, '')}`;
   upload(pack(), `input/${run}/repo.tar.gz`);
@@ -358,7 +377,7 @@ async function tryStops() {
 }
 
 try {
-  await (args.has('--image') ? makeImage() : args.has('--try-stops') ? tryStops() : toBuild ? build() : test());
+  await (args.has('--image') ? makeImage() : args.has('--try-stops') ? tryStops() : toBuild ? build() : voiceTrial ? hearVoices() : test());
 } catch (error) {
   console.error(error.message);
   process.exitCode = 2;
