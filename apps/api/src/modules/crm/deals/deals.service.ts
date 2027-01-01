@@ -14,6 +14,8 @@ import type { ChangeDealDto, CreateDealDto, DealFilterDto, DealItemDto, DealList
 
 type Tx = Prisma.TransactionClient;
 type Pipeline = CrmSetup['pipelines'][number];
+type Opened = { scope: CrmScope; setup: CrmSetup };
+type Work = (tx: Tx, deal: CrmDeal, opened: Opened) => Promise<void>;
 
 /** Cards shown in one column; the column's count and sum are of all its deals. */
 const MOST_CARDS = 50;
@@ -22,9 +24,12 @@ export const DEAL_ROW = {
   owner: { select: { id: true, name: true, email: true } },
   shop: { select: { id: true, shopName: true } },
   contact: { select: { id: true, name: true, phone: true, organisation: { select: { name: true } } } },
-  lead: { select: { nextFollowUpAt: true } },
+  lead: { select: { nextFollowUpAt: true, deletedAt: true } },
 } satisfies Prisma.CrmDealInclude;
 type Row = Prisma.CrmDealGetPayload<{ include: typeof DEAL_ROW }>;
+
+/** The lead of a deal, unless it is in the Bin: a deal that was lost before stays without it. */
+const leadOf = (row: Row) => (row.lead && !row.lead.deletedAt ? { leadId: row.leadId, nextFollowUpAt: row.lead.nextFollowUpAt } : { leadId: null, nextFollowUpAt: null });
 
 export const dealJson = (row: Row) => ({
   id: row.id,
@@ -39,8 +44,7 @@ export const dealJson = (row: Row) => ({
   stageAt: row.stageAt,
   closedAt: row.closedAt,
   createdAt: row.createdAt,
-  leadId: row.leadId,
-  nextFollowUpAt: row.lead?.nextFollowUpAt ?? null,
+  ...leadOf(row),
   owner: row.owner ? { id: row.owner.id, name: row.owner.name ?? row.owner.email } : null,
   shop: { id: row.shop.id, name: row.shop.shopName },
   contact: { id: row.contact.id, name: row.contact.name, phone: row.contact.phone, organisation: row.contact.organisation?.name ?? null },
@@ -178,19 +182,23 @@ export class DealsService {
 
   /** Give a deal away, take a free one, or put it back. A colleague's is taken only by who manages the shop. */
   async give(user: RequestUser, id: string, ownerId: string | null) {
-    await this.locked(user, id, async (tx, deal, { scope, setup }) => {
+    await this.giveOne(await this.leads.open(user), id, ownerId);
+    // A deal just given to somebody else may no longer be this person's to see.
+    return this.get(user, id).catch((error: unknown) => {
+      if (error instanceof NotFoundException) return { id, givenAway: true };
+      throw error;
+    });
+  }
+
+  async giveOne(opened: Opened, id: string, ownerId: string | null): Promise<void> {
+    await this.lockedIn(opened, id, async (tx, deal, { scope, setup }) => {
       if (deal.ownerId === ownerId) return;
       const colleagues = deal.ownerId !== null && deal.ownerId !== scope.userId && (await tx.companyMembership.count({ where: { companyId: scope.companyId, userId: deal.ownerId, status: MembershipStatus.ACTIVE } })) > 0;
       if (colleagues && !managesShop(scope, deal.shopId)) throw new ForbiddenException('Only a manager takes a deal away');
       if (ownerId) await this.leads.assertAssignable(scope, deal.shopId, ownerId);
       const given = await tx.crmDeal.update({ where: { id }, data: { ownerId } });
       const owner = ownerId ? await tx.user.findUnique({ where: { id: ownerId }, select: { name: true, email: true } }) : null;
-      await addDealEvent(tx, setup, given, 'CHANGED', user.id, { data: { owner: owner ? (owner.name ?? owner.email) : null } });
-    });
-    // A deal just given to somebody else may no longer be this person's to see.
-    return this.get(user, id).catch((error: unknown) => {
-      if (error instanceof NotFoundException) return { id, givenAway: true };
-      throw error;
+      await addDealEvent(tx, setup, given, 'CHANGED', scope.userId, { data: { owner: owner ? (owner.name ?? owner.email) : null } });
     });
   }
 
@@ -209,8 +217,11 @@ export class DealsService {
   }
 
   /** Changes one deal this person may see, kept from others until it is written. */
-  private async locked(user: RequestUser, id: string, work: (tx: Tx, deal: CrmDeal, opened: { scope: CrmScope; setup: CrmSetup }) => Promise<void>): Promise<void> {
-    const opened = await this.leads.open(user);
+  private async locked(user: RequestUser, id: string, work: Work): Promise<void> {
+    await this.lockedIn(await this.leads.open(user), id, work);
+  }
+
+  private async lockedIn(opened: Opened, id: string, work: Work): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM crm_deals WHERE id = ${id}::uuid FOR UPDATE`;
       const deal = await tx.crmDeal.findFirst({ where: { AND: [visibleDeals(opened.scope), { id }] } });

@@ -34,6 +34,7 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     assignment: [],
     conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
     shopSeesAll: false,
+    customerMoney: false,
     ownerMay: ['statuses', 'sources', 'fields', 'assignment'],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     ai: { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null },

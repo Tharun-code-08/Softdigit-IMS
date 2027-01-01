@@ -6,7 +6,6 @@ import { useCreatePayrollRun, useDeletePayrollRun, type FullRun } from '@/hooks/
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorCode } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
-import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
 import { addMonths, formatMonth } from '../../data/dates';
@@ -19,6 +18,7 @@ import { Banner, Button, Note, TextLink } from '../../ui/basics';
 import { Confirm } from '../../ui/dialogs';
 import { Checkbox, ChoiceCards, Field, SelectField } from '../../ui/fields';
 import { isUnanswered } from '../month/unanswered';
+import { ANOTHER_RUN, useTries } from '../month/use-tries';
 import { companyToday, lastPayText, periodOf, runPath, titleOfRun } from '../payroll-format';
 import { SetupWindow, useSetupForm } from '../setup/setup-window';
 
@@ -59,17 +59,13 @@ export function LeaverRunDialog({ employeeId, onClose }: { employeeId: string; o
   const isElse = maySearch && (chosen === SOMEBODY_ELSE || (!isListed && chosen !== '') || open.length === 0);
   const person = typed ?? (!isListed && named ? named : null);
   const id = isElse ? person?.id : isListed ? chosen : undefined;
-  const sent = useRef<RequestKey | null>(null);
+  const asked = { type: 'LEAVER' as const, employeeIds: id ? [id] : [] };
+  const tries = useTries(asked, ANOTHER_RUN, form.clear);
 
   async function submit() {
     setRefusal(null);
-    const asked = { type: 'LEAVER' as const, employeeIds: id ? [id] : [] };
-    sent.current = requestKeyFor(sent.current, asked);
-    const error = await form.submit({ ...asked, key: sent.current.key }, {
-      done: (run) => started({ ...run, type: 'LEAVER' }, 'Leaver run started'),
-      fields: ['employeeIds'],
-      wrong: { ...(!id && { employeeIds: 'Choose the person who leaves.' }) },
-    });
+    const wrong = { ...(!id && { employeeIds: 'Choose the person who leaves.' }) };
+    const error = await tries.send(wrong, (key) => form.submit({ ...asked, key }, { done: (run) => started({ ...run, type: 'LEAVER' }, 'Leaver run started'), fields: ['employeeIds'], wrong }));
     setRefusal(error ?? null);
   }
   const { fields } = form.problem;
@@ -80,11 +76,11 @@ export function LeaverRunDialog({ employeeId, onClose }: { employeeId: string; o
       form={form}
       save="Start the run"
       saving="Starting"
-      isReady={!isAboutMe && (maySearch || open.length > 0)}
+      isReady={!isAboutMe && (maySearch || open.length > 0) && !tries.isAsking}
       onClose={onClose}
       onSubmit={() => void submit()}
       more={existing ? <div><TextLink to={`/hr/payroll/runs/${existing}`}>Open that run</TextLink></div>
-        : getApiErrorCode(refusal) === 'NO_LAST_DAY' && id ? <div><TextLink to={employeePath(id, 'job')}>Open the tab Job history</TextLink></div> : undefined}
+        : getApiErrorCode(refusal) === 'NO_LAST_DAY' && id ? <div><TextLink to={employeePath(id, 'job')}>Open the tab Job history</TextLink></div> : tries.question(() => void submit())}
     >
       <p className="hr-body">It has the last pay of one person: every month that is not paid yet, and what you type for it.</p>
       {isAboutMe && <Note icon="lock">This is your own last pay. Only the Owner can start this run.</Note>}
@@ -125,22 +121,16 @@ export function ExtraRunDialog({ firstMonth, onClose }: { firstMonth: string; on
   const [month, setMonth] = useState(months[0]?.value ?? '');
   const [people, setPeople] = useState<EmployeeRef[]>([]);
   const [isHidden, setHidden] = useState(false);
-
-  const sent = useRef<RequestKey | null>(null);
+  const asked = { type: 'EXTRA' as const, ...periodOf(month), employeeIds: people.map(({ id }) => id), ...(isHidden && { ownerOnly: true as const }) };
+  const tries = useTries(asked, ANOTHER_RUN, form.clear);
 
   function submit() {
-    const asked = { type: 'EXTRA' as const, ...periodOf(month), employeeIds: people.map(({ id }) => id), ...(isHidden && { ownerOnly: true as const }) };
-    // The same content again goes with the same key, so that a lost answer starts no second run.
-    sent.current = requestKeyFor(sent.current, asked);
-    return form.submit({ ...asked, key: sent.current.key }, {
-      done: (run) => started({ ...run, type: 'EXTRA' }, 'Extra run started'),
-      fields: ['month', 'employeeIds'],
-      wrong: { ...(!month && { month: 'Choose a month.' }), ...(people.length === 0 && { employeeIds: 'Choose at least one person.' }) },
-    });
+    const wrong = { ...(!month && { month: 'Choose a month.' }), ...(people.length === 0 && { employeeIds: 'Choose at least one person.' }) };
+    return tries.send(wrong, (key) => form.submit({ ...asked, key }, { done: (run) => started({ ...run, type: 'EXTRA' }, 'Extra run started'), fields: ['month', 'employeeIds'], wrong }));
   }
   const { fields } = form.problem;
   return (
-    <SetupWindow title="Extra run" form={form} save="Start the run" saving="Starting" onClose={onClose} onSubmit={() => void submit()}>
+    <SetupWindow title="Extra run" form={form} save="Start the run" saving="Starting" isReady={!tries.isAsking} onClose={onClose} onSubmit={() => void submit()} more={tries.question(() => void submit())}>
       <p className="hr-body">It has arrears, months that were never paid, and what you type for it. Not the pay of an open month.</p>
       <SelectField label="Month" placeholder="Choose a month" value={month} onChange={setMonth} options={months} error={fields.month} />
       <PeopleField people={people} onChange={setPeople} state="all" error={fields.employeeIds} />

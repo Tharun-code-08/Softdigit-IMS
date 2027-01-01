@@ -63,7 +63,7 @@ export class CrmChatService {
     const { document: setup } = await this.setups.live(companyId);
     const chat = await this.desk.open(id);
     const off = !setup.features.aiChat || !setup.features.inbox || !(await this.modules.isEnabled(companyId, null, 'crm')) || (await isCompanySuspended(this.prisma, companyId));
-    if (off || !chat?.lead || !chat.shop || chat.endedAt || chat.state === 'RESOLVED' || OVER.includes(chat.lead.statusKind) || (await this.desk.staffActed(chat))) return this.desk.off(id);
+    if (off || !chat?.lead || chat.lead.deletedAt || !chat.shop || chat.endedAt || chat.state === 'RESOLVED' || OVER.includes(chat.lead.statusKind) || (await this.desk.staffActed(chat))) return this.desk.off(id);
     const { lead, conversation } = chat;
 
     const talk = chat.messages.filter((one) => one.direction !== 'NOTE' && one.status !== 'FAILED');

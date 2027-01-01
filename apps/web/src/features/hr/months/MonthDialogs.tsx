@@ -56,7 +56,8 @@ export function LockMonthDialog({ month, onClose }: { month: string; onClose: ()
   const save = () => { sent.current = requestKeyFor(sent.current, { month }); return lock.mutateAsync({ month, key: sent.current.key }); };
   return (
     <ReasonWindow title={`Close ${formatMonth(month)}?`} verb={{ label: 'Close the month', busy: 'Closing' }} hasReason={false} done={`${formatMonth(month)} is closed`} save={save} onClose={onClose}>
-      <p className="hr-body">Then nothing about its days changes any more: no shifts, holidays, corrections, leave or permission. Payroll does not read these days by itself yet: type the days for the pay as before.</p>
+      <p className="hr-body">Then nothing about its days changes any more: no shifts, holidays, corrections, leave or permission.</p>
+      <p className="hr-body">Where the days for the pay come from attendance, payroll takes them from the closed month. Where they are typed, type them as before.</p>
       <p className="hr-body">Until the month is paid you can open it again, with a reason.</p>
     </ReasonWindow>
   );

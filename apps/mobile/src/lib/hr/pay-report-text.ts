@@ -2,7 +2,7 @@ import { paise, sumOf } from '@/lib/hr/amounts';
 import { addMonths, formatMonth, monthsBetween } from '@/lib/hr/dates';
 import type { TableFormat } from '@/lib/hr/due-types';
 import type { HrFileAsked } from '@/lib/hr/fetch-file';
-import type { PayReportAsked, Register, RegisterRow, ShopCost } from '@/lib/hr/pay-report-types';
+import type { PayReportAbout, PayReportAsked, Register, RegisterRow, ShopCost } from '@/lib/hr/pay-report-types';
 import type { PayReport } from '@/lib/hr/pay-types';
 import { inOwnersRunText, people, rupees } from '@/lib/hr/payroll-format';
 import { PAYSLIP_TYPES } from '@/lib/hr/payslip-text';
@@ -19,6 +19,8 @@ export const PAY_REPORT_WORDS = {
   nothing: { title: 'No approved payroll', body: 'Payslips show here once the run of their month is approved. Choose other months or another shop.' },
   homeShop: 'A month of a person counts whole for the home shop at the end of that month, also when they worked in two shops.',
   leftOut: 'Only the Owner sees this pay, so it is not in this report.',
+  /** To the Owner, whose reports have everybody. */
+  holdsHidden: { title: 'Pay that only you see is in this report', body: 'It is in the file too. Nobody else gets it in theirs.' },
   exportFailed: 'Could not export the report',
   /** Of the whole report: the server adds them up, and a search takes only rows away. */
   totals: { gross: { label: 'Gross', caption: 'earnings' }, deductions: { label: 'Deductions', caption: 'taken off' }, net: { label: 'Net', caption: 'after deductions' } },
@@ -26,8 +28,14 @@ export const PAY_REPORT_WORDS = {
   cost: { label: 'Cost', caption: 'pay, and what the company pays on top' },
 } as const;
 
-/** To the Owner, whose reports have everybody: the server does not say whether somebody's pay is hidden in these months. */
-export const OWNERS_FILE = 'If you hid the pay of somebody in these months, it is in this file too. Nobody else gets it in theirs.';
+/** Pay that only the Owner sees is in the report. Null: there is none, or nobody knows. */
+export function holdsHiddenText({ holdsHidden }: Pick<PayReportAbout, 'holdsHidden'>): string | null {
+  const { title, body } = PAY_REPORT_WORDS.holdsHidden;
+  return holdsHidden ? `${title}. ${body}` : null;
+}
+/** The same before the Owner makes a file. An older server does not say whether somebody's pay is hidden in these months. */
+export const ownersFileText = (about: Pick<PayReportAbout, 'holdsHidden'>): string | null =>
+  (about.holdsHidden === undefined ? 'If you hid the pay of somebody in these months, it is in this file too. Nobody else gets it in theirs.' : holdsHiddenText(about));
 
 /** At most so many months, the first and the last included. */
 export const MOST_PAY_MONTHS = 12;

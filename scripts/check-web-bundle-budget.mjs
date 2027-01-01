@@ -16,7 +16,8 @@ const limits = {
   // Raised from 220KB to 235KB after the new landing page (#778), the assistant panel and the shared
   // field style (#638) took it to 239.8KB. Deleting the old landing page's components and the
   // hand-written rules nothing used brought it back to 220.3KB.
-  entryCssKb: Number(process.env.BUNDLE_BUDGET_ENTRY_CSS_KB ?? 235),
+  // Raised from 235KB to 236KB when the price updates list's highlights (#1178) took it to 235.4KB.
+  entryCssKb: Number(process.env.BUNDLE_BUDGET_ENTRY_CSS_KB ?? 236),
   // The rules that only apply below 768px. The build moves them out of the entry stylesheet
   // (apps/web/src/lib/phone-css.ts), so desktops do not wait for them; phones load both files.
   phoneCssKb: Number(process.env.BUNDLE_BUDGET_PHONE_CSS_KB ?? 60),

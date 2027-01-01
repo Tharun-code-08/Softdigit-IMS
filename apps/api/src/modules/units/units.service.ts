@@ -188,6 +188,6 @@ export class UnitsService {
 }
 
 /** A quantity in a unit, in stock units (rounded to the ledger's 3 decimals). */
-export function toStockQuantity(quantity: Prisma.Decimal | number | string, factor: Prisma.Decimal | number | string) {
-  return new Prisma.Decimal(quantity).mul(factor).toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
+export function toStockQuantity(quantity: Prisma.Decimal | number | string, factor: Prisma.Decimal | number | string, places = 3) {
+  return new Prisma.Decimal(quantity).mul(factor).toDecimalPlaces(places, Prisma.Decimal.ROUND_HALF_UP);
 }

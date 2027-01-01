@@ -97,6 +97,8 @@ function Report({ report }: { report: PayReport }) {
 }
 
 const LeftOut = ({ count }: { count: number }) => count > 0 && <Banner tone="neutral" icon="lock" title={`${people(count)} ${count === 1 ? 'is' : 'are'} in the Owner's run`} message="Only the Owner sees this pay, so it is not in this report." />;
+/** Only the Owner is told, and has everybody in the report. */
+const HoldsHidden = ({ isSo = false }: { isSo?: boolean }) => isSo && <Banner tone="neutral" icon="lock" title="Pay that only you see is in this report" message="It is in the file too. Nobody else gets it in theirs." />;
 /** Only where the report shows what the company paid on top. */
 const OlderPayroll = ({ count }: { count: number }) => count > 0 && <Note icon="info">{`${count} ${count === 1 ? 'payslip is' : 'payslips are'} of the payroll of before, which does not know what the company paid on top. So that is not in the cost.`}</Note>;
 const Nothing = (): ReactNode => <EmptyState icon="file" title="No approved payroll" body="Payslips show here once the run of their month is approved. Choose other months or another shop." />;
@@ -118,9 +120,10 @@ function SalaryRegister({ asked, search, onClearSearch }: { asked: PayReportAske
   const { rows, sorting, ...pager } = usePages(shown, columns, `${asked.from} ${asked.to} ${asked.shopId ?? ''} ${search}`, 25);
   return (
     <Loaded query={query}>
-      {({ report: { rows: all, totals }, inOwnersRun }) => (
+      {({ report: { rows: all, totals }, inOwnersRun, holdsHidden }) => (
         <>
           <LeftOut count={inOwnersRun} />
+          <HoldsHidden isSo={holdsHidden} />
           {all.length === 0 ? <Nothing /> : (
             <>
               <div className="flex flex-wrap gap-4">
@@ -153,9 +156,10 @@ function CostByShop({ asked }: { asked: PayReportAsked }) {
   const query = useCostByShop(asked);
   return (
     <Loaded query={query}>
-      {({ report: { rows, adminCharge, total, withoutCompanyPart }, inOwnersRun }) => (
+      {({ report: { rows, adminCharge, total, withoutCompanyPart }, inOwnersRun, holdsHidden }) => (
         <>
           <LeftOut count={inOwnersRun} />
+          <HoldsHidden isSo={holdsHidden} />
           {rows.length === 0 ? <Nothing /> : (
             <>
               <div className="flex flex-wrap gap-4">

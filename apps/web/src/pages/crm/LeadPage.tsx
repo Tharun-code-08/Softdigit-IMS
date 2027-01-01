@@ -1,10 +1,9 @@
 import { useEffect, useState, Fragment, type ReactNode } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { EmptyState, PageHeader, QueryState } from '@/components/shared';
 import { CommentsPanel } from '@/components/comments/CommentsPanel';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { FileText, Leads, Lock, Phone } from '@/components/ui/icons';
@@ -17,6 +16,8 @@ import { CallForm } from '@/features/crm/lead/CallForm';
 import { ConvertDialog } from '@/features/crm/lead/ConvertDialog';
 import { FromForm } from '@/features/crm/lead/FromForm';
 import { History } from '@/features/crm/lead/History';
+import { Labels } from '@/features/crm/lead/Labels';
+import { DeleteLead } from '@/features/crm/many/DeleteOne';
 import { NeedCard, QualifyCard } from '@/features/crm/lead/NeedCard';
 import { NextFollowUp } from '@/features/crm/lead/NextFollowUp';
 import { GiveShop } from '@/features/crm/lead/OwnerField';
@@ -63,6 +64,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
   const access = useCrmAccess();
   const phoneScreen = useIsPhoneScreen();
   const undo = useUndo(lead.id);
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [tab, setTab] = useState<WorkTab>('call');
   const [callOpen, setCallOpen] = useState(false);
@@ -145,7 +147,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
         <StatusLine lead={lead} setup={setup} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           {lead.closedReason ? <span>Closed: {lead.closedReason}</span> : null}
-          {lead.labels?.map((label) => <Badge key={label} variant="secondary">{label}</Badge>)}
+          <Labels lead={lead} mayWrite={access.write} />
           {lead.undo ? (
             <span className="flex flex-wrap items-center gap-2">
               <span className="text-muted-foreground">{lead.undo.rule}, so the status became {statusName(setup, lead.statusKey)}.</span>
@@ -153,6 +155,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
             </span>
           ) : null}
           {access.write && !converted ? <Button type="button" size="sm" variant="ghost" className="sm:ml-auto" onClick={() => setChanging(true)}>Change status</Button> : null}
+          {lead.manages && access.manage && !converted ? <DeleteLead id={lead.id} name={lead.name} onDeleted={() => navigate('/crm/leads')} /> : null}
         </div>
         {lead.shop === null && access.company ? <Panel title="Give it to a shop"><GiveShop lead={lead} /></Panel> : null}
 

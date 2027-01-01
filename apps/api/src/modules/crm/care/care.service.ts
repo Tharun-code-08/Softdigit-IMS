@@ -193,7 +193,7 @@ export class CareService {
   /** Customers who sent others, and how many of those bought. Counted over the shops this person manages. */
   async referrals(user: RequestUser) {
     const { scope } = await this.manage(user);
-    const rows = await this.prisma.crmReferral.findMany({ where: { companyId: scope.companyId, ...(scope.company ? {} : { lead: { shopId: { in: scope.managedShopIds } } }) }, include: { customer: CUSTOMER, lead: { select: { id: true, statusKind: true, contact: { select: { name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 5_000 });
+    const rows = await this.prisma.crmReferral.findMany({ where: { companyId: scope.companyId, lead: { deletedAt: null, ...(scope.company ? {} : { shopId: { in: scope.managedShopIds } }) } }, include: { customer: CUSTOMER, lead: { select: { id: true, statusKind: true, contact: { select: { name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 5_000 });
     const by = new Map<string, { customer: ReturnType<typeof who>; sent: number; became: number; leads: { id: string; name: string }[] }>();
     for (const { customer, lead } of rows) {
       const one = by.get(customer.id) ?? { customer: who(customer), sent: 0, became: 0, leads: [] };

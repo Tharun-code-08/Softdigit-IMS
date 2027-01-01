@@ -108,11 +108,13 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
 
   /** What belonged to a shop that did not come back does not become the company's. */
   const lostShop = (row: Row) => Boolean(row.shopId) && !shops.has(String(row.shopId));
-  await add('crmOrganisations', list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => ({ id: organisations.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, gstin: row.gstin ?? null, city: row.city ?? null, createdAt: day(row.createdAt) ?? new Date() })));
+  await add('crmOrganisations', list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => ({ id: organisations.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, gstin: row.gstin ?? null, city: row.city ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date() })));
+  const keptOrganisations = new Set(list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => String(row.id)));
+  for (const row of list('crmOrganisations')) if (row.parentId && keptOrganisations.has(String(row.id)) && keptOrganisations.has(String(row.parentId))) await tx.crmOrganisation.update({ where: { id: organisations.get(String(row.id)) }, data: { parentId: to(organisations, row.parentId) } });
   const keptContacts = list('crmContacts').filter((row) => !lostShop(row) && people.has(String(row.personId)));
   await add('crmContacts', keptContacts.map((row) => ({
     id: contacts.get(String(row.id)), shopId: to(shops, row.shopId), personId: to(people, row.personId), organisationId: to(organisations, row.organisationId), customerId: to(customers, row.customerId),
-    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, createdAt: day(row.createdAt) ?? new Date(),
+    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   await add('crmImports', list('crmImports').filter((row) => !lostShop(row)).map((row) => ({
     id: imports.get(String(row.id)), shopId: to(shops, row.shopId), key: row.key, checksum: row.checksum, fileName: row.fileName, rows: Number(row.rows), added: Number(row.added), known: Number(row.known), skipped: Number(row.skipped),
@@ -127,7 +129,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     need: row.need ?? '', productGroup: row.productGroup ?? null, quantity: row.quantity ?? null, budget: row.budget ?? null, neededBy: day(row.neededBy), answers: row.answers ?? {},
     statusKey: row.statusKey, statusKind: row.statusKind, statusAt: day(row.statusAt) ?? new Date(), closedReason: row.closedReason ?? null, ownerId: member(row.ownerId), sourceKey: row.sourceKey, latestSourceKey: row.latestSourceKey, campaign: row.campaign ?? null,
     enquiryAt: day(row.enquiryAt) ?? new Date(), nextFollowUpAt: day(row.nextFollowUpAt), firstContactAt: day(row.firstContactAt), convertedAt: day(row.convertedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
-    temperature: row.temperature ?? null, points: row.points ?? null, marks: row.marks ?? [], labels: row.labels ?? [], verify: row.verify ?? null,
+    temperature: row.temperature ?? null, points: row.points ?? null, marks: row.marks ?? [], labels: row.labels ?? [], verify: row.verify ?? null, deletedAt: day(row.deletedAt), deletedById: member(row.deletedById),
   })));
   for (const row of keptLeads) if (row.previousLeadId && leadIds.has(String(row.previousLeadId))) await tx.crmLead.update({ where: { id: leadIds.get(String(row.id)) }, data: { previousLeadId: to(leadIds, row.previousLeadId) } });
 
@@ -153,7 +155,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   await add('crmDeals', keptDeals.map((row) => ({
     id: dealIds.get(String(row.id)), shopId: to(shops, row.shopId), contactId: to(contacts, row.contactId), leadId: to(leadIds, row.leadId), ownerId: member(row.ownerId), title: row.title,
     pipelineKey: row.pipelineKey, stageKey: row.stageKey, stageKind: row.stageKind, value: row.value ?? null, expectedOn: day(row.expectedOn), lostReason: row.lostReason ?? null, lostNote: row.lostNote ?? null,
-    stageAt: day(row.stageAt) ?? new Date(), closedAt: day(row.closedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    stageAt: day(row.stageAt) ?? new Date(), closedAt: day(row.closedAt), deletedAt: day(row.deletedAt), deletedById: member(row.deletedById), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   const ofDeal = (row: Row) => dealIds.has(String(row.dealId));
   await add('crmDealItems', list('crmDealItems').filter(ofDeal).map((row) => ({ dealId: to(dealIds, row.dealId), productId: to(products, row.productId), name: row.name, quantity: row.quantity, price: row.price ?? null, position: Number(row.position ?? 0) })));

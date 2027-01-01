@@ -66,6 +66,8 @@ export type Receipt = {
 const WIDTH: Record<ReceiptFormat, string> = { A4: '190mm', THERMAL_80: '72mm', THERMAL_58: '48mm' };
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** A price per unit: up to four decimals when it has them. */
+const rate = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const rupees = (n: number) => `₹${money(n)}`;
 const pct = (n: number) => `${Number(n.toFixed(2))}%`;
 
@@ -151,7 +153,7 @@ export function receiptHtml(r: Receipt): string {
         .map((l, i) => {
           const detail = l.free
             ? `${l.quantity} × free`
-            : `${l.quantity} × ${money(l.rate)}${l.discount ? ` − ${money(l.discount)}` : ''} = ${money(l.amount)}`;
+            : `${l.quantity} × ${rate(l.rate)}${l.discount ? ` − ${money(l.discount)}` : ''} = ${money(l.amount)}`;
           const tax = l.free ? '' : `<br><span class="muted">${taxType} ${pct(l.taxRate ?? 0)}: ${money(l.taxAmount ?? 0)}</span>`;
           return `<tr><td>${i + 1}. ${esc(l.description)}${l.hsn ? `<br><span class="muted">HSN: ${esc(l.hsn)}</span>` : ''}<br><span class="muted">${detail}</span>${tax}</td><td class="r">${money(lineTotal(l))}</td></tr>`;
         })

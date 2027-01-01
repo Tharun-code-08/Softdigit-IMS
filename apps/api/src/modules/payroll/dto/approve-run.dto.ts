@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsISO8601, IsOptional, IsString, Matches } from 'class-validator';
 
 export class ApproveRunDto {
@@ -13,7 +14,16 @@ export class ApproveRunDto {
   reviewedAt?: string;
 
   @ApiPropertyOptional({ description: 'The approver has read whose pay the books would show (books.mustKnow of the run). Without it such a run is refused with BOOKS_SHOW_PAY' })
+  // As it was sent: any other word, also "false", would become true.
+  @Transform(({ obj }: { obj: { knowsBooks?: unknown } }) => obj.knowsBooks)
   @IsOptional()
   @IsBoolean()
   knowsBooks?: boolean;
+
+  @ApiPropertyOptional({ description: 'The approver has read that something changed since the review, and that it is not in these numbers (outOfDate of the run). Without it such a run is refused with CHANGED_SINCE_REVIEW. A run says with asksOutOfDate that the server takes this field' })
+  // As it was sent, like the one above.
+  @Transform(({ obj }: { obj: { knowsOutOfDate?: unknown } }) => obj.knowsOutOfDate)
+  @IsOptional()
+  @IsBoolean()
+  knowsOutOfDate?: boolean;
 }

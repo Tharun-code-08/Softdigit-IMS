@@ -1,6 +1,7 @@
 import type { Owed, OwedMove, PaidBackHow } from '@/hooks/use-advances';
 import { addMonths, formatDate, formatMonth, longDate } from '../../data/dates';
 import type { Choice } from '../../ui/fields';
+import { rupees } from '../payroll-format';
 
 /** The words for what somebody owes. Every amount is the server's. Nothing here says that a rest is taken: only that it is still open. */
 
@@ -16,6 +17,9 @@ export function owedName({ kind, month, part, givenOn }: Pick<Owed, 'kind' | 'mo
 export const HOW: Record<PaidBackHow, string> = { CASH: 'In cash', BANK: 'By bank transfer', UPI: 'By UPI', CHEQUE: 'By cheque' };
 export const HOW_CHOICES: Choice<PaidBackHow>[] = (Object.keys(HOW) as PaidBackHow[]).map((value) => ({ value, title: HOW[value] }));
 
+/** "the payroll of January 2027" */
+const nameOfRun = ({ ownerOnly, month }: NonNullable<OwedMove['run']>) => `${ownerOnly ? 'your own run' : 'the payroll'} of ${formatMonth(month)}`;
+
 /** What happened, without the amount. */
 export function moveText({ what, day, month, run, how }: OwedMove): string {
   switch (what) {
@@ -24,10 +28,23 @@ export function moveText({ what, day, month, run, how }: OwedMove): string {
     case 'MISTAKE': return 'Entered by mistake';
     case 'TAKEN': {
       if (!run) return day ? `Taken on ${longDate(day)}` : 'Taken from the pay';
-      const ofRun = `Taken with ${run.ownerOnly ? 'your own run' : 'the payroll'} of ${formatMonth(run.month)}`;
+      const ofRun = run.isApproved === false ? `In ${nameOfRun(run)}, which is not approved yet` : `Taken with ${nameOfRun(run)}`;
       return month && month !== run.month ? `${ofRun}, from the payslip of ${formatMonth(month)}` : ofRun;
     }
   }
+}
+
+/** What comes first while a run in review cuts something of it: that counts as taken, so what can be done here cannot put all of it right. Null: no run does. */
+export function inReviewText({ kind, moves }: Pick<Owed, 'kind' | 'moves'>): string | null {
+  const waiting = moves.filter(({ what, run }) => what === 'TAKEN' && run?.isApproved === false);
+  const names = [...new Set(waiting.flatMap(({ run }) => (run ? [nameOfRun(run)] : [])))];
+  if (names.length === 0) return null;
+  const isNothingElse = moves.every((move) => move.takenBack !== null || waiting.includes(move));
+  const isOne = names.length === 1;
+  return [
+    `${rupees(waiting.reduce((sum, { amount }) => sum + paise(amount), 0) / 100)} of this is cut by ${names.join(' and ')}, which ${isOne ? 'is' : 'are'} not approved yet.`,
+    `${kind === 'ADVANCE' && isNothingElse ? 'Was it entered by mistake, or is all of it paid back?' : 'Is all of it paid back?'} Then send ${isOne ? 'that run' : 'those runs'} back to draft first.`,
+  ].join(' ');
 }
 
 /** Whether nothing has been taken, paid back or closed. What was taken back does not count. */

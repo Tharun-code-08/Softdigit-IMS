@@ -38,6 +38,13 @@ describe('the salary register', () => {
     expect(costs.slice(-2)).toEqual(["2 people are in the Owner's run and not in this report. Only the Owner sees this pay.", '1 payslip is of the payroll of before, which does not know what the company paid on top. So that is not in here.']);
   });
 
+  it('says below the table of both reports that pay is in it that only the Owner sees', () => {
+    const note = 'This file holds pay that only the Owner sees. Do not pass it on.';
+    const firstCells = (holdsHidden?: boolean) => [registerTable(registerOf([slip('Asha')]), { ...NOBODY, holdsHidden }), costsTable(costsOf([slip('Asha')], decimal(500)), { ...NOBODY, holdsHidden })].map(({ rows }) => rows.map(([first]) => first));
+    for (const cells of firstCells(true)) expect(cells).toContain(note);
+    for (const cells of [...firstCells(false), ...firstCells()]) expect(cells).not.toContain(note);
+  });
+
   it('keeps an earning and a deduction with one name apart', () => {
     const both = slip('Asha', { lines: [line('Housing', 'EARNING', 500), line('Housing', 'DEDUCTION', 200)] });
     expect(registerTable(registerOf([both]), NOBODY).columns.slice(5, 7)).toEqual(['Housing', 'Housing (deduction)']);

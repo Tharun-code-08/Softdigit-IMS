@@ -107,6 +107,7 @@ export function HrRunCheck({ run, isFresh, isInFront, sender, head, calculateBar
     </>
   );
   const changedPay = !isDraft && check?.since ? check.salaryChanged : [];
+  const changedAfter = isDraft ? undefined : check?.changedAfterReview;
   const inBooks = mayApprove ? booksBefore(books) : null;
   const after = (
     <View style={styles.part}>
@@ -116,7 +117,13 @@ export function HrRunCheck({ run, isFresh, isInFront, sender, head, calculateBar
       {changedPay.length > 0 ? (
         <HrSection title="Pay changed since the last payroll">
           <HrNames list={{ count: changedPay.length, people: changedPay }} to={(person) => employeePath(person, 'salary')} />
-          {run.outOfDate ? <HrText>What was changed after this review is not in these numbers.</HrText> : null}
+          {/* An older server does not say whose change that is. */}
+          {run.outOfDate && !changedAfter ? <HrText>What was changed after this review is not in these numbers.</HrText> : null}
+        </HrSection>
+      ) : null}
+      {changedAfter && changedAfter.length > 0 ? (
+        <HrSection title="Pay changed after this review, so it is not in these numbers">
+          <HrNames list={{ count: changedAfter.length, people: changedAfter }} to={(person) => employeePath(person, 'salary')} />
         </HrSection>
       ) : null}
       {!isDraft && check ? (

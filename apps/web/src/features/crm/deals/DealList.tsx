@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { formatMoney } from '@/lib/format-money';
 import { Due } from '../components/bits';
+import { Tick, TickAll } from '../many/Ticks';
+import type { Selection } from '../many/selection';
 import type { Deal, DealColumn, Setup } from '../types';
 import { plainDayText } from '../when';
 import { StageSelect, stageName } from './StageMove';
@@ -60,12 +62,13 @@ export function DealBoardView({ columns, setup, mayWrite, moving, onMove, listOf
   );
 }
 
-export function DealTable({ deals, setup, showShop }: { deals: Deal[]; setup: Setup | undefined; showShop: boolean }) {
+export function DealTable({ deals, setup, showShop, selection }: { deals: Deal[]; setup: Setup | undefined; showShop: boolean; selection?: Selection }) {
   const navigate = useNavigate();
   return (
     <Table>
       <TableHeader>
         <TableRow>
+          {selection ? <TickAll ids={deals.map((one) => one.id)} selection={selection} what="deals" /> : null}
           <TableHead>Deal</TableHead><TableHead data-mobile-cell="wide">Customer</TableHead><TableHead>Stage</TableHead><TableHead>Worth</TableHead><TableHead>Expected by</TableHead><TableHead>Next follow-up</TableHead><TableHead>Owner</TableHead>
           {showShop ? <TableHead>Shop</TableHead> : null}
         </TableRow>
@@ -73,6 +76,7 @@ export function DealTable({ deals, setup, showShop }: { deals: Deal[]; setup: Se
       <TableBody>
         {deals.map((deal) => (
           <TableRow key={deal.id} onOpen={() => navigate(`/crm/deals/${deal.id}`)}>
+            {selection ? <Tick id={deal.id} name={deal.title} selection={selection} /> : null}
             <TableCell><Link to={`/crm/deals/${deal.id}`} className="font-medium hover:underline">{deal.title}</Link></TableCell>
             <TableCell>{who(deal)}</TableCell>
             <TableCell>{stageName(setup, deal)}</TableCell>

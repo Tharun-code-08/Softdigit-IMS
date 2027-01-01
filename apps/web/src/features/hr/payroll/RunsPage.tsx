@@ -7,6 +7,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { isOwnerUser } from '@/lib/roles';
 import { useAuthStore } from '@/store/authStore';
+import { NotUpToDate } from '../attendance/NotUpToDate';
 import { Badge, Banner, Button, ButtonLink, EmptyState } from '../ui/basics';
 import { ActionMenu } from '../ui/dialogs';
 import { SelectField } from '../ui/fields';
@@ -15,6 +16,7 @@ import type { StatusName } from '../ui/status';
 import { DataTable, type Column } from '../ui/table';
 import { formatDay, MONTH_OPTIONS } from '../data/dates';
 import { useParam } from '../ui/use-param';
+import { isNewest } from './month/unanswered';
 import { companyToday, isOtherRun, monthOf, noTotalText, periodLabel, runPath, rupees, titleOfRun } from './payroll-format';
 import { ExtraRunDialog, LeaverRunDialog } from './run/OtherRunDialogs';
 import { OwnRunButton } from './OwnRunButton';
@@ -69,6 +71,7 @@ export function RunsPage() {
   // Also while the new payroll is switched off, because the runs of before stay. Before its start there are none.
   const hasAll = isOwner || setup === null || !!firstMonth;
   const all = useAllPayrollRuns(hasAll);
+  const newest = hasAll ? all : runs;
   const hasOthers = !!firstMonth || !!all.data?.some(isOtherRun);
   const [leaver, setLeaver] = useParam('leaver');
   const [isExtra, setExtra] = useState(false);
@@ -79,12 +82,13 @@ export function RunsPage() {
       {canManage && <StartRun runs={runs.data ?? []} own={isOwner ? all.data?.filter((run) => run.ownerOnly && !isOtherRun(run)) : undefined}>
         {firstMonth && (
           <ActionMenu
-            trigger={<Button look="secondary" icon="chevron-down">Start another run</Button>}
+            trigger={<Button look="secondary" icon="chevron-down" disabled={!isNewest(newest)}>Start another run</Button>}
             items={[{ label: 'Leaver run', onSelect: () => setLeaver(NOBODY_YET) }, ...(maySeePeople ? [{ label: 'Extra run', onSelect: () => setExtra(true) }] : [])]}
           />
         )}
       </StartRun>}
       {!canManage && leaver && <Banner tone="info" title="You can read payroll, but not start a leaver run." message="The Owner or HR starts it." />}
+      <NotUpToDate query={newest} />
       <Loaded query={hasAll && !all.isPending ? all : runs}>
         {(listed) => (listed.length
           ? <DataTable caption="Payroll runs" columns={listed.some(({ payDue }) => payDue) ? [...COLUMNS.slice(0, 2), dueColumn(listed.some(({ paid }) => paid !== undefined)), ...COLUMNS.slice(2)] : COLUMNS} rows={listed} rowKey={(run) => run.id} onOpen={(run) => navigate(runPath(run))} />

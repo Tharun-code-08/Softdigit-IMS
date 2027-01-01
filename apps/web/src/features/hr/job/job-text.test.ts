@@ -2,7 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { EmployeeJob, JobLine, LastDay } from '@/hooks/use-employee-job';
 import type { PayrollRun } from '@/hooks/use-payroll';
 import type { StaffLoginState } from '@/hooks/use-staff-logins';
-import { archiveEffects, changedMeanwhile, dayOf, firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, personsDay, under18Text } from './job-text';
+import { archiveEffects, changedMeanwhile, dayOf, firstDayToChange, firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, personsDay, under18Text } from './job-text';
 
 const today = '2026-12-24';
 const name = 'Priya Raman';
@@ -193,7 +193,10 @@ it('knows who is under 18 as the server does', () => {
 
 it('knows the days that are open, and the day that counts as today', () => {
   expect(firstOpenDay('2027-01-05')).toBe('2026-12-01');
-  expect(['2026-10-31', '2026-11-01', '2027-12-24', '2027-12-25', '0002-01-01'].map((day) => isOpenDay(day, today))).toEqual([false, true, true, false, false]);
+  expect(['2026-10-31', '2026-11-01', '2027-12-24', '2027-12-25', '0002-01-01'].map((day) => isOpenDay(day, { firstDay: '2026-11-01', today }))).toEqual([false, true, true, false, false]);
+  // A month that waits to be closed is open however old it is, as on the server. Without an older one it stays that of last month.
+  const months = (...statuses: ('OPEN' | 'LOCKED' | 'PAID')[]) => statuses.map((status, at) => ({ month: ['2026-08', '2026-09', '2026-10', '2026-11', '2026-12'][at], status }));
+  expect([firstDayToChange(today), firstDayToChange(today, months('PAID', 'OPEN', 'OPEN', 'OPEN', 'OPEN')), firstDayToChange(today, months('PAID', 'PAID', 'PAID', 'LOCKED', 'OPEN'))]).toEqual(['2026-11-01', '2026-09-01', '2026-11-01']);
   expect(personsDay(job(), today)).toBe(today);
   expect(personsDay(job({ joiningDay: '2027-01-15' }), today)).toBe('2027-01-15');
   expect(personsDay(job({ lastDay: left('2026-11-30') }), today)).toBe('2026-11-30');

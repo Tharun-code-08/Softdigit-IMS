@@ -1,50 +1,61 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DataTablePagination, EmptyState, FormErrorBanner, PageHeader, QueryState, SearchInput } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Users } from '@/components/ui/icons';
+import { Plus, Users } from '@/components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useCrmAccess } from '@/features/crm/access';
+import { SavedViews } from '@/features/crm/components/SavedViews';
+import { useSearchList } from '@/features/crm/use-search-list';
 import { Chips, StatusPill } from '@/features/crm/components/bits';
 import { useMergePeople, usePeople, useSetup } from '@/features/crm/hooks';
 import type { PersonRow } from '@/features/crm/types';
-import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 
 // Most people never open these: they are fetched when somebody does.
 const Groups = lazy(() => import('@/features/crm/campaigns/Groups'));
 const Campaigns = lazy(() => import('@/features/crm/campaigns/Campaigns'));
 const AfterSale = lazy(() => import('@/features/crm/care/AfterSale'));
-const VIEWS = [{ value: 'people', label: 'People' }, { value: 'groups', label: 'Customer groups' }, { value: 'campaigns', label: 'Campaigns' }, { value: 'care', label: 'After the sale' }] as const;
+const Duplicates = lazy(() => import('@/features/crm/people/Duplicates'));
+const PersonView = lazy(() => import('@/features/crm/people/PersonView'));
+const AddDialog = lazy(() => import('@/features/crm/people/forms').then((one) => ({ default: one.AddDialog })));
+const loading = <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
+const VIEWS = [{ value: 'people', label: 'People' }, { value: 'groups', label: 'Customer groups' }, { value: 'campaigns', label: 'Campaigns' }, { value: 'care', label: 'After the sale' }, { value: 'duplicates', label: 'Here twice' }] as const;
 type View = (typeof VIEWS)[number]['value'];
-const SAYS: Record<View, string> = { people: 'Everybody who has a lead', groups: 'Groups that keep themselves up to date', campaigns: 'One WhatsApp message to customers who agreed to offers', care: 'Reminders, complaints and what customers say' };
+const SAYS: Record<View, string> = { people: 'Everybody you deal with', groups: 'Groups that keep themselves up to date', campaigns: 'One WhatsApp message to customers who agreed to offers', care: 'Reminders, complaints and what customers say', duplicates: 'People who are probably the same' };
 
+/** `/crm/people` is the list and what goes with it, `/crm/people/:id` one person. */
 export function PeoplePage() {
-  const { manage } = useCrmAccess();
+  const { id } = useParams();
+  return id ? <AppLayout><Suspense fallback={loading}><PersonView id={id} /></Suspense></AppLayout> : <Lists />;
+}
+
+function Lists() {
+  const { manage, write } = useCrmAccess();
+  const [adding, setAdding] = useState(false);
   const features = useSetup().data?.document.features;
   const [params, setParams] = useSearchParams();
-  const views = VIEWS.filter(({ value }) => value === 'people' || (value === 'care' ? features?.care === true : features?.campaigns === true && manage));
+  const views = VIEWS.filter(({ value }) => value === 'people' || (value === 'care' ? features?.care === true : value === 'duplicates' ? manage : features?.campaigns === true && manage));
   const view = views.find((one) => one.value === params.get('view'))?.value ?? 'people';
   return (
     <AppLayout>
-      <PageHeader title="People" description={SAYS[view]} />
+      <PageHeader title="People" description={SAYS[view]}>{write && view === 'people' ? <Button onClick={() => setAdding(true)}><Plus aria-hidden="true" /> Add person</Button> : null}</PageHeader>
       {views.length > 1 ? <Chips quiet className="mb-4" label="Show" options={views} value={view} onChange={(next) => setParams(next === 'people' ? {} : { view: next }, { replace: true })} /> : null}
-      {view === 'people' ? <Everybody /> : <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>{view === 'groups' ? <Groups /> : view === 'care' ? <AfterSale /> : <Campaigns />}</Suspense>}
+      {view === 'people' ? <Everybody /> : <Suspense fallback={loading}>{view === 'groups' ? <Groups /> : view === 'duplicates' ? <Duplicates of="people" /> : view === 'care' ? <AfterSale /> : <Campaigns />}</Suspense>}
+      {adding ? <Suspense fallback={null}><AddDialog what="person" onClose={() => setAdding(false)} /></Suspense> : null}
     </AppLayout>
   );
 }
 
-/** Everybody with a lead this person may see. */
+/** Everybody this person may see: through a lead, a deal, or because they added them. */
 function Everybody() {
   const access = useCrmAccess();
+  const navigate = useNavigate();
   const setup = useSetup();
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const q = useDebouncedValue(search.trim(), 300);
-  useEffect(() => setPage(1), [q]);
+  const { search, setSearch, q, page, setPage, open } = useSearchList();
   const people = usePeople(q, page);
   // Kept as rows, so the second person can be found with another search.
   const [chosen, setChosen] = useState<PersonRow[]>([]);
@@ -57,7 +68,10 @@ function Everybody() {
 
   return (
     <>
-      <SearchInput className="mb-4 max-w-md" value={search} onChange={setSearch} placeholder="Search name, phone, email or company" ariaLabel="Search people" isSearching={people.isFetching && Boolean(q)} />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <SearchInput className="min-w-56 max-w-md flex-1" value={search} onChange={setSearch} placeholder="Search name, phone, email or company" ariaLabel="Search people" isSearching={people.isFetching && Boolean(q)} />
+        <SavedViews of="people" now={{ q }} canSave={Boolean(q)} onOpen={open} />
+      </div>
       {chosen.length > 0 ? (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm" role="status">
           <span className="min-w-0">{chosen.map((one) => one.name).join(' and ')} chosen. {chosen.length === 1 ? 'Choose the second one of the same person.' : chosen.length > 2 ? 'Choose two at a time.' : sameShop ? '' : 'They belong to two shops, so they stay apart.'}</span>
@@ -65,7 +79,7 @@ function Everybody() {
         </div>
       ) : null}
       <QueryState query={people} what="people" rows={8} cols={5} isEmpty={(data) => data.total === 0}
-        empty={<EmptyState icon={Users} title={q ? 'Nobody fits this search' : 'No people yet'} description={q ? 'Try a part of the name or the number.' : 'A person shows here with their first lead.'} />}>
+        empty={<EmptyState icon={Users} title={q ? 'Nobody fits this search' : 'No people yet'} description={q ? 'Try a part of the name or the number.' : 'A person shows here with their first lead, or when you add them.'} />}>
         {(data) => (
           <>
             <Table>
@@ -77,9 +91,9 @@ function Everybody() {
               </TableHeader>
               <TableBody>
                 {data.items.map((person) => (
-                  <TableRow key={person.id}>
+                  <TableRow key={person.id} onOpen={() => navigate(`/crm/people/${person.id}`)}>
                     {mayMerge ? <TableCell><input type="checkbox" className="h-4 w-4" aria-label={`Choose ${person.name}`} checked={chosen.some((one) => one.id === person.id)} onChange={() => toggle(person)} /></TableCell> : null}
-                    <TableCell className="font-medium">{person.name}{person.customerId ? <span className="block text-xs font-normal text-muted-foreground">Customer</span> : null}</TableCell>
+                    <TableCell className="font-medium"><Link to={`/crm/people/${person.id}`} className="hover:underline">{person.name}</Link>{person.customerId ? <span className="block text-xs font-normal text-muted-foreground">Customer</span> : null}</TableCell>
                     <TableCell className="whitespace-nowrap">{person.phone ?? '–'}</TableCell><TableCell className="wrap-anywhere">{person.email ?? '–'}</TableCell><TableCell>{person.organisation ?? '–'}</TableCell><TableCell>{person.city ?? '–'}</TableCell>
                     {showShop ? <TableCell>{person.shop?.name ?? 'No shop yet'}</TableCell> : null}
                     <TableCell>

@@ -69,9 +69,9 @@ export function owedSteps(entry: OwedEntry, mayChange: boolean): OwedStep[] {
   return (Object.keys(OWED_STEPS) as OwedStep[]).filter((step) => isPossible[step]);
 }
 
-/** Whether the run that took it still waits for its approval, and can be sent back. `runs`: those that this person is told of. */
+/** Whether the run that took it still waits for its approval, and can be sent back. `runs`: those that this person is told of, for an older server, which does not say it with the run. */
 export const isInReview = ({ what, run }: Pick<OwedMove, 'what' | 'run'>, runs: readonly Pick<ListedRun, 'id' | 'status'>[]): boolean =>
-  what === 'TAKEN' && run !== null && runs.some(({ id, status }) => id === run.id && status === 'REVIEW');
+  what === 'TAKEN' && run !== null && (run.isApproved === undefined ? runs.some(({ id, status }) => id === run.id && status === 'REVIEW') : !run.isApproved);
 /** What comes first while a run in review cuts something of it: that counts as taken, so the steps below cannot put all of it right. Null: no run does. */
 export function inReviewText({ kind, moves }: Pick<OwedEntry, 'kind' | 'moves'>, runs: readonly Pick<ListedRun, 'id' | 'status'>[]): string | null {
   const waiting = moves.filter((move) => isInReview(move, runs));

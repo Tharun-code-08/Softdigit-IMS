@@ -5,7 +5,8 @@ import { ArrayMaxSize, IsArray, IsNumber, IsOptional, IsPositive, IsString, IsUU
 /** One partial shipment of a sales order line; the rest stays on backorder. */
 export class FulfillSalesOrderItemDto {
   @ApiProperty({ example: 5, description: 'Quantity to ship now; at most what remains on the line' })
-  @IsNumber({ maxDecimalPlaces: 3 })
+  // Three outside the Guest house template (checked by the service).
+  @IsNumber({ maxDecimalPlaces: 4 })
   @IsPositive()
   quantity!: number;
 

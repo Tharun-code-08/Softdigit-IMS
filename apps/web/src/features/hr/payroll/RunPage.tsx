@@ -36,6 +36,7 @@ import { OwnerOnlyNote } from './OwnerOnlyNote';
 import { PayRunDialog } from './PayRunDialog';
 import { ReturnRunDialog } from './ReturnRunDialog';
 import { monthInAddress, monthOf, people, periodLabel, rupees, STATUS_LABEL } from './payroll-format';
+import { useOutOfDate } from './run/out-of-date';
 import { RUN_STATUS } from './RunsPage';
 
 /** What a run offers at each step when the server does not say it. */
@@ -107,13 +108,12 @@ type RunProps = {
 function Run({ run, canManage, onReload }: RunProps) {
   const generate = useGeneratePayroll();
   const review = useReviewPayrollRun();
-  const approve = useApprovePayrollRun();
   const [built, setBuilt] = useState<GenerateResult | null>(null);
   const [notice, setNotice] = useState('');
   /** The people named in the open "Send for review" window, and whether the server had others; null while it is closed. */
   const [reviewing, setReviewing] = useState<{ people: NotCalculated[]; changed: boolean } | null>(null);
   /** The totals shown in the open "Approve" window. Kept as shown, so what is approved is what was read. */
-  const [approving, setApproving] = useState<{ grossTotal?: string; deductionsTotal?: string; netTotal: string; employeeCount: number; reviewedAt?: string } | null>(null);
+  const [approving, setApproving] = useState<Approving | null>(null);
   const exporting = useExportRun();
   const [checking, setChecking] = useState(false);
   const [returning, setReturning] = useState(false);
@@ -201,23 +201,6 @@ function Run({ run, canManage, onReload }: RunProps) {
     }
   }
 
-  async function onApprove(expectedNetTotal: string, reviewedAt?: string) {
-    setNotice('');
-    try {
-      await approve.mutateAsync({ runId: run.id, expectedNetTotal, reviewedAt });
-      showActionSuccess({ message: 'Run approved' });
-    } catch (err: unknown) {
-      if (getApiErrorCode(err) === 'RUN_TOTAL_CHANGED') {
-        // The server says which of two things happened: the total moved on, or the payslips no longer add up to it.
-        setNotice(`The run was not approved. ${getApiErrorMessage(err, 'Its total has changed.')} The newest numbers are shown below.`);
-      } else {
-        showActionError({ message: getApiErrorMessage(err, 'Could not approve the run') });
-      }
-    } finally {
-      setApproving(null);
-    }
-  }
-
   return (
     <>
       <PageHeader
@@ -295,22 +278,49 @@ function Run({ run, canManage, onReload }: RunProps) {
           <p className="hr-body">The numbers cannot be changed while the run is in review.</p>
         </Confirm>
       )}
-      {approving && (
-        <Confirm title={`Approve the ${label} run?`} confirmLabel="Approve" busyLabel="Approving" busy={approve.isPending} onClose={() => setApproving(null)} onConfirm={() => void onApprove(approving.netTotal, approving.reviewedAt)}>
-          <DetailList>
-            <DetailRow label="Staff">{approving.employeeCount}</DetailRow>
-            <DetailRow label="Gross">{rupees(approving.grossTotal)}</DetailRow>
-            <DetailRow label="Deductions">{rupees(approving.deductionsTotal)}</DetailRow>
-            <DetailRow label="Net to pay">{rupees(approving.netTotal)}</DetailRow>
-          </DetailList>
-          <Banner tone="info" title="No money moves now" message="Paying the run is a separate step. Until then it can be sent back to draft with a reason." />
-        </Confirm>
-      )}
+      {approving && <ApproveRun run={run} shown={approving} onNotice={setNotice} onClose={() => setApproving(null)} />}
       {returning && <ReturnRunDialog run={run} onClose={() => setReturning(false)} onRunMoved={setNotice} />}
       {paying && <PayRunDialog run={run} onClose={() => setPaying(false)} onRunMoved={setNotice} />}
       {addingTo && <AddLineDialog payslip={addingTo} label={label} onClose={() => setAddingId(null)} />}
       {opened && <PayslipDialog payslip={opened} label={label} editable={editable} onClose={() => setOpenId(null)} />}
     </>
+  );
+}
+
+type Approving = { grossTotal?: string; deductionsTotal?: string; netTotal: string; employeeCount: number; reviewedAt?: string };
+
+/** The yes to a run in review. `shown`: the totals as they were read when the window opened. */
+function ApproveRun({ run, shown, onNotice, onClose }: { run: PayrollRun; shown: Approving; onNotice: (text: string) => void; onClose: () => void }) {
+  const approve = useApprovePayrollRun();
+  const outOfDate = useOutOfDate(run);
+
+  async function submit() {
+    onNotice('');
+    try {
+      await approve.mutateAsync({ runId: run.id, expectedNetTotal: shown.netTotal, reviewedAt: shown.reviewedAt, ...outOfDate.sent });
+      showActionSuccess({ message: 'Run approved' });
+    } catch (err: unknown) {
+      if (outOfDate.isAskedBy(err)) return;
+      if (getApiErrorCode(err) === 'RUN_TOTAL_CHANGED') {
+        // The server says which of two things happened: the total moved on, or the payslips no longer add up to it.
+        onNotice(`The run was not approved. ${getApiErrorMessage(err, 'Its total has changed.')} The newest numbers are shown below.`);
+      } else {
+        showActionError({ message: getApiErrorMessage(err, 'Could not approve the run') });
+      }
+    }
+    onClose();
+  }
+  return (
+    <Confirm title={`Approve the ${periodLabel(run)} run?`} confirmLabel="Approve" busyLabel="Approving" busy={approve.isPending} isReady={outOfDate.isReady} onClose={onClose} onConfirm={() => void submit()}>
+      <DetailList>
+        <DetailRow label="Staff">{shown.employeeCount}</DetailRow>
+        <DetailRow label="Gross">{rupees(shown.grossTotal)}</DetailRow>
+        <DetailRow label="Deductions">{rupees(shown.deductionsTotal)}</DetailRow>
+        <DetailRow label="Net to pay">{rupees(shown.netTotal)}</DetailRow>
+      </DetailList>
+      <Banner tone="info" title="No money moves now" message="Paying the run is a separate step. Until then it can be sent back to draft with a reason." />
+      {outOfDate.question}
+    </Confirm>
   );
 }
 

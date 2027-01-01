@@ -146,7 +146,7 @@ describe('the page of a run', () => {
     expect(await screen.findByRole('heading', { name: '1 person whose pay you hid is not in this run' })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Farid Khan' })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'Open your own run' })).toHaveAttribute('href', '/hr/payroll/runs/own-1');
-    expect(screen.queryByText(/outside the website/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/outside payroll/)).not.toBeInTheDocument();
   });
 
   it('starts none from the run of HR while the new payroll is switched off', async () => {

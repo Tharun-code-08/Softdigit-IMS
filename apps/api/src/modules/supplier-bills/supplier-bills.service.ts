@@ -47,6 +47,7 @@ import {
 } from '../../common/state-machines/document-audit';
 import { assertSupplierBillMutationAllowed, grHasOpenBill } from '../../common/utils/procurement-downstream';
 import { assertSupplierBillTransition } from '../../common/state-machines/assert-transition';
+import { assertEntryDecimals } from '../../common/utils/entry-decimals';
 import { VoidSupplierBillDto } from './dto/void-supplier-bill.dto';
 
 export type SupplierBillListQuery = {
@@ -315,6 +316,7 @@ export class SupplierBillsService {
     }
 
     if (dto.lines && dto.lineCosts) throw new BadRequestException('Give lines or lineCosts, not both');
+    await assertEntryDecimals(tx, companyId, (dto.lines ?? dto.lineCosts ?? []).map((l) => ({ rate: l.unitCost })));
     const reverseCharge = Boolean(dto.reverseCharge);
     const billDate = dto.billDate ? new Date(dto.billDate) : gr.grDate;
     // In a foreign currency (an import) the lines are in it, at its rate to the base currency.
@@ -620,6 +622,7 @@ export class SupplierBillsService {
     assertShopScope(user, shopId);
     const shop = await tx.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
     if (!shop?.companyId) throw new BadRequestException('Shop not linked to a company');
+    await assertEntryDecimals(tx, shop.companyId, dto.items.map((i) => ({ quantity: i.quantity, rate: i.unitCost })));
     const supplier = await tx.supplier.findUnique({ where: { id: dto.supplierId }, select: { id: true, companyId: true, deletedAt: true, supplierName: true, taxId: true, country: true, vatNumber: true, tdsSectionId: true } });
     if (!supplier || supplier.deletedAt) throw new NotFoundException('Supplier not found');
     assertSupplierInTenant(user, supplier.companyId);

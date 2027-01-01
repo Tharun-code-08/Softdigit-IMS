@@ -61,7 +61,7 @@ export class InsightsService {
       closed: setup.features.deals ? await tx.$queryRaw<{ pipelineKey: string; stageKey: string; closed: number; won: number }[]>`
         SELECT d.pipeline_key AS "pipelineKey", e.stage_key AS "stageKey", count(DISTINCT d.id)::int AS closed, count(DISTINCT d.id) FILTER (WHERE d.stage_kind = 'WON')::int AS won
         FROM crm_deals d JOIN crm_deal_events e ON e.deal_id = d.id AND e.stage_kind = 'OPEN'
-        WHERE d.company_id = ${scope.companyId}::uuid AND d.shop_id = ${shopId}::uuid AND d.stage_kind <> 'OPEN' GROUP BY 1, 2` : [],
+        WHERE d.company_id = ${scope.companyId}::uuid AND d.deleted_at IS NULL AND d.shop_id = ${shopId}::uuid AND d.stage_kind <> 'OPEN' GROUP BY 1, 2` : [],
     }), TOO_SLOW));
 
     const spent = new Map<string, number>();

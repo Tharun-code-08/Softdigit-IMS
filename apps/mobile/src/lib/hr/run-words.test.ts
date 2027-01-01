@@ -2,16 +2,17 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SETTLE_LABEL, SETTLING, TO_BANK } from './bank-pay';
-import { GROUPS, NOT_TOLD, NOTHING_IN_BOOKS, OTHER } from './check-text';
+import { GROUPS, NOT_IN_NUMBERS, NOT_TOLD, NOTHING_IN_BOOKS, OTHER } from './check-text';
 import { ARREARS_HELP, closedFacts, HOLD_TEXT, MATERNITY_HELP, MATERNITY_PAYERS, PF_PAYERS } from './input-text';
 import { LEAVE_LABELS } from './leave-pay-form';
+import { ANOTHER_ONE, LAST_TRY } from './lost-tries';
 import { companyRows, GROUP_TEXT } from './line-text';
 import type { RunStatus } from './pay-types';
 import { CASH_NOTE, CHANGING, FILE_FORMATS, MAKING, paymentProblem, RECORDING, REFERENCES, WAYS } from './payment-requests';
 import { HOW, NO_ACCOUNT, notPaidText, ONLY_HR_READS, PAYMENT_STATE, SAY_FIRST, STEP_LABEL, STEP_WORDS } from './payment-text';
 import { refusal } from './run-fixtures';
 import { LIST_CHANGED, SENDING } from './run-requests';
-import { CALCULATING, DELETING } from './run-start';
+import { ANOTHER_RUN, CALCULATING, DELETING } from './run-start';
 import { reasonText, STATUS_LABEL } from './run-view';
 import { NOBODY_KNOWS, ONE_IS_DIFFERENT, ONE_LOST } from './save-in-turn';
 import { BEFORE_RELEASE } from './slip-release';
@@ -20,7 +21,7 @@ import { BEFORE_RELEASE } from './slip-release';
 const read = (file: string) => readFileSync(path.resolve(__dirname, file), 'utf8').replace(/\r/g, '').replace(/&apos;/g, "'");
 const website = (file: string) => read(`../../../../web/src/features/hr/payroll/${file}`);
 const PARTS = ['HrBankFileSheet', 'HrBankPaySheets', 'HrFullRun', 'HrInputParts', 'HrInputSheets', 'HrOldRun', 'HrOtherRuns', 'HrPersonInputs', 'HrRunInputs', 'HrRunInputsCard', 'HrRunStart', 'HrTrial', 'HrPaymentParts', 'HrPaymentSheets', 'HrPayOldRunSheet', 'HrPayslipOfRun', 'HrRunCheck', 'HrRunExport', 'HrRunHead', 'HrRunLists', 'HrRunLoaded', 'HrRunPayments', 'HrRunSheets'].map((name) => `../../components/hr/${name}.tsx`);
-const LOGIC = ['run-view', 'check-text', 'run-requests', 'line-text', 'payment-text', 'payment-requests', 'slip-release', 'amounts', 'amount-form', 'bank-pay', 'input-text', 'leave-pay-form', 'number-form', 'run-start', 'save-in-turn', 'trial-form'].map((name) => `./${name}.ts`);
+const LOGIC = ['run-view', 'check-text', 'run-requests', 'line-text', 'payment-text', 'payment-requests', 'slip-release', 'amounts', 'amount-form', 'bank-pay', 'input-text', 'leave-pay-form', 'lost-tries', 'number-form', 'run-start', 'save-in-turn', 'trial-form'].map((name) => `./${name}.ts`);
 const phone = [...PARTS, ...LOGIC, '../../hooks/use-hr-run-start.ts', '../../../app/(app)/hr/payroll.tsx', '../../../app/(app)/hr/payroll-trial.tsx'].map(read).join('\n');
 const CLOSED = { openDays: 0, untimedDays: 0, unpaidDays: 0, missedMinutes: 0, normalMinutes: 0, permissionMinutes: 0, extraMinutes: 0, holidaysWorked: 0, isAbsent: false };
 
@@ -62,6 +63,7 @@ describe('a payroll run has the words of the website', () => {
       'There is none that can be used. Add one under Pay parts, with its kind.', 'The admin charge for that month can go up.', 'Who pays the share of the employee', 'Reference of the consent', '. Say in the reason which ones.', 'Write what was damaged, and what the person said about it.',
       'Everybody who sees pay can read it.', ' added for ', 'The salary of ', ' is held', 'Only the Owner and HR can read this.', 'It does not count any more then. The change history keeps it.', ' taken out',
     ]],
+    ['month/use-tries.tsx', [ANOTHER_ONE.title, LAST_TRY, ' Then both count.', ANOTHER_ONE.confirmLabel, ANOTHER_RUN.title, ANOTHER_RUN.message, ANOTHER_RUN.confirmLabel]],
     ['month/LeaveOutDialogs.tsx', [' gets no payslip in this run, and ', ' stays unpaid until another run pays it. What is typed for the month is kept, and counts then.', ' is left out of ', 'Leave out', ' into this run again?', 'Take in', ' is not left out any more', 'Calculate the run again after it.', 'Only the Owner and HR can read it.']],
     ['month/ClosedDaysPart.tsx', [
       ...closedFacts(CLOSED).map(({ label }) => label), ...MATERNITY_PAYERS.map(({ label }) => label), MATERNITY_HELP, 'Days from attendance', ' not closed yet', 'Pay can be calculated once every day of this person is closed.', ' before attendance began', 'Nobody recorded a time on them, so their hours are typed.',
@@ -79,20 +81,21 @@ describe('a payroll run has the words of the website', () => {
       'What was typed for this run goes with it. What is typed for a month stays. Nobody is paid by it.', 'Draft deleted', DELETING.look,
     ]],
     ['trial/TrialPage.tsx', [
-      'This is only a calculation. Nothing is saved.', 'There is no month to try', ' on. Each run is a draft to look at first.', 'Work it out', 'The month was not worked out', 'You typed something since. Work it out again to see it.', 'There is no run of this month to compare with.',
+      'This is only a calculation. Nothing is saved.', 'There is no month to try', ' on. Each run is a draft to look at first.', 'Work it out', 'The month was not worked out', 'omebody for whom you typed a number is not in it any more. All the numbers that you typed were taken out, so type those you need again.', 'You typed something since. Work it out again to see it.', 'There is no run of this month to compare with.',
       'Whoever has pay that only the Owner sees is not in this list.', 'net pay in the run of before', 'net pay in the new way', 'for everybody together', 'The month could not be worked out for ', ' missing under "New".', 'What is open stands under the name.', 'Type it in here', ', only for this page',
       'Take these numbers', 'Type a number such as 2 or 1.5.', ' on trial',
     ]],
     ['run/CheckPart.tsx', [
       SENDING.not, ...LIST_CHANGED.split(' What is ').map((words, at) => (at ? `What is ${words}` : words)), 'The check is read again.', 'The run and its check do not fit together', 'Somebody may be working on the run.', 'Before you say yes', 'Must be put right', 'Nothing has to be put right.', 'Look at',
-      'Nothing to look at.', 'Looked at', 'Only the Owner can put this right.', 'Only the Owner or HR can send this run for review.', 'Pay changed since the last payroll', 'Paid by the company on top', 'I know that', 'Your books start later, so this run makes no entry.', 'With your yes the run goes into the books on ',
+      'Nothing to look at.', 'Looked at', 'Only the Owner can put this right.', 'Only the Owner or HR can send this run for review.', 'Pay changed since the last payroll', 'Pay changed after this review, so it is not in these numbers', 'Paid by the company on top', 'I know that', 'Your books start later, so this run makes no entry.', 'With your yes the run goes into the books on ',
       'Later each payment is an entry of its own: whoever can open the books sees its amount, but no name.', 'The bank or ID numbers of ', ' could not be read, so nobody can say whether two people share one.', ' is not finished, so nothing is compared with it.', 'There is no payroll of ', ' to compare with.',
     ]],
     ['run/check-text.ts', [NOT_TOLD, NOTHING_IN_BOOKS, 'Calculate first.', 'Calculate again first.', ' be put right first.', ' not ticked yet.']],
+    ['run/out-of-date.tsx', [NOT_IN_NUMBERS, 'The run was not approved.', 'To take it in, send the run back to draft first.', 'I know that']],
     ['run/ApproveDialog.tsx', ['The run was not approved.', 'The payslips stay as they are. Afterwards only the Owner can send the run back to draft, with a reason, until somebody is paid.']],
     ['ReturnRunDialog.tsx', ['It can be changed again, and needs a new review and approval.', 'It is shown on the run.', 'Write the reason in a few words', 'Its entry in the books is turned round on the same day.', 'Run sent back to draft', 'the later run', 'your own run of ']],
     ['OwnerOnlyNote.tsx', [
-      'Only the Owner sees this pay, so it is not in the payslips and totals here.', ' of this run is with the Owner.', 'Nobody else sees their names here.', 'They belong into your own run.', 'No payroll run pays them: you pay them yourself, outside ', ' whose pay you hid ', ' of this month, whose pay you hid, ',
+      'Only the Owner sees this pay, so it is not in the payslips and totals here.', ' of this run is with the Owner.', 'Nobody else sees their names here.', 'They belong into your own run.', 'No payroll run pays them: you pay them yourself, outside payroll.', ' whose pay you hid ', ' of this month, whose pay you hid, ',
       'Everybody whose pay you hid and who has no payslip here, also people who were not employed in this month:',
     ]],
     ['OwnRunButton.tsx', ['Open your own run', 'Start your own run', 'Your own run of ']],

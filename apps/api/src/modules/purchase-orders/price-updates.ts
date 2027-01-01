@@ -24,7 +24,7 @@ export async function recordPriceUpdates(
     const product = byId.get(line.productId);
     // A described line (no product picked) sits on a shared "Service" product, which has no price of its own.
     if (!product || (line.lineDescription && product.category === 'Service')) return [];
-    const newPrice = new Prisma.Decimal(line.rate).toDecimalPlaces(2);
+    const newPrice = new Prisma.Decimal(line.rate).toDecimalPlaces(4);
     return newPrice.equals(product.purchasePrice) ? [] : [{ productId: product.id, oldPrice: product.purchasePrice, newPrice }];
   });
   if (!changed.length) return 0;

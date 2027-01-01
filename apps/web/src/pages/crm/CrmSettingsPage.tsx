@@ -4,6 +4,8 @@ import { AppLayout } from '@/components/AppLayout';
 import { EmptyState, FormErrorBanner, PageHeader, QueryState } from '@/components/shared';
 import { Button } from '@/components/ui/button';
 import { Lock } from '@/components/ui/icons';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { useCrmAccess } from '@/features/crm/access';
 import { Panel } from '@/features/crm/components/bits';
 import { useChangeSetup, useSetup, useShopPeople } from '@/features/crm/hooks';
@@ -66,6 +68,7 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
       : people.loading ? <p className="text-sm text-muted-foreground">Loading the people of your shops…</p>
         : <RulesEditor value={draft.assignment} shops={access.shops} people={people.people} onChange={(assignment) => setDraft((now) => ({ ...now, assignment }))} />,
     dashboardBoxes: <BoxesEditor value={draft.dashboardBoxes} onChange={(dashboardBoxes) => setDraft((now) => ({ ...now, dashboardBoxes }))} />,
+    customerMoney: <span className="flex items-center gap-2"><Switch id="crm-customer-money" checked={draft.customerMoney} onCheckedChange={(customerMoney) => setDraft((now) => ({ ...now, customerMoney }))} /><Label htmlFor="crm-customer-money">Show invoices, payments and the balance</Label></span>,
     scoring: <ScoringEditor value={draft.scoring} onChange={(scoring) => setDraft((now) => ({ ...now, scoring }))} />,
     automations: <AutomationsEditor value={draft.automations} setup={setup.document} onChange={(automations) => setDraft((now) => ({ ...now, automations }))} />,
   };
