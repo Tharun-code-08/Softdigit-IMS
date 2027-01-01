@@ -77,3 +77,39 @@ describe('who stands where', () => {
     expect(within(panel).queryByRole('link', { name: 'Set targets' })).toBeNull();
   });
 });
+
+describe('my own dashboard', () => {
+  const list = [{ key: 'won_lost', title: 'Won and lost', formula: 'x', periodic: true }];
+  const report = { key: 'won_lost', title: 'Won and lost', formula: 'Deals closed.', from: null, to: null, asOf: '2026-12-29', note: null, columns: [], rows: [] };
+  const open = (boxes: string[] | null) => {
+    answerGet(api.get, { '/crm/setup': setup({ dashboardBoxes: ['won_lost'] }), '/crm/dashboard': { statuses: [], open: 0, qualified: 0, today: 0, overdue: 0, newThisWeek: 0 }, '/crm/reports': list, '/crm/reports/won_lost': report, '/crm/my-dashboard': { boxes } });
+    show('/crm/dashboard', { '/crm/dashboard': <CrmDashboardPage /> });
+  };
+  const titles = () => screen.getAllByRole('region').map((one) => within(one).getAllByRole('heading')[0]!.textContent);
+
+  it('starts from the shop\'s, and is saved for this person alone', async () => {
+    signIn();
+    api.put.mockResolvedValue(ok({ boxes: ['won_lost', 'statuses'] }));
+    open(null);
+    await screen.findByRole('region', { name: 'Won and lost' });
+    await screen.findByRole('region', { name: 'Targets in December 2026' });
+    expect(titles()).toEqual(['All leads by status', 'Targets in December 2026', 'Won and lost']);
+    fireEvent.click(screen.getByRole('button', { name: 'Make it my own' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Targets on my dashboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move Won and lost up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save for me' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/crm/my-dashboard', { boxes: ['won_lost', 'statuses'] }));
+  });
+
+  it('shows what was chosen, leaves out what the person may not open, and can be given up', async () => {
+    signIn();
+    api.put.mockResolvedValue(ok({ boxes: null }));
+    open(['won_lost', 'money', 'saved:gone', 'statuses']);
+    await screen.findByRole('region', { name: 'Won and lost' });
+    await screen.findByRole('region', { name: 'All leads by status' });
+    expect(titles()).toEqual(['Won and lost', 'All leads by status']);
+    fireEvent.click(screen.getByRole('button', { name: 'My own dashboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use the shop\'s dashboard' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/crm/my-dashboard', { boxes: null }));
+  });
+});

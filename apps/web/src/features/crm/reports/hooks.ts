@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { getApiErrorMessage, readApiErrorFromBlob } from '@/lib/api-error';
-import { useCrmKey } from '../hooks';
+import { useCrmKey, useWrite } from '../hooks';
 import type { CrmCalendar, Report, ReportInfo, ReportKey, ReportRecords } from '../types';
 
 /** Days as `yyyy-mm-dd`, both ends included. Left out, the server takes this month so far. */
@@ -21,6 +21,13 @@ export function useReport(report: ReportKey | undefined, period: Period = {}) {
     // Kept while other days are read, never under the title of another report.
     placeholderData: (before) => (before?.key === report ? before : undefined) });
 }
+
+/** The boxes this person chose, or null for the shop's dashboard. */
+export function useMyDashboard() {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('my-dashboard'), queryFn: () => get<{ boxes: string[] | null }>('/crm/my-dashboard') });
+}
+export const useSetMyDashboard = () => useWrite(async (boxes: string[] | null) => apiData<{ boxes: string[] | null }>(await api.put('/crm/my-dashboard', { boxes })));
 
 export type Behind = Period & { report: ReportKey; row: string; column: string; title: string };
 

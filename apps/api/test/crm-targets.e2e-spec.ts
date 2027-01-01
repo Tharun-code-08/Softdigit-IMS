@@ -131,10 +131,25 @@ describe('CRM targets (e2e)', () => {
     expect(JSON.stringify(await other.call(other.owner.token, 'get', '/crm/performance', 200))).not.toMatch(/Priya|7000/);
   });
 
+  it('stand on a dashboard that each person arranges for themselves', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const mine = (token: string, boxes?: unknown, status = 200) => crm.call(token, boxes === undefined ? 'get' : 'put', '/crm/my-dashboard', status, boxes === undefined ? undefined : { boxes });
+    expect(await mine(priya.token)).toEqual({ boxes: null });
+    await mine(priya.token, ['team', 'statuses', 'forecast', 'saved:00000000-0000-4000-8000-000000000001']);
+    await mine(priya.token, ['team', 'followups']);
+    expect(await mine(priya.token)).toEqual({ boxes: ['team', 'followups'] });
+    // Nobody else's changes with it.
+    for (const who of [arun.token, crm.owner.token]) expect(await mine(who)).toEqual({ boxes: null });
+    for (const odd of [['nothing'], ['team', 'team'], 'team', ['saved:x']]) await mine(priya.token, odd, 400);
+    expect(await mine(priya.token, [])).toEqual({ boxes: [] });
+    await mine(priya.token, null);
+    expect(await mine(priya.token)).toEqual({ boxes: null });
+  });
+
   it('are closed with the dashboard', async () => {
     if (!E2E_DB_ENABLED) return;
     await crm.publish({ features: { ...on, dashboard: false } });
-    for (const path of ['/crm/performance', `/crm/targets?shopId=${crm.shopA}&month=${month}`]) expect((await crm.call(crm.owner.token, 'get', path, 403)).code).toBe('CRM_FEATURE_OFF');
+    for (const path of ['/crm/my-dashboard', '/crm/performance', `/crm/targets?shopId=${crm.shopA}&month=${month}`]) expect((await crm.call(crm.owner.token, 'get', path, 403)).code).toBe('CRM_FEATURE_OFF');
     await crm.publish({ features: on });
   });
 });

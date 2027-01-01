@@ -11,6 +11,7 @@ import { InsightsController } from '../src/modules/crm/insights/insights.control
 import { ErasureController } from '../src/modules/crm/erasure/erasure.controller';
 import { EmailController } from '../src/modules/crm/email/email.controller';
 import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
+import { MyDashboardController } from '../src/modules/crm/dashboards/my-dashboard.controller';
 import { TargetsController } from '../src/modules/crm/targets/targets.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
@@ -164,6 +165,8 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
     // Targets and who stands where (#1173). Tested in crm-targets.
     expect(routesOf(TargetsController).sort()).toEqual(['GET performance', 'GET targets', 'PUT targets']);
+    // Only names of boxes, each person's own. Tested in crm-targets.
+    expect(routesOf(MyDashboardController).sort()).toEqual(['GET /', 'PUT /']);
     // Figures of one shop, for whoever manages it. Tested in crm-insights.
     expect(routesOf(InsightsController)).toEqual(['GET /']);
   });
