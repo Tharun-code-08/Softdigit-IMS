@@ -5,8 +5,8 @@ import type { NoticeText, PaperAnswer } from '@/lib/hr/notice-types';
 /** What is sent about the privacy notice, and what is read again after it. The website's hooks/use-hr-notice. */
 const PATH = '/hr-notice';
 
-/** Approvals has who does not agree, and HR home and the setup list count the answers. */
-export const NOTICE_CHANGES = [hrKeys.notice, hrKeys.histories, hrKeys.approvals, hrKeys.setupList] as const;
+/** Approvals has who does not agree, HR home and the setup list count the answers, and a yes or no says whether an account can be entered. */
+export const NOTICE_CHANGES = [hrKeys.notice, hrKeys.histories, hrKeys.attendance, hrKeys.payroll, hrKeys.home, hrKeys.setupList] as const;
 
 /** `version`: of the draft that was opened, null when there was none. When somebody has saved another one since, nothing is saved. */
 export const saveDraftRequest = (text: NoticeText, version: number | null): HrRequest => ({ method: 'PUT', path: `${PATH}/draft`, body: { ...text, version }, isOne: true });

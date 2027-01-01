@@ -8,9 +8,9 @@ import { HrStaffLogin } from '@/components/hr/HrStaffLogin';
 import { StaleNotice } from '@/components/StaleNotice';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrAttendanceOn } from '@/hooks/use-hr-approvals';
-import { useNoticeOn } from '@/hooks/use-hr-employee-facts';
 import { useEmployeeJob } from '@/hooks/use-hr-employees';
 import { useLoginsOn, useShowsLogin } from '@/hooks/use-hr-logins';
+import { useHrNoticeOn } from '@/hooks/use-hr-notice';
 import { recordRights } from '@/lib/hr/employee-record';
 import type { Employee } from '@/lib/hr/employee-types';
 import { useAuthStore } from '@/store/authStore';
@@ -25,8 +25,8 @@ export function HrEmployeeLogin({ employee }: { employee: Employee }) {
   const hasLogin = useShowsLogin(id, canChange);
   const job = useEmployeeJob(id, canChange);
   const attendance = useHrAttendanceOn();
-  const notice = useNoticeOn(canChange);
-  const hasNothing = hasLogin === false && invites === false && attendance.data === false && notice.data?.available === false;
+  const notice = useHrNoticeOn(canChange);
+  const hasNothing = hasLogin === false && invites === false && attendance.data === false && notice.data === false;
   return (
     <>
       <HrEmployeeHead employee={employee} isLink />
@@ -37,7 +37,7 @@ export function HrEmployeeLogin({ employee }: { employee: Employee }) {
       {attendance.isError && attendance.data === undefined ? <StaleNotice message="Could not load how this person checks in." onRetry={() => void attendance.refetch()} /> : null}
       <HrCheckInWay employeeId={id} name={name} />
       <HrFaceCheck employeeId={id} name={name} />
-      {notice.data?.available ? <HrNoticeAnswer employeeId={id} /> : null}
+      {notice.data ? <HrNoticeAnswer employeeId={id} /> : null}
       {notice.isError && notice.data === undefined ? <StaleNotice message="Could not load whether there is a privacy notice." onRetry={() => void notice.refetch()} /> : null}
     </>
   );

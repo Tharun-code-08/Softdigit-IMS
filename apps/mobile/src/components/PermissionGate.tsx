@@ -2,18 +2,19 @@ import type { ReactNode } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { colors, spacing, typography } from '@/theme';
 
 export function PermissionGate({
   permission,
   children,
 }: {
-  permission: string;
+  /** One permission, or several of which any is enough. */
+  permission: string | readonly string[];
   children: ReactNode;
 }) {
   const user = useAuthStore((s) => s.user);
-  if (hasPermission(user, permission)) return <>{children}</>;
+  if (hasAnyPermission(user, ...(typeof permission === 'string' ? [permission] : permission))) return <>{children}</>;
 
   return (
     <View style={styles.container}>

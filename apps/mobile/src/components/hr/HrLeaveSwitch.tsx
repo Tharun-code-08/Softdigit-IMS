@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrLeaveOn } from '@/hooks/use-hr-setup';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { LEAVE_NOT_FOR_YOU } from '@/lib/hr/attendance-words';
 import { LEAVE_SETTINGS, type LeaveTab } from '@/lib/hr/leave-tabs';
 import type { LeaveOn } from '@/lib/hr/leave-types';
 import { openHrAddress } from '@/lib/hr/open-page';
@@ -15,7 +16,7 @@ import { colors, spacing } from '@/theme';
 export function HrLeaveSwitch({ children }: { children: (leave: LeaveOn) => ReactNode }) {
   const { answersApprovals } = useHrRights();
   const leave = useHrLeaveOn(answersApprovals);
-  if (!answersApprovals) return <EmptyState icon="people-outline" message="Only the Owner and HR see and change leave." />;
+  if (!answersApprovals) return <EmptyState icon="lock-closed-outline" {...LEAVE_NOT_FOR_YOU} />;
   if (leave.data?.available) return children(leave.data);
   if (leave.data) return <EmptyState icon="sunny-outline" title="Leave is not switched on" message="Once it is switched on for your company, you record leave here and see what everybody has left." />;
   if (leave.isError) return <ErrorState message={getApiErrorMessage(leave.error, 'Could not load leave.')} onRetry={() => void leave.refetch()} />;

@@ -1,5 +1,6 @@
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { REQUIRES_MODULE_KEY } from '../../common/config/requires-module.decorator';
+import { PERMISSIONS_ANY_KEY } from '../../common/decorators/require-any-permission.decorator';
 import { PERMISSIONS_KEY } from '../../common/decorators/require-permission.decorator';
 import { RECORD_KINDS, type RecordKind } from '../../common/record-comments/record-kinds';
 import * as controllers from './record-comments.controller';
@@ -40,15 +41,20 @@ describe('record comment routes', () => {
       name: cls.name,
       path: Reflect.getMetadata(PATH_METADATA, cls),
       permission: Reflect.getMetadata(PERMISSIONS_KEY, cls),
+      anyOf: Reflect.getMetadata(PERMISSIONS_ANY_KEY, cls),
       module: Reflect.getMetadata(REQUIRES_MODULE_KEY, cls),
     }));
     expect(declared).toEqual(
-      (Object.keys(RECORD_KINDS) as RecordKind[]).map((kind, index) => ({
+      (Object.keys(RECORD_KINDS) as RecordKind[]).map((kind, index) => {
+        const record: { permission: string; orPermission?: string } = RECORD_KINDS[kind];
+        return {
         name: controllerNames[index] + 'CommentsController',
         path: `${kind}/:recordId/comments`,
-        permission: [RECORD_KINDS[kind].permission],
+        permission: record.orPermission ? undefined : [record.permission],
+        anyOf: record.orPermission ? [record.permission, record.orPermission] : undefined,
         module: RECORD_KINDS[kind].module,
-      })),
+        };
+      }),
     );
   });
 

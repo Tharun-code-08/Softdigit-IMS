@@ -11,6 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { RequestUser } from '../../common/types/request-user';
@@ -166,7 +167,7 @@ export class InventoryLotsController {
   }
 
   @Get('expiry-summary')
-  @RequirePermission('report:view')
+  @RequireAnyPermission('report:view', 'stock:read')
   @HttpCode(HttpStatus.OK)
   async expirySummary(
     @CurrentUser() user: RequestUser,

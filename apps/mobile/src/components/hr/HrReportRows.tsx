@@ -23,8 +23,7 @@ export const HrPersonRow = ({ line, lines, sortedBy, asked }: { line: PersonLine
     facts={personFacts(line, lines)}
     open={{ label: 'Open the employee', onPress: () => openHrAddress(employeePath(line.employeeId)) }}
   >
-    {/* By the number of the person, which is theirs alone. A name may not be. */}
-    {daysBehind(line).map(({ report, label, about }) => <Button key={report} label={label} variant="secondary" size="sm" fullWidth={false} accessibilityLabel={about} onPress={() => router.push(reportPage(report, { ...asked, search: line.employeeCode }))} />)}
+    {daysBehind(line).map(({ report, label, about }) => <Button key={report} label={label} variant="secondary" size="sm" fullWidth={false} accessibilityLabel={about} onPress={() => router.push(reportPage(report, asked, line))} />)}
   </HrFoldedRow>
 );
 

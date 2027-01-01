@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { DAY_HEADERS, DAY_WORDS } from './attendance-day';
 import { MONTH_WORDS } from './attendance-month';
-import { NOT_FOR_YOU, NOT_SWITCHED_ON } from './attendance-words';
+import { APPROVALS_NOT_FOR_YOU, LEAVE_NOT_FOR_YOU, NOT_FOR_YOU, NOT_SWITCHED_ON } from './attendance-words';
 import { CHECK_IN_WORDS, NO_HOME_SHOP, WAYS } from './check-in-text';
 import { KINDS } from './correct-many';
 import { GROUPS } from './day-text';
@@ -19,7 +19,7 @@ const LONG = 15;
 const has = (source: string, words: string) => (words.length >= LONG ? [words] : [`'${words}'`, `"${words}"`, `>${words}<`]).some((found) => source.includes(found));
 
 it.each<[string, unknown, string[]]>([
-  ['who may see attendance', [NOT_FOR_YOU, NOT_SWITCHED_ON], ['HrApp.tsx', 'roster/AttendanceSwitch.tsx']],
+  ['who may see attendance, approvals and leave', [NOT_FOR_YOU, APPROVALS_NOT_FOR_YOU, LEAVE_NOT_FOR_YOU, NOT_SWITCHED_ON], ['HrApp.tsx', 'roster/AttendanceSwitch.tsx']],
   ['a day', DAY_WORDS, ['attendance/AttendancePage.tsx']],
   ['a month', MONTH_WORDS, ['attendance/AttendanceMonthPage.tsx', 'attendance/MonthTable.tsx']],
   ['many days at once', KINDS.map(({ title, body }) => [title, body]), ['attendance/CorrectDialog.tsx']],

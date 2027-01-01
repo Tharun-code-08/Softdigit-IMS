@@ -12,10 +12,11 @@ import { showToast } from '@/components/Toast';
 import { Button, Screen } from '@/components/ui';
 import { useHrAddress } from '@/hooks/use-hr-address';
 import { useHrSender } from '@/hooks/use-hr-answers';
-import { readLeaveType, wholeList } from '@/hooks/use-hr-leave';
+import { readLeaveType } from '@/hooks/use-hr-leave';
 import { useHrRefusals } from '@/hooks/use-hr-refusals';
 import { useHrLeaveTypes } from '@/hooks/use-hr-setup';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useWholeList } from '@/hooks/use-whole-list';
 import { typeRulesPage } from '@/lib/hr/hr-pages';
 import { LEAVE_CHANGES, updateTypeRequest } from '@/lib/hr/leave-requests';
 import { TYPE_WORDS, typeActions, typeFacts, typeSummary, type TypeAction } from '@/lib/hr/leave-type-text';
@@ -33,6 +34,7 @@ export default function HrLeaveTypesScreen() {
 }
 
 const ADDRESS = { archived: ['yes'] } as const;
+const typeId = ({ id }: LeaveTypeFull) => id;
 
 function Types() {
   const { asked, change } = useHrAddress(ADDRESS);
@@ -42,7 +44,8 @@ function Types() {
   const { refusal, refuse, next } = useHrRefusals('Leave types');
   const [asking, setAsking] = useState<TypeAsking | null>(null);
   const showsArchived = asked.archived === 'yes';
-  const all = wholeList(types, ({ id }) => id);
+  // Of all of them, as the switch for the archive stands above the rows, also when every type is in it.
+  const all = useWholeList(types, types.data ?? [], typeId);
   const list = { ...all, rows: all.rows.filter(({ archived }) => showsArchived || !archived) };
 
   async function restore(type: LeaveTypeFull) {

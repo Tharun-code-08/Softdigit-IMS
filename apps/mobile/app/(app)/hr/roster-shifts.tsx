@@ -14,8 +14,7 @@ import { Button, Screen } from '@/components/ui';
 import { useHrAddress } from '@/hooks/use-hr-address';
 import { useHrSender } from '@/hooks/use-hr-answers';
 import { useHrRefusals, useRest } from '@/hooks/use-hr-refusals';
-import { SETUP_CHANGES, useHrShifts } from '@/hooks/use-hr-roster';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { SETUP_CHANGES, useHrMayPlan, useHrShifts } from '@/hooks/use-hr-roster';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { ID } from '@/lib/hr/address';
 import { companyToday } from '@/lib/hr/clock';
@@ -29,7 +28,7 @@ import { comingOf, shiftFacts, shiftLines, shortDay, type ComingVersion } from '
 export default function HrShiftsScreen() {
   return (
     <Screen style={styles.screen}>
-      <HrAttendanceOnly>
+      <HrAttendanceOnly forReaders>
         <Shifts />
       </HrAttendanceOnly>
     </Screen>
@@ -40,7 +39,7 @@ const shiftId = ({ id }: Shift) => id;
 
 function Shifts() {
   const today = companyToday();
-  const readOnly = useReadOnlyPlan();
+  const { mayPlan } = useHrMayPlan();
   const { asked, change } = useHrAddress({ edit: ID, archived: ['yes'] }, ['edit', 'archived']);
   const shifts = useHrShifts();
   const sender = useHrSender(SETUP_CHANGES);
@@ -52,9 +51,9 @@ function Shifts() {
   const list = useWholeList(shifts, rows, shiftId);
   const { refusal, refuse, next } = useHrRefusals('Shifts');
   const { rest, isResting } = useRest(shifts.data);
-  const renaming = readOnly ? undefined : all.find(({ id }) => id === asked.edit);
+  const renaming = mayPlan ? all.find(({ id }) => id === asked.edit) : undefined;
   const edit = (id: string) => change({ edit: id });
-  const isAdding = asked.edit === 'new' && !readOnly;
+  const isAdding = asked.edit === 'new' && mayPlan;
   const hasWindow = isAdding || renaming !== undefined || changing !== null || takingBack !== null;
 
   async function setArchived(shift: Shift, archived: boolean) {
@@ -68,17 +67,17 @@ function Shifts() {
 
   return (
     <>
-      <Stack.Screen options={{ headerRight: readOnly ? undefined : () => <HrTopButton label="Add shift" icon="add" onPress={() => edit('new')} /> }} />
+      <Stack.Screen options={{ headerRight: mayPlan ? () => <HrTopButton label="Add shift" icon="add" onPress={() => edit('new')} /> : undefined }} />
       <HrRosterTabs tab="/hr/roster/shifts" />
       <HrList
         list={list}
         part={asked.archived ?? ''}
         about="the shifts"
         header={<HrText tone="muted">{SHIFT_WORDS.about}</HrText>}
-        empty={{ icon: 'time-outline', title: all.length > 0 ? SHIFT_WORDS.noneInUse : SHIFT_WORDS.none, message: SHIFT_WORDS.addOne }}
+        empty={{ icon: 'time-outline', title: all.length > 0 ? SHIFT_WORDS.noneInUse : SHIFT_WORDS.none, message: mayPlan ? SHIFT_WORDS.addOne : SHIFT_WORDS.listedHere }}
         renderItem={(shift) => (
           <HrFoldedRow title={shift.name} text={shiftLines(shift, today).join('\n')} statuses={shift.archived ? ['archived'] : []} facts={shiftFacts(shift)}>
-            {readOnly ? null : (
+            {mayPlan ? (
               <>
                 <Button label="Edit" icon="create-outline" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Edit ${shift.name}`} onPress={() => edit(shift.id)} />
                 {/* A shift in the archive cannot get new times. */}
@@ -88,7 +87,7 @@ function Shifts() {
                 ))}
                 <Button label={shift.archived ? 'Restore' : 'Archive'} variant="ghost" size="sm" fullWidth={false} disabled={sender.isBusy(shift.id)} accessibilityLabel={`${shift.archived ? 'Restore' : 'Archive'} ${shift.name}`} onPress={() => void setArchived(shift, !shift.archived)} />
               </>
-            )}
+            ) : null}
           </HrFoldedRow>
         )}
       >
@@ -96,8 +95,8 @@ function Shifts() {
       </HrList>
       {isAdding ? <HrAddShiftSheet sender={sender} onClose={() => edit('')} /> : null}
       {renaming ? <HrRenameShiftSheet key={renaming.id} shift={renaming} sender={sender} onClose={() => edit('')} /> : null}
-      {changing ? <HrShiftTimesSheet shift={changing} sender={sender} onClose={() => setChanging(null)} /> : null}
-      {takingBack ? <HrTakeBackTimesSheet {...takingBack} sender={sender} onClose={() => setTakingBack(null)} /> : null}
+      {mayPlan && changing ? <HrShiftTimesSheet shift={changing} sender={sender} onClose={() => setChanging(null)} /> : null}
+      {mayPlan && takingBack ? <HrTakeBackTimesSheet {...takingBack} sender={sender} onClose={() => setTakingBack(null)} /> : null}
       {/* After the window that is open. */}
       {refusal && !hasWindow ? <HrRefusalSheet refusal={refusal} onClose={() => { rest(); next(); }} /> : null}
     </>

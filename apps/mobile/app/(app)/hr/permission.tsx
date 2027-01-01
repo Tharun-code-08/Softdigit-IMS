@@ -41,6 +41,12 @@ function Month() {
   const readOnly = useReadOnlyPlan();
   const list = useHrPermissionMonth({ month, shopId: shop });
   const limits = useHrPermissionLimits();
+  const above = (
+    <HrSection>
+      <HrText tone="muted">{`Time off inside a shift.${limits ? ` ${limits}.` : ''} What is above that is unpaid.`}</HrText>
+      <Button label="Change the limits" variant="ghost" size="sm" fullWidth={false} onPress={() => openHrAddress(LEAVE_SETTINGS)} />
+    </HrSection>
+  );
   return (
     <>
       <Stack.Screen options={{ headerRight: readOnly ? undefined : () => <Button label="Record" icon="add" size="sm" fullWidth={false} accessibilityLabel="Record permission" onPress={() => router.push('/hr/permission-record' as Href)} /> }} />
@@ -49,17 +55,13 @@ function Month() {
         list={list}
         about="permission"
         part={`${month} ${shop}`}
-        header={
-          <HrSection>
-            <HrText tone="muted">{`Time off inside a shift.${limits ? ` ${limits}.` : ''} What is above that is unpaid.`}</HrText>
-            <Button label="Change the limits" variant="ghost" size="sm" fullWidth={false} onPress={() => openHrAddress(LEAVE_SETTINGS)} />
-          </HrSection>
-        }
+        header={above}
         empty={{ icon: 'people-outline', title: 'Nobody works here in this month', message: 'Choose another month or another shop.' }}
         renderItem={(row) => <Person row={row} />}
       >
         <HrMonthField value={month} max={addMonths(thisMonth, MONTHS_AHEAD)} onChange={(next) => change({ month: next })} />
         <HrShopFilter area="attendance" value={shop ?? ''} onChange={(next) => change({ shop: next })} />
+        {list.view === 'empty' ? above : null}
       </HrList>
     </>
   );

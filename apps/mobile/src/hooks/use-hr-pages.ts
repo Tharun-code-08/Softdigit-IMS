@@ -11,7 +11,8 @@ import { showsHrPage } from '@/lib/hr/hr-menu';
 export function useHrPages(hasSettings: boolean): { links: PhoneLink[]; isKnown: boolean; hasApprovals: boolean; retry: (() => void) | null } {
   const links = useSectionLinks('hr', 'hr-people');
   const { answersApprovals, changePeople, holds } = useHrRights();
-  const attendance = useHrAttendanceOn(answersApprovals);
+  // The roster is there for whoever may look at the staff.
+  const attendance = useHrAttendanceOn(holds('employee:read'));
   const leave = useHrLeaveOn(answersApprovals);
   const settings = useHrSettingKeys(answersApprovals);
   const needsRoles = useNeedsRolesPage();
@@ -20,7 +21,7 @@ export function useHrPages(hasSettings: boolean): { links: PhoneLink[]; isKnown:
   const parts = [attendance, leave, settings, notice];
   const failed = parts.filter((part) => part.isError && part.data === undefined);
   const hasApprovals = answersApprovals && attendance.data === true;
-  const has = { answersApprovals, changePeople, hasAttendance: hasApprovals, hasLeave: leave.data?.available === true, hasSettings, closesMonths: settings.data?.includes('CLOSE_FROM') === true, hasNotice: notice.data === true, needsRoles };
+  const has = { answersApprovals, changePeople, hasAttendance: attendance.data === true, hasLeave: leave.data?.available === true, hasSettings, closesMonths: settings.data?.includes('CLOSE_FROM') === true, hasNotice: notice.data === true, needsRoles };
   return {
     links: links.filter(({ id }) => showsHrPage(id, has)),
     isKnown: !answersApprovals || attendance.data !== undefined,

@@ -110,8 +110,9 @@ const keys = {
   detail: (id: string) => [...keys.all, 'detail', id] as const,
 };
 
-export function useSalesOrders(filters?: { customerId?: string; status?: string; customFieldFilter?: string }) {
+export function useSalesOrders(filters?: { customerId?: string; status?: string; customFieldFilter?: string }, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [...keys.list(), filters?.customerId ?? 'all', filters?.status ?? 'all', filters?.customFieldFilter ?? ''],
     queryFn: async () => {
       // The page filters and searches client-side, so load every page.
