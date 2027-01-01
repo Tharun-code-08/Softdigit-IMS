@@ -60,6 +60,13 @@ function Action({ step, name, setup, choices, onChange }: Context & { step: Acti
     );
   if (step.action === 'label') return text('label', step.label, 40, (label) => ({ ...step, label }));
   if (step.action === 'message') return pick('message', step.templateId, choices.templates.map((one) => ({ value: one.id, label: one.title })), (templateId) => ({ ...step, templateId }), 'Choose an approved message');
+  if (step.action === 'email')
+    return (
+      <>
+        {pick('email', step.templateId, (choices.emailTemplates ?? []).map((one) => ({ value: one.id, label: one.name })), (templateId) => ({ ...step, templateId }), 'Choose an email text')}
+        <ChoiceSelect aria-label={`${name}, what it is`} className="w-full sm:w-64" value={step.purpose} onValueChange={(purpose) => onChange({ ...step, purpose: purpose as 'PROMOTION' | 'SERVICE' })} options={[{ value: 'PROMOTION', label: 'An offer' }, { value: 'SERVICE', label: 'About their enquiry or order' }]} />
+      </>
+    );
   return null;
 }
 
@@ -92,7 +99,7 @@ function Steps({ steps, name, setup, choices, onChange }: Context & { steps: Aut
           );
         })}
       </ol>
-      <ChoiceSelect aria-label={`Add a step to ${name}`} className="mt-2 w-56" value="" emptyLabel="Add a step…" onValueChange={(choice) => choice && onChange([...steps, newStep(choice as StepChoice)])} options={options(STEPS)} />
+      <ChoiceSelect aria-label={`Add a step to ${name}`} className="mt-2 w-56" value="" emptyLabel="Add a step…" onValueChange={(choice) => choice && onChange([...steps, newStep(choice as StepChoice)])} options={options(STEPS).filter((one) => one.value !== 'email' || setup.features.automationEmails)} />
     </>
   );
 }
@@ -112,7 +119,7 @@ function Simple({ automation, setup, choices, onChange }: Context & { automation
         <span className="w-12 text-sm font-medium">When</span>
         <ChoiceSelect aria-label={`When ${name} starts`} className="w-full sm:w-72" value={automation.trigger.type}
           onValueChange={(type) => change({ trigger: { type: type as TriggerType, to: type === 'date_reached' ? 'needed_by' : '' } })}
-          options={options(TRIGGERS).filter((one) => one.value !== 'deal_stage')} />
+          options={options(TRIGGERS).filter((one) => one.value !== 'deal_stage' && (one.value !== 'by_hand' || setup.features.series))} />
         {automation.trigger.type === 'status_changed' ? (
           <ChoiceSelect aria-label={`Status that starts ${name}`} className="w-full sm:w-56" value={automation.trigger.to} emptyLabel="to any status"
             onValueChange={(to) => change({ trigger: { ...automation.trigger, to } })} options={setup.statuses.filter((one) => one.active).map((one) => ({ value: one.key, label: `to ${one.name}` }))} />

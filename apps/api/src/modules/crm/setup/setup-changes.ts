@@ -2,15 +2,16 @@ import { describeAutomation } from '../automations/automation-preview';
 import { REPORTS } from '../reports/report-defs';
 import { FEATURE_NAME, type CrmFeatureKey } from './crm-features';
 import { PACKS } from './packs';
-import { AI_SIGNALS, type AiSignal, type CrmSetup } from './crm-setup.schema';
+import { AI_SIGNALS, PRIORITIES, type AiSignal, type CrmSetup } from './crm-setup.schema';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** Names of the people, shops and customer groups a setup speaks of, by id. */
 export type Names = ReadonlyMap<string, string>;
 
 const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice', money: 'money', phone: 'phone number', email: 'email address', link: 'web address', calculated: 'worked out', person: 'team member', product: 'product', file: 'file' } as const;
+const PRIORITY_NAME = { URGENT: 'Urgent', HIGH: 'High', NORMAL: 'Normal', LOW: 'Low' } as const;
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
-const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads' } as const;
+const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', service: 'By when a ticket is solved' } as const;
 
 function ruleInWords(rule: CrmSetup['assignment'][number], names: Names): string {
   const name = (id: string) => names.get(id) ?? 'somebody who left';
@@ -38,6 +39,8 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['Does everybody in a shop see all its leads?', (s) => [s.shopSeesAll ? 'Yes' : 'No']],
   ["Do the CRM's customer pages show invoices, payments and the balance?", (s) => [s.customerMoney ? 'Yes, to those who may read Accounting' : 'No']],
   ['Are old closed leads removed?', (s) => [s.cleanup.closedLeadMonths ? `After ${s.cleanup.closedLeadMonths} months` : 'No']],
+  ['By when is a ticket solved?', ({ features, service }) => (features.serviceDesk ? PRIORITIES.map((one) => `${PRIORITY_NAME[one]}: ${service.hours[one]} working hours`) : [])],
+  ['How many people may get an offer by email in a day?', ({ features, emailOffers }) => (features.emailCampaigns || features.automationEmails ? [String(emailOffers.aDay)] : [])],
   ['Which features are on?', (s) => (Object.keys(FEATURE_NAME) as CrmFeatureKey[]).filter((one) => s.features[one]).map((one) => FEATURE_NAME[one])],
   ['Where does a new WhatsApp chat go?', (s, names) => [s.whatsapp.shopId ? (names.get(s.whatsapp.shopId) ?? 'a shop that is gone') : 'To the company list', ...(s.whatsapp.askBranch ? ['Ask which branch'] : [])]],
   ['What may campaigns do?', ({ features, whatsapp: w }) => (features.campaigns ? [w.campaignRate === null ? 'No price for a message set: none can be sent' : `One message costs ₹${w.campaignRate}`, `Up to ${w.campaignsADay} people a day`] : [])],

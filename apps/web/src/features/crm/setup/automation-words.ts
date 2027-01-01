@@ -14,9 +14,10 @@ export const TRIGGERS: Record<TriggerType, string> = {
   quotation_accepted: 'A quotation is accepted',
   quotation_expired: 'A quotation runs out',
   order_created: 'An order is made',
+  by_hand: 'Staff put a lead into it (a series)',
 };
 
-export const STEPS = { wait: 'Wait', wait_reply: 'Wait, and go on only if they do not answer', assign: 'Give the lead to somebody', status: 'Change the status', task: 'Plan a follow-up', notify: 'Tell a person', label: 'Add a label', message: 'Send a WhatsApp message' } as const;
+export const STEPS = { wait: 'Wait', wait_reply: 'Wait, and go on only if they do not answer', assign: 'Give the lead to somebody', status: 'Change the status', task: 'Plan a follow-up', notify: 'Tell a person', label: 'Add a label', message: 'Send a WhatsApp message', email: 'Send an email' } as const;
 export type StepChoice = keyof typeof STEPS;
 
 /** The conditions the owner's form can set. */
@@ -41,6 +42,7 @@ export function newStep(choice: StepChoice): AutomationStep {
   if (choice === 'task') return { kind: 'do', action: 'task', title: 'Call them', inMinutes: 60 };
   if (choice === 'notify') return { kind: 'do', action: 'notify', who: 'owner', text: '' };
   if (choice === 'label') return { kind: 'do', action: 'label', label: '' };
+  if (choice === 'email') return { kind: 'do', action: 'email', templateId: '', purpose: 'PROMOTION' };
   return { kind: 'do', action: 'message', templateId: '' };
 }
 
@@ -49,7 +51,7 @@ const filled = (step: ActionStep): boolean => {
   if (step.action === 'task') return Boolean(step.title.trim());
   if (step.action === 'notify') return Boolean(step.who && step.text.trim());
   if (step.action === 'label') return Boolean(step.label.trim());
-  if (step.action === 'message') return Boolean(step.templateId);
+  if (step.action === 'message' || step.action === 'email') return Boolean(step.templateId);
   return true;
 };
 

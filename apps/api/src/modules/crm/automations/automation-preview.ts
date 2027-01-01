@@ -29,6 +29,7 @@ function sayAction(step: ActionStep, setup: CrmSetup, names: Names): string {
   if (step.action === 'points') return `${step.points < 0 ? 'take off' : 'add'} ${Math.abs(step.points)} points`;
   if (step.action === 'approval') return `ask ${names.person(step.approverId)} to say yes: ${step.text}`;
   if (step.action === 'message') return `send the WhatsApp message "${names.template(step.templateId)}", if the lead agreed to it`;
+  if (step.action === 'email') return `send the email "${names.template(step.templateId)}", if the lead agreed to ${step.purpose === 'PROMOTION' ? 'offers' : 'service messages'} by email`;
   return `call the connection ${step.connection}${step.path ? ` at ${step.path}` : ''}`;
 }
 

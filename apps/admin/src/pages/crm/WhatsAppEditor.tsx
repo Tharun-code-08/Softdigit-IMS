@@ -2,7 +2,7 @@ import { Select } from '@/components/ui/Select';
 import { InWords, inputClass, Row, Rows, Switch, type EditorProps } from './parts';
 
 export function WhatsAppEditor({ setup, shops, change }: EditorProps) {
-  const { whatsapp, features } = setup;
+  const { whatsapp, features, emailOffers } = setup;
   const shop = whatsapp.shopId;
   return (
     <>
@@ -43,6 +43,17 @@ export function WhatsAppEditor({ setup, shops, change }: EditorProps) {
             className={`${inputClass} !w-28`}
             value={whatsapp.campaignsADay}
             onChange={(event) => change('whatsapp', { ...whatsapp, campaignsADay: Math.min(100_000, Math.max(1, Math.round(Number(event.target.value) || 1))) })}
+          />
+        </Row>
+        <Row title="People who may get an offer by email in 24 hours" note="Campaigns and automations together. Only while Offers by email is on">
+          <input
+            type="number"
+            min={1}
+            max={5_000}
+            aria-label="People who may get an offer by email in 24 hours"
+            className={`${inputClass} !w-28`}
+            value={emailOffers.aDay}
+            onChange={(event) => change('emailOffers', { aDay: Math.min(5_000, Math.max(1, Math.round(Number(event.target.value) || 1))) })}
           />
         </Row>
       </Rows>

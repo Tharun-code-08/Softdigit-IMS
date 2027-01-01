@@ -198,9 +198,9 @@ function WorkingHours({ hours, onChange }: { hours: CrmWorkingHours; onChange: (
 }
 
 /** What the program does by itself for this customer: when, for which leads, and the steps. */
-export function AutomationsEditor({ companyId, setup, shops, templates, connections, change }: EditorProps) {
+export function AutomationsEditor({ companyId, setup, shops, templates, connections, emailTemplates, change }: EditorProps) {
   const { automations } = setup;
-  const choices: Choices = { people: peopleOf(shops), templates, connections };
+  const choices: Choices = { people: peopleOf(shops), templates, connections, emailTemplates };
   const add = (at: number) => {
     const ready = READY[at] ?? null;
     const taken = automations.map((one) => one.name);

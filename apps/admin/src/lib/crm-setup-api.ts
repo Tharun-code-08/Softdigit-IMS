@@ -18,9 +18,11 @@ export type CrmPipeline = { key: string; name: string; active: boolean; stages: 
 export type CrmLostReason = { key: string; name: string; active: boolean };
 export type CrmRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
-export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup';
+export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'service';
+/** Hours the company is at work until a ticket has to be solved. */
+export type CrmPriority = 'URGENT' | 'HIGH' | 'NORMAL' | 'LOW';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
-export type CrmTriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
+export type CrmTriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created' | 'by_hand';
 export type CrmConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
 export type CrmCondition = { field: CrmConditionField; is: 'equals' | 'not' | 'at_least' | 'empty' | 'filled'; value: string };
 export type CrmActionStep =
@@ -32,6 +34,7 @@ export type CrmActionStep =
   | { kind: 'do'; action: 'points'; points: number }
   | { kind: 'do'; action: 'approval'; approverId: string; text: string }
   | { kind: 'do'; action: 'message'; templateId: string }
+  | { kind: 'do'; action: 'email'; templateId: string; purpose: 'PROMOTION' | 'SERVICE' }
   | { kind: 'do'; action: 'webhook'; connection: string; path: string };
 export type CrmStep =
   | { kind: 'wait'; minutes: number; workingHours: boolean }
@@ -45,7 +48,7 @@ export type CrmAutomation = { key: string; name: string; active: boolean; trigge
 export type CrmWorkingHours = { days: number[]; from: string; to: string; holidays: string[] };
 export type AutomationSample = { source: string; status: string; temperature: string; city: string; product_group: string; budget: number | null; owner: string; label: string[]; replied: boolean };
 export type AutomationPreview = { starts: boolean; because: string[]; steps: string[] };
-export type CrmReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups';
+export type CrmReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups' | 'tickets' | 'ticket_kinds';
 /** What the AI can see in an enquiry, and what each is worth (apps/api .../setup/crm-setup.schema.ts). */
 export type AiSignal = 'saidNeed' | 'saidBudget' | 'saidWhen' | 'soon' | 'business' | 'askedPrice' | 'onlyLooking';
 export type CrmScoring = { points: Record<AiSignal, number>; hotFrom: number; warmFrom: number };
@@ -68,6 +71,9 @@ export type CrmSetup = {
   shopSeesAll: boolean;
   customerMoney: boolean;
   cleanup: { closedLeadMonths: number | null };
+  service: { hours: Record<CrmPriority, number> };
+  /** People who may get an offer by email in 24 hours. */
+  emailOffers: { aDay: number };
   ownerMay: OwnerMay[];
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean; campaignRate: number | null; campaignsADay: number };
@@ -84,7 +90,7 @@ export type CrmSetup = {
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights' | 'serviceDesk' | 'articles' | 'leadCampaigns' | 'emailCampaigns' | 'automationEmails' | 'series' | 'siteChat';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */
@@ -105,7 +111,7 @@ export type AiUse = { shop: string; checks: number; costMicros: number };
 /** A filled-in setup for a kind of business. */
 export type CrmPack = { key: string; name: string; version: number };
 /** `customerGroups`: the ones a new customer can be put into. `templates`: the messages the AI may write first. */
-export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[]; connections: string[]; aiUse: AiUse[]; packs: CrmPack[] };
+export type SetupOverview = SetupState & { shops: CrmShop[]; customerGroups: CustomerGroup[]; templates: { id: string; title: string }[]; connections: string[]; emailTemplates: { id: string; name: string }[]; aiUse: AiUse[]; packs: CrmPack[] };
 
 export type SampleLead = { shopId?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 export type SampleResult = { goesTo: string[] | null; rule: number | null; qualified: boolean; missing: string[] };

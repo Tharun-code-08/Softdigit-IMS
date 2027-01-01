@@ -147,7 +147,7 @@ type Document = { id: string; number: string; status: string; total: string | nu
 export type CustomerParts = {
   leads: { open: number } & Part<{ id: string; need: string; statusKey: string; statusKind: StatusKind; createdAt: string; nextFollowUpAt: string | null; person: string; owner: string | null }>;
   deals: ({ open: number; worth: string | null } & Part<{ id: string; title: string; pipelineKey: string; stageKey: string; stageKind: StageKind; value: string | null; createdAt: string; owner: string | null }>) | null;
-  chats: Part<{ id: string; state: string; channel: 'WHATSAPP' | 'EMAIL'; lastMessageAt: string; handedOver: boolean; owner: string | null }> | null;
+  chats: Part<{ id: string; state: string; channel: 'WHATSAPP' | 'EMAIL' | 'WEBSITE'; lastMessageAt: string; handedOver: boolean; owner: string | null }> | null;
   quotations: Part<Document> | null;
   orders: Part<Document> | null;
   complaints: ({ open: number } & Part<{ id: string; text: string; state: string; createdAt: string }>) | null;
@@ -180,9 +180,10 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'service';
+export type Priority = 'URGENT' | 'HIGH' | 'NORMAL' | 'LOW';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
-export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
+export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created' | 'by_hand';
 export type ConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
 export type Condition = { field: ConditionField; is: 'equals' | 'not' | 'at_least' | 'empty' | 'filled'; value: string };
 export type ActionStep =
@@ -194,6 +195,7 @@ export type ActionStep =
   | { kind: 'do'; action: 'points'; points: number }
   | { kind: 'do'; action: 'approval'; approverId: string; text: string }
   | { kind: 'do'; action: 'message'; templateId: string }
+  | { kind: 'do'; action: 'email'; templateId: string; purpose: 'PROMOTION' | 'SERVICE' }
   | { kind: 'do'; action: 'webhook'; connection: string; path: string };
 export type AutomationStep =
   | { kind: 'wait'; minutes: number; workingHours: boolean }
@@ -202,7 +204,7 @@ export type AutomationStep =
   | { kind: 'stop' }
   | ActionStep;
 export type Automation = { key: string; name: string; active: boolean; trigger: { type: TriggerType; to: string }; when: Condition[]; steps: AutomationStep[]; activeSince: string | null };
-export type AutomationChoices = { people: Named[]; templates: { id: string; title: string }[]; connections: string[] };
+export type AutomationChoices = { people: Named[]; templates: { id: string; title: string }[]; connections: string[]; emailTemplates?: { id: string; name: string }[] };
 export type AutomationPreview = { starts: boolean; because: string[]; steps: string[] };
 export type RunState = 'RUNNING' | 'WAITING' | 'APPROVAL' | 'DONE' | 'STOPPED' | 'FAILED';
 export type AutomationRun = {
@@ -221,6 +223,8 @@ export type SetupDocument = {
   shopSeesAll: boolean;
   customerMoney: boolean;
   cleanup: { closedLeadMonths: number | null };
+  /** Hours the company is at work until a ticket has to be solved. */
+  service: { hours: Record<Priority, number> };
   ownerMay: SetupPart[];
   /** What of the CRM is on for this company. */
   features: Record<CrmFeature, boolean>;
@@ -236,7 +240,7 @@ export type SetupDocument = {
   dashboardBoxes: ReportKey[];
   automations: Automation[];
 };
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights' | 'serviceDesk' | 'articles' | 'leadCampaigns' | 'emailCampaigns' | 'automationEmails' | 'series' | 'siteChat';
 
 export type StageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */
@@ -374,7 +378,7 @@ export type ChatRow = {
   id: string;
   name: string;
   phone: string;
-  channel: 'WHATSAPP' | 'EMAIL';
+  channel: 'WHATSAPP' | 'EMAIL' | 'WEBSITE';
   state: ChatState;
   labels: string[];
   owner: Named | null;
@@ -415,7 +419,7 @@ export type QuickReply = { id: string; title: string; body: string; shopId: stri
 
 // ── reports ─────────────────────────────────────────────────────────────────
 
-export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups';
+export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups' | 'tickets' | 'ticket_kinds';
 export type ReportInfo = { key: ReportKey; title: string; formula: string; periodic: boolean };
 export type Report = {
   key: ReportKey; title: string; formula: string; from: string | null; to: string | null; asOf: string; note: string | null;
@@ -424,7 +428,7 @@ export type Report = {
   noteOpens?: { row: string; column: string } | null;
   rows: { key: string; label: string; money: boolean; values: Record<string, number | null> }[];
 };
-export type ReportRecords = { total: number; page: number; limit: number } & ({ of: 'leads'; items: Lead[] } | { of: 'deals'; items: Deal[] });
+export type ReportRecords = { total: number; page: number; limit: number } & ({ of: 'leads'; items: Lead[] } | { of: 'deals'; items: Deal[] } | { of: 'tickets'; items: { id: string; number: number | null; name: string; text: string; owner: string | null; dueAt: string | null }[] });
 export type CrmCalendar = {
   month: string;
   timeZone: string;

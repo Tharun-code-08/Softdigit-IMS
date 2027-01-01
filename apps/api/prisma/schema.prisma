@@ -833,6 +833,8 @@ model Company {
   crmTasks              CrmTask[]
   crmDealContacts       CrmDealContact[]
   crmEmailTemplates     CrmEmailTemplate[]
+  crmSiteChats          CrmSiteChat[]
+  crmArticles           CrmArticle[]
   crmErasures           CrmErasure[]
   crmErasedPoints       CrmErasedPoint[]
   crmImports            CrmImport[]
@@ -1287,6 +1289,7 @@ model Shop {
   crmPeriods       CrmPeriod[]
   crmDeals         CrmDeal[]
   crmTasks         CrmTask[]
+  crmSiteChats     CrmSiteChat[]
   crmSegments      CrmSegment[]
   crmCampaigns     CrmCampaign[]
   crmCareRules     CrmCareRule[]
@@ -4158,6 +4161,7 @@ enum AlertType {
   LEAD_AUTOMATION
   CRM_MENTION
   CRM_TASK
+  CRM_TICKET
 }
 
 model Customer {
@@ -16689,6 +16693,7 @@ enum CommentedRecordType {
   DELIVERY_NOTE
   LEAD
   DEAL
+  TICKET
 }
 
 enum RecordAttachmentState {
@@ -16927,6 +16932,7 @@ model CrmContact {
   deals          CrmDeal[]
   dealRoles      CrmDealContact[]
   tasks          CrmTask[]
+  complaints     CrmComplaint[]
 
   @@index([companyId, shopId, personId])
   @@index([personId])
@@ -17027,7 +17033,8 @@ model CrmEmailTemplate {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  campaigns CrmCampaign[]
 
   @@index([companyId, name])
   @@map("crm_email_templates")
@@ -17150,6 +17157,7 @@ model CrmLead {
   runs         CrmAutomationRun[]
   referral     CrmReferral?
   tasks        CrmTask[]
+  campaignMessages CrmCampaignRecipient[]
 
   @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
@@ -17341,6 +17349,8 @@ model CrmImport {
 enum CrmInboxChannel {
   WHATSAPP
   EMAIL
+  /// The chat box on the shop's own website.
+  WEBSITE
 }
 
 enum CrmPeriodState {
@@ -17379,10 +17389,12 @@ model CrmConversation {
   id            String          @id @default(uuid()) @db.Uuid
   companyId     String          @map("company_id") @db.Uuid
   channel       CrmInboxChannel
-  /// The company's side: Meta's phone number id.
+  /// The company's side: Meta's phone number id, or the id of the chat box on a website.
   account       String
-  /// The person's side: the number in E.164.
+  /// The person's side: the number in E.164, or for a website chat an id of its own that says nothing of the person.
   address       String
+  /// Website chats only: SHA-256 of the token that only the visitor's browser has.
+  visitorHash   String?         @unique @map("visitor_hash")
   personId      String          @map("person_id") @db.Uuid
   /// The name the person shows on WhatsApp.
   profileName   String?         @map("profile_name")
@@ -17438,6 +17450,7 @@ model CrmPeriod {
   contact      CrmContact?     @relation(fields: [contactId], references: [id], onDelete: SetNull)
   lead         CrmLead?        @relation(fields: [leadId], references: [id], onDelete: SetNull)
   messages     CrmMessage[]
+  complaints   CrmComplaint[]
 
   @@index([companyId, shopId, state, lastMessageAt])
   @@index([companyId, ownerId, state])
@@ -17862,17 +17875,25 @@ model CrmSegment {
   @@map("crm_segments")
 }
 
-/// One approved WhatsApp message to a group of customers who agreed to offers.
+/// One approved WhatsApp message, or one email, to a group of customers or open leads who agreed to offers.
 model CrmCampaign {
   id           String    @id @default(uuid()) @db.Uuid
   companyId    String    @map("company_id") @db.Uuid
   shopId       String    @map("shop_id") @db.Uuid
   name         String
   segmentId    String?   @map("segment_id") @db.Uuid
+  /// WHATSAPP | EMAIL
+  channel      String    @default("WHATSAPP")
   templateId   String?   @map("template_id") @db.Uuid
+  emailTemplateId String? @map("email_template_id") @db.Uuid
+  /// Of an email: what was approved, so that changing the template later changes nothing of it.
+  subject      String?
+  body         String?
+  /// When it is to start. Empty: at once.
+  startAt      DateTime? @map("start_at") @db.Timestamptz(6)
   /// For how many days after the message a sale counts as its result.
   windowDays   Int       @default(30) @map("window_days")
-  /// DRAFT | RUNNING | STOPPED | DONE
+  /// DRAFT | SCHEDULED | RUNNING | STOPPED | DONE
   state        String    @default("DRAFT")
   stopReason   String?   @map("stop_reason")
   /// What the group was when it was approved, what a message cost, and how many people were on the list.
@@ -17890,10 +17911,12 @@ model CrmCampaign {
   shop       Shop                   @relation(fields: [shopId], references: [id], onDelete: Cascade)
   segment    CrmSegment?            @relation(fields: [segmentId], references: [id], onDelete: SetNull)
   template   CrmWaTemplate?         @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  emailTemplate CrmEmailTemplate?   @relation(fields: [emailTemplateId], references: [id], onDelete: SetNull)
   recipients CrmCampaignRecipient[]
 
   @@index([companyId, shopId, createdAt])
   @@index([state])
+  @@index([emailTemplateId])
   @@map("crm_campaigns")
 }
 
@@ -17984,11 +18007,28 @@ model CrmFeedback {
   @@map("crm_feedback")
 }
 
+/// A complaint, and with the service desk on any other ticket: a question, a repair, a delivery that went wrong.
 model CrmComplaint {
   id          String    @id @default(uuid()) @db.Uuid
   companyId   String    @map("company_id") @db.Uuid
   shopId      String    @map("shop_id") @db.Uuid
-  customerId  String    @map("customer_id") @db.Uuid
+  /// Empty for somebody who is no customer yet: then `contactId` says who it is.
+  customerId  String?   @map("customer_id") @db.Uuid
+  contactId   String?   @map("contact_id") @db.Uuid
+  /// The chat or the mail it was made from.
+  periodId    String?   @map("period_id") @db.Uuid
+  /// Counted for each company. Empty on rows written by a program that does not know it.
+  number      Int?
+  /// COMPLAINT | QUESTION | REPAIR | RETURN | DELIVERY | OTHER
+  kind        String    @default("COMPLAINT")
+  /// URGENT | HIGH | NORMAL | LOW
+  priority    String    @default("NORMAL")
+  /// By when it has to be solved. Empty while the service desk is off, and on tickets from before it.
+  dueAt       DateTime? @map("due_at") @db.Timestamptz(6)
+  /// Since when the deadline counts, when it was opened again. Empty: since it was written down.
+  openedAt    DateTime? @map("opened_at") @db.Timestamptz(6)
+  /// When the manager was told that it is late: once for each deadline.
+  raisedAt    DateTime? @map("raised_at") @db.Timestamptz(6)
   /// Set when a bad answer to a feedback question made it.
   feedbackId  String?   @unique @map("feedback_id") @db.Uuid
   text        String
@@ -17997,15 +18037,23 @@ model CrmComplaint {
   ownerId     String?   @map("owner_id") @db.Uuid
   solution    String?
   solvedAt    DateTime? @map("solved_at") @db.Timestamptz(6)
+  /// What the customer said when asked whether it was solved.
+  customerNote String?  @map("customer_note")
   createdById String?   @map("created_by_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  customer Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer Customer?    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  contact  CrmContact?  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  period   CrmPeriod?   @relation(fields: [periodId], references: [id], onDelete: SetNull)
   feedback CrmFeedback? @relation(fields: [feedbackId], references: [id], onDelete: SetNull)
 
+  @@unique([companyId, number])
   @@index([companyId, shopId, state, createdAt])
+  @@index([companyId, state, dueAt])
+  @@index([contactId])
+  @@index([periodId])
   @@map("crm_complaints")
 }
 
@@ -18035,8 +18083,10 @@ model CrmCampaignRecipient {
   careItemId  String?   @map("care_item_id") @db.Uuid
   shopId      String    @map("shop_id") @db.Uuid
   customerId  String?   @map("customer_id") @db.Uuid
+  /// Of a campaign to open leads.
+  leadId      String?   @map("lead_id") @db.Uuid
   name        String
-  /// The number in E.164.
+  /// The number in E.164, or the email address in small letters.
   address     String
   /// QUEUED | SENDING | SENT | SKIPPED | FAILED | UNKNOWN
   state       String    @default("QUEUED")
@@ -18058,6 +18108,7 @@ model CrmCampaignRecipient {
   campaign CrmCampaign? @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   careItem CrmCareItem? @relation(fields: [careItemId], references: [id], onDelete: Cascade)
   customer Customer?    @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  lead     CrmLead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
 
   @@unique([campaignId, address])
   @@unique([companyId, externalId])
@@ -18066,6 +18117,7 @@ model CrmCampaignRecipient {
   @@index([companyId, claimedAt])
   @@index([customerId, sentAt])
   @@index([careItemId])
+  @@index([leadId])
   @@map("crm_campaign_recipients")
 }
 
@@ -18115,4 +18167,49 @@ model CrmAutomationStep {
   @@unique([runId, seq])
   @@index([companyId, state])
   @@map("crm_automation_steps")
+}
+
+/// A chat box for the shop's own website. It works only on the addresses in `origins`.
+model CrmSiteChat {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  shopId      String   @map("shop_id") @db.Uuid
+  name        String
+  /// In the address of the box.
+  publicKey   String   @unique @map("public_key")
+  active      Boolean  @default(false)
+  /// Six hex digits with a #.
+  colour      String   @default("#1d4ed8")
+  greeting    String
+  /// What a visitor ticks before the first message.
+  consent     String
+  /// Web addresses such as https://www.shop.in, without a path.
+  origins     String[] @default([])
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop    Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([shopId])
+  @@map("crm_site_chats")
+}
+
+/// What staff look up while they answer somebody: a title, the text and labels. Only staff read it.
+model CrmArticle {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  title       String
+  body        String
+  labels      String[] @default([])
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, title])
+  @@map("crm_articles")
 }
