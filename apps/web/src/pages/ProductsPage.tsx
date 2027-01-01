@@ -41,7 +41,6 @@ import {
   type ProductFormShape,
 } from '@/components/products/product-form';
 import { normalizeUom, uomOptionsFor } from '@/components/products/uom';
-import { downloadProductImportTemplate } from '@/lib/product-import-template';
 import {
   buildProductCategoryEntry,
   useProductCategories,
@@ -1397,7 +1396,7 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
     const sampleLocation = importStorageLocations.find(
       (loc) => loc.isActive && (!sampleShopId || loc.shopId === sampleShopId),
     );
-    void downloadProductImportTemplate({
+    const options = {
       blanksAllowed: guestHouse,
       fixedShopNumber: fixedShop,
       sampleShopNumber,
@@ -1414,7 +1413,10 @@ export function ProductsPage({ createOnly = false }: { createOnly?: boolean }) {
           isActive: loc.isActive,
         };
       }),
-    })
+    };
+    // Loaded on the click: few people need it, and this page's file is part of nearly every page.
+    void import('@/lib/product-import-template')
+      .then(({ downloadProductImportTemplate }) => downloadProductImportTemplate(options))
       .then(() => toast.success('Template downloaded — fill the Products sheet (see Storage Locations sheet for codes)'))
       .catch((error: unknown) => toast.error(getApiErrorMessage(error, 'Could not build the template')));
   };
