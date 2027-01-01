@@ -5,14 +5,17 @@ import { answeredText, answerStatus, answerToDo, bankStatus, bankToDo } from '@/
 import type { NoticePerson } from '@/lib/hr/notice-types';
 import { spacing } from '@/theme';
 
-/** What a person answered to the version in force and about the bank account, and which version they answered last. "Read" is what they said, and it is never called consent. */
-export function HrNoticeAnswers({ person }: { person: NoticePerson }) {
+/**
+ * What a person answered to the version in force and about the bank account, and which version they answered last. "Read" is what
+ * they said, and it is never called consent. `title`: on a page that says of which day the notice is.
+ */
+export function HrNoticeAnswers({ person, title = 'Notice' }: { person: NoticePerson; title?: string }) {
   const toDo = answerToDo(person);
   const ofBank = bankToDo(person);
   return (
     <>
       <View style={styles.part}>
-        <Muted>Notice</Muted>
+        <Muted>{title}</Muted>
         <HrStatus status={answerStatus(person)} />
         <HrText tone="muted">{answeredText(person)}</HrText>
         {toDo ? <HrText>{toDo}</HrText> : null}

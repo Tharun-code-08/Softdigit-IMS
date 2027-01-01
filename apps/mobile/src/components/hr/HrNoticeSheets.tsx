@@ -10,7 +10,7 @@ import { useHrForm } from '@/hooks/use-hr-form';
 import { companyToday } from '@/lib/hr/clock';
 import { publishRequest, signedOnPaperRequest, takeBackNoticeRequest } from '@/lib/hr/notice-requests';
 import {
-  BANK_CHOICES, bankTextChanged, isNothingSigned, lastFirstDay, NOTICE_WORDS, otherVersionText, paperAnswer, paperStart, takeBackNoticeText, versionOptions, type PaperForm,
+  BANK_CHOICES, bankTextChanged, lastFirstDay, NOTICE_WORDS, otherVersionText, paperAnswer, paperProblems, paperStart, takeBackNoticeText, versionOptions, type PaperForm,
 } from '@/lib/hr/notice-text';
 import type { NoticeDraft, NoticePerson, PublishedNotice } from '@/lib/hr/notice-types';
 import { STILL_SENDING } from '@/lib/hr/save-problem';
@@ -74,8 +74,7 @@ export function HrPaperSheet({ person, versions, sender, onClose }: Sending & { 
   const other = otherVersionText(versions, values.noticeId, today);
   const words = NOTICE_WORDS.PAPER;
   async function save() {
-    const isSaved = await form.submit(values.signedOn ? {} : { signedOn: 'Choose the day on the paper.' }, async () => {
-      if (isNothingSigned(values)) return words.nothing;
+    const isSaved = await form.submit(paperProblems(values, today), async () => {
       const sent = await sender.send<unknown>([person.employeeId], signedOnPaperRequest(paperAnswer(person.employeeId, values)));
       if (!sent) return STILL_SENDING;
     });

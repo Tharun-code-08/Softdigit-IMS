@@ -8,6 +8,7 @@ import { subscribeToNotifications, setupNotifications, registerPushToken } from 
 import { afterTapWords, needsWorkspaceSwitch, pushFromElsewhere, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
 import { isHrLink } from '@/lib/hr/hr-links';
 import { hrKeys } from '@/lib/hr/hr-keys';
+import { openHrWebsite } from '@/lib/hr/open-page';
 import { switchWorkspace } from '@/lib/session';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { useAuthStore } from '@/store/authStore';
@@ -150,6 +151,8 @@ export function useNotificationListener() {
           router.push((target.route ?? '/notifications') as Href);
           const words = afterTapWords(target.route, switchedTo);
           if (words) showToast(words, 'info');
+          // A part of HR that this app does not have: the inbox stays below it.
+          if (!target.route && typeof data.deepLink === 'string' && isHrLink(data.deepLink)) openHrWebsite(data.deepLink);
         })();
       },
     });

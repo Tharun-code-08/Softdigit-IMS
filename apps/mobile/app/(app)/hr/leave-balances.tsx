@@ -35,6 +35,12 @@ function Balances({ start: { from } }: { start: LeaveStart }) {
   const { asked, change, isFiltered, showAll } = useHrAddress(ADDRESS);
   const { search, shop } = asked;
   const list = useHrLeaveBalances({ search, shopId: shop });
+  const above = (
+    <View style={styles.header}>
+      {companyToday() < from ? <HrSheetText tone="info">{beforeStartText(from)}</HrSheetText> : null}
+      <Button label="Import opening balances" icon="download-outline" variant="ghost" size="sm" fullWidth={false} onPress={() => openHrAddress(IMPORT_OPENING)} />
+    </View>
+  );
   return (
     <>
       <HrLeaveTabs tab="/hr/leave/balances" shop={shop} />
@@ -45,16 +51,12 @@ function Balances({ start: { from } }: { start: LeaveStart }) {
         search={{ value: search, placeholder: 'Search people', onSearch: (typed) => change({ search: typed }) }}
         isFiltered={isFiltered}
         onShowAll={showAll}
-        header={
-          <View style={styles.header}>
-            {companyToday() < from ? <HrSheetText tone="info">{beforeStartText(from)}</HrSheetText> : null}
-            <Button label="Import opening balances" icon="download-outline" variant="ghost" size="sm" fullWidth={false} onPress={() => openHrAddress(IMPORT_OPENING)} />
-          </View>
-        }
+        header={above}
         empty={{ icon: 'people-outline', title: 'Nobody found', message: 'Nobody works here yet.' }}
         renderItem={(person) => <Person person={person} />}
       >
         <HrShopFilter area="attendance" value={shop ?? ''} onChange={(next) => change({ shop: next })} />
+        {list.view === 'empty' ? above : null}
       </HrList>
     </>
   );

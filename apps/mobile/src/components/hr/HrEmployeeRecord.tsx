@@ -10,9 +10,10 @@ import { Button } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrAttendanceOn } from '@/hooks/use-hr-approvals';
 import { useEmployeeDocuments } from '@/hooks/use-hr-documents';
-import { useAccountsOfPerson, useNoticeOn, usePayStart } from '@/hooks/use-hr-employee-facts';
+import { useAccountsOfPerson, usePayStart } from '@/hooks/use-hr-employee-facts';
 import { useEmployeeJob } from '@/hooks/use-hr-employees';
 import { useShowsLogin, useStaffLogin } from '@/hooks/use-hr-logins';
+import { useHrNoticeOn } from '@/hooks/use-hr-notice';
 import { useHrLeaveOn, useHrSettingKeys } from '@/hooks/use-hr-setup';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { jobFacts, ownRecordNote, PAY_HIDDEN_NOTE, personalFacts, recordRights } from '@/lib/hr/employee-record';
@@ -79,10 +80,10 @@ function Pages({ employee, job, login, documents, sees: { canChange, canEdit, ca
   const hasSalary = !!usePayStart(canSeePay).data && canSeePay;
   const leave = useHrLeaveOn(canEdit);
   const attendance = useHrAttendanceOn();
-  const notice = useNoticeOn(canChange);
+  const notice = useHrNoticeOn(canChange);
   const state = login.data?.state;
   const hasLogin = useShowsLogin(id, canChange) === true;
-  const hasLoginPage = hasLogin || attendance.data === true || attendance.isError || notice.data?.available === true;
+  const hasLoginPage = hasLogin || attendance.data === true || attendance.isError || notice.data === true;
   const rows: (HomeRow | false)[] = [
     canChange && (!!job.data || job.isError) && { title: 'Job history', to: to('job') },
     canEdit && leave.data?.available === true && leave.data.from !== null && { title: 'Leave', to: to('leave') },

@@ -9,8 +9,12 @@ export const ROSTER_TABS = [
 ] as const;
 export type RosterTab = (typeof ROSTER_TABS)[number]['address'];
 
+/** For somebody who can look and not add one. */
+const LISTED_HERE = 'They are listed here once somebody adds one.';
+
 export const ROSTER_WORDS = {
   about: 'Who works which shift.',
+  onlyOwnerAndHr: 'Only the Owner and HR can change this.',
   nobodyHere: { title: 'Nobody works here in this week', message: 'Choose another week, or add employees first.' },
   everybodyHasShop: { title: 'Everybody has a shop', message: 'People without a shop are listed here.' },
   nobodyAtShop: { title: 'Nobody works at this shop', message: 'Choose another shop to see its roster.' },
@@ -33,6 +37,7 @@ export const SHIFT_WORDS = {
   none: 'No shifts yet',
   noneInUse: 'No shifts in use',
   addOne: 'Add a shift with its start and end times.',
+  listedHere: LISTED_HERE,
   showArchived: 'Show archived shifts',
   forEveryShop: 'Used by every shop',
   editHours: 'To change the hours, use “Change the times”.',
@@ -46,6 +51,7 @@ export const SHIFT_WORDS = {
 export const HOLIDAY_WORDS = {
   about: 'A holiday is not counted as leave and needs no check-in.',
   addThem: 'Add them before the year starts, so leave is counted correctly.',
+  listedHere: LISTED_HERE,
   reason: 'The day is in the past, so the paid days change. The reason stands in the change history.',
   removeOver: 'It becomes a working day after all, so the paid days of that time change.',
   removeComing: 'It becomes a working day again. People on the roster will need to check in, and leave on this day will be counted.',

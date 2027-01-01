@@ -17,15 +17,18 @@ import { HrShopFilter } from '@/components/hr/HrShopField';
 import { HrMonthField } from '@/components/hr/HrSteppers';
 import { Button, EmptyState, Screen } from '@/components/ui';
 import { useHrAddress } from '@/hooks/use-hr-address';
-import { useHrLeaveCalendar, wholeList } from '@/hooks/use-hr-leave';
+import { useHrLeaveCalendar } from '@/hooks/use-hr-leave';
+import { useWholeList } from '@/hooks/use-whole-list';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { ID, MONTH } from '@/lib/hr/address';
 import { companyToday } from '@/lib/hr/clock';
 import { addMonths, formatDay } from '@/lib/hr/dates';
+import { employeePath } from '@/lib/hr/hr-links';
 import { awayPage } from '@/lib/hr/hr-pages';
 import { calendarDays, dayLines, MARK_TEXT, personMonth } from '@/lib/hr/leave-calendar';
 import { leavePath } from '@/lib/hr/leave-tabs';
 import type { CalendarRow } from '@/lib/hr/leave-types';
+import { openHrAddress } from '@/lib/hr/open-page';
 import { colors, spacing } from '@/theme';
 
 /** Who is on leave in one month, also in one that lies ahead: by day, or person by person. */
@@ -40,6 +43,7 @@ export default function HrLeaveCalendarScreen() {
 const ADDRESS = { month: MONTH, shop: ID, view: ['people'] } as const;
 /** Leave can be entered up to a year ahead. */
 const MONTHS_AHEAD = 12;
+const personId = ({ employeeId }: CalendarRow) => employeeId;
 const NOBODY = { icon: 'people-outline', title: 'Nobody works here in this month', message: 'Choose another month or another shop.' } as const;
 
 function Calendar() {
@@ -48,6 +52,7 @@ function Calendar() {
   const thisMonth = today.slice(0, 7);
   const { month = thisMonth, shop, view } = asked;
   const query = useHrLeaveCalendar({ month, shopId: shop });
+  const people = useWholeList(query, query.data ?? [], personId);
   return (
     <>
       <HrLeaveTabs tab="/hr/leave/calendar" shop={shop} />
@@ -55,7 +60,7 @@ function Calendar() {
       <HrShopFilter area="attendance" value={shop ?? ''} onChange={(next) => change({ shop: next })} />
       <FilterChips value={view ?? ''} onChange={(next) => change({ view: next })} options={[{ value: '', label: 'By day' }, { value: 'people', label: 'By person' }]} />
       {view ? (
-        <HrList list={wholeList(query, ({ employeeId }) => employeeId)} about="the leave calendar" part={`${month} ${shop}`} empty={NOBODY} renderItem={(row) => <PersonMonth row={row} />} />
+        <HrList list={people} about="the leave calendar" part={`${month} ${shop}`} empty={NOBODY} renderItem={(row) => <PersonMonth row={row} />} />
       ) : query.data === undefined ? (
         query.isError ? <ErrorState message={getApiErrorMessage(query.error, 'Could not load the leave calendar.')} onRetry={() => void query.refetch()} /> : <DetailSkeleton />
       ) : (
@@ -106,6 +111,7 @@ function PersonMonth({ row }: { row: CalendarRow }) {
       ))}
       {facts.map(({ label, value }) => <DetailField key={label} label={label} value={value} />)}
       {lines.length === 0 && facts.length === 0 ? <HrText tone="muted">Nothing in this month.</HrText> : null}
+      <Button label="Open the employee" icon="person-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open the employee ${row.name}`} onPress={() => openHrAddress(employeePath(row.employeeId))} />
     </HrFold>
   );
 }

@@ -9,8 +9,18 @@ export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
 /** In the order of a week on the roster. */
 export const FROM_MONDAY: readonly number[] = [1, 2, 3, 4, 5, 6, 0];
 
+/** The server searches for no longer text. */
+const MOST_SEARCHED = 100;
+
 /** The Monday of the week in the address. Anything that is no day gives this week. */
 export const weekIn = (address: string | undefined, today: string): string => mondayOf(address && isRealDay(address) ? address : today);
+
+/**
+ * What is searched for to find one person in the roster, which has no other way to ask for them: whoever has the same name comes
+ * too, so the row is then taken by its id. Of a name with more than one space in a row, which the server never finds, only the
+ * words before them.
+ */
+export const nameToSearch = (name: string): string => name.trim().split(/\s{2,}|[^\S ]/)[0].slice(0, MOST_SEARCHED);
 
 /** "General, Sunday off" */
 export function usualText({ shift, weeklyOffs }: Pick<UsualShift, 'shift' | 'weeklyOffs'>): string {

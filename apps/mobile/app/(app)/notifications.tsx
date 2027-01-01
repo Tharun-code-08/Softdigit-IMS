@@ -10,6 +10,8 @@ import { useDeleteNotification, useMarkAllRead, useMarkRead, useNotificationList
 import { countLabel, notificationRoute, OPENS_ON_WEBSITE, priorityLabel, priorityTone, type ServerNotification } from '@/lib/notification-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate, plainCodes } from '@/lib/format';
+import { isHrLink } from '@/lib/hr/hr-links';
+import { openHrWebsite } from '@/lib/hr/open-page';
 import { colors, spacing, typography } from '@/theme';
 
 /**
@@ -30,6 +32,7 @@ export default function NotificationsScreen() {
     if (!item.isRead) markRead.mutate(item.id);
     const route = notificationRoute(item);
     if (route) router.push(route as Href);
+    else if (item.deepLink && isHrLink(item.deepLink)) openHrWebsite(item.deepLink);
     else showToast(OPENS_ON_WEBSITE, 'info');
   }
 

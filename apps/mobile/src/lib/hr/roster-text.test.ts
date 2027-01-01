@@ -1,11 +1,16 @@
 import { expect, it } from 'vitest';
 import { ashaWeek, later, raviWeek, TODAY, usual } from './roster-fixtures';
-import { dayText, otherLinesText, otherUsualText, usualText, weekIn, weekText } from './roster-text';
+import { dayText, nameToSearch, otherLinesText, otherUsualText, usualText, weekIn, weekText } from './roster-text';
 
 it('the week in an address begins on its Monday, and anything that is no day gives this week', () => {
   expect(['2026-12-21', '2026-12-27', '2027-01-01', undefined, 'soon', '2026-02-31', '0002-01-01'].map((address) => weekIn(address, TODAY))).toEqual([
     '2026-12-21', '2026-12-21', '2026-12-28', '2026-12-21', '2026-12-21', '2026-12-21', '2026-12-21',
   ]);
+});
+
+it('one person is searched for by what the server can find of their name', () => {
+  expect(['Asha Rao', ' Asha Rao ', 'Asha  Rao', 'Asha\tRao'].map(nameToSearch)).toEqual(['Asha Rao', 'Asha Rao', 'Asha', 'Asha']);
+  expect(nameToSearch('a'.repeat(150))).toHaveLength(100);
 });
 
 it('a usual shift names its days off in the order of the week', () => {

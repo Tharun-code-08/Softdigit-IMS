@@ -11,8 +11,7 @@ import { HrTopButton } from '@/components/hr/HrTopButton';
 import { Button, Screen } from '@/components/ui';
 import { useHrAddress } from '@/hooks/use-hr-address';
 import { useHrSender } from '@/hooks/use-hr-answers';
-import { SETUP_CHANGES, useHrHolidays } from '@/hooks/use-hr-roster';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { SETUP_CHANGES, useHrHolidays, useHrMayPlan } from '@/hooks/use-hr-roster';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { ID } from '@/lib/hr/address';
 import { companyToday } from '@/lib/hr/clock';
@@ -24,7 +23,7 @@ import { HOLIDAY_WORDS } from '@/lib/hr/roster-words';
 export default function HrHolidaysScreen() {
   return (
     <Screen style={styles.screen}>
-      <HrAttendanceOnly>
+      <HrAttendanceOnly forReaders>
         <Holidays />
       </HrAttendanceOnly>
     </Screen>
@@ -35,7 +34,7 @@ const holidayId = ({ id }: Holiday) => id;
 
 function Holidays() {
   const today = companyToday();
-  const readOnly = useReadOnlyPlan();
+  const { mayPlan } = useHrMayPlan();
   const years = yearsAround(today);
   const thisYear = today.slice(0, 4);
   const { asked, change } = useHrAddress({ year: years.map(String), edit: ID }, ['year', 'edit']);
@@ -46,35 +45,45 @@ function Holidays() {
   const sender = useHrSender(SETUP_CHANGES);
   const [removing, setRemoving] = useState<Holiday | null>(null);
 
+  // A save sends all of a holiday, so the window starts only from holidays that were read after it was asked for. Once it is open it
+  // stays, also when a later reading fails.
+  const [askedAt, setAskedAt] = useState(() => Date.now());
+  const isRead = holidays.dataUpdatedAt >= askedAt;
+
   const showYear = (next: string, edit = '') => change({ year: next === thisYear ? '' : next, edit });
-  const edited = data?.holidays.find(({ id }) => id === asked.edit);
+  const edited = isRead ? data?.holidays.find(({ id }) => id === asked.edit) : undefined;
+  function edit(id: string) {
+    setAskedAt(Date.now());
+    change({ edit: id });
+    void holidays.refetch();
+  }
   const paid = data ? paidHolidaysText(data) : '';
 
   return (
     <>
-      <Stack.Screen options={{ headerRight: readOnly ? undefined : () => <HrTopButton label="Add holiday" icon="add" onPress={() => change({ edit: 'new' })} /> }} />
+      <Stack.Screen options={{ headerRight: mayPlan ? () => <HrTopButton label="Add holiday" icon="add" onPress={() => change({ edit: 'new' })} /> : undefined }} />
       <HrRosterTabs tab="/hr/roster/holidays" />
       <HrList
         list={list}
         part={String(year)}
         about="the holidays"
         header={<HrText tone="muted">{`${HOLIDAY_WORDS.about} ${paid}`}</HrText>}
-        empty={{ icon: 'star-outline', title: `No holidays in ${year} yet`, message: `${HOLIDAY_WORDS.addThem}\n\n${paid}` }}
-        renderItem={(holiday) => (readOnly ? (
-          <HrSection title={holiday.name}><HrText tone="muted">{holidayLines(holiday).join('\n')}</HrText></HrSection>
-        ) : (
+        empty={{ icon: 'star-outline', title: `No holidays in ${year} yet`, message: `${mayPlan ? HOLIDAY_WORDS.addThem : HOLIDAY_WORDS.listedHere}\n\n${paid}` }}
+        renderItem={(holiday) => (mayPlan ? (
           <HrFoldedRow title={holiday.name} text={holidayLines(holiday).join('\n')} facts={[]}>
-            <Button label="Edit" icon="create-outline" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Edit ${holiday.name}`} onPress={() => change({ edit: holiday.id })} />
+            <Button label="Edit" icon="create-outline" variant="secondary" size="sm" fullWidth={false} loading={holiday.id === asked.edit && !isRead && holidays.isFetching} accessibilityLabel={`Edit ${holiday.name}`} onPress={() => edit(holiday.id)} />
             <Button label="Remove" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Remove ${holiday.name}`} onPress={() => setRemoving(holiday)} />
           </HrFoldedRow>
+        ) : (
+          <HrSection title={holiday.name}><HrText tone="muted">{holidayLines(holiday).join('\n')}</HrText></HrSection>
         ))}
       >
         <FilterChips value={String(year)} onChange={(next) => showYear(next)} options={years.map((one) => ({ value: String(one), label: String(one) }))} />
       </HrList>
-      {data && !readOnly && (edited || asked.edit === 'new') ? (
+      {data && mayPlan && (edited || asked.edit === 'new') ? (
         <HrHolidaySheet key={asked.edit} holiday={edited ?? null} year={year} shops={data.shops} sender={sender} onSaved={(date) => showYear(date.slice(0, 4))} onClose={() => change({ edit: '' })} />
       ) : null}
-      {removing ? <HrRemoveHolidaySheet holiday={removing} sender={sender} onClose={() => setRemoving(null)} /> : null}
+      {mayPlan && removing ? <HrRemoveHolidaySheet holiday={removing} sender={sender} onClose={() => setRemoving(null)} /> : null}
     </>
   );
 }

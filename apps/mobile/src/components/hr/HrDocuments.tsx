@@ -10,6 +10,7 @@ import { Button, EmptyState } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrSender } from '@/hooks/use-hr-answers';
 import { DOCUMENTS_CHANGED, useEmployeeDocuments, useOpenDocument } from '@/hooks/use-hr-documents';
+import { isInSight, useForgetOutOfSight } from '@/hooks/use-out-of-sight';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { companyToday } from '@/lib/hr/clock';
@@ -38,13 +39,15 @@ export function HrDocuments({ employee }: { employee: Employee }) {
   const { opening, open } = useOpenDocument(id);
   const [asking, setAsking] = useState<Asking | null>(null);
   const close = () => setAsking(null);
+  // A scan was opened with a code. What is typed in the other windows stays.
+  useForgetOutOfSight(() => setAsking((now) => (now?.what === 'PICTURE' ? null : now)));
   const { data: documents } = query;
   const mayChange = canEdit && !isOwn && !readOnly;
   const left = hasLeft(employee, companyToday());
 
   async function show(document: EmployeeDocument) {
     const file = await open(document);
-    if (file) setAsking({ what: 'PICTURE', title: documentName(document), file });
+    if (file && isInSight()) setAsking({ what: 'PICTURE', title: documentName(document), file });
   }
   const add = () => setAsking({ what: 'ADD', replaces: null });
 

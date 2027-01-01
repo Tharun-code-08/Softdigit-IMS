@@ -10,8 +10,8 @@ import { HrText } from '@/components/hr/HrParts';
 import { Button } from '@/components/ui';
 import type { HrSender } from '@/hooks/use-hr-answers';
 import { useHrExport } from '@/hooks/use-hr-export';
-import { wholeList } from '@/hooks/use-hr-leave';
 import { fetchHrClosedPeople, useHrClosedPeople, useHrOpenLines } from '@/hooks/use-hr-months';
+import { useWholeList } from '@/hooks/use-whole-list';
 import { companyToday } from '@/lib/hr/clock';
 import { formatDay, formatDayShort } from '@/lib/hr/dates';
 import { attendanceExported } from '@/lib/hr/export-record';
@@ -68,12 +68,13 @@ export function HrOpenLines({ month, shopId, isInFront, head, kind, onKind, foot
   );
 }
 
+const personId = ({ employeeId }: ClosedPerson) => employeeId;
 /** What stands in a closed month, person by person, and the days that were changed after it was paid. */
 export function HrClosedPeople({ month, shopId, isInFront, head, mayChange, sender }: Props & { mayChange: boolean; sender: HrSender }) {
   const query = useHrClosedPeople({ month, shopId }, isInFront);
   const { exporting, exportList } = useHrExport();
   const [takingBack, setTakingBack] = useState<{ day: PaidDay; name: string } | null>(null);
-  const list = wholeList(query, ({ employeeId }) => employeeId);
+  const list = useWholeList(query, query.data ?? [], personId);
   const share = () =>
     exportList<ClosedPerson>({
       rows: () => fetchHrClosedPeople({ month, shopId }),

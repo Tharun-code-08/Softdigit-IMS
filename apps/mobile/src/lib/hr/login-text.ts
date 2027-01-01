@@ -106,6 +106,8 @@ export const OWN_LOGIN = 'This is your own login. Only the Owner can invite you,
 export const HIDDEN_LOGIN = 'The pay of this person is hidden. Only the Owner can invite them, show a code or unblock the login.';
 export const INVITED_ONE = 'Invited. Ask the person to install the app and sign in with this number.';
 export const NUMBER_UPDATED = 'Number of the login updated';
+/** For whoever has left the page before the code came. */
+export const CODE_NOT_SHOWN = 'The one-time code was not shown, because another page was open. Go back and show a new one.';
 export const NO_MESSAGE_SENT = 'No text message is sent yet, so please tell them.';
 
 /** After an invitation, one line for each person who was not invited. */

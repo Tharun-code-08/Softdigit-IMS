@@ -12,6 +12,8 @@ import { shortDay } from '@/lib/hr/shift-text';
 export type RosterActions = {
   openDay: (row: RosterRow, day: RosterDay) => void;
   changeUsual: (row: RosterRow) => void;
+  /** Whose usual shift is on its way, for the window that `changeUsual` opens. */
+  reading: string | null;
   takeBack: (row: RosterRow, usual: UsualShift) => void;
 };
 
@@ -39,7 +41,7 @@ export function HrRosterRow({ row, today, day, isAlone, actions }: { row: Roster
         );
       })}
       <HrButtons>
-        {actions ? <Button label="Change the usual shift" icon="calendar-outline" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Change the usual shift of ${name}`} onPress={() => actions.changeUsual(row)} /> : null}
+        {actions ? <Button label="Change the usual shift" icon="calendar-outline" variant="secondary" size="sm" fullWidth={false} loading={actions.reading === row.employeeId} disabled={actions.reading !== null} accessibilityLabel={`Change the usual shift of ${name}`} onPress={() => actions.changeUsual(row)} /> : null}
         <Button label="Open the employee" icon="person-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open the employee ${name}`} onPress={() => openHrAddress(employeePath(row.employeeId))} />
       </HrButtons>
     </>

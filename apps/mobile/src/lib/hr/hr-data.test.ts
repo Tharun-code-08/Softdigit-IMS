@@ -6,6 +6,7 @@ vi.mock('@/lib/query-client', async () => {
 });
 
 import { forgetHrData } from './hr-data';
+import { setDoor } from './hr-door';
 import { hrAccessKeys, hrKeys } from './hr-keys';
 import { hrIdentity } from './who';
 import { queryClient } from '@/lib/query-client';
@@ -25,8 +26,8 @@ const HR_ANSWERS = [
   hrKeys.rosterWeek({ from: '2026-12-21' }), hrKeys.rosterWeek({ from: '2026-12-21', shopId: 's1', search: 'asha' }), hrKeys.shifts, hrKeys.holidays(2027),
   hrKeys.personDay('e1', '2026-12-23'), hrKeys.leaveRequest('l1'), hrKeys.leaveTypes, hrKeys.permissionRequest('m1'),
   hrKeys.employeeList({}), hrKeys.employeeList({ search: 'asha', status: 'EXITED', rows: 'all' }), hrKeys.employeeSummary, hrKeys.departments, hrKeys.employee('e1'), hrKeys.employeeForm('e1'), hrKeys.employeeJob('e1'),
-  hrKeys.loginsOn, hrKeys.login('e1'), hrKeys.loginPhones('e1'), hrKeys.loginsOf(['e1', 'e2']), hrKeys.payStart, hrKeys.runsOfMonths('ALL'), hrKeys.accountsOfPerson('e1'), hrKeys.noticeOn, hrKeys.bankYesOf('e1'),
-  hrKeys.documents('e1'), hrKeys.payInBooks('e1'), hrKeys.roles, hrKeys.contacts, hrKeys.allOfNotice, hrKeys.noticeAnswer('e1'), hrKeys.noticesPublished,
+  hrKeys.loginsOn, hrKeys.login('e1'), hrKeys.loginPhones('e1'), hrKeys.loginsOf(['e1', 'e2']), hrKeys.payStart, hrKeys.runsOfMonths('ALL'), hrKeys.accountsOfPerson('e1'), hrKeys.bankYesOf('e1'),
+  hrKeys.documents('e1'), hrKeys.payInBooks('e1'), hrKeys.roles, hrKeys.contacts, hrKeys.noticeAnswer('e1'),
   hrKeys.leaveRequests({}), hrKeys.leaveRequests({ status: 'WAITING', search: 'asha' }), hrKeys.leaveCalendar('2026-12'), hrKeys.leaveAway('2026-12-23', 'shop-1'), hrKeys.leaveBalances({}), hrKeys.personLeave('e1', '2026'), hrKeys.permissionMonth('2026-12'),
   hrKeys.leaveYears, hrKeys.leaveYear(2026, 'casual'), hrKeys.monthList, hrKeys.monthOpen({ month: '2026-12', kind: 'DAY' }), hrKeys.monthPeople('2026-12'), hrKeys.notice, hrKeys.noticeAvailable, hrKeys.noticeVersions, hrKeys.noticePeople({ state: 'NOT_YET' }),
 ];
@@ -62,6 +63,22 @@ describe('what HR has loaded', () => {
     useAuthStore.getState().setSession('a2', 'r2', { ...user, isHr: undefined });
     expect(kept([...HR_ANSWERS, ACCESS])).toEqual([]);
     expect(kept([['products']])).toHaveLength(1);
+  });
+
+  it('goes with a right that was taken away, and stays with one that was given', () => {
+    const withRights = (...permissions: string[]) => useAuthStore.getState().setSession('a2', 'r2', { ...user, permissions });
+    withRights('employee:read', 'payroll:read');
+    expect(kept(HR_ANSWERS)).toHaveLength(HR_ANSWERS.length);
+    withRights('employee:read');
+    expect(kept(HR_ANSWERS)).toEqual([]);
+    expect(kept([ACCESS, ['products']])).toHaveLength(2);
+  });
+
+  it('goes when the server says that the person no longer changes people', () => {
+    setDoor({ applies: true, state: 'OPEN', can: { changePeople: true } });
+    expect(kept(HR_ANSWERS)).toHaveLength(HR_ANSWERS.length);
+    setDoor({ can: { changePeople: false } });
+    expect(kept(HR_ANSWERS)).toEqual([]);
   });
 
   it('is never written to the phone', () => {

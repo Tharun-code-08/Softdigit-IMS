@@ -42,6 +42,8 @@ export const REPORT_WORDS = {
   aboutJobs: 'The shop, the department and the rest are those of the day somebody joined or left. A last day that is still to come is in this report from that day on.',
 } as const;
 export const nobodyFoundText = (search: string) => `Nobody in this report has “${search}” in their name or number.`;
+/** For one person whose days were opened from a number, once the page shows another period or shop. */
+export const NO_DAYS_OF_PERSON = 'This person has no line in this report. Choose another period, or clear the search.';
 
 /** At most this many days, the first and the last included. */
 const MOST_DAYS = 92;

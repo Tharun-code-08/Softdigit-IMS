@@ -1,11 +1,12 @@
 import type { Href } from 'expo-router';
 import { ID } from '@/lib/hr/address';
 import type { HrApproval } from '@/lib/hr/approval-line';
-import type { DayRef } from '@/lib/hr/attendance-types';
+import type { DayRef, Person } from '@/lib/hr/attendance-types';
 import { dayIn } from '@/lib/hr/clock';
 import { mondayOf } from '@/lib/hr/dates';
 import type { ReportName } from '@/lib/hr/report-text';
 import type { ReportAsked } from '@/lib/hr/report-types';
+import { nameToSearch } from '@/lib/hr/roster-text';
 
 /** Whether an address of this app is a page of HR. */
 export const isHrPage = (path: string) => path === '/hr' || path.startsWith('/hr/');
@@ -14,9 +15,10 @@ export const isHrPage = (path: string) => path === '/hr' || path.startsWith('/hr
 export const dayPage = ({ employeeId, date }: DayRef) => ({ pathname: '/hr/day', params: { person: employeeId, date } }) as unknown as Href;
 /** The month of that day, with this person alone. */
 export const monthPage = ({ employeeId, date }: DayRef) => ({ pathname: '/hr/attendance-month', params: { month: date.slice(0, 7), person: employeeId } }) as unknown as Href;
-/** The week of that day in the roster, with this person. The server searches by the employee number, as it takes no other name for one person there. */
-export const rosterPage = ({ employeeCode, date }: { employeeCode: string; date: string }) => ({ pathname: '/hr/roster', params: { week: mondayOf(date), q: employeeCode } }) as unknown as Href;
-export const reportPage = (report: ReportName, { from, to, shopId, search }: ReportAsked & { search: string }) => ({ pathname: '/hr/reports', params: { report, from, to, ...(shopId ? { shop: shopId } : {}), search } }) as unknown as Href;
+/** The week of that day in the roster, with this person alone: the server finds them by name, and the page shows only their row. */
+export const rosterPage = ({ employeeId, name, date }: DayRef & { name: string }) => ({ pathname: '/hr/roster', params: { week: mondayOf(date), q: nameToSearch(name), person: employeeId } }) as unknown as Href;
+/** The days of one person in a report. A number such as EMP-1 is a part of others, so the page shows only the lines of `employeeId`. */
+export const reportPage = (report: ReportName, { from, to, shopId }: ReportAsked, { employeeId, employeeCode }: Pick<Person, 'employeeId' | 'employeeCode'>) => ({ pathname: '/hr/reports', params: { report, from, to, ...(shopId ? { shop: shopId } : {}), search: employeeCode, person: employeeId } }) as unknown as Href;
 export const leavePage = (id: string) => ({ pathname: '/hr/leave-request', params: { id } }) as unknown as Href;
 export const permissionPage = (id: string) => ({ pathname: '/hr/permission-request', params: { id } }) as unknown as Href;
 export const employeesPage = '/hr/employees' as Href;
