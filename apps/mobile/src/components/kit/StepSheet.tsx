@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { ReasonField } from '@/components/kit/Fields';
 import { Sheet, SheetText } from '@/components/kit/Sheet';
@@ -19,7 +19,7 @@ import { spacing } from '@/theme';
  *   <StepSheet title="Void INV-0012?" text="It stays in the list, marked void. Its number is not used again." reason={{ hint: 'It stays with the bill.' }} isDanger
  *     confirmLabel="Void the bill" step={step} onConfirm={(reason) => step.take(bill, { id: 'void', rules, send: (headers) => voidBill(bill.id, reason, headers) })} onClose={close} />
  */
-export function StepSheet({ title, text, warning, reason, children, isTyped = false, problem, confirmLabel, isDanger = false, disabled = false, step, onConfirm, onClose }: {
+export function StepSheet({ title, text, warning, reason, children, isTyped = false, looks = 0, problem, confirmLabel, isDanger = false, disabled = false, step, onConfirm, onClose }: {
   /** Names the thing: "Void INV-0012?" */
   title: string;
   /** What happens then. */
@@ -32,6 +32,8 @@ export function StepSheet({ title, text, warning, reason, children, isTyped = fa
   children?: ReactNode;
   /** Something is typed in `children`: closing asks first. */
   isTyped?: boolean;
+  /** Of the form in `children` (hooks/use-typed): each time it counts up, the first field that is marked scrolls into view. */
+  looks?: number;
   /** What is wrong in `children`, or what is missing there. */
   problem?: string;
   confirmLabel: string;
@@ -47,6 +49,24 @@ export function StepSheet({ title, text, warning, reason, children, isTyped = fa
   const isSending = step.busy !== null;
   const question = leaveQuestion({ isTyped: form.isChanged || isTyped, stage: isSending ? 'sending' : 'open', keepsDraft: false, keepsSent: false });
   const letGo = useLeaveGuard(question, () => askToLeave(question, () => undefined));
+
+  // After a lost answer "Check", or the record by itself, can say that it is done: then this window has nothing more to ask.
+  const wasUnknown = useRef(false);
+  const leave = useRef(() => undefined as void);
+  leave.current = () => {
+    letGo();
+    onClose();
+  };
+  const isUnknown = step.unknown !== null;
+  const isRefused = step.refusal !== null;
+  useEffect(() => {
+    if (isUnknown) wasUnknown.current = true;
+    else if (isRefused) wasUnknown.current = false;
+    else if (wasUnknown.current && !isSending) {
+      wasUnknown.current = false;
+      leave.current();
+    }
+  }, [isUnknown, isRefused, isSending]);
 
   async function confirm() {
     const wrong = reason ? reasonProblem(form.values.reason) : null;
@@ -68,7 +88,7 @@ export function StepSheet({ title, text, warning, reason, children, isTyped = fa
     <Sheet
       title={title}
       busy={isSending}
-      looks={form.looks}
+      looks={form.looks + looks}
       problem={problem}
       onClose={() => void close()}
       footer={

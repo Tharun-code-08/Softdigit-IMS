@@ -1,44 +1,54 @@
-import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, type Href } from 'expo-router';
-import { ErrorState } from '@/components/ErrorState';
-import { ListSkeleton } from '@/components/ListSkeleton';
+import { StyleSheet } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { FilterChips } from '@/components/FilterChips';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
-import { StatusBadge } from '@/components/StatusBadge';
-import { EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
-import { useEwayBills } from '@/hooks/use-eway-bills';
-import { formatDate, formatMoney } from '@/lib/format';
+import { Screen } from '@/components/ui';
+import { useEwayBillList, useEwayShop } from '@/hooks/use-eway-bills';
+import { useListAddress } from '@/hooks/use-list-address';
+import { useServerCan } from '@/hooks/use-server-can';
+import { ewayParty, ewayRoute, ewayTitle } from '@/lib/eway-bill';
+import { formatCurrency, formatDate } from '@/lib/format';
+import { documentStatus, statusChips } from '@/lib/kit/document-status';
 
-/** E-way bills (mobile 3.4, V4). One is made from an invoice or a posted delivery note. */
+const TABS = ['DRAFT', 'GENERATED', 'CANCELLED'] as const;
+const CHIPS = statusChips('eway-bill', TABS);
+
+/** E-way bills. One is made from an invoice or a delivery, so there is no button for a new one. */
 export default function EwayBillsScreen() {
-  const query = useEwayBills();
+  const canSearch = useServerCan('document-search');
+  const shop = useEwayShop();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
+  const list = useEwayBillList(asked);
+
   return (
     <PermissionGate permission="shop:read">
       <Screen style={styles.screen}>
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message="Could not load e-way bills." onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={query.data ?? []}
-            keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-            ListEmptyComponent={<EmptyState icon="car-outline" message="No e-way bills. Make one from an invoice or a delivery." />}
-            renderItem={({ item }) => (
-              <Link href={`/eway-bills/${item.id}` as Href} asChild>
-                <ListRow
-                  left={<IconCircle name="car-outline" tone="default" size={40} />}
-                  title={`${item.status === 'DRAFT' ? 'Draft' : item.ewayBillNumber} · ${item.toName}`}
-                  subtitle={[item.documentNumber, formatDate(item.documentDate), formatMoney(Number(item.totalValue)), item.vehicleNumber].filter(Boolean).join(' · ')}
-                  right={<StatusBadge status={item.status} />}
-                />
-              </Link>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the e-way bills"
+          part={JSON.stringify(asked)}
+          search={canSearch ? { value: asked.search, placeholder: 'Search by number, document or party', onSearch: (search) => change({ search }) } : undefined}
+          empty={{ icon: 'car-outline', title: shop ? `No e-way bills in ${shop.shopName} yet` : 'No e-way bills yet', message: 'Open an invoice or a delivery and make its e-way bill from there.' }}
+          shown={shop ? `E-way bills of ${shop.shopName}` : undefined}
+          isFiltered={isFiltered}
+          onShowAll={showAll}
+          renderItem={(bill) => (
+            <OpenCard
+              title={`${ewayTitle(bill)} · ${ewayParty(bill)}`}
+              about={[bill.documentNumber, formatDate(bill.documentDate), formatCurrency(bill.totalValue), bill.vehicleNumber].filter(Boolean).join(' · ')}
+              statuses={[documentStatus('eway-bill', bill.status)]}
+              hint="Opens the e-way bill"
+              onPress={() => router.push(ewayRoute(bill) as Href)}
+            />
+          )}
+        >
+          <FilterChips options={CHIPS} value={asked.status ?? ''} onChange={(status) => change({ status })} />
+        </ListPage>
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({ screen: { padding: 0 } });
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

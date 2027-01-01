@@ -54,6 +54,21 @@ const stands = <T extends object>(typed: Partial<T>, now: Opened<T>, same?: Same
 /** The header for a route that compares versions. An older server does not look at it. */
 export const unmodifiedSince = (version: string): Record<string, string> => ({ 'If-Unmodified-Since': version });
 
+/**
+ * Sends a change over the version that the form was opened with. A record can have a new version although nothing in the form is
+ * another thing, such as after its first PDF: then the change is sent once more over that one, and nobody is asked. `same`: as in
+ * hooks/use-edit-form.
+ */
+export async function sendOver<T extends object>({ opened }: EditChange<T>, { read, patch, same }: { read: () => Promise<Opened<T>>; patch: (headers: Record<string, string>) => Promise<unknown>; same?: SameRules<T> }): Promise<unknown> {
+  try {
+    return await patch(unmodifiedSince(opened.version));
+  } catch (error) {
+    const now = isChangedMeanwhile(error) ? await read().catch(() => null) : null;
+    if (!now || now.version === opened.version || hasChanges(onNewerRecord(now.values, opened.values, same))) throw error;
+    return patch(unmodifiedSince(now.version));
+  }
+}
+
 /** Also the words of a server that has no code for it yet. */
 export function isChangedMeanwhile(error: unknown): boolean {
   const { code, status, message } = describeError(error);

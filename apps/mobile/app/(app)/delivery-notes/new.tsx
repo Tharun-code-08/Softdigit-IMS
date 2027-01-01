@@ -1,129 +1,121 @@
-import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { StyleSheet, View } from 'react-native';
+import { useLocalSearchParams, type Href } from 'expo-router';
+import { ReadGate } from '@/components/forms/EditGate';
+import { MarkedGroup, TextField } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
+import { Section, Words } from '@/components/kit/Parts';
+import { PermissionGate } from '@/components/PermissionGate';
 import { SaveFooter } from '@/components/SaveFooter';
-import { showToast } from '@/components/Toast';
-import { Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
-import { useCreateDeliveryNote, type DeliveryNote } from '@/hooks/use-delivery-notes';
 import { SerialLineButton } from '@/components/SerialLineButton';
-import { useSaveOnce } from '@/hooks/use-save-once';
+import { EmptyState, Screen, Subtitle } from '@/components/ui';
+import { useActions } from '@/hooks/use-actions';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { postDeliveryNote, useRefreshDeliveryNotes, type DeliveryNote } from '@/hooks/use-delivery-notes';
+import { useInsteadOfForm } from '@/hooks/use-instead-of-form';
+import { useSalesOrder, type SalesOrder, type SalesOrderItem } from '@/hooks/use-sales-orders';
 import { useSerialsOn } from '@/hooks/use-serials';
-import { useSalesOrder } from '@/hooks/use-sales-orders';
-import { deliveryItems, leftToShip, type OrderLineLeft } from '@/lib/delivery-lines';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
-import { colors, typography } from '@/theme';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { deliveryIsOver, deliveryItems, deliveryProblems, emptyDelivery, isEmptyDelivery, keptDeliveryForm, leftToShip, quantityOf, type DeliveryForm, type KeptDelivery, type OrderLineLeft } from '@/lib/delivery-lines';
+import { isOffered } from '@/lib/kit/actions';
+import { SALES_ORDER_ACTIONS } from '@/lib/kit/actions/sales-order';
+import { useIsOnline } from '@/lib/network';
+import { spacing } from '@/theme';
 
-type Shown = { typed: Record<string, string>; serials: Record<string, string[]> };
-type Body = { salesOrderId: string; items: NonNullable<ReturnType<typeof deliveryItems>['items']>; shown: Shown };
+const nameOf = ({ product }: SalesOrderItem) => product?.description ?? 'Line';
 
-/**
- * Deliver from a confirmed order (mobile 3.2, R3): the quantity of each line to send (what is left, or less). Saved
- * once as a draft note to pick and then post (owner's choice).
- */
+/** Deliver from a confirmed order: the quantity of each line to send, what is left or less. It is saved once, as a draft note to pick and then post. */
 export default function DeliverScreen() {
-  const user = useAuthStore((s) => s.user);
-  const params = useLocalSearchParams<{ orderId?: string }>();
-  const order = useSalesOrder(params.orderId ?? '');
-  const [typed, setTyped] = useState<Record<string, string>>({});
-  const [serials, setSerials] = useState<Record<string, string[]>>({});
-  const serialsOn = useSerialsOn();
-  const create = useCreateDeliveryNote();
-  const queryClient = useQueryClient();
-  const save = useSaveOnce<Body, DeliveryNote>({
-    form: params.orderId ? `delivery-note:${params.orderId}` : null,
-    send: ({ salesOrderId, items }, key) => create.mutateAsync({ key, salesOrderId, items }),
-    onSaved: (saved, screenOpen) => {
-      // Found by asking: the lists have not heard of it yet.
-      if (saved.via === 'check') void queryClient.invalidateQueries();
-      showToast(saved.via === 'send' ? `Delivery ${saved.result.dnNumber} saved: pick and post it` : 'Delivery saved: pick and post it');
-      if (screenOpen()) router.replace(`/delivery-notes/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
-  });
-
-  // A save from an earlier visit that got no answer: the form shows what was sent.
-  useEffect(() => {
-    if (!save.unknown) return;
-    setTyped(save.unknown.body.shown.typed);
-    setSerials(save.unknown.body.shown.serials);
-    // Once for each held save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save.unknown?.firstSentAt]);
-
-  if (!hasPermission(user, 'shop:write')) {
-    return (
-      <Screen>
-        <EmptyState icon="lock-closed-outline" message="Your role can’t make deliveries." />
-      </Screen>
-    );
-  }
-  if (order.isLoading) return <Screen><DetailSkeleton /></Screen>;
-  if (order.isError || !order.data) return <Screen><ErrorState message="Could not load the order." onRetry={() => order.refetch()} /></Screen>;
-  const so = order.data;
-  const lines: OrderLineLeft[] = so.items.map((i) => ({
-    id: i.id,
-    label: i.product ? `${i.product.productCode} — ${i.product.description}` : 'Line',
-    ordered: i.quantity,
-    shipped: i.shippedQty ?? 0,
-    serialised: serialsOn && Boolean(i.product?.isSerialised),
-  }));
-  const checked = deliveryItems(lines, typed, serials);
-  const productOf = new Map(so.items.map((i) => [i.id, i.productId]));
-
-  const onSave = () => {
-    if (checked.items) void save.submit({ salesOrderId: so.id, items: checked.items, shown: { typed, serials } });
-  };
-  const startOver = () => {
-    setTyped({});
-    setSerials({});
-  };
-
+  const { orderId = '' } = useLocalSearchParams<{ orderId?: string }>();
+  const query = useSalesOrder(orderId, { isAnew: true });
+  if (!orderId) return <Screen><EmptyState icon="cube-outline" message="Open a confirmed sales order and deliver it from there." /></Screen>;
   return (
-    <Screen
-      footer={<SaveFooter save={save} what="delivery" label="Save delivery note" onSave={onSave} reason={checked.problem} wrong onStartOver={startOver} />}
-    >
-      <ScrollView keyboardShouldPersistTaps="handled">
-        <Card>
-          <Text style={styles.strong}>{so.soNumber}</Text>
-          <Muted>{so.customer?.customerName ?? ''}</Muted>
-        </Card>
-        <Subtitle>What to deliver</Subtitle>
-        {lines.map((line) => {
-          const left = leftToShip(line);
-          return (
-            <Card key={line.id}>
-              <Text style={styles.strong}>{line.label}</Text>
-              <Muted>{`Ordered ${line.ordered} · delivered ${line.shipped} · left ${left}`}</Muted>
-              {left > 0 ? (
-                <>
-                  <Input label="Deliver now" keyboardType="decimal-pad" value={typed[line.id] ?? String(left)} editable={!save.locked} onChangeText={(v) => setTyped((t) => ({ ...t, [line.id]: v }))} />
-                  {line.serialised ? (
-                    <SerialLineButton
-                      label={line.label}
-                      quantity={typed[line.id] ?? String(left)}
-                      mode="out"
-                      productId={productOf.get(line.id) ?? ''}
-                      shopId={so.shopId}
-                      value={serials[line.id] ?? []}
-                      disabled={save.locked}
-                      onChange={(list) => setSerials((s) => ({ ...s, [line.id]: list }))}
-                    />
-                  ) : null}
-                </>
-              ) : (
-                <Muted>All delivered.</Muted>
-              )}
-            </Card>
-          );
-        })}
-      </ScrollView>
-    </Screen>
+    <PermissionGate permission="shop:write">
+      <ReadGate query={query} about="this sales order">{(order) => <Deliver order={order} />}</ReadGate>
+    </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  strong: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-});
+function Deliver({ order }: { order: SalesOrder }) {
+  const can = useActions(SALES_ORDER_ACTIONS, order);
+  const serialsOn = useSerialsOn();
+  const isOnline = useIsOnline();
+  const { shops } = useShopScope();
+  const refreshNotes = useRefreshDeliveryNotes();
+  const form = useCreateForm<DeliveryForm, KeptDelivery, DeliveryNote>({
+    form: `delivery-note:${order.id}`,
+    start: emptyDelivery,
+    isEmpty: isEmptyDelivery,
+    send: postDeliveryNote,
+    shownFrom: keptDeliveryForm,
+    route: (id) => `/delivery-notes/${id}` as Href,
+    what: 'delivery',
+    saved: (note) => `${note ? `Delivery ${note.dnNumber}` : 'Delivery'} saved: pick and post it`,
+    onSaved: refreshNotes,
+  });
+  const instead = useInsteadOfForm(form, { over: deliveryIsOver(order), isOffered: isOffered(can, 'deliver'), notHere: 'Deliveries can’t be made here.' });
+  const { typed, serials } = form.values;
+  const rows = order.items.map((item) => ({
+    item,
+    line: { id: item.id, label: nameOf(item), ordered: item.quantity, shipped: item.shippedQty ?? 0, serialised: serialsOn && Boolean(item.product?.isSerialised) } satisfies OrderLineLeft,
+  }));
+  const lines = rows.map(({ line }) => line);
+  const errors = { typed: form.groupErrors('typed'), serials: form.groupErrors('serials') };
+
+  if (instead) return <Screen><EmptyState icon="lock-closed-outline" message={instead} /></Screen>;
+
+  return (
+    <FormPage
+      form={form}
+      foot={
+        <SaveFooter
+          {...form.foot}
+          label="Save delivery note"
+          reason={isOnline ? null : 'You’re offline. The delivery is kept on this phone until you’re connected.'}
+          onSave={() => void form.submit({ salesOrderId: order.id, items: deliveryItems(lines, form.values) }, deliveryProblems(lines, form.values))}
+        />
+      }
+    >
+      <Section title={order.soNumber}>
+        <Words tone="muted">{[order.customer?.customerName ?? 'Customer', shops.length > 1 ? order.shop?.shopName : null].filter(Boolean).join(' · ')}</Words>
+      </Section>
+      <Subtitle>What to deliver</Subtitle>
+      <View style={styles.lines}>
+        {rows.map(({ item, line }) => {
+          const left = leftToShip(line);
+          const quantity = quantityOf(line, form.values);
+          return (
+            <Section key={item.id} title={line.label}>
+              <Words tone="muted">{[item.product?.productCode, `Ordered ${line.ordered}`, `delivered ${line.shipped}`, `left ${left}`].filter(Boolean).join(' · ')}</Words>
+              {left > 0 ? (
+                <TextField
+                  label="Deliver now"
+                  value={quantity}
+                  onChange={(value) => form.set({ typed: { ...typed, [line.id]: value } })}
+                  keyboardType="decimal-pad"
+                  error={errors.typed[line.id]}
+                  disabled={form.locked}
+                />
+              ) : <Words tone="muted">All delivered.</Words>}
+              {left > 0 && line.serialised ? (
+                <MarkedGroup error={errors.serials[line.id]}>
+                  <SerialLineButton
+                    label={line.label}
+                    quantity={quantity}
+                    mode="out"
+                    productId={item.productId}
+                    shopId={order.shopId}
+                    value={serials[line.id] ?? []}
+                    disabled={form.locked}
+                    onChange={(named) => form.set({ serials: { ...serials, [line.id]: named } })}
+                  />
+                </MarkedGroup>
+              ) : null}
+            </Section>
+          );
+        })}
+      </View>
+    </FormPage>
+  );
+}
+
+const styles = StyleSheet.create({ lines: { gap: spacing.md } });

@@ -4,16 +4,16 @@ import { CREDIT_NOTE_ACTIONS } from './actions/credit-note';
 import { CUSTOMER_RETURN_ACTIONS } from './actions/customer-return';
 import { DAMAGE_REPORT_ACTIONS } from './actions/damage-report';
 import { DELIVERY_NOTE_ACTIONS } from './actions/delivery-note';
-import { EWAY_BILL_ACTIONS, type EwayBillFacts } from './actions/eway-bill';
+import { cancelledAs, EWAY_BILL_ACTIONS, ewayHint, movedTo, recordedAs, type EwayBillFacts } from './actions/eway-bill';
 import { GOODS_ISSUE_ACTIONS } from './actions/goods-issue';
 import { GOODS_RECEIPT_ACTIONS } from './actions/goods-receipt';
-import { INVOICE_ACTIONS, type InvoiceFacts } from './actions/invoice';
+import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
 import { MATERIAL_REQUEST_ACTIONS } from './actions/material-request';
 import { PAYMENT_ACTIONS } from './actions/payment';
 import { closedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
 import { PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
-import { fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
-import { QUOTATION_ACTIONS } from './actions/sales-quotation';
+import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
+import { isUnreachable, QUOTATION_ACTIONS } from './actions/sales-quotation';
 import { STOCK_COUNT_ACTIONS } from './actions/stock-count';
 import { STOCK_TRANSFER_ACTIONS } from './actions/stock-transfer';
 import { STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
@@ -63,8 +63,12 @@ describe('a sales order', () => {
   const order = (more: Partial<OrderFacts> = {}): OrderFacts => ({ id: 'o1', soNumber: 'SO-1', status: 'CONFIRMED', customerId: 'c1', items: [{ id: 'l1', quantity: 2, shippedQty: 0 }], ...more });
   const offered = (more?: Partial<OrderFacts>, now?: ActionContext) => offer(SALES_ORDER_ACTIONS, order(more), now);
 
-  it('is confirmed or deleted as a draft', () => {
-    expect(offered({ status: 'DRAFT' })).toEqual(['confirm', ['delete']]);
+  it('is confirmed, changed or deleted as a draft', () => {
+    expect(offered({ status: 'DRAFT' })).toEqual(['confirm', ['change', 'delete']]);
+  });
+
+  it('is changed only with a server that can preview the change', () => {
+    expect(offered({ status: 'DRAFT' }, person({ serverCan: () => false }))).toEqual(['confirm', ['delete']]);
   });
 
   it('is delivered with Dispatch, and fulfilled without it', () => {
@@ -73,9 +77,16 @@ describe('a sales order', () => {
   });
 
   it('is cancelled only while nothing of it has shipped or been billed, as the server has it', () => {
-    expect(offered({ items: [{ id: 'l1', quantity: 2, shippedQty: 1 }] })[1]).not.toContain('cancel');
+    expect(offered({ items: [{ id: 'l1', quantity: 2, shippedQty: 1 }] })).toEqual(['deliver', ['invoice', 'close-short']]);
     expect(offered({ invoices: [{ status: 'ISSUED' }] })).toEqual(['deliver', []]);
     expect(offered({ invoices: [{ status: 'VOID' }] })).toEqual(['deliver', ['invoice', 'cancel']]);
+  });
+
+  it('says that its bill comes first when it cannot be cancelled, to whoever could do it', () => {
+    const billed = order({ invoices: [{ status: 'ISSUED' }] });
+    expect(cancelHint(billed, person())).toMatch(/void its bill first/);
+    for (const more of [{ invoices: [{ status: 'VOID' }] }, { invoices: undefined }, { ...billed, status: 'FULFILLED' }, { ...billed, items: [{ id: 'l1', quantity: 2, shippedQty: 1 }] }]) expect([more, cancelHint(order(more), person())]).toEqual([more, null]);
+    expect([cancelHint(billed, withRights('shop:read')), cancelHint(billed, person({ isReadOnly: true }))]).toEqual([null, null]);
   });
 
   it('is billed once, and not when its goods left on a delivery note', () => {
@@ -102,16 +113,95 @@ describe('a sales order', () => {
 });
 
 describe('a bill', () => {
-  const bill = (more: Partial<InvoiceFacts> = {}): InvoiceFacts => ({ id: 'i1', invoiceNumber: 'INV-1', status: 'ISSUED', balance: 100, customer: { email: 'a@b.in' }, ...more });
+  const bill = (more: Partial<InvoiceFacts> = {}): InvoiceFacts => ({ id: 'i1', invoiceNumber: 'INV-1', status: 'ISSUED', balance: 100, paidValue: 0, customer: { email: 'a@b.in' }, ...more });
+  const offered = (more?: Partial<InvoiceFacts>, now?: ActionContext) => offer(INVOICE_ACTIONS, bill(more), now);
+  const einvoice = (status: string) => ({ status, errorMessage: null });
 
   it('is paid first of all while something is open', () => {
-    expect(offer(INVOICE_ACTIONS, bill())).toEqual(['receive-payment', ['email', 'ask-for-payment', 'return-goods', 'give-credit', 'make-eway-bill']]);
-    expect(offer(INVOICE_ACTIONS, bill({ status: 'PAID', balance: 0 }))).toEqual([null, ['email', 'return-goods', 'give-credit', 'make-eway-bill']]);
+    expect(offered()).toEqual(['receive-payment', ['email', 'ask-for-payment', 'print-receipt', 'return-goods', 'give-credit', 'make-eway-bill', 'void']]);
+    expect(offered({ status: 'PAID', balance: 0, paidValue: 100 })).toEqual([null, ['email', 'print-receipt', 'return-goods', 'give-credit', 'make-eway-bill']]);
   });
 
   it('is emailed only to an address, and nothing is done with a void one', () => {
-    expect(offer(INVOICE_ACTIONS, bill({ customer: { email: ' ' } }))[1]).not.toContain('email');
-    expect(offer(INVOICE_ACTIONS, bill({ status: 'VOID' }))).toEqual([null, []]);
+    expect(offered({ customer: { email: ' ' } })[1]).not.toContain('email');
+    expect(offered({ status: 'VOID' })).toEqual([null, []]);
+  });
+
+  it('says before the email that its number from the portal is not there', () => {
+    const ask = INVOICE_ACTIONS.find(({ id }) => id === 'email')?.step?.ask;
+    expect(ask?.(bill())).toMatchObject({ title: 'Email INV-1?', message: 'It goes to a@b.in with its PDF.' });
+    expect(ask?.(bill({ einvoice: einvoice('PENDING') })).message).toMatch(/not given this bill its number yet.*It goes to a@b\.in/);
+  });
+
+  it('can still be printed when the plan has ended, and nothing else', () => {
+    expect(offered({}, person({ isReadOnly: true }))).toEqual([null, ['print-receipt']]);
+  });
+
+  it('is voided only as the server takes it: nothing paid, credited, on the road or at the portal', () => {
+    for (const more of [
+      { status: 'PARTIALLY_PAID', paidValue: 40 }, { creditedValue: 10 }, { creditNotes: [{ status: 'ISSUED' }] }, { ewayBills: [{ status: 'GENERATED' }] }, { einvoice: einvoice('GENERATED') },
+    ]) expect([more, offered(more)[1].includes('void')]).toEqual([more, false]);
+    for (const more of [{ creditNotes: [{ status: 'VOID' }] }, { ewayBills: [{ status: 'DRAFT' }, { status: 'CANCELLED' }] }, { einvoice: einvoice('PENDING') }, { einvoice: einvoice('FAILED') }]) {
+      expect([more, offered(more)[1].includes('void'), voidHint(bill(more), person())]).toEqual([more, true, null]);
+    }
+    expect(offered({}, withRights('shop:read'))).toEqual([null, ['print-receipt']]);
+  });
+
+  it('says what comes first when it cannot be voided, to whoever could do it', () => {
+    expect(voidHint(bill({ status: 'PAID', paidValue: 100, balance: 0 }), person())).toMatch(/Give credit/);
+    expect(voidHint(bill({ creditedValue: 10 }), person())).toMatch(/Give credit/);
+    expect(voidHint(bill({ ewayBills: [{ status: 'GENERATED' }] }), person())).toMatch(/e-way bill first/);
+    expect(voidHint(bill({ einvoice: einvoice('GENERATED') }), person())).toMatch(/e-invoice on the website/);
+    const paid = bill({ status: 'PAID', paidValue: 100 });
+    expect([voidHint(paid, withRights('shop:read')), voidHint(paid, person({ isReadOnly: true })), voidHint(bill({ status: 'VOID' }), person())]).toEqual([null, null, null]);
+  });
+
+  it('was voided by oneself only with the same reason and the same person', () => {
+    const gone = bill({ status: 'VOID', voidReason: 'Wrong customer', voidedById: 'me' });
+    expect([voidedAs('Wrong customer', 'me')(gone), voidedAs('Typed twice', 'me')(gone), voidedAs('Wrong customer', 'asha')(gone)]).toEqual(['done', 'other', 'other']);
+    expect([voidedAs('Wrong customer', 'me')(bill()), voidedAs('Wrong customer', 'me')(null)]).toEqual(['open', 'open']);
+  });
+});
+
+describe('an e-way bill', () => {
+  const portal = { enabled: true, abilities: ['generate', 'cancel', 'vehicle'] };
+  const bill = (more: Partial<EwayBillFacts>): EwayBillFacts => ({ id: 'e1', documentNumber: 'INV-1', status: 'DRAFT', provider: null, generatedAt: null, portal, ...more });
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
+
+  it('follows what the portal can do, and for how long', () => {
+    expect(offer(EWAY_BILL_ACTIONS, bill({}))).toEqual(['generate', ['record-number', 'change-transport', 'cancel']]);
+    expect(offer(EWAY_BILL_ACTIONS, bill({ portal: null }))).toEqual(['record-number', ['change-transport', 'cancel']]);
+    expect(offer(EWAY_BILL_ACTIONS, bill({ status: 'GENERATED', provider: 'NIC', generatedAt: hoursAgo(1) }))).toEqual([null, ['change-vehicle', 'cancel']]);
+    expect(offer(EWAY_BILL_ACTIONS, bill({ status: 'GENERATED', provider: 'NIC', generatedAt: hoursAgo(25) }))).toEqual([null, ['change-vehicle']]);
+    expect(offer(EWAY_BILL_ACTIONS, bill({ status: 'GENERATED', generatedAt: hoursAgo(99) }))).toEqual([null, ['cancel']]);
+    expect(offer(EWAY_BILL_ACTIONS, bill({ status: 'GENERATED', provider: 'NIC', generatedAt: hoursAgo(30), validUpto: hoursAgo(1) }))).toEqual([null, []]);
+  });
+
+  it('says what is left to do on the page of the portal', () => {
+    const live = { status: 'GENERATED', provider: 'NIC', generatedAt: hoursAgo(1), validUpto: hoursAgo(-20) };
+    expect(ewayHint(bill(live), person())).toBeNull();
+    expect(ewayHint(bill({ ...live, portal: null }), person())).toMatch(/Change the vehicle on ewaybillgst.*Cancel it on ewaybillgst/);
+    expect(ewayHint(bill({ ...live, generatedAt: hoursAgo(25) }), person())).toBe('The portal cancels an e-way bill only within 24 hours of generating it.');
+    expect(ewayHint(bill({ ...live, generatedAt: hoursAgo(40), validUpto: hoursAgo(1) }), person())).toMatch(/past its validity/);
+    expect([ewayHint(bill({}), person()), ewayHint(bill({ ...live, provider: null, portal: null }), person()), ewayHint(bill({ ...live, portal: null }), withRights('shop:read'))]).toEqual([null, null, null]);
+  });
+
+  it('has one’s own number only when that one stands on it', () => {
+    const typed = bill({ status: 'GENERATED', ewayBillNumber: '331009876543' });
+    expect([recordedAs('3310 0987 6543')(typed), recordedAs('331009876544')(typed), recordedAs('331009876543')(bill({ ewayBillNumber: 'DRFT-1' })), recordedAs('331009876543')(bill({ status: 'CANCELLED' })), recordedAs('331009876543')(null)]).toEqual(['done', 'other', 'open', 'open', 'open']);
+    const generated = EWAY_BILL_ACTIONS.find(({ id }) => id === 'generate')?.step?.stands;
+    expect([generated?.(bill({ status: 'GENERATED', provider: 'NIC' })), generated?.(typed), generated?.(bill({}))]).toEqual(['done', 'other', 'open']);
+  });
+
+  it('was cancelled by oneself only with the same words', () => {
+    const gone = (cancelReason: string) => bill({ status: 'CANCELLED', cancelReason });
+    expect([cancelledAs('Typed twice')(gone('Typed twice')), cancelledAs('Typed twice')(gone('Duplicate: Typed twice')), cancelledAs('Typed twice')(gone('Wrong address'))]).toEqual(['done', 'done', 'other']);
+    expect([cancelledAs('Typed twice')(bill({ status: 'GENERATED' })), cancelledAs('Typed twice')(null)]).toEqual(['open', 'open']);
+  });
+
+  it('has moved once the new vehicle stands on it', () => {
+    const moving = bill({ status: 'GENERATED', provider: 'NIC', vehicleNumber: 'TN01AB1234' });
+    expect([movedTo('tn01 ab1234')(moving), movedTo('KA01AB1234')(moving), movedTo('KA01AB1234')(null)]).toEqual(['done', 'open', 'open']);
   });
 });
 
@@ -123,12 +213,27 @@ it('a purchase order needs both rights to be confirmed, and is emailed and recei
   expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'FULLY_RECEIVED'))).toEqual([null, ['email']]);
 });
 
-it('a quote is sent where something reaches the customer, and else agreed face to face', () => {
+describe('a quote', () => {
   const quote = (status: string, sendBy?: 'email' | 'none') => ({ id: 'q1', quoteNumber: 'Q-1', status, sendBy });
-  expect(offer(QUOTATION_ACTIONS, quote('DRAFT', 'email'))).toEqual(['send', ['agree-in-person', 'delete']]);
-  expect(offer(QUOTATION_ACTIONS, quote('DRAFT', 'none'))).toEqual(['agree-in-person', ['delete']]);
-  expect(offer(QUOTATION_ACTIONS, quote('SENT', 'email'))).toEqual(['convert', ['agree', 'cancel']]);
-  expect(offer(QUOTATION_ACTIONS, quote('CONVERTED', 'email'))).toEqual([null, []]);
+  const older = person({ serverCan: () => false });
+
+  it('is sent where something reaches the customer, and else agreed face to face', () => {
+    expect(offer(QUOTATION_ACTIONS, quote('DRAFT', 'email'))).toEqual(['send', ['change', 'agree-in-person', 'delete']]);
+    expect(offer(QUOTATION_ACTIONS, quote('DRAFT', 'none'))).toEqual(['agree-in-person', ['change', 'delete']]);
+    expect(offer(QUOTATION_ACTIONS, quote('SENT', 'email'))).toEqual(['convert', ['agree', 'cancel']]);
+    expect(offer(QUOTATION_ACTIONS, quote('CONVERTED', 'email'))).toEqual([null, []]);
+    expect([quote('DRAFT'), quote('USER_REQUESTED', 'none'), quote('DRAFT', 'email'), quote('SENT', 'none')].map(isUnreachable)).toEqual([true, true, false, false]);
+  });
+
+  it('that the customer wants cheaper is changed and sent in one go', () => {
+    expect(offer(QUOTATION_ACTIONS, quote('USER_REQUESTED', 'email'))).toEqual(['reprice', ['resend', 'cancel']]);
+    expect(offer(QUOTATION_ACTIONS, quote('USER_REQUESTED', 'none'))).toEqual([null, ['change', 'cancel']]);
+  });
+
+  it('is not changed with an older server', () => {
+    expect(offer(QUOTATION_ACTIONS, quote('DRAFT', 'email'), older)).toEqual(['send', ['agree-in-person', 'delete']]);
+    expect(offer(QUOTATION_ACTIONS, quote('USER_REQUESTED', 'email'), older)).toEqual(['resend', ['cancel']]);
+  });
 });
 
 describe('stock', () => {
@@ -176,17 +281,8 @@ describe('other documents', () => {
     expect(offer(DELIVERY_NOTE_ACTIONS, note)).toEqual(['post', ['make-eway-bill', 'cancel']]);
     expect(offer(DELIVERY_NOTE_ACTIONS, { ...note, status: 'POSTED' })).toEqual(['invoice', ['make-eway-bill']]);
     expect(offer(DELIVERY_NOTE_ACTIONS, { ...note, status: 'POSTED', invoices: [{ status: 'PAID' }] })).toEqual([null, ['make-eway-bill']]);
-  });
-
-  it('an e-way bill follows what the portal can do, and for how long', () => {
-    const portal = { enabled: true, abilities: ['generate', 'cancel', 'vehicle'] };
-    const bill = (more: Partial<EwayBillFacts>): EwayBillFacts => ({ id: 'e1', documentNumber: 'INV-1', status: 'DRAFT', provider: null, generatedAt: null, portal, ...more });
-    expect(offer(EWAY_BILL_ACTIONS, bill({}))).toEqual(['generate', ['record-number', 'change-transport', 'cancel']]);
-    expect(offer(EWAY_BILL_ACTIONS, bill({ portal: null }))).toEqual(['record-number', ['change-transport', 'cancel']]);
-    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000).toISOString();
-    expect(offer(EWAY_BILL_ACTIONS, bill({ status: 'GENERATED', provider: 'NIC', generatedAt: hoursAgo(1) }))).toEqual([null, ['change-vehicle', 'cancel']]);
-    expect(offer(EWAY_BILL_ACTIONS, bill({ status: 'GENERATED', provider: 'NIC', generatedAt: hoursAgo(25) }))).toEqual([null, ['change-vehicle']]);
-    expect(offer(EWAY_BILL_ACTIONS, bill({ status: 'GENERATED', generatedAt: hoursAgo(99) }))).toEqual([null, ['cancel']]);
+    expect(offer(DELIVERY_NOTE_ACTIONS, { ...note, status: 'POSTED', ewayBills: [{ status: 'CANCELLED' }, { status: 'DRAFT' }] })).toEqual(['invoice', []]);
+    expect(offer(DELIVERY_NOTE_ACTIONS, { ...note, ewayBills: [{ status: 'CANCELLED' }] })).toEqual(['post', ['make-eway-bill', 'cancel']]);
   });
 
   it('a request is ordered while something of it is still to buy', () => {
@@ -239,7 +335,7 @@ describe('every kind', () => {
   it('has a key for each time where a step sends an email, or can come again after it was sent back', () => {
     const again = Object.entries(ALL).flatMap(([kind, actions]) => actions.filter(({ step }) => step?.isRepeatable).map(({ id }) => `${kind} ${id}`));
     expect(again.sort()).toEqual([
-      'invoice email', 'material-request submit', 'purchase-order email', 'sales-quotation resend', 'sales-quotation send', 'stock-count send-back', 'stock-count submit', 'store-day send-back',
+      'eway-bill change-vehicle', 'invoice email', 'material-request submit', 'purchase-order email', 'sales-quotation resend', 'sales-quotation send', 'stock-count send-back', 'stock-count submit', 'store-day send-back',
       'store-day submit', 'supplier-return email-again', 'supplier-return submit',
     ]);
     // What the record does not show can only be tried again, so it needs such a key.

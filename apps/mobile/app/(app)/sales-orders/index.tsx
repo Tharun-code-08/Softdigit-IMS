@@ -15,7 +15,7 @@ import { documentStatus, statusChips } from '@/lib/kit/document-status';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
-const TABS = ['DRAFT', 'CONFIRMED', 'FULFILLED', 'CANCELLED'] as const;
+const TABS = ['DRAFT', 'CONFIRMED', 'FULFILLED', 'CLOSED', 'CANCELLED'] as const;
 const CHIPS = statusChips('sales-order', TABS);
 
 /** Sales › Sales orders. */
@@ -24,7 +24,7 @@ export default function SalesOrdersScreen() {
   const isReadOnly = useReadOnlyPlan();
   const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
   const canSearch = useServerCan('document-search');
-  const { listShopId } = useShopScope();
+  const { listShopId, shops, across } = useShopScope();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
   const list = useSalesOrderList({ shopId: listShopId, status: asked.status, search: canSearch ? asked.search : undefined });
 
@@ -43,7 +43,7 @@ export default function SalesOrdersScreen() {
           renderItem={(order) => (
             <OpenCard
               title={`${order.soNumber} · ${order.customer?.customerName ?? 'Customer'}`}
-              about={`${formatDate(order.orderDate)} · ${formatCurrency(order.totalValue)}`}
+              about={[formatDate(order.orderDate), formatCurrency(order.totalValue), across && shops.length > 1 ? order.shop?.shopName : null].filter(Boolean).join(' · ')}
               statuses={[documentStatus('sales-order', order.status)]}
               hint="Opens the order"
               onPress={() => router.push(`/sales-orders/${order.id}` as Href)}

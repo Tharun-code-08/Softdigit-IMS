@@ -1,112 +1,86 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { CustomerPicker } from '@/components/CustomerPicker';
-import { DateField } from '@/components/DateField';
-import { EarlierSavePanel } from '@/components/EarlierSavePanel';
+import { useEffect, useRef } from 'react';
+import { useLocalSearchParams, type Href } from 'expo-router';
+import { CompanyFields } from '@/components/CompanyFields';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { BillTerms } from '@/components/forms/BillTerms';
+import { CustomerField } from '@/components/forms/CustomerField';
+import { DayField, MarkedGroup, TextField, YesNoField } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
+import { Section, Words } from '@/components/kit/Parts';
 import { SaleLinesEditor } from '@/components/SaleLinesEditor';
 import { SaveFooter } from '@/components/SaveFooter';
 import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ShopChips } from '@/components/ShopChips';
-import { showToast } from '@/components/Toast';
-import { Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
-import { useDocumentPreview } from '@/hooks/use-document-preview';
-import { useFormDraft } from '@/hooks/use-form-draft';
-import { useCreateInvoice, type InvoiceBody, type InvoicePreview } from '@/hooks/use-invoice-create';
-import { useCustomer } from '@/hooks/use-master-data';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { pickedCustomer, type PickedCustomer } from '@/lib/customer-choice';
-import { saleItems, type SaleLineDraft } from '@/lib/documents/sale-lines';
-import { draftKey } from '@/lib/form-draft';
+import { Button, EmptyState, Screen, Subtitle } from '@/components/ui';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { useCustomer } from '@/hooks/use-customers';
+import { postInvoice, useRefreshInvoices, type InvoicePreview, type SavedInvoice } from '@/hooks/use-invoice-create';
+import { usePaymentTerms } from '@/hooks/use-payment-terms';
+import { useSaleTotals } from '@/hooks/use-sale-totals';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useSoleShop } from '@/hooks/use-shops';
+import { companyProblems, ownBody } from '@/lib/company-fields';
+import { pickedCustomer } from '@/lib/customer-choice';
+import { anew, billBody, billCore, billExtras, billProblems, emptyBill, isEmptyBill, withBuyer, type BillBody, type BillForm } from '@/lib/documents/bill-form';
+import { SALE_LINE_MARKS } from '@/lib/documents/sale-lines';
 import { formatMoney } from '@/lib/format';
-import { localDateString } from '@/lib/local-date';
-import { useIsOnline } from '@/lib/network';
-import { canMakeBills } from '@/lib/permissions';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
+import { companyToday } from '@/lib/kit/clock';
+import { restoredValues } from '@/lib/kit/form-values';
+import { lineMarks } from '@/lib/kit/marks';
+import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { colors, typography } from '@/theme';
 
-/** `key` and `unconfirmed`: a draft an earlier version of the app kept, the second after a save got no answer. */
-type Draft = {
-  key?: string;
-  unconfirmed?: boolean;
-  shopId: string;
-  customer: PickedCustomer | null;
-  invoiceDate: string;
-  lines: SaleLineDraft[];
-};
-
-type Made = { id: string; invoiceNumber: string };
-
-const freshDraft = (shopId: string): Draft => ({ shopId, customer: null, invoiceDate: localDateString(), lines: [] });
+const NOT_ALLOWED = 'Ask a credit controller (someone with the accounting approve permission), or take a payment first.';
 
 /** Accounting › Bills › New invoice: lines in, the server's GST and totals out, saved once. */
 export default function NewInvoiceScreen() {
   const user = useAuthStore((s) => s.user);
   const params = useLocalSearchParams<{ customerId?: string }>();
-  const online = useIsOnline();
-  const queryClient = useQueryClient();
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [draft, setDraft] = useState<Draft>(() => freshDraft(defaultShopId(user)));
-  const lineSeq = useRef(0);
-  const create = useCreateInvoice();
+  const scope = useShopScope();
+  const refreshInvoices = useRefreshInvoices();
+  const company = useCompanyFields('invoices');
+  const offered = usePaymentTerms();
+  // An older server cannot work out the totals of every bill to a walk-in customer.
+  const takesWalkIn = useServerCan('edit-drafts');
+  const newLines = useRef(0);
 
-  const save = useSaveOnce<{ request: InvoiceBody; shown: Draft }, Made>({
+  const form = useCreateForm<BillForm, BillBody, SavedInvoice>({
     form: 'invoice-new',
-    send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved, screenOpen) => {
-      // Found by asking: the lists have not heard of it yet.
-      if (saved.via === 'check') void queryClient.invalidateQueries();
-      await drafts.clear();
-      setDraft((d) => freshDraft(d.shopId));
-      showToast(saved.via === 'send' ? `Invoice ${saved.result.invoiceNumber} saved` : 'Invoice saved');
-      if (screenOpen()) router.replace(`/invoices/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
+    start: () => emptyBill(scope.shopId, companyToday()),
+    isEmpty: isEmptyBill,
+    // What is owed can be another amount by now, so the "yes" to the credit limit is asked for anew.
+    restore: (kept, start) => ({ ...restoredValues(start, kept), overLimit: '' }),
+    send: postInvoice,
+    route: (id) => `/invoices/${id}` as Href,
+    what: 'invoice',
+    saved: (invoice) => (invoice ? `Invoice ${invoice.invoiceNumber} saved` : 'Invoice saved'),
+    onSaved: refreshInvoices,
+    company,
+    names: { items: 'lines', customerId: 'customer', paymentTermsTemplateId: 'terms', customFields: 'own' },
+    lines: { lines: SALE_LINE_MARKS },
+    groups: ['own'],
   });
+  const { shopId, customer, isWalkIn, walkInName, invoiceDate, lines, overLimit, own } = form.values;
+  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
 
-  const set = (patch: Partial<Draft>) => {
-    save.clearRefusal();
-    setDraft((d) => ({ ...d, ...patch }));
-  };
-  useSoleShop(shops, draft.shopId, (shopId) => set({ shopId }));
-
-  const drafts = useFormDraft<Draft>({
-    key: draftKey('invoice-new', user),
-    value: draft,
-    isEmpty: (d) => !d.customer && d.lines.length === 0,
-    restore: (d) => {
-      setDraft(d);
-      // A key that may hold an earlier version's save is only asked about, never sent again.
-      if (!d.unconfirmed) save.adoptKey(d.key);
-    },
-  });
-
-  // A save from an earlier visit that got no answer: the form shows what was sent.
+  // Opened from a customer's page: that customer, unless something is in the form already.
+  const { data: linked } = useCustomer(params.customerId ?? '');
+  const { isFresh, fill } = form;
   useEffect(() => {
-    if (save.unknown) setDraft(save.unknown.body.shown);
-    // Once for each held save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save.unknown?.firstSentAt]);
+    if (isFresh && linked) fill(withBuyer(pickedCustomer(linked), takesWalkIn));
+  }, [isFresh, linked, fill, takesWalkIn]);
 
-  // Opened from a customer's page: that customer, unless a draft was restored.
-  const linked = useCustomer(params.customerId ?? '');
-  useEffect(() => {
-    if (!drafts.ready || drafts.restored || draft.customer || save.locked || !linked.data) return;
-    const customer = pickedCustomer(linked.data);
-    set({ customer, ...(customer.shopId && !isShopOnlyUser(user) ? { shopId: customer.shopId } : {}) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drafts.ready, drafts.restored, save.locked, linked.data]);
+  const core = billCore(form.values);
+  const needed = { ...billProblems(form.values), ...companyProblems(company, 'invoices', billExtras(form.values), { own }) };
+  const totals = useSaleTotals<InvoicePreview>('/invoices/preview', { body: core, isComplete: Object.keys(needed).length === 0, offline: 'You’re offline. The invoice is kept on this phone until you’re connected.' });
 
-  const items = saleItems(draft.lines);
-  const body: InvoiceBody | null =
-    draft.shopId && draft.customer && items.items ? { shopId: draft.shopId, customerId: draft.customer.id, invoiceDate: draft.invoiceDate, items: items.items } : null;
-  const preview = useDocumentPreview<InvoicePreview>('/invoices/preview', body);
-  const current = body !== null && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
-  const editable = !save.locked && !draft.unconfirmed;
+  /** What the server says about the credit limit. Once somebody has said yes to it, it says nothing more. */
+  const limit = totals.data?.creditLimitWarning ?? null;
+  const mayGoOver = hasPermission(user, 'accounting:approve');
+  const wrong = { ...needed, ...(limit && mayGoOver ? { overLimit: 'It is over the credit limit. Say that it may go over it, or take a payment first.' } : {}) };
+  const isComplete = Object.keys(wrong).length === 0;
 
   if (!canMakeBills(user)) {
     return (
@@ -116,109 +90,94 @@ export default function NewInvoiceScreen() {
     );
   }
 
-  function confirmSave() {
-    if (!body || !preview.data || !draft.customer) return;
-    Alert.alert('Save invoice?', `${formatMoney(Number(preview.data.totals.totalValue), preview.data.currency)} to ${draft.customer.customerName}.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Save', onPress: () => void save.submit({ request: body, shown: draft }) },
-    ]);
+  async function save() {
+    // What is missing is marked in the form, all of it at once.
+    if (!isComplete) return form.mark(wrong);
+    if (!core || !totals.isCurrent || !totals.data) return;
+    const buyer = isWalkIn ? walkInName.trim() : customer?.customerName;
+    const isSure = await confirmAction({ title: 'Save this invoice?', message: `${formatMoney(Number(totals.data.totals.totalValue), totals.data.currency)} to ${buyer}.`, confirmLabel: 'Save invoice' });
+    if (isSure) await form.submit({ ...billBody(core, form.values), ...ownBody(company.own, own) });
   }
 
-  const startOver = async () => {
-    await drafts.clear();
-    setDraft((d) => freshDraft(d.shopId));
-  };
-
-  /** A save an earlier version sent turns out to be there: the form was it. */
-  function earlierFound(id: string): void {
-    void drafts.clear();
-    setDraft((d) => freshDraft(d.shopId));
-    void queryClient.invalidateQueries();
-    router.replace(`/invoices/${id}` as Href);
-  }
-
-  const blocked = preview.data?.creditLimitWarning ?? null;
-  const reason = !online
-    ? 'You’re offline. The invoice is kept on this phone until you’re connected.'
-    : !draft.customer
-      ? 'Choose the customer.'
-      : items.problem
-        ? items.problem
-        : preview.isError
-          ? getApiErrorMessage(preview.error)
-          : blocked
-            ? `${blocked}. A credit controller can approve it on the website.`
-            : !current
-              ? 'Working out the totals…'
-              : null;
-
+  // Nobody here may say yes to it, so there is nothing to put right in the form.
+  const isBlocked = limit !== null && !mayGoOver && totals.isCurrent;
+  const foot = isBlocked ? { reason: NOT_ALLOWED, wrong: true } : totals.foot;
   return (
-    <Screen
-      footer={
-        draft.unconfirmed ? (
-          <EarlierSavePanel
-            oldKey={draft.key}
-            what="invoice"
-            onFound={(_kind, id) => earlierFound(id)}
-            onRelease={() => set({ unconfirmed: false, key: undefined })}
-          />
-        ) : (
-          <SaveFooter save={save} what="invoice" label="Save invoice" onSave={confirmSave} reason={reason} wrong={Boolean(blocked || preview.isError)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
-        )
-      }
-    >
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        {shops.length > 1 ? (
-          <>
-            <Subtitle>Shop</Subtitle>
-            <ShopChips shops={shops} value={draft.shopId} onChange={(shopId) => set({ shopId })} disabled={isShopOnlyUser(user) || !editable || Boolean(draft.customer?.shopId)} />
-          </>
-        ) : null}
+    <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} {...foot} label="Save invoice" onSave={() => void save()} />}>
+      {scope.shops.length > 1 || form.field('shopId').error ? (
+        <MarkedGroup error={form.field('shopId').error}>
+          <Subtitle>Shop</Subtitle>
+          {/* The invoice is made in the shop of its customer. */}
+          <ShopChips shops={scope.shops} value={shopId} onChange={(chosen) => form.set(anew({ shopId: chosen }))} disabled={form.locked || Boolean(customer?.shopId)} />
+        </MarkedGroup>
+      ) : null}
 
-        <Subtitle>Customer</Subtitle>
-        {draft.customer ? (
-          <Card>
-            <Text style={styles.name}>{draft.customer.customerName}</Text>
-            <Muted>{[draft.customer.customerCode, draft.customer.shopName].filter(Boolean).join(' · ')}</Muted>
-            {editable ? <Button label="Change customer" variant="secondary" size="sm" onPress={() => set({ customer: null })} /> : null}
-          </Card>
-        ) : editable ? (
-          <CustomerPicker
-            onPick={(c) => {
-              const customer = pickedCustomer(c);
-              set({ customer, ...(customer.shopId && !isShopOnlyUser(user) ? { shopId: customer.shopId } : {}) });
-            }}
-          />
-        ) : null}
-
-        <DateField label="Invoice date" value={draft.invoiceDate} onChange={(invoiceDate) => editable && set({ invoiceDate })} />
-
-        <SaleLinesEditor
-          lines={draft.lines}
-          onChange={(lines) => set({ lines })}
-          shopId={draft.shopId || undefined}
-          editable={editable}
-          newKey={() => `free-${Date.now()}-${(lineSeq.current += 1)}`}
+      {isWalkIn ? (
+        <>
+          <Subtitle>Walk-in customer</Subtitle>
+          <TextField label="Customer’s name *" {...form.field('walkInName')} autoCapitalize="words" maxLength={120} />
+          <TextField label="Mobile number (optional)" {...form.field('walkInPhone')} keyboardType="phone-pad" maxLength={20} />
+          {form.locked ? null : <Button label="Choose a customer instead" variant="secondary" size="sm" onPress={() => form.set(anew({ isWalkIn: false }))} />}
+        </>
+      ) : (
+        <CustomerField
+          what="bill"
+          customer={customer}
+          shopId={shopId}
+          disabled={form.locked}
+          error={form.field('customer').error}
+          onPick={(picked) => form.set(withBuyer(picked, takesWalkIn))}
+          onClear={() => form.set(anew({ customer: null }))}
+          onWalkIn={takesWalkIn ? () => form.set(anew({ isWalkIn: true })) : undefined}
         />
+      )}
 
-        {preview.data && body ? (
-          <>
-            <Subtitle>Totals</Subtitle>
-            <ServerTotalsCard
-              lines={preview.data.lines}
-              totals={preview.data.totals}
-              placeOfSupply={preview.data.placeOfSupply}
-              pricesIncludeTax={preview.data.pricesIncludeTax}
-              currency={preview.data.currency}
-              stale={!current}
+      <DayField label="Invoice date" {...form.field('invoiceDate')} onChange={(chosen) => form.set(anew({ invoiceDate: chosen }))} />
+
+      <MarkedGroup error={form.field('lines').error}>
+        <SaleLinesEditor
+          lines={lines}
+          onChange={(changed) => form.set(anew({ lines: changed }))}
+          shopId={shopId || undefined}
+          editable={!form.locked}
+          newKey={() => `free-${Date.now()}-${(newLines.current += 1)}`}
+          errors={(index) => ({ ...lineMarks(totals.marks, 'lines', index), ...form.lineErrors('lines')(index) })}
+        />
+      </MarkedGroup>
+
+      {totals.data ? (
+        <>
+          <Subtitle>Totals</Subtitle>
+          <ServerTotalsCard lines={totals.data.lines} totals={totals.data.totals} placeOfSupply={totals.data.placeOfSupply} pricesIncludeTax={totals.data.pricesIncludeTax} currency={totals.data.currency} stale={!totals.isCurrent} />
+        </>
+      ) : null}
+
+      {limit || overLimit ? (
+        <Section title="Credit limit" warning>
+          <Words>{`${limit ?? overLimit}.`}</Words>
+          {mayGoOver ? (
+            <YesNoField
+              label="Go over the credit limit for this invoice"
+              value={overLimit !== ''}
+              onChange={(isYes) => form.set({ overLimit: isYes ? (limit ?? overLimit) : '' })}
+              error={form.field('overLimit').error}
+              // Not while the words above are still about what the form was a moment ago.
+              disabled={form.locked || !totals.isCurrent}
             />
-          </>
-        ) : null}
-      </ScrollView>
-    </Screen>
+          ) : <Words tone="muted">{NOT_ALLOWED}</Words>}
+        </Section>
+      ) : null}
+
+      <BillTerms
+        company={company}
+        offered={offered}
+        due={totals.data?.dueDate?.slice(0, 10) ?? null}
+        from={invoiceDate}
+        terms={form.field('terms')}
+        dueDate={form.field('dueDate')}
+        remarks={form.field('remarks')}
+      />
+      <CompanyFields own={company.own} value={own} onChange={form.field('own').onChange} errors={form.groupErrors('own')} disabled={form.locked} />
+    </FormPage>
   );
 }
-
-const styles = StyleSheet.create({
-  name: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-});

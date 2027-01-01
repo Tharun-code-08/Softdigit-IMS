@@ -1,4 +1,4 @@
-import { isLive, needs, needsBills, type Linked, type RecordAction } from '@/lib/kit/actions';
+import { isLive, needs, needsBills, type ActionContext, type Linked, type RecordAction } from '@/lib/kit/actions';
 import { inState, isGone, type Standing } from '@/lib/kit/step-rules';
 
 type OrderLine = { id: string; quantity: number; shippedQty?: number; serialNumbers?: readonly string[] };
@@ -12,7 +12,7 @@ export type OrderFacts = {
   invoices?: readonly Linked[];
   deliveryNotes?: readonly Linked[];
 };
-export type SalesOrderAction = 'confirm' | 'deliver' | 'fulfil' | 'invoice' | 'cancel' | 'delete';
+export type SalesOrderAction = 'confirm' | 'change' | 'deliver' | 'fulfil' | 'invoice' | 'cancel' | 'close-short' | 'delete';
 
 /** What is still to leave on a line. */
 export const leftToShip = ({ quantity, shippedQty = 0 }: Pick<OrderLine, 'quantity' | 'shippedQty'>): number => Math.round((quantity - shippedQty) * 1000) / 1000;
@@ -29,6 +29,13 @@ export const fulfilledWith = (named: NamedSerials) => (order: OrderFacts | null)
 };
 
 const canShip = ({ status }: OrderFacts) => status === 'CONFIRMED';
+/** Once something has left, an order is no longer cancelled: it is closed without the rest. */
+const hasShipped = ({ items }: OrderFacts) => items.some(({ shippedQty = 0 }) => shippedQty > 0);
+const isBilled = ({ invoices = [] }: OrderFacts) => invoices.some(isLive);
+
+/** In place of "Cancel order": what comes first. Only for whoever could cancel it. */
+export const cancelHint = (order: OrderFacts, now: ActionContext): string | null =>
+  canShip(order) && !hasShipped(order) && isBilled(order) && !now.isReadOnly && now.can('shop:write') ? 'To cancel this order, void its bill first.' : null;
 
 export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAction>[] = [
   {
@@ -43,6 +50,8 @@ export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAc
       stands: inState('CONFIRMED', 'FULFILLED', 'CLOSED'),
     },
   },
+  // An older server knows no preview of a change.
+  { id: 'change', label: 'Change order', icon: 'create-outline', isAside: true, when: ({ status }, { serverCan }) => status === 'DRAFT' && serverCan('edit-drafts'), may: needs('shop:write') },
   // With Dispatch the goods leave on a delivery note, and without it from the order itself.
   { id: 'deliver', label: 'Deliver', icon: 'cube-outline', when: (order, { usable }) => canShip(order) && usable('dispatch'), may: needs('shop:write') },
   {
@@ -62,7 +71,8 @@ export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAc
     id: 'invoice',
     label: 'Invoice this order',
     icon: 'receipt-outline',
-    // Goods that left on a delivery note are billed from there.
+    // Goods that left on a delivery note are billed from there. A closed order is left out: its bill would be over all that was
+    // ordered, and not over what has left.
     when: ({ status, customerId, invoices = [], deliveryNotes = [] }, { usable }) =>
       (status === 'CONFIRMED' || status === 'FULFILLED') && customerId !== null && usable('invoices') && !invoices.some(isLive) && !deliveryNotes.some((note) => note.status === 'POSTED'),
     may: needsBills,
@@ -72,12 +82,25 @@ export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAc
     label: 'Cancel order',
     icon: 'close-circle-outline',
     tone: 'danger',
-    when: ({ status, items, invoices = [] }) => status === 'CONFIRMED' && !items.some(({ shippedQty = 0 }) => shippedQty > 0) && !invoices.some(isLive),
+    when: (order) => canShip(order) && !hasShipped(order) && !isBilled(order),
     may: needs('shop:write'),
     step: {
       ask: ({ soNumber }) => ({ title: `Cancel order ${soNumber}?`, message: 'Nothing of it has shipped or been billed. Stock held for it is free again.', confirmLabel: 'Cancel order', cancelLabel: 'Keep it', tone: 'danger' }),
       done: ({ soNumber }) => `Order ${soNumber} cancelled`,
       stands: inState('CANCELLED'),
+    },
+  },
+  {
+    id: 'close-short',
+    label: 'Close short',
+    icon: 'lock-closed-outline',
+    tone: 'danger',
+    when: (order) => canShip(order) && hasShipped(order),
+    may: needs('shop:write'),
+    step: {
+      ask: ({ soNumber }) => ({ title: `Close order ${soNumber} short?`, message: 'What hasn’t shipped won’t. Stock held for it is free again.', confirmLabel: 'Close short', cancelLabel: 'Keep it open', tone: 'danger' }),
+      done: ({ soNumber }) => `Order ${soNumber} closed short`,
+      stands: inState('CLOSED'),
     },
   },
   {

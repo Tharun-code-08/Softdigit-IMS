@@ -1,42 +1,39 @@
 import { useEffect } from 'react';
-import { StyleSheet, Text } from 'react-native';
 import { useLocalSearchParams, type Href } from 'expo-router';
 import { confirmAction } from '@/components/ConfirmSheet';
-import { CustomerPicker } from '@/components/CustomerPicker';
-import { DayField, MarkedGroup } from '@/components/kit/Fields';
+import { CustomerField } from '@/components/forms/CustomerField';
+import { OrderFields } from '@/components/forms/OrderFields';
+import { MarkedGroup } from '@/components/kit/Fields';
 import { FormPage } from '@/components/kit/FormPage';
-import { SaleLinesEditor } from '@/components/SaleLinesEditor';
 import { SaveFooter } from '@/components/SaveFooter';
 import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
+import { EmptyState, Screen, Subtitle } from '@/components/ui';
+import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { useCustomer } from '@/hooks/use-customers';
-import { useDocumentPreview, type ServerLine, type ServerTotals } from '@/hooks/use-document-preview';
 import { useLinePrices } from '@/hooks/use-line-prices';
-import { postSalesOrder, useRefreshSalesOrders, type SalesOrder } from '@/hooks/use-sales-orders';
+import { useSaleTotals } from '@/hooks/use-sale-totals';
+import { postSalesOrder, useRefreshSalesOrders, type OrderPreview, type SalesOrder } from '@/hooks/use-sales-orders';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useSoleShop } from '@/hooks/use-shops';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { companyProblems, ownBody } from '@/lib/company-fields';
 import { pickedCustomer } from '@/lib/customer-choice';
-import { emptyOrder, isEmptyOrder, orderBody, orderProblems, withCustomer, type OrderBody, type OrderForm } from '@/lib/documents/order-form';
+import { emptyOrder, isEmptyOrder, orderCore, orderExtras, orderProblems, withCustomer, type OrderBody, type OrderForm } from '@/lib/documents/order-form';
 import { SALE_LINE_MARKS } from '@/lib/documents/sale-lines';
 import { formatMoney } from '@/lib/format';
 import { companyToday } from '@/lib/kit/clock';
-import { useIsOnline } from '@/lib/network';
+import { lineMarks } from '@/lib/kit/marks';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { colors, typography } from '@/theme';
-
-type OrderPreview = { lines: ServerLine[]; totals: ServerTotals; placeOfSupply: string | null; pricesIncludeTax: boolean };
 
 /** Sales › New sales order: products in, the server's prices, GST and totals out, saved once as a draft. */
 export default function NewSalesOrderScreen() {
   const user = useAuthStore((s) => s.user);
   const params = useLocalSearchParams<{ customerId?: string }>();
-  const isOnline = useIsOnline();
   const scope = useShopScope();
   const refreshOrders = useRefreshSalesOrders();
+  const company = useCompanyFields('sales');
 
   const form = useCreateForm<OrderForm, OrderBody, SalesOrder>({
     form: 'sales-order-new',
@@ -47,10 +44,12 @@ export default function NewSalesOrderScreen() {
     what: 'order',
     saved: (order) => (order ? `Order ${order.soNumber} saved as a draft` : 'Order saved as a draft'),
     onSaved: refreshOrders,
-    names: { items: 'lines', customerId: 'customer' },
+    company,
+    names: { items: 'lines', customerId: 'customer', customFields: 'own' },
     lines: { lines: SALE_LINE_MARKS },
+    groups: ['own'],
   });
-  const { shopId, customer, orderDate, lines } = form.values;
+  const { shopId, customer, orderDate, lines, own } = form.values;
   useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
 
   // Opened from a customer's page: that customer, unless something is in the form already.
@@ -62,12 +61,11 @@ export default function NewSalesOrderScreen() {
 
   // A line with no typed price is priced by the server for this customer (price lists).
   const priced = useLinePrices({ customerId: customer?.id, shopId: shopId || undefined, date: orderDate, lines });
-  const wrong = orderProblems({ ...form.values, lines: priced.ready ? priced.lines : lines }, priced.ready);
+  const extras = orderExtras(form.values);
+  const wrong = { ...orderProblems({ ...form.values, lines: priced.ready ? priced.lines : lines }, priced.ready), ...companyProblems(company, 'sales', extras, { own }) };
   const isComplete = Object.keys(wrong).length === 0;
-  const body = priced.ready ? orderBody({ ...form.values, lines: priced.lines }) : null;
-  const preview = useDocumentPreview<OrderPreview>('/sales-orders/preview', body);
-  const isCurrent = body !== null && preview.isOfNow && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
-  const isRefused = preview.isError && preview.isOfNow;
+  const core = priced.ready ? orderCore({ ...form.values, lines: priced.lines }) : null;
+  const totals = useSaleTotals<OrderPreview>('/sales-orders/preview', { body: core, isComplete, priced, offline: 'You’re offline. The order is kept on this phone until you’re connected.' });
 
   if (!hasPermission(user, 'shop:write')) {
     return (
@@ -80,26 +78,13 @@ export default function NewSalesOrderScreen() {
   async function save() {
     // What is missing is marked in the form, all of it at once.
     if (!isComplete) return form.mark(wrong);
-    if (!body || !isCurrent || !preview.data || !customer) return;
-    const isSure = await confirmAction({ title: 'Save this order?', message: `${formatMoney(Number(preview.data.totals.totalValue))} for ${customer.customerName}, as a draft to confirm.`, confirmLabel: 'Save order' });
-    if (isSure) await form.submit(body);
-  }
-
-  /** What has to come first. What the person has to put right is no reason here: the button then shows it. */
-  function waitsFor(): string | null {
-    if (!isOnline) return 'You’re offline. The order is kept on this phone until you’re connected.';
-    if (!isComplete) return null;
-    if (!priced.ready) return priced.problem ?? 'Getting the prices…';
-    if (isRefused) return getApiErrorMessage(preview.error);
-    return isCurrent ? null : 'Working out the totals…';
+    if (!core || !totals.isCurrent || !totals.data || !customer) return;
+    const isSure = await confirmAction({ title: 'Save this order?', message: `${formatMoney(Number(totals.data.totals.totalValue))} for ${customer.customerName}, as a draft to confirm.`, confirmLabel: 'Save order' });
+    if (isSure) await form.submit({ ...core, ...extras, ...ownBody(company.own, own) });
   }
 
   return (
-    <FormPage
-      form={form}
-      hidesKeyboard
-      foot={<SaveFooter {...form.foot} label="Save order" onSave={() => void save()} reason={waitsFor()} wrong={isComplete && Boolean(isRefused || priced.problem)} />}
-    >
+    <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} {...totals.foot} label="Save order" onSave={() => void save()} />}>
       {scope.shops.length > 1 || form.field('shopId').error ? (
         <MarkedGroup error={form.field('shopId').error}>
           <Subtitle>Shop</Subtitle>
@@ -108,33 +93,27 @@ export default function NewSalesOrderScreen() {
         </MarkedGroup>
       ) : null}
 
-      <MarkedGroup error={form.field('customer').error}>
-        <Subtitle>Customer</Subtitle>
-        {customer ? (
-          <Card>
-            <Text style={styles.name}>{customer.customerName}</Text>
-            <Muted>{[customer.customerCode, customer.shopName].filter(Boolean).join(' · ')}</Muted>
-            {form.locked ? null : <Button label="Change customer" variant="secondary" size="sm" onPress={() => form.set({ customer: null })} />}
-          </Card>
-        ) : form.locked ? null : <CustomerPicker adds={{ shopId }} onPick={(picked) => form.set(withCustomer(pickedCustomer(picked)))} />}
-      </MarkedGroup>
+      <CustomerField what="order" customer={customer} shopId={shopId} disabled={form.locked} error={form.field('customer').error} onPick={(picked) => form.set(withCustomer(picked))} onClear={() => form.set({ customer: null })} />
 
-      <DayField label="Order date" {...form.field('orderDate')} />
-
-      <MarkedGroup error={form.field('lines').error}>
-        <SaleLinesEditor lines={lines} onChange={form.field('lines').onChange} shopId={shopId || undefined} editable={!form.locked} freeLines={false} rates={priced.rates} errors={form.lineErrors('lines')} />
-      </MarkedGroup>
-
-      {preview.data && body ? (
-        <>
-          <Subtitle>Totals</Subtitle>
-          <ServerTotalsCard lines={preview.data.lines} totals={preview.data.totals} placeOfSupply={preview.data.placeOfSupply} pricesIncludeTax={preview.data.pricesIncludeTax} stale={!isCurrent} />
-        </>
-      ) : null}
+      <OrderFields
+        company={company}
+        shopId={shopId}
+        rates={priced.rates}
+        orderDate={form.field('orderDate')}
+        expectedDate={form.field('expectedDate')}
+        lines={form.field('lines')}
+        lineErrors={(index) => ({ ...lineMarks(totals.marks, 'lines', index), ...form.lineErrors('lines')(index) })}
+        remarks={form.field('remarks')}
+        own={form.field('own')}
+        ownErrors={form.groupErrors('own')}
+      >
+        {totals.data ? (
+          <>
+            <Subtitle>Totals</Subtitle>
+            <ServerTotalsCard {...totals.data} stale={!totals.isCurrent} />
+          </>
+        ) : null}
+      </OrderFields>
     </FormPage>
   );
 }
-
-const styles = StyleSheet.create({
-  name: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-});

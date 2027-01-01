@@ -10,6 +10,12 @@ export function toEinvoice(raw: unknown): EinvoiceSummary | null {
   return { status: e.status, errorMessage: typeof e.errorMessage === 'string' && e.errorMessage.trim() ? e.errorMessage.trim() : null };
 }
 
+/**
+ * A bill's PDF is made anew once the bill is another one, and also once its number from the portal has come or was taken back: that stands in
+ * a record of its own, so the bill does not change with it.
+ */
+export const paperVersion = ({ updatedAt, status, einvoice }: { updatedAt?: string; status: string; einvoice?: EinvoiceSummary | null }): string => [updatedAt ?? status, einvoice?.status].filter(Boolean).join(' ');
+
 export type EinvoiceNotice = { title: string; message: string };
 
 /** Nothing to say for a bill with no e-invoice asked for, or one that has its number. */

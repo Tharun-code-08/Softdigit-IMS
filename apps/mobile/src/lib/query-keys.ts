@@ -69,6 +69,15 @@ export const invoiceKeys = {
   list: (filters: Record<string, unknown>) => [...invoiceKeys.lists(), filters] as const,
   details: () => [...invoiceKeys.all, 'detail'] as const,
   detail: (id: string) => [...invoiceKeys.details(), id] as const,
+  /** Not below `all`: a new bill does not change them. */
+  paymentTerms: () => ['invoice-payment-terms'] as const,
+};
+
+export const quoteKeys = {
+  all: ['sales-quotations'] as const,
+  lists: () => [...quoteKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...quoteKeys.lists(), filters] as const,
+  detail: (id: string) => [...quoteKeys.all, 'detail', id] as const,
 };
 
 export const supplierKeys = {
