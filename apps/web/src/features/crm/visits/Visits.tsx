@@ -16,9 +16,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
 import { Chips, Notice, Panel } from '../components/bits';
 import { FollowUpField } from '../components/FollowUpField';
-import { usePeople, useSetup } from '../hooks';
-import { moved } from '../setup/draft';
-import { useStaff } from '../tasks/hooks';
+import { usePeople, useSetup, useStaff } from '../hooks';
 import type { Named } from '../types';
 import { NOT_PLANNED, dayFromToday, plainDayText, timeText, toMoment } from '../when';
 import { telLink } from '../words';
@@ -55,7 +53,11 @@ export default function Visits() {
 
 function Day({ person, visits }: { person: Named | null; visits: Visit[] }) {
   const order = useOrderVisits();
-  const move = (at: number, by: -1 | 1) => order.mutate(moved(visits, at, by).map((one) => one.id), { onError: failed('Could not change the order') });
+  const move = (at: number, by: -1 | 1) => {
+    const ids = visits.map((one) => one.id);
+    [ids[at], ids[at + by]] = [ids[at + by]!, ids[at]!];
+    order.mutate(ids, { onError: failed('Could not change the order') });
+  };
   return (
     <section aria-label={person?.name ?? 'Visits'} className="space-y-2">
       {person ? <h2 className="text-sm font-semibold text-muted-foreground">{person.name}</h2> : null}

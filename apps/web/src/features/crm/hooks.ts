@@ -27,6 +27,9 @@ const remove = async <T,>(url: string, params?: object) => apiData<T>(await api.
 const statusOf = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status;
 export const isNotFound = (error: unknown) => statusOf(error) === 404;
 
+/** Where the server is reached from outside: what it was told, else where this app asks. */
+export const outsideAddress = (base: string | null, path: string) => `${base ?? new URL(api.defaults.baseURL ?? '/', window.location.origin).origin}${path}`;
+
 /** The filters as the API names them. */
 export function filterParams({ quick, closed, verify, ...rest }: LeadFilters): Record<string, string> {
   const params = { view: quick, ...rest, closed: closed ? 'true' : undefined, verify: verify ? 'true' : undefined };
@@ -68,6 +71,12 @@ export function useCheckPerson(typed: { phone: string; email: string; shopId: st
   const key = useCrmKey();
   const params = { ...(typed.phone ? { phone: typed.phone } : {}), ...(typed.email ? { email: typed.email } : {}), ...(typed.shopId ? { shopId: typed.shopId } : {}) };
   return useQuery({ queryKey: key('check', params), queryFn: () => get<CheckAnswer>('/crm/leads/check', params), enabled, staleTime: 10_000 });
+}
+
+/** Who of a shop can be given a task, come to a meeting or be named in a comment. */
+export function useStaff(shopId: string | null, enabled = true) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('staff', shopId), queryFn: () => get<Named[]>(`/crm/shops/${shopId}/staff`), staleTime: 60_000, enabled: enabled && shopId !== null });
 }
 
 export function useMyDay() {
