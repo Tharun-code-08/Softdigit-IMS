@@ -1,4 +1,3 @@
-import { hrRouteFor } from '@/lib/hr/hr-links';
 import type { SettingForm } from '@/lib/hr/setting-forms';
 import { FACE_CHOICES, FORGOTTEN_CHOICES, NEW_PHONE_CHOICES, type HrSettingKey } from '@/lib/hr/settings-text';
 import type { HrSettingLine } from '@/lib/hr/settings-types';
@@ -16,7 +15,8 @@ export const COMPANY_ABOUT = {
   FACE_CHECK: { about: 'Whether the photo of a check-in is compared with the registered picture of the person. Whoever does not want this can say no: then HR marks their days.', button: 'Change the face check' },
 } as const satisfies Partial<Record<HrSettingKey, { about: string; button: string }>>;
 
-const withBodies = (choices: readonly { value: string; title: string }[], bodies: Record<string, string>) => choices.map(({ value, title }) => ({ value, title, body: bodies[value] ?? '' }));
+/** The short names of lib/hr/settings-text with what each means. */
+export const withBodies = (choices: readonly { value: string; title: string }[], bodies: Record<string, string>) => choices.map(({ value, title }) => ({ value, title, body: bodies[value] ?? '' }));
 /** What accepting means, before somebody chooses it. */
 const ACCEPT_WARNING = 'Whoever gets into the login on another phone signs the old phone out, and nobody checks it.';
 const MOST_DAYS = 31;
@@ -83,8 +83,7 @@ export const COMPANY_TEXT = {
 const PLACE = '/hr/settings/';
 /** The pages of the settings beside each other, by their address on the website. Those of leave are there only where leave is switched on. */
 export type SettingsTab = 'company' | 'departments' | 'leave';
-export function settingsTabs(keys: readonly string[]): { value: SettingsTab; label: string }[] {
-  const all: { value: SettingsTab; label: string }[] = [{ value: 'company', label: 'Company' }, { value: 'departments', label: 'Departments' }, ...(keys.includes('LEAVE_FROM') ? [{ value: 'leave' as const, label: 'Leave' }] : [])];
-  return all.map(({ value, label }) => ({ value, label: hrRouteFor(PLACE + value) ? label : `${label}, on the website` }));
-}
+export const settingsTabs = (keys: readonly string[]): { value: SettingsTab; label: string }[] => [
+  { value: 'company', label: 'Company' }, { value: 'departments', label: 'Departments' }, ...(keys.includes('LEAVE_FROM') ? [{ value: 'leave' as const, label: 'Leave' }] : []),
+];
 export const settingsAddress = (tab: SettingsTab) => PLACE + tab;

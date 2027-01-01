@@ -1,11 +1,12 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { useHrFiles } from '@/hooks/use-hr-files';
+import { useHrPayFile } from '@/hooks/use-hr-pay-file';
 import { unwrapData } from '@/lib/envelope';
-import { fetchHrFile } from '@/lib/hr/fetch-file';
+import type { HrFileAsked } from '@/lib/hr/fetch-file';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import type { EmployeePayslips } from '@/lib/hr/pay-types';
-import { allPayslipsName, payslipFileName } from '@/lib/hr/payslip-text';
+import { payslipFileName } from '@/lib/hr/payslip-text';
 
 /** Payslips of the new payroll that were given out. */
 
@@ -25,31 +26,30 @@ export function useEmployeePayslips(employeeId: string, enabled = true) {
 
 /** `version`: left out, the newest. */
 export type PayslipAsked = { payslipId: string; version?: number; month: string; employeeCode: string };
-const pdfOf = ({ payslipId, version, ...about }: PayslipAsked, toSign: boolean) => () =>
-  fetchHrFile({ path: `/payroll/payslips/${encodeURIComponent(payslipId)}/pdf`, params: { version, ...(toSign ? { signatures: 'true' } : {}) }, name: payslipFileName(about, toSign) });
+const pdfOf = ({ payslipId, version, ...about }: PayslipAsked, toSign: boolean): HrFileAsked =>
+  ({ path: `/payroll/payslips/${encodeURIComponent(payslipId)}/pdf`, params: { version, ...(toSign ? { signatures: 'true' } : {}) }, name: payslipFileName(about, toSign) });
 const FAILED = 'Could not get the payslip';
+/** Which version of which payslip, for what is said about its file. */
+export const fileIdOf = ({ payslipId, version }: Pick<PayslipAsked, 'payslipId' | 'version'>) => `${payslipId} ${version ?? ''}`;
 
 /** The PDF of a payslip, and all of a run as one ZIP. Needs `employee:private` too (`takesFiles` of usePayRights). The server writes each one down. */
 export function usePayslipFiles() {
-  const queryClient = useQueryClient();
-  const { making, share, open } = useHrFiles();
-  /** Also after a refusal: the run may have been sent back meanwhile. */
-  const readAgain = () => [hrKeys.payroll, hrKeys.histories].forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
+  const { busy, shareFile, openFile } = useHrPayFile();
+  /** Why the last one is not where it was to go. `of`: `fileIdOf`, or the id of the run. */
+  const [problem, setProblem] = useState<{ of: string; text: string } | null>(null);
+  async function get(of: string, work: () => Promise<string | null>): Promise<void> {
+    setProblem(null);
+    const text = await work();
+    if (text) setProblem({ of, text });
+  }
   return {
-    /** Something is on its way: a second file would take the first away. */
-    busy: making !== null,
+    busy,
+    problem,
     /** `toSign`: with lines to sign on. */
-    sharePayslip: async (asked: PayslipAsked, toSign = false): Promise<void> => {
-      await share({ id: asked.payslipId, failed: FAILED, make: pdfOf(asked, toSign) });
-      readAgain();
-    },
-    openPayslip: async (asked: PayslipAsked): Promise<void> => {
-      await open({ id: asked.payslipId, failed: FAILED, make: pdfOf(asked, false) });
-      readAgain();
-    },
-    shareAll: async ({ runId, month }: { runId: string; month: string }): Promise<void> => {
-      await share({ id: runId, failed: 'Could not get the payslips', make: () => fetchHrFile({ path: `/payroll/runs/${encodeURIComponent(runId)}/payslips/zip`, name: allPayslipsName(month) }) });
-      readAgain();
-    },
+    sharePayslip: (asked: PayslipAsked, toSign = false) => get(fileIdOf(asked), () => shareFile({ asked: pdfOf(asked, toSign), failed: FAILED })),
+    openPayslip: (asked: PayslipAsked) => get(fileIdOf(asked), () => openFile({ asked: pdfOf(asked, false), failed: FAILED })),
+    /** `name`: of the file. */
+    shareAll: ({ runId, name }: { runId: string; name: string }) => get(runId, () => shareFile({ asked: { path: `/payroll/runs/${encodeURIComponent(runId)}/payslips/zip`, name }, failed: 'Could not get the payslips' })),
   };
 }
+export type PayslipFiles = ReturnType<typeof usePayslipFiles>;

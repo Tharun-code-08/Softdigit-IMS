@@ -1,3 +1,5 @@
+import type { PhoneLink } from '@/lib/apps/manifest';
+
 /** Which HR pages of this app somebody finds in the list of HR home, on top of the module and the right of each (lib/apps/manifest). The website's HrLayout. */
 export type HrMenuFor = {
   answersApprovals: boolean;
@@ -37,3 +39,6 @@ const RULES: Readonly<Record<string, ((has: HrMenuFor) => boolean) | undefined>>
 };
 
 export const showsHrPage = (id: string, has: HrMenuFor): boolean => RULES[id]?.(has) ?? true;
+
+/** The page that opens for somebody who has no HR home: payroll for whoever sees pay. `isOff`: the company has no HR home, and then it is the first page. The website's home/HomePage. */
+export const firstPage = (links: readonly PhoneLink[], isOff: boolean): PhoneLink | undefined => (isOff ? undefined : links.find(({ id }) => id === 'hr-payroll')) ?? links[0];

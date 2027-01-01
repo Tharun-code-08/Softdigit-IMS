@@ -148,6 +148,16 @@ seed_hr() {
   fi
 }
 
+# After the HR data, whose people it pays. It makes each thing once, and nothing once somebody works with payroll here.
+seed_pay() {
+  say 'demo payroll'
+  if ! as_app env API_URL=http://127.0.0.1:3000/api/v1 DATABASE_URL="postgresql://retail:$DB_OWNER@127.0.0.1:5433/retail_ims" \
+    DEMO_API_DIR="$BASE/current/apps/api" DEMO_USER_PASSWORD="$DEMO_PASSWORD" node "$BASE/seed-pay.mjs"; then
+    echo 'The demo payroll is not complete (the server itself works); see the log.' >&3
+    tail -n 20 "$LOG" | tail -c 8000 >&3
+  fi
+}
+
 # After every deploy too: a company by itself that asks for fields of its own. What is there already stays as it is.
 seed_fields() {
   say 'demo shop with its own fields'
@@ -158,14 +168,18 @@ seed_fields() {
   fi
 }
 
-for name in seed seed-hr seed-fields; do
+for name in seed seed-hr seed-pay seed-fields; do
   aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/$name.mjs" "$BASE/$name.mjs"
   chown practice:practice "$BASE/$name.mjs"
 done
 
 if [ "$MODE" = seed ]; then
-  seed
+  # Once it is there, never again: db:seed would set the owner's password back.
+  if [ ! -f "$STATE/seeded" ]; then
+    seed
+  fi
   seed_hr
+  seed_pay
   seed_fields
   say 'done'
   exit 0
@@ -287,6 +301,7 @@ if [ ! -f "$STATE/seeded" ]; then
   seed
 fi
 seed_hr
+seed_pay
 seed_fields
 
 # Keep the running release and the one before it.

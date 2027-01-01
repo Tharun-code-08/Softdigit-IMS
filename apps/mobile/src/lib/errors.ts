@@ -51,9 +51,9 @@ type ErrorLike = {
 
 type Body = { code?: unknown; message?: unknown; details?: unknown; requestId?: unknown };
 
-/** A file download answers its refusal as bytes: the same JSON, read as UTF-8. */
+/** A file download answers its refusal as bytes: the same JSON, read as UTF-8. It can name everybody of a bank file, who are up to 2,000. What is larger is a file. */
 function textFromBytes(data: ArrayBuffer): string {
-  if (data.byteLength > 20_000) return '';
+  if (data.byteLength > 1_000_000) return '';
   try {
     return decodeURIComponent(Array.from(new Uint8Array(data), (b) => `%${b.toString(16).padStart(2, '0')}`).join(''));
   } catch {

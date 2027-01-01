@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { HrHomeCards } from '@/components/hr/HrHomeCards';
 import { HrPagesList } from '@/components/hr/HrPagesList';
 import { HrNoScreenshots } from '@/components/hr/HrParts';
+import { SearchBar } from '@/components/SearchBar';
 import { Screen } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrHome } from '@/hooks/use-hr-home';
@@ -15,11 +16,14 @@ import { useHrPages } from '@/hooks/use-hr-pages';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { homeOf } from '@/lib/hr/home-rows';
 import { hrKeys } from '@/lib/hr/hr-keys';
+import { firstPage } from '@/lib/hr/hr-menu';
+import { employeesPath } from '@/lib/hr/hr-pages';
+import { openHrAddress } from '@/lib/hr/open-page';
 import { colors, spacing } from '@/theme';
 
 /**
  * The first page of HR: what needs an answer and how today goes, and below it every HR page of this app. Somebody whom the
- * server does not show HR home comes to the first page that is theirs.
+ * server does not show HR home comes to payroll, or else to the first page that is theirs.
  */
 export default function HrHomeScreen() {
   const queryClient = useQueryClient();
@@ -30,7 +34,7 @@ export default function HrHomeScreen() {
   const home = homeOf(query.data);
   const hasNoHome = !mayAsk || (query.data !== undefined && !home);
   const pages = useHrPages(query.data !== 'OFF');
-  useFirstPage(hasNoHome && pages.isKnown ? pages.links[0]?.route : undefined, isInFront);
+  useFirstPage(hasNoHome && pages.isKnown ? firstPage(pages.links, query.data === 'OFF')?.route : undefined, isInFront);
 
   // Not what the query says: that is true each minute too.
   const [pulled, setPulled] = useState(false);
@@ -45,7 +49,8 @@ export default function HrHomeScreen() {
       <AppBar title="HR" app="hr" />
       {/* Home says what salaries come to, and what people owe. */}
       {holds('payroll:read') ? <HrNoScreenshots /> : null}
-      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void refresh()} tintColor={colors.primary} />}>
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void refresh()} tintColor={colors.primary} />}>
+        {mayAsk ? <SearchBar placeholder="Search people" onSubmit={(typed) => openHrAddress(employeesPath(typed))} /> : null}
         {home ? <HrHomeCards home={home} query={query} isInFront={isInFront} /> : null}
         {!home && !hasNoHome ? (query.isError ? <ErrorState message={getApiErrorMessage(query.error, 'Could not load HR home.')} onRetry={() => void query.refetch()} /> : <DetailSkeleton />) : null}
         <HrPagesList pages={pages} isInFront={isInFront} />

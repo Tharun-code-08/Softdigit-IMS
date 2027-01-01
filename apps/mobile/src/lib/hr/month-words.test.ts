@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ABOUT, HALF_CHOICES, monthFile, MONTH_STATUS, MONTH_WORDS, nothingOpenText, OPEN_KIND, paidDayAbout } from './month-text';
+import { ABOUT, DAYS_FOR_PAY, HALF_CHOICES, monthFile, MONTH_STATUS, MONTH_WORDS, nothingOpenText, OPEN_KIND, paidDayAbout } from './month-text';
 import { OPEN_KINDS } from './month-types';
 
 /** The website's files are read as text: they use its own `@/` names, which lead elsewhere here. */
@@ -18,7 +18,7 @@ describe('month close has the words of the website', () => {
 
   const { about, unsettled, ...windows } = MONTH_WORDS;
   /** Without the names of the buttons that open a window: those are on the page. */
-  const inWindow = Object.values(windows).flatMap((words) => Object.entries(words).flatMap(([name, text]): string[] => (name === 'open' ? [] : [text].flat() as string[])));
+  const inWindow = Object.values(windows).flatMap((words) => Object.entries(words).flatMap(([name, text]): string[] => (name === 'open' ? [] : [text].flat() as string[]))).filter((text) => text !== DAYS_FOR_PAY);
   const onPage = Object.values(windows).flatMap((words) => ('open' in words ? [words.open] : []));
   const [header] = monthFile('2026-12', []).content.replace('\uFEFF', '').split('\r\n');
   it.each<[string, string[]]>([

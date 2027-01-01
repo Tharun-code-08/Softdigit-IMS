@@ -15,13 +15,15 @@ import { colors, spacing } from '@/theme';
  * there while the lines load, when there are none and when they fail, and it scrolls away with them: with large text there is
  * no room for both. A plain list with a search and filters is HrList.
  */
-export function HrHeadedList<T>({ list, about, head, readAgain, renderItem, empty, foot }: {
+export function HrHeadedList<T>({ list, about, head, readAgain, onPull, renderItem, empty, foot }: {
   list: PagedList<T>;
   /** The name of the list inside a sentence. */
   about: string;
   head: ReactElement;
   /** What is read again when somebody pulls: the head and the lines are two answers, below this key. */
   readAgain: QueryKey;
+  /** What else is read anew then, which stands in no query. */
+  onPull?: () => Promise<void>;
   renderItem: (row: T) => ReactElement;
   empty: Parameters<typeof EmptyState>[0];
   /** Below the last row. */
@@ -33,7 +35,7 @@ export function HrHeadedList<T>({ list, about, head, readAgain, renderItem, empt
   const [pulled, setPulled] = useState(false);
   async function readAll() {
     setPulled(true);
-    await queryClient.invalidateQueries({ queryKey: readAgain });
+    await Promise.all([queryClient.invalidateQueries({ queryKey: readAgain }), onPull?.()]);
     setPulled(false);
   }
   const refresh = () => void readAll();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, addMonths, eachDay, firstOpenDay, formatDay, formatDayShort, formatLength, formatLongDay, formatMonth, formatRange, formatWeek, longDate, longDayText, minutesOf, mondayOf, monthsBetween, weekdayOf } from './dates';
+import { addDays, addMonths, eachDay, firstOpenDay, formatDay, formatDayShort, formatLength, formatLongDay, formatMonth, formatRange, formatWeek, longDate, longDayText, minutesOf, mondayOf, monthsBetween, monthsText, weekdayOf } from './dates';
 
 describe('dates', () => {
   it('does the arithmetic over the end of a month and a year', () => {
@@ -25,6 +25,7 @@ describe('dates', () => {
     expect(formatDayShort('2026-12-03')).toBe('Thu 3 Dec');
     expect(formatMonth('2026-12')).toBe('December 2026');
     expect([formatLongDay('2026-12-03'), longDate('2026-12-03'), longDayText('2026-12-13')]).toEqual(['Thursday, 3 December 2026', '3 December 2026', 'Sunday 13 December 2026']);
+    expect([monthsText('2026-09', '2026-11'), monthsText('2026-11', '2027-01'), monthsText('2026-11', '2026-11')]).toEqual(['September to November 2026', 'November 2026 to January 2027', 'November 2026']);
     expect(formatRange('2026-12-24', '2026-12-26')).toBe('24 to 26 Dec');
     expect(formatRange('2026-12-28', '2027-01-03')).toBe('28 Dec to 3 Jan');
     expect(formatRange('2026-12-31', '2026-12-31')).toBe('31 Dec');

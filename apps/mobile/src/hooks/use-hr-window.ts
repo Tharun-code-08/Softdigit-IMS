@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import { changedMeanwhile, mayBeSaved, NO_ANSWER, NO_PROBLEM, saveEnd, saveProblem, type SaveProblem } from '@/lib/hr/save-problem';
 
-/** What is sent when the button of a window is pressed. Answers the sentence of a refusal, or nothing. */
-export type HrWork = () => Promise<string | null | undefined | void>;
+/** What is sent when the button of a window is pressed. Answers the sentence of a refusal, or with one for a field too, or nothing. */
+export type HrWork = () => Promise<string | SaveProblem | null | undefined | void>;
 export type HrSubmitOptions = {
   /** False: nothing is saved by it, the server only says what would come of it. */
   changes?: boolean;
@@ -39,8 +39,10 @@ export function useHrWindow(fields: readonly string[] = [], { names, noAnswer = 
     setSending(true);
     try {
       const words = await work();
-      if (words) refuse({ fields: {}, window: words });
-      else if (changes) setRefused(NOT_REFUSED);
+      if (words) {
+        const stopped: SaveProblem = typeof words === 'string' ? { fields: {}, window: words } : words;
+        refuse(stopped, stopped.mayBeSaved ? { unknown: true } : {});
+      } else if (changes) setRefused(NOT_REFUSED);
       return !words;
     } catch (error) {
       const isLost = changes && saveEnd(error) === 'UNKNOWN';

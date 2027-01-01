@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { usePayRights, usePaySetup } from '@/hooks/use-hr-payroll';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { openHrAddress, returnToHrAddress } from '@/lib/hr/open-page';
 import { isStarted, type PaySetup, type StartedSetup } from '@/lib/hr/pay-types';
 import { NOT_STARTED, offText, tabOf, whyNotPayPage, type NewPayPage, type PayPage } from '@/lib/hr/payroll-pages';
 
@@ -19,7 +19,7 @@ type Props<Page extends PayPage, Setup> = {
   children: (setup: Setup) => ReactNode;
 };
 
-const openPayroll = () => openHrAddress('/hr/payroll');
+const openPayroll = () => returnToHrAddress('/hr/payroll');
 
 /** A page that both payrolls have. `setup`: null for the one of before, and while the new one is switched off. */
 export function HrPayrollGate({ page, hasTabs = true, children }: Props<PayPage, PaySetup | null>) {

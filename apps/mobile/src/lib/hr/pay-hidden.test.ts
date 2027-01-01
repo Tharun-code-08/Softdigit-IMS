@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { hiddenResult, hideEffects, ownRunsFrom, showEffects, unfinishedRuns, unfinishedTitle, whatToFinish, whoSeesText } from './pay-hidden';
+import { hiddenResult, hideEffects, orPayHidden, ownRunsFrom, showEffects, unfinishedRuns, unfinishedTitle, whatToFinish, whoSeesText } from './pay-hidden';
 
 const today = '2027-01-05';
 const run = (month: string, method: string) => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5)), method });
@@ -13,7 +13,7 @@ describe('the own runs of the Owner', () => {
 
   it('say who pays the person', () => {
     expect([whoSeesText(false, null), whoSeesText(true, '2027-01'), whoSeesText(true, null)]).toEqual([
-      'You, HR, and everybody who sees salaries.', 'Only you. You pay this person with your own run.', 'Only you. No payroll run pays this person: you pay them yourself, outside the website.',
+      'You, HR, and everybody who sees salaries.', 'Only you. You pay this person with your own run.', 'Only you. No payroll run pays this person: you pay them yourself, outside payroll.',
     ]);
   });
 });
@@ -37,6 +37,12 @@ describe('runs that are not finished', () => {
   });
 });
 
+it('pay that is hidden now is an answer of its own, and any other failure is none', async () => {
+  const refused = (code: string) => async () => Promise.reject({ response: { status: 403, data: { success: false, error: { code, message: 'x' } } } });
+  expect([await orPayHidden(async () => '36000.00'), await orPayHidden(refused('PAY_HIDDEN'))]).toEqual(['36000.00', null]);
+  await expect(orPayHidden(refused('FORBIDDEN'))).rejects.toBeDefined();
+});
+
 it('afterwards it says what was taken away', () => {
   expect(hiddenResult({ payHidden: true, removedFromDrafts: [{ runId: 'r1', period: '2026-12', manualLines: 2 }, { runId: 'r2', period: '2027-01', manualLines: 0 }], invitationCancelled: true })).toEqual({
     drafts: ['December 2026, together with 2 typed lines', 'January 2027'], invitation: 'The open invitation to the phone app was cancelled. You can invite this person again yourself.',
@@ -46,7 +52,8 @@ it('afterwards it says what was taken away', () => {
 
 it('what follows has the words of the website', () => {
   const website = readFileSync(path.resolve(__dirname, '../../../../web/src/features/hr/employees/PayHiddenCard.tsx'), 'utf8');
+  // Whoever reads it here is not on the website.
   const said = [...hideEffects('{name}', { ownRuns: null, inBooks: true }), ...hideEffects('{name}', { ownRuns: '2027-01', inBooks: false }), ...showEffects(null), ...showEffects('2027-01')];
-  const sentences = said.flatMap((text) => text.replace(/ January 2027 is lost\.$/, '').match(/[^.]+\.?/g) ?? []).map((sentence) => sentence.trim().replace(/\.$/, ''));
+  const sentences = said.flatMap((text) => text.replace(/ January 2027 is lost\.$/, '').match(/[^.]+\.?/g) ?? []).map((sentence) => sentence.trim().replace(/\.$/, '').replace('outside payroll', 'outside the website'));
   expect(sentences.filter((sentence) => !website.includes(sentence))).toEqual([]);
 });

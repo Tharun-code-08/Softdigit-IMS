@@ -31,7 +31,7 @@ Run from any worktree of this repository. The AWS command line needs the profile
 | `node scripts/practice-server/run.mjs deploy` | Builds the last commit on the server and starts it (about 15 to 30 minutes) |
 | `node scripts/practice-server/run.mjs deploy <branch or commit>` | The same for another commit |
 | `node scripts/practice-server/run.mjs deploy <ref> --reset` | Starts from an empty database with new demo data (use it when going back to older code) |
-| `node scripts/practice-server/run.mjs seed` | Adds demo data that is missing, and the HR check-ins up to now |
+| `node scripts/practice-server/run.mjs seed` | Adds HR data and payroll that are missing, and check-ins up to now. Shops, products and the owner's login stay as they are |
 | `node scripts/practice-server/run.mjs status` | Address, state and health |
 | `node scripts/practice-server/run.mjs logs` | The end of the API log |
 | `node scripts/practice-server/run.mjs stop` / `start` | Switch the machine off and on |
@@ -61,6 +61,24 @@ pages. The owner cannot open them until they turn on two-step verification.
 a roster, about 40 days of check-ins, leave, and requests that wait in Approvals. After that it only adds the check-ins of
 these people for the days since its last run, and nothing on a day that somebody has changed. When nothing has run for a
 few days, they show as absent or not checked out, and those days wait in Approvals too, until the next `seed`.
+
+## The payroll
+
+`apps/api/scripts/seed-demo-pay.mjs` runs after the HR data, in the same places. It gives the twelve people parts of pay,
+salaries, and made-up PF, ESI and bank numbers, and starts the new payroll. The month before last is approved and paid, so
+there are payslips, and PF and ESI to pay. Last month is sent for review and waits for the owner. So do a raise and another
+bank account, both entered by HR. One person has an advance, one has no bank account, and the pay of Nandini is hidden: only
+the owner sees it, and can make a run of their own for it.
+
+What only the owner may do (the start, hiding the pay, approving the first month, and the setting that changes wait) is done by
+the built services of the API, in the owner's name and with all their checks. Nobody signs in as the owner for it.
+
+- The payroll knows only the rules of Tamil Nadu and does not start with a shop outside. So the shop in Bengaluru stands
+  under Hosur there.
+- HR types the days of a month. The things that wait in Approvals stay there for the owner.
+- Each thing is made once. A step that is refused is left out, with a line in the deploy log that begins with `[demo-pay] -`,
+  and is tried again after the next deploy. Once somebody else has done something in payroll, nothing more is made.
+- With the books in use, the script does not approve the first month: the owner does.
 
 ## The shop with its own fields
 

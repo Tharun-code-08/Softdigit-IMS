@@ -2,6 +2,8 @@ import type { HrRequest } from '@/lib/hr/answer-request';
 import { COMPANY_ABOUT, COMPANY_FORMS } from '@/lib/hr/company-settings';
 import { addMonths, formatDate, formatMonth } from '@/lib/hr/dates';
 import { hrKeys } from '@/lib/hr/hr-keys';
+import { PAY_ABOUT, PAY_FORMS } from '@/lib/hr/pay-settings';
+import { FIRST_PAY_MONTH } from '@/lib/hr/pay-setup-text';
 import { DECIDES_CHOICES, LEAVE_YEAR_STARTS, NOT_ENOUGH_CHOICES, type HrSettingKey } from '@/lib/hr/settings-text';
 import type { HrSetting, HrSettingLine, HrSettingValue, PermissionLimits, UnansweredDays } from '@/lib/hr/settings-types';
 
@@ -13,6 +15,7 @@ import type { HrSetting, HrSettingLine, HrSettingValue, PermissionLimits, Unansw
 type About = { /** What it decides, on its card. */ about: string; /** The button that changes it. */ button: string };
 export const SETTING_ABOUT: Partial<Record<HrSettingKey, About>> = {
   ...COMPANY_ABOUT,
+  ...PAY_ABOUT,
   LEAVE_YEAR_START: { about: 'The days of a year are given for twelve months from this day on.', button: 'Choose the month' },
   LEAVE_FROM: { about: 'From this day on leave is kept here. What people have left from before goes into the opening balance.', button: 'Choose the first day' },
   NOT_ENOUGH_LEAVE: { about: 'What happens when somebody takes more days than they have left.', button: 'Change what happens' },
@@ -27,16 +30,21 @@ export const SETTING_ABOUT: Partial<Record<HrSettingKey, About>> = {
 export const LEAVE_SETTING_KEYS: readonly HrSettingKey[] = ['LEAVE_YEAR_START', 'LEAVE_FROM', 'NOT_ENOUGH_LEAVE', 'DECIDES_LEAVE', 'DECIDES_CORRECTION', 'DECIDES_PERMISSION', 'PERMISSION_LIMITS', 'UNANSWERED'];
 
 type Option = { value: string; label: string };
+type SettingChoice = { value: string; title: string; body: string };
 type Typed = Record<string, string>;
 /** `value`: null while something is wrong. */
 type ReadNumbers = { value: HrSettingValue; wrong: string | null };
 export type SettingForm =
   /** One of a few, each with what it means, from a day on. `startsWith`: what is chosen when the window opens. */
-  | { kind: 'CHOICES'; label: string; choices: readonly { value: string; title: string; body: string }[]; fromHint: string; startsWith: 'OTHER' | 'NOW' }
+  | { kind: 'CHOICES'; label: string; choices: readonly SettingChoice[]; fromHint: string; startsWith: 'OTHER' | 'NOW' }
   /** Much hangs on it, so it counts from today and can no longer change later. */
   | { kind: 'LIST'; label: string; options: (today: string) => Option[]; valueOf: (chosen: string) => string | number; warning: string }
   /** Whole numbers, from a day on. */
-  | { kind: 'NUMBERS'; fields: readonly { name: string; label: string }[]; typedOf: (now: unknown) => Typed; read: (typed: Typed) => ReadNumbers; fromHint: string };
+  | { kind: 'NUMBERS'; fields: readonly { name: string; label: string }[]; typedOf: (now: unknown) => Typed; read: (typed: Typed) => ReadNumbers; fromHint: string }
+  /** Pay is for whole months, so this counts from the salary of one of them. `isList`: a list in place of cards. `note`: what to know before this one is saved. */
+  | { kind: 'MONTH'; label: string; choices: readonly SettingChoice[]; isList?: true; hint?: string; startsWith: (now: unknown) => string; valueOf: (chosen: string) => string | number | boolean; note?: (chosen: string) => string | null }
+  /** One of a few that always counts from today. */
+  | { kind: 'TODAY'; label: string; choices: readonly SettingChoice[]; note: (chosen: string, now: string) => string | null };
 
 const withBodies = (choices: readonly { value: string; title: string }[], bodies: Record<string, string>) => choices.map(({ value, title }) => ({ value, title, body: bodies[value] ?? '' }));
 
@@ -62,6 +70,7 @@ const isIn = (value: number, [least, most]: readonly [number, number]) => value 
 
 export const SETTING_FORMS: Partial<Record<HrSettingKey, SettingForm>> = {
   ...COMPANY_FORMS,
+  ...PAY_FORMS,
   LEAVE_YEAR_START: { kind: 'LIST', label: 'The leave year starts on', options: () => LEAVE_YEAR_STARTS, valueOf: Number, warning: CLOSES },
   LEAVE_FROM: { kind: 'LIST', label: 'First day of leave', options: leaveFirstDays, valueOf: String, warning: CLOSES },
   NOT_ENOUGH_LEAVE: {
@@ -109,6 +118,8 @@ export const SETTING_FORMS: Partial<Record<HrSettingKey, SettingForm>> = {
 export type SettingValues = { chosen: string; numbers: Typed; from: string; reason: string };
 export function settingStart(form: SettingForm, now: Pick<HrSettingLine, 'value'>, today: string): SettingValues {
   const value = String(now.value ?? '');
+  // Before the first choice it counts for every month that the new payroll can make.
+  if (form.kind === 'MONTH') return { chosen: form.startsWith(now.value), numbers: {}, from: `${now.value === null ? FIRST_PAY_MONTH : today.slice(0, 7)}-01`, reason: '' };
   // Whoever changes this mostly wants the other one.
   const other = form.kind === 'CHOICES' && form.startsWith === 'OTHER' ? form.choices.find((choice) => choice.value !== value)?.value : undefined;
   return { chosen: form.kind === 'NUMBERS' ? '' : other ?? value, numbers: form.kind === 'NUMBERS' ? form.typedOf(now.value) : {}, from: today, reason: '' };
@@ -132,6 +143,8 @@ export function settingChange(form: SettingForm, now: Pick<HrSettingLine, 'value
     const wrong = !chosen ? 'Choose one.' : chosen === String(now.value ?? '') ? 'Choose another one.' : '';
     return { change: { value: form.valueOf(chosen), from: today }, wrong: { ...(wrong && { chosen: wrong }), ...why } };
   }
+  if (form.kind === 'TODAY') return { change: { value: chosen, from: today }, wrong: { ...(chosen === String(now.value ?? '') ? { chosen: 'Choose another one.' } : {}), ...why } };
+  if (form.kind === 'MONTH') return { change: { value: form.valueOf(chosen), from }, wrong: { ...(chosen ? {} : { chosen: 'Choose a day.' }), ...(from ? {} : { from: 'Choose a month.' }), ...why } };
   const day: Record<string, string> = from ? {} : { from: 'Choose a day.' };
   const stays = isAsItIs(now, from, today);
   if (form.kind === 'CHOICES') {

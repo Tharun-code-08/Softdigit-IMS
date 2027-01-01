@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { NOT_BUILT, agreedRouteFor } from './hr-links';
+import { hrRouteFor } from './hr-links';
 import type { HrRight } from './hr-rights';
-import { keepsTabs, offText, payrollTabs, tabChips, tabOf, whyNotPayPage, PAY_PAGES, type PayPage, type PayrollTabsFor } from './payroll-pages';
+import { keepsTabs, offText, payrollTabs, tabOf, whyNotPayPage, PAY_PAGES, type PayPage, type PayrollTabsFor } from './payroll-pages';
 
 const company = (more: Partial<PayrollTabsFor> = {}): PayrollTabsFor => ({ hasNew: true, isOwner: true, changesWait: false, waiting: 0, openCovers: 0, month: '', ...more });
 const labels = (more: Partial<PayrollTabsFor> = {}) => payrollTabs(company(more)).map(({ label }) => label);
@@ -25,14 +25,9 @@ describe('the tabs of payroll', () => {
     ]);
   });
 
-  it('say which of them open on the website, and each has an agreed page here', () => {
+  it('each have a page here', () => {
     for (const hasNew of [true, false]) {
-      const tabs = payrollTabs(company({ hasNew, changesWait: true }));
-      for (const [at, { value, label }] of tabChips(tabs).entries()) {
-        const route = agreedRouteFor(tabs[at].to) ?? '';
-        expect(route, value).toMatch(/^\/hr\/pay/);
-        expect(label, value).toBe(NOT_BUILT.has(route.split('?')[0]) ? `${tabs[at].label}, on the website` : tabs[at].label);
-      }
+      for (const { tab, to } of payrollTabs(company({ hasNew, changesWait: true }))) expect(hrRouteFor(to), tab).toMatch(/^\/hr\/pay/);
     }
     expect(['/hr/payroll', '/hr/reports/salary-register'].map((tab) => keepsTabs(tab as '/hr/payroll'))).toEqual([true, false]);
   });

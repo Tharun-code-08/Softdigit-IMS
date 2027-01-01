@@ -117,12 +117,15 @@ export function paidDayProblems({ person, date, first, second, reason }: PaidDay
   };
 }
 
+/** Right for both settings. The website's sentence is from before payroll could read the closed days. */
+export const DAYS_FOR_PAY = 'Where the days for the pay come from attendance, payroll takes them from the closed month. Where they are typed, type them as before.';
 export const MONTH_WORDS = {
   about: 'Settle what is open, then close the month. Nothing changes its days any more, until you open it again.',
   LOCK: {
     open: 'Close the month', label: 'Close the month',
     follows: [
-      'Then nothing about its days changes any more: no shifts, holidays, corrections, leave or permission. Payroll does not read these days by itself yet: type the days for the pay as before.',
+      'Then nothing about its days changes any more: no shifts, holidays, corrections, leave or permission.',
+      DAYS_FOR_PAY,
       'Until the month is paid you can open it again, with a reason.',
     ],
   },

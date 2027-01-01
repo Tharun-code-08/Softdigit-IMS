@@ -2,8 +2,11 @@ import { describeError, refusalDetails, renameFields } from '@/lib/errors';
 import { clockOf, companyToday } from '@/lib/hr/clock';
 import { formatDay } from '@/lib/hr/dates';
 
-/** What stopped an answer: a sentence for each field, and one for the window itself. The website's roster/save-problem. */
-export type SaveProblem = { fields: Record<string, string>; window: string };
+/**
+ * What stopped an answer: a sentence for each field, and one for the window itself. The website's roster/save-problem. `mayBeSaved`: said by work that
+ * catches a lost answer itself, while nobody knows what is stored.
+ */
+export type SaveProblem = { fields: Record<string, string>; window: string; mayBeSaved?: true };
 
 export const NO_PROBLEM: SaveProblem = { fields: {}, window: '' };
 /** For a line that the server refused without saying why. */

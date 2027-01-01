@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { agreedRouteFor, hrRouteFor, isHrLink, NOT_BUILT } from './hr-links';
+import { hrRouteFor, isHrLink } from './hr-links';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -99,27 +99,37 @@ describe('HR addresses of the website', () => {
     expect(hrRouteFor('/hr?for=owner')).toBe('/hr');
   });
 
-  it('stay with the website for the pages this app does not have yet', () => {
+  it('stay with the website when this app does not know them', () => {
     for (const link of [
       '/hr/roster/other', '/hr/settings/company/x', '/hr/leave/other', `/hr/employees/${ID}/edit/x`, '/hr/attendance/reports', '/hr/payroll/runs', '/hr/payroll/other', '/hr/statutory/PF-2027-01', '/hr/reports/pay',
       '/hr/approvals/1', '/hr/../settings', '/hr/toString', '/hr//approvals', '/hr/employees/../x?tab=history',
     ]) expect(hrRouteFor(link), link).toBeNull();
   });
 
-  it('open payroll, and a page of it as soon as it is built', () => {
-    expect(hrRouteFor('/hr/payroll')).toBe('/hr/payroll');
-    const isThere = (route: string) => existsSync(path.resolve(__dirname, `../../../app/(app)${route}.tsx`));
-    // A page whose file is there has to leave the list, or its links would go on opening the website.
-    expect([...NOT_BUILT].filter(isThere)).toEqual([]);
+  it('lead only to pages that are there', () => {
+    const source = readFileSync(path.resolve(__dirname, 'hr-links.ts'), 'utf8');
+    const routes = new Set([...source.matchAll(/'(\/hr(?:\/[a-z-]+)?)'/g)].map(([, route]) => route));
+    for (const tab of ['', 'job', 'leave', 'login', 'documents', 'payslips', 'bank', 'salary', 'history']) routes.add(hrRouteFor(`/hr/employees/${ID}?tab=${tab}`)?.split('?')[0] ?? tab);
+    expect(routes.size).toBeGreaterThan(45);
+    const isThere = (route: string) => existsSync(path.resolve(__dirname, `../../../app/(app)${route === '/hr' ? '/hr/index' : route}.tsx`));
+    expect([...routes].filter((route) => !isThere(route))).toEqual([]);
+  });
+
+  it('open every page of payroll', () => {
     for (const link of [
       '/hr/payroll', `/hr/payroll?leaver=${ID}`, '/hr/payroll/runs/2026-12', `/hr/payroll/runs/2026-12?part=Payslips&open=${ID}`, '/hr/payroll/trial', '/hr/payroll/structures', '/hr/payroll/covers', '/hr/payroll/changes', '/hr/payroll/components',
       '/hr/payroll/setup', '/hr/payroll/opening', '/hr/payroll/opening/import', '/hr/advances', `/hr/advances?open=${ID}`, '/hr/statutory', '/hr/statutory?open=PF-2027-01', '/hr/reports/salary-register', '/hr/reports/cost-by-shop',
       ...['salary', 'payslips', 'bank'].map((tab) => `/hr/employees/${ID}?tab=${tab}`),
-    ]) {
-      const agreed = agreedRouteFor(link) ?? '';
-      expect(agreed, link).toMatch(/^\/hr\/[a-z-]+/);
-      expect(hrRouteFor(link), link).toBe(isThere(agreed.split('?')[0]) ? agreed : null);
-    }
+    ]) expect(hrRouteFor(link), link).toMatch(/^\/hr\/[a-z-]+/);
+  });
+
+  it('open a run with its parts, a payslip of it, and what is typed for one person', () => {
+    expect([`/hr/payroll/runs/${ID}`, '/hr/payroll/runs/2026-12?part=Check', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/payroll/runs/2026-12?part=Payments', `/hr/payroll/runs/2026-12?part=Payslips&open=${ID}`].map(hrRouteFor)).toEqual([
+      `/hr/payroll-run?id=${ID}`, '/hr/payroll-run?id=2026-12&part=Check', '/hr/payroll-run?id=2026-12&part=Payslips', '/hr/payroll-run?id=2026-12&part=Payments', `/hr/payslip?run=2026-12&person=${ID}`,
+    ]);
+    expect([`/hr/payroll/runs/2026-12?part=Inputs&open=${ID}`, `/hr/payroll/runs/${ID}?part=Inputs&open=${ID}&of=2026-11`, '/hr/payroll/trial?month=2026-12'].map(hrRouteFor)).toEqual([
+      `/hr/payroll-run?id=2026-12&part=Inputs&person=${ID}`, `/hr/payroll-run?id=${ID}&part=Inputs&person=${ID}&of=2026-11`, '/hr/payroll-trial?month=2026-12',
+    ]);
   });
 
   it('name for payroll what the website and the server ask for', () => {
@@ -127,7 +137,7 @@ describe('HR addresses of the website', () => {
       '/hr/payroll?leaver=choose', `/hr/payroll?leaver=${ID}`, '/hr/payroll?leaver=../x', `/hr/payroll/runs/${ID}?part=Inputs&open=${ID}&of=2026-12`, '/hr/payroll/runs/2026-12?part=Everything&open=a%20b', `/hr/payroll/structures?employee=${ID}&month=2026-12`,
       `/hr/employees/${ID}?tab=salary&month=2027-01`, '/hr/advances?show=all', '/hr/payroll/covers?month=2027-01&show=open', '/hr/statutory?kind=PROFESSIONAL_TAX', '/hr/statutory?open=../PF', '/hr/payroll/opening?month=2027-01&show=missing',
       '/hr/reports/cost-by-shop?from=2026-11&to=2026-13',
-    ].map(agreedRouteFor)).toEqual([
+    ].map(hrRouteFor)).toEqual([
       '/hr/payroll-leaver', `/hr/payroll-leaver?person=${ID}`, '/hr/payroll', `/hr/payroll-run?id=${ID}&part=Inputs&person=${ID}&of=2026-12`, '/hr/payroll-run?id=2026-12', `/hr/employee-salary?id=${ID}&month=2026-12`,
       `/hr/employee-salary?id=${ID}&month=2027-01`, '/hr/pay-advances?show=all', '/hr/pay-covers?month=2027-01&show=open', '/hr/pay-dues?kind=PROFESSIONAL_TAX', '/hr/pay-dues', '/hr/pay-opening?month=2027-01&show=missing',
       '/hr/pay-report?report=cost-by-shop&from=2026-11',
@@ -139,7 +149,7 @@ describe('HR addresses of the website', () => {
       '/hr/employees', '/hr/employees?status=ON_NOTICE', '/hr/employees?rows=all&search=asha%20rao', `/hr/employees?department=${ID}&status=SOMETHING`, '/hr/employees/new',
       `/hr/employees/${ID}`, `/hr/employees/${ID}/edit`, `/hr/employees/${ID}?tab=job`, `/hr/employees/${ID}?tab=login`, `/hr/employees/${ID}?tab=leave`, `/hr/employees/${ID}?tab=documents`, `/hr/employees/${ID}?tab=overview`, `/hr/employees/${ID}?tab=toString`, '/hr/employees/import',
     ].map(hrRouteFor)).toEqual([
-      '/hr/employees', '/hr/employees?status=ON_NOTICE', '/hr/employees?rows=all', `/hr/employees?department=${ID}`, '/hr/employee-form',
+      '/hr/employees', '/hr/employees?status=ON_NOTICE', '/hr/employees?rows=all&search=asha%20rao', `/hr/employees?department=${ID}`, '/hr/employee-form',
       `/hr/employee?id=${ID}`, `/hr/employee-form?id=${ID}`, `/hr/employee-job?id=${ID}`, `/hr/employee-login?id=${ID}`, `/hr/employee-leave?id=${ID}`, `/hr/employee-documents?id=${ID}`, `/hr/employee?id=${ID}`, `/hr/employee?id=${ID}`, '/hr/employee-import',
     ]);
   });

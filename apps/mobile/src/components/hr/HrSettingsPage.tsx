@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { router, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
@@ -12,8 +11,7 @@ import { useHrSettingKeys } from '@/hooks/use-hr-setup';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { COMPANY_TEXT, settingsAddress, settingsTabs, type SettingsTab } from '@/lib/hr/company-settings';
 import { hrKeys } from '@/lib/hr/hr-keys';
-import { hrRouteFor } from '@/lib/hr/hr-links';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { replaceHrAddress } from '@/lib/hr/open-page';
 import { colors, spacing } from '@/theme';
 
 /** A page of the settings, with the others beside it, or that the company does not have them. Somebody who may not change them can look. The website's SettingsSwitch and SettingsTabs. */
@@ -53,11 +51,7 @@ function Loaded({ tab, children }: { tab: SettingsTab; children: ReactNode }) {
 
 /** The pages of the settings take the place of each other, so that going back leads out of them. */
 function show(next: SettingsTab, now: SettingsTab): void {
-  if (next === now) return;
-  const address = settingsAddress(next);
-  const route = hrRouteFor(address);
-  if (route) router.replace(route as Href);
-  else openHrAddress(address);
+  if (next !== now) replaceHrAddress(settingsAddress(next));
 }
 
 const styles = StyleSheet.create({

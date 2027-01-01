@@ -21,7 +21,7 @@ export const ownRunsFrom = (firstMonth: string | null, today: string, runs: read
   !isStillToCome(firstMonth, today) || runs?.some((run) => run.method === 'FULL' && monthOf(run) === firstMonth) ? firstMonth : null;
 
 export const whoSeesText = (isHidden: boolean, ownRuns: string | null) =>
-  isHidden ? `Only you. ${ownRuns ? 'You pay this person with your own run.' : 'No payroll run pays this person: you pay them yourself, outside the website.'}` : 'You, HR, and everybody who sees salaries.';
+  isHidden ? `Only you. ${ownRuns ? 'You pay this person with your own run.' : 'No payroll run pays this person: you pay them yourself, outside payroll.'}` : 'You, HR, and everybody who sees salaries.';
 
 /** What follows, said before it is done. `inBooks`: an entry in the books holds the pay. */
 export function hideEffects(name: string, { ownRuns, inBooks }: { ownRuns: string | null; inBooks: boolean }): string[] {
@@ -29,7 +29,7 @@ export function hideEffects(name: string, { ownRuns, inBooks }: { ownRuns: strin
     'Then only you see their pay, bank details and ID numbers, and only you change their mobile number and login.',
     ownRuns
       ? `They go into your own run, with what was typed for them. They are taken out of every draft of HR. What was typed for a month before ${formatMonth(ownRuns)} is lost.`
-      : 'No payroll run pays them any more. They are taken out of every draft, with the lines typed for them. You pay them yourself, outside the website.',
+      : 'No payroll run pays them any more. They are taken out of every draft, with the lines typed for them. You pay them yourself, outside payroll.',
     ...(inBooks ? [`The books keep the entries of the runs that paid ${name}. Whoever can open them can still work this pay out.`] : []),
   ];
 }
@@ -72,4 +72,19 @@ export function hiddenResult({ removedFromDrafts, invitationCancelled }: HidePay
     drafts: removedFromDrafts.map(({ period, manualLines }) => `${formatMonth(period)}${manualLines > 0 ? `, together with ${manualLines} typed ${manualLines === 1 ? 'line' : 'lines'}` : ''}`),
     invitation: invitationCancelled ? 'The open invitation to the phone app was cancelled. You can invite this person again yourself.' : null,
   };
+}
+
+/** The Owner has hidden the pay while a page with it was open: what was loaded before must not stay on the screen. */
+export const isHiddenNow = (error: unknown): boolean => describeError(error).code === 'PAY_HIDDEN';
+/**
+ * Null in place of pay that is hidden now. As an answer it takes the place of the amounts from before and stays when a later reading fails. A refusal is
+ * forgotten then, and the amounts would stand there again. For a page that nothing else tells about it, as the staff record does.
+ */
+export async function orPayHidden<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isHiddenNow(error)) return null;
+    throw error;
+  }
 }

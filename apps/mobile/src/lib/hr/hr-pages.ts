@@ -35,6 +35,12 @@ export const balancePage = (employeeId: string) => ({ pathname: '/hr/leave-perso
 export const typeRulesPage = (id: string) => ({ pathname: '/hr/leave-type-rules', params: { id } }) as unknown as Href;
 export const awayPage = (date: string, shop?: string) => ({ pathname: '/hr/leave-away', params: { date, ...(shop && { shop }) } }) as unknown as Href;
 
+/** What is typed for a run, or for one person of it. `of`: the month, where a run pays several. `search`: what was searched for in the list, whose order "Save and next" follows. */
+export const inputsPage = (run: { id: string }, { person, of, search }: { person?: string; of?: string; search?: string } = {}) =>
+  ({ pathname: '/hr/payroll-run', params: { id: run.id, part: 'Inputs', ...(person && { person }), ...(of && { of }), ...(search && { search }) } }) as unknown as Href;
+/** An extra run that is being started. The website has it as a window without an address. */
+export const extraRunPage = '/hr/payroll-extra' as Href;
+
 /** What a line opens, and the words for it. Null for one without a page, such as a kind of a newer server that has no day. */
 export function linePage({ kind, id, employeeId, date }: Pick<HrApproval, 'kind' | 'id' | 'employeeId' | 'date'>): { href: Href; label: string } | null {
   if (kind === 'LEAVE') return { href: leavePage(id), label: 'Open the leave' };
@@ -54,14 +60,16 @@ export function linkedPage({ open, leave, permission }: ApprovalsAddress, today:
 }
 
 /**
- * The pages of payroll, by their address on the website: open one with `openHrAddress` (lib/hr/open-page), or give it to a row of
- * components/hr/HrLinks. So it opens here as soon as hr-links has the page, and on the website until then. The run of a month is `runPath`,
- * and the leaver run of a person `leaverRunPath` (lib/hr/payroll-format).
+ * Pages by their address on the website, which is how links of the server name them too: open one with `openHrAddress` (lib/hr/open-page), or give it
+ * to a row of components/hr/HrLinks. The run of a month is `runPath`, and the leaver run of a person `leaverRunPath` (lib/hr/payroll-format).
  */
 function withAsked(path: string, asked: Record<string, string | false | undefined>): string {
   const query = Object.entries(asked).flatMap(([name, value]) => (value ? [`${name}=${encodeURIComponent(value)}`] : [])).join('&');
   return query ? `${path}?${query}` : path;
 }
+/** The list of the staff, with what somebody has typed into a search. */
+export const employeesPath = (search: string) => withAsked('/hr/employees', { search });
+
 type RunRef = Parameters<typeof runPath>[0];
 export const PAYROLL_PATH = '/hr/payroll';
 /** `of`: the month that the inputs are about, where a leaver or an extra run pays several. */

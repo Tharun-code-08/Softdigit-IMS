@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import type { HrApprovalKind } from './approval-counts';
 import { checkIn, correction, leave, newPhone, notice, permission } from './approval-fixtures';
-import { agreedRouteFor } from './hr-links';
+import { hrRouteFor } from './hr-links';
 import {
-  advancePath, ADVANCES_PATH, awayPage, balancePage, bankPath, CHANGES_PATH, coversPath, duePath, DUES_PATH, isHrPage, linePage, linkedPage, monthPage, openingImportPath, openingPath, PAY_PARTS_PATH, payReportPath, PAYROLL_PATH, paySetupPath,
+  advancePath, ADVANCES_PATH, awayPage, balancePage, bankPath, CHANGES_PATH, coversPath, duePath, DUES_PATH, employeesPath, inputsPage, isHrPage, linePage, linkedPage, monthPage, openingImportPath, openingPath, PAY_PARTS_PATH, payReportPath, PAYROLL_PATH, paySetupPath,
   payslipPath, payslipsPath, reportPage, rosterPage, runPartPath, salaryPath, trialPath, typeRulesPage,
 } from './hr-pages';
 import { leaverRunPath, runPath } from './payroll-format';
@@ -58,10 +58,18 @@ it('what somebody has left, who is away and the rules of a leave type have pages
   expect([awayPage('2027-01-04'), awayPage('2027-01-04', 'none')]).toEqual([{ pathname: '/hr/leave-away', params: { date: '2027-01-04' } }, { pathname: '/hr/leave-away', params: { date: '2027-01-04', shop: 'none' } }]);
 });
 
-it('every page of payroll has an address of the website, and one that is agreed for this app', () => {
+it('what is typed for a run opens by its id, with the person, the month and the search only where there are some', () => {
+  expect([inputsPage({ id: 'r1' }), inputsPage({ id: 'r1' }, { person: 'e1', of: '2026-12', search: 'asha' }), inputsPage({ id: 'r1' }, { person: 'e1', search: '' })]).toEqual([
+    { pathname: '/hr/payroll-run', params: { id: 'r1', part: 'Inputs' } }, { pathname: '/hr/payroll-run', params: { id: 'r1', part: 'Inputs', person: 'e1', of: '2026-12', search: 'asha' } }, { pathname: '/hr/payroll-run', params: { id: 'r1', part: 'Inputs', person: 'e1' } },
+  ]);
+});
+
+it('every page of payroll has an address of the website, which opens it here', () => {
   const monthly = { month: '2027-01', id: 'r1' };
   const leaver = { month: '2027-01', id: 'r2', type: 'LEAVER' as const };
   const pages: [string, string][] = [
+    [employeesPath('asha rao&x'), '/hr/employees?search=asha%20rao%26x'],
+    [employeesPath(''), '/hr/employees'],
     [PAYROLL_PATH, '/hr/payroll'],
     [runPath(monthly), '/hr/payroll-run?id=2027-01'],
     [runPath({ ...monthly, ownerOnly: true }), '/hr/payroll-run?id=r1'],
@@ -91,5 +99,5 @@ it('every page of payroll has an address of the website, and one that is agreed 
     [openingPath({ month: '2027-01', onlyMissing: true }), '/hr/pay-opening?month=2027-01&show=missing'],
     [openingImportPath('2027-01'), '/hr/pay-opening-import?month=2027-01'],
   ];
-  expect(pages.map(([address]) => [address, agreedRouteFor(address)])).toEqual(pages);
+  expect(pages.map(([address]) => [address, hrRouteFor(address)])).toEqual(pages);
 });

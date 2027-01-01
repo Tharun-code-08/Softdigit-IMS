@@ -158,7 +158,7 @@ export const PHONE_APPS: PhoneApp[] = [
         id: 'hr-people',
         title: 'People',
         links: [
-          // First, as on the website: whoever has no HR home comes to it.
+          // First, as on the website: whoever has no HR home and sees no pay comes to it (`firstPage`, lib/hr/hr-menu).
           { id: 'hr-employees', webId: 'employees', label: 'Employees', description: 'Your staff and their details', icon: 'people-outline', route: r('/hr/employees'), module: 'employees', permission: 'employee:read', phoneSwitch: 'hr' },
 
           // No webId: the website has this page in the menu of HR, not in its page list.

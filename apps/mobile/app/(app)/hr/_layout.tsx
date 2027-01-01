@@ -7,7 +7,7 @@ import { colors } from '@/theme';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
-/** HR on the phone: for the Owner and HR what they do at /hr on the website, as far as it is built. */
+/** HR on the phone: for the Owner and HR what they do at /hr on the website. */
 export default function HrLayout() {
   useAppShell('hr');
   const zone = useCompanyClock();
@@ -66,9 +66,33 @@ export default function HrLayout() {
         <Stack.Screen name="leave-settings" options={{ ...sectionRootOptions, title: 'Leave settings' }} />
         {/* Payroll: the runs. */}
         <Stack.Screen name="payroll" options={{ ...sectionRootOptions, title: 'Payroll' }} />
+        <Stack.Screen name="payroll-run" options={{ ...sectionRootOptions, title: 'Payroll run' }} />
+        <Stack.Screen name="payslip" options={{ ...sectionRootOptions, title: 'Payslip' }} />
+        <Stack.Screen name="payroll-leaver" options={{ ...sectionRootOptions, title: 'Leaver run' }} />
+        <Stack.Screen name="payroll-extra" options={{ ...sectionRootOptions, title: 'Extra run' }} />
+        <Stack.Screen name="payroll-trial" options={{ ...sectionRootOptions, title: 'Try a month' }} />
         {/* Payroll: the pay of people. */}
+        <Stack.Screen name="employee-salary" options={{ ...sectionRootOptions, title: 'Salary' }} />
+        <Stack.Screen name="employee-payslips" options={{ ...sectionRootOptions, title: 'Payslips' }} />
+        <Stack.Screen name="employee-bank" options={{ ...sectionRootOptions, title: 'Bank and pay' }} />
+        <Stack.Screen name="pay-structures" options={{ ...sectionRootOptions, title: 'Pay structures' }} />
+        <Stack.Screen name="pay-changes" options={{ ...sectionRootOptions, title: 'Waiting for you' }} />
+        <Stack.Screen name="pay-covers" options={{ ...sectionRootOptions, title: 'PF, ESI and tax' }} />
+        <Stack.Screen name="pay-advances" options={{ ...sectionRootOptions, title: 'Advances' }} />
+        {/* This one puts the name of the person in place of the title. */}
+        <Stack.Screen name="pay-advance" options={{ ...sectionRootOptions, title: 'Advance' }} />
+        <Stack.Screen name="pay-advance-give" options={{ ...sectionRootOptions, title: 'Give an advance' }} />
 
         {/* Payroll: the setup, the dues and the reports. */}
+        <Stack.Screen name="pay-dues" options={{ ...sectionRootOptions, title: 'Registers and dues' }} />
+        <Stack.Screen name="pay-due" options={{ ...sectionRootOptions, title: 'What is due' }} />
+        {/* This one puts the name of the report in place of the title. */}
+        <Stack.Screen name="pay-report" options={{ ...sectionRootOptions, title: 'Reports about pay' }} />
+        {/* "Components" in a company without the new payroll: the page puts it there. */}
+        <Stack.Screen name="pay-parts" options={{ ...sectionRootOptions, title: 'Pay parts' }} />
+        <Stack.Screen name="pay-setup" options={{ ...sectionRootOptions, title: 'Pay setup' }} />
+        <Stack.Screen name="pay-opening" options={{ ...sectionRootOptions, title: 'Opening totals' }} />
+        <Stack.Screen name="pay-opening-import" options={{ ...sectionRootOptions, title: 'Import opening totals' }} />
 
         {/* Month close and the privacy notice. */}
         <Stack.Screen name="month-close" options={{ ...sectionRootOptions, title: 'Month close' }} />

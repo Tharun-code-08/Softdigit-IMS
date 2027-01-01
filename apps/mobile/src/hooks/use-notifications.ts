@@ -116,7 +116,7 @@ export function useNotificationListener() {
     const refresh = (data: Record<string, unknown>) => {
       void qc.invalidateQueries({ queryKey: notificationKeys.all });
       // Something new waits in HR: a page that shows it is read again.
-      if (isHrLink(data?.deepLink)) void qc.invalidateQueries({ queryKey: hrKeys.approvals });
+      if (isHrLink(data?.deepLink)) for (const queryKey of [hrKeys.approvals, hrKeys.payChanges, hrKeys.payChangesCount]) void qc.invalidateQueries({ queryKey });
     };
     return subscribeToNotifications({
       onReceive: (notification) => refresh(notification.request.content.data as Record<string, unknown>),
