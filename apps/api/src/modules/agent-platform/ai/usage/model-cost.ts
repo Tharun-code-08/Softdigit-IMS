@@ -58,6 +58,8 @@ const BUILT_IN: Record<string, ModelPrice> = {
   'global.amazon.nova-2-lite-v1:0': flat(0.35, 2.95),
   // Moonshot Kimi K3, the in-country (India) profile, AWS price list for Mumbai (checked 2026-12-12).
   'in.moonshotai.kimi-k3': flat(3.3, 16.5),
+  // Kimi K3.1, the same profile, AWS model card (checked 2027-01-02): a cache write costs more than input, a read less.
+  'in.moonshotai.kimi-k3.1': { ...flat(4.4, 22), cacheWrite5m: 5_500_000, cacheWrite1h: 5_500_000, cacheRead: 220_000 },
 };
 
 let overrides: Record<string, ModelPrice> = {};

@@ -56,13 +56,48 @@ describe('BedrockConverseProvider', () => {
   it('only offers Kimi the tool, with no temperature, and reads a reply written as text', async () => {
     const schema = { type: 'object', properties: { lines: { type: 'array' }, notes: { anyOf: [{ type: 'string' }, { type: 'null' }] } } };
     send.mockResolvedValue({ output: { message: { content: [{ text: 'Here it is:\n{"lines":[2]}' }] } }, stopReason: 'end_turn', usage });
-    const result = await nova().runConversation(request({ model: 'in.moonshotai.kimi-k3', responseSchema: schema }));
+    const result = await nova().runConversation(request({ model: 'in.moonshotai.kimi-k3.1', responseSchema: schema }));
 
     expect(JSON.parse(result.text)).toEqual({ lines: [2], notes: null });
     const sent = send.mock.calls[0][0].input;
     expect(sent.toolConfig.toolChoice).toBeUndefined();
     expect(sent.inferenceConfig).toEqual({ maxTokens: 16_000 });
     expect(selectVisionProvider(config({ AI_VISION_PROVIDER: 'kimi' }), {} as never, {} as never, nova())?.model).toBe('in.moonshotai.kimi-k3');
+  });
+
+  it('passes the effort on to Kimi, leaves it out when none is given, and never sends it to Nova', async () => {
+    send.mockResolvedValue({ output: { message: { content: [{ text: '{}' }] } }, stopReason: 'end_turn', usage });
+    const sent = async (over: Partial<AiConversationRequest>) => {
+      await nova().runConversation(request(over));
+      return send.mock.lastCall![0].input;
+    };
+    expect((await sent({ model: 'in.moonshotai.kimi-k3.1', effort: 'medium' })).additionalModelRequestFields).toEqual({ reasoning_effort: 'medium' });
+    expect(await sent({ model: 'in.moonshotai.kimi-k3.1' })).not.toHaveProperty('additionalModelRequestFields');
+    expect(await sent({ effort: 'medium' })).not.toHaveProperty('additionalModelRequestFields');
+    // The first one goes on as it was measured.
+    expect(await sent({ model: 'in.moonshotai.kimi-k3', effort: 'medium' })).not.toHaveProperty('additionalModelRequestFields');
+  });
+
+  it('takes PDFs with Nova and not with any Kimi', () => {
+    expect(nova().readsPdfs('apac.amazon.nova-pro-v1:0')).toBe(true);
+    for (const model of ['in.moonshotai.kimi-k3', 'in.moonshotai.kimi-k3.1', 'global.moonshotai.kimi-k3.2-flash']) expect(nova().readsPdfs(model)).toBe(false);
+  });
+
+  it('tells a call that took too long from a turn the person stopped', async () => {
+    // As the AWS client does it: one name for both.
+    send.mockImplementation(
+      (_command: unknown, { abortSignal }: { abortSignal: AbortSignal }) =>
+        new Promise((_resolve, reject) => abortSignal.addEventListener('abort', () => reject(Object.assign(new Error('Request aborted'), { name: 'AbortError' })))),
+    );
+    const stop = new AbortController();
+    await expect(nova().runConversation(request({ timeoutMs: 1, signal: stop.signal }))).rejects.toMatchObject({ name: 'TimeoutError' });
+
+    const stopped = nova().runConversation(request({ signal: stop.signal }));
+    stop.abort();
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+
+    send.mockRejectedValue(new Error('Too many requests'));
+    await expect(nova().runConversation(request())).rejects.toThrow('Too many requests');
   });
 
   it('takes the code fence off a JSON reply asked for as text, and reports a blocked picture as a refusal', async () => {

@@ -54,6 +54,7 @@ const VISION_DEFAULT_MODELS: Record<'bedrock' | 'anthropic' | 'nova' | 'kimi', s
   bedrock: 'anthropic.claude-opus-5-5',
   anthropic: 'claude-opus-5-5',
   nova: 'apac.amazon.nova-pro-v1:0',
+  // Another one goes through AI_VISION_MODEL first: the server's role has to be allowed to use it before it is the default.
   kimi: 'in.moonshotai.kimi-k3',
 };
 

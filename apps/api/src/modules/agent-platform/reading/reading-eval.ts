@@ -67,9 +67,34 @@ function same(a: number | null | undefined, b: number | null | undefined): boole
   return Math.abs(a - b) < 0.005;
 }
 
+/**
+ * For each expected line, the place of the reading line that names it, or -1. Lines named exactly are paired first, so a
+ * line that was missed does not take its neighbour's ("Toor dal 1 kg" for "Moong dal 1 kg").
+ */
+function pairLines(expected: ExpectedLine[], actual: ReadingLine[]): number[] {
+  const pairs = expected.map(() => -1);
+  for (const over of [0.99, 0.5]) {
+    expected.forEach((want, i) => {
+      if (pairs[i] !== -1) return;
+      let best = over;
+      let bestIndex = -1;
+      actual.forEach((line, index) => {
+        if (pairs.includes(index)) return;
+        const s = nameScore(want.names, line);
+        if (s > best) {
+          best = s;
+          bestIndex = index;
+        }
+      });
+      pairs[i] = bestIndex;
+    });
+  }
+  return pairs;
+}
+
 /** Scores one reading against what was written. A line is matched to the best unused reading line that names it. */
 export function scoreReading(expected: ExpectedReading, actual: Reading): CaseScore {
-  const used = new Set<number>();
+  const pairs = pairLines(expected.lines, actual.lines);
   const score: CaseScore = {
     expectedLines: expected.lines.length,
     clearLines: 0,
@@ -82,19 +107,8 @@ export function scoreReading(expected: ExpectedReading, actual: Reading): CaseSc
     extraLines: 0,
     kindRight: expected.kind ? actual.kind === expected.kind : null,
   };
-  for (const want of expected.lines) {
-    let bestIndex = -1;
-    let best = 0.5;
-    actual.lines.forEach((line, index) => {
-      if (used.has(index)) return;
-      const s = nameScore(want.names, line);
-      if (s > best) {
-        best = s;
-        bestIndex = index;
-      }
-    });
-    const got = bestIndex >= 0 ? actual.lines[bestIndex] : null;
-    if (got) used.add(bestIndex);
+  for (const [i, want] of expected.lines.entries()) {
+    const got = pairs[i] >= 0 ? actual.lines[pairs[i]] : null;
     if (want.unreadable) {
       score.unreadableLines += 1;
       if (!got || got.unclear.length > 0) score.unreadableHandled += 1;
@@ -116,8 +130,25 @@ export function scoreReading(expected: ExpectedReading, actual: Reading): CaseSc
     if (want.unit !== undefined && normaliseName(got.unit ?? '') !== normaliseName(want.unit ?? '')) allRight = false;
     if (allRight) score.clearLinesRight += 1;
   }
-  score.extraLines = actual.lines.length - used.size;
+  score.extraLines = actual.lines.length - pairs.filter((index) => index >= 0).length;
   return score;
+}
+
+/** A paper that gave no reading: every clear line on it is missed, so a model that fails never looks better for it. */
+export function scoreUnread(expected: ExpectedReading): CaseScore {
+  const unreadableLines = expected.lines.filter((line) => line.unreadable).length;
+  return {
+    expectedLines: expected.lines.length,
+    clearLines: expected.lines.length - unreadableLines,
+    clearLinesRight: 0,
+    clearLinesFound: 0,
+    confidentNumbers: 0,
+    confidentNumbersRight: 0,
+    unreadableLines,
+    unreadableHandled: 0,
+    extraLines: 0,
+    kindRight: expected.kind ? false : null,
+  };
 }
 
 export function addScores(scores: CaseScore[]): Omit<CaseScore, 'kindRight'> & { cases: number; kindsRight: number; kindsChecked: number } {
@@ -153,4 +184,52 @@ export function summary(total: ReturnType<typeof addScores>): string[] {
     `Lines made up (match nothing on the paper): ${total.extraLines}`,
     `Kind of paper right: ${total.kindsRight}/${total.kindsChecked}`,
   ];
+}
+
+const EXPECTED = '.expected.json';
+
+/** A test paper: its photos in page order, and the file that says what is written on it. */
+export type TestPaper = { name: string; pages: string[]; expected: string };
+
+/**
+ * The papers in a folder, by its file names. "note.jpg" with "note.expected.json" is a paper of one page; "bill-1.jpg"
+ * and "bill-2.jpg" with "bill.expected.json" are the two pages of one paper.
+ */
+export function papersIn(files: string[]): TestPaper[] {
+  const described = new Set(files.filter((file) => file.endsWith(EXPECTED)).map((file) => file.slice(0, -EXPECTED.length)));
+  const papers = new Map<string, Array<{ file: string; page: number }>>();
+  for (const file of files) {
+    const name = file.match(/^(.+)\.(?:jpe?g|png|webp)$/i)?.[1];
+    if (!name) continue;
+    const [, paper, page] = (described.has(name) ? null : name.match(/^(.+)-(\d+)$/)) ?? [name, name, '1'];
+    if (!described.has(paper)) throw new Error(`${file} has no ${paper}${EXPECTED}`);
+    papers.set(paper, [...(papers.get(paper) ?? []), { file, page: Number(page) }]);
+  }
+  return [...papers]
+    .map(([name, pages]) => ({ name, pages: pages.sort((a, b) => a.page - b.page).map((p) => p.file), expected: name + EXPECTED }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The same papers read once with one model and one effort. */
+export type EvalRun = { model: string; effort: string; scores: CaseScore[]; notRead: number; inputTokens: number; outputTokens: number; micros: number; seconds: number };
+
+/** The runs side by side, one line each: what was found, what was right, and what it cost. */
+export function comparison(runs: EvalRun[]): string[] {
+  const rows = runs.map((run) => {
+    const total = addScores(run.scores);
+    return [
+      run.model,
+      run.effort,
+      `${total.cases - run.notRead}/${total.cases}`,
+      `${total.clearLinesFound}/${total.clearLines}`,
+      `${total.clearLinesRight}/${total.clearLines}`,
+      String(total.extraLines),
+      String(run.inputTokens),
+      String(run.outputTokens),
+      `${Math.round(run.seconds)} s`,
+      `$${(run.micros / 1_000_000).toFixed(2)}`,
+    ];
+  });
+  const table = [['Model', 'Effort', 'Papers read', 'Lines found', 'Lines right', 'Made up', 'Tokens in', 'Tokens out', 'Time', 'Cost'], ...rows];
+  return table.map((row) => row.map((cell, column) => cell.padEnd(Math.max(...table.map((r) => r[column].length)))).join('  ').trimEnd());
 }
