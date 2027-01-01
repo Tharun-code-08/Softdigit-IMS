@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { restoreMore } from './crm-backup-more';
 
 /**
  * The CRM in a workspace backup (#1091). An older file has none of these lists.
@@ -24,26 +25,65 @@ export const CRM_LIMITS = {
   crmDealItems: 300_000,
   crmDealEvents: 300_000,
   crmReports: 500,
+  crmConversations: 100_000,
+  crmPeriods: 100_000,
+  crmMessages: 100_000,
+  crmQuickReplies: 5_000,
+  crmWaTemplates: 5_000,
+  crmEmailTemplates: 5_000,
+  crmForms: 5_000,
+  crmFormVersions: 20_000,
+  crmSubmissions: 100_000,
+  crmSegments: 5_000,
+  crmCampaigns: 5_000,
+  crmCampaignRecipients: 100_000,
+  crmCareRules: 5_000,
+  crmCareItems: 100_000,
+  crmFeedback: 100_000,
+  crmComplaints: 100_000,
+  crmReferrals: 100_000,
+  crmTasks: 100_000,
+  crmDealContacts: 100_000,
+  crmNotSame: 100_000,
+  crmAutomationRuns: 50_000,
+  crmAutomationSteps: 100_000,
 } as const;
+/**
+ * Lists that only grow. Of these the newest rows go into the file, so that a shop with many chats still gets a backup;
+ * of every other list a file holds everything or is not made. The value is the moment that says what is newest.
+ */
+const NEWEST: Partial<Record<CrmEntity, string>> = { crmMessages: 'at', crmCampaignRecipients: 'createdAt', crmAutomationRuns: 'createdAt', crmAutomationSteps: 'createdAt' };
 export type CrmEntity = keyof typeof CRM_LIMITS;
 const ENTITIES = Object.keys(CRM_LIMITS) as CrmEntity[];
 type Row = Record<string, unknown>;
 export type CrmBackup = Record<CrmEntity, Row[]>;
 
-type Table = { findMany(args: unknown): Promise<(Row & { id: string })[]>; createMany(args: { data: Row[] }): Promise<unknown>; update(args: unknown): Promise<unknown> };
+type Table = { count(args: unknown): Promise<number>; findFirst(args: unknown): Promise<Row | null>; findMany(args: unknown): Promise<(Row & { id: string })[]>; createMany(args: { data: Row[] }): Promise<unknown>; update(args: unknown): Promise<unknown> };
 const table = (db: object, entity: CrmEntity): Table => {
-  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport' }[entity];
+  const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport',
+    crmConversations: 'crmConversation', crmPeriods: 'crmPeriod', crmMessages: 'crmMessage', crmQuickReplies: 'crmQuickReply', crmWaTemplates: 'crmWaTemplate', crmEmailTemplates: 'crmEmailTemplate', crmForms: 'crmForm', crmFormVersions: 'crmFormVersion', crmSubmissions: 'crmSubmission', crmSegments: 'crmSegment', crmCampaigns: 'crmCampaign',
+    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
 const PAGE = 5_000;
 
+/** From which moment on the newest rows of a list that only grows fit into the file. Nothing when all of them do. */
+async function newest(db: object, companyId: string, entity: CrmEntity): Promise<Row> {
+  const moment = NEWEST[entity];
+  if (!moment || (await table(db, entity).count({ where: { companyId } })) <= CRM_LIMITS[entity]) return {};
+  // The one behind the last that fits: everything later than it does, also when several have the same moment.
+  const first = await table(db, entity).findFirst({ where: { companyId }, orderBy: { [moment]: 'desc' }, skip: CRM_LIMITS[entity], select: { [moment]: true } });
+  return first ? { [moment]: { gt: first[moment] } } : {};
+}
+
 export async function exportCrm(db: object, companyId: string): Promise<CrmBackup> {
   const out = {} as CrmBackup;
   for (const entity of ENTITIES) {
     const rows: Row[] = [];
+    const since = await newest(db, companyId, entity);
     for (let after: string | undefined; ; ) {
-      const page = await table(db, entity).findMany({ where: { companyId, ...(after ? { id: { gt: after } } : {}) }, orderBy: { id: 'asc' }, take: PAGE });
+      const page = await table(db, entity).findMany({ where: { companyId, ...since, ...(after ? { id: { gt: after } } : {}) }, orderBy: { id: 'asc' }, take: PAGE });
       rows.push(...page);
       if (rows.length > CRM_LIMITS[entity]) throw new BadRequestException(`Tenant backup exceeds the supported ${CRM_LIMITS[entity]}-row limit of ${entity}; no partial backup was produced`);
       if (page.length < PAGE) break;
@@ -117,7 +157,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   await add('crmImports', list('crmImports').filter((row) => !lostShop(row)).map((row) => ({
-    id: imports.get(String(row.id)), shopId: to(shops, row.shopId), key: row.key, checksum: row.checksum, fileName: row.fileName, rows: Number(row.rows), added: Number(row.added), known: Number(row.known), skipped: Number(row.skipped),
+    id: imports.get(String(row.id)), shopId: to(shops, row.shopId), key: row.key, checksum: row.checksum, fileName: row.fileName, what: row.what ?? 'leads', rows: Number(row.rows), added: Number(row.added), known: Number(row.known), skipped: Number(row.skipped),
     takenBackAt: day(row.takenBackAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
 
@@ -163,6 +203,8 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     dealId: to(dealIds, row.dealId), type: row.type, pipelineKey: row.pipelineKey, fromStageKey: row.fromStageKey ?? null, stageKey: row.stageKey, stageName: row.stageName, stageKind: row.stageKind, chance: Number(row.chance),
     value: row.value ?? null, shopId: to(shops, row.shopId), ownerId: member(row.ownerId), data: row.data ?? {}, actorId: member(row.actorId), sourceKey: row.sourceKey ?? null, createdAt: day(row.createdAt) ?? new Date(), autoSeenAt: seen,
   })));
+  const present = (ids: Ids, rows: Row[]) => new Map(rows.map((row) => [String(row.id), ids.get(String(row.id))!]));
+  await restoreMore({ list, add, to, member, shops, customers, people, leads: leadIds, deals: dealIds, contacts: present(contacts, keptContacts), organisations: present(organisations, list('crmOrganisations').filter((row) => keptOrganisations.has(String(row.id)))) });
   return { leads: leadIds, deals: dealIds };
 }
 

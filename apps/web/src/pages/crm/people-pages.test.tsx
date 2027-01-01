@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { OTHER_SHOP, SALES_RIGHTS, SHOP, answerGet, company, ok, page, parts, person, refusal, setup, show, signIn } from '@/features/crm/test-kit';
+import { choose } from '@/test/choose';
 import { LeadsPage } from './LeadsPage';
 import { OrganisationsPage } from './OrganisationsPage';
 import { PeoplePage } from './PeoplePage';
@@ -70,6 +71,31 @@ describe('the page of a person', () => {
     // The next one is somebody else.
     expect(await screen.findByLabelText('Phone number')).toHaveValue('');
     expect(screen.getByLabelText('Name')).toHaveValue('');
+  });
+
+  it('deletes the data of a person only for the owner, who sees first what goes and what stays', async () => {
+    const removed = { leads: 2, openDeals: 1, closedDeals: 1, chats: 1, messages: 9, emails: 0, comments: 0, files: 0, tasks: 0, forms: 1, campaigns: 0, afterSale: 0 };
+    open(PERSON, { [PERSON]: person(), [`${PERSON}/erase`]: { removed, staysCustomer: true }, '/crm/people': page([]) });
+    await screen.findByRole('button', { name: 'Edit' });
+    expect(screen.queryByRole('button', { name: "Delete this person's data" })).toBeNull();
+    cleanup();
+    signIn({ role: 'OWNER', permissions: SALES_RIGHTS });
+    open(PERSON, { [PERSON]: person(), [`${PERSON}/erase`]: { removed, staysCustomer: true }, '/crm/people': page([]) });
+    fireEvent.click(await screen.findByRole('button', { name: "Delete this person's data" }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Name, numbers and emails, 2 leads, 1 open deal, 1 chat, 9 messages, 1 form entry.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/1 won or lost deal as a number/)).toBeInTheDocument();
+    api.post.mockResolvedValue(ok({ id: 'e-1' }));
+    const go = () => fireEvent.click(within(dialog).getByRole('button', { name: 'Delete for good' }));
+    go();
+    expect(within(dialog).getByText('Say who asked for it')).toBeInTheDocument();
+    choose(within(dialog).getByRole('combobox', { name: 'Who asked for it?' }), 'The person');
+    go();
+    expect(api.post).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('checkbox'));
+    go();
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${PERSON}/erase`, { askedBy: 'PERSON', confirmed: true }));
+    await waitFor(() => expect(address()).toBe('/crm/people'));
   });
 
   it('adds a lead to a person without a number or an email', async () => {

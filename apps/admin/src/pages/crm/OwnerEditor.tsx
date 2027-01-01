@@ -1,8 +1,8 @@
 import { OWNER_PARTS } from '@/lib/crm-setup-editing';
-import { Row, Rows, Switch, type EditorProps } from './parts';
+import { inputClass, Row, Rows, Switch, type EditorProps } from './parts';
 
 export function OwnerEditor({ setup, change }: EditorProps) {
-  const { ownerMay, shopSeesAll, customerMoney } = setup;
+  const { ownerMay, shopSeesAll, customerMoney, cleanup } = setup;
   return (
     <>
       <Rows>
@@ -19,6 +19,9 @@ export function OwnerEditor({ setup, change }: EditorProps) {
         </Row>
         <Row title="Customer pages show money from Accounting" note="Invoices, payments and the balance, only to people who may read Accounting">
           <Switch on={customerMoney} label="Customer pages show money from Accounting" onChange={(on) => change('customerMoney', on)} />
+        </Row>
+        <Row title="Old closed leads go to the Bin" note="After this many months, 6 to 60. Empty: they stay">
+          <input type="number" min={6} max={60} aria-label="Months until a closed lead goes" value={cleanup.closedLeadMonths ?? ''} onChange={(event) => change('cleanup', { closedLeadMonths: event.target.value === '' ? null : Number(event.target.value) })} className={`${inputClass} !w-20`} />
         </Row>
       </Rows>
     </>

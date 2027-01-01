@@ -111,7 +111,7 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney'] as const;
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -131,6 +131,8 @@ export const BUILTIN_QUESTIONS = ['need', 'budget', 'needed_by'] as const;
 
 const unique = (rows: { key: string }[]) => new Set(rows.map((row) => row.key)).size === rows.length;
 
+const NO_CLEANUP: { closedLeadMonths: number | null } = { closedLeadMonths: null };
+
 export const crmSetupSchema = z
   .strictObject({
     pack: key,
@@ -149,6 +151,8 @@ export const crmSetupSchema = z
     shopSeesAll: z.boolean(),
     /** Invoices, payments and the balance on the page of a person or a company, for those who may read Accounting anyway. */
     customerMoney: z.boolean().default(false),
+    /** Closed leads that never bought go to the Bin after this many months. Null: they stay. */
+    cleanup: z.strictObject({ closedLeadMonths: z.number().int().min(6).max(60).nullable() }).default(NO_CLEANUP),
     ownerMay: z.array(z.enum(OWNER_MAY)),
     features: featuresSchema.default(DEFAULT_FEATURES),
     whatsapp: whatsappSchema.default(NO_WHATSAPP_CHOICE),
@@ -227,11 +231,11 @@ export const GOOGLE_ADS_SOURCE = { key: 'google_ads', name: 'Google Ads', active
 export const FACEBOOK_SOURCE = { key: 'facebook', name: 'Facebook', active: true };
 export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: true };
 
-/** A stored document, with what the schema got since it was stored. */
+/** A stored document, with what the schema got since it was stored: every part that has a default (`stored-setup.spec.ts`). */
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], customerMoney: setup.customerMoney ?? false, cleanup: setup.cleanup ?? NO_CLEANUP, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -298,7 +302,8 @@ export const STARTER_SETUP: CrmSetup = {
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
   customerMoney: false,
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney'],
+  cleanup: NO_CLEANUP,
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,

@@ -39,6 +39,7 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
     shopSeesAll: false,
     customerMoney: false,
+    cleanup: { closedLeadMonths: null },
     ownerMay: [],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false },
@@ -116,7 +117,7 @@ export const task = (more: Partial<Task> = {}): Task => ({
 });
 
 /** What the cards on a page ask for besides the page itself. A test that is about them answers them itself. */
-const BESIDES: [RegExp, unknown][] = [[/^\/crm\/tasks$/, page([])], [/^\/crm\/shops\/[^/]+\/staff$/, []], [/^\/crm\/deals\/[^/]+\/comments$/, []], [/^\/crm\/(leads|deals)\/[^/]+\/comments\/people$/, []]];
+const BESIDES: [RegExp, unknown][] = [[/^\/crm\/tasks$/, page([])], [/^\/crm\/shops\/[^/]+\/staff$/, []], [/^\/crm\/deals\/[^/]+\/comments$/, []], [/^\/crm\/(leads|deals)\/[^/]+\/comments\/people$/, []], [/^\/crm\/erasures$/, []]];
 
 type Answers = Record<string, unknown>;
 /** Makes a mocked `api.get` answer by address; a function gets the query, an Error is thrown, and an unknown address fails. */
