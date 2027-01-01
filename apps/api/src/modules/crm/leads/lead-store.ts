@@ -1,6 +1,7 @@
 import { CrmStatusKind, type CrmLead, type Prisma } from '@prisma/client';
 import { heardAlready, originRunId } from '../automations/automation-origin';
 import type { CrmSetup } from '../setup/crm-setup.schema';
+import { tellOthers } from '../tell-others';
 import { FACT_RULE, isQualified, statusAfter, statusOf, type Answers, type LeadFact } from './lead-status';
 
 type Tx = Prisma.TransactionClient;
