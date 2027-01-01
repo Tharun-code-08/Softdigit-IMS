@@ -1,5 +1,5 @@
 import { needs, type RecordAction } from '@/lib/kit/actions';
-import { inState } from '@/lib/kit/step-rules';
+import { inState, type StepRules } from '@/lib/kit/step-rules';
 
 export type PurchaseOrderFacts = {
   id: string;
@@ -7,8 +7,31 @@ export type PurchaseOrderFacts = {
   status: string;
   /** How much of it has come. */
   lifecycleStatus: string;
+  /** The quote request or the contract it was made from. */
+  rfqId?: string | null;
+  contractId?: string | null;
 };
-export type PurchaseOrderAction = 'confirm' | 'receive' | 'email' | 'cancel';
+export type PurchaseOrderAction = 'confirm' | 'change' | 'receive' | 'email' | 'cancel';
+
+/** One from a quote or a contract has its prices from there. */
+const isFromElsewhere = ({ rfqId, contractId }: PurchaseOrderFacts) => Boolean(rfqId || contractId);
+/** In place of "Change purchase order". */
+export const changeHint = (po: PurchaseOrderFacts): string | null =>
+  po.status === 'DRAFT' && isFromElsewhere(po) ? `Made from a ${po.rfqId ? 'supplier quote' : 'contract'}. Change it on the website.` : null;
+/** It went out already, so cancelling it is confirmed each time. */
+export const isCommitted = ({ status }: Pick<PurchaseOrderFacts, 'status'>): boolean => status !== 'DRAFT';
+
+/** Also taken right after "Save & Send", which has asked about both at once. */
+export const CONFIRM_ORDER: StepRules<PurchaseOrderFacts> = {
+  ask: ({ poNumber }) => ({ title: `Confirm ${poNumber}?`, message: 'It can go to the supplier then, and goods can be received against it.', confirmLabel: 'Confirm purchase order' }),
+  done: ({ poNumber }) => `${poNumber} confirmed`,
+  stands: inState('CONFIRMED'),
+};
+export const EMAIL_ORDER: StepRules<PurchaseOrderFacts> = {
+  ask: ({ poNumber }) => ({ title: `Email ${poNumber} to the supplier?`, message: 'It goes with its PDF.', confirmLabel: 'Send the email' }),
+  done: ({ poNumber }) => `${poNumber} emailed`,
+  isRepeatable: true,
+};
 
 export const PURCHASE_ORDER_ACTIONS: readonly RecordAction<PurchaseOrderFacts, PurchaseOrderAction>[] = [
   {
@@ -18,11 +41,15 @@ export const PURCHASE_ORDER_ACTIONS: readonly RecordAction<PurchaseOrderFacts, P
     when: ({ status }) => status === 'DRAFT',
     // Confirming commits the spend, so the server asks for both.
     may: ({ can }) => can('purchase_order:create') && can('purchase_order:approve'),
-    step: {
-      ask: ({ poNumber }) => ({ title: `Confirm ${poNumber}?`, message: 'It can go to the supplier then, and goods can be received against it.', confirmLabel: 'Confirm purchase order' }),
-      done: ({ poNumber }) => `${poNumber} confirmed`,
-      stands: inState('CONFIRMED'),
-    },
+    step: CONFIRM_ORDER,
+  },
+  // An older server can take an order that nobody has touched for one that was changed meanwhile, and refuse.
+  {
+    id: 'change',
+    label: 'Change purchase order',
+    icon: 'create-outline',
+    when: (po, { serverCan }) => po.status === 'DRAFT' && !isFromElsewhere(po) && serverCan('edit-drafts'),
+    may: needs('purchase_order:create'),
   },
   { id: 'receive', label: 'Receive items', icon: 'enter-outline', when: ({ lifecycleStatus }) => lifecycleStatus === 'CONFIRMED' || lifecycleStatus === 'PARTIALLY_RECEIVED', may: needs('goods_receipt:create') },
   {
@@ -33,23 +60,16 @@ export const PURCHASE_ORDER_ACTIONS: readonly RecordAction<PurchaseOrderFacts, P
     // Only a confirmed one goes to the supplier.
     when: ({ status }) => status === 'CONFIRMED',
     may: needs('purchase_order:create', 'purchase_order:approve'),
-    step: {
-      ask: ({ poNumber }) => ({ title: `Email ${poNumber} to the supplier?`, message: 'It goes with its PDF.', confirmLabel: 'Send the email' }),
-      done: ({ poNumber }) => `${poNumber} emailed`,
-      isRepeatable: true,
-    },
+    step: EMAIL_ORDER,
   },
+  // A window asks why. Once goods came in against it, or a receipt is drafted, the server refuses.
   {
     id: 'cancel',
     label: 'Cancel PO',
     icon: 'close-circle-outline',
     tone: 'danger',
-    when: ({ status }) => status === 'DRAFT',
+    when: ({ status, lifecycleStatus }) => status === 'DRAFT' || (status === 'CONFIRMED' && lifecycleStatus === 'CONFIRMED'),
     may: needs('purchase_order:create'),
-    step: {
-      ask: ({ poNumber }) => ({ title: `Cancel ${poNumber}?`, message: 'This can’t be undone.', confirmLabel: 'Cancel PO', cancelLabel: 'Keep it', tone: 'danger' }),
-      done: ({ poNumber }) => `${poNumber} cancelled`,
-      stands: inState('CANCELLED'),
-    },
+    step: { done: ({ poNumber }) => `${poNumber} cancelled`, stands: inState('CANCELLED') },
   },
 ];

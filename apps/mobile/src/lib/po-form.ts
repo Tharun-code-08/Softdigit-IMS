@@ -3,7 +3,10 @@
  * GST rules and totals. The phone works the amounts out itself, as the web does, so what a person sees before saving is
  * what the web would show. Pure, tested in po-form.test.ts.
  */
+import type { OwnAnswers } from '@/lib/company-fields';
+import type { FieldErrors } from '@/lib/errors';
 import { encodePoRemarks, parsePoRemarks, type PoDocumentMeta } from '@/lib/po-document';
+import { isEmail } from '@/lib/supplier-form';
 
 export const PAYMENT_TERMS = ['Immediate', 'Net 15', 'Net 30', 'Net 45', 'Net 60'] as const;
 export const DEFAULT_PAYMENT_TERMS = 'Net 30';
@@ -70,6 +73,8 @@ export type PoLineDraft = {
   minStock: number;
   orderQty: string;
   uom: string;
+  /** A saved line that was ordered in another unit than the stock unit: the quantity and the rate are in `uom` (2 BOX at 600, not 24 at 50). */
+  isOtherUnit?: boolean;
   rate: string;
   /** Empty is "not set" (0). */
   taxPercent: string;
@@ -162,44 +167,48 @@ export function poDateProblem(date: string, today: string): string | null {
 }
 
 const MOBILE = /^\+?[0-9(][0-9\s\-()]*$/;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** A one-time supplier: name and mobile number required, email optional (the server checks the same). */
-export function oneTimeSupplierProblem(details: { name: string; phone: string; email: string }): string | null {
+export type OneTimeSupplier = { name: string; phone: string; email: string };
+/** A one-time supplier: name and mobile number required, email optional (the server checks the same). What is wrong, by field. */
+export function oneTimeSupplierProblems(details: OneTimeSupplier): Partial<OneTimeSupplier> {
   const name = details.name.trim();
-  if (!name) return "Enter the one-time supplier's name";
-  if (name.length > 120) return "The one-time supplier's name is too long (at most 120 characters)";
   const phone = details.phone.trim();
-  if (!phone) return "Enter the one-time supplier's mobile number";
-  if (!MOBILE.test(phone)) return "The one-time supplier's mobile number can only have digits, spaces, dashes and a leading +";
-  const digits = phone.replace(/[^0-9]/g, '');
-  if (digits.length < 7 || digits.length > 15) return "The one-time supplier's mobile number must have 7 to 15 digits";
   const email = details.email.trim();
-  if (email && (email.length > 254 || !EMAIL.test(email))) return "The one-time supplier's email is not a valid email address";
-  return null;
+  const digits = phone.replace(/[^0-9]/g, '').length;
+  const ofPhone = !phone ? 'Enter the one-time supplier’s mobile number' : !MOBILE.test(phone) ? 'Only digits, spaces, dashes and a leading +' : digits < 7 || digits > 15 ? 'A mobile number has 7 to 15 digits' : null;
+  return {
+    ...(!name ? { name: 'Enter the one-time supplier’s name' } : name.length > 120 ? { name: 'At most 120 characters' } : {}),
+    ...(ofPhone ? { phone: ofPhone } : {}),
+    ...(email && (email.length > 254 || !isEmail(email)) ? { email: 'Not a valid email address' } : {}),
+  };
 }
 
-/** The first thing to fix on the lines, in plain words naming the line; null when they can be saved. */
-export function lineProblem(lines: PoLineDraft[]): string | null {
-  if (lines.length === 0) return 'Add at least one item.';
-  for (const [index, line] of lines.entries()) {
-    const at = `Line ${index + 1}`;
-    if (!line.productId && !line.lineDescription.trim()) return `${at}: select a product or enter a description.`;
-    if (!(num(line.orderQty) > 0)) return `${at}: order quantity must be more than 0.`;
-    if (Math.round(num(line.orderQty) * 1000) !== num(line.orderQty) * 1000) return `${at}: use at most 3 decimals in the quantity.`;
-    if (!(num(line.rate) > 0)) return `${at}: rate must be more than 0.`;
+/** How many decimals a quantity can have. A guest house orders in finer parts. */
+export const quantityPlaces = (isGuestHouse: boolean): number => (isGuestHouse ? 4 : 3);
+const decimalsOf = (value: number) => (String(value).split('.')[1] ?? '').length;
+
+/** What is wrong in the lines, all of it at once, for their marks. */
+export function poLineProblems(lines: readonly PoLineDraft[], places = quantityPlaces(false)): FieldErrors {
+  return Object.fromEntries(lines.flatMap((line, index) => {
+    const quantity = num(line.orderQty);
     const tax = line.taxPercent.trim();
-    if (tax && !(num(tax) >= 0 && num(tax) <= 100)) return `${at}: GST % must be between 0 and 100.`;
-  }
-  return null;
+    const found: [string, string | false][] = [
+      ['lineDescription', !line.productId && !line.lineDescription.trim() && 'Say what it is for'],
+      ['orderQty', !(quantity > 0) ? 'Must be more than 0' : decimalsOf(quantity) > places && `Use at most ${places} decimals`],
+      ['rate', !(num(line.rate) > 0) && 'Must be more than 0'],
+      ['taxPercent', tax !== '' && !(Number(tax) >= 0 && Number(tax) <= 100) && 'Between 0 and 100'],
+    ];
+    return found.flatMap(([field, said]) => (said ? [[`lines.${index}.${field}`, said]] : []));
+  }));
 }
 
 export type PoFormValues = {
   shopId: string;
   poDate: string;
   poType: PoType;
+  /** Without an id on an older order that only holds the name. */
   supplier: { id: string; supplierName: string } | null;
-  oneTime: { name: string; phone: string; email: string };
+  oneTime: OneTimeSupplier;
   deliveryAddress: string;
   paymentTerms: string;
   requisitioner: string;
@@ -215,11 +224,44 @@ export type PoFormValues = {
   pricesIncludeTax?: boolean;
 };
 
+/** The page of the form, with the company's own fields. */
+export type PoEntry = PoFormValues & { own: OwnAnswers };
+
+/** `address`: of the delivery plant, where the goods go unless somebody writes another one. */
+export const emptyPurchaseOrder = ({ shopId, today, requisitioner, address = '' }: { shopId: string; today: string; requisitioner: string; address?: string }): PoEntry => ({
+  shopId,
+  poDate: today,
+  poType: 'DIRECT',
+  supplier: null,
+  oneTime: { name: '', phone: '', email: '' },
+  deliveryAddress: address,
+  paymentTerms: DEFAULT_PAYMENT_TERMS,
+  requisitioner,
+  department: '',
+  shipVia: '',
+  fob: '',
+  shippingTerms: '',
+  useManualPoNumber: false,
+  poNumber: '',
+  remarks: '',
+  lines: [],
+  own: {},
+});
+/** The plant, the day and the terms alone are not worth keeping. */
+export const isEmptyPurchaseOrder = ({ supplier, oneTime, lines, poNumber, remarks, own }: PoEntry): boolean =>
+  supplier === null && lines.length === 0 && Object.keys(own).length === 0 && ![oneTime.name, oneTime.phone, oneTime.email, poNumber, remarks].some((text) => text.trim());
+
 /** What the delivery plant gives the printed order (the web's "ship to"): its name, address and contact. */
 export type PoPlant = { shopName: string; address?: string | null; contactPerson?: string | null; mobile?: string | null; email?: string | null };
 
-/** The order's document fields, as the web writes them into `remarks`. */
-export function documentFromForm(values: PoFormValues, plant?: PoPlant | null): PoDocumentMeta {
+/** An older order has one GST for the whole of it, as percents or as an amount. Each line has its own now. */
+const WHOLE_ORDER_GST = { taxPercent: undefined, cgstPercent: undefined, sgstPercent: undefined, taxAmount: undefined };
+
+/**
+ * The order's document fields, as the web writes them into `remarks`. `before`: those of the saved order that is changed. What the
+ * form has no field for, such as the shipping amount or the details of the buyer, stays as it was.
+ */
+export function documentFromForm(values: PoFormValues, plant?: PoPlant | null, before: PoDocumentMeta = {}): PoDocumentMeta {
   const lineItemTaxes = values.lines
     .map((line, lineIndex) => ({
       lineIndex,
@@ -229,15 +271,19 @@ export function documentFromForm(values: PoFormValues, plant?: PoPlant | null): 
     }))
     .filter((entry) => entry.productId || entry.lineDescription);
   const shipToAddress = values.deliveryAddress.trim() || plant?.address?.trim() || '';
+  // An amount for the whole order cannot be shared out between the lines: it stays until somebody gives a line its GST.
+  const keepsAmount = num(before.taxAmount) > 0 && !before.lineItemTaxes?.length && lineItemTaxes.every(({ taxPercent }) => taxPercent === 0);
   return {
+    ...before,
+    ...(keepsAmount ? {} : WHOLE_ORDER_GST),
     requisitioner: values.requisitioner.trim() || undefined,
     department: values.department.trim() || undefined,
     paymentTerms: values.paymentTerms.trim() || undefined,
     shipVia: values.shipVia || undefined,
     fob: values.fob || undefined,
     shippingTerms: values.shippingTerms || undefined,
-    lineItemTaxes: lineItemTaxes.length ? lineItemTaxes : undefined,
-    ...(values.pricesIncludeTax ? { pricesIncludeTax: true } : {}),
+    lineItemTaxes: lineItemTaxes.length && !keepsAmount ? lineItemTaxes : undefined,
+    pricesIncludeTax: values.pricesIncludeTax ? true : undefined,
     ...(plant
       ? {
           shipToName: plant.contactPerson ?? undefined,
@@ -253,7 +299,7 @@ export function documentFromForm(values: PoFormValues, plant?: PoPlant | null): 
 }
 
 /** What PoLinesEditor can mark in a line, in the server's words (`lines` of hooks/use-create-form). */
-export const PO_LINE_MARKS = ['productId', 'lineDescription', 'orderQty', 'uom', 'rate'] as const;
+export const PO_LINE_MARKS = ['productId', 'lineDescription', 'lineCategory', 'orderQty', 'uom', 'rate', 'taxPercent'] as const;
 
 export type PurchaseOrderCreateBody = {
   shopId: string;
@@ -268,15 +314,15 @@ export type PurchaseOrderCreateBody = {
   items: { productId?: string; lineDescription?: string; lineCategory?: string; orderQty: number; rate: number; uom?: string }[];
 };
 
-/** The body for `POST /purchase-orders`: the same the web sends. */
-export function purchaseOrderBody(values: PoFormValues, plant?: PoPlant | null): PurchaseOrderCreateBody {
+/** The body for `POST /purchase-orders`: the same the web sends. `before`: as in documentFromForm. */
+export function purchaseOrderBody(values: PoFormValues, plant?: PoPlant | null, before?: PoDocumentMeta): PurchaseOrderCreateBody {
   const oneTime = values.poType === 'ONE_TIME';
   return {
     shopId: values.shopId,
     poDate: values.poDate,
     ...(values.useManualPoNumber && values.poNumber.trim() ? { poNumber: values.poNumber.trim() } : {}),
     supplier: oneTime ? ONE_TIME_SUPPLIER_NAME : (values.supplier?.supplierName ?? ''),
-    ...(!oneTime && values.supplier ? { supplierId: values.supplier.id } : {}),
+    ...(!oneTime && values.supplier?.id ? { supplierId: values.supplier.id } : {}),
     ...(oneTime
       ? {
           oneTimeSupplierName: values.oneTime.name.trim(),
@@ -284,7 +330,7 @@ export function purchaseOrderBody(values: PoFormValues, plant?: PoPlant | null):
           ...(values.oneTime.email.trim() ? { oneTimeSupplierEmail: values.oneTime.email.trim() } : {}),
         }
       : {}),
-    remarks: encodePoRemarks(values.remarks, documentFromForm(values, plant)),
+    remarks: encodePoRemarks(values.remarks, documentFromForm(values, plant, before)),
     items: values.lines.map((line) => {
       const hasProduct = Boolean(line.productId);
       const description = line.lineDescription.trim();
@@ -300,20 +346,28 @@ export function purchaseOrderBody(values: PoFormValues, plant?: PoPlant | null):
   };
 }
 
-/** The first thing to fix before the order can be saved, in plain words; null when it can be saved. */
-export function purchaseOrderProblem(values: PoFormValues, today: string): string | null {
-  if (!values.shopId) return 'Delivery plant is required';
-  if (values.poType === 'ONE_TIME') {
-    const problem = oneTimeSupplierProblem(values.oneTime);
-    if (problem) return problem;
-  } else if (!values.supplier) {
-    return 'Supplier is required';
-  }
+/** What is missing or wrong, all of it at once, by the fields of the form. `today`: of the company, as YYYY-MM-DD. `places`: `quantityPlaces`. */
+export function purchaseOrderProblems(values: PoFormValues, { today, places }: { today: string; places?: number }): FieldErrors {
   const date = poDateProblem(values.poDate, today);
-  if (date) return date;
-  if (values.useManualPoNumber && !values.poNumber.trim()) return 'Enter the PO number, or switch to an automatic number.';
-  return lineProblem(values.lines);
+  const ofOneTime = values.poType === 'ONE_TIME' ? oneTimeSupplierProblems(values.oneTime) : {};
+  return {
+    ...(values.shopId ? {} : { shopId: 'Delivery plant is required' }),
+    ...(values.poType === 'ONE_TIME' || values.supplier ? {} : { supplier: 'Supplier is required' }),
+    ...Object.fromEntries(Object.entries(ofOneTime).map(([field, said]) => [`oneTime.${field}`, said])),
+    ...(date ? { poDate: date } : {}),
+    ...(values.useManualPoNumber && !values.poNumber.trim() ? { poNumber: 'Enter the PO number, or switch to an automatic number' } : {}),
+    ...(values.lines.length > 0 ? poLineProblems(values.lines, places) : { lines: 'Add at least one item' }),
+  };
 }
+
+/** What "Save & Send" needs besides, as the order goes out by email. `email`: of the chosen supplier; left out while it is not known, as the server says it too. */
+export function sendProblems({ poType, oneTime }: PoFormValues, email: string | null | undefined): FieldErrors {
+  if (poType === 'ONE_TIME') return oneTime.email.trim() ? {} : { 'oneTime.email': 'Add the one-time supplier’s email to send them the purchase order' };
+  return email === undefined || email?.trim() ? {} : { supplier: 'Add an email address to the supplier before sending' };
+}
+
+/** The server's names of its fields that the form calls something else. */
+export const PO_NAMES = { items: 'lines', supplierId: 'supplier', oneTimeSupplierName: 'oneTime.name', oneTimeSupplierPhone: 'oneTime.phone', oneTimeSupplierEmail: 'oneTime.email', customFields: 'own' };
 
 // ---------------------------------------------------------------- a saved order
 
@@ -394,6 +448,7 @@ function restoreLine(raw: unknown, index: number): PoLineDraft | null {
       minStock: num(l.minStock),
       orderQty: text(l.orderQty, '1'),
       uom: text(l.uom),
+      ...(l.isOtherUnit === true ? { isOtherUnit: true } : {}),
       rate: text(l.rate),
       taxPercent: text(l.taxPercent),
       nonTaxable: Boolean(l.nonTaxable),
@@ -421,7 +476,7 @@ function restoreLine(raw: unknown, index: number): PoLineDraft | null {
  * A draft kept on the phone, laid over a fresh form. It may have been saved by an earlier version of the form, with
  * other fields and another kind of line, so every field is checked and anything missing takes the fresh value.
  */
-export function restorePoDraft<T extends PoFormValues>(saved: unknown, fresh: T): T {
+export function restorePoDraft<T extends PoFormValues & { own?: OwnAnswers }>(saved: unknown, fresh: T): T {
   if (!saved || typeof saved !== 'object') return fresh;
   const s = saved as Record<string, unknown>;
   const supplier = s.supplier && typeof s.supplier === 'object' ? (s.supplier as { id?: unknown; supplierName?: unknown }) : null;
@@ -445,6 +500,7 @@ export function restorePoDraft<T extends PoFormValues>(saved: unknown, fresh: T)
     poNumber: text(s.poNumber),
     remarks: text(s.remarks),
     lines: Array.isArray(s.lines) ? s.lines.map(restoreLine).filter((l): l is PoLineDraft => l !== null) : [],
+    ...(s.own && typeof s.own === 'object' && !Array.isArray(s.own) ? { own: s.own as OwnAnswers } : {}),
   };
 }
 

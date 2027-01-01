@@ -9,7 +9,7 @@ import { spacing } from '@/theme';
 /** Accounting › Parties: who owes you and whom you owe. */
 export default function PartiesTab() {
   const customers = useSectionLinks('accounting', 'receivables').filter((l) => l.id === 'acc-customers');
-  const suppliers = useSectionLinks('accounting', 'payables');
+  const suppliers = useSectionLinks('accounting', 'payables').filter((l) => l.id === 'acc-suppliers');
   const links = [...customers, ...suppliers];
   return (
     <Screen style={styles.screen}>

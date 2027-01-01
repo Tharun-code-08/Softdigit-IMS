@@ -1,64 +1,56 @@
-import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, router, type Href, Stack } from 'expo-router';
+import { StyleSheet } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { StatusBadge } from '@/components/StatusBadge';
-import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui';
-import { useCustomerReturns } from '@/hooks/use-customer-returns';
+import { Screen } from '@/components/ui';
+import { useCustomerReturnList } from '@/hooks/use-customer-returns';
+import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { formatCurrency, formatDate } from '@/lib/format';
+import { documentStatus } from '@/lib/kit/document-status';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 
+/** Sales › Customer returns. */
 export default function CustomerReturnsScreen() {
   const user = useAuthStore((s) => s.user);
-  const readOnly = useReadOnlyPlan();
-  const canCreate = !readOnly && hasPermission(user, 'shop:write');
-  const query = useCustomerReturns();
+  const isReadOnly = useReadOnlyPlan();
+  const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
+  const canSearch = useServerCan('document-search');
+  const { shops, listShopId, across } = useShopScope();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
+  const list = useCustomerReturnList({ shopId: listShopId, search: asked.search });
+  /** The rows of this list do not name their shop. */
+  const shopOf = (shopId: string) => (across && shops.length > 1 ? shops.find(({ id }) => id === shopId)?.shopName : undefined);
 
   return (
     <PermissionGate permission="shop:read">
-      {/* A labelled header button instead of a floating "+". */}
-      <Stack.Screen
-        options={{
-          headerRight: canCreate
-            ? () => <Button label="New return" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/returns/new' as Href)} />
-            : undefined,
-        }}
-      />
       <Screen style={styles.screen}>
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message="Could not load customer returns." onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            // Room for the floating button, so it never covers the last row.
-            contentContainerStyle={{ paddingBottom: 96 }}
-            data={query.data ?? []}
-            keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-            ListEmptyComponent={<EmptyState icon="return-down-back-outline" message="No customer returns yet." />}
-            renderItem={({ item }) => (
-              <Link href={`/returns/${item.id}` as Href} asChild>
-                <ListRow
-                  left={<IconCircle name="return-down-back-outline" tone="default" size={40} />}
-                  title={`${item.returnNumber} · ${item.customer?.customerName ?? 'Customer'}`}
-                  subtitle={[formatDate(item.returnDate), formatCurrency(item.totalValue), item.reason]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  right={<StatusBadge status={item.status} />}
-                />
-              </Link>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the customer returns"
+          part={JSON.stringify(asked)}
+          search={canSearch ? { value: asked.search, placeholder: 'Search by number, customer or bill', onSearch: (search) => change({ search }) } : undefined}
+          empty={{ icon: 'return-down-back-outline', title: 'No customer returns yet', message: 'A return starts from the bill the goods were sold on. It puts them back into stock and gives the customer credit.' }}
+          add={canCreate ? { label: 'New return', onPress: () => router.push('/returns/new' as Href) } : null}
+          isFiltered={canSearch && isFiltered}
+          onShowAll={showAll}
+          renderItem={({ id, returnNumber, returnDate, totalValue, status, customer, reason, shopId }) => (
+            <OpenCard
+              title={`${returnNumber} · ${customer?.customerName ?? 'Customer'}`}
+              about={[formatDate(returnDate), formatCurrency(totalValue), shopOf(shopId), reason].filter(Boolean).join(' · ')}
+              statuses={[documentStatus('customer-return', status)]}
+              hint="Opens the return"
+              onPress={() => router.push(`/returns/${id}` as Href)}
+            />
+          )}
+        />
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

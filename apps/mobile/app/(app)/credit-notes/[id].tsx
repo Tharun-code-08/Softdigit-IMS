@@ -1,70 +1,54 @@
-import { RefreshControl, ScrollView } from 'react-native';
-import { Link, useLocalSearchParams, type Href } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { DetailField } from '@/components/DetailField';
-import { PdfDownloadButton } from '@/components/PdfDownloadButton';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Section } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
+import { PermissionGate } from '@/components/PermissionGate';
 import { ServerTotalsCard } from '@/components/ServerTotals';
-import { StatusBadge } from '@/components/StatusBadge';
-import { Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { useCreditNote } from '@/hooks/use-credit-notes';
+import { useActionContext } from '@/hooks/use-actions';
+import { useCreditNote, type CreditNote } from '@/hooks/use-credit-notes';
 import { formatDate, formatMoney } from '@/lib/format';
+import { documentStatus } from '@/lib/kit/document-status';
+import { paperOf } from '@/lib/kit/hand-over';
 
-/** A credit note with its lines, what it settled and its PDF (mobile 2.4, Q2). */
+const totalsOf = ({ amount, taxableValue, cgstAmount, sgstAmount, igstAmount, cessAmount }: CreditNote) => ({ totalValue: amount, taxableValue, totalCgst: cgstAmount, totalSgst: sgstAmount, totalIgst: igstAmount, totalCess: cessAmount });
+
+/** A credit note: why it was given, its lines, and what it has settled. */
 export default function CreditNoteScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
   const query = useCreditNote(id);
-  const note = query.data;
+  const now = useActionContext();
 
   return (
     <PermissionGate permission="shop:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : query.isError || !note ? (
-          <ErrorState message="Could not load this credit note." onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
-            <Title>{note.creditNumber}</Title>
-            <StatusBadge status={note.status} />
-            <Card>
-              <DetailField label="Date" value={formatDate(note.creditDate)} />
-              <DetailField label="Reason" value={note.reason} />
-              <DetailField label="Settled on invoices" value={formatMoney(Math.max(0, note.appliedAmt - note.handedBack))} />
-              {note.handedBack > 0 ? <DetailField label="Handed back" value={formatMoney(note.handedBack)} /> : null}
-              <DetailField label="Still to use" value={formatMoney(Math.max(0, note.amount - note.appliedAmt))} />
-            </Card>
+      <RecordPage
+        query={query}
+        about="this credit note"
+        head={({ creditNumber, status, customer, amount }) => ({ title: creditNumber, statuses: [documentStatus('credit-note', status)], who: customer?.customerName, amount: formatMoney(amount) })}
+        handOver={({ id: documentId, creditNumber: number, status, updatedAt }) => ({ paper: paperOf('credit-note', { id: documentId, number, status, version: updatedAt ?? status }, now.can) })}
+      >
+        {(note) => {
+          const { customer, invoice, return: back, appliedAmt, handedBack, amount, remarks } = note;
+          return (
+            <>
+              <Section>
+                <DetailField label="Date" value={formatDate(note.creditDate)} />
+                <DetailField label="Reason" value={note.reason} />
+                <DetailField label="Settled on invoices" value={formatMoney(Math.max(0, appliedAmt - handedBack))} />
+                {handedBack > 0 ? <DetailField label="Handed back" value={formatMoney(handedBack)} /> : null}
+                <DetailField label="Still to use" value={formatMoney(Math.max(0, amount - appliedAmt))} />
+                {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
+              </Section>
 
-            <Subtitle>Lines</Subtitle>
-            <ServerTotalsCard
-              lines={note.items}
-              totals={{ totalValue: note.amount, taxableValue: note.taxableValue, totalCgst: note.cgstAmount, totalSgst: note.sgstAmount, totalIgst: note.igstAmount, totalCess: note.cessAmount }}
-            />
+              <ServerTotalsCard lines={note.items} totals={totalsOf(note)} />
 
-            {note.customer ? (
-              <>
-                <Subtitle>Customer</Subtitle>
-                <Link href={`/customers/${note.customer.id}` as Href} asChild>
-                  <ListRow title={note.customer.customerName} subtitle={note.customer.customerCode ?? ''} />
-                </Link>
-              </>
-            ) : null}
-            {note.invoice ? (
-              <>
-                <Subtitle>Invoice</Subtitle>
-                <Link href={`/invoices/${note.invoice.id}` as Href} asChild>
-                  <ListRow title={note.invoice.invoiceNumber} subtitle="The invoice it credits" />
-                </Link>
-              </>
-            ) : null}
-            {note.remarks ? <Muted>{note.remarks}</Muted> : null}
-
-            <PdfDownloadButton url={`/credit-notes/${note.id}/pdf`} filename={`${note.creditNumber}.pdf`} label="Share as PDF" />
-          </ScrollView>
-        )}
-      </Screen>
+              {customer && now.sees('customers') ? <OpenCard title={customer.customerName} about={customer.customerCode ?? 'Customer'} hint="Opens the customer" onPress={() => router.push(`/customers/${customer.id}` as Href)} /> : null}
+              {invoice ? <OpenCard title={invoice.invoiceNumber} about="The invoice it credits" hint="Opens the invoice" onPress={() => router.push(`/invoices/${invoice.id}` as Href)} /> : null}
+              {back && now.sees('returns') ? <OpenCard title={back.returnNumber} about="The return it is from" hint="Opens the return" onPress={() => router.push(`/returns/${back.id}` as Href)} /> : null}
+            </>
+          );
+        }}
+      </RecordPage>
     </PermissionGate>
   );
 }

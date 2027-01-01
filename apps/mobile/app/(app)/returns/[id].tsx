@@ -1,187 +1,117 @@
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Link, useLocalSearchParams, type Href } from 'expo-router';
-import { confirmAlert, confirmAction } from '@/components/ConfirmSheet';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { DetailField } from '@/components/DetailField';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { HandBackForm } from '@/components/HandBackForm';
+import { HandBackSheet } from '@/components/HandBackSheet';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Item, Section, Words } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
 import { PermissionGate } from '@/components/PermissionGate';
-import { StatusBadge } from '@/components/StatusBadge';
-import { showToast } from '@/components/Toast';
-import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { useCancelCustomerReturn, useCustomerReturn, usePostCustomerReturn } from '@/hooks/use-customer-returns';
+import { Muted } from '@/components/ui';
+import { UnknownSavePanel } from '@/components/UnknownSavePanel';
+import { useActionContext, useActions } from '@/hooks/use-actions';
+import { cancelCustomerReturn, customerReturnKeys, postCustomerReturn, readCustomerReturn, useCustomerReturn, useRefreshCustomerReturns, type CustomerReturn } from '@/hooks/use-customer-returns';
+import { useHandBack } from '@/hooks/use-hand-back';
 import { useShops } from '@/hooks/use-shops';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { canOfferHandBack } from '@/lib/bill-return';
+import { useStep } from '@/hooks/use-step';
+import { RETURN_CONDITIONS } from '@/lib/bill-return';
 import { formatCurrency, formatDate } from '@/lib/format';
-import { hasPermission } from '@/lib/permissions';
+import { withoutAction, type OfferedAction } from '@/lib/kit/actions';
+import { CUSTOMER_RETURN_ACTIONS, type CustomerReturnAction } from '@/lib/kit/actions/customer-return';
+import { documentStatus } from '@/lib/kit/document-status';
+import { rereadRecord } from '@/lib/kit/reread';
 import { methodLabel } from '@/lib/pos/till';
-import { useAuthStore } from '@/store/authStore';
-import { colors, spacing, typography } from '@/theme';
 
-export default function CustomerReturnDetailScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
-  const user = useAuthStore((s) => s.user);
+const conditionOf = (condition: string) => RETURN_CONDITIONS.find(({ value }) => value === condition)?.label ?? condition;
+
+/** One customer return: what came back, the credit it gave, and the money handed back out of it. A draft is posted or given up. */
+export default function CustomerReturnScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const queryClient = useQueryClient();
   const query = useCustomerReturn(id);
-  const post = usePostCustomerReturn();
-  const cancel = useCancelCustomerReturn();
+  const record = query.data;
   const shops = useShops();
-  const ret = query.data;
-  const readOnly = useReadOnlyPlan();
-  const canWrite = !readOnly && hasPermission(user, 'shop:write');
+  const refreshReturns = useRefreshCustomerReturns();
+  const reread = () => rereadRecord(queryClient, customerReturnKeys.detail(id), () => readCustomerReturn(id));
+  const step = useStep<CustomerReturn>({ record, reread, onChanged: refreshReturns });
+  const can = useActions(CUSTOMER_RETURN_ACTIONS, record);
+  const now = useActionContext();
+  const handBack = useHandBack(id, () => {
+    refreshReturns();
+    void reread().catch(() => null);
+  });
+  const { unknown } = handBack.save;
 
-  const statusNow = async () => (await query.refetch()).data?.status;
-
-  function onPost() {
-    if (!ret) return;
-    confirmAlert(
-      'Post return',
-      'This records the return, puts goods marked "Back to stock" into stock and credits the customer. It cannot be undone. Continue?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Post',
-          onPress: async () => {
-            try {
-              await post.mutateAsync(ret.id);
-              showToast('Return posted.');
-            } catch (err) {
-              const end = await settleAction(err, async () => (await statusNow()) === 'POSTED');
-              if (end === 'done') showToast('Return posted.');
-              else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
-              else Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this return.'));
-            }
-          },
-        },
-      ],
-    );
-  }
-
-  async function onCancel() {
-    if (!ret) return;
-    const yes = await confirmAction({
-      title: 'Cancel this draft?',
-      message: 'Nothing has been credited yet. The goods can be returned again from the bill.',
-      confirmLabel: 'Cancel the draft',
-      cancelLabel: 'Keep it',
-      tone: 'danger',
-    });
-    if (!yes) return;
-    try {
-      await cancel.mutateAsync(ret.id);
-      showToast('Draft cancelled.');
-    } catch (err) {
-      const end = await settleAction(err, async () => (await statusNow()) === 'CANCELLED');
-      if (end === 'done') showToast('Draft cancelled.');
-      else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
-      else Alert.alert('Not cancelled', getApiErrorMessage(err, 'Could not cancel this return.'));
+  function onAction({ id: action, step: rules }: OfferedAction<CustomerReturn, CustomerReturnAction>, one: CustomerReturn) {
+    if (action === 'hand-back') {
+      step.clear();
+      return handBack.open();
     }
+    if (rules) void step.take(one, { id: action, rules, send: (headers) => (action === 'post' ? postCustomerReturn : cancelCustomerReturn)(one.id, headers) });
   }
 
   return (
     <PermissionGate permission="shop:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : !ret ? (
-          <ErrorState message={getApiErrorMessage(query.error, 'Could not load this return.')} onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-          >
-            <Title>{ret.returnNumber}</Title>
-            <StatusBadge status={ret.status} />
+      <RecordPage
+        query={query}
+        about="this return"
+        head={({ returnNumber, status, customer, totalValue }) => ({ title: returnNumber, statuses: [documentStatus('customer-return', status)], who: customer?.customerName, amount: formatCurrency(totalValue) })}
+        // While it is not known whether money was recorded, that is asked about in place of the button.
+        actions={unknown ? withoutAction(can, 'hand-back') : can}
+        onAction={onAction}
+        step={step}
+        notes={
+          unknown && !handBack.isOpen ? (
+            <>
+              <Muted>{`Money handed back: ${formatCurrency(unknown.body.amount)} · ${methodLabel(unknown.body.method)}`}</Muted>
+              <UnknownSavePanel save={handBack.save} what="refund" />
+            </>
+          ) : null
+        }
+      >
+        {(one) => {
+          const { invoice, customer, creditNote, refunds } = one;
+          return (
+            <>
+              <Section>
+                <DetailField label="Date" value={formatDate(one.returnDate)} />
+                <DetailField label="Shop" value={shops.data?.find((shop) => shop.id === one.shopId)?.shopName ?? '—'} />
+                {one.reason ? <DetailField label="Reason" value={one.reason} /> : null}
+                {one.remarks ? <DetailField label="Remarks" value={one.remarks} /> : null}
+                {one.postedAt ? <DetailField label="Posted" value={formatDate(one.postedAt)} /> : null}
+                {one.noGstReversed ? <Words tone="muted">No GST is reversed on this return.</Words> : null}
+              </Section>
 
-            <Card>
-              <DetailField label="Date" value={formatDate(ret.returnDate)} />
-              <DetailField label="Shop" value={shops.data?.find((s) => s.id === ret.shopId)?.shopName ?? '—'} />
-              <DetailField label="Return value" value={formatCurrency(ret.totalValue)} />
-              {ret.reason ? <DetailField label="Reason" value={ret.reason} /> : null}
-              {ret.postedAt ? <DetailField label="Posted" value={formatDate(ret.postedAt)} /> : null}
-              {ret.noGstReversed ? <Muted>No GST is reversed on this return.</Muted> : null}
-            </Card>
+              <Section title={`Items (${one.items.length})`}>
+                {one.items.map((item, index) => (
+                  <Item key={item.id} first={index === 0}>
+                    <Words tone="strong">{[item.productCode, item.description].filter(Boolean).join(' — ') || 'Item'}</Words>
+                    <Words tone="muted">{`${item.quantity} ${item.uom} × ${formatCurrency(item.unitPrice)} · ${conditionOf(item.condition)}`}</Words>
+                    <DetailField label="Value" value={formatCurrency(item.lineValue)} />
+                  </Item>
+                ))}
+              </Section>
 
-            {ret.invoice ? (
-              <>
-                <Subtitle>Bill</Subtitle>
-                <Link href={`/invoices/${ret.invoice.id}` as Href} asChild>
-                  <ListRow title={ret.invoice.invoiceNumber} subtitle="The bill these goods were sold on" />
-                </Link>
-              </>
-            ) : null}
+              {creditNote ? (
+                <Section title="Credit">
+                  <DetailField label="Settled on invoices" value={formatCurrency(one.setAgainstBills)} />
+                  {one.handedBack > 0 ? <DetailField label="Handed back" value={formatCurrency(one.handedBack)} /> : null}
+                  <DetailField label="Still to use" value={formatCurrency(Math.max(0, creditNote.amount - creditNote.appliedAmt))} />
+                </Section>
+              ) : null}
+              {refunds.length > 0 ? (
+                <Section title="Money handed back">
+                  {refunds.map((refund) => <DetailField key={refund.id} label={`${formatDate(refund.refundDate)} · ${methodLabel(refund.method)}`} value={formatCurrency(refund.amount)} />)}
+                </Section>
+              ) : null}
 
-            {ret.customer ? (
-              <>
-                <Subtitle>Customer</Subtitle>
-                <Link href={`/customers/${ret.customer.id}` as Href} asChild>
-                  <ListRow title={ret.customer.customerName} subtitle={ret.customer.customerCode ?? ''} />
-                </Link>
-              </>
-            ) : null}
-
-            <Subtitle>{`Items (${ret.items.length})`}</Subtitle>
-            <Card>
-              {ret.items.map((item, index) => (
-                <View key={item.id} style={[styles.line, index > 0 && styles.divider]}>
-                  <View style={styles.lineText}>
-                    <Text style={styles.lineTitle}>{[item.productCode, item.description].filter(Boolean).join(' — ') || 'Item'}</Text>
-                    <Muted>{`${item.quantity} ${item.uom} × ${formatCurrency(item.unitPrice)} · ${item.condition === 'DAMAGED' ? 'Damaged' : 'Back to stock'}`}</Muted>
-                  </View>
-                  <Text style={styles.lineTitle}>{formatCurrency(item.lineValue)}</Text>
-                </View>
-              ))}
-            </Card>
-
-            {ret.creditNote ? (
-              <>
-                <Subtitle>Credit</Subtitle>
-                <Link href={`/credit-notes/${ret.creditNote.id}` as Href} asChild>
-                  <ListRow title={`${ret.creditNote.creditNumber} · ${formatCurrency(ret.creditNote.amount)}`} subtitle="Open the credit note" />
-                </Link>
-                <Card>
-                  <DetailField label="Settled on invoices" value={formatCurrency(ret.setAgainstBills)} />
-                  {ret.handedBack > 0 ? <DetailField label="Handed back" value={formatCurrency(ret.handedBack)} /> : null}
-                  <DetailField label="Still to use" value={formatCurrency(Math.max(0, ret.creditNote.amount - ret.creditNote.appliedAmt))} />
-                </Card>
-              </>
-            ) : null}
-
-            {ret.refunds.length ? (
-              <>
-                <Subtitle>Money handed back</Subtitle>
-                <Card>
-                  {ret.refunds.map((refund) => (
-                    <DetailField key={refund.id} label={`${formatDate(refund.refundDate)} · ${methodLabel(refund.method)}`} value={formatCurrency(refund.amount)} />
-                  ))}
-                </Card>
-              </>
-            ) : null}
-
-            {canWrite && canOfferHandBack(ret.status, ret.canHandBack) ? (
-              <HandBackForm returnId={ret.id} shopId={ret.shopId} most={ret.canHandBack} />
-            ) : null}
-
-            {ret.status === 'DRAFT' && canWrite ? (
-              <View style={styles.actions}>
-                <Button label="Post return" onPress={onPost} loading={post.isPending} disabled={cancel.isPending} />
-                <Button label="Cancel draft" variant="ghost" onPress={() => void onCancel()} loading={cancel.isPending} disabled={post.isPending} />
-              </View>
-            ) : null}
-          </ScrollView>
-        )}
-      </Screen>
+              {creditNote ? <OpenCard title={`${creditNote.creditNumber} · ${formatCurrency(creditNote.amount)}`} about="The credit it gave" statuses={[documentStatus('credit-note', creditNote.status)]} hint="Opens the credit note" onPress={() => router.push(`/credit-notes/${creditNote.id}` as Href)} /> : null}
+              {invoice ? <OpenCard title={invoice.invoiceNumber} about="The bill these goods were sold on" hint="Opens the bill" onPress={() => router.push(`/invoices/${invoice.id}` as Href)} /> : null}
+              {customer && now.sees('customers') ? <OpenCard title={customer.customerName} about={customer.customerCode ?? 'Customer'} hint="Opens the customer" onPress={() => router.push(`/customers/${customer.id}` as Href)} /> : null}
+            </>
+          );
+        }}
+      </RecordPage>
+      {record && handBack.isOpen ? <HandBackSheet returnNumber={record.returnNumber} shopId={record.shopId} most={record.canHandBack} handBack={handBack} /> : null}
     </PermissionGate>
   );
 }
-
-const styles = StyleSheet.create({
-  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: spacing.md, paddingVertical: spacing.sm },
-  divider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  lineText: { flex: 1, gap: 2 },
-  lineTitle: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  actions: { gap: spacing.sm, marginTop: spacing.sm },
-});

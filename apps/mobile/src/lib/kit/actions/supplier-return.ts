@@ -14,6 +14,9 @@ const write = needs('shop:write');
 /** The server emails the return, and refuses while the supplier has no address. */
 export const hasEmail = ({ supplier }: Pick<SupplierReturnFacts, 'supplier'>): boolean => Boolean(supplier?.email?.trim());
 
+/** The server takes and removes photos on a draft only. */
+export const takesPhotos = ({ status }: Pick<SupplierReturnFacts, 'status'>): boolean => status === 'DRAFT';
+
 export const SUPPLIER_RETURN_ACTIONS: readonly RecordAction<SupplierReturnFacts, SupplierReturnAction>[] = [
   {
     id: 'submit',

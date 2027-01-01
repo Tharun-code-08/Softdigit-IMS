@@ -711,7 +711,7 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'user:manage': 'Manage users and their shop access',
   'api:manage': 'Integrations: connectors, API keys, webhooks and the secret vault',
   'audit_log:read': 'Read the audit log, email log and background jobs',
-  'billing:write': 'Create and change invoices, credit notes, receipts, supplier bills and payments (without shop:write)',
+  'billing:write': 'Create and change invoices, credit notes, receipts, supplier bills and payments, and reverse receipts (without shop:write)',
   'eway_bill:write': 'Create, generate and cancel e-way bills (without shop:write)',
   'pricing:override': 'Change a price the price lists and pricing rules suggested on a quotation, order or invoice',
   'returns:no_bill': 'Take a customer return that names no bill (no GST is reversed and nothing is checked against a sale)',

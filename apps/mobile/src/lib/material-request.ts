@@ -1,8 +1,23 @@
+import type { FieldErrors } from '@/lib/errors';
+
 /**
- * Lines of a material request, as on the web (apps/web/src/pages/MaterialRequestsPage.tsx): a product, a quantity, its
- * unit and an optional note.
+ * A material request, as on the web (apps/web/src/pages/MaterialRequestsPage.tsx): the shop that needs the goods, and its lines,
+ * each a product with a quantity, its unit and an optional note. Pure rules, tested in material-request.test.ts.
  */
-export type RequestLine = { productId: string; label: string; uom: string; quantity: string; notes: string };
+export type RequestLine = {
+  productId: string;
+  label: string;
+  uom: string;
+  quantity: string;
+  /** Left out in a draft of an older version of the app. */
+  notes?: string;
+};
+export type RequestForm = { shopId: string; purpose: 'PURCHASE' | 'TRANSFER'; /** YYYY-MM-DD, or '' */ requiredBy: string; notes: string; lines: RequestLine[] };
+
+export const emptyRequest = (shopId: string): RequestForm => ({ shopId, purpose: 'PURCHASE', requiredBy: '', notes: '', lines: [] });
+export const isEmptyRequest = ({ lines, notes, requiredBy }: RequestForm): boolean => lines.length === 0 && !notes.trim() && !requiredBy;
+/** What the form marks in a line, in the server's words (`lines` of hooks/use-create-form). */
+export const REQUEST_LINE_MARKS = ['productId', 'quantity', 'notes'] as const;
 
 /** What the request is for, as the web words it ("To"). */
 export const PURPOSES = [
@@ -15,19 +30,34 @@ export function addRequestLine(lines: RequestLine[], product: { id: string; prod
   return [...lines, { productId: product.id, label: `${product.productCode} — ${product.description}`, uom: product.uom, quantity: '1', notes: '' }];
 }
 
-export type RequestItem = { productId: string; quantity: number; notes?: string };
+/** Takes a line out, and puts it back where it was, unless the product was added again meanwhile. */
+export const withoutProduct = (lines: readonly RequestLine[], productId: string): RequestLine[] => lines.filter((line) => line.productId !== productId);
+export const withLineBack = (lines: readonly RequestLine[], line: RequestLine, at: number): RequestLine[] =>
+  lines.some(({ productId }) => productId === line.productId) ? [...lines] : [...lines.slice(0, at), line, ...lines.slice(at)];
 
-/** The items to send, or the first problem in the web's words. */
-export function requestItems(lines: RequestLine[]): { items: RequestItem[]; problem: null } | { items: null; problem: string } {
-  if (!lines.length) return { items: null, problem: 'Add at least one product' };
-  const items: RequestItem[] = [];
-  for (const line of lines) {
-    const text = line.quantity.trim();
-    if (!/^\d+(\.\d{1,3})?$/.test(text) || Number(text) <= 0) return { items: null, problem: `${line.label}: every line needs a quantity above zero` };
-    items.push({ productId: line.productId, quantity: Number(text), ...(line.notes.trim() ? { notes: line.notes.trim() } : {}) });
-  }
-  return { items, problem: null };
+export type RequestItem = { productId: string; quantity: number; notes?: string };
+export type RequestBody = { shopId: string; purpose: RequestForm['purpose']; requiredBy?: string; notes?: string; items: RequestItem[] };
+
+const QUANTITY = /^\d+(\.\d{1,3})?$/;
+const isQuantity = (text: string) => QUANTITY.test(text.trim()) && Number(text) > 0;
+
+/** What is missing or wrong, all of it at once, by the fields of the form. */
+export function requestProblems({ shopId, lines }: RequestForm): FieldErrors {
+  return {
+    ...(shopId ? {} : { shopId: 'Choose the shop the goods are for' }),
+    ...(lines.length > 0 ? {} : { lines: 'Add at least one product' }),
+    ...Object.fromEntries(lines.flatMap(({ quantity }, index) => (isQuantity(quantity) ? [] : [[`lines.${index}.quantity`, 'Enter a quantity above zero, with at most 3 decimals']]))),
+  };
 }
+
+/** What is sent. Call it once `requestProblems` has found nothing. */
+export const requestBody = ({ shopId, purpose, requiredBy, notes, lines }: RequestForm): RequestBody => ({
+  shopId,
+  purpose,
+  ...(requiredBy ? { requiredBy } : {}),
+  ...(notes.trim() ? { notes: notes.trim() } : {}),
+  items: lines.map((line) => ({ productId: line.productId, quantity: Number(line.quantity), ...(line.notes?.trim() ? { notes: line.notes.trim() } : {}) })),
+});
 
 /** The server's rule, as on the web: a request waiting for approval or already ordered can't be cancelled. */
 export function canCancelRequest(status: string): boolean {
@@ -37,10 +67,4 @@ export function canCancelRequest(status: string): boolean {
 /** Whether anything on the request has not been ordered yet. */
 export function leftToOrder(items: ReadonlyArray<{ quantity: string | number; orderedQuantity?: string | number }> | undefined): boolean {
   return (items ?? []).some((item) => Number(item.quantity) > Number(item.orderedQuantity ?? 0));
-}
-
-/** The first thing to fix on the whole form, or null: the shop first, then the lines. */
-export function requestProblem(shopId: string, lines: RequestLine[]): string | null {
-  if (!shopId) return 'Choose the shop the goods are for';
-  return requestItems(lines).problem;
 }

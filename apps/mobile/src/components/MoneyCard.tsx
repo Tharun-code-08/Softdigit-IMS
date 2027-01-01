@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { Button, Card, ListRow, Muted, Subtitle } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
 import { useAccountingAccess, useMoney, usePartyFinance } from '@/hooks/use-party-money';
+import { useActionContext } from '@/hooks/use-actions';
 import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { countText } from '@/lib/accounting-home';
 import { creditState, documentRoute, kindLabel, lateness, type PartyType } from '@/lib/party-money';
@@ -22,15 +23,24 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
   const side = partyType === 'CUSTOMER' ? 'customer' : 'supplier';
   const canPay = useCanRecordPayment(side);
   const f = query.data;
+  const now = useActionContext();
+  const payments = side === 'customer' ? { link: 'payments', label: 'Payments received' } : { link: 'supplier-payments', label: 'Payments made' };
+  // An older server cannot list those of one party.
+  const listsPayments = now.sees(payments.link) && now.serverCan('document-search');
 
-  const statementButton = access.statements ? (
-    <Button
-      label="Statement"
-      icon="document-text-outline"
-      variant="secondary"
-      onPress={() => router.push({ pathname: '/statement', params: { type: partyType, id: partyId, name: partyName } } as unknown as Href)}
-    />
-  ) : null;
+  const buttons = (
+    <>
+      {access.statements ? (
+        <Button
+          label="Statement"
+          icon="document-text-outline"
+          variant="secondary"
+          onPress={() => router.push({ pathname: '/statement', params: { type: partyType, id: partyId, name: partyName } } as unknown as Href)}
+        />
+      ) : null}
+      {listsPayments ? <Button label={payments.label} icon="cash-outline" variant="secondary" onPress={() => router.push(`/${payments.link}?party=${partyId}` as Href)} /> : null}
+    </>
+  );
 
   if (query.isPending) {
     return (
@@ -40,7 +50,7 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
     );
   }
   // Refused (permission, shop scope) or gone: the page still works without the card.
-  if (query.isError || !f) return statementButton;
+  if (query.isError || !f) return buttons;
 
   const credit = creditState(f);
   const owedLabel = partyType === 'CUSTOMER' ? 'They owe you' : 'You owe them';
@@ -105,7 +115,7 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
           })}
         </>
       ) : null}
-      {statementButton}
+      {buttons}
     </>
   );
 }

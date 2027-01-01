@@ -1,5 +1,7 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { fetchPage, num } from '@/lib/fetch-page';
 import { supplierKeys } from '@/lib/query-keys';
@@ -22,6 +24,9 @@ export type Supplier = {
   rating?: number | null;
   categories?: string[];
   isActive: boolean;
+  /** On the page of one supplier only. */
+  customFields?: Record<string, unknown> | null;
+  updatedAt?: string;
 };
 
 /**
@@ -51,17 +56,37 @@ function toSupplier(r: Record<string, unknown>): Supplier {
   };
 }
 
-export function useSuppliersInfinite(search?: string) {
+/** `inUse`: only those that are offered on new documents. */
+export function useSuppliersInfinite(search?: string, { inUse = false }: { inUse?: boolean } = {}) {
   const term = search?.trim() || undefined;
+  const filters = { search: term, ...(inUse ? { is_active: 'true' } : {}) };
   return useInfiniteQuery({
-    queryKey: [...supplierKeys.list({ search: term }), 'infinite'],
+    queryKey: [...supplierKeys.list(filters), 'infinite'],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => fetchPage('/suppliers', { search: term }, pageParam, toSupplier),
+    queryFn: ({ pageParam }) => fetchPage('/suppliers', filters, pageParam, toSupplier),
     getNextPageParam: (last) => last.nextCursor,
   });
 }
 
-export const readSupplier = async (id: string): Promise<Supplier> => toSupplier(unwrapData<Record<string, unknown>>((await api.get(`/suppliers/${id}`)).data));
+const rowOf = (raw: unknown) => toSupplier(raw as Record<string, unknown>);
+
+/** The list of suppliers, page by page. */
+export function useSupplierList({ search }: { search?: string }) {
+  const params = { search };
+  return usePagedList<Supplier>({ queryKey: [...supplierKeys.list(params), 'pages'], path: '/suppliers', params, sizeParam: 'take', map: rowOf, rowId: (supplier) => supplier.id });
+}
+
+/** One supplier as it is now. */
+export async function readSupplier(id: string): Promise<Supplier> {
+  const raw = unwrapData<Record<string, unknown>>((await api.get(`/suppliers/${id}`)).data);
+  return { ...toSupplier(raw), customFields: (raw.customFields as Supplier['customFields']) ?? null, updatedAt: (raw.updatedAt as string) ?? undefined };
+}
+
+/** After a supplier was added or changed: the lists and the pickers. */
+export function useRefreshSuppliers(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => void queryClient.invalidateQueries({ queryKey: supplierKeys.all }), [queryClient]);
+}
 
 export function useSupplier(id: string) {
   return useQuery({

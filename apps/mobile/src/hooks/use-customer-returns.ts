@@ -1,18 +1,19 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { idempotencyHeaders } from '@/lib/save-once';
-import { toReturnableBill, type HandBackBody, type ReturnCondition, type ReturnItem } from '@/lib/bill-return';
+import { returnableStatus, toReturnableBill, type CustomerReturnBody, type HandBackBody, type ReturnCondition } from '@/lib/bill-return';
 import { dashboardKeys, invoiceKeys, productKeys } from '@/lib/query-keys';
 import { creditNoteKeys } from '@/hooks/use-credit-notes';
 import { useSectionLinks } from '@/hooks/use-apps';
+import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
+import { useServerCan } from '@/hooks/use-server-can';
 import { posKeys } from '@/hooks/use-pos';
 import { closingKeys } from '@/hooks/use-store-closing';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-
-export type { ReturnCondition };
 
 export type CustomerReturnItem = {
   id: string;
@@ -53,7 +54,8 @@ export type CustomerReturn = {
 
 export const customerReturnKeys = {
   all: ['customer-returns'] as const,
-  list: () => [...customerReturnKeys.all, 'list'] as const,
+  lists: () => [...customerReturnKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...customerReturnKeys.lists(), filters] as const,
   detail: (id: string) => [...customerReturnKeys.all, 'detail', id] as const,
   returnable: (invoiceId: string) => [...customerReturnKeys.all, 'returnable', invoiceId] as const,
 };
@@ -109,22 +111,41 @@ function toReturn(r: Record<string, unknown>): CustomerReturn {
   };
 }
 
-export function useCustomerReturns() {
-  return useQuery({
-    queryKey: customerReturnKeys.list(),
-    queryFn: async () => {
-      const data = unwrapData<unknown>((await api.get('/returns/customer')).data);
-      return rows(data).map(toReturn);
-    },
+/** The list of customer returns. An older server sends the newest 200 at once, and knows neither a search nor a shop in them. */
+export function useCustomerReturnList({ shopId, search }: { shopId?: string; search?: string }) {
+  const paged = useServerCan('document-search');
+  const pagedParams = { shop_id: shopId, search };
+  return usePagedList<CustomerReturn>({
+    queryKey: [...customerReturnKeys.list(pagedParams), 'pages'],
+    path: '/returns/customer',
+    pagedParams,
+    paged,
+    sizeParam: 'take',
+    map: (raw) => toReturn(raw as Record<string, unknown>),
+    rowId: (one) => one.id,
   });
 }
 
+/** One return as it is now. */
+export const readCustomerReturn = async (id: string): Promise<CustomerReturn> => toReturn(unwrapData<Record<string, unknown>>((await api.get(`/returns/customer/${id}`)).data));
+
 export function useCustomerReturn(id: string) {
-  return useQuery({
-    queryKey: customerReturnKeys.detail(id),
-    queryFn: async () => toReturn(unwrapData<Record<string, unknown>>((await api.get(`/returns/customer/${id}`)).data)),
-    enabled: !!id,
-  });
+  return useQuery({ queryKey: customerReturnKeys.detail(id), queryFn: () => readCustomerReturn(id), enabled: !!id });
+}
+
+export type SoldBill = { id: string; number: string; date: string; buyer: string; total: number; currency: string | null; status: string };
+
+function toSoldBill(raw: unknown): SoldBill {
+  const r = raw as { id?: string; invoiceNumber?: string; invoiceDate?: string; walkInName?: string | null; customer?: { customerName?: string } | null; totalValue?: unknown; currency?: string | null; status?: string };
+  return { id: r.id ?? '', number: r.invoiceNumber ?? '', date: r.invoiceDate ?? '', buyer: r.walkInName ?? r.customer?.customerName ?? 'Customer', total: num(r.totalValue), currency: r.currency ?? null, status: r.status ?? '' };
+}
+
+/** The bills that goods can come back on. Drafts and voided ones are left out of what the server sends. */
+export function useSoldBills({ shopId, search }: { shopId?: string; search?: string }): PagedList<SoldBill> {
+  const params = { shop_id: shopId, search };
+  const list = usePagedList<SoldBill>({ queryKey: [...invoiceKeys.list(params), 'sold'], path: '/invoices', params, sizeParam: 'take', map: toSoldBill, rowId: (bill) => bill.id });
+  const sold = list.rows.filter(({ status }) => returnableStatus(status));
+  return { ...list, rows: sold, view: list.view === 'rows' && sold.length === 0 && !list.hasMore ? 'empty' : list.view };
 }
 
 /** What of a bill can still come back, as the server counts it (draft returns included). */
@@ -138,63 +159,25 @@ export function useReturnableBill(invoiceId: string) {
   });
 }
 
-export type CreateCustomerReturnPayload = {
-  customerId: string;
-  shopId: string;
-  invoiceId?: string;
-  returnDate: string;
-  reason?: string;
-  items: Array<ReturnItem | { productId: string; quantity: number; unitPrice: number; uom: string; condition: ReturnCondition; serialNumbers?: string[] }>;
-};
+/** Saves a draft return; the key makes a retry return the one it already made. Its answer has no names of products: the page of the return reads it again. */
+export const postCustomerReturnDraft = async (body: CustomerReturnBody, key: string): Promise<CustomerReturn> =>
+  toReturn(unwrapData<Record<string, unknown>>((await api.post('/returns/customer', body, { headers: idempotencyHeaders(key) })).data));
 
-/** Saves a draft return; the key makes a retry return the one it already made. */
-export function useCreateCustomerReturn() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, payload }: { key: string; payload: CreateCustomerReturnPayload }) =>
-      toReturn(unwrapData<Record<string, unknown>>((await api.post('/returns/customer', payload, { headers: idempotencyHeaders(key) })).data)),
-    // The create answer has no product names: the return's page reads it again.
-    onSuccess: () => void qc.invalidateQueries({ queryKey: customerReturnKeys.all }),
-  });
-}
+type Headers = Record<string, string>;
+/** The steps on a return, for hooks/use-step. */
+export const postCustomerReturn = (id: string, headers: Headers) => api.post(`/returns/customer/${id}/post`, undefined, { headers });
+export const cancelCustomerReturn = (id: string, headers: Headers) => api.post(`/returns/customer/${id}/cancel`, undefined, { headers });
 
-/** Everything that shows a return, its credit, its bill or the stock, after posting or cancelling. */
-function refreshAfterReturn(qc: QueryClient) {
-  for (const queryKey of [customerReturnKeys.all, productKeys.all, dashboardKeys.all, invoiceKeys.all, creditNoteKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) {
-    void qc.invalidateQueries({ queryKey });
-  }
-}
-
-export function usePostCustomerReturn() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await api.post(`/returns/customer/${id}/post`);
-    },
-    // Also after a failure: a lost answer does not mean nothing was posted.
-    onSettled: () => refreshAfterReturn(qc),
-  });
-}
-
-/** Gives up a draft. The server answers the same for one already cancelled, so trying again is safe. */
-export function useCancelCustomerReturn() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await api.post(`/returns/customer/${id}/cancel`);
-    },
-    onSettled: () => refreshAfterReturn(qc),
-  });
-}
-
-/** After money was handed back: the return, its credit, the till and the day's count. */
-export function useRefreshAfterHandBack() {
-  const qc = useQueryClient();
-  return () => {
-    refreshAfterReturn(qc);
-    void qc.invalidateQueries({ queryKey: posKeys.all });
-    void qc.invalidateQueries({ queryKey: closingKeys.all });
-  };
+/**
+ * After a return was made or has changed, or money was handed back for one: the lists and what can still come back, the stock, the
+ * credit and its bill, the till and the day's count. The page of the return reads itself.
+ */
+export function useRefreshCustomerReturns(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    const shown = [customerReturnKeys.lists(), [...customerReturnKeys.all, 'returnable'], productKeys.all, dashboardKeys.all, invoiceKeys.all, creditNoteKeys.all, posKeys.all, closingKeys.all, ['finance-overview'], ['party-finance'], ['statement']];
+    for (const queryKey of shown) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }
 
 /** Records money handed back for a posted return; the key makes a retry answer with the one already recorded. */

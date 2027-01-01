@@ -5,16 +5,20 @@ import {
   effectiveTaxPercent,
   lineAmounts,
   lineFromProduct,
-  lineProblem,
-  oneTimeSupplierProblem,
+  emptyPurchaseOrder,
+  isEmptyPurchaseOrder,
+  oneTimeSupplierProblems,
   orderTotals,
   poDateProblem,
+  poLineProblems,
   orderPricesIncludeTax,
   purchaseOrderBody,
-  purchaseOrderProblem,
+  purchaseOrderProblems,
+  quantityPlaces,
   receiptRate,
   restorePoDraft,
   savedOrderTotals,
+  sendProblems,
   serviceLine,
   taxPercentForLine,
   type PoFormValues,
@@ -123,31 +127,41 @@ describe('what must be fixed before saving', () => {
     expect(poDateProblem('2026-12-18', '2026-12-18')).toBeNull();
   });
 
-  it('needs at least one item, each with a product or description, a quantity and a rate above 0', () => {
-    expect(lineProblem([])).toBe('Add at least one item.');
-    expect(lineProblem([serviceLine('s')])).toBe('Line 1: select a product or enter a description.');
-    expect(lineProblem([line({ orderQty: '0' })])).toBe('Line 1: order quantity must be more than 0.');
-    expect(lineProblem([line({ rate: '' })])).toBe('Line 1: rate must be more than 0.');
-    expect(lineProblem([line({ taxPercent: '120' })])).toBe('Line 1: GST % must be between 0 and 100.');
-    expect(lineProblem([line({ orderQty: '1.2345' })])).toBe('Line 1: use at most 3 decimals in the quantity.');
-    expect(lineProblem([line()])).toBeNull();
-    expect(lineProblem([{ ...serviceLine('s'), lineDescription: 'Freight', rate: '500' }])).toBeNull();
+  it('marks each line with its own mistakes', () => {
+    const wrong = (...lines: PoLineDraft[]) => poLineProblems(lines);
+    expect(wrong(serviceLine('s'))).toEqual({ 'lines.0.lineDescription': expect.any(String), 'lines.0.rate': expect.any(String) });
+    expect(wrong(line(), line({ orderQty: '0' }), line({ rate: '' }), line({ taxPercent: '120' }), line({ taxPercent: 'x' }))).toEqual({
+      'lines.1.orderQty': 'Must be more than 0', 'lines.2.rate': 'Must be more than 0', 'lines.3.taxPercent': 'Between 0 and 100', 'lines.4.taxPercent': 'Between 0 and 100',
+    });
+    expect(wrong({ ...serviceLine('s'), lineDescription: 'Freight', rate: '500' })).toEqual({});
   });
 
-  it('names the first missing piece of the form in the web’s words', () => {
-    expect(purchaseOrderProblem(values({ shopId: '' }), '2026-12-18')).toBe('Delivery plant is required');
-    expect(purchaseOrderProblem(values({ supplier: null }), '2026-12-18')).toBe('Supplier is required');
-    expect(purchaseOrderProblem(values({ useManualPoNumber: true }), '2026-12-18')).toMatch(/PO number/);
-    expect(purchaseOrderProblem(values(), '2026-12-18')).toBeNull();
+  it('takes three decimals in a quantity, and four in a guest house', () => {
+    const fine = (orderQty: string, places?: number) => Object.keys(poLineProblems([line({ orderQty })], places)).length === 0;
+    // 1.005 times a thousand is no whole number for a computer.
+    expect([fine('1.005'), fine('1.2340'), fine('1.2345'), fine('1.2345', quantityPlaces(true)), fine('1.23456', quantityPlaces(true))]).toEqual([true, true, false, true, false]);
+  });
+
+  it('names everything that is missing in the form, in the web’s words', () => {
+    expect(purchaseOrderProblems(values({ shopId: '', supplier: null, lines: [], useManualPoNumber: true }), { today: '2026-12-18' })).toEqual({
+      shopId: 'Delivery plant is required', supplier: 'Supplier is required', poNumber: expect.stringMatching(/PO number/), lines: 'Add at least one item',
+    });
+    expect(purchaseOrderProblems(values(), { today: '2026-12-17' })).toEqual({ poDate: 'PO date cannot be in the future' });
+    expect(purchaseOrderProblems(values(), { today: '2026-12-18' })).toEqual({});
   });
 
   it('asks a one-time supplier for a name and a mobile number, and an email only if it is valid', () => {
-    expect(oneTimeSupplierProblem({ name: '', phone: '', email: '' })).toMatch(/name/);
-    expect(oneTimeSupplierProblem({ name: 'Ravi', phone: '', email: '' })).toMatch(/mobile number/);
-    expect(oneTimeSupplierProblem({ name: 'Ravi', phone: '12', email: '' })).toMatch(/7 to 15 digits/);
-    expect(oneTimeSupplierProblem({ name: 'Ravi', phone: '98765 43210', email: 'nope' })).toMatch(/email/);
-    expect(oneTimeSupplierProblem({ name: 'Ravi', phone: '+91 98765 43210', email: '' })).toBeNull();
-    expect(purchaseOrderProblem(values({ poType: 'ONE_TIME', supplier: null }), '2026-12-18')).toMatch(/name/);
+    expect(oneTimeSupplierProblems({ name: '', phone: '', email: 'nope' })).toEqual({ name: expect.any(String), phone: expect.any(String), email: expect.any(String) });
+    expect(oneTimeSupplierProblems({ name: 'Ravi', phone: '12', email: '' })).toEqual({ phone: 'A mobile number has 7 to 15 digits' });
+    expect(oneTimeSupplierProblems({ name: 'Ravi', phone: '+91 98765 43210', email: '' })).toEqual({});
+    expect(purchaseOrderProblems(values({ poType: 'ONE_TIME', supplier: null }), { today: '2026-12-18' })).toEqual({ 'oneTime.name': expect.any(String), 'oneTime.phone': expect.any(String) });
+  });
+
+  it('needs an address to send the order to, and leaves that to the server while it is not known', () => {
+    const oneTime = { name: 'Ravi', phone: '9876543210', email: '' };
+    expect(sendProblems(values({ poType: 'ONE_TIME', supplier: null, oneTime }), undefined)).toEqual({ 'oneTime.email': expect.any(String) });
+    expect(sendProblems(values({ poType: 'ONE_TIME', supplier: null, oneTime: { ...oneTime, email: 'r@ravi.in' } }), undefined)).toEqual({});
+    expect([sendProblems(values(), undefined), sendProblems(values(), 'a@b.in'), sendProblems(values(), null), sendProblems(values(), ' ')]).toEqual([{}, {}, { supplier: expect.any(String) }, { supplier: expect.any(String) }]);
   });
 });
 
@@ -273,6 +287,17 @@ describe('a draft kept on the phone by an earlier version', () => {
     const restored = restorePoDraft(JSON.parse(JSON.stringify(mine)), fresh);
     expect(restored).toMatchObject({ poType: 'ONE_TIME', department: 'IT', oneTime: { name: 'Ravi' } });
     expect(restored.lines[0]).toMatchObject({ taxPercent: '12', orderQty: '1', rate: '80' });
+  });
+
+  it('keeps every field that the form has today, also one of a draft made before the company had fields of its own', () => {
+    const fields = emptyPurchaseOrder({ shopId: 's1', today: '2027-01-02', requisitioner: 'Asha', address: '12 MG Road' });
+    const mine = { ...fields, poType: 'ONE_TIME' as const, oneTime: { name: 'Ravi', phone: '9876543210', email: '' }, useManualPoNumber: true, poNumber: 'PO-9', fob: 'FOB Origin', lines: [line({ isOtherUnit: true, uom: 'BOX' })], own: { grade: 'a' } };
+    expect(restorePoDraft(JSON.parse(JSON.stringify(mine)), fields)).toEqual(mine);
+    expect(restorePoDraft({ ...mine, own: undefined }, fields).own).toEqual({});
+    expect([isEmptyPurchaseOrder(fields), isEmptyPurchaseOrder(mine)]).toEqual([true, false]);
+    // What is typed is worth keeping before there is a supplier or a line.
+    for (const more of [{ remarks: 'Call first' }, { poNumber: 'PO-9' }, { oneTime: { name: '', phone: '98765', email: '' } }, { own: { grade: 'a' } }]) expect(isEmptyPurchaseOrder({ ...fields, ...more })).toBe(false);
+    expect(isEmptyPurchaseOrder({ ...fields, shopId: 's2', department: 'IT', remarks: ' ' })).toBe(true);
   });
 
   it('survives rubbish', () => {

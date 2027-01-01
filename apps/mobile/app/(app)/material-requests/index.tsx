@@ -1,50 +1,60 @@
-import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, router, Stack, type Href } from 'expo-router';
-import { ErrorState } from '@/components/ErrorState';
-import { ListSkeleton } from '@/components/ListSkeleton';
+import { StyleSheet } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { FilterChips } from '@/components/FilterChips';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
-import { StatusBadge } from '@/components/StatusBadge';
-import { Button, EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
-import { useMaterialRequests } from '@/hooks/use-material-requests';
+import { Screen } from '@/components/ui';
+import { useListAddress } from '@/hooks/use-list-address';
+import { useMaterialRequestList } from '@/hooks/use-material-requests';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { formatDate } from '@/lib/format';
+import { documentStatus, statusChips } from '@/lib/kit/document-status';
 import { hasAnyPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
-/** Procurement › Material requests (mobile 3.3, T2): goods to buy or move, sent for approval. */
+const TABS = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ORDERED', 'CANCELLED'] as const;
+const CHIPS = statusChips('material-request', TABS);
+
+/** Procurement › Material requests: goods to buy or to move, sent for approval. */
 export default function MaterialRequestsScreen() {
-  const query = useMaterialRequests();
-  const canCreate = hasAnyPermission(useAuthStore((s) => s.user), 'shop:write', 'material_request:write');
+  const user = useAuthStore((s) => s.user);
+  const isReadOnly = useReadOnlyPlan();
+  const canCreate = !isReadOnly && hasAnyPermission(user, 'shop:write', 'material_request:write');
+  const canSearch = useServerCan('document-search');
+  const { shops, listShopId } = useShopScope();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
+  const list = useMaterialRequestList({ shopId: listShopId, status: asked.status, search: canSearch ? asked.search : undefined });
+
   return (
     <PermissionGate permission={['shop:read', 'material_request:read']}>
-      <Stack.Screen
-        options={{ headerRight: canCreate ? () => <Button label="New request" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/material-requests/new' as Href)} /> : undefined }}
-      />
       <Screen style={styles.screen}>
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message="Could not load material requests." onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={query.data ?? []}
-            keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-            ListEmptyComponent={<EmptyState icon="clipboard-outline" message="No material requests yet." />}
-            renderItem={({ item }) => (
-              <Link href={`/material-requests/${item.id}` as Href} asChild>
-                <ListRow
-                  left={<IconCircle name="clipboard-outline" tone="default" size={40} />}
-                  title={item.requestNumber}
-                  subtitle={[formatDate(item.requestDate), item.purpose === 'TRANSFER' ? 'to move' : 'to buy', item.requiredBy ? `needed by ${formatDate(item.requiredBy)}` : null].filter(Boolean).join(' · ')}
-                  right={<StatusBadge status={item.status} />}
-                />
-              </Link>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the material requests"
+          part={JSON.stringify(asked)}
+          search={canSearch ? { value: asked.search, placeholder: 'Search by number', onSearch: (search) => change({ search }) } : undefined}
+          empty={{ icon: 'clipboard-outline', title: 'No material requests yet', message: 'A request says what a shop needs, to buy or to move in, and somebody approves it.' }}
+          add={canCreate ? { label: 'New request', onPress: () => router.push('/material-requests/new' as Href) } : null}
+          isFiltered={isFiltered}
+          onShowAll={showAll}
+          renderItem={({ id, requestNumber, requestDate, requiredBy, purpose, status, shop }) => (
+            <OpenCard
+              title={requestNumber}
+              about={[formatDate(requestDate), purpose === 'TRANSFER' ? 'to move' : 'to buy', requiredBy ? `needed by ${formatDate(requiredBy)}` : null, shops.length > 1 ? shop?.shopName : null].filter(Boolean).join(' · ')}
+              statuses={[documentStatus('material-request', status)]}
+              hint="Opens the request"
+              onPress={() => router.push(`/material-requests/${id}` as Href)}
+            />
+          )}
+        >
+          <FilterChips options={CHIPS} value={asked.status ?? ''} onChange={(status) => change({ status })} />
+        </ListPage>
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({ screen: { padding: 0 } });
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

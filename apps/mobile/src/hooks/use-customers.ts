@@ -1,5 +1,8 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import type { StoredFields } from '@/lib/company-fields';
 import { unwrapData } from '@/lib/envelope';
 import { fetchPage } from '@/lib/fetch-page';
 import { customerKeys } from '@/lib/query-keys';
@@ -19,6 +22,9 @@ export type Customer = {
   pan?: string | null;
   isActive: boolean;
   shop?: { id: string; shopName: string } | null;
+  /** On the page of one customer only. */
+  customFields?: StoredFields;
+  updatedAt?: string;
 };
 
 function toCustomer(r: Record<string, unknown>): Customer {
@@ -50,10 +56,24 @@ export function useCustomersInfinite(search?: string) {
   });
 }
 
+/** The list of customers, page by page. */
+export function useCustomerList({ shopId, search }: { shopId?: string; search?: string }) {
+  const params = { shop_id: shopId, search };
+  return usePagedList<Customer>({ queryKey: [...customerKeys.list(params), 'pages'], path: '/customers', params, sizeParam: 'take', map: (raw) => toCustomer(raw as Record<string, unknown>), rowId: (customer) => customer.id });
+}
+
+/** One customer as they are now. */
+export async function readCustomer(id: string): Promise<Customer> {
+  const raw = unwrapData<Record<string, unknown>>((await api.get(`/customers/${id}`)).data);
+  return { ...toCustomer(raw), customFields: (raw.customFields as StoredFields) ?? null, updatedAt: (raw.updatedAt as string) ?? undefined };
+}
+
 export function useCustomer(id: string) {
-  return useQuery({
-    queryKey: customerKeys.detail(id),
-    queryFn: async () => toCustomer(unwrapData<Record<string, unknown>>((await api.get(`/customers/${id}`)).data)),
-    enabled: !!id,
-  });
+  return useQuery({ queryKey: customerKeys.detail(id), queryFn: () => readCustomer(id), enabled: !!id });
+}
+
+/** After a customer was added or changed: the lists, the pickers and their own page. */
+export function useRefreshCustomers(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => void queryClient.invalidateQueries({ queryKey: customerKeys.all }), [queryClient]);
 }

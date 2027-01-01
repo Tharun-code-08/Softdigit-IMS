@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billItems, billSupplierName, billToPay, newBillLine, receiptBillLines } from './bill-lines';
+import { billItems, billLineProblems, billSupplierName, billToPay, newBillLine, receiptBillLines, receiptPriceProblems } from './bill-lines';
 
 describe('expense bill lines', () => {
   const line = { ...newBillLine('l1'), description: 'Shop electricity', unitCost: '2,000', accountId: 'a1', accountLabel: '5100 Power' };
@@ -23,6 +23,25 @@ describe('expense bill lines', () => {
   });
 });
 
+describe('what is wrong in the lines of a bill', () => {
+  const line = { ...newBillLine('l1'), description: 'Shop electricity', unitCost: '2,000', accountId: 'a1' };
+
+  it('is marked all at once, where it stands', () => {
+    expect(billLineProblems([line, { ...line, description: ' ', accountId: '', quantity: '0', unitCost: '', gstRate: '' }], true)).toEqual({
+      'lines.1.description': expect.any(String), 'lines.1.accountId': expect.any(String), 'lines.1.quantity': expect.any(String), 'lines.1.unitCost': expect.any(String), 'lines.1.gstRate': expect.any(String),
+    });
+  });
+
+  it('agrees with what can be sent', () => {
+    for (const more of [{}, { accountId: '' }, { quantity: 'two' }, { quantity: '-1' }, { unitCost: '0' }, { unitCost: 'x' }, { gstRate: '40' }]) {
+      for (const requireAccounts of [true, false]) {
+        const lines = [{ ...line, ...more }];
+        expect([more, Object.keys(billLineProblems(lines, requireAccounts)).length === 0]).toEqual([more, billItems(lines, requireAccounts).items !== null]);
+      }
+    }
+  });
+});
+
 describe('what is still owed on a bill', () => {
   it('takes off payments, returns debited and TDS, never below zero', () => {
     expect(billToPay({ totalValue: 2360, paidValue: 1000, debitedValue: 118, tdsAmount: 40 })).toBe(1202);
@@ -30,10 +49,14 @@ describe('what is still owed on a bill', () => {
   });
 });
 
-describe('supplier prices on a bill from a goods receipt', () => {
-  it('sends only the prices typed; the rest stay at the receipt’s rate', () => {
-    expect(receiptBillLines({ a: '52.5', b: '', c: ' ' })).toEqual({ lines: [{ grItemId: 'a', unitCost: 52.5 }], problem: null });
-    expect(receiptBillLines({ a: 'x' }, { a: 'SKU-1' }).problem).toBe('SKU-1: enter the supplier’s price as a number.');
+describe('a bill from a goods receipt', () => {
+  it('sends only the lines with a price or a GST rate of their own', () => {
+    expect(receiptBillLines({ prices: { a: '52.5', b: '', c: ' ' }, rates: {} })).toEqual([{ grItemId: 'a', unitCost: 52.5 }]);
+    expect(receiptBillLines({ prices: { a: '52.5' }, rates: { a: '12', b: '0', c: '' } })).toEqual([{ grItemId: 'a', unitCost: 52.5, gstRate: 12 }, { grItemId: 'b', gstRate: 0 }]);
+  });
+
+  it('marks a price that is no number', () => {
+    expect(receiptPriceProblems({ prices: { a: 'x', b: '5', c: '' }, rates: {} })).toEqual({ 'prices.a': expect.stringMatching(/as a number/) });
   });
 });
 

@@ -12,6 +12,7 @@ import { colors, spacing, typography } from '@/theme';
 
 /** A field keeps this much room, times the size of the text: with large text they stand below each other. */
 const FIELD_WIDTH = 120;
+const NONE: ReadonlySet<string> = new Set();
 
 /**
  * The lines of a purchase order, with the web's columns: Product, Stock, Description, Order Qty, UOM, Rate, GST %,
@@ -25,6 +26,9 @@ export function PoLinesEditor({
   editable = true,
   newKey,
   errors,
+  hidden = NONE,
+  asksCategory = false,
+  shipping = 0,
 }: {
   lines: PoLineDraft[];
   onChange: (lines: PoLineDraft[]) => void;
@@ -35,6 +39,12 @@ export function PoLinesEditor({
   newKey: () => string;
   /** What the server said against a line, by its names of the fields (PO_LINE_MARKS). */
   errors?: (index: number) => FieldErrors;
+  /** Fields that the company has hidden. Without a description there is no line for a service. */
+  hidden?: ReadonlySet<string>;
+  /** The company asks for the category of each line, so it has a field. */
+  asksCategory?: boolean;
+  /** The shipping amount of a saved order. It is changed on the website. */
+  shipping?: number;
 }) {
   const basis = { flexBasis: FIELD_WIDTH * useWindowDimensions().fontScale };
   const offerUndo = useUndo(editable);
@@ -60,15 +70,20 @@ export function PoLinesEditor({
               onRemove={editable ? () => remove(line, index) : undefined}
             />
             {wrong.productId ? <Muted style={styles.wrong}>{wrong.productId}</Muted> : null}
-            <Input
-              label={line.productId ? 'Description' : 'Description *'}
-              value={line.lineDescription}
-              error={wrong.lineDescription}
-              editable={editable}
-              placeholder={line.productId ? 'Description' : 'What is it for? e.g. Freight'}
-              onChangeText={(lineDescription) => update(line.key, { lineDescription })}
-              accessibilityLabel={`Description, line ${index + 1}`}
-            />
+            {hidden.has('lineDescription') ? null : (
+              <Input
+                label={line.productId ? 'Description' : 'Description *'}
+                value={line.lineDescription}
+                error={wrong.lineDescription}
+                editable={editable}
+                placeholder={line.productId ? 'Description' : 'What is it for? e.g. Freight'}
+                onChangeText={(lineDescription) => update(line.key, { lineDescription })}
+                accessibilityLabel={`Description, line ${index + 1}`}
+              />
+            )}
+            {asksCategory || wrong.lineCategory ? (
+              <Input label="Line category *" value={line.lineCategory} error={wrong.lineCategory} editable={editable} onChangeText={(lineCategory) => update(line.key, { lineCategory })} accessibilityLabel={`Category, line ${index + 1}`} />
+            ) : null}
             <View style={styles.row}>
               <View style={[styles.field, basis]}>
                 <Input
@@ -102,6 +117,7 @@ export function PoLinesEditor({
                   label="GST %"
                   keyboardType="decimal-pad"
                   value={line.nonTaxable ? '0' : line.taxPercent}
+                  error={wrong.taxPercent}
                   editable={editable && !line.nonTaxable}
                   placeholder={line.nonTaxable ? 'Fixed at 0' : '0'}
                   onChangeText={(taxPercent) => update(line.key, { taxPercent })}
@@ -133,14 +149,15 @@ export function PoLinesEditor({
               onChange([...lines, lineFromProduct(product, plantId, newKey())]);
             }}
           />
-          <Button label="Add a service line" variant="secondary" icon="add" onPress={() => onChange([...lines, serviceLine(newKey())])} />
+          {hidden.has('lineDescription') ? null : <Button label="Add a service line" variant="secondary" icon="add" onPress={() => onChange([...lines, serviceLine(newKey())])} />}
         </>
       ) : null}
 
       <Card>
         <TotalRow label="Subtotal (Excl. GST)" value={totals.subtotal} />
         <TotalRow label="GST / Tax" value={totals.taxTotal} />
-        <TotalRow label="Gross Amount" value={totals.grandTotal} strong />
+        {shipping > 0 ? <TotalRow label="Shipping" value={shipping} /> : null}
+        <TotalRow label="Gross Amount" value={totals.grandTotal + shipping} strong />
         {pricesIncludeTax ? <Muted>Rates include GST (MRP pricing): the GST is worked out of them.</Muted> : null}
       </Card>
     </View>

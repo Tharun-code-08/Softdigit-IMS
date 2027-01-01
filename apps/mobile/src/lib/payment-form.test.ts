@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { accountText, canRecord, effectiveMethod, emptyForm, formFromBody, isPayable, isUntouched, parseAmount, paymentBody, paymentFieldProblems, paymentNumber, paymentPath, paymentPdfUrl, paymentProblem, paymentProblems } from './payment-form';
+import { restoredValues } from '@/lib/kit/form-values';
+import { marksOf } from '@/lib/kit/marks';
+import { accountText, canRecord, effectiveMethod, emptyForm, formFromBody, isPayable, parseAmount, paymentBody, PAYMENT_NAMES, paymentPath, paymentProblems, recordedText } from './payment-form';
 
 const TODAY = '2026-11-30';
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 const form = (extra: Partial<ReturnType<typeof emptyForm>> = {}) => ({ ...emptyForm(TODAY, 10000), method: 'Cash', ...extra });
+/** The first thing that is wrong, or null. */
+const problemOf = (extra: Partial<ReturnType<typeof emptyForm>> = {}) => Object.values(paymentProblems(form(extra), 10000, TODAY))[0] ?? null;
 
 describe('Recording a payment on the phone (mobile 2.3)', () => {
   it('starts with the open balance and today', () => {
@@ -14,7 +18,8 @@ describe('Recording a payment on the phone (mobile 2.3)', () => {
   it('asks how it was paid, and marks each wrong field', () => {
     expect(paymentProblems(emptyForm(TODAY, 10000), 10000, TODAY)).toEqual({ method: 'Choose how it was paid.' });
     expect(Object.keys(paymentProblems(form({ amount: '', date: '', method: ' ' }), 10000, TODAY))).toEqual(['amount', 'date', 'method']);
-    expect(paymentFieldProblems({ paymentDate: 'Too old', method: 'Required', invoiceId: 'Unknown' })).toEqual({ date: 'Too old', method: 'Required' });
+    const refused = { paymentDate: 'Too old', method: 'Required', invoiceId: 'Unknown' };
+    expect(marksOf(refused, { names: PAYMENT_NAMES, fields: Object.keys(emptyForm(TODAY)) })).toEqual({ marks: { date: 'Too old', method: 'Required' }, marked: ['paymentDate', 'method'] });
   });
 
   it('saves with cash until another method is chosen', () => {
@@ -32,11 +37,17 @@ describe('Recording a payment on the phone (mobile 2.3)', () => {
     expect(formFromBody(paymentBody('supplier', ID, sent))).toEqual({ ...sent, amount: '4000.00' });
   });
 
-  it('keeps no draft until something is typed', () => {
-    const start = emptyForm(TODAY, 10000);
-    expect(isUntouched(start, start)).toBe(true);
-    expect(isUntouched({ ...start, reference: 'UTR123' }, start)).toBe(false);
-    expect(isUntouched({ ...start, amount: '5000' }, start)).toBe(false);
+  it('brings back what an older version of the app kept', () => {
+    const draft = { amount: '500.00', date: '2026-11-28', method: 'UPI', reference: 'UTR1', remarks: '', idempotencyKey: 'k1' };
+    expect(restoredValues(emptyForm(TODAY), draft)).toEqual({ amount: '500.00', date: '2026-11-28', method: 'UPI', reference: 'UTR1', remarks: '' });
+    // A save without an answer was kept as the bare request.
+    expect(restoredValues(emptyForm(TODAY), formFromBody({ invoiceId: ID, receiptDate: '2026-11-28', amount: 500 }))).toMatchObject({ amount: '500.00', date: '2026-11-28', method: '' });
+  });
+
+  it('says so when what was sent again had been reversed meanwhile', () => {
+    expect(recordedText({ number: 'RCPT-4', reversedAt: null })).toBe('RCPT-4 recorded');
+    expect(recordedText({ number: 'RCPT-4', reversedAt: '2026-11-30T05:00:00Z' })).toMatch(/reversed since/);
+    expect(recordedText(null)).toMatch(/sent before was saved/);
   });
 
   it('reads plain money amounts only', () => {
@@ -48,14 +59,14 @@ describe('Recording a payment on the phone (mobile 2.3)', () => {
   });
 
   it('checks the amount against what is open, and the date', () => {
-    expect(paymentProblem(form(), 10000, TODAY)).toBeNull();
-    expect(paymentProblem(form({ amount: '4000' }), 10000, TODAY)).toBeNull();
-    expect(paymentProblem(form({ amount: '10000.01' }), 10000, TODAY)).toMatch(/more than is open/);
-    expect(paymentProblem(form({ amount: '0' }), 10000, TODAY)).toMatch(/more than zero/);
-    expect(paymentProblem(form({ amount: '' }), 10000, TODAY)).toMatch(/Enter the amount/);
-    expect(paymentProblem(form({ date: '2026-12-01' }), 10000, TODAY)).toMatch(/future/);
-    expect(paymentProblem(form({ date: '30/11/2026' }), 10000, TODAY)).toMatch(/YYYY-MM-DD/);
-    expect(paymentProblem(form({ reference: 'x'.repeat(101) }), 10000, TODAY)).toMatch(/100/);
+    expect(problemOf()).toBeNull();
+    expect(problemOf({ amount: '4000' })).toBeNull();
+    expect(problemOf({ amount: '10000.01' })).toMatch(/more than is open/);
+    expect(problemOf({ amount: '0' })).toMatch(/more than zero/);
+    expect(problemOf({ amount: '' })).toMatch(/Enter the amount/);
+    expect(problemOf({ date: '2026-12-01' })).toMatch(/future/);
+    expect(problemOf({ date: '30/11/2026' })).toMatch(/Choose a date/);
+    expect(problemOf({ reference: 'x'.repeat(101) })).toMatch(/100/);
   });
 
   it('sends what each server route takes', () => {
@@ -64,15 +75,6 @@ describe('Recording a payment on the phone (mobile 2.3)', () => {
     expect(paymentBody('supplier', ID, f)).toMatchObject({ supplierBillId: ID, paymentDate: TODAY, amount: 4000 });
     expect(paymentPath('customer')).toBe('/payments');
     expect(paymentPath('supplier')).toBe('/supplier-payments');
-  });
-
-  it('finds the payment’s PDF and number', () => {
-    expect(paymentPdfUrl('customer', ID)).toBe(`/documents/payment/${ID}/pdf`);
-    expect(paymentPdfUrl('supplier', ID)).toBe(`/documents/supplier-payment/${ID}/pdf`);
-    expect(paymentPdfUrl('customer', '../x')).toBeNull();
-    expect(paymentNumber({ receiptNumber: 'RCPT-0004' })).toBe('RCPT-0004');
-    expect(paymentNumber({ paymentNumber: 'SP-0002' })).toBe('SP-0002');
-    expect(paymentNumber(null)).toBe('Payment');
   });
 
   it('offers recording only to people the server would let record it', () => {

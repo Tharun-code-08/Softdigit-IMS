@@ -1,80 +1,40 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { SupplierFields } from '@/components/forms/SupplierFields';
+import { EditFooter } from '@/components/kit/EditFooter';
+import { FormPage } from '@/components/kit/FormPage';
 import { SaveFooter } from '@/components/SaveFooter';
-import { showToast } from '@/components/Toast';
-import { Button, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
-import { useSupplier } from '@/hooks/use-master-data';
-import { postSupplier, useUpdateSupplier, type SavedSupplier } from '@/hooks/use-save-supplier';
-import { useFieldErrors } from '@/hooks/use-field-errors';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { Button, EmptyState, Screen } from '@/components/ui';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { useEditForm } from '@/hooks/use-edit-form';
+import { patchSupplier, postSupplier, type SavedSupplier } from '@/hooks/use-save-supplier';
+import { readSupplier, useRefreshSuppliers, useSupplier, type Supplier } from '@/hooks/use-suppliers';
+import { asSent } from '@/lib/as-sent';
+import { companyProblems, ownBody } from '@/lib/company-fields';
 import { duplicateRecordId } from '@/lib/customer-form';
-import { restoredValues } from '@/lib/kit/form-values';
-import { isOnline } from '@/lib/network';
+import { bothChangedText, type Opened } from '@/lib/kit/edit-rules';
+import { knownFields } from '@/lib/kit/form-values';
+import { rereadRecord } from '@/lib/kit/reread';
+import { STEP_OFFLINE } from '@/lib/kit/step-rules';
+import { useIsOnline } from '@/lib/network';
+import { answersOf, sameAnswers, touchedAnswers } from '@/lib/own-answers';
 import { hasPermission } from '@/lib/permissions';
 import { supplierKeys } from '@/lib/query-keys';
-import { EMPTY_SUPPLIER, supplierBody, type SupplierForm } from '@/lib/supplier-form';
+import { emptySupplier, EMPTY_SUPPLIER, ONE_TIME_SUPPLIER_CODE, supplierBody, SUPPLIER_ALIKE, supplierEntry, SUPPLIER_LABELS, supplierPatch, supplierProblems, type SupplierEntry, type SupplierForm } from '@/lib/supplier-form';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing } from '@/theme';
 
-/** Add a supplier, or change one (mobile 3.3, T3). Bank details and TDS stay on the website. */
+const OWN = { names: { customFields: 'own' }, groups: ['own'] } as const;
+
+/** Add a supplier, or change one. */
 export default function EditSupplierScreen() {
   const user = useAuthStore((s) => s.user);
   // Without `id`, what was typed of them elsewhere comes along (components/QuickParty).
-  const params = useLocalSearchParams<{ id?: string } & Partial<SupplierForm>>();
-  const id = params.id || undefined;
-  const existing = useSupplier(id ?? '');
-  const [form, setForm] = useState<SupplierForm>(() => (id ? EMPTY_SUPPLIER : restoredValues(EMPTY_SUPPLIER, params)));
-  const [loaded, setLoaded] = useState(!id);
-  const queryClient = useQueryClient();
-  const update = useUpdateSupplier();
-  const wrong = useFieldErrors();
-  /** The supplier a refused add turned out to be. */
-  const twin = useRef<{ id: string; message: string } | null>(null);
-
-  const create = useSaveOnce<{ request: Record<string, string | null>; shown: SupplierForm }, SavedSupplier>({
-    // A change needs no key: sending it again changes nothing more.
-    form: id ? null : 'supplier-new',
-    quiet: true,
-    send: async (body, key) => {
-      try {
-        return await postSupplier(body.request, key);
-      } catch (error) {
-        wrong.show(error);
-        const found = duplicateRecordId(error);
-        twin.current = found ? { id: found, message: getApiErrorMessage(error) } : null;
-        throw error;
-      }
-    },
-    onSaved: (saved, screenOpen) => {
-      void queryClient.invalidateQueries({ queryKey: supplierKeys.all });
-      showToast(saved.via === 'send' ? `${saved.result.supplierName} added` : 'Supplier added');
-      if (screenOpen()) router.replace(`/suppliers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
-  });
-  const locked = !id && create.locked;
-  const set = (patch: Partial<SupplierForm>) => {
-    create.clearRefusal();
-    setForm((f) => ({ ...f, ...patch }));
-    wrong.clear(patch);
-  };
-
-  // An add from an earlier visit that got no answer: the form shows what was sent.
-  useEffect(() => {
-    if (create.unknown) setForm(create.unknown.body.shown);
-    // Once for each held save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [create.unknown?.firstSentAt]);
-
-  useEffect(() => {
-    if (!id || loaded || !existing.data) return;
-    const s = existing.data;
-    setForm({ supplierName: s.supplierName, contactPerson: s.contactPerson ?? '', phone: s.phone ?? '', email: s.email ?? '', taxId: s.taxId ?? '', street: s.street ?? '', city: s.city ?? '', state: s.state ?? '', postalCode: s.postalCode ?? '', paymentTerms: s.paymentTerms ?? '' });
-    setLoaded(true);
-  }, [id, loaded, existing.data]);
-
+  const { id, ...given } = useLocalSearchParams<{ id?: string } & Partial<SupplierForm>>();
   if (!hasPermission(user, 'supplier:write')) {
     return (
       <Screen>
@@ -82,78 +42,138 @@ export default function EditSupplierScreen() {
       </Screen>
     );
   }
+  return id ? <ChangeSupplier id={id} /> : <NewSupplier given={knownFields(EMPTY_SUPPLIER, given)} />;
+}
 
-  const checked = supplierBody(form, Boolean(id));
+/** Who a refused one turned out to be: they are there already. */
+const OpenTwin = ({ id }: { id: string }) => <Button label="Open the supplier" icon="open-outline" variant="secondary" onPress={() => router.replace(`/suppliers/${id}` as Href)} />;
 
-  function offerTwin(found: { id: string; message: string }) {
-    Alert.alert('Already a supplier', found.message, [
-      { text: 'Stay here', style: 'cancel' },
-      { text: 'Open the supplier', onPress: () => router.replace(`/suppliers/${found.id}` as Href) },
-    ]);
+function NewSupplier({ given }: { given: Partial<SupplierForm> }) {
+  const isOnline = useIsOnline();
+  const company = useCompanyFields('suppliers');
+  const refreshSuppliers = useRefreshSuppliers();
+  const [twin, setTwin] = useState<string | null>(null);
+  const hasGiven = Object.keys(given).length > 0;
+
+  const form = useCreateForm<SupplierEntry, Record<string, unknown>, SavedSupplier>({
+    form: 'supplier-new',
+    start: emptySupplier,
+    // An older draft would take the place of what comes along, and be written over by it.
+    keepsDraft: !hasGiven,
+    send: async (body, key) => {
+      setTwin(null);
+      try {
+        return await postSupplier(body, key);
+      } catch (error) {
+        setTwin(duplicateRecordId(error));
+        throw error;
+      }
+    },
+    shownFrom: (request) => request as Partial<SupplierEntry>,
+    route: (id) => `/suppliers/${id}` as Href,
+    what: 'supplier',
+    saved: (supplier) => `${supplier?.supplierName ?? 'Supplier'} added`,
+    onSaved: refreshSuppliers,
+    company,
+    ...OWN,
+  });
+
+  const isGiven = useRef(false);
+  const { isFresh, set } = form;
+  useEffect(() => {
+    if (!hasGiven || !isFresh || isGiven.current) return;
+    isGiven.current = true;
+    // Somebody has typed it, so it is not left without a question.
+    set(given);
+  }, [hasGiven, isFresh, set, given]);
+
+  function save() {
+    const { own, isActive: _isActive, ...values } = form.values;
+    const wrong = { ...supplierProblems(values), ...companyProblems(company, 'suppliers', {}, { own }) };
+    const { body } = supplierBody(values, false);
+    void form.submit({ ...body, ...ownBody(company.own, own) }, wrong);
   }
-
-  async function onSave() {
-    if (!checked.body) return;
-    if (!id) {
-      twin.current = null;
-      const end = await create.submit({ request: checked.body, shown: form });
-      if (end.end === 'refused' && twin.current) offerTwin(twin.current);
-      return;
-    }
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Suppliers are saved only while connected.');
-    try {
-      const saved = await update.mutateAsync({ id, body: checked.body });
-      showToast('Supplier saved');
-      router.replace(`/suppliers/${saved.id}` as Href);
-    } catch (error) {
-      wrong.show(error);
-      const found = duplicateRecordId(error);
-      if (found) offerTwin({ id: found, message: getApiErrorMessage(error) });
-      else Alert.alert('Not saved', getApiErrorMessage(error));
-    }
-  }
-
-  const problem = checked.problem && form.supplierName ? checked.problem : null;
 
   return (
-    <Screen
-      footer={
-        id ? (
-          <>
-            {problem ? <Muted style={styles.problem}>{problem}</Muted> : null}
-            <Button label="Save changes" onPress={() => void onSave()} loading={update.isPending} disabled={!!checked.problem || update.isPending || !loaded} />
-          </>
-        ) : (
-          <SaveFooter save={create} what="supplier" label="Add supplier" onSave={() => void onSave()} reason={problem} wrong disabled={!!checked.problem} onStartOver={() => setForm(EMPTY_SUPPLIER)} marked={Object.keys(EMPTY_SUPPLIER)} />
-        )
+    <FormPage
+      form={form}
+      foot={
+        <>
+          <SaveFooter {...form.foot} label="Add supplier" onSave={save} reason={isOnline ? null : hasGiven ? STEP_OFFLINE : 'You’re offline. The supplier is kept on this phone until you’re connected.'} />
+          {twin && form.save.refusal ? <OpenTwin id={twin} /> : null}
+        </>
       }
     >
-      <ScrollView keyboardShouldPersistTaps="handled">
-        <Input editable={!locked} label="Name" error={wrong.fields.supplierName} value={form.supplierName} onChangeText={(supplierName) => set({ supplierName })} autoCapitalize="words" />
-        <Input editable={!locked} label="Contact person" error={wrong.fields.contactPerson} value={form.contactPerson} onChangeText={(contactPerson) => set({ contactPerson })} autoCapitalize="words" />
-        <Input editable={!locked} label="Phone" error={wrong.fields.phone} value={form.phone} onChangeText={(phone) => set({ phone })} keyboardType="phone-pad" />
-        <Input editable={!locked} label="Email" error={wrong.fields.email} value={form.email} onChangeText={(email) => set({ email })} keyboardType="email-address" autoCapitalize="none" hint="Purchase orders are emailed here" />
-        <Subtitle>Tax</Subtitle>
-        <Input editable={!locked} label="GSTIN" error={wrong.fields.taxId} value={form.taxId} onChangeText={(taxId) => set({ taxId })} autoCapitalize="characters" maxLength={15} hint="It decides the GST on their bills" />
-        <Subtitle>Address</Subtitle>
-        <Input editable={!locked} label="Street" error={wrong.fields.street} value={form.street} onChangeText={(street) => set({ street })} />
-        <View style={styles.row}>
-          <View style={styles.grow}>
-            <Input editable={!locked} label="City" error={wrong.fields.city} value={form.city} onChangeText={(city) => set({ city })} />
-          </View>
-          <View style={styles.grow}>
-            <Input editable={!locked} label="PIN code" error={wrong.fields.postalCode} value={form.postalCode} onChangeText={(postalCode) => set({ postalCode })} keyboardType="number-pad" maxLength={6} />
-          </View>
-        </View>
-        <Input editable={!locked} label="State" error={wrong.fields.state} value={form.state} onChangeText={(state) => set({ state })} />
-        <Input editable={!locked} label="Payment terms" error={wrong.fields.paymentTerms} value={form.paymentTerms} onChangeText={(paymentTerms) => set({ paymentTerms })} placeholder="e.g. 30 days" />
-      </ScrollView>
-    </Screen>
+      <SupplierFields form={form} own={company.own} />
+    </FormPage>
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: spacing.sm },
-  grow: { flex: 1 },
-  problem: { color: colors.danger },
-});
+function ChangeSupplier({ id }: { id: string }) {
+  const query = useSupplier(id);
+  if (query.data) return <ChangeForm supplier={query.data} />;
+  return <Screen>{query.isError ? <ErrorState message="Could not load this supplier." onRetry={() => void query.refetch()} /> : <DetailSkeleton />}</Screen>;
+}
+
+function ChangeForm({ supplier }: { supplier: Supplier }) {
+  const { id } = supplier;
+  const queryClient = useQueryClient();
+  const company = useCompanyFields('suppliers');
+  const refreshSuppliers = useRefreshSuppliers();
+  const [twin, setTwin] = useState<string | null>(null);
+  /** The own fields of the record as it was read last. */
+  const stored = useRef(supplier.customFields);
+  const sent = useRef<SupplierEntry | null>(null);
+
+  const openedOf = (now: Supplier): Opened<SupplierEntry> => ({ version: now.updatedAt ?? '', values: supplierEntry(now, answersOf(company.own, now.customFields)) });
+  const form = useEditForm<SupplierEntry>({
+    form: `supplier-edit:${id}`,
+    opened: openedOf(supplier),
+    read: async () => {
+      const now = await rereadRecord(queryClient, supplierKeys.detail(id), () => readSupplier(id));
+      if (!now) throw new Error('This supplier is no longer there.');
+      stored.current = now.customFields;
+      const { version, values } = openedOf(now);
+      return { version, values: asSent(values, sent.current, SUPPLIER_ALIKE) };
+    },
+    send: async ({ typed, values, opened }) => {
+      setTwin(null);
+      sent.current = values;
+      try {
+        await patchSupplier(id, { ...supplierPatch(typed), ...ownBody(company.own, touchedAnswers(opened.values.own, values.own), stored.current ?? null) });
+      } catch (error) {
+        setTwin(duplicateRecordId(error));
+        throw error;
+      }
+    },
+    // The server does not compare versions of a supplier.
+    askFirst: (clashes) => confirmAction({ title: 'Save over it?', message: `Somebody changed this supplier while you were typing.${bothChangedText(clashes, SUPPLIER_LABELS)}`, confirmLabel: 'Save my changes', cancelLabel: 'Back' }),
+    what: 'supplier',
+    saved: 'Supplier saved',
+    onSaved: refreshSuppliers,
+    route: `/suppliers/${id}` as Href,
+    labels: SUPPLIER_LABELS,
+    same: { own: sameAnswers },
+    company,
+    ...OWN,
+  });
+
+  function save() {
+    const { values, opened } = form;
+    void form.submit({ ...supplierProblems(values), ...companyProblems(company, 'suppliers', {}, { own: touchedAnswers(opened.values.own, values.own), stored: supplier.customFields ?? null }) });
+  }
+
+  return (
+    <FormPage
+      form={form}
+      foot={
+        <>
+          <EditFooter {...form.foot} label="Save changes" onSave={save} />
+          {twin && form.foot.refusal ? <OpenTwin id={twin} /> : null}
+        </>
+      }
+    >
+      <SupplierFields form={form} own={company.own} stored={supplier.customFields ?? null} isChange isOneTime={supplier.supplierCode === ONE_TIME_SUPPLIER_CODE} />
+    </FormPage>
+  );
+}
