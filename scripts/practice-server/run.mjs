@@ -1,8 +1,9 @@
 // The practice server: one small machine with made-up data, for trying test builds of the phone app.
 //
 //   node scripts/practice-server/run.mjs setup           creates what is missing (safe to run again)
-//   node scripts/practice-server/run.mjs deploy [ref]    builds that commit on it and starts it (default: HEAD)
+//   node scripts/practice-server/run.mjs deploy [ref]    builds that commit on a throw-away machine and starts it (default: HEAD)
 //   node scripts/practice-server/run.mjs deploy [ref] --reset   the same, on an empty database with new demo data
+//   node scripts/practice-server/run.mjs deploy [ref] --build-there   the same, built on the small server itself (an hour or more)
 //   node scripts/practice-server/run.mjs seed            adds the HR data and payroll that are missing, and check-ins up to now
 //   node scripts/practice-server/run.mjs status | logs
 //   node scripts/practice-server/run.mjs stop | start    stopped, only the disk and the address are paid for
@@ -10,8 +11,9 @@
 //
 // See docs/practice-server.md. Settings and demo sign-ins live in the Parameter Store of the AWS account, not here:
 // this repository is public.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes, randomInt } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -319,31 +321,52 @@ const cpu = (instanceId, credits) =>
 /** The files a server step needs, uploaded next to the code they belong to. */
 function uploadSteps(config, sha) {
   upload(file('deploy.sh', script(join(here, 'deploy.sh'))), config.bucket, `code/${sha}/deploy.sh`);
+  upload(file('build.sh', script(join(here, 'build.sh'))), config.bucket, `code/${sha}/build.sh`);
   upload(file('seed.mjs', script(join(root, 'apps/api/scripts/seed-demo-data.mjs'))), config.bucket, `code/${sha}/seed.mjs`);
   upload(file('seed-hr.mjs', script(join(root, 'apps/api/scripts/seed-demo-hr.mjs'))), config.bucket, `code/${sha}/seed-hr.mjs`);
   upload(file('seed-pay.mjs', script(join(root, 'apps/api/scripts/seed-demo-pay.mjs'))), config.bucket, `code/${sha}/seed-pay.mjs`);
   upload(file('seed-fields.mjs', script(join(root, 'apps/api/scripts/seed-demo-own-fields.mjs'))), config.bucket, `code/${sha}/seed-fields.mjs`);
 }
 
-const step = (config, sha, mode) => [
+const step = (config, sha, mode, build = '') => [
   'set -e',
   'cloud-init status --wait >/dev/null 2>&1 || true',
   `aws s3 cp --only-show-errors --region ${REGION} s3://${config.bucket}/code/${sha}/deploy.sh /root/practice-deploy.sh`,
-  `bash /root/practice-deploy.sh ${config.bucket} ${sha} ${config.domain} ${mode}`,
+  `bash /root/practice-deploy.sh ${config.bucket} ${sha} ${config.domain} ${mode} ${build}`,
 ];
+
+/** Builds that commit on a throw-away machine, which leaves the result next to the code. */
+async function buildElsewhere(config, sha) {
+  // Ctrl+C reaches the other script too. It ends its machine first, and this one waits for that.
+  const wait = () => {};
+  process.on('SIGINT', wait);
+  const tests = join(here, '../aws-tests/run.mjs');
+  const build = spawn(process.execPath, [tests, `--build=${sha}`, `--site=${config.domain}`, `--to=${config.bucket}/code/${sha}/built.tar.gz`], {
+    cwd: root,
+    stdio: 'inherit',
+    env: { ...process.env, TEST_AWS_PROFILE: process.env.TEST_AWS_PROFILE ?? profile },
+  });
+  const [code] = await once(build, 'exit');
+  process.off('SIGINT', wait);
+  if (code !== 0) throw new Error('There is no build to deploy. The practice server was not touched. To build on it instead, add --build-there.');
+}
 
 async function deploy(mode) {
   const config = readConfig();
   const sha = git(['rev-parse', `${ref}^{commit}`]);
+  const buildThere = flags.has('--build-there');
+  console.log(`Deploying ${sha.slice(0, 12)} to https://${config.domain}`);
+  // Before a build is paid for.
+  await online(config.instanceId);
+  if (!buildThere) await buildElsewhere(config, sha);
   const archive = join(temp, 'code.tar.gz');
   git(['-c', 'core.autocrlf=false', '-c', 'core.eol=lf', 'archive', '--format=tar.gz', '-o', archive, sha]);
   upload(archive, config.bucket, `code/${sha}.tar.gz`);
   uploadSteps(config, sha);
-  console.log(`Deploying ${sha.slice(0, 12)} to https://${config.domain}`);
-  // Building needs more CPU than a small machine earns; the extra costs a few cents, only while it runs.
+  // A deploy needs more CPU than a small machine earns; the extra costs a few cents, only while it runs.
   cpu(config.instanceId, 'unlimited');
   try {
-    await onServer(config, step(config, sha, mode));
+    await onServer(config, step(config, sha, mode, buildThere ? 'build-here' : ''));
   } finally {
     cpu(config.instanceId, 'standard');
   }

@@ -2,6 +2,8 @@ import { isStepUpRequired } from '@/lib/auth/step-up-rules';
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import Constants from 'expo-constants';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
+import { currentChoice } from '@/store/workingShopStore';
+import { shopHeader } from '@/lib/working-shop';
 import { saveSession } from '@/lib/secure-storage';
 import { clearLocalSession } from '@/lib/session-cleanup';
 import { clientIdentityHeaders } from '@/lib/auth/client-identity';
@@ -205,10 +207,13 @@ api.interceptors.request.use(async (config) => {
   headers['X-App-Lock'] = currentAppLockHeader();
   // The network client of the phone keeps no answer by itself. What the app keeps is said in lib/persisted-keys.
   headers['Cache-Control'] = 'no-store';
-  const token = useAuthStore.getState().accessToken;
+  const { accessToken: token, user } = useAuthStore.getState();
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  // The shop that the person works in, unless the request is about another one (`X-Shop-Id` of its own).
+  const shop = shopHeader(user, currentChoice(user));
+  if (shop && !headers['X-Shop-Id']) headers['X-Shop-Id'] = shop;
   (config as NotedRequest).__hrSentAt = timesOpened();
   (config as NotedRequest).__hrCodeMark = hrCodeMark();
   return config;

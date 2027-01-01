@@ -23,9 +23,16 @@ const OPS: { value: Op; label: string }[] = [
   { value: 'at_most', label: 'is at most' }, { value: 'empty', label: 'is empty' }, { value: 'filled', label: 'is filled' },
 ];
 const CHARTS: { value: ChartKind; label: string }[] = [{ value: 'none', label: 'No chart' }, { value: 'bar', label: 'Bars' }, { value: 'line', label: 'Line' }, { value: 'pie', label: 'Pie' }];
+const list = (dataset: Dataset, field: string, ...columns: string[]): Definition => ({ dataset, columns, filters: [], period: { field, range: 'this_month' }, group: null, across: null, measure: { how: 'count', of: null }, chart: 'none' });
+const ABOUT: Record<Dataset, string> = { leads: 'Leads', deals: 'Deals', leads_deals: 'Leads with their deals', calls: 'Calls', tasks: 'Tasks', campaigns: 'Campaigns', complaints: 'Complaints' };
 const START: Record<Dataset, Definition> = {
-  leads: { dataset: 'leads', columns: ['name', 'phone', 'status', 'owner'], filters: [], period: { field: 'added', range: 'this_month' }, group: null, across: null, measure: { how: 'count', of: null }, chart: 'none' },
-  deals: { dataset: 'deals', columns: ['title', 'name', 'stage', 'value'], filters: [], period: { field: 'added', range: 'this_month' }, group: null, across: null, measure: { how: 'count', of: null }, chart: 'none' },
+  leads_deals: list('leads_deals', 'deal_closed', 'name', 'source', 'deal_title', 'deal_state', 'deal_value'),
+  calls: list('calls', 'called', 'called', 'by', 'name', 'outcome'),
+  tasks: list('tasks', 'due', 'title', 'assignee', 'due', 'state'),
+  campaigns: list('campaigns', 'approved', 'name', 'state', 'sent', 'read', 'answered'),
+  complaints: list('complaints', 'added', 'customer', 'text', 'state', 'owner'),
+  leads: list('leads', 'added', 'name', 'phone', 'status', 'owner'),
+  deals: list('deals', 'added', 'title', 'name', 'stage', 'value'),
 };
 const NO_SCHEDULE: Schedule = { every: 'week', hour: 9, weekday: 1, monthDay: 1, format: 'xlsx', recipients: [] };
 
@@ -46,7 +53,7 @@ function Tick({ label, checked, onChange }: { label: string; checked: boolean; o
 }
 
 /** Builds or changes one report. Everything offered here is from the server's lists; nothing is typed as a query. */
-export function ReportForm({ report, deals, maySchedule, onDone }: { report: SavedReport | null; deals: boolean; maySchedule: boolean; onDone: (id?: string) => void }) {
+export function ReportForm({ report, datasets, maySchedule, onDone }: { report: SavedReport | null; datasets: Dataset[]; maySchedule: boolean; onDone: (id?: string) => void }) {
   const [name, setName] = useState(report?.name ?? '');
   const [definition, setDefinition] = useState<Definition>(report?.definition ?? START.leads);
   const [sharedRoles, setSharedRoles] = useState<string[]>(report?.sharedRoles ?? []);
@@ -59,7 +66,7 @@ export function ReportForm({ report, deals, maySchedule, onDone }: { report: Sav
   const change = (part: Partial<Definition>) => { preview.reset(); setDefinition((now) => ({ ...now, ...part })); };
   const summary = definition.group !== null;
   const groups = choices(fields.filter((one) => one.groups));
-  const figures = choices(fields.filter((one) => one.kind === 'number'));
+  const figures = choices(fields.filter((one) => one.kind === 'number' && one.adds !== false));
   const failed = (error: unknown, fallback: string) => toast.error(getApiErrorMessage(error, fallback));
 
   // A column that was switched off since has no tick to take it away with, so it is left out.
@@ -76,10 +83,12 @@ export function ReportForm({ report, deals, maySchedule, onDone }: { report: Sav
       <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="grid gap-1"><Label htmlFor="report-name" className="text-xs text-muted-foreground">Name</Label><Input id="report-name" className="w-72" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></div>
-          {deals ? <Pick label="About" value={definition.dataset} options={[{ value: 'leads', label: 'Leads' }, { value: 'deals', label: 'Deals' }]} onChange={(dataset) => { preview.reset(); setDefinition(START[dataset as Dataset]); }} /> : null}
+          {datasets.length > 1 ? <Pick label="About" value={definition.dataset} options={datasets.map((value) => ({ value, label: ABOUT[value] }))} onChange={(dataset) => { preview.reset(); setDefinition(START[dataset as Dataset]); }} /> : null}
           <Pick label="Which days" value={definition.period.range} options={RANGES} onChange={(range) => change({ period: { ...definition.period, range: range as Range } })} />
           <Pick label="Counted by" value={definition.period.field} options={choices(fields.filter((one) => one.kind === 'date'))} onChange={(field) => change({ period: { ...definition.period, field } })} />
         </div>
+
+        {definition.dataset === 'leads_deals' ? <p className="text-sm text-muted-foreground">One line for each deal beside its lead, and one for a lead without a deal. Group by Source and show the total of Worth won to see what each source brings.</p> : null}
 
         <fieldset className="space-y-2">
           <legend className="text-sm font-medium">Only those where</legend>

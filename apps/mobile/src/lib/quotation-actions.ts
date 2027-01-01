@@ -1,6 +1,9 @@
+import { appliesTo } from '@/lib/kit/actions';
+import { canReach, QUOTATION_ACTIONS, type QuotationAction } from '@/lib/kit/actions/sales-quotation';
+
 /**
- * What can be done with a quote, by its status and how it can reach the customer, so that no button is offered that
- * the server would refuse. Pure rules, tested in quotation-actions.test.ts.
+ * What can be done with a quote, for a page that still draws its buttons by hand: the rules stand in
+ * lib/kit/actions/sales-quotation. Tested in quotation-actions.test.ts.
  */
 export type QuoteSendBy = 'email' | 'whatsapp' | 'none';
 
@@ -23,19 +26,17 @@ export type QuoteActions = {
 
 export function quoteActions(quote: { status: string; sendBy?: QuoteSendBy }): QuoteActions {
   const { status } = quote;
-  const reachable = quote.sendBy === 'email' || quote.sendBy === 'whatsapp';
-  const draft = status === 'DRAFT';
-  const sent = status === 'SENT';
+  const can = (id: QuotationAction) => appliesTo(QUOTATION_ACTIONS, id, { id: '', quoteNumber: '', ...quote });
   const asked = status === 'USER_REQUESTED';
   return {
-    send: draft && reachable,
-    resend: asked && reachable,
-    agree: sent ? 'sent' : draft ? 'in-person' : null,
-    convert: sent || status === 'ACCEPTED',
-    cancel: sent || asked,
-    remove: draft,
-    whatsapp: sent || status === 'ACCEPTED' || asked,
-    unreachable: (draft || asked) && !reachable,
+    send: can('send'),
+    resend: can('resend'),
+    agree: can('agree') ? 'sent' : can('agree-in-person') ? 'in-person' : null,
+    convert: can('convert'),
+    cancel: can('cancel'),
+    remove: can('delete'),
+    whatsapp: status === 'SENT' || status === 'ACCEPTED' || asked,
+    unreachable: (status === 'DRAFT' || asked) && !canReach(quote),
   };
 }
 

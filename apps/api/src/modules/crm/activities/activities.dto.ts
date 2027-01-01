@@ -9,6 +9,7 @@ export class RecordCallDto {
   @ApiProperty({ enum: CALL_OUTCOMES }) @IsIn(CALL_OUTCOMES) outcome!: CallOutcome;
   @ApiPropertyOptional() @IsOptional() @Transform(trimmed) @IsString() @MaxLength(4000) note?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsDateString() followUpAt?: string | null;
+  @ApiPropertyOptional({ description: 'When the call was made, for a phone that had no signal then. Left out: now' }) @IsOptional() @IsDateString() madeAt?: string;
 }
 export const VERIFY_RESULTS = ['INTERESTED', 'MISTAKE', 'NO_ANSWER', 'TRY_AGAIN'] as const;
 export type VerifyResult = (typeof VERIFY_RESULTS)[number];

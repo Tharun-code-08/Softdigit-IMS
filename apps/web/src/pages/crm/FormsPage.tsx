@@ -8,6 +8,7 @@ import { useCrmAccess } from '@/features/crm/access';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { FormEditor } from '@/features/crm/forms/FormEditor';
 import { useForms } from '@/features/crm/forms/hooks';
+import { Marketplaces } from '@/features/crm/forms/Marketplaces';
 import { MetaPages } from '@/features/crm/forms/MetaPages';
 import { SiteChats } from '@/features/crm/forms/SiteChats';
 import { Share } from '@/features/crm/forms/Share';
@@ -17,14 +18,14 @@ import type { LeadForm } from '@/features/crm/types';
 export function FormsPage() {
   const features = useSetup().data?.document.features;
   if (!features || features.forms || features.hooks || features.googleLeads) return <Forms />;
-  // A company can have the chat box without the forms.
-  if (features.siteChat && features.inbox) return <OnlyChat />;
+  // A company can have the chat box, or its accounts at marketplaces, without the forms.
+  if (features.marketplaces || (features.siteChat && features.inbox)) return <WithoutForms chat={Boolean(features.siteChat && features.inbox)} marketplaces={Boolean(features.marketplaces)} />;
   return <AppLayout><PageHeader title="Lead forms" /><SwitchedOff what="Lead forms" /></AppLayout>;
 }
 
-function OnlyChat() {
+function WithoutForms({ chat, marketplaces }: { chat: boolean; marketplaces: boolean }) {
   const { shops } = useCrmAccess();
-  return <AppLayout><PageHeader title="Lead forms" description="Ways for strangers to reach you" /><SiteChats shops={shops} /></AppLayout>;
+  return <AppLayout><PageHeader title="Lead forms" description="Ways for strangers to reach you" />{marketplaces ? <Marketplaces /> : null}{chat ? <SiteChats shops={shops} /> : null}</AppLayout>;
 }
 
 const counted = (form: LeadForm) => [`${form.received} received`, form.waiting ? `${form.waiting} waiting` : '', form.tests ? `${form.tests} test` : ''].filter(Boolean).join(', ');
@@ -33,7 +34,6 @@ function Forms() {
   const forms = useForms();
   const { shops, company } = useCrmAccess();
   const features = useSetup().data?.document.features;
-  const metaLeads = features?.metaLeads;
   /** null: closed. 'new' or the form being changed. */
   const [open, setOpen] = useState<LeadForm | 'new' | null>(null);
   const data = forms.data;
@@ -64,7 +64,8 @@ function Forms() {
           </ul>
         )}
       </QueryState>
-      {metaLeads && company ? <MetaPages /> : null}
+      {features?.metaLeads && company ? <MetaPages /> : null}
+      {features?.marketplaces ? <Marketplaces /> : null}
       {features?.siteChat && features.inbox ? <SiteChats shops={shops} /> : null}
       {open && data ? <FormEditor data={data} shops={shops} form={open === 'new' ? null : open} onClose={() => setOpen(null)} /> : null}
     </AppLayout>

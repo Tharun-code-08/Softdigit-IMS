@@ -1,5 +1,6 @@
-export type Dataset = 'leads' | 'deals';
-export type BuilderField = { key: string; label: string; kind: 'text' | 'number' | 'date' | 'choice'; groups: boolean };
+export type Dataset = 'leads' | 'deals' | 'leads_deals' | 'calls' | 'tasks' | 'campaigns' | 'complaints';
+/** `adds: false` is a figure that would be counted twice if it were added up. */
+export type BuilderField = { key: string; label: string; kind: 'text' | 'number' | 'date' | 'choice'; groups: boolean; adds?: false };
 export type Op = 'is' | 'is_not' | 'contains' | 'at_least' | 'at_most' | 'empty' | 'filled';
 export type Range = 'all' | 'today' | 'this_week' | 'this_month' | 'last_month' | 'last_90_days' | 'this_year';
 export type ChartKind = 'none' | 'bar' | 'line' | 'pie';

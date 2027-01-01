@@ -9,6 +9,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { deleteTestCompanies } from './helpers/delete-test-companies';
 import { unwrap } from './helpers/e2e-http';
+import { setModule } from './helpers/module-config';
 
 type SignedIn = { accessToken: string; user: { id: string } };
 type Sent = { to: string; title: string; body: string; data: Record<string, string> };
@@ -209,5 +210,34 @@ describe('Phone app: pushes (e2e)', () => {
     expect((await registration()).capabilities).toEqual(['onboarding', 'hr']);
     await http().post('/api/v1/devices/register').set({ ...fresh.auth, ...phoneHeaders(fresh.deviceId) }).send({ deviceId: fresh.deviceId, deviceName: 'Pixel 8', platform: 'ANDROID' }).expect(201);
     expect(await registration()).toMatchObject({ capabilities: ['onboarding'], pushToken: tokens.fresh });
+  });
+
+  it('tells of a lead only who may open the CRM, in a build with its pages, without a name, and not once it is switched off', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const [boss, seller, keeper] = [await person('crm-boss', RoleName.OWNER), await person('seller', RoleName.SALES), await person('keeper', RoleName.WAREHOUSE_STAFF)];
+    const WITH_CRM = `${WITH_HR},crm`;
+    const tokens = { boss: token('crmboss'), old: token('crmold'), seller: token('crmnew'), keeper: token('keeper') };
+    const office = await phone(boss.email, `pu-crmboss-${tag}`, tokens.boss);
+    await phone(seller.email, `pu-crmold-${tag}`, tokens.old, WITH_HR);
+    await phone(seller.email, `pu-crmnew-${tag}`, tokens.seller, WITH_CRM);
+    await phone(keeper.email, `pu-keeper-${tag}`, tokens.keeper, WITH_CRM);
+    const leadLink = '/crm/leads/0f4b8a52-6d1e-4c3a-9b57-2e8f1c6a4d90';
+    const leadNotice = async (userId: string) => data<{ id: string }>(
+      await http().post('/api/v1/notifications').set(office.auth)
+        .send({ userId, title: 'Follow up: Ravi Kumar', message: 'Send the price first', type: 'LEAD_FOLLOW_UP_DUE', module: 'CRM', deepLink: leadLink })
+        .expect(201),
+    ).id;
+    /** Everything that was sent before a push that always goes, as the jobs run one after another. */
+    const pushed = async (ids: string[]) => {
+      const last = data<{ id: string }>(await notify(office.auth, boss.id, 'GOODS_RECEIPT_CREATED', 'GOODS_RECEIPT', 'GR received'));
+      await waitFor(() => received.find((m) => m.data.notificationId === last.id), 'the last push');
+      return received.filter((m) => ids.includes(m.data.notificationId));
+    };
+    const told = await pushed([await leadNotice(seller.id), await leadNotice(keeper.id)]);
+    expect(told.map((m) => [m.to, m.title, m.data.deepLink])).toEqual([[tokens.seller, 'A follow-up is due', leadLink]]);
+    expect(JSON.stringify(told)).not.toMatch(/Ravi|price/);
+
+    await setModule(app, { companyId: created[0], user: { id: boss.id } as never }, 'crm', false);
+    expect(await pushed([await leadNotice(seller.id)])).toEqual([]);
   });
 });

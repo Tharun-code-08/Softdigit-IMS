@@ -11,6 +11,9 @@ export type AuthShop = {
   isActive: boolean;
 };
 
+/** A shop that the person may act in, as the sign-in lists them. */
+export type ShopRow = { id: string; shopNumber: string; shopName: string };
+
 /** A company this person belongs to; `active` is the one this session is working in. */
 export type Workspace = { companyId: string; companyName: string; role: string; active: boolean };
 
@@ -21,6 +24,10 @@ export type AuthUser = {
   name: string;
   role: string;
   shopId: string | null;
+  /** The shop they belong to. A session of an earlier version of the app has only `shopId`. */
+  homeShopId?: string | null;
+  /** The active shops they may act in, in the order of their numbers. Absent in a session of an earlier version. */
+  shops?: ShopRow[];
   permissions: string[];
   /** Works for HR in this workspace, beside the role; with the role STAFF for HR alone (lib/hr/who). Absent for everybody else. */
   isHr?: boolean;

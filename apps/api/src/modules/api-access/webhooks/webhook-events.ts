@@ -16,6 +16,10 @@ export const WEBHOOK_EVENTS: readonly { type: string; label: string }[] = [
   { type: 'inventory-lot.expired', label: 'A batch expired' },
   { type: 'invoice.created', label: 'An invoice was issued (including POS sales)' },
   { type: 'invoice.paid', label: 'An invoice was fully paid' },
+  { type: 'crm.lead-created', label: 'A lead was added' },
+  { type: 'crm.lead-status-changed', label: 'A lead got another status' },
+  { type: 'crm.deal-created', label: 'A deal was added' },
+  { type: 'crm.deal-stage-changed', label: 'A deal moved to another stage (also won and lost)' },
 ];
 
 export const WEBHOOK_EVENT_TYPES: ReadonlySet<string> = new Set(WEBHOOK_EVENTS.map((e) => e.type));

@@ -30,6 +30,7 @@ export function MyDayPage() {
     <AppLayout>
       <PageHeader title="My day" description={longToday()}>{access.write ? <AddTask /> : null}</PageHeader>
       <Chips label="What to show" quiet className="mb-4" options={VIEWS} value={view} onChange={(next) => setParams(next === 'tasks' ? { view: 'tasks' } : {}, { replace: true })} />
+      {view === 'day' && day.data?.calls?.goal ? <p role="status" className="mb-4 text-sm">Calls today: <span className="font-semibold tabular-nums">{day.data.calls.made}</span> of {day.data.calls.goal}{day.data.calls.made >= day.data.calls.goal ? '. Goal reached.' : ''}</p> : null}
       {view === 'tasks' ? <AllTasks /> : <QueryState query={day} what="day" rows={5} cols={2} isEmpty={(data) => data.overdue.length + data.today.length + data.fresh.length + data.tasks.overdue.length + data.tasks.today.length === 0}
         empty={<EmptyState icon={Calendar} title="Nothing planned for today" description="Follow-ups you plan, tasks and new leads you get show here." action={<Button asChild variant="outline"><Link to="/crm/leads?quick=unassigned">See unassigned leads</Link></Button>} />}>
         {(data) => (

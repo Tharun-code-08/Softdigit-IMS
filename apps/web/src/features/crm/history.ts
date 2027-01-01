@@ -89,6 +89,7 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
     case 'EMAIL': return { icon: 'note', title: 'Email sent', text: text(data.subject) };
     case 'DELETED': return { icon: 'change', title: 'Moved to the Bin', text: one.rule ?? '' };
     case 'RESTORED': return { icon: 'change', title: 'Restored from the Bin', text: one.rule ?? '' };
+    case 'LEADS_MERGED': return { icon: 'change', title: data.kept ? 'Another lead was merged into this one' : 'Merged into another lead', text: text(data.need) && `“${text(data.need)}”` };
     case 'MERGED': return { icon: 'person', title: 'Two people merged', text: `${text(data.from)} into ${text(data.into)}` };
     default: return { icon: 'change', title: 'Changed', text: '' };
   }

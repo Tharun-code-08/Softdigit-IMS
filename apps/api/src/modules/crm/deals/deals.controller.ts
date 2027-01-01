@@ -1,12 +1,14 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import { SaveKey } from '../../../common/decorators/save-key.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
+import { DealPricesService } from './deal-prices.service';
 import { DealQuotationsService } from './deal-quotations.service';
-import { ChangeDealDto, CreateDealDto, DealContactDto, DealFilterDto, DealListDto, GiveDealDto, MoveDealDto, QuoteDealDto } from './deals.dto';
+import { ChangeDealDto, CreateDealDto, DealContactDto, DealFilterDto, DealListDto, DealPricesDto, GiveDealDto, MoveDealDto, QuoteDealDto } from './deals.dto';
 import { DealsService } from './deals.service';
 
 const uuid = new ParseUUIDPipe();
@@ -22,6 +24,7 @@ export class DealsController {
   constructor(
     private readonly deals: DealsService,
     private readonly quotations: DealQuotationsService,
+    private readonly prices: DealPricesService,
   ) {}
 
   /** Needs quotations switched on too, which the service checks: a route has one feature. */
@@ -51,6 +54,14 @@ export class DealsController {
   }
 
   @RequirePermission('crm_lead:read')
+  @Post('deals/prices')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'What the price lists ask for these products, for this person' })
+  pricesOf(@CurrentUser() user: RequestUser, @Body() dto: DealPricesDto) {
+    return this.prices.forForm(user, dto);
+  }
+
+  @RequirePermission('crm_lead:read')
   @Get('deals/:id')
   get(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
     return this.deals.get(user, id);
@@ -64,8 +75,8 @@ export class DealsController {
 
   @RequirePermission('crm_lead:write')
   @Post('leads/:id/deals')
-  create(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: CreateDealDto) {
-    return this.deals.create(user, id, dto);
+  create(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: CreateDealDto, @SaveKey() key?: string) {
+    return this.deals.create(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')
@@ -77,8 +88,8 @@ export class DealsController {
   @RequirePermission('crm_lead:write')
   @Post('deals/:id/stage')
   @HttpCode(200)
-  move(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: MoveDealDto) {
-    return this.deals.move(user, id, dto);
+  move(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: MoveDealDto, @SaveKey() key?: string) {
+    return this.deals.move(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')

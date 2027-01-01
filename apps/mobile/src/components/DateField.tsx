@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
+import { useMarkedSpot } from '@/components/kit/MarkedSpots';
 import { formatDate } from '@/lib/format';
-import { colors } from '@/theme';
+import { colors, radius, spacing, typography } from '@/theme';
 
 /** "YYYY-MM-DD" for a local date, without the UTC shift toISOString() causes. */
 export function toDateString(date: Date): string {
@@ -31,6 +32,7 @@ export function DateField({
   start,
   hint,
   error,
+  disabled = false,
   onClear,
 }: {
   label?: string;
@@ -45,11 +47,13 @@ export function DateField({
   start?: Date;
   hint?: string;
   error?: string | null;
+  disabled?: boolean;
   /** For a date that can be left out: a button takes it out again. */
   onClear?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const selected = fromDateString(value);
+  const spot = useMarkedSpot(Boolean(error));
 
   function onPicked(event: DateTimePickerEvent, date?: Date) {
     // Android closes the dialog itself; iOS shows it inline until dismissed.
@@ -58,22 +62,24 @@ export function DateField({
   }
 
   return (
-    <View style={styles.field}>
+    <View ref={spot} collapsable={false} style={styles.field}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       <View style={styles.row}>
         <Pressable
           onPress={() => setOpen(true)}
-          style={({ pressed }) => [styles.box, error ? styles.boxError : null, pressed && styles.boxPressed]}
+          disabled={disabled}
+          style={({ pressed }) => [styles.box, error ? styles.boxError : null, pressed && styles.boxPressed, disabled && styles.boxDisabled]}
           accessibilityRole="button"
           accessibilityLabel={`${label ?? 'Date'}: ${selected ? format(value) : 'not chosen'}`}
           accessibilityHint="Opens a calendar"
+          accessibilityState={{ disabled }}
         >
           <Text style={[styles.value, !selected && styles.placeholder]} numberOfLines={1}>
             {selected ? format(value) : placeholder}
           </Text>
           <Ionicons name="calendar-outline" size={18} color={colors.muted} />
         </Pressable>
-        {onClear && selected ? <ClearButton label={label ?? 'Date'} onPress={onClear} /> : null}
+        {onClear && selected && !disabled ? <ClearButton label={label ?? 'Date'} onPress={onClear} /> : null}
       </View>
       {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {open ? (
@@ -98,17 +104,18 @@ export function ClearButton({ label, onPress }: { label: string; onPress: () => 
   );
 }
 
+// The label, the height and the corners are those of Input (components/ui), so that the fields of a form line up.
 const styles = StyleSheet.create({
-  field: { marginBottom: 12 },
-  label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  field: { marginBottom: spacing.md },
+  label: { fontSize: typography.size.sm, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   box: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
     backgroundColor: colors.card,
     flexDirection: 'row',
     alignItems: 'center',
@@ -116,11 +123,12 @@ const styles = StyleSheet.create({
   },
   boxPressed: { borderColor: colors.primary },
   boxError: { borderColor: colors.danger },
-  value: { flex: 1, fontSize: 16, color: colors.text },
+  boxDisabled: { opacity: 0.6 },
+  value: { flex: 1, fontSize: typography.size.md, color: colors.text },
   placeholder: { color: colors.muted },
   error: { fontSize: 12, color: colors.danger, marginTop: 4 },
   hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
-  clear: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 10 },
+  clear: { minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md },
   clearPressed: { backgroundColor: colors.pressed },
   clearText: { fontSize: 14, fontWeight: '600', color: colors.primaryText },
 });

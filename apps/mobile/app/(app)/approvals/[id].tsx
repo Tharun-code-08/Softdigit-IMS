@@ -9,6 +9,7 @@ import { showToast } from '@/components/Toast';
 import { NotOnThisPhone } from '@/components/Unavailable';
 import { EntryLines } from '@/components/EntryLines';
 import { useEntry } from '@/hooks/use-entries';
+import { useUsableApps } from '@/hooks/use-apps';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useAuthStore } from '@/store/authStore';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
@@ -41,6 +42,7 @@ export default function ApprovalScreen() {
   });
   const moneyOff = usePhoneSwitchedOff('money-approvals');
   const userId = useAuthStore((s) => s.user?.id);
+  const opensCrm = useUsableApps().includes('crm');
   const readOnly = useReadOnlyPlan();
   const type = approval.data?.approvalType;
   const entryKind = type === 'JOURNAL_ENTRY' || type === 'PAYMENT_ENTRY' ? type : null;
@@ -75,8 +77,8 @@ export default function ApprovalScreen() {
   // Reached from a notification or a link too, so the entry is checked here, not only in the list.
   if (money && moneyOff) return <NotOnThisPhone />;
   // An entry is shown here, line by line, so it has no button of its own.
-  const route = entryKind ? null : documentRoute(a);
-  const note = documentNote(a);
+  const route = entryKind ? null : documentRoute(a, opensCrm);
+  const note = documentNote(a, opensCrm);
   const decision = decisionFor(a, userId, readOnly);
   // Money is not approved unseen. A role without the ledger is told so, and the server decides.
   const unseen = !!entryKind && (entry.view ? entry.view.unresolved : !entry.forbidden);

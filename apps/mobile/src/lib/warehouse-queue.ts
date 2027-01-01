@@ -6,7 +6,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
-import { fetchMobileConfig, type MobileConfig } from '@/hooks/use-mobile-config';
+import { currentChoice } from '@/store/workingShopStore';
+import { fetchMobileConfig, mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
 import { describeError } from '@/lib/errors';
 import { unwrapData } from '@/lib/envelope';
 import { worksOnlyForHr } from '@/lib/hr/who';
@@ -232,7 +233,7 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
   // restarts and preserve the original key after an uncertain network outcome.
   const { user, companyId } = signedIn();
   const owner = queueOwner();
-  const config = queryClient.getQueryData<MobileConfig>(['mobile-config', user.id, user.shopId]);
+  const config = queryClient.getQueryData<MobileConfig>(mobileConfigKey(user, currentChoice(user)));
   if (!config) throw new Error('Connect once to load your warehouse configuration');
   if (!config.modules[path.slice(1)]?.usable) throw new Error('Module unavailable');
   const operationId = id ?? newIdempotencyKey();

@@ -33,7 +33,7 @@ Module `crm` (`apps/api/src/modules/crm`), app `crm`, off by default. Step 1 of 
 5. **Customers and quotations** are written by `CustomersService` and `SalesQuotationsService`. `crm_lead:convert` and
    `crm_lead:quote` guard those calls, because the Sales role has no `shop:write`.
 
-6. **Features** (`setup/crm-features.ts`) are switches in the setup: import, export, dashboard, quotations, comments,
+6. **Features** (`setup/crm-features.ts`) are switches in the setup: import, export, marketplaces, dashboard, quotations, comments,
    assistant. A route says `@CrmFeature('…')`; anything else calls `assertFeature`. A setup without an entry has it on.
 7. **The AI assistant** only reads (`agent-platform/ai/tools/read/crm-read-tools.service.ts`). Its tools have
    `available`, so they are offered only while the module and the feature are on, and they refuse by themselves too.
@@ -71,6 +71,33 @@ shop gets an `ENQUIRED_AGAIN` entry, not a second lead. The "Chat on WhatsApp" l
 keeps the form's shop and campaign for the chat. Forms, submissions and their files are not in the workspace backup file.
 Facebook and Instagram lead forms are not built.
 
+## Leads from marketplaces
+
+`crm/marketplaces` (#1174), one switch per company (`marketplaces`), off by default. A `Connector` turns what a marketplace
+sends or gives into one shape (`connector.ts`); `MarketplaceIntake` hands it to `IntakeService.keep`, so a marketplace lead
+goes the same way as one of a form: known person, rules, permissions, automations. Another marketplace is a file, a line in
+`registry.ts` and a source of the same key in `crm-setup.schema.ts`. `CrmMarketplace` is one shop's account at one
+marketplace. A submission with `via` `MARKETPLACE` has its id in `form_id`, and everything the lead needs in `data`, so the
+lead is made also after disconnecting.
+
+- **Sent to us** (IndiaMART Push, JustDial): `/public/crm/marketplaces/<key>/<secret>`, by POST, or GET with the enquiry in the
+  address; `redact-url.ts` keeps that query out of the log. Only a hash of the secret is kept. A wrong one is 404; a paused
+  connection is 503, so that it is sent again. What cannot be read is 200 with a message to the shop, because IndiaMART
+  switches its push off after two days of refusals.
+- **Fetched by us** (IndiaMART Pull, TradeIndia): `MarketplaceFetcher`, on a queue of its own, every 10 minutes for each
+  connection. The next turn is written before the marketplace is asked, so nobody is asked twice at once. A refused key
+  empties `next_fetch_at`: nothing is fetched until a new one is entered. Without an answer the wait doubles, up to an hour.
+  `fetched_to` moves only when everything was taken. A new connection starts a day back, a pause is made up for 7 days.
+- **Once only:** `CrmMarketplaceEnquiry` keeps a mark of each enquiry for the company, by marketplace. It outlives the
+  connection and the deletion of a person, or the next fetch would bring that person back. An enquiry from before the
+  deletion that only arrives afterwards makes no lead either.
+- **The lead:** the source is the marketplace, `product_group` its category or else the product, the need the product and the
+  message, `enquiry_at` the time the person asked. Assignment rules can ask for the source (`sources`, missing in older rules).
+- **Formats:** IndiaMART's are on its help pages. TradeIndia's and JustDial's are not published and NOT confirmed; each
+  connector says where its format comes from. Try each with a real account before it is switched on for others.
+
+Keys are encrypted like other passwords, never given back, and neither they nor connections are in the backup.
+
 ## The Bin, and many at once
 
 Deleting a lead or a deal sets `deleted_at` (`crm/bin/`, #1171). Only whoever manages its shop may. `visibleLeads` and
@@ -107,6 +134,27 @@ Deals carry comments and files like leads (`DEAL` in `record-kinds.ts`). A comme
 those who may open it (`CommentMentions`, `access/who-can-open.ts`); each gets a notice that opens the record. `CrmDealContact` keeps what a person has to say in a deal, and makes
 that person visible to whoever sees the deal. `CHANGED` events carry `data.changes` (`{ field, from, to }`), written by
 `leads/changes.ts` and cut for hidden fields by `shownChanges`; older events only have `data.fields`.
+
+### Own fields, rules and prices
+
+Beside the fields of a lead, the setup has `moreFields` for deals, people and companies; the answers stand in `answers`
+of each. `checks` are the shop's rules for what may be saved (`setup/checks.ts`). They hold for what a person or an API
+key saves, and never for imports, forms and messages, which nobody is there to correct.
+
+A product on a deal keeps what the price list asked when it was written (`list_price`, `deals/deal-prices.service.ts`).
+The discount is always worked out from it, never stored.
+
+`deals/deal-score.ts` scores an open deal by rules. The AI's judgement of a lead also names a next step; both only
+suggest.
+
+Other systems hear of new leads and deals and of their steps through the company's webhooks (`tell-others.ts`): ids and
+states, never who the person is. An import tells nobody.
+
+### Merging
+
+`merge/merge.service.ts` folds a lead into another of the same person, and an open deal into another of the same
+customer. What people did moves; empty places are filled; nothing is overwritten. The other goes to the Bin. Whoever
+adds a table that hangs on a lead or a deal adds it there.
 
 ## Email that staff start, and lists
 
@@ -176,6 +224,52 @@ and "stop" counts for that chat only (`visitor-chat.ts`). The page asks for news
 ## Help articles (round 2, step 5)
 
 `CrmArticle`: one list for the company, read by everybody who works with leads, written by managers. Never public.
+
+## Managing the team
+
+`targets/` (#1173). A target is of one person, one month and **one shop** (`CrmTarget`), so who manages a shop sets it for
+that shop only and the figures beside it are counted over the same shop. `seesLine` and `visibleTargets` in
+`access/crm-access.ts` say whose line somebody reads; a team is a folder of the sales person tree and its target the sum of
+its people. Deals count for whoever owns them now, calls for whoever made them. The forecast is what was won and the open
+deals expected by the end of the month, late ones too, each times the chance of its stage; a deal without a date is named
+apart. Reports may have columns that no record stands behind (`plain`, `sum` in `report-defs.ts`): they open nothing.
+
+`CrmDashboard` keeps which boxes a person chose for themselves. It holds names only; each box is read with the reader's rights.
+
+**Approval of deals.** The one approver of a stage stays. Beside it `dealRules` in the setup ask by worth or by discount
+(`deals/deal-rules.ts`), before a deal is won or before the stages named. Everybody of every rule that fits is asked, one
+after the other: one request each, the others wait in `approvalsLeft`. Only `DealsService.move` moves a deal by hand or by
+API, and `deal-gate.spec.ts` fails for anything new that moves one. A change of the worth or the products takes a waiting
+request back when it makes the deal larger or cheaper, and a won deal is not changed past a rule. Moving it counts as the
+mover's yes for a person, not for an API key. An order that exists is a fact: the deal is won, and the history says that
+the approval was missing.
+
+**The owner's part of the setup.** A stage is switched off, never removed. With deals in it the owner merges it into
+another of the same kind (`setup/stage-merge.ts`): the setup and the deals change in one transaction, `stage_at`,
+`closed_at` and the reason stay, and each deal gets one `MERGED` line that no report counts and no automation hears of.
+Going back (`goBackByOwner`) restores only the parts open to the owner, and puts merged deals back that nobody has moved
+since. An automation that calls another system is SoftDigit's: the owner names it and switches it, which
+`setup/owner-automations.ts` checks on the server.
+
+**Report builder.** `report-builder/report-records.ts` reads each kind of record by the rule of its own page. "Leads with
+their deals" has a line for each deal; figures of the lead cannot be added up there, because they would count twice.
+
+## In the phone app
+
+The CRM is the third app of the phone app (`apps/mobile/app/(app)/crm`, `src/lib/crm`, `src/components/crm`, #1172). It is
+offered while `/me/config` says that `crm` is usable and the server has the ability `crm` (`phone-abilities.ts`). Switched off,
+the app, its links and its notices go (`lib/route-gates.ts`). The pages use the routes of the website; there are none of their own.
+
+**Once for each key.** Without a connection the phone keeps calls, notes, follow-ups, tasks and new leads (`lib/crm/steps.ts`)
+and sends them until they are answered. These routes, and a new deal and a move to another stage, take `x-idempotency-key`: a new record through
+`saveSlot` (`crm-lead`, `crm-deal`, `crm-task`), a step on a record that is there through `access/one-step.ts`. The key is looked up
+before anything is checked and again inside the transaction, and only the id of the record is stored with it. A call says when it
+was made (`madeAt`, at most a week ago). A route that the phone is to keep needs the same.
+
+**Notices.** The kinds of the CRM (`isCrmNotice`, `push-text.ts`) are listed and pushed only to a build that says `crm` in
+`X-Client-Capabilities`, and to people who may open the CRM of that company while it is on (`common/auth/crm-openers.ts`). A push has
+a fixed phrase and never names a customer. Its link opens the record (`lib/crm/crm-links.ts`): a new address in
+`notification-rules.ts` needs a line there.
 
 ## Jobs
 

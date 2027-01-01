@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AI_SIGNALS, type AiSignal } from '../crm/setup/crm-setup.schema';
 
 /** Stored beside every judgement, so that old ones can be told from new ones when the wording changes. */
-export const PROMPT_VERSION = 'judge-1';
+export const PROMPT_VERSION = 'judge-2';
 const MOST_MESSAGES = 20;
 const MOST_LETTERS = 500;
 
@@ -21,6 +21,8 @@ const judgementSchema = z.object({
   junk: flag,
   detailsDoNotFit: flag,
   reason: z.string().trim().min(1).transform((text) => text.slice(0, 300)),
+  // A suggestion only: one that is missing or odd does not cost the judgement.
+  nextStep: fact.optional().default(null),
   facts: z.object({ need: fact, budget: fact, when: fact }).catch(NO_FACTS),
 });
 export type Judgement = z.infer<typeof judgementSchema>;
@@ -62,7 +64,8 @@ export function judgementPrompt({ about, ...enquiry }: Enquiry): { system: strin
     ...Object.entries(AI_SIGNALS).map(([signal, meaning]) => `- ${signal}: ${meaning}`),
     'mistake: they say or plainly show they wrote or tapped by mistake. junk: spam, abuse, or nothing to do with buying from this shop.',
     'detailsDoNotFit: what they say about their company contradicts itself or cannot be true.',
-    `Reply with JSON only: {"signals":{${Object.keys(AI_SIGNALS).map((signal) => `"${signal}":false`).join(',')}},"mistake":false,"junk":false,"detailsDoNotFit":false,"reason":"one short sentence in English","facts":{"need":null,"budget":null,"when":null}}`,
+    'nextStep: what somebody of the shop should do next with this enquiry, in one short sentence that starts with a verb, such as "Ask which size they need". Nothing the enquiry gives no reason for, no price, no discount and no promise. null when there is nothing sensible to do.',
+    `Reply with JSON only: {"signals":{${Object.keys(AI_SIGNALS).map((signal) => `"${signal}":false`).join(',')}},"mistake":false,"junk":false,"detailsDoNotFit":false,"reason":"one short sentence in English","nextStep":null,"facts":{"need":null,"budget":null,"when":null}}`,
   ]
     .filter(Boolean)
     .join('\n');

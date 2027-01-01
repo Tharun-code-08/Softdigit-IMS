@@ -16,6 +16,7 @@ const EXEMPT: Record<string, string> = {
   PublicMailStopController: 'no sign-in: the signed link is one person’s, and a stop is taken whatever the company has switched on',
   PublicFeedbackController: 'no sign-in: the link is one customer’s; the service checks that the company has the CRM and the feature on',
   PublicFormsController: 'no sign-in: the service checks that the form is open and the company has the CRM on',
+  PublicMarketplacesController: 'no sign-in: the address holds a secret; the service checks that the company has the CRM and the feature on',
   PublicMetaController: 'no sign-in: a signed call from Meta; the service checks that the Page’s company has the CRM on',
   GoogleOnboardingController: 'public sign-up before a company exists',
   StepUpController: 'sign-in security: confirming it is you on the phone (mobile A10)',

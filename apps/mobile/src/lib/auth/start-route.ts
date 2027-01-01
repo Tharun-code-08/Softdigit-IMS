@@ -1,9 +1,9 @@
 /**
  * Where the app opens for a person (mobile roadmap P1, P6). The server keeps each person at an
  * onboarding stage until sign-up is finished (PROFILE → PLAN → DONE, SECURITY for roles that
- * must set up two-step first) and refuses everything else until then. "About you" and the plan
- * (with the free trial) are in the app (P6); any other stage (two-step set-up until P12) opens
- * a "finish setting up" screen.
+ * must set up two-step first) and refuses everything else until then. "About you", the plan
+ * (with the free trial) and two-step are in the app (P6, P12); any other stage opens a "finish
+ * setting up" screen.
  * Somebody who works only for HR goes straight to HR.
  */
 import { worksOnlyForHr } from '@/lib/hr/who';
@@ -44,11 +44,6 @@ export function setupCopy(stage: string | null | undefined): SetupCopy {
       return {
         title: 'Finish setting up your workspace',
         message: 'Your sign-up is not finished yet. Finish it, or start the free trial, on our website, then come back and tap “I’ve finished”.',
-      };
-    case 'SECURITY':
-      return {
-        title: 'Turn on two-step verification',
-        message: 'Your role needs two-step verification. Set it up on the website with an authenticator app, then come back and tap “I’ve finished”.',
       };
     default:
       return {

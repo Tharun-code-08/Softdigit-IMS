@@ -15,6 +15,7 @@ import { colors, spacing, typography } from '@/theme';
 const DESCRIPTIONS: Record<PhoneAppId, string> = {
   inventory: 'Products, stock, buying and selling',
   accounting: 'What customers owe, what you owe, cash and profit',
+  crm: 'Who to call, leads, deals and chats',
   hr: 'What waits for an answer about your staff',
 };
 

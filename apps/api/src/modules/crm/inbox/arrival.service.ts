@@ -141,7 +141,8 @@ export class ArrivalService {
   async place(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, shopId: string, actorId: string | null): Promise<CrmPeriod> {
     const companyId = period.companyId;
     const from = period.contactId ? await tx.crmContact.findUnique({ where: { id: period.contactId } }) : null;
-    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: from?.city ?? null, productGroup: null });
+    const channel = (await tx.crmConversation.findUniqueOrThrow({ where: { id: period.conversationId }, select: { channel: true } })).channel;
+    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: from?.city ?? null, productGroup: null, sourceKey: channel === 'EMAIL' ? 'email' : 'whatsapp' });
     const contact = from && (await findOrMakeContact(tx, { companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone, email: from.email }));
     const placed = await tx.crmPeriod.update({ where: { id: period.id }, data: { shopId, contactId: contact?.id ?? null, ownerId: owner?.userId ?? null } });
     const lead = period.leadId ? await tx.crmLead.findFirst({ where: { id: period.leadId, shopId: null, deletedAt: null } }) : null;
@@ -209,7 +210,7 @@ export class ArrivalService {
       },
     });
     await addEvent(tx, lead, 'CREATED', what.actorId, { toStatusKey: first.key, data: { source: source.name, need: clean(need, 200) } });
-    const owner = period.ownerId ? { userId: period.ownerId, rule: undefined } : await new Assigner(tx, companyId, setup).ownerFor({ shopId: period.shopId, city: contact.city, productGroup: null });
+    const owner = period.ownerId ? { userId: period.ownerId, rule: undefined } : await new Assigner(tx, companyId, setup).ownerFor({ shopId: period.shopId, city: contact.city, productGroup: null, sourceKey: source.key });
     if (owner) await this.leads.giveIn(tx, setup, lead, owner.userId, what.actorId, owner.rule);
     await tx.crmPeriod.update({ where: { id: period.id }, data: { leadId: lead.id, ownerId: owner?.userId ?? null } });
     return Boolean(owner);

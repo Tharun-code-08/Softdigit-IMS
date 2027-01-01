@@ -15,6 +15,7 @@ export const FEATURE_NAME = {
   hooks: 'Leads from other systems',
   googleLeads: 'Leads from Google Ads forms',
   metaLeads: 'Leads from Facebook and Instagram forms',
+  marketplaces: 'Leads from IndiaMART, TradeIndia and JustDial',
   aiScore: 'AI scoring of leads',
   aiChat: 'AI answering new enquiries',
   deals: 'Deals and sales stages',

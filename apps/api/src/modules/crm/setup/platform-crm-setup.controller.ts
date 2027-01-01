@@ -16,7 +16,7 @@ const publishSchema = z.strictObject({ revision: z.number().int().min(1), reason
 const backSchema = z.strictObject({ version: z.number().int().min(0), reason });
 const trySchema = z.strictObject({
   document: z.unknown(),
-  samples: z.array(z.strictObject({ shopId: z.string().uuid().nullish(), city: z.string().max(80).optional(), productGroup: z.string().max(100).optional(), need: z.string().max(500).optional(), budget: z.string().max(20).optional(), neededBy: z.string().max(10).optional(), answers: z.record(z.string().max(40), z.string().max(500)).optional() })).max(10),
+  samples: z.array(z.strictObject({ shopId: z.string().uuid().nullish(), source: z.string().max(40).optional(), city: z.string().max(80).optional(), productGroup: z.string().max(100).optional(), need: z.string().max(500).optional(), budget: z.string().max(20).optional(), neededBy: z.string().max(10).optional(), answers: z.record(z.string().max(40), z.string().max(500)).optional() })).max(10),
 });
 
 const packSchema = z.strictObject({ document: z.unknown(), pack: z.string().max(40) });

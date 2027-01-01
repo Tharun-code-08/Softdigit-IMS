@@ -6,12 +6,12 @@ import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { type CrmScope, visibleDeals, visibleLeads, visibleTasks, visibleTickets } from '../access/crm-access';
+import { type CrmScope, visibleDeals, visibleLeads, visibleTargets, visibleTasks, visibleTickets } from '../access/crm-access';
 import { DEAL_ROW, dealJson } from '../deals/deals.service';
 import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
 import { assertFeature } from '../setup/crm-features';
 import type { CrmSetup } from '../setup/crm-setup.schema';
-import { type Cell, type ReportContext, type ReportRow, REPORTS } from './report-defs';
+import { type Cell, type Column, type ReportContext, type ReportRow, REPORTS } from './report-defs';
 import { REPORT_KEYS, type ReportKey } from './report-keys';
 
 export type Period = { from?: string; to?: string };
@@ -22,6 +22,16 @@ const BATCH = 5_000;
 const day = (date: Date) => date.toISOString().slice(0, 10);
 /** The day (YYYY-MM-DD) of an instant in the company's calendar. */
 const dayIn = (instant: Date, timeZone: string) => day(toDateOnly(calendarDateIn(instant, timeZone)));
+
+/** One figure of a row: counted, given as it is, or worked out from two others. */
+function figure({ key, ratio, sum, plain, hours }: Column, counted: Record<string, number>, given: Record<string, number | null> = {}): number | null {
+  const of = (other: string) => counted[other] ?? given[other] ?? 0;
+  if (sum) return Math.round((of(sum[0]) + of(sum[1])) * 100) / 100;
+  if (ratio) return of(ratio[1]) > 0 ? Math.round((of(ratio[0]) / of(ratio[1])) * 1000) / 10 : null;
+  // No average of nothing.
+  if (hours) return counted[key] ?? null;
+  return plain ? (given[key] ?? null) : of(key);
+}
 
 @Injectable()
 export class CrmReportsService {
@@ -49,18 +59,12 @@ export class CrmReportsService {
       from: report.periodic ? ctx.fromDay : null,
       to: report.periodic ? ctx.toDay : null,
       asOf: ctx.today,
-      columns: columns.map((column) => ({ key: column.key, label: column.label, money: column.money === true, opens: column.hours !== true, ...(column.ratio ? { behind: column.ratio[0] } : {}) })),
+      columns: columns.map((column) => ({ key: column.key, label: column.label, money: column.money === true, opens: !column.plain && !column.sum && !column.hours, ...(column.ratio ? { behind: column.ratio[0] } : {}) })),
       rows: rows.map((row, i) => ({
         key: row.key,
         label: row.label,
         money: row.money === true,
-        values: Object.fromEntries(columns.map((column) => {
-          // No average of nothing.
-          if (column.hours) return [column.key, values[i]![column.key] ?? null];
-          if (!column.ratio) return [column.key, values[i]![column.key] ?? 0];
-          const [part, whole] = column.ratio.map((of) => values[i]![of] ?? 0);
-          return [column.key, whole! > 0 ? Math.round((part! / whole!) * 1000) / 10 : null];
-        })),
+        values: Object.fromEntries(columns.map((column) => [column.key, figure(column, values[i]!, row.plain)])),
       })),
       note,
       // The leads the average is over.
@@ -162,7 +166,7 @@ export class CrmReportsService {
     const fromDay = period.from ?? `${toDay.slice(0, 7)}-01`;
     if (fromDay > toDay) throw new BadRequestException('The first day is after the last');
     if (Date.parse(toDay) - Date.parse(fromDay) > 1100 * DAY) throw new BadRequestException('Choose at most three years');
-    const ctx: ReportContext = { prisma: this.prisma, setup, leads: visibleLeads(scope), deals: visibleDeals(scope), tickets: visibleTickets(scope), timeZone, fromDay, toDay, today };
+    const ctx: ReportContext = { prisma: this.prisma, setup, leads: visibleLeads(scope), deals: visibleDeals(scope), targets: visibleTargets(scope), tickets: visibleTickets(scope), timeZone, fromDay, toDay, today };
     const report = REPORTS[key as ReportKey];
     return { report, ctx, rows: await report.rows(ctx) };
   }

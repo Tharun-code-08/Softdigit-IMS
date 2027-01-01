@@ -15,6 +15,7 @@ vi.mock('@/lib/auth/client-identity', () => ({
 
 import { api, refreshSessionOnce } from './client';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
+import { choiceOwner, useWorkingShopStore } from '@/store/workingShopStore';
 import { useAccessStore } from '@/store/accessStore';
 import { useAppGateStore } from '@/store/appGateStore';
 import { useLockStore } from '@/store/lockStore';
@@ -26,7 +27,7 @@ type Handler = (config: InternalAxiosRequestConfig) => { status: number; data?: 
 
 /** Replaces the HTTP layer; non-2xx and network results reject the way axios does. */
 function serve(handler: Handler) {
-  const calls: { url: string; auth?: string; client?: string; device?: string; lock?: string }[] = [];
+  const calls: { url: string; auth?: string; client?: string; device?: string; lock?: string; shop?: string }[] = [];
   const adapter: AxiosAdapter = async (config) => {
     calls.push({
       url: config.url ?? '',
@@ -34,6 +35,7 @@ function serve(handler: Handler) {
       client: config.headers?.['X-Client'] as string | undefined,
       device: config.headers?.['X-Device-Id'] as string | undefined,
       lock: config.headers?.['X-App-Lock'] as string | undefined,
+      shop: config.headers?.['X-Shop-Id'] as string | undefined,
     });
     const result = handler(config);
     if (result === 'network') throw new AxiosError('Network Error', 'ERR_NETWORK', config);
@@ -227,6 +229,45 @@ describe('a refused refresh', () => {
     await expect(api.get('/products')).rejects.toBeDefined();
     expect(mocks.clearLocalSession).toHaveBeenCalledTimes(1);
     expect(useAccessStore.getState().signedOutReason).toBeNull();
+  });
+});
+
+describe('the shop that somebody works in', () => {
+  const shop = (id: string) => ({ id, shopNumber: id, shopName: id });
+  const keeper: AuthUser = { ...user, companyId: 'A', shopId: 'main', homeShopId: 'main', shops: [shop('main'), shop('town')] };
+  const choose = (shopId: string, of: AuthUser = keeper) => useWorkingShopStore.getState().set(choiceOwner(of), { shopId, across: false });
+  beforeEach(() => {
+    useAuthStore.getState().setSession('old-access', 'old-refresh', keeper);
+    useWorkingShopStore.getState().clear();
+  });
+
+  it('is not named while nobody has chosen one, nor when it is their own', async () => {
+    const calls = serve(() => ({ status: 200, data: {} }));
+    await api.get('/products');
+    choose('main');
+    await api.get('/products');
+    // An owner without a home shop, in a company with one shop.
+    useWorkingShopStore.getState().clear();
+    useAuthStore.getState().setSession('a', 'r', { ...keeper, shopId: null, homeShopId: null, shops: [shop('main')] });
+    await api.get('/products');
+    expect(calls.map((c) => c.shop)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('goes with every request once it is another one, but for a request that names its own', async () => {
+    const calls = serve(() => ({ status: 200, data: {} }));
+    choose('town');
+    await api.get('/products');
+    await api.post('/goods-receipts', {}, { headers: { 'X-Shop-Id': 'main' } });
+    expect(calls.map((c) => c.shop)).toEqual(['town', 'main']);
+  });
+
+  it('is never that of another person or company', async () => {
+    const calls = serve(() => ({ status: 200, data: {} }));
+    choose('town', { ...keeper, companyId: 'B' });
+    await api.get('/products');
+    choose('town', { ...keeper, id: 'u2' });
+    await api.get('/products');
+    expect(calls.map((c) => c.shop)).toEqual([undefined, undefined]);
   });
 });
 

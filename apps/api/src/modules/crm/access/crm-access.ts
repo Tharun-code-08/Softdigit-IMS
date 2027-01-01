@@ -140,6 +140,18 @@ export const visibleTickets = (scope: CrmScope): Prisma.CrmComplaintWhereInput =
   OR: [{ customerId: { not: null } }, { ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, { createdById: scope.userId }, { shopId: { in: scope.seenShopIds } }, { contact: visibleContacts(scope) }],
 });
 
+/**
+ * Whose figures a person may read by name, as in a list of who stands where: their own and those of the team they lead, in
+ * the shops they work in, and everybody's of a shop where they see all leads.
+ */
+export const seesLine = (scope: CrmScope, shopId: string, userId: string): boolean =>
+  scope.company || scope.seenShopIds.includes(shopId) || (scope.shopIds.includes(shopId) && (userId === scope.userId || scope.teamUserIds.includes(userId)));
+/** The same rule for the targets set for them. */
+export const visibleTargets = (scope: CrmScope): Prisma.CrmTargetWhereInput => (scope.company ? { companyId: scope.companyId } : {
+  companyId: scope.companyId,
+  OR: [{ shopId: { in: scope.seenShopIds } }, { shopId: { in: scope.shopIds }, userId: { in: [scope.userId, ...scope.teamUserIds] } }],
+});
+
 /** What is in the Bin of the shops this person manages. The same condition fits leads and deals. */
 export const binned = (scope: CrmScope) => ({ companyId: scope.companyId, deletedAt: { not: null }, ...(scope.company ? {} : { shopId: { in: scope.managedShopIds } }) });
 

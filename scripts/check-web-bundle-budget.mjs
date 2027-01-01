@@ -9,8 +9,9 @@ const assetsDir = join(distDir, 'assets');
 // some headroom; raise one deliberately when a size increase is intended.
 const limits = {
   // The entry chunk includes AppLayout (the app shell) and the router.
-  // Raised from 90KB to 91KB when the account deletion page's route and search text took it to 90.5KB.
-  entryJsKb: Number(process.env.BUNDLE_BUDGET_ENTRY_JS_KB ?? process.env.BUNDLE_BUDGET_APP_LAYOUT_KB ?? 91),
+  // Raised from 90KB to 91KB when the account deletion page's route and search text took it to 90.5KB, and to 92KB when
+  // the CRM of round 2 (#1170) passed 91.0KB: it names the files of every page, and there are more of them.
+  entryJsKb: Number(process.env.BUNDLE_BUDGET_ENTRY_JS_KB ?? process.env.BUNDLE_BUDGET_APP_LAYOUT_KB ?? 92),
   // Tailwind writes the utilities of every page into this one stylesheet, and it scans every file
   // under apps/web but the tests, imported or not: components left behind by a removed page still cost CSS here.
   // Raised from 220KB to 235KB after the new landing page (#778), the assistant panel and the shared

@@ -38,8 +38,9 @@ export function AppBar({
   const user = useAuthStore((s) => s.user);
   const unread = useUnreadCount().data ?? 0;
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
-  // HR is about the whole company, and somebody who works only for HR is not told the shops.
-  const showsShop = app !== 'hr';
+  // HR is about the whole company, and somebody who works only for HR is not told the shops. The CRM shows every shop the
+  // person works in at once.
+  const showsShop = app !== 'hr' && app !== 'crm';
   const shops = useShops({ enabled: showsShop }).data ?? [];
   // Which company and shop this is, on every main screen.
   const context = contextLine(companyName(user), showsShop ? shopLabel(user, shops, shopChoice?.id) : null);

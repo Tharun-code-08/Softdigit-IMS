@@ -19,6 +19,8 @@ import { sectionRootOptions } from '@/components/HeaderButtons';
 import { needsSetup, setupRoute } from '@/lib/auth/start-route';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
+import { useCompanyClock } from '@/hooks/use-company-clock';
+import { useCrmSteps } from '@/hooks/use-crm-steps';
 import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
 import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
@@ -31,6 +33,15 @@ function useNoFilesLeft() {
   }, []);
 }
 
+/**
+ * "Today" is the day of the company on every page (lib/kit/clock). It stands before the pages, so that it is drawn first. The
+ * pages are not built anew for another zone: what is typed in them would be lost.
+ */
+function CompanyClock() {
+  useCompanyClock();
+  return null;
+}
+
 /** What runs while someone is signed in, outside the page gates. */
 function SignedInJobs() {
   useNoFilesLeft();
@@ -39,6 +50,7 @@ function SignedInJobs() {
   useAppLockNotices();
   useAddNumberPrompt();
   useQueuedDocumentSync();
+  useCrmSteps();
   return null;
 }
 
@@ -98,6 +110,7 @@ export default function AppLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ErrorBoundary>
         <>
+          <CompanyClock />
           {hrAlone ? <HrAloneJobs /> : <SignedInJobs />}
           {/* Navigation lives in the bottom tabs and the More tab; sections push onto this stack. Every
               page is checked as it opens (who works only for HR, module, phone switches), however the

@@ -23,6 +23,8 @@ export function useCrmAccess() {
       company: can('company'),
       convert: can('convert'),
       quote: can('quote'),
+      /** Customers are shop data: after the sale and campaigns need this right too. */
+      customers: hasPermission(user, 'shop:read'),
       import: can('import'),
       export: can('export'),
     };

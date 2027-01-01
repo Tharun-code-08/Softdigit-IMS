@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { HrSheet, HrSheetText } from '@/components/hr/HrSheet';
-import { Button, KeyboardAvoider, Screen } from '@/components/ui';
+import { HrSheetText } from '@/components/hr/HrSheet';
+import { FormPage } from '@/components/kit/FormPage';
+import { FormSheet } from '@/components/kit/FormSheet';
+import { Button, KeyboardAvoider } from '@/components/ui';
 import type { useHrForm } from '@/hooks/use-hr-form';
 import { colors, spacing } from '@/theme';
 
@@ -39,10 +41,9 @@ export function HrFormProblem({ form: { problem, changed, unknown, reading, read
 export function HrFormPage({ form, label, danger = false, disabled = false, onSave, children }: Props) {
   const marks = marksText(form);
   return (
-    <Screen
-      // The list of the staff and the window for the code take the keyboard: looked at again each time the form is drawn.
-      resetKey={form.values}
-      footer={
+    <FormPage
+      form={form}
+      foot={
         <>
           <HrFormProblem form={form} />
           {marks ? <HrSheetText tone="problem">{marks}</HrSheetText> : null}
@@ -50,8 +51,8 @@ export function HrFormPage({ form, label, danger = false, disabled = false, onSa
         </>
       }
     >
-      <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">{children}</ScrollView>
-    </Screen>
+      {children}
+    </FormPage>
   );
 }
 
@@ -83,30 +84,29 @@ type SheetProps = Props & {
 
 /** The window of a form, over the page it was opened from. */
 export function HrFormSheet({ title, subtitle, form, label, danger = false, disabled = false, endIsNew = '', onSave, onClose, children }: SheetProps) {
-  const close = () => void form.close(onClose);
   return (
-    <HrSheet
+    <FormSheet
       title={title}
       subtitle={subtitle}
-      busy={form.sending}
+      form={form}
       endIsNew={form.changed ?? (form.problem.window || endIsNew)}
       problem={marksText(form)}
-      onClose={close}
-      footer={
+      onClose={onClose}
+      isRow
+      foot={
         <>
-          <Button label="Go back" variant="secondary" size="sm" disabled={form.sending} onPress={close} />
+          <Button label="Go back" variant="secondary" size="sm" disabled={form.sending} onPress={() => void form.close(onClose)} />
           <Button label={label} variant={danger ? 'danger' : 'primary'} size="sm" loading={form.sending} disabled={disabled || form.reading} onPress={onSave} />
         </>
       }
     >
       {children}
       <HrFormProblem form={form} />
-    </HrSheet>
+    </FormSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { paddingBottom: spacing.xl },
   problem: { gap: spacing.sm },
   area: { gap: spacing.md },
   // To both edges of a page with the usual room around it.

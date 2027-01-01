@@ -27,7 +27,6 @@ describe('start route', () => {
     expect(startRoute('t', { role: 'ACCOUNTANT', isHr: true })).toBe('/(app)/(tabs)');
   });
   it('plain words per stage', () => {
-    expect(setupCopy('SECURITY').title).toMatch(/two-step/);
     expect(setupCopy('PLAN').message).toMatch(/free trial/);
     expect(setupCopy('SETUP').title).toMatch(/website/);
   });
@@ -93,7 +92,7 @@ describe('client headers', () => {
   });
   it('tells the server this build sends a reason for every stock count difference', () => {
     expect(CLIENT_CAPABILITIES).toContain('stocktake-reasons');
-    expect(buildClientHeaders({ deviceId: 'abc-123-def', capabilities: CLIENT_CAPABILITIES })['X-Client-Capabilities']).toBe('onboarding,stocktake-reasons,hr');
+    expect(buildClientHeaders({ deviceId: 'abc-123-def', capabilities: CLIENT_CAPABILITIES })['X-Client-Capabilities']).toBe('onboarding,stocktake-reasons,hr,crm');
   });
   it('tells the server this build has the HR pages, so that it gets the notices of HR', () => {
     expect(CLIENT_CAPABILITIES).toContain('hr');

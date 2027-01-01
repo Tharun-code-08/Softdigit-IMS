@@ -32,10 +32,11 @@ export function isPhoneApp(client: string | null | undefined): client is Session
 
 /**
  * What a build of the phone app can handle, as it says with every request (`X-Client-Capabilities`): `onboarding` = it can
- * show the set-up screens (two-step, plan); `hr` = it has the HR pages, so it also shows the notices of HR.
+ * show the set-up screens (two-step, plan); `hr` = it has the HR pages, so it also shows the notices of HR; `crm` = the same
+ * for the CRM.
  * Not read from the version: an over-the-air update brings new pages to a build and leaves its version as it was.
  */
-const CLIENT_CAPABILITIES = ['onboarding', 'hr'] as const;
+const CLIENT_CAPABILITIES = ['onboarding', 'hr', 'crm'] as const;
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number];
 const isCapability = (name: string): name is ClientCapability => (CLIENT_CAPABILITIES as readonly string[]).includes(name);
 

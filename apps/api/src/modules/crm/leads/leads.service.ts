@@ -7,6 +7,7 @@ import { phoneKey } from '../../../common/matching/name-matching';
 import type { RequestUser } from '../../../common/types/request-user';
 import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../../../common/utils/business-date';
 import { isValidGstin } from '../../../common/utils/gstin';
+import { holdSave, rememberSave, savedId, saveSlot } from '../../../common/utils/saves';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -16,6 +17,7 @@ import { assertCrmShop, crmScope, leadNotFound, managesShop, unassigned, visible
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { changePoints, digitsOf, findOrMakeContact, findOrMakePerson, lockPerson, organisationOf, personWith, pointsOf } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
+import { assertChecks } from '../setup/checks';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { calculated } from './calculated';
@@ -86,7 +88,7 @@ export function leadJson(row: LeadRow, hidden: Hidden) {
   };
 }
 
-const MOST_LABELS = 20;
+export const MOST_LABELS = 20;
 const OPEN: Prisma.EnumCrmStatusKindFilter = { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] };
 
 @Injectable()
@@ -237,7 +239,7 @@ export class LeadsService {
       this.permissions.forLead(row),
       this.prisma.crmLead.findMany({ where: { AND: [visibleLeads(scope), { personId: row.personId, shopId: row.shopId, id: { not: id } }] }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, need: true, statusKey: true, createdAt: true } }),
       this.knownElsewhere(scope, row.personId, row.shopId),
-      this.prisma.crmLeadScore.findFirst({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, select: { reason: true, facts: true, signals: true, model: true, createdAt: true } }),
+      this.prisma.crmLeadScore.findFirst({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, select: { reason: true, nextStep: true, facts: true, signals: true, model: true, createdAt: true } }),
     ]);
     const by = (person: { name: string | null; email: string } | null) => person && (person.name ?? person.email);
     // Something else taken back is no status.
@@ -247,7 +249,7 @@ export class LeadsService {
       answers: { ...leadJson(row, hidden).answers, ...calculated(setup, row, hidden) },
       refs: await refsOf(this.prisma, setup, scope.companyId, leadJson(row, hidden).answers),
       // The AI's words may repeat what is hidden.
-      judgement: judgement && hidden.size > 0 ? { ...judgement, reason: '', facts: { ...(judgement.facts as object), ...(hidden.has('budget') ? { budget: null } : {}) } } : judgement,
+      judgement: judgement && hidden.size > 0 ? { ...judgement, reason: '', nextStep: null, facts: { ...(judgement.facts as object), ...(hidden.has('budget') ? { budget: null } : {}) } } : judgement,
       questions: openQuestions(setup, answersOf(row)).filter((one) => !hidden.has(one.key)),
       permissions,
       knownElsewhere,
@@ -257,7 +259,7 @@ export class LeadsService {
       steps: Object.fromEntries([...events].reverse().filter((one) => one.toStatusKey && !one.undoneAt).map((one) => [one.toStatusKey, one.createdAt])),
       timeline: [
         ...events.map((one) => ({ kind: 'EVENT' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.actor), fromStatusKey: one.fromStatusKey, toStatusKey: one.toStatusKey, rule: one.rule, undone: one.undoneAt !== null, data: shownChanges(withoutUndo(one.data), hidden), canUndo: undoOf(one) !== undefined && !touches(undoOf(one)!, hidden) })),
-        ...activities.map((one) => ({ kind: 'ACTIVITY' as const, id: one.id, type: one.type, at: one.createdAt, by: by(one.createdBy), outcome: one.outcome, body: one.body, dueAt: one.dueAt, doneAt: one.doneAt, canUndo: plannedByProgram(one) })),
+        ...activities.map((one) => ({ kind: 'ACTIVITY' as const, id: one.id, type: one.type, at: (one.type === 'CALL' && one.doneAt) || one.createdAt, by: by(one.createdBy), outcome: one.outcome, body: one.body, dueAt: one.dueAt, doneAt: one.doneAt, canUndo: plannedByProgram(one) })),
       ].sort((a, b) => b.at.getTime() - a.at.getTime()),
     };
   }
@@ -286,7 +288,11 @@ export class LeadsService {
     return { valid: true, leads: leads.map((row) => leadJson(row, hidden)), colleague: all > leads.length, knownElsewhere };
   }
 
-  async create(user: RequestUser, dto: CreateLeadDto) {
+  /** With a key, a send again gives back the lead the first one made, whatever was changed in the setup since. */
+  async create(user: RequestUser, dto: CreateLeadDto, key?: string) {
+    const slot = saveSlot('crm-lead', user, key);
+    const made = await savedId(this.prisma, slot);
+    if (made) return this.getIfStillSeen(user, made);
     const { scope, setup, hidden } = await this.open(user);
     assertShown(hidden, [...(dto.budget === undefined ? [] : ['budget']), ...Object.keys(dto.answers ?? {})]);
     const shopId = dto.shopId === undefined ? (scope.shopIds.length === 1 ? scope.shopIds[0] : (user.shopId ?? null)) : dto.shopId;
@@ -295,12 +301,15 @@ export class LeadsService {
     const source = setup.sources.find((one) => one.key === dto.sourceKey && one.active);
     if (!source) throw new BadRequestException('Choose where the lead came from');
     const answers = cleanAnswers(setup, dto.answers ?? {});
+    assertChecks(setup, 'lead', { ...answers, budget: dto.budget, quantity: dto.quantity, product_group: dto.productGroup, needed_by: dto.neededBy }, hidden);
     if (dto.gstin && !dto.organisation) throw new BadRequestException(NO_COMPANY);
     await assertRefs(this.prisma, setup, { companyId: scope.companyId, shopId, id: null }, answers);
     const owner = await this.ownerOnCreate(scope, setup, shopId, dto);
     const now = new Date();
 
     const id = await this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return held;
       const known = dto.contactId ? await this.contactIn(tx, scope, dto.contactId, shopId) : null;
       const personId = known?.personId ?? (await findOrMakePerson(tx, scope.companyId, pointsOf(dto)));
       if (!known) await lockPerson(tx, personId);
@@ -308,7 +317,10 @@ export class LeadsService {
       // The same person's form sent twice (a double click, a repeat after a lost answer) makes one lead.
       const need = dto.need ?? '';
       const twin = await tx.crmLead.findFirst({ where: { contactId: contact.id, deletedAt: null, createdById: user.id, need, createdAt: { gte: new Date(now.getTime() - 60_000) } }, select: { id: true } });
-      if (twin) return twin.id;
+      if (twin) {
+        await rememberSave(tx, slot, twin.id);
+        return twin.id;
+      }
       const previous = await tx.crmLead.findFirst({ where: { contactId: contact.id, deletedAt: null, statusKind: { in: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
       const first = statusOf(setup, FACT_STATUS.created)!;
       const lead = await tx.crmLead.create({
@@ -325,6 +337,7 @@ export class LeadsService {
         await refreshFollowUp(tx, lead.id);
       }
       if (owner) await this.giveIn(tx, setup, lead, owner.userId, user.id, owner.rule);
+      await rememberSave(tx, slot, lead.id);
       return lead.id;
     });
     return this.getIfStillSeen(user, id);
@@ -341,7 +354,7 @@ export class LeadsService {
   }
 
   /** A lead that was just given to somebody else may no longer be this person's to see. */
-  private async getIfStillSeen(user: RequestUser, id: string) {
+  async getIfStillSeen(user: RequestUser, id: string) {
     const { scope } = await this.open(user);
     const seen = await this.prisma.crmLead.count({ where: { AND: [visibleLeads(scope), { id }] } });
     return seen > 0 ? this.get(user, id) : { id, givenAway: true };
@@ -353,7 +366,7 @@ export class LeadsService {
       await this.assertAssignable(scope, shopId, dto.owner);
       return { userId: dto.owner };
     }
-    return new Assigner(this.prisma, scope.companyId, setup).ownerFor({ shopId, city: dto.city, productGroup: dto.productGroup });
+    return new Assigner(this.prisma, scope.companyId, setup).ownerFor({ shopId, city: dto.city, productGroup: dto.productGroup, sourceKey: dto.sourceKey });
   }
 
   async assertAssignable(scope: CrmScope, shopId: string | null, userId: string): Promise<void> {
@@ -421,6 +434,7 @@ export class LeadsService {
         await judgeAgain(tx, setup, id);
       }
       const changed = await tx.crmLead.update({ where: { id }, data });
+      assertChecks(setup, 'lead', { ...(changed.answers as object), budget: changed.budget, quantity: changed.quantity, product_group: changed.productGroup, needed_by: changed.neededBy }, hidden);
       const fields = [...Object.keys(own).filter((key) => key !== 'answers' && dto[key as keyof ChangeLeadDto] !== undefined), ...Object.keys(answers ?? {}), ...Object.keys(contact).filter((key) => key !== 'phoneDigits')
         .map((key) => (key === 'organisationId' ? 'organisation' : key)), ...(gstin !== undefined ? ['gstin'] : [])];
       const was = { ...(lead.answers as object), need: lead.need, productGroup: lead.productGroup, quantity: lead.quantity, budget: lead.budget, neededBy: lead.neededBy, name: row.contact.name, phone: row.contact.phone, email: row.contact.email, city: row.contact.city, organisation: row.contact.organisation?.name, gstin: row.contact.organisation?.gstin };
@@ -464,7 +478,7 @@ export class LeadsService {
       const lead = await this.lockVisible(tx, scope, id);
       if (lead.shopId) throw new BadRequestException('This lead already belongs to a shop');
       const from = await tx.crmContact.findUniqueOrThrow({ where: { id: lead.contactId }, include: { organisation: true } });
-      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId, city: from.city, productGroup: lead.productGroup });
+      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId, city: from.city, productGroup: lead.productGroup, sourceKey: lead.sourceKey });
       const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId: lead.personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone, email: from.email, city: from.city, organisation: from.organisation?.name, gstin: from.organisation?.gstin });
       const moved = await tx.crmLead.update({ where: { id }, data: { shopId, contactId: contact.id, customerId: contact.customerId } });
       // A chat that waited in the company list comes to the shop with its lead.
@@ -642,8 +656,9 @@ export class LeadsService {
         }
         const leads = await tx.crmLead.findMany({ where: { contactId: contact.id }, select: { id: true, companyId: true } });
         await tx.crmLead.updateMany({ where: { contactId: contact.id }, data: { personId: keep.personId, contactId: twin.id } });
+        const answers = { ...(contact.answers as object), ...Object.fromEntries(Object.entries(twin.answers as object).filter(([, value]) => value !== null)) };
         const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId', 'ownerId', 'createdById'] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
-        await tx.crmContact.update({ where: { id: twin.id }, data: missing });
+        await tx.crmContact.update({ where: { id: twin.id }, data: { ...missing, answers } });
         await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmDeal.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmTask.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });

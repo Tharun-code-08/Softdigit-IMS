@@ -3,14 +3,18 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native
 import { router, useFocusEffect, type Href } from 'expo-router';
 import { Badge, Button, Card, IconCircle, ListRow, Muted, Screen, Subtitle, colors } from '@/components/ui';
 import { GoogleButton } from '@/components/GoogleButton';
+import { TwoStepCard } from '@/components/two-step/TwoStepCard';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
+import { useHrAsksTwoStep } from '@/hooks/use-hr-asks-two-step';
 import { getAccountSecurity, listSignInSessions, signOutEverywhereElse, signOutSession, type AccountSecurity, type SignInSession } from '@/lib/session';
 import { currentSessionId } from '@/lib/device-info';
 import { lastUsed, orderSessions, sessionTitle } from '@/lib/account-security-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { hrTwoStepText } from '@/lib/hr/two-step-for-hr';
 import { worksOnlyForHr } from '@/lib/hr/who';
-import { canTurnOff } from '@/lib/two-step-rules';
+import { getTwoStepStatus } from '@/lib/two-step';
+import { canTurnOff, type TwoStepStatus } from '@/lib/two-step-rules';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
@@ -25,6 +29,10 @@ export default function SecurityScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [twoStep, setTwoStep] = useState<TwoStepStatus | null>(null);
+  const [twoStepError, setTwoStepError] = useState<string | null>(null);
+  const forHr = useHrAsksTwoStep();
+  const hasEmail = useAuthStore((s) => Boolean(s.user?.email));
   const current = currentSessionId();
   // A number to sign in with is not for somebody who works only for HR.
   const showsNumber = !useAuthStore((s) => worksOnlyForHr(s.user));
@@ -40,10 +48,21 @@ export default function SecurityScreen() {
     }
   }, [current]);
 
+  /** By itself, so that the rest of the page stands without it. */
+  const loadTwoStep = useCallback(async () => {
+    try {
+      setTwoStep(await getTwoStepStatus());
+      setTwoStepError(null);
+    } catch (err) {
+      setTwoStepError(getApiErrorMessage(err, 'Could not load two-step verification. Try again.'));
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       void load();
-    }, [load]),
+      void loadTwoStep();
+    }, [load, loadTwoStep]),
   );
 
   async function run(key: string, action: () => Promise<void>, done: string) {
@@ -65,7 +84,7 @@ export default function SecurityScreen() {
     <Screen>
       <ScrollView
         contentContainerStyle={styles.body}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await Promise.all([load(), loadTwoStep()]); setRefreshing(false); }} />}
       >
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
 
@@ -138,25 +157,17 @@ export default function SecurityScreen() {
               </>
             ) : null}
           </View>
-          <View style={styles.google}>
-            <Text style={styles.sessionTitle}>Two-step verification</Text>
-            <View style={styles.row}>
-              <Muted style={styles.flex}>
-                {security?.mfaEnabled ? 'On: sign-ins also ask for your authenticator code.' : security?.mfaRecommended ? 'Off. Recommended for your role.' : 'Off. Add an authenticator app for extra safety.'}
-              </Muted>
-              {security ? <Badge label={security.mfaEnabled ? 'On' : 'Off'} tone={security.mfaEnabled ? 'success' : 'default'} /> : null}
-            </View>
-            {security && !security.mfaEnabled ? (
-              <Button label="Set up two-step" variant="secondary" onPress={() => router.push('/security-setup' as Href)} />
-            ) : null}
-            {security?.mfaEnabled ? (
-              <Button label="New backup codes" variant="ghost" onPress={() => router.push({ pathname: '/security-setup', params: { mode: 'backup' } } as never)} />
-            ) : null}
-            {canTurnOff(security) ? (
-              <Button label="Turn off two-step" variant="ghost" onPress={() => router.push({ pathname: '/security-setup', params: { mode: 'off' } } as never)} />
-            ) : null}
-          </View>
         </Card>
+
+        <Subtitle>Two-step verification</Subtitle>
+        <TwoStepCard
+          status={twoStep}
+          error={twoStepError}
+          mayTurnOff={canTurnOff(security)}
+          recommended={security?.mfaRecommended === true}
+          hrText={twoStep && forHr ? hrTwoStepText(twoStep, hasEmail) : null}
+          onRetry={() => void loadTwoStep()}
+        />
 
         <ListRow
             left={<IconCircle name="notifications-outline" tone="default" size={36} />} title="Notification devices" subtitle="Phones that get notifications" onPress={() => router.push('/settings/devices' as Href)} />
