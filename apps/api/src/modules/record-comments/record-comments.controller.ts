@@ -17,6 +17,7 @@ import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import { MAX_FILE_BYTES } from '../../common/record-comments/file-rules';
 import { RECORD_KINDS, type RecordKind } from '../../common/record-comments/record-kinds';
@@ -38,10 +39,12 @@ const encodedName = (name: string) =>
  */
 function recordCommentsController(kind: RecordKind, name: string) {
   const { type, permission, module } = RECORD_KINDS[kind];
+  const record = RECORD_KINDS[kind];
+  const MayOpen = 'orPermission' in record ? RequireAnyPermission(permission, record.orPermission) : RequirePermission(permission);
 
   @ApiTags('record-comments')
   @RequiresModule(module)
-  @RequirePermission(permission)
+  @MayOpen
   @Controller(`${kind}/:recordId/comments`)
   class RecordComments {
     constructor(readonly comments: RecordCommentsService) {}

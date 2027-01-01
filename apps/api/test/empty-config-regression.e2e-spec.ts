@@ -328,6 +328,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'employee:private', 'payroll:read', 'payroll:manage',
       // Photos and map points of check-ins: granted to OWNER only.
       'attendance:private',
+      // Stock work apart from sales (the guest house Supervisor role).
+      'store:read', 'stock:read', 'stock_count:write', 'material_request:read', 'material_request:write',
     ],
   },
 ];

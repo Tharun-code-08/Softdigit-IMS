@@ -12,6 +12,7 @@ const SHOP_SCOPED_ROLES = new Set<RoleName>([
   RoleName.VIEWER,
   RoleName.VENDOR,
   RoleName.STAFF,
+  RoleName.SUPERVISOR,
 ]);
 
 function isShopScopedRole(role: RoleName): boolean {

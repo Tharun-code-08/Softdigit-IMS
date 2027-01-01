@@ -72,6 +72,7 @@ import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { SettingsSectionHeader } from '@/components/settings/SettingsSectionHeader';
 import { useConfirm } from '@/hooks/use-confirm';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { useIsGuestHouse } from '@/hooks/use-business-template';
 import { useShops, useUpdateShop, type Shop } from '@/hooks/use-shops';
 import { useProductCategories, useStockAccounts } from '@/hooks/use-product-categories';
 import {
@@ -701,7 +702,7 @@ function ShopDetailsTab() {
 
 function UsersTab() {
   const actor = useAuthStore((s) => s.user);
-  const assignableRoleNames = assignableRolesForActor(actor?.role);
+  const assignableRoleNames = assignableRolesForActor(actor?.role, useIsGuestHouse());
   const inviteableRoles = SYSTEM_ROLES.filter((r) => assignableRoleNames.includes(r.name));
   const { data: users, isLoading } = useUsers();
   const { data: shops } = useShops();

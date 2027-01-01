@@ -46,7 +46,8 @@ export type SystemRoleName =
   | 'WAREHOUSE_STAFF'
   | 'VIEWER'
   | 'VENDOR'
-  | 'ACCOUNTANT';
+  | 'ACCOUNTANT'
+  | 'SUPERVISOR';
 
 export const SYSTEM_ROLE_ORDER: SystemRoleName[] = [
   'OWNER',
@@ -57,6 +58,7 @@ export const SYSTEM_ROLE_ORDER: SystemRoleName[] = [
   'SALES',
   'EMPLOYEE',
   'WAREHOUSE_STAFF',
+  'SUPERVISOR',
   'VIEWER',
   'VENDOR',
 ];
@@ -183,6 +185,21 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     ],
   },
   {
+    name: 'SUPERVISOR',
+    title: 'Supervisor',
+    description: 'Guest house stock and buying, without sales',
+    accessTier: 'No sales',
+    accessBadgeClass: 'bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
+    icon: UserCog,
+    iconClass: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-400 dark:bg-amber-500/10 dark:border-amber-500/30',
+    capabilities: [
+      { label: 'Receive, issue & count stock', level: 'full' },
+      { label: 'Purchase orders', level: 'partial' },
+      { label: 'Sales figures & bills', level: 'none' },
+      { label: 'Point of sale', level: 'none' },
+    ],
+  },
+  {
     name: 'VIEWER',
     title: 'Viewer / auditor',
     description: 'Read-only access',
@@ -221,7 +238,31 @@ const noneForNew: Record<'PURCHASE_MANAGER' | 'SALES' | 'EMPLOYEE' | 'ACCOUNTANT
   ACCOUNTANT: 'none',
 };
 
-export const PERMISSION_MATRIX: MatrixRow[] = [
+/** What a guest house supervisor may do, by row; a row that is not here is 'none'. */
+const SUPERVISOR_LEVELS: Record<string, AccessLevel> = {
+  view_stock: 'full',
+  receive_stock: 'full',
+  dispatch_orders: 'partial',
+  create_po: 'partial',
+};
+
+const MATRIX_ROWS: Array<Omit<MatrixRow, 'levels'> & { levels: Record<Exclude<SystemRoleName, 'SUPERVISOR'>, AccessLevel> }> = [
+  {
+    id: 'sales_bills',
+    label: 'Sales figures & bills',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'full',
+      INVENTORY_MANAGER: 'full',
+      PURCHASE_MANAGER: 'partial',
+      SALES: 'full',
+      EMPLOYEE: 'partial',
+      ACCOUNTANT: 'full',
+      WAREHOUSE_STAFF: 'partial',
+      VIEWER: 'partial',
+      VENDOR: 'none',
+    },
+  },
   {
     id: 'hr_employees',
     label: 'Staff & employee records',
@@ -472,11 +513,30 @@ export const PERMISSION_MATRIX: MatrixRow[] = [
   },
 ];
 
+export const PERMISSION_MATRIX: MatrixRow[] = MATRIX_ROWS.map((row) => ({
+  ...row,
+  levels: { ...row.levels, SUPERVISOR: SUPERVISOR_LEVELS[row.id] ?? 'none' },
+}));
+
+/** Every permission a role can hold, so that each one can be switched on or off in the advanced editor (SYSTEM_PERMISSIONS in the API). */
 export const PERMISSION_OPTIONS = [
   'company:read',
   'company:write',
   'shop:read',
   'shop:write',
+  'store:read',
+  'stock:read',
+  'stock_count:write',
+  'material_request:read',
+  'material_request:write',
+  'contract:read',
+  'contract:write',
+  'stock_transfer:read',
+  'stock_transfer:create',
+  'onboarding:manage',
+  'data_import:read',
+  'data_import:write',
+  'data_import:rollback',
   'storage_location:read',
   'storage_location:write',
   'product:read',
@@ -534,6 +594,54 @@ export const PERMISSION_OPTIONS = [
  * (B1.4). The role editor shows the name and keeps the string beside it.
  */
 export const PERMISSION_TITLES: Record<string, string> = {
+  'company:read': 'See the company profile',
+  'company:write': 'Change the company profile',
+  // These three open sales, so they say so: a role that must not see sales has none of them.
+  'shop:read': 'See stores, customers, sales orders, invoices, payments and supplier bills (includes sales)',
+  'shop:write': 'Sell at the till and change stores, customers, sales and bills (includes sales)',
+  'report:view': 'See reports, the dashboard and stock levels (includes sales totals)',
+  'report:export': 'Download reports (includes sales)',
+  'store:read': 'See the list of stores, without sales (also held with shop:read)',
+  'stock:read': 'See stock levels, low stock, expiry and stock counts, without sales (also held with report:view)',
+  'stock_count:write': 'Start, count and send stock counts; somebody else approves (also held with shop:write)',
+  'material_request:read': 'See material requests (also held with shop:read)',
+  'material_request:write': 'Raise and send material requests (also held with shop:write)',
+  'storage_location:read': 'See storage areas',
+  'storage_location:write': 'Add and change storage areas',
+  'product:read': 'See products and their prices',
+  'product:write': 'Add and change products and their prices',
+  'supplier:read': 'See suppliers',
+  'supplier:write': 'Add and change suppliers',
+  'contract:read': 'See supplier agreements',
+  'contract:write': 'Add and change supplier agreements',
+  'rfq:read': 'See price requests to suppliers',
+  'rfq:write': 'Create and send price requests to suppliers',
+  'quote:read': 'See the prices suppliers offered',
+  'quote:write': 'Record and change the prices suppliers offered',
+  'purchase_order:read': 'See purchase orders',
+  'purchase_order:create': 'Create and change purchase orders',
+  'purchase_order:approve': 'Approve purchase orders',
+  'goods_receipt:read': 'See goods receipts',
+  'goods_receipt:create': 'Receive goods',
+  'goods_issue:read': 'See goods issues',
+  'goods_issue:create': 'Issue goods',
+  'stock_transfer:read': 'See stock moves between stores',
+  'stock_transfer:create': 'Move stock between stores',
+  'damage:read': 'See damaged stock',
+  'damage:create': 'Record damaged stock',
+  'inventory_lot:manage': 'Manage batches and expiry dates',
+  'employee:read': 'See staff records',
+  'employee:write': 'Add and change staff records',
+  'onboarding:manage': 'Run the guided setup',
+  'data_import:read': 'See data imports',
+  'data_import:write': 'Import data from files',
+  'data_import:rollback': 'Take an import back',
+  'billing:manage': 'Manage the SoftDigit plan and its payments',
+  'vendor_portal:access': 'Use the supplier portal as a supplier',
+  'accounting:read': 'See the books',
+  'accounting:bank': 'Bank accounts and reconciliation',
+  'accounting:tax': 'Tax settings and entries in the books',
+  'accounting:report': 'See the financial reports',
   'employee:private': 'See and change bank details, ID numbers and documents of staff (only the Owner can give this)',
   'payroll:read': 'See salaries, payslips and payroll runs (only the Owner can give this)',
   'payroll:manage': 'Change salaries; build, approve and pay payroll runs (only the Owner can give this)',
@@ -569,10 +677,16 @@ export function accessLevelClass(level: AccessLevel): string {
   return 'bg-slate-100 text-slate-500 dark:bg-muted dark:text-slate-400';
 }
 
-export function assignableRolesForActor(actorRole: string | null | undefined): SystemRoleName[] {
+/** The Supervisor role belongs to the Guest house template; the API refuses it elsewhere. */
+export function rolesForTemplate(isGuestHouse: boolean): SystemRoleName[] {
+  return SYSTEM_ROLE_ORDER.filter((role) => role !== 'SUPERVISOR' || isGuestHouse);
+}
+
+export function assignableRolesForActor(actorRole: string | null | undefined, isGuestHouse = false): SystemRoleName[] {
   const role = String(actorRole ?? '').toUpperCase();
-  if (role === 'OWNER') return SYSTEM_ROLE_ORDER;
+  const roles = rolesForTemplate(isGuestHouse);
+  if (role === 'OWNER') return roles;
   // An Accountant sees salaries, and only the Owner can give that. The API decides; this keeps a refused choice off the list.
-  if (role === 'ADMIN') return SYSTEM_ROLE_ORDER.filter((r) => r !== 'OWNER' && r !== 'ACCOUNTANT');
+  if (role === 'ADMIN') return roles.filter((r) => r !== 'OWNER' && r !== 'ACCOUNTANT');
   return [];
 }

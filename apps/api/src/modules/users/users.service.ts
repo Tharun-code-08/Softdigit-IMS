@@ -28,6 +28,7 @@ import {
   rolePermissionsKey,
 } from '../../common/auth/role-permissions';
 import { holdsPermission, OWNER_GRANTED_PERMISSIONS, withComplianceTwins } from '../../common/auth/permission-catalog';
+import { companyIsGuestHouse } from '../../common/business-template';
 import { MailService } from '../../common/mail/mail.service';
 import { type UserInviteEmailContent } from '../../common/mail/user-invite.template';
 import { buildUserInviteAcceptUrl } from '../../common/mail/portal-url';
@@ -219,6 +220,9 @@ export class UsersService {
     // The form always sends the role; one that does not change gives nothing.
     if (roleId !== currentRoleId && role.name !== RoleName.OWNER) await this.assertMayGiveRole(actor, role);
 
+    // Somebody who already has it keeps it when the workspace's template changes later.
+    if (role.name === RoleName.SUPERVISOR && roleId !== currentRoleId) await this.assertGuestHouse(actor);
+
     // A staff login takes no paid place, so turning a user into one here would get around the plan limit.
     if (role.name === RoleName.STAFF) {
       throw new ForbiddenException('Staff logins are given from the employee page');
@@ -244,9 +248,18 @@ export class UsersService {
     return role.name;
   }
 
+  /** The Supervisor role belongs to the Guest house template. */
+  private async assertGuestHouse(actor: RequestUser): Promise<void> {
+    if (await companyIsGuestHouse(this.prisma, actor.companyId)) return;
+    throw new ForbiddenException('The Supervisor role is only for workspaces on the Guest house template');
+  }
+
   async listRoles(actor: RequestUser) {
+    const isGuestHouse = await companyIsGuestHouse(this.prisma, actor.companyId);
     // Staff logins are given from the employee page and have fixed rights, so companies never pick or edit that role here.
-    const roles = (await this.prisma.role.findMany({ orderBy: { name: 'asc' } })).filter((role) => role.name !== RoleName.STAFF);
+    const roles = (await this.prisma.role.findMany({ orderBy: { name: 'asc' } })).filter(
+      (role) => role.name !== RoleName.STAFF && (role.name !== RoleName.SUPERVISOR || isGuestHouse),
+    );
     const overrides = await loadRolePermissionOverrides(this.prisma, actor.companyId);
     return roles.map((role) => {
       const own = LOCKED_ROLES.has(role.name) ? undefined : overrides[role.name];
@@ -275,6 +288,7 @@ export class UsersService {
     if (LOCKED_ROLES.has(role.name)) {
       throw new ForbiddenException(role.name === RoleName.STAFF ? 'Staff logins have fixed rights' : 'Owner and Admin permissions cannot be changed');
     }
+    if (role.name === RoleName.SUPERVISOR) await this.assertGuestHouse(actor);
     assertValidPermissions(permissions);
 
     const overrides = await loadRolePermissionOverrides(this.prisma, companyId);

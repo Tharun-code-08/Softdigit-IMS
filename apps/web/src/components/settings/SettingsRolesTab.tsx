@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useIsGuestHouse } from '@/hooks/use-business-template';
 import { useAuthStore } from '@/store/authStore';
 import { refreshCurrentUser } from '@/lib/session';
 import { hasPermission, OWNER_GRANTED_PERMISSIONS } from '@/lib/permissions';
@@ -23,7 +24,7 @@ import { FormErrorBanner } from '@/components/shared/form-error-banner';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   SYSTEM_ROLES,
-  SYSTEM_ROLE_ORDER,
+  rolesForTemplate,
   PERMISSION_MATRIX,
   PERMISSION_OPTIONS,
   PERMISSION_TITLES,
@@ -71,6 +72,7 @@ const matrixRoleLabels: Record<SystemRoleName, string> = {
   VIEWER: 'Viewer',
   VENDOR: 'Vendor',
   ACCOUNTANT: 'Acct.',
+  SUPERVISOR: 'Superv.',
 };
 
 type RolesView = 'roles' | 'matrix' | 'editor';
@@ -79,6 +81,7 @@ export function SettingsRolesTab() {
   const actor = useAuthStore((s) => s.user);
   // Editing roles is roles:manage (apps plan S8b); the API also refuses to grant permissions the editor lacks.
   const canEditPermissions = hasPermission(actor, 'roles:manage');
+  const roleOrder = rolesForTemplate(useIsGuestHouse());
   const [view, setView] = useState<RolesView>('roles');
   const queryClient = useQueryClient();
   const rolesQuery = useQuery({
@@ -160,7 +163,7 @@ export function SettingsRolesTab() {
 
       {view === 'roles' && (
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {SYSTEM_ROLES.map((role) => {
+        {SYSTEM_ROLES.filter((role) => roleOrder.includes(role.name)).map((role) => {
           const Icon = role.icon;
           return (
             <Card
@@ -218,7 +221,7 @@ export function SettingsRolesTab() {
             <TableHeader>
               <TableRow>
                 <TableHead className="min-w-[180px] max-md:min-w-[140px]">Permission</TableHead>
-                {SYSTEM_ROLE_ORDER.map((roleName) => (
+                {roleOrder.map((roleName) => (
                   <TableHead key={roleName} className="text-center text-xs">
                     <abbr title={SYSTEM_ROLES.find((r) => r.name === roleName)?.title ?? roleName} className="no-underline">{matrixRoleLabels[roleName]}</abbr>
                   </TableHead>
@@ -229,7 +232,7 @@ export function SettingsRolesTab() {
               {PERMISSION_MATRIX.map((row) => (
                 <TableRow key={row.id}>
                   <TableCell className="text-sm">{row.label}</TableCell>
-                  {SYSTEM_ROLE_ORDER.map((roleName) => (
+                  {roleOrder.map((roleName) => (
                     <TableCell key={roleName} className="text-center">
                       <MatrixCell level={row.levels[roleName]} />
                     </TableCell>
@@ -247,13 +250,13 @@ export function SettingsRolesTab() {
           <CardHeader className="pb-3">
             <CardTitle className="text-base">Advanced permission editor</CardTitle>
             <p className="text-sm font-normal text-muted-foreground">
-              Fine-tune API permission strings per role for your organisation (optional). Owner and Admin
+              Every permission, A to Z: tick what each role may do in your organisation (optional). Owner and Admin
               always keep their full access.
             </p>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex flex-wrap gap-2">
-              {SYSTEM_ROLE_ORDER.filter((roleName) => roleName !== 'OWNER' && roleName !== 'ADMIN').map((roleName) => {
+              {roleOrder.filter((roleName) => roleName !== 'OWNER' && roleName !== 'ADMIN').map((roleName) => {
                 const def = SYSTEM_ROLES.find((r) => r.name === roleName);
                 return (
                   <Button
@@ -281,7 +284,7 @@ export function SettingsRolesTab() {
               </div>
             ) : editingRole && (
               <div className="space-y-3">
-                {Object.entries(permissionGroups).map(([groupName, permissions]) => {
+                {Object.entries(permissionGroups).sort(([a], [b]) => a.localeCompare(b)).map(([groupName, permissions]) => {
                   const currentPermissions =
                     draftByRole[editingRole] ?? backendByName.get(editingRole) ?? [];
                   return (

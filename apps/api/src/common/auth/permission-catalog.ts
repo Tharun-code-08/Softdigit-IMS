@@ -42,6 +42,13 @@ export const SYSTEM_PERMISSIONS = [
   'damage:read',
   'damage:create',
   'inventory_lot:manage',
+  // Stock work without shop:read, shop:write or report:view, which also open sales bills and sales totals: the list of
+  // stores, stock levels, counting stock, and asking for goods. See NARROW_STOCK_PERMISSIONS.
+  'store:read',
+  'stock:read',
+  'stock_count:write',
+  'material_request:read',
+  'material_request:write',
   'report:view',
   'report:export',
   'audit_log:read',
@@ -77,6 +84,19 @@ export const SYSTEM_PERMISSIONS = [
   'eway_bill:write',
   'pricing:override',
 ] as const;
+
+/**
+ * Each opens part of what the wider permissions beside it open, for a role that must not see sales (Supervisor). Whoever
+ * holds all the wider ones gets the narrow one too, here through the seed and on production through the migration
+ * 20270825000100_supervisor_role, so nobody gains or loses a page.
+ */
+export const NARROW_STOCK_PERMISSIONS = {
+  'store:read': ['shop:read'],
+  'stock:read': ['shop:read', 'report:view'],
+  'stock_count:write': ['shop:write'],
+  'material_request:read': ['shop:read'],
+  'material_request:write': ['shop:write'],
+} as const satisfies Record<string, readonly string[]>;
 
 /**
  * Holding any of these opens the Admin app (apps plan S8b). audit_log:read is left
