@@ -28,9 +28,9 @@ describe('a chat with a customer', () => {
   });
 
   it('keeps what was typed when it did not go, and does not invite a second one when nobody knows', () => {
-    expect(afterSend({ status: 'SENT', error: null })).toEqual({ clear: true, problem: null });
-    expect(afterSend({ status: 'FAILED', error: 'Number not on WhatsApp' })).toEqual({ clear: false, problem: 'Number not on WhatsApp' });
-    expect(afterSend({ status: 'UNKNOWN', error: null })).toMatchObject({ clear: true, problem: expect.stringMatching(/Look whether it arrived/) });
+    expect(afterSend({ status: 'SENT', error: null })).toEqual({ clear: true, problem: null, refused: false });
+    expect(afterSend({ status: 'FAILED', error: 'Number not on WhatsApp' })).toEqual({ clear: false, problem: 'Number not on WhatsApp', refused: true });
+    expect(afterSend({ status: 'UNKNOWN', error: null })).toMatchObject({ clear: true, refused: false, problem: expect.stringMatching(/Look whether it arrived/) });
   });
 
   it('shows the last message in one line', () => {
