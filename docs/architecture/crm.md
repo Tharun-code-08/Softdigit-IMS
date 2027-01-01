@@ -71,6 +71,20 @@ shop gets an `ENQUIRED_AGAIN` entry, not a second lead. The "Chat on WhatsApp" l
 keeps the form's shop and campaign for the chat. Forms, submissions and their files are not in the workspace backup file.
 Facebook and Instagram lead forms are not built.
 
+## The Bin, and many at once
+
+Deleting a lead or a deal sets `deleted_at` (`crm/bin/`, #1171). Only whoever manages its shop may. `visibleLeads` and
+`visibleDeals` leave it out; a reader that goes to the table itself says `deletedAt: null` or stands in
+`bin-readers.spec.ts` with its reason. A converted lead and a won deal cannot be deleted. Open deals go with their lead,
+with the same time on both, and come back with it; a lost deal stays as a figure. Waiting automation runs are stopped
+for good and a pending approval is refused. A person who writes again is not made a lead by themselves while the
+deleted one waits. An order that comes from a quotation of a deleted deal takes the deal and its lead out again. The
+`crm-bin` job removes records after 30 days, with the person when nothing else, no permission and no stop, is known.
+
+`POST /crm/leads/batch` and `/crm/deals/batch` do one action on up to 500 records, each by the rules of a single change
+and in its own transaction. A refused one is named with the reason. The new owner gets one notice, and no automation
+hears of it (`unheard`), because a company has 500 runs a day.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.

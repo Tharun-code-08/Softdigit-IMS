@@ -59,6 +59,9 @@ describe('the CRM in a workspace backup (e2e)', () => {
       await crm.prisma.crmDeal.create({ data: { ...stage, companyId: crm.owner.companyId, contactId: lead.contactId, leadId: lead.id, ownerId: priya.id, title: 'Twenty chairs', value: 30000, items: { create: { companyId: crm.owner.companyId, productId: crm.owner.productId, name: 'Chair', quantity: 20, price: 1500 } }, events: { create: { ...stage, companyId: crm.owner.companyId, type: 'CREATED', stageName: 'Quoted', chance: 40, ownerId: priya.id } } } });
     });
 
+    // One of them waits in the Bin, and does not come back to life with the file.
+    await crm.call(crm.owner.token, 'delete', `/crm/leads/${twin.id}`, 200);
+
     const payload = await throughFile();
     expect(payload.crmLeads).toHaveLength(3);
     const target = await makeEmpty();
@@ -68,6 +71,7 @@ describe('the CRM in a workspace backup (e2e)', () => {
     const leads = await read(() => crm.prisma.crmLead.findMany({ where: { companyId: target }, include: { contact: { include: { organisation: true, customer: true } }, events: { orderBy: { createdAt: 'asc' } }, activities: true, previousLead: true, shop: true }, orderBy: { createdAt: 'asc' } }));
     expect(leads.map((one) => one.need)).toEqual(['20 chairs', '5 tables', 'A bed']);
     const [chairs, tables, bed] = leads;
+    expect([chairs.deletedAt, tables.deletedAt, bed.deletedAt]).toEqual([null, null, expect.any(Date)]);
     expect(chairs).toMatchObject({ statusKey: 'converted', ownerId: null, contact: { name: 'Ravi', phone, organisation: { name: 'Ravi Stores' }, customer: { customerName: expect.any(String) } }, shop: { companyId: target } });
     expect(chairs.budget?.toString()).toBe('45000');
     expect(chairs.id).not.toBe(first.id);

@@ -5,6 +5,7 @@ const MAX_ITEMS = 200;
 const key = z.string().min(1).max(100);
 const keyList = z.array(key).max(MAX_ITEMS);
 const filterScalar = z.union([z.string().max(500), z.number(), z.boolean(), z.null()]);
+const savedViews = z.array(z.strictObject({ name: z.string().trim().min(1).max(60), filters: z.record(key, filterScalar) })).max(20);
 
 // Strict: preferences are personal UI state only, so any key outside this list
 // (e.g. an attempt to toggle modules or mandatory fields) is rejected.
@@ -20,7 +21,9 @@ export const userPreferencesSchema = z.strictObject({
   pinned: keyList.optional(),
   order: keyList.optional(),
   /** Filters of a list, kept under a name. */
-  savedViews: z.array(z.strictObject({ name: z.string().trim().min(1).max(60), filters: z.record(key, filterScalar) })).max(20).optional(),
+  savedViews: savedViews.optional(),
+  /** The same for the other lists of an app that has several, such as the deals beside the leads. */
+  moreViews: z.partialRecord(z.enum(['deals', 'people', 'organisations']), savedViews).optional(),
 });
 
 /** Personal display overrides only; currency and statutory formats are tenant policy. */

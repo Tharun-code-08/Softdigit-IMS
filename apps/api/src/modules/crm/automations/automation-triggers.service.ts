@@ -115,8 +115,8 @@ export class AutomationTriggers {
       return is.length ? { is, sourceKey: `event:${id}`, leadId: event.leadId, at: event.createdAt, runId: event.runId } : null;
     }
     if (table === 'crm_deal_events') {
-      const event = await tx.crmDealEvent.findUniqueOrThrow({ where: { id }, include: { deal: { select: { leadId: true } } } });
-      if (!event.deal.leadId) return null;
+      const event = await tx.crmDealEvent.findUniqueOrThrow({ where: { id }, include: { deal: { select: { leadId: true, deletedAt: true } } } });
+      if (!event.deal.leadId || event.deal.deletedAt) return null;
       const is: News['is'] = [];
       if (event.type === 'STAGE') is.push({ type: 'deal_stage', to: event.stageKey });
       const quotation = event.type === 'QUOTATION' ? QUOTATION_NEWS[String((event.data as { state?: string }).state)] : undefined;
@@ -144,7 +144,7 @@ export class AutomationTriggers {
     if (!news.is.some((one) => one.type === type && (!to || one.to === to))) return;
     // Nothing from before it was switched on.
     if (news.at < new Date(automation.activeSince!)) return;
-    const lead = await tx.crmLead.findFirst({ where: { id: news.leadId, companyId }, include: LEAD_FOR_RUN });
+    const lead = await tx.crmLead.findFirst({ where: { id: news.leadId, companyId, deletedAt: null }, include: LEAD_FOR_RUN });
     if (!lead) return;
     // A closed lead is left alone, except by what waits for exactly that status.
     if (lead.statusKind === CrmStatusKind.CLOSED && !(type === 'status_changed' && news.is.some((one) => one.to === lead.statusKey))) return;
@@ -174,7 +174,7 @@ export class AutomationTriggers {
   private async late(companyId: string, on: Automation[], version: number, now: Date): Promise<void> {
     for (const automation of on.filter((one) => one.trigger.type === 'follow_up_late')) {
       const since = new Date(Math.max(new Date(automation.activeSince!).getTime(), now.getTime() - TOO_LATE));
-      const rows = await this.prisma.crmActivity.findMany({ where: { companyId, type: 'FOLLOW_UP', doneAt: null, dueAt: { gte: since, lte: now } }, take: 500, orderBy: { dueAt: 'asc' } });
+      const rows = await this.prisma.crmActivity.findMany({ where: { companyId, type: 'FOLLOW_UP', doneAt: null, dueAt: { gte: since, lte: now }, lead: { deletedAt: null } }, take: 500, orderBy: { dueAt: 'asc' } });
       for (const row of rows) {
         await this.prisma.$transaction((tx) => this.start(tx, companyId, automation, version, { is: [{ type: 'follow_up_late' }], sourceKey: `late:${row.id}:${row.dueAt!.getTime()}`, leadId: row.leadId, at: now, runId: row.runId }));
       }
@@ -189,8 +189,8 @@ export class AutomationTriggers {
     const day = today.toISOString().slice(0, 10);
     for (const automation of reached) {
       const rows = automation.trigger.to === 'expected_on'
-        ? (await this.prisma.crmDeal.findMany({ where: { companyId, stageKind: CrmStageKind.OPEN, expectedOn: today, leadId: { not: null } }, take: 500, select: { id: true, leadId: true } })).map((one) => ({ leadId: one.leadId!, dealId: one.id as string | undefined }))
-        : (await this.prisma.crmLead.findMany({ where: { companyId, neededBy: today, statusKind: { in: [CrmStatusKind.NEW, CrmStatusKind.WORKING, CrmStatusKind.QUALIFIED] } }, take: 500, select: { id: true } })).map((one) => ({ leadId: one.id, dealId: undefined }));
+        ? (await this.prisma.crmDeal.findMany({ where: { companyId, deletedAt: null, stageKind: CrmStageKind.OPEN, expectedOn: today, leadId: { not: null } }, take: 500, select: { id: true, leadId: true } })).map((one) => ({ leadId: one.leadId!, dealId: one.id as string | undefined }))
+        : (await this.prisma.crmLead.findMany({ where: { companyId, deletedAt: null, neededBy: today, statusKind: { in: [CrmStatusKind.NEW, CrmStatusKind.WORKING, CrmStatusKind.QUALIFIED] } }, take: 500, select: { id: true } })).map((one) => ({ leadId: one.id, dealId: undefined }));
       for (const { leadId, dealId } of rows) {
         await this.prisma.$transaction((tx) => this.start(tx, companyId, automation, version, { is: [{ type: 'date_reached', to: automation.trigger.to }], sourceKey: `date:${automation.trigger.to}:${dealId ?? leadId}:${day}`, leadId, dealId, at: now }));
       }

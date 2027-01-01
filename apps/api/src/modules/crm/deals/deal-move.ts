@@ -32,8 +32,8 @@ export async function skipped(tx: Tx, deal: CrmDeal, stage: Stage): Promise<stri
 }
 
 /** Closes the request a deal is waiting on, when the deal goes somewhere else. */
-async function dropRequest(tx: Tx, deal: CrmDeal): Promise<void> {
-  if (deal.approvalId) await tx.approvalRequest.updateMany({ where: { id: deal.approvalId, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.REJECTED, rejectedAt: new Date(), rejectionReason: 'The deal was moved' } });
+export async function dropRequest(tx: Tx, deal: CrmDeal, why = 'The deal was moved'): Promise<void> {
+  if (deal.approvalId) await tx.approvalRequest.updateMany({ where: { id: deal.approvalId, status: ApprovalStatus.PENDING }, data: { status: ApprovalStatus.REJECTED, rejectedAt: new Date(), rejectionReason: why } });
 }
 
 /** Puts a deal into a stage. Every move goes through here: by hand, by approval and by an order. */

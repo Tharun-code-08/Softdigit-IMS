@@ -1,15 +1,15 @@
 import { CrmStatusKind, type CrmLead, type Prisma } from '@prisma/client';
-import { originRunId } from '../automations/automation-origin';
+import { heardAlready, originRunId } from '../automations/automation-origin';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { FACT_RULE, isQualified, statusAfter, statusOf, type Answers, type LeadFact } from './lead-status';
 
 type Tx = Prisma.TransactionClient;
 export type EventData = Prisma.InputJsonObject;
 
-/** Reads the lead and keeps others from changing it until the transaction ends. */
+/** Reads the lead and keeps others from changing it until the transaction ends. Null for one that is gone or in the Bin. */
 export async function lockLead(tx: Tx, id: string): Promise<CrmLead | null> {
   await tx.$queryRaw`SELECT 1 FROM crm_leads WHERE id = ${id}::uuid FOR UPDATE`;
-  return tx.crmLead.findUnique({ where: { id } });
+  return tx.crmLead.findFirst({ where: { id, deletedAt: null } });
 }
 
 let last = 0;
@@ -17,7 +17,7 @@ let last = 0;
 const nextMoment = () => new Date((last = Math.max(Date.now(), last + 1)));
 
 export function addEvent(tx: Tx, lead: Pick<CrmLead, 'id' | 'companyId'>, type: string, actorId: string | null, more: { fromStatusKey?: string; toStatusKey?: string; rule?: string; data?: EventData } = {}) {
-  return tx.crmLeadEvent.create({ data: { companyId: lead.companyId, leadId: lead.id, type, actorId, createdAt: nextMoment(), runId: originRunId(), ...more } });
+  return tx.crmLeadEvent.create({ data: { companyId: lead.companyId, leadId: lead.id, type, actorId, createdAt: nextMoment(), runId: originRunId(), ...heardAlready(), ...more } });
 }
 
 /** Writes a status and its event. Every change of a status goes through here. */

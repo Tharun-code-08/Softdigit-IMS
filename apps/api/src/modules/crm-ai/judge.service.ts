@@ -43,10 +43,10 @@ export class CrmJudgeService {
   ) {}
 
   async sweep(now = new Date()): Promise<void> {
-    const companies = await TenantContext.runWithSystemAccess(async () => await this.prisma.crmLead.groupBy({ by: ['companyId'], where: { aiDueAt: { lte: now } } }));
+    const companies = await TenantContext.runWithSystemAccess(async () => await this.prisma.crmLead.groupBy({ by: ['companyId'], where: { deletedAt: null, aiDueAt: { lte: now } } }));
     for (const { companyId } of companies) {
       await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
-        const due = await this.prisma.crmLead.findMany({ where: { companyId, aiDueAt: { lte: now } }, orderBy: { aiDueAt: 'asc' }, take: PER_TURN, select: { id: true, companyId: true } });
+        const due = await this.prisma.crmLead.findMany({ where: { companyId, deletedAt: null, aiDueAt: { lte: now } }, orderBy: { aiDueAt: 'asc' }, take: PER_TURN, select: { id: true, companyId: true } });
         for (const lead of due) await this.take(lead, now).catch((error: unknown) => this.logger.warn(`Lead ${lead.id} was not judged: ${error instanceof Error ? error.message : String(error)}`));
       });
     }
@@ -65,7 +65,7 @@ export class CrmJudgeService {
     const { document: setup } = await this.setups.live(companyId);
     if (!setup.features.aiScore || !(await this.modules.isEnabled(companyId, null, 'crm')) || (await isCompanySuspended(this.prisma, companyId))) return null;
     const lead = await this.prisma.crmLead.findFirst({
-      where: { id, companyId, statusKind: { in: [...OPEN] } },
+      where: { id, companyId, deletedAt: null, statusKind: { in: [...OPEN] } },
       select: { shopId: true, need: true, budget: true, neededBy: true, answers: true, contact: { select: { organisation: { select: { gstin: true } } } } },
     });
     if (!lead) return null;

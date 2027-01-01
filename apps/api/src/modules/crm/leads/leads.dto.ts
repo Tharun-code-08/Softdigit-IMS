@@ -73,6 +73,10 @@ export class SetStatusDto {
   @ApiProperty() @IsString() @MaxLength(40) statusKey!: string;
   @ApiPropertyOptional({ description: 'Needed when the status closes the lead' }) @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) reason?: string;
 }
+export class LabelLeadDto {
+  @ApiProperty() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(40) label!: string;
+  @ApiPropertyOptional({ description: 'True takes it off' }) @IsOptional() @IsBoolean() off?: boolean;
+}
 export class PermissionDto {
   @ApiProperty({ type: [AgreedDto] }) @IsArray() @ArrayMaxSize(15) @ValidateNested({ each: true }) @Type(() => AgreedDto) agreed!: AgreedDto[];
   @ApiProperty({ description: 'False when the person wants no more' }) @IsBoolean() given!: boolean;

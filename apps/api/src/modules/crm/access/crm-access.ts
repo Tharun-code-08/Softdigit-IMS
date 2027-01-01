@@ -54,8 +54,10 @@ export const unassigned = (companyId: string): Prisma.CrmLeadWhereInput => ({
   NOT: { owner: { memberships: { some: { companyId, status: MembershipStatus.ACTIVE } } } },
 });
 
-/** The leads this person may see. */
-export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
+/** The leads this person may see. Never one in the Bin: whoever reads leads without this rule stands in `bin-readers.spec.ts`. */
+export const visibleLeads = (scope: CrmScope): Prisma.CrmLeadWhereInput => ({ ...theirLeads(scope), deletedAt: null });
+
+function theirLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
   if (scope.company) return { companyId: scope.companyId };
   const shops = scope.shopIds.length > 0 ? scope.shopIds : [NO_SHOP];
   return {
@@ -67,10 +69,11 @@ export function visibleLeads(scope: CrmScope): Prisma.CrmLeadWhereInput {
 
 /** The deals this person may see: the rule for leads, on the deal's own shop and owner. */
 export function visibleDeals(scope: CrmScope): Prisma.CrmDealWhereInput {
-  if (scope.company) return { companyId: scope.companyId };
+  if (scope.company) return { companyId: scope.companyId, deletedAt: null };
   const shops = scope.shopIds.length > 0 ? scope.shopIds : [NO_SHOP];
   return {
     companyId: scope.companyId,
+    deletedAt: null,
     shopId: { in: shops },
     OR: [{ ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, unownedDeal(scope.companyId), ...(scope.seenShopIds.length > 0 ? [{ shopId: { in: scope.seenShopIds } }] : [])],
   };
@@ -96,8 +99,11 @@ export const unownedPeriod = (companyId: string): Prisma.CrmPeriodWhereInput => 
   NOT: { owner: { memberships: { some: { companyId, status: MembershipStatus.ACTIVE } } } },
 });
 
-/** Contacts and organisations are seen through the leads. */
-export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => ({ companyId: scope.companyId, leads: { some: visibleLeads(scope) } });
+/** Contacts and organisations are seen through the leads, also through one in the Bin: only the enquiry was deleted, not the person. */
+export const visibleContacts = (scope: CrmScope): Prisma.CrmContactWhereInput => ({ companyId: scope.companyId, leads: { some: theirLeads(scope) } });
+
+/** What is in the Bin of the shops this person manages. The same condition fits leads and deals. */
+export const binned = (scope: CrmScope) => ({ companyId: scope.companyId, deletedAt: { not: null }, ...(scope.company ? {} : { shopId: { in: scope.managedShopIds } }) });
 
 /** Whether the person gives this shop's leads to others. */
 export const managesShop = (scope: CrmScope, shopId: string | null): boolean => scope.company || (shopId !== null && scope.managedShopIds.includes(shopId));
