@@ -56,7 +56,7 @@ import { bootstrapSession, CONFIRM_WITHIN_MS, loginWithCredentials, logoutSessio
 import { useAccessStore } from '@/store/accessStore';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { isLocked, useLockStore } from '@/store/lockStore';
-import { useWorkingShopStore } from '@/store/workingShopStore';
+import { currentChoice, useWorkingShopStore } from '@/store/workingShopStore';
 
 /** A token as the server makes it: only its end can be read. */
 const tokenThatEnds = (inSeconds: number, name: string) => `${name}.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + inSeconds, name }))}.sign`;
@@ -150,7 +150,7 @@ describe('the app opens', () => {
     h.stored.set('working-shop:A:u1', JSON.stringify({ shopId: 'town', across: false }));
     await bootstrapSession();
     expect(auth()).toMatchObject({ initialized: true, isUnconfirmed: true, user: ravi, accessToken: RUN_OUT });
-    expect(useWorkingShopStore.getState().choice).toEqual({ shopId: 'town', across: false });
+    expect(currentChoice(ravi)).toEqual({ shopId: 'town', across: false });
     expect(await at(RENEWAL)).toMatchObject({ body: { refreshToken: 'kept-refresh' } });
   });
 
@@ -350,7 +350,7 @@ describe('somebody who is another one by now', () => {
     const page = watch(api.get('/products'));
     const atOpening: unknown[] = [];
     const stop = useAuthStore.subscribe(({ user }) => {
-      if (user?.companyId === 'B') atOpening.push(queryClient.getQueryCache().getAll().length, useWorkingShopStore.getState().choice?.shopId);
+      if (user?.companyId === 'B') atOpening.push(queryClient.getQueryCache().getAll().length, currentChoice(user)?.shopId);
     });
     (await at(RENEWAL)).answer(ok(session('new', { ...ravi, companyId: 'B' })));
     await settle();

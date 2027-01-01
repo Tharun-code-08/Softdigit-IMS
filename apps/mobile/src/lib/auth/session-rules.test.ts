@@ -7,13 +7,15 @@ const ravi: AuthUser = { id: 'u1', email: null, name: 'Ravi', role: 'SALES', sho
 describe('whose session it is', () => {
   it('tells persons and companies apart, and nobody from everybody', () => {
     expect(new Set([ownerOf(ravi), ownerOf({ ...ravi, companyId: 'B' }), ownerOf({ ...ravi, id: 'u2' }), ownerOf({ ...ravi, companyId: null }), ownerOf(null)]).size).toBe(5);
-    expect(ownerOf({ ...ravi, role: 'OWNER' })).toBe(ownerOf(ravi));
+    const promoted: AuthUser = { ...ravi, role: 'OWNER' };
+    expect(ownerOf(promoted)).toBe(ownerOf(ravi));
   });
 });
 
 describe('what a renewal has changed', () => {
   it('is nothing when only the order differs, or what gives no right', () => {
-    expect(hasOtherRights(ravi, { ...ravi, name: 'Ravi K', permissions: ['b', 'a'], shops: [...(ravi.shops ?? [])].reverse() })).toBe(false);
+    const renamed: AuthUser = { ...ravi, name: 'Ravi K', permissions: ['b', 'a'], shops: [...(ravi.shops ?? [])].reverse() };
+    expect(hasOtherRights(ravi, renamed)).toBe(false);
   });
 
   it.each([
