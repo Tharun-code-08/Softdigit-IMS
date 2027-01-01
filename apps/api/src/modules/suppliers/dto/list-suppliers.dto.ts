@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString } from 'class-validator';
 import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
+import { QueryFlag } from '../../../common/dto/query-flag.decorator';
 import { CustomFieldFilterProperty } from '../../../common/config/custom-field-values';
 
 export class ListSuppliersDto extends CursorPageDto {
@@ -15,12 +15,7 @@ export class ListSuppliersDto extends CursorPageDto {
 
   @ApiPropertyOptional({ default: undefined })
   @IsOptional()
-  @Transform(({ value }) => {
-    if (typeof value === 'boolean') return value;
-    if (value === 'true' || value === '1') return true;
-    if (value === 'false' || value === '0') return false;
-    return undefined;
-  })
+  @QueryFlag()
   @IsBoolean()
   is_active?: boolean;
 }

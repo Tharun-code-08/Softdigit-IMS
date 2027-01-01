@@ -1,7 +1,8 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { TaxPreference } from '@prisma/client';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { QueryFlag } from '../../../common/dto/query-flag.decorator';
 import { ALLOWED_GST_RATES } from '../../../common/utils/gst-engine';
 
 /** Query of the Compliance "Product tax" list. */
@@ -14,7 +15,7 @@ export class ListProductTaxDto {
 
   @ApiPropertyOptional({ description: 'Only products with no HSN code (e-invoices and e-way bills refuse such lines)' })
   @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @QueryFlag()
   @IsBoolean()
   missingHsn?: boolean;
 
