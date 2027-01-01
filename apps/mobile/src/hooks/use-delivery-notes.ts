@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { QUERY_STALE_TIME } from '@/lib/constants';
@@ -66,6 +67,7 @@ export function useDeliveryNote(id: string) {
     queryKey: dnKeys.detail(id),
     queryFn: () => readDeliveryNote(id),
     enabled: !!id,
+    subscribed: useInFront(dnKeys.detail(id)),
   });
 }
 

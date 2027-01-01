@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { api, setStepUpHandler } from '@/api/client';
 import { getDeviceId } from '@/lib/device-id';
 import { unwrapData } from '@/lib/envelope';
+import { NotSentError } from '@/lib/errors';
 import { createStepUpKey, forgetStepUpKey, hasStepUpKey, signWithStepUpKey } from '@/lib/auth/step-up-key';
 import { errorCode, keptPass, stepUpMessage, type StepUpPass } from '@/lib/auth/step-up-rules';
 import { lockShowing } from '@/lib/auth/app-lock-rules';
@@ -95,6 +96,7 @@ export function obtainStepUpPass({ fresh = false }: { fresh?: boolean } = {}): P
  * from a code. Best effort: without a key the person confirms with a code.
  */
 export async function registerStepUpKey(userId: string, pass?: string): Promise<void> {
+  let isMade = false;
   try {
     if (!pass && (await hasStepUpKey(userId))) {
       const options = unwrapData<{ deviceKey?: boolean }>((await api.get('/me/step-up')).data);
@@ -102,9 +104,11 @@ export async function registerStepUpKey(userId: string, pass?: string): Promise<
     }
     const publicKey = await createStepUpKey(userId);
     if (!publicKey) return;
+    isMade = true;
     await api.post('/me/step-up/key', { publicKey }, pass ? { headers: { 'X-Step-Up': pass } } : undefined);
-  } catch {
-    await forgetStepUpKey(userId);
+  } catch (error) {
+    // The phone opened another company while it asked about the key it has: nobody has refused that one. A new one that did not arrive goes.
+    if (isMade || !(error instanceof NotSentError)) await forgetStepUpKey(userId);
   }
 }
 

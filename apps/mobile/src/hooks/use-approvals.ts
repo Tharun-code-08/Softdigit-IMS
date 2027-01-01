@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { approvalKeys, notificationKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { boxParams, type ApprovalBox, type ApprovalComment, type ApprovalRequest, type DecidedStatus } from '@/lib/approval-rules';
 
@@ -20,12 +21,17 @@ export function useApprovalList(box: ApprovalBox, decided: DecidedStatus, enable
   });
 }
 
-/** How many requests wait on the signed-in person. Refreshed when the app comes to the front and every 60 s. */
+/**
+ * How many requests wait on the signed-in person. Read when a page that shows it, or the app, comes to the front, when the number at the bell
+ * changes and when a push arrives (hooks/use-notifications), and never by the clock.
+ */
 export function useApprovalCount(enabled = true) {
   return useQuery({
     queryKey: approvalKeys.count(),
     enabled,
-    refetchInterval: 60_000,
+    subscribed: useInFront(),
+    // Coming to the front is told twice, by the page and by its address.
+    staleTime: 5_000,
     queryFn: async () => Number(unwrapData<{ count?: number }>((await api.get('/approvals/count/pending')).data)?.count ?? 0),
   });
 }
@@ -35,6 +41,7 @@ export function useApproval(id: string | undefined) {
   return useQuery({
     queryKey: approvalKeys.detail(id ?? ''),
     enabled: !!id,
+    subscribed: useInFront(approvalKeys.detail(id ?? '')),
     queryFn: async () => unwrapData<ApprovalRequest>((await api.get(`/approvals/${id}`)).data),
   });
 }
@@ -43,6 +50,7 @@ export function useApprovalComments(id: string | undefined) {
   return useQuery({
     queryKey: approvalKeys.comments(id ?? ''),
     enabled: !!id,
+    subscribed: useInFront(approvalKeys.comments(id ?? '')),
     queryFn: async () => {
       const list = unwrapData<unknown>((await api.get(`/approvals/${id}/comments`)).data);
       return (Array.isArray(list) ? list : []) as ApprovalComment[];

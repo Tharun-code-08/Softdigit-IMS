@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import type { DamageBody } from '@/lib/damage-form';
@@ -76,7 +77,7 @@ export function useDamagedStockList({ shopId, search }: { shopId?: string; searc
 export const readDamagedStock = async (id: string): Promise<DamagedStock> => toDamage(unwrapData((await api.get(`/damaged-stock/${id}`)).data));
 
 export function useDamagedStock(id: string) {
-  return useQuery({ queryKey: damageKeys.detail(id), queryFn: () => readDamagedStock(id), enabled: !!id });
+  return useQuery({ queryKey: damageKeys.detail(id), queryFn: () => readDamagedStock(id), enabled: !!id, subscribed: useInFront(damageKeys.detail(id)) });
 }
 
 /** Saves a draft; the key makes a retry return the report it already made. */

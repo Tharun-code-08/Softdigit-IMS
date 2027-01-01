@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { unwrapData } from '@/lib/envelope';
@@ -55,7 +56,7 @@ export function useMaterialRequestList({ shopId, status, search }: { shopId?: st
 export const readMaterialRequest = async (id: string): Promise<MaterialRequest> => unwrapData<MaterialRequest>((await api.get(`/material-requests/${id}`)).data);
 
 export function useMaterialRequest(id: string) {
-  return useQuery({ queryKey: mrKeys.detail(id), queryFn: () => readMaterialRequest(id), enabled: !!id });
+  return useQuery({ queryKey: mrKeys.detail(id), queryFn: () => readMaterialRequest(id), enabled: !!id, subscribed: useInFront(mrKeys.detail(id)) });
 }
 
 /** Who a request can be sent to: the company's other active members. */

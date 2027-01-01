@@ -21,6 +21,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |
 | The spinner over a list | Turns only after a pull (`usePulled`), not each time the list is read again by itself |
 | The titles of a section | `sectionLayout({ index, new, id })` |
+| A list that can be long | The same `renderItem` each time: `useCallback`, or a function outside the page. Then only rows that have changed are drawn again (`(tabs)/products/index`) |
 
 ## A form
 
@@ -108,6 +109,8 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 </RecordPage>
 ```
 
+- The hook of a record reads it with `subscribed: useInFront(xKeys.detail(id))`, its own key (`hooks/use-in-front`): behind another page it is not asked for again until it is back in front. `usePagedList` does
+  so by itself. Where a form is drawn from a record that was read anew (`isAnew`), it stays subscribed.
 - A step is not queued. Without a signal it is refused, and one is on its way at a time.
 - After a failure the record is read again. `stands` says what became of it: `done` as asked, `other` when it is over but not as asked, `open` when it is as before.
   Where something is typed, such as counted cash or serial numbers, it compares that and who did it (`submittedAs`, `closedAs`, `fulfilledWith`), or else a colleague's

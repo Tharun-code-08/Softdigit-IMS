@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { unwrapData } from '@/lib/envelope';
 import { BADGE_POLL_MS, type SupportConversation, type SupportMessage, type SupportUnread } from '@/lib/support-chat';
 
@@ -25,9 +26,9 @@ export const supportApi = {
 export const SUPPORT_UNREAD_KEY = ['support', 'unread'] as const;
 
 /**
- * Whether support chat is on for this workspace, and the unread replies for the More tab badge. Not persisted to
- * disk (only the keys listed in the root layout are), and holds no message text.
+ * Whether support chat is on for this workspace, and the unread replies for the More tab badge, while a page that shows
+ * them is in front. Not persisted to disk (lib/persisted-keys), and holds no message text.
  */
 export function useSupportUnread() {
-  return useQuery({ queryKey: SUPPORT_UNREAD_KEY, queryFn: supportApi.unread, refetchInterval: BADGE_POLL_MS, staleTime: 30_000, retry: false });
+  return useQuery({ queryKey: SUPPORT_UNREAD_KEY, queryFn: supportApi.unread, subscribed: useInFront(), refetchInterval: BADGE_POLL_MS, staleTime: 30_000, retry: false });
 }

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useShopScope } from '@/hooks/use-shop-scope';
@@ -104,6 +105,7 @@ export function useEwayBill(id: string, shopId?: string) {
     queryKey: ewayKeys.detail(id),
     queryFn: () => readEwayBill(id, shopId),
     enabled: !!id,
+    subscribed: useInFront(ewayKeys.detail(id)),
   });
 }
 

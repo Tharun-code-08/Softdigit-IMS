@@ -79,7 +79,7 @@ export function PhoneSwitches({ stored }: { stored: PhoneSwitch[] }) {
           }}
           onCancel={() => setSaving(false)}
         >
-          <p className="text-sm text-slate-700">Phones hide what is switched off the next time they check.</p>
+          <p className="text-sm text-slate-700">Phones hide what is switched off within 5 minutes, or at once when the app is opened again.</p>
         </ReasonedAction>
       )}
     </Section>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -76,6 +76,8 @@ export default function ProductsScreen() {
     }
   }
 
+  // The same one each time, as the list can be long (components/PagedList).
+  const drawRow = useCallback((product: Product) => <ProductRow product={product} shopId={listShopId || undefined} />, [listShopId]);
   const addNew = () => router.push('/products/new' as Href);
   const { total } = list;
   return (
@@ -94,7 +96,7 @@ export default function ProductsScreen() {
             empty={{ icon: 'cube-outline', title: 'No products yet', message: canAdd ? 'Add your first product, or scan its barcode.' : 'Products added by your team appear here.', ...(canAdd ? { actionLabel: 'New product', onAction: addNew } : {}) }}
             isFiltered={isFiltered}
             onShowAll={showAll}
-            renderItem={(product) => <ProductRow product={product} shopId={listShopId || undefined} />}
+            renderItem={drawRow}
           >
             <View style={styles.toolbar}>
               <SearchBar initial={asked.search ?? ''} placeholder="Search products…" onSearch={(search) => change({ search: search.trim() })} style={styles.search} />

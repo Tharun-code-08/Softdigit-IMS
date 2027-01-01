@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
-import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePulled } from '@/hooks/use-pulled';
-import { PAGE_SIZE } from '@/lib/constants';
+import { LIST_KEPT_MS, PAGE_SIZE } from '@/lib/constants';
 import { describeError } from '@/lib/errors';
 import { listQuery, listView, mergeRows, nextPageAt, readPage, type ListFilters, type ListView, type PageAt } from '@/lib/paged';
 
@@ -55,13 +56,18 @@ export type PagedList<T> = {
   refresh: () => void;
 };
 
-/** A list from the server, page by page to the very end (show it with components/PagedList). */
+/** A list from the server, page by page to the very end (show it with components/PagedList). Behind another page it is not read again until it is back in front. */
 export function usePagedList<T>(options: PagedListOptions<T>): PagedList<T> {
   const { queryKey, path, params, pagedParams, paged = true, pageSize = PAGE_SIZE, sizeParam = 'limit', map, rowId, enabled = true, staleTime, refetchInterval = false } = options;
+  // A whole list has no next page: it must not be taken for the first page of the same list once the server has pages.
+  const key = paged ? queryKey : [...queryKey, 'whole'];
+  const isInFront = useInFront(key);
+  // What leaves the memory within minutes after its last page (HR, lib/query-client) stays in use behind another page too, or one would come back to an empty list.
+  const leavesSoon = (useQueryClient().getQueryDefaults(queryKey).gcTime ?? LIST_KEPT_MS) < LIST_KEPT_MS;
   const query = useInfiniteQuery({
-    // A whole list has no next page: it must not be taken for the first page of the same list once the server has pages.
-    queryKey: paged ? queryKey : [...queryKey, 'whole'],
+    queryKey: key,
     enabled,
+    subscribed: isInFront || leavesSoon,
     ...(staleTime !== undefined ? { staleTime } : {}),
     refetchInterval,
     initialPageParam: null as PageAt,

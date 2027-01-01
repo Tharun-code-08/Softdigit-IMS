@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { supplierBillKeys } from '@/hooks/use-supplier-bills';
@@ -56,7 +57,7 @@ export function useSupplierReturnList({ shopId, search }: { shopId?: string; sea
 export const readSupplierReturn = async (id: string): Promise<SupplierReturn> => unwrapData<SupplierReturn>((await api.get(`/returns/supplier/${id}`)).data);
 
 export function useSupplierReturn(id: string) {
-  return useQuery({ queryKey: srKeys.detail(id), queryFn: () => readSupplierReturn(id), enabled: !!id });
+  return useQuery({ queryKey: srKeys.detail(id), queryFn: () => readSupplierReturn(id), enabled: !!id, subscribed: useInFront(srKeys.detail(id)) });
 }
 
 export type SupplierReturnBody = {

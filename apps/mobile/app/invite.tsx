@@ -7,6 +7,7 @@ import { GoogleButton } from '@/components/GoogleButton';
 import { acceptInvite, getInvitePreview, joinInvite, type InvitePreview } from '@/lib/session';
 import { requestSignOut } from '@/components/SignOutSheet';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { describeError, NotSentError } from '@/lib/errors';
 import { clearPendingInvite, savePendingInvite } from '@/lib/auth/pending-invite';
 import { inviteView, newPasswordProblem, PASSWORD_HELP, validInviteToken } from '@/lib/auth/invite-rules';
 import { roleLabel } from '@/lib/auth/workspace-rules';
@@ -38,6 +39,11 @@ export default function InviteScreen() {
     }
     let active = true;
     getInvitePreview(token)
+      .catch((err) => {
+        // The sign-in of this phone has ended while it waited. An invitation is read without one too.
+        if (err instanceof NotSentError) return getInvitePreview(token);
+        throw err;
+      })
       .then((p) => {
         if (!active) return;
         setPreview(p);
@@ -45,7 +51,10 @@ export default function InviteScreen() {
       })
       .catch((err) => {
         if (!active) return;
-        void clearPendingInvite();
+        // Only a refusal of the invitation says that it is over. After no answer, too many tries (429) or in a version that is too old (426) it is
+        // there when the app is opened again.
+        const { status } = describeError(err);
+        if (status !== undefined && status < 500 && status !== 426 && status !== 429) void clearPendingInvite();
         setProblem(getApiErrorMessage(err, 'This invitation has expired or was already used. Ask for a new one.'));
       });
     return () => {

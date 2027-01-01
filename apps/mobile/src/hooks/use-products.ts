@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
@@ -181,6 +182,7 @@ export function useProduct(id: string) {
     queryKey: productKeys.detail(id),
     queryFn: () => fetchProduct(id),
     enabled: !!id,
+    subscribed: useInFront(productKeys.detail(id)),
   });
 }
 

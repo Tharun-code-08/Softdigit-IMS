@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
 import { HrOnlyScreen } from '@/components/HrOnlyScreen';
+import { OpeningScreen } from '@/components/OpeningScreen';
 import { HrCodeWindow } from '@/components/hr/HrCodeWindow';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
@@ -90,6 +91,7 @@ function useQueuedDocumentSync() {
 export default function AppLayout() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
+  const isUnconfirmed = useAuthStore((s) => s.isUnconfirmed);
   const staffCompanyId = useAccessStore((s) => s.staffCompanyId);
   useQueryLifecycle();
 
@@ -98,6 +100,8 @@ export default function AppLayout() {
   }
   // A set-up step is pending: the server refuses the workspace until it is done.
   if (needsSetup(user)) {
+    // It can be done by now, and the pages of the set-up do not look again.
+    if (isUnconfirmed) return <OpeningScreen />;
     return <Redirect href={setupRoute(user?.onboardingStage) as Href} />;
   }
   // A staff login: the server refuses everything here, so no page is shown.

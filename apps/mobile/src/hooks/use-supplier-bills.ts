@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { billToPay } from '@/lib/documents/bill-lines';
 import type { BillOwed, ExpenseBillBody, ReceiptBillBody } from '@/lib/documents/supplier-bill-form';
@@ -94,7 +95,7 @@ export function useSupplierBillList({ shopId, status, search }: { shopId?: strin
 export const readSupplierBill = async (id: string): Promise<SupplierBill> => toSupplierBill(unwrapData((await api.get(`/supplier-bills/${id}`)).data));
 
 export function useSupplierBill(id: string) {
-  return useQuery({ queryKey: supplierBillKeys.detail(id), queryFn: () => readSupplierBill(id), enabled: !!id });
+  return useQuery({ queryKey: supplierBillKeys.detail(id), queryFn: () => readSupplierBill(id), enabled: !!id, subscribed: useInFront(supplierBillKeys.detail(id)) });
 }
 
 export type BillAccount = { id: string; code: string; name: string; rootType: 'EXPENSE' | 'ASSET'; accountType: string | null };

@@ -7,6 +7,9 @@ export const QUERY_STALE_TIME = {
   lists: 30_000,
 } as const;
 
+/** Lists, searches and filters leave the memory this long after the last page that showed them (other times: lib/query-client). */
+export const LIST_KEPT_MS = 30 * 60_000;
+
 export const PDF = {
   POLL_INTERVAL: 2_000,
   MAX_WAIT: 60_000,
