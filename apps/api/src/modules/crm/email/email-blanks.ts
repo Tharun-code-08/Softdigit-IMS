@@ -10,6 +10,9 @@ export function unknownBlanks(text: string): string[] {
   return [...new Set(unknown)];
 }
 
+/** Every blank of a text, in small letters, each once. */
+export const blanksOf = (text: string): string[] => [...new Set([...text.matchAll(BLANK)].map((one) => one[1]!.trim().toLowerCase()))];
+
 /** The text with its blanks filled in. One that nothing is known for stays empty, without the space it would leave. */
 export function fillBlanks(text: string, values: Record<EmailBlank, string>): string {
   return text.replace(BLANK, (all, typed: string) => values[typed.trim().toLowerCase() as EmailBlank] ?? all).replace(/[^\S\n]+([,.!?])/g, '$1').replace(/[^\S\n]{2,}/g, ' ');

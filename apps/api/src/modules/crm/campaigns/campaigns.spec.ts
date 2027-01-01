@@ -28,6 +28,11 @@ describe('campaign words', () => {
 });
 
 describe('a group of customers', () => {
+  it('of open leads may be everybody, and reads no field that can be hidden', () => {
+    expect(readSegment({ of: 'leads', all: [] })).toEqual({ of: 'leads', all: [] });
+    expect(readSegment({ of: 'leads', all: [{ kind: 'added', days: 30 }] })).toEqual({ of: 'leads', all: [{ kind: 'added', days: 30, not: false }] });
+    for (const wrong of [{ of: 'people', all: [] }, { of: 'leads', all: [{ kind: 'budget', atLeast: 1 }] }, { of: 'leads', all: [{ kind: 'bought', days: 90 }] }, { of: 'leads', all: [{ kind: 'source', anyOf: ["x' OR 1=1"] }] }]) expect(() => readSegment(wrong)).toThrow(BadRequestException);
+  });
   it('takes only conditions from the list', () => {
     expect(readSegment({ all: [{ kind: 'bought', days: 90 }] })).toEqual({ all: [{ kind: 'bought', category: '', days: 90, not: false }] });
     for (const wrong of [{}, { all: [] }, { all: [{ kind: 'sql', text: 'true' }] }, { all: [{ kind: 'bought', days: 0 }] }, { all: [{ kind: 'field', key: "x' OR 1=1", anyOf: ['a'] }] }, { all: [{ kind: 'city', anyOf: [] }] }, { all: [{ kind: 'spent', atLeast: 1, days: 1 }], more: 1 }]) {

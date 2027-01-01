@@ -75,6 +75,8 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'PublicLeadsController.submit': 'system',
   'PublicAccountDeletionController.start': 'system',
   'PublicAccountDeletionController.confirm': 'system',
+  'PublicMailStopController.page': 'system',
+  'PublicMailStopController.stop': 'system',
   'PublicMetaController.receive': 'system',
   'PublicMetaController.verify': 'none',
   'PublicPlansController.plans': 'system',

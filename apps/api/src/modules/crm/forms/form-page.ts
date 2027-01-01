@@ -79,6 +79,13 @@ ${(asks === 'solved' ? YES_NO : STARS).map(({ value, label }) => `<label class="
 </form>`);
 }
 
+/** One button: the emails stop only when somebody presses it. */
+export const sendStopPage = (res: Response, company: string) =>
+  send(res, 200, 'en', 'No more emails', () => `
+<h1>No more offers by email?</h1>
+<p>${escapeHtml(company)} will send you no more offers by email. You still get bills and answers to your questions.</p>
+<form method="post"><button type="submit">Stop these emails</button></form>`);
+
 /**
  * Shows a conditional question only while its answer is chosen, without any script. Only positions go into the style,
  * never the company's words. A browser that cannot do this shows the question always, and the server ignores it.
