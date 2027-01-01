@@ -663,7 +663,10 @@ const WRONG = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(
     await asHr(shop, (hr) => logins.unblock(hr, id));
     await asHr(shop, (hr) => logins.reset(hr, id));
     const lines = await prisma.hrHistory.findMany({ where: { employeeId: id }, orderBy: { createdAt: 'asc' } });
-    expect(lines.map((line) => line.action)).toEqual(['LOGIN_INVITED', 'LOGIN_CODE_SHOWN', 'LOGIN_JOINED', 'LOGIN_CODE_USED', 'LOGIN_BLOCKED', 'LOGIN_UNBLOCKED', 'LOGIN_RESET']);
+    const actions = lines.map((line) => line.action);
+    // Joining with a code writes both of its lines at once; with the same time on them, either may be read first.
+    expect(actions.splice(2, 2).sort()).toEqual(['LOGIN_CODE_USED', 'LOGIN_JOINED']);
+    expect(actions).toEqual(['LOGIN_INVITED', 'LOGIN_CODE_SHOWN', 'LOGIN_BLOCKED', 'LOGIN_UNBLOCKED', 'LOGIN_RESET']);
     expect(lines.map((line) => line.actorId === userId)).toEqual([false, false, true, true, false, false, false]);
   });
 
