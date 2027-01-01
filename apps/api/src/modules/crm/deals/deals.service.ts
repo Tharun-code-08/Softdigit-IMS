@@ -2,8 +2,10 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { CrmStageKind, CrmStatusKind, MembershipStatus, Prisma, type CrmDeal, type CrmDealItem, type CrmDealRole } from '@prisma/client';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
+import { holdSave, rememberSave, savedId, saveSlot } from '../../../common/utils/saves';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type CrmScope, managesShop, visibleContacts, visibleDeals } from '../access/crm-access';
+import { holdStep, rememberStep, stepSlot, wasTaken } from '../access/one-step';
 import { changesOf } from '../leads/changes';
 import { LeadsService } from '../leads/leads.service';
 import { assertFeature } from '../setup/crm-features';
@@ -128,7 +130,11 @@ export class DealsService {
 
   // ── changing ──────────────────────────────────────────────────────────────
 
-  async create(user: RequestUser, leadId: string, dto: CreateDealDto) {
+  /** With a key, a send again gives back the deal the first one made. */
+  async create(user: RequestUser, leadId: string, dto: CreateDealDto, key?: string) {
+    const slot = saveSlot('crm-deal', user, key);
+    const before = await savedId(this.prisma, slot);
+    if (before) return this.get(user, before);
     const { scope, setup, row: lead } = await this.leads.visible(user, leadId);
     const shopId = lead.shopId;
     if (!shopId) throw new BadRequestException({ code: 'NO_SHOP', message: 'Give the lead to a shop first' });
@@ -137,6 +143,8 @@ export class DealsService {
     const stage = pipeline.stages.find((one) => one.active && one.kind === CrmStageKind.OPEN)!;
     if (dto.ownerId) await this.leads.assertAssignable(scope, shopId, dto.ownerId);
     const made = await this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return held;
       await this.leads.lockVisible(tx, scope, leadId);
       const items = await this.lines(tx, scope.companyId, dto.items ?? []);
       const deal = await tx.crmDeal.create({
@@ -149,9 +157,10 @@ export class DealsService {
       });
       await assertNeeds(tx, deal, stage);
       await addDealEvent(tx, setup, deal, 'CREATED', user.id);
-      return deal;
+      await rememberSave(tx, slot, deal.id);
+      return deal.id;
     });
-    return this.get(user, made.id);
+    return this.get(user, made);
   }
 
   async change(user: RequestUser, id: string, dto: ChangeDealDto) {
@@ -183,8 +192,13 @@ export class DealsService {
     return this.get(user, id);
   }
 
-  async move(user: RequestUser, id: string, dto: MoveDealDto) {
+  /** With a key, a move sent again does not take the deal back from where a colleague has put it since. */
+  async move(user: RequestUser, id: string, dto: MoveDealDto, key?: string) {
+    const slot = stepSlot(user, key);
+    if (await wasTaken(this.prisma, slot, id)) return this.get(user, id);
     await this.locked(user, id, async (tx, deal, { setup }) => {
+      if (await holdStep(tx, slot, id)) return;
+      await rememberStep(tx, slot, id);
       const stage = setup.pipelines.find((one) => one.key === deal.pipelineKey)?.stages.find((one) => one.key === dto.stageKey && one.active);
       if (!stage) throw new BadRequestException('This stage does not exist');
       if (stage.key === deal.stageKey) return;

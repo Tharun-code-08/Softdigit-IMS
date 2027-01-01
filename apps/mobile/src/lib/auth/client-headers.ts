@@ -15,8 +15,9 @@ export const CLIENT_NAME = 'mobile-app';
  * this header themselves.)
  * 'hr': it has the HR pages, so the server lists the notices of HR here and sends their pushes to this phone. Said by the
  * code and not read from the version, which an over-the-air update leaves as it was.
+ * 'crm': the same for the CRM pages and the notices about leads, tasks and chats.
  */
-export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding', 'stocktake-reasons', 'hr'];
+export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding', 'stocktake-reasons', 'hr', 'crm'];
 
 export type ClientIdentity = {
   deviceId: string;

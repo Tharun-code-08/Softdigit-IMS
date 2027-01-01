@@ -54,6 +54,19 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect(usableApps({ ...config, apps: [{ id: 'hr', usable: false }, { id: 'inventory', usable: true }] }, person(['employee:write']))).toEqual(['inventory']);
   });
 
+  it('offers the CRM beside them, to who may see leads and only from a server that does a step once', () => {
+    const config = { apps: [{ id: 'inventory', usable: true }, { id: 'accounting', usable: true }, { id: 'crm', usable: true }, { id: 'hr', usable: false }], modules: { crm: { usable: true } }, serverCan: ['crm'] };
+    const person = (can: string[], of: typeof config = config) => ({ visible: (l: PhoneLink) => linkVisible(l, { config: of, can: (p) => can.includes(p) }) });
+    expect(usableApps(config, person(['crm_lead:read']))).toEqual(['inventory', 'accounting', 'crm']);
+    // Approvals and settings are in every app: they do not open the CRM.
+    expect(usableApps(config, person([]))).toEqual(['inventory', 'accounting']);
+    expect(usableApps({ ...config, serverCan: ['edit-drafts'] }, person(['crm_lead:read']))).toEqual(['inventory', 'accounting']);
+    // Switched off for the workspace: the app goes, and whoever used it last comes to another one.
+    const off = { ...config, apps: config.apps.map((app) => (app.id === 'crm' ? { ...app, usable: false } : app)), modules: { crm: { usable: false } } };
+    expect(usableApps(off, person(['crm_lead:read'], off))).toEqual(['inventory', 'accounting']);
+    expect(redirectFrom('crm', usableApps(off, person(['crm_lead:read'], off)))).toBe('inventory');
+  });
+
   it('gives somebody who works only for HR that and nothing else, whatever the server counts as usable', () => {
     const config = { apps: [{ id: 'inventory', usable: true }, { id: 'hr', usable: true }] };
     for (const answer of [config, null, { apps: [] }]) expect(usableApps(answer, { hrAlone: true })).toEqual(['hr']);

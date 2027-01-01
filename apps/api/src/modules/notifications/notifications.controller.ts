@@ -21,11 +21,15 @@ import { RolesGuard } from '@/common/guards/roles.guard';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Roles } from '@/common/decorators/roles.decorator';
+import { opensCrm } from '@/common/auth/crm-openers';
 import { isOwnerOrHr } from '@/common/auth/hr-office.service';
+import { ModuleAccessService } from '@/common/config/module-access.service';
+import { phoneAppHas } from '@/common/context/phone-app-request';
 import { requireCompanyId } from '@/common/utils/shop-scope';
 import type { RequestUser } from '@/common/types/request-user';
 import { RoleName } from '@prisma/client';
 import { NotificationService, NotificationPreferenceService } from './services';
+import type { Opens } from './services/notification.service';
 import {
   CreateNotificationDto,
   NotificationResponseDto,
@@ -49,7 +53,13 @@ export class NotificationController {
   constructor(
     private readonly notificationService: NotificationService,
     private readonly preferenceService: NotificationPreferenceService,
+    private readonly modules: ModuleAccessService,
   ) {}
+
+  /** What the person may open, which decides what their phone is told. The CRM is asked about only for a build that has it. */
+  private async opens(user: RequestUser): Promise<Opens> {
+    return { hr: isOwnerOrHr(user), crm: phoneAppHas('crm') && (await opensCrm(this.modules, user)) };
+  }
 
   @Post()
   @Roles(RoleName.OWNER, RoleName.ADMIN)
@@ -100,7 +110,7 @@ export class NotificationController {
       user.id,
       user.companyId!,
       filter,
-      isOwnerOrHr(user),
+      await this.opens(user),
     );
 
     const page = filter.page || 1;
@@ -125,7 +135,7 @@ export class NotificationController {
   async getUnreadCount(
     @CurrentUser() user: RequestUser,
   ): Promise<{ count: number }> {
-    const count = await this.notificationService.getUnreadCount(user.id, user.companyId!, isOwnerOrHr(user));
+    const count = await this.notificationService.getUnreadCount(user.id, user.companyId!, await this.opens(user));
     return { count };
   }
 
@@ -162,7 +172,7 @@ export class NotificationController {
   async markAllAsRead(
     @CurrentUser() user: RequestUser,
   ): Promise<{ updated: number }> {
-    const result = await this.notificationService.markAllAsRead(user.id, user.companyId!, isOwnerOrHr(user));
+    const result = await this.notificationService.markAllAsRead(user.id, user.companyId!, await this.opens(user));
     return result;
   }
 

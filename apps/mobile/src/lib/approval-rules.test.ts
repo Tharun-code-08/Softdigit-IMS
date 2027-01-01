@@ -42,6 +42,10 @@ describe('Approvals on the phone (mobile P14)', () => {
     expect(documentRoute({ approvalType: 'SALES_QUOTATION', referenceId: ID })).toBe(`/quotations/${ID}`);
     expect(documentRoute({ approvalType: 'RFQ', referenceId: ID })).toBeNull();
     expect(documentNote({ approvalType: 'RFQ' })).toMatch(/website/);
+    // A deal opens here for who has the CRM on the phone.
+    const deal = { approvalType: 'CRM_DEAL', referenceId: 'd-1' } as const;
+    expect([documentRoute(deal, true), documentNote(deal, true)]).toEqual(['/crm/deal?id=d-1', null]);
+    expect([documentRoute(deal), documentNote(deal)]).toEqual([null, expect.stringMatching(/website/)]);
     expect(documentNote({ approvalType: 'PURCHASE_ORDER' })).toBeNull();
     expect(documentRoute({ approvalType: 'GOODS_RECEIPT', referenceId: '../x' })).toBeNull();
   });

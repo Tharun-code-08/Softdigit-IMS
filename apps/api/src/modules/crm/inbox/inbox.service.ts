@@ -158,13 +158,13 @@ export class InboxService {
 
   async list(user: RequestUser, query: InboxListDto) {
     const { scope } = await this.open(user);
-    const page = query.page ?? 1;
+    const [page, limit] = [query.page ?? 1, query.limit ?? PAGE];
     const where = this.filter(scope, query);
     const [rows, total] = await Promise.all([
-      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 11 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * PAGE, take: PAGE }),
+      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 11 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
       this.prisma.crmPeriod.count({ where }),
     ]);
-    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit: PAGE };
+    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit };
   }
 
   /** The counts beside the filters, and how many messages went out this month, because Meta charges for them. */
@@ -363,9 +363,11 @@ export class InboxService {
   }
 
   /** A note for staff: stored beside the messages, never sent. */
-  async note(user: RequestUser, id: string, note: string) {
+  async note(user: RequestUser, id: string, note: string, key?: string) {
     const { row } = await this.current(user, id);
-    return messageJson(await this.prisma.crmMessage.create({ data: { companyId: row.companyId, conversationId: row.conversationId, periodId: row.id, direction: 'NOTE', status: 'READ', body: note, sentById: user.id, at: new Date() } }));
+    // Kept with its key like a message, so the same note sent twice is one.
+    const before = key ? await this.prisma.crmMessage.findFirst({ where: { companyId: row.companyId, periodId: row.id, clientKey: key } }) : null;
+    return messageJson(before ?? await this.prisma.crmMessage.create({ data: { clientKey: key ?? null, companyId: row.companyId, conversationId: row.conversationId, periodId: row.id, direction: 'NOTE', status: 'READ', body: note, sentById: user.id, at: new Date() } }));
   }
 
   async file(user: RequestUser, id: string, messageId: string): Promise<{ name: string; contentType: string; content: Buffer }> {

@@ -1,12 +1,14 @@
-import { PHONE_APPS, type PhoneAppId, type PhoneLink } from './manifest';
+import { PHONE_APPS, type PhoneApp, type PhoneAppId, type PhoneLink } from './manifest';
 import { isSwitchedOff } from '@/lib/phone-switches';
 import { isGuestHouse } from '@/lib/pos/till';
+import { serverCan } from '@/lib/server-can';
 
 /** What the resolver needs from `/me/config` (absent until it has loaded once). */
 export type AppsConfig = {
   modules?: Record<string, { usable: boolean } | undefined>;
   apps?: Array<{ id: string; usable: boolean }>;
   businessTemplate?: string | null;
+  serverCan?: string[];
 } | null | undefined;
 
 export type LinkContext = {
@@ -45,14 +47,20 @@ export type AppsPerson = {
  * the config has loaded, Inventory only (the app every earlier version opened).
  *
  * Somebody who works only for HR has HR and nothing else: the server counts an app as usable when
- * one of its modules asks for no right. HR is offered to others only when this phone has a page of
- * it for them: the website has more of HR than the phone.
+ * one of its modules asks for no right. HR and the CRM are offered only when this phone has a page of
+ * it for them: the website has more of both than the phone. The CRM needs a server that does a step
+ * once for each key, as what was done without a connection is sent until it is answered.
  */
 export function usableApps(config: AppsConfig, { hrAlone = false, visible = () => true }: AppsPerson = {}): PhoneAppId[] {
   if (hrAlone) return ['hr'];
   if (!config?.apps) return ['inventory'];
   const usable = new Set(config.apps.filter((a) => a.usable).map((a) => a.id));
-  const apps = PHONE_APPS.filter((app) => usable.has(app.id) && (app.id !== 'hr' || app.sections.some((s) => s.links.some(visible)))).map((app) => app.id);
+  const offered = (app: PhoneApp) => {
+    if (app.id === 'crm' && !serverCan(config, 'crm')) return false;
+    // The sections of the workspace itself are in every app.
+    return (app.id !== 'hr' && app.id !== 'crm') || app.sections.some((s) => s.id !== 'workspace' && s.links.some(visible));
+  };
+  const apps = PHONE_APPS.filter((app) => usable.has(app.id) && offered(app)).map((app) => app.id);
   return apps.length ? apps : ['inventory'];
 }
 

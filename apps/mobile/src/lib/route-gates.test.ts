@@ -56,6 +56,15 @@ describe('gateFor', () => {
     expect(gateFor('hr', input())).toEqual({ kind: 'open' });
   });
 
+  it('closes the CRM with its module, for a link or a tapped notice too, and then leads to another app', () => {
+    const module = { usable: false, blockedBy: 'config', label: 'Leads' };
+    const closed = gateFor('crm', input({ config: { modules: { crm: module } } }));
+    expect(closed).toEqual({ kind: 'blocked', module });
+    expect(givesWay('crm', closed)).toBe(true);
+    expect(gateFor('crm', input({ config: { modules: { crm: { usable: true } } } }))).toEqual({ kind: 'open' });
+    expect(givesWay('crm', gateFor('crm', input({ refused: true })))).toBe(false);
+  });
+
   it('leads from a closed HR to another app, but only while the settings say that it is closed', () => {
     const blocked = { config: { modules: { employees: { usable: false }, products: { usable: false } } } };
     expect(givesWay('hr', gateFor('hr', input(blocked)))).toBe(true);

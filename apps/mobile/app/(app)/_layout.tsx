@@ -19,6 +19,7 @@ import { sectionRootOptions } from '@/components/HeaderButtons';
 import { needsSetup, setupRoute } from '@/lib/auth/start-route';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
+import { useCrmSteps } from '@/hooks/use-crm-steps';
 import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
 import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
@@ -39,6 +40,7 @@ function SignedInJobs() {
   useAppLockNotices();
   useAddNumberPrompt();
   useQueuedDocumentSync();
+  useCrmSteps();
   return null;
 }
 

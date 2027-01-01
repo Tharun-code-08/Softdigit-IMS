@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 
-/** Which app (Inventory, Accounting or HR) each person last used on this phone (mobile 2.1). */
+/** Which app (Inventory, Accounting, CRM or HR) each person last used on this phone (mobile 2.1). */
 const KEY = 'phone_last_app';
 
 function parse(raw: string | null): Record<string, string> {
