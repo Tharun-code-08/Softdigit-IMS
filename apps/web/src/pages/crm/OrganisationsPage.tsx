@@ -1,27 +1,27 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppLayout } from '@/components/AppLayout';
 import { DataTablePagination, EmptyState, PageHeader, QueryState, SearchInput } from '@/components/shared';
 import { Building2 } from '@/components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { SavedViews } from '@/features/crm/components/SavedViews';
+import { useSearchList } from '@/features/crm/use-search-list';
 import { useCrmAccess } from '@/features/crm/access';
 import { useOrganisations } from '@/features/crm/hooks';
 import { count } from '@/features/crm/words';
-import { useDebouncedValue } from '@/hooks/use-debounced-value';
 
 /** The companies that people with a lead work for. */
 export function OrganisationsPage() {
   const access = useCrmAccess();
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const q = useDebouncedValue(search.trim(), 300);
-  useEffect(() => setPage(1), [q]);
+  const { search, setSearch, q, page, setPage, open } = useSearchList();
   const organisations = useOrganisations(q, page);
   const showShop = access.shops.length > 1 || access.company;
   return (
     <AppLayout>
       <PageHeader title="Organisations" description="The companies your leads work for" />
-      <SearchInput className="mb-4 max-w-md" value={search} onChange={setSearch} placeholder="Search company" ariaLabel="Search organisations" isSearching={organisations.isFetching && Boolean(q)} />
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <SearchInput className="min-w-56 max-w-md flex-1" value={search} onChange={setSearch} placeholder="Search company" ariaLabel="Search organisations" isSearching={organisations.isFetching && Boolean(q)} />
+        <SavedViews of="organisations" now={{ q }} canSave={Boolean(q)} onOpen={open} />
+      </div>
       <QueryState query={organisations} what="organisations" rows={8} cols={5} isEmpty={(data) => data.total === 0}
         empty={<EmptyState icon={Building2} title={q ? 'No company fits this search' : 'No organisations yet'} description={q ? 'Try a part of the name.' : 'A company shows here when a lead names it.'} />}>
         {(data) => (

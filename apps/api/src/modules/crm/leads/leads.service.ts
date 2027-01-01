@@ -27,7 +27,7 @@ import { changedSince, emptied, keysOf, plannedByProgram, touches, undoOf, witho
 import { assertShown, hiddenFor, shownAnswers, shownChanges, type Hidden } from '../access/hidden-fields';
 import { scoreOf } from './temperature';
 import { addEvent, answersOf, applyFact, judgeAgain, lockLead, qualifyIfReady, refreshFollowUp, setStatus } from './lead-store';
-import type { CheckPersonDto, CreateLeadDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto } from './leads.dto';
+import type { CheckPersonDto, CreateLeadDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto, LabelLeadDto } from './leads.dto';
 
 export const LEAD_ROW = {
   contact: { select: { id: true, name: true, phone: true, email: true, city: true, customerId: true, organisation: { select: { id: true, name: true, gstin: true } } } },
@@ -35,6 +35,8 @@ export const LEAD_ROW = {
   shop: { select: { id: true, shopName: true } },
 } satisfies Prisma.CrmLeadInclude;
 type LeadRow = Prisma.CrmLeadGetPayload<{ include: typeof LEAD_ROW }>;
+
+export type Opened = { scope: CrmScope; setup: CrmSetup; hidden: Hidden };
 
 const NO_COMPANY = 'Type the company name for this GSTIN';
 
@@ -83,6 +85,7 @@ export function leadJson(row: LeadRow, hidden: Hidden) {
   };
 }
 
+const MOST_LABELS = 20;
 const OPEN: Prisma.EnumCrmStatusKindFilter = { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] };
 
 @Injectable()
@@ -96,7 +99,7 @@ export class LeadsService {
   ) {}
 
   /** The person's scope, the live setup and what is hidden from them: the start of every CRM request. */
-  async open(user: RequestUser): Promise<{ scope: CrmScope; setup: CrmSetup; hidden: Hidden }> {
+  async open(user: RequestUser): Promise<Opened> {
     const companyId = requireCompanyId(user);
     const [{ document }, team] = await Promise.all([this.setups.live(companyId), teamOfLeader(this.prisma, companyId, user.id)]);
     return { scope: crmScope(user, document, team), setup: document, hidden: hiddenFor(document, user) };
@@ -104,7 +107,10 @@ export class LeadsService {
 
   /** The lead, when this person may see it. */
   async visible(user: RequestUser, id: string) {
-    const { scope, setup, hidden } = await this.open(user);
+    return this.visibleIn(await this.open(user), id);
+  }
+
+  private async visibleIn({ scope, setup, hidden }: Opened, id: string) {
     const row = await this.prisma.crmLead.findFirst({ where: { AND: [visibleLeads(scope), { id }] }, include: LEAD_ROW });
     if (!row) throw leadNotFound();
     return { scope, setup, row, hidden };
@@ -270,7 +276,7 @@ export class LeadsService {
     if (points.length === 0) return nothing;
     const personId = await personWith(this.prisma, scope.companyId, points);
     if (!personId) return { ...nothing, valid: true };
-    const mine: Prisma.CrmLeadWhereInput = { personId, shopId: shop, statusKind: OPEN };
+    const mine: Prisma.CrmLeadWhereInput = { personId, shopId: shop, deletedAt: null, statusKind: OPEN };
     const [leads, all, knownElsewhere] = await Promise.all([
       this.prisma.crmLead.findMany({ where: { AND: [visibleLeads(scope), mine] }, include: LEAD_ROW, orderBy: { createdAt: 'desc' }, take: 5 }),
       this.prisma.crmLead.count({ where: { companyId: scope.companyId, ...mine } }),
@@ -299,9 +305,9 @@ export class LeadsService {
       const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, dto);
       // The same person's form sent twice (a double click, a repeat after a lost answer) makes one lead.
       const need = dto.need ?? '';
-      const twin = await tx.crmLead.findFirst({ where: { contactId: contact.id, createdById: user.id, need, createdAt: { gte: new Date(now.getTime() - 60_000) } }, select: { id: true } });
+      const twin = await tx.crmLead.findFirst({ where: { contactId: contact.id, deletedAt: null, createdById: user.id, need, createdAt: { gte: new Date(now.getTime() - 60_000) } }, select: { id: true } });
       if (twin) return twin.id;
-      const previous = await tx.crmLead.findFirst({ where: { contactId: contact.id, statusKind: { in: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      const previous = await tx.crmLead.findFirst({ where: { contactId: contact.id, deletedAt: null, statusKind: { in: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
       const first = statusOf(setup, FACT_STATUS.created)!;
       const lead = await tx.crmLead.create({
         data: {
@@ -421,19 +427,25 @@ export class LeadsService {
 
   /** Give a lead away, take a free one, or put it back. */
   async give(user: RequestUser, id: string, ownerId: string | null) {
-    const { scope, setup, row } = await this.visible(user, id);
+    await this.giveOne(await this.open(user), id, ownerId);
+    return this.getIfStillSeen(user, id);
+  }
+
+  /** True when the lead changed hands. `quiet` for one of many: the new owner is told of them together. */
+  async giveOne(opened: Opened, id: string, ownerId: string | null, quiet = false): Promise<boolean> {
+    const { scope, setup, row } = await this.visibleIn(opened, id);
     const colleagues = row.ownerId !== null && row.ownerId !== scope.userId && (await this.prisma.companyMembership.count({ where: { companyId: scope.companyId, userId: row.ownerId, status: 'ACTIVE' } })) > 0;
     if (colleagues && !managesShop(scope, row.shopId)) throw new ForbiddenException('Only a manager takes a lead away');
     if (ownerId) await this.assertAssignable(scope, row.shopId, ownerId);
-    await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const lead = await lockLead(tx, id);
       if (!lead) throw leadNotFound();
-      if (lead.ownerId === ownerId) return;
+      if (lead.ownerId === ownerId) return false;
       // Two people took or gave the lead at once: the first one counts.
       if (lead.ownerId !== row.ownerId) throw new ConflictException({ code: 'ALREADY_TAKEN', message: 'A colleague took this lead just now' });
-      await this.giveIn(tx, setup, lead, ownerId, user.id);
+      await this.giveIn(tx, setup, lead, ownerId, scope.userId, undefined, quiet);
+      return true;
     });
-    return this.getIfStillSeen(user, id);
   }
 
   /** A lead from the company list gets its shop. A lead that has one stays there: its history belongs to that shop. */
@@ -458,8 +470,13 @@ export class LeadsService {
     return this.get(user, id);
   }
 
-  async setStatusByPerson(user: RequestUser, id: string, { statusKey, reason }: SetStatusDto) {
-    const { scope, setup } = await this.visible(user, id);
+  async setStatusByPerson(user: RequestUser, id: string, dto: SetStatusDto) {
+    await this.setStatusOne(await this.open(user), id, dto);
+    return this.get(user, id);
+  }
+
+  async setStatusOne(opened: Opened, id: string, { statusKey, reason }: SetStatusDto): Promise<void> {
+    const { scope, setup } = await this.visibleIn(opened, id);
     const status = statusOf(setup, statusKey);
     if (!status?.active) throw new BadRequestException('This status does not exist');
     if (status.kind === CrmStatusKind.CONVERTED) throw new BadRequestException('A lead is converted by making it a customer');
@@ -468,9 +485,24 @@ export class LeadsService {
       const lead = await this.lockVisible(tx, scope, id);
       if (lead.statusKind === CrmStatusKind.CONVERTED) throw new BadRequestException('This lead is a customer already');
       if (lead.statusKey === statusKey) return;
-      await setStatus(tx, setup, lead, statusKey, { actorId: user.id, reason: status.kind === CrmStatusKind.CLOSED ? reason : undefined });
+      await setStatus(tx, setup, lead, statusKey, { actorId: scope.userId, reason: status.kind === CrmStatusKind.CLOSED ? reason : undefined });
     });
+  }
+
+  /** Puts a label on a lead by hand, or takes it off. */
+  async label(user: RequestUser, id: string, dto: LabelLeadDto) {
+    await this.labelOne(await this.open(user), id, dto);
     return this.get(user, id);
+  }
+
+  async labelOne({ scope }: Opened, id: string, { label, off }: LabelLeadDto): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const lead = await this.lockVisible(tx, scope, id);
+      if (lead.labels.includes(label) !== (off === true)) return;
+      if (!off && lead.labels.length >= MOST_LABELS) throw new BadRequestException(`A lead has at most ${MOST_LABELS} labels`);
+      await tx.crmLead.update({ where: { id }, data: { labels: off ? lead.labels.filter((one) => one !== label) : [...lead.labels, label] } });
+      await addEvent(tx, lead, 'CHANGED', scope.userId, { data: { fields: 'labels', ...(off ? { unlabel: label } : { label }) } });
+    });
   }
 
   /** Takes back the last change the program made by itself. */

@@ -12,6 +12,7 @@ import { assertFeature } from '../setup/crm-features';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import type { QuoteDealDto } from './deals.dto';
+import { takeOut } from '../bin/bin-store';
 import { addDealEvent } from './deal-events';
 import { moveIn, skipped } from './deal-move';
 
@@ -86,7 +87,7 @@ export class DealQuotationsService {
   /** The only open deal of a lead, for a quotation made from the lead's own page. */
   async onlyOpenDeal(setup: CrmSetup, leadId: string): Promise<CrmDeal | null> {
     if (!setup.features.deals) return null;
-    const open = await this.prisma.crmDeal.findMany({ where: { leadId, stageKind: CrmStageKind.OPEN }, take: 2 });
+    const open = await this.prisma.crmDeal.findMany({ where: { leadId, deletedAt: null, stageKind: CrmStageKind.OPEN }, take: 2 });
     return open.length === 1 ? open[0] : null;
   }
 
@@ -123,6 +124,8 @@ export class DealQuotationsService {
       if (!won) return;
       // The order is a fact, so the deal is won; what the stage asks for and was not there is written down.
       const missing = await skipped(tx, changed, won);
+      // It may be in the Bin: a sale that happened is no rubbish, so the deal and its lead come out first.
+      await takeOut(tx, setup, changed, `Order ${quotation.salesOrder.soNumber}`);
       await moveIn(tx, setup, changed, won, null, { data: { automatic: true, order: quotation.salesOrder.soNumber, ...(missing ? { missing } : {}) } });
     });
   }

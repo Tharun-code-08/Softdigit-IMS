@@ -14,6 +14,8 @@ export type MeSidebarLink = {
 
 export type MeSidebarSection = { id: string; title: string; children: MeSidebarLink[] };
 
+type NamedFilters = { name: string; filters: Record<string, string | number | boolean | null> };
+
 export type MeUserPreferences = {
   columnOrder?: string[];
   hiddenColumns?: string[];
@@ -22,7 +24,9 @@ export type MeUserPreferences = {
   pinned?: string[];
   order?: string[];
   /** Filters of a list, kept under a name (scope `crm`: the lead list). */
-  savedViews?: { name: string; filters: Record<string, string | number | boolean | null> }[];
+  savedViews?: NamedFilters[];
+  /** The same for the other lists of the app. */
+  moreViews?: Partial<Record<'deals' | 'people' | 'organisations', NamedFilters[]>>;
   /** Scope `ui`: the first-run tour has been shown to this person. */
   walkthroughSeen?: boolean;
 };

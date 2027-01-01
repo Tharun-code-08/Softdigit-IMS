@@ -127,7 +127,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     need: row.need ?? '', productGroup: row.productGroup ?? null, quantity: row.quantity ?? null, budget: row.budget ?? null, neededBy: day(row.neededBy), answers: row.answers ?? {},
     statusKey: row.statusKey, statusKind: row.statusKind, statusAt: day(row.statusAt) ?? new Date(), closedReason: row.closedReason ?? null, ownerId: member(row.ownerId), sourceKey: row.sourceKey, latestSourceKey: row.latestSourceKey, campaign: row.campaign ?? null,
     enquiryAt: day(row.enquiryAt) ?? new Date(), nextFollowUpAt: day(row.nextFollowUpAt), firstContactAt: day(row.firstContactAt), convertedAt: day(row.convertedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
-    temperature: row.temperature ?? null, points: row.points ?? null, marks: row.marks ?? [], labels: row.labels ?? [], verify: row.verify ?? null,
+    temperature: row.temperature ?? null, points: row.points ?? null, marks: row.marks ?? [], labels: row.labels ?? [], verify: row.verify ?? null, deletedAt: day(row.deletedAt), deletedById: member(row.deletedById),
   })));
   for (const row of keptLeads) if (row.previousLeadId && leadIds.has(String(row.previousLeadId))) await tx.crmLead.update({ where: { id: leadIds.get(String(row.id)) }, data: { previousLeadId: to(leadIds, row.previousLeadId) } });
 
@@ -153,7 +153,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   await add('crmDeals', keptDeals.map((row) => ({
     id: dealIds.get(String(row.id)), shopId: to(shops, row.shopId), contactId: to(contacts, row.contactId), leadId: to(leadIds, row.leadId), ownerId: member(row.ownerId), title: row.title,
     pipelineKey: row.pipelineKey, stageKey: row.stageKey, stageKind: row.stageKind, value: row.value ?? null, expectedOn: day(row.expectedOn), lostReason: row.lostReason ?? null, lostNote: row.lostNote ?? null,
-    stageAt: day(row.stageAt) ?? new Date(), closedAt: day(row.closedAt), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    stageAt: day(row.stageAt) ?? new Date(), closedAt: day(row.closedAt), deletedAt: day(row.deletedAt), deletedById: member(row.deletedById), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   const ofDeal = (row: Row) => dealIds.has(String(row.dealId));
   await add('crmDealItems', list('crmDealItems').filter(ofDeal).map((row) => ({ dealId: to(dealIds, row.dealId), productId: to(products, row.productId), name: row.name, quantity: row.quantity, price: row.price ?? null, position: Number(row.position ?? 0) })));

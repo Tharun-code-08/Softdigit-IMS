@@ -29,7 +29,7 @@ export type Arriving = {
 };
 
 const CLOSED: CrmStatusKind[] = [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED];
-const open = (lead: Pick<CrmLead, 'statusKind'>) => !CLOSED.includes(lead.statusKind);
+const open = (lead: Pick<CrmLead, 'statusKind' | 'deletedAt'>) => !lead.deletedAt && !CLOSED.includes(lead.statusKind);
 /** A stop on WhatsApp stops every use there. A start allows answers and orders again, never offers. */
 const ON_WHATSAPP = (purposes: Agreed['purpose'][]): Agreed[] => purposes.map((purpose) => ({ channel: 'WHATSAPP', purpose }));
 const STOPPED = ON_WHATSAPP(['ENQUIRY', 'SERVICE', 'PROMOTION']);
@@ -123,7 +123,7 @@ export class ArrivalService {
 
   /** The shop where this person's enquiry is open, when there is one such shop: a second lead elsewhere would split it. */
   private async shopOfOpenLead(tx: Tx, companyId: string, personId: string, shops: string[]): Promise<string | null> {
-    const rows = await tx.crmLead.findMany({ where: { companyId, personId, shopId: { in: shops }, statusKind: { notIn: CLOSED } }, distinct: ['shopId'], select: { shopId: true } });
+    const rows = await tx.crmLead.findMany({ where: { companyId, personId, shopId: { in: shops }, deletedAt: null, statusKind: { notIn: CLOSED } }, distinct: ['shopId'], select: { shopId: true } });
     return rows.length === 1 ? rows[0]!.shopId : null;
   }
 
@@ -144,7 +144,7 @@ export class ArrivalService {
     const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: from?.city ?? null, productGroup: null });
     const contact = from && (await findOrMakeContact(tx, { companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone, email: from.email }));
     const placed = await tx.crmPeriod.update({ where: { id: period.id }, data: { shopId, contactId: contact?.id ?? null, ownerId: owner?.userId ?? null } });
-    const lead = period.leadId ? await tx.crmLead.findFirst({ where: { id: period.leadId, shopId: null } }) : null;
+    const lead = period.leadId ? await tx.crmLead.findFirst({ where: { id: period.leadId, shopId: null, deletedAt: null } }) : null;
     if (lead && contact) {
       const moved = await tx.crmLead.update({ where: { id: lead.id }, data: { shopId, contactId: contact.id, customerId: contact.customerId } });
       const shop = await tx.shop.findUniqueOrThrow({ where: { id: shopId }, select: { shopName: true } });
@@ -179,7 +179,7 @@ export class ArrivalService {
       await judgeAgain(tx, setup, lead.id);
       return false;
     }
-    // A closed lead stays closed (a person presses "Make it a lead"), and a customer is no lead.
+    // A closed lead stays closed and a deleted one deleted (a person presses "Make it a lead"), and a customer is no lead.
     if (known.length > 0 || (await this.isCustomer(tx, companyId, arriving.from))) return false;
     const form = await this.formOf(tx, setup, companyId, arriving.message.body);
     return this.makeLead(tx, setup, period, personId, { sourceKey: 'whatsapp', need: arriving.message.body, at: arriving.at, actorId: null, campaign: form ? (form.campaign ?? form.name) : undefined });
@@ -198,7 +198,7 @@ export class ArrivalService {
     if (!source) return false;
     const contact = await tx.crmContact.findUniqueOrThrow({ where: { id: period.contactId! } });
     const first = statusOf(setup, FACT_STATUS.created)!;
-    const previous = await tx.crmLead.findFirst({ where: { companyId, personId, shopId: period.shopId, statusKind: { in: CLOSED } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+    const previous = await tx.crmLead.findFirst({ where: { companyId, personId, shopId: period.shopId, deletedAt: null, statusKind: { in: CLOSED } }, orderBy: { createdAt: 'desc' }, select: { id: true } });
     const need = clean(what.need.trim(), 500);
     const lead = await tx.crmLead.create({
       data: {

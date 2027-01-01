@@ -39,7 +39,7 @@ function Pill({ up, children }: { up: boolean; children: ReactNode }) {
     <span
       className={cn(
         'inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums',
-        up ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-300' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300',
+        up ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
       )}
     >
       {children}
@@ -187,7 +187,7 @@ export function PriceUpdatesPage() {
                         {row.valueChange === null ? '—' : <Pill up={row.newPrice > row.oldPrice}>{`${row.valueChange > 0 ? '+' : row.valueChange < 0 ? '−' : ''}${amount(Math.abs(row.valueChange))}`}</Pill>}
                       </td>
                       <td className="py-2.5">
-                        <div className="min-w-36 text-xs text-muted-foreground max-md:min-w-0">
+                        <div className="min-w-40 text-xs text-muted-foreground max-md:min-w-0">
                           <Link className="text-sm text-primary underline" to={`/purchase-orders?record=${row.purchaseOrder.id}`}>
                             {row.purchaseOrder.poNumber}
                           </Link>

@@ -16946,6 +16946,9 @@ model CrmLead {
   verify          CrmVerify?
   /// When the AI is to judge it next. Only set while the company has AI scoring on.
   aiDueAt         DateTime?     @map("ai_due_at") @db.Timestamptz(6)
+  /// In the Bin since. Every list, report and job leaves it out (visibleLeads); 30 days later it is removed.
+  deletedAt       DateTime?     @map("deleted_at") @db.Timestamptz(6)
+  deletedById     String?       @map("deleted_by_id") @db.Uuid
 
   company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   shop         Shop?          @relation(fields: [shopId], references: [id], onDelete: Cascade)
@@ -16967,6 +16970,7 @@ model CrmLead {
 
   @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
+  @@index([companyId, deletedAt])
   @@index([companyId, ownerId, nextFollowUpAt])
   @@index([companyId, createdAt])
   @@index([personId])
@@ -17517,6 +17521,9 @@ model CrmDeal {
   /// The request a move is waiting on, and the stage it asks for.
   approvalId      String?  @unique @map("approval_id") @db.Uuid
   pendingStageKey String?  @map("pending_stage_key")
+  /// In the Bin since. The same moment as its lead's when they went together: then they come back together.
+  deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?      @map("deleted_by_id") @db.Uuid
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -17531,6 +17538,7 @@ model CrmDeal {
   runs    CrmAutomationRun[]
 
   @@index([companyId, shopId, stageKind])
+  @@index([companyId, deletedAt])
   @@index([companyId, pipelineKey, stageKey])
   @@index([leadId])
   @@index([contactId])

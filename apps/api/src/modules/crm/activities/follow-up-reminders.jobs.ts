@@ -41,7 +41,7 @@ export class FollowUpReminders {
 
   /** Tells the owners of leads whose follow-up is due. Each follow-up once: the mark and the notice are one transaction. */
   async run(now = new Date()): Promise<number> {
-    const due = { type: 'FOLLOW_UP' as const, doneAt: null, remindedAt: null, dueAt: { lte: now, gte: new Date(now.getTime() - TOO_LATE) } };
+    const due = { type: 'FOLLOW_UP' as const, doneAt: null, remindedAt: null, dueAt: { lte: now, gte: new Date(now.getTime() - TOO_LATE) }, lead: { deletedAt: null } };
     const companies = await TenantContext.runWithSystemAccess(() => this.prisma.crmActivity.findMany({ where: due, distinct: ['companyId'], select: { companyId: true } }));
     let sent = 0;
     for (const { companyId } of companies) {

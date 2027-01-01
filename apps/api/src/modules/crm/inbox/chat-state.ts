@@ -25,7 +25,7 @@ export async function chatArrived(tx: Tx, setup: CrmSetup, periodId: string, now
     return;
   }
   if (period.aiState !== null || !period.shopId || !period.leadId) return;
-  const fresh = await tx.crmLead.count({ where: { id: period.leadId, sourceKey: 'whatsapp', createdAt: { gte: period.startedAt }, statusKind: { notIn: OVER } } });
+  const fresh = await tx.crmLead.count({ where: { id: period.leadId, deletedAt: null, sourceKey: 'whatsapp', createdAt: { gte: period.startedAt }, statusKind: { notIn: OVER } } });
   if (fresh === 0 || (await staffSince(tx, period, period.startedAt))) return;
   await tx.crmPeriod.update({ where: { id: periodId }, data: { aiState: CrmAiState.ON, aiSince: now, aiDueAt } });
 }

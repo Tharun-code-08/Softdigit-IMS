@@ -5,8 +5,8 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
-  Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
-  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, MyDay, Named, NewLead, OrganisationRow, Page, Permission, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
+  Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BatchResult, BinOf, BinRow, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
+  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, ManyDeals, ManyLeads, MyDay, Named, NewLead, OrganisationRow, Page, Permission, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
 } from './types';
 
 /** Not `crm`: that is the customer groups' (hooks/use-crm.ts), which refreshes and patches everything under it. */
@@ -22,6 +22,7 @@ export function useCrmKey(): (...parts: Key) => Key {
 const get = async <T,>(url: string, params?: object) => apiData<T>(await api.get(url, params ? { params } : undefined));
 const post = async <T,>(url: string, body?: object) => apiData<T>(await api.post(url, body));
 const patch = async <T,>(url: string, body: object) => apiData<T>(await api.patch(url, body));
+const remove = async <T,>(url: string, params?: object) => apiData<T>(await api.delete(url, params ? { params } : undefined));
 
 const statusOf = (error: unknown) => (error as { response?: { status?: number } } | null)?.response?.status;
 export const isNotFound = (error: unknown) => statusOf(error) === 404;
@@ -142,6 +143,25 @@ export function useLeadDeals(leadId: string) {
   return useQuery({ queryKey: key('lead-deals', leadId), queryFn: () => get<Deal[]>(`/crm/leads/${leadId}/deals`) });
 }
 
+export function useBin(of: BinOf, page: number) {
+  const key = useCrmKey();
+  const params = { of, page, limit: 25 };
+  return useQuery({ queryKey: key('bin', params), queryFn: () => get<Page<BinRow>>('/crm/bin', params), placeholderData: keepPreviousData });
+}
+
+/** The ids of all that fit, page by page, up to `most`. */
+async function allIds(url: string, params: object, most: number): Promise<string[]> {
+  const ids: string[] = [];
+  for (let page = 1; ids.length < most; page += 1) {
+    const answer = await get<Page<{ id: string }>>(url, { ...params, page, limit: 100 });
+    ids.push(...answer.items.map((one) => one.id));
+    if (answer.items.length === 0 || ids.length >= answer.total) break;
+  }
+  return [...new Set(ids)].slice(0, most);
+}
+export const readLeadIds = (filters: LeadFilters, most: number) => allIds('/crm/leads', filterParams(filters), most);
+export const readDealIds = ({ closed, ...filters }: DealFilters, most: number) => allIds('/crm/deals', { ...filters, closed: closed ? 'true' : undefined }, most);
+
 export function useImports() {
   const key = useCrmKey();
   return useQuery({ queryKey: key('imports'), queryFn: () => get<ImportBatch[]>('/crm/imports') });
@@ -191,7 +211,14 @@ export const useCreateLead = () => useWrite((lead: NewLead) => post<LeadDetail |
 export const useUpdateLead = (id: string) => useWrite((changes: LeadChanges) => patch<LeadDetail>(`/crm/leads/${id}`, changes));
 export const useGiveLead = () => useWrite(({ id, ownerId }: { id: string; ownerId: string | null }) => post<LeadDetail | GivenAway>(`/crm/leads/${id}/owner`, { ownerId }));
 export const useGiveShop = (id: string) => useWrite((shopId: string) => post<LeadDetail>(`/crm/leads/${id}/shop`, { shopId }));
-export const useSetStatus = (id: string) => useWrite((to: { statusKey: string; reason?: string }) => post<LeadDetail>(`/crm/leads/${id}/status`, to));
+export const useMoveLead = () => useWrite(({ id, ...to }: { id: string; statusKey: string; reason?: string }) => post<LeadDetail>(`/crm/leads/${id}/status`, to));
+export const useLabelLead = (id: string) => useWrite((change: { label: string; off?: boolean }) => post<LeadDetail>(`/crm/leads/${id}/labels`, change));
+export const useManyLeads = () => useWrite((many: ManyLeads) => post<BatchResult>('/crm/leads/batch', many));
+export const useManyDeals = () => useWrite((many: ManyDeals) => post<BatchResult>('/crm/deals/batch', many));
+/** A deleted lead is gone for its page as one that was given away: it is not asked for again. */
+export const useDeleteLead = () => useWrite(async ({ id, withDeals }: { id: string; withDeals: boolean }): Promise<GivenAway> => { await remove(`/crm/leads/${id}`, withDeals ? { withDeals: 'true' } : undefined); return { id, givenAway: true }; });
+export const useDeleteDeal = () => useWrite((id: string) => remove<{ id: string }>(`/crm/deals/${id}`));
+export const useRestore = () => useWrite(({ of, ids }: { of: BinOf; ids: string[] }) => post<BatchResult>(`/crm/${of}/batch`, { ids, action: 'restore' }));
 export const useUndo = (id: string) => useWrite(() => post<LeadDetail>(`/crm/leads/${id}/undo`));
 export const useTakeBack = (id: string) => useWrite((eventId: string) => post<LeadDetail | GivenAway>(`/crm/leads/${id}/history/${eventId}/undo`));
 export const useSetPermission = (id: string) => useWrite((said: { agreed: Agreed[]; given: boolean; proof?: string }) => post<Permission[]>(`/crm/leads/${id}/permissions`, said));

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { answerGet, deal, ok, setup, show, signIn } from '@/features/crm/test-kit';
+import { SALES_RIGHTS, answerGet, deal, ok, setup, show, signIn } from '@/features/crm/test-kit';
 import type { DealBoard } from '@/features/crm/types';
 import { choose } from '@/test/choose';
 import { DealsPage } from './DealsPage';
@@ -29,6 +29,27 @@ beforeEach(() => {
   signIn();
   answerGet(api.get, answers());
   api.post.mockResolvedValue(ok(deal({ stageKey: 'quoted' })));
+});
+
+describe('many deals at once', () => {
+  it('deletes the ticked ones and keeps views of its own', async () => {
+    signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:manage'], config: { preferences: { crm: { savedViews: [{ name: 'A lead view', filters: { quick: 'mine' } }] } } } });
+    answerGet(api.get, { ...answers(), '/crm/shops/s-chennai/people': [] });
+    api.post.mockResolvedValue(ok({ done: 1, skipped: [] }));
+    api.put.mockResolvedValue(ok({}));
+    open('/crm/deals?view=list&closed=1');
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Choose Twenty chairs' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Ticked deals' })).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete 1 deal?' })).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/batch', { ids: ['d-chairs'], action: 'delete' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Saved views' }));
+    expect(screen.queryByRole('button', { name: 'A lead view' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Keep the filters of now as'), { target: { value: 'All ever' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save view' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/me/preferences/crm', { savedViews: [{ name: 'A lead view', filters: { quick: 'mine' } }], moreViews: { deals: [{ name: 'All ever', filters: { view: 'list', closed: '1' } }] } }));
+  });
 });
 
 describe('the deals page', () => {
