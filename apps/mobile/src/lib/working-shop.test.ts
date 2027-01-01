@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { allowedShops, choiceAfter, homeShop, looksAcross, readChoice, shopHeader, shopKey, soleShop, workingShop } from './working-shop';
+import { allowedShops, choiceAfter, homeShop, isBoundToShops, looksAcross, narrowedTo, readChoice, shopHeader, shopKey, soleShop, workingShop } from './working-shop';
 
 const shop = (id: string) => ({ id, shopNumber: id.toUpperCase(), shopName: `${id} shop` });
 const SHOPS = [shop('main'), shop('town')];
@@ -49,6 +51,32 @@ describe('what the server is told', () => {
 it('keeps the keys of saved answers as they were while nothing is chosen', () => {
   expect([shopKey(person(), null), shopKey(person({ shopId: null }), null), shopKey(null, null)]).toEqual(['main', null, undefined]);
   expect(shopKey(person(), town)).toBe('town');
+});
+
+describe('a list that the server narrows to the shop of the request', () => {
+  const owner = (more: object = {}) => person({ role: 'OWNER', ...more });
+
+  it('holds that one shop for somebody of the whole company', () => {
+    expect([narrowedTo(owner(), null, SHOPS)?.id, narrowedTo(owner(), town, SHOPS)?.id]).toEqual(['main', 'town']);
+  });
+
+  it('holds every shop without a home shop, and for somebody who is bound to shops', () => {
+    expect([narrowedTo(owner({ shopId: null, homeShopId: null }), null, SHOPS), narrowedTo(person({ role: 'SALES' }), town, SHOPS)]).toEqual([null, null]);
+  });
+
+  it('is not worth a word where there is only one shop', () => {
+    expect([narrowedTo(owner(), null, [shop('main')]), narrowedTo(null, null, SHOPS)]).toEqual([null, null]);
+  });
+
+  it('knows the roles that the server binds to shops, and no other', () => {
+    const server = readFileSync(path.resolve(__dirname, '../../../api/src/common/utils/shop-scope.ts'), 'utf8');
+    const schema = readFileSync(path.resolve(__dirname, '../../../api/prisma/schema.prisma'), 'utf8');
+    const named = [...(/SHOP_SCOPED_ROLES = new Set<RoleName>\(\[([^\]]*)\]/.exec(server)?.[1] ?? '').matchAll(/RoleName\.([A-Z_]+)/g)].map(([, role]) => role);
+    const all = [...(/enum RoleName \{([^}]*)\}/.exec(schema)?.[1] ?? '').matchAll(/^\s+([A-Z_]+)\s*(?:\/\/.*)?$/gm)].map(([, role]) => role);
+    expect(named.length).toBeGreaterThan(5);
+    expect(all.length).toBeGreaterThan(named.length);
+    expect(all.filter(isBoundToShops).sort()).toEqual([...named].sort());
+  });
 });
 
 it('looks at every shop for now, whatever is kept', () => {

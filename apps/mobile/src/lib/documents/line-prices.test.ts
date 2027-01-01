@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { priceRequest, ratesOf, withRates } from './line-prices';
+import { priceRequest, ratesOf, refusedPrice, withRates } from './line-prices';
 import { addProductLine, orderItems, type SaleLineDraft } from './sale-lines';
 
 const lines: SaleLineDraft[] = addProductLine([], { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS', sellingPrice: 100 });
@@ -11,6 +11,7 @@ describe('prices the server gives', () => {
     expect(priceRequest(context, [{ ...lines[0], unitPrice: '90' }])).toBeNull();
     expect(priceRequest(context, [{ ...lines[0], quantity: '' }])).toBeNull();
     expect(priceRequest({ ...context, customerId: undefined }, lines)).toBeNull();
+    for (const more of [{ isFree: true }, { isOtherUnit: true }]) expect(priceRequest(context, [{ ...lines[0], ...more }])).toBeNull();
   });
 
   it('sends the server’s rate in place of the product’s usual price', () => {
@@ -18,5 +19,12 @@ describe('prices the server gives', () => {
     expect(rates).toEqual({ p1: 87.5 });
     expect(orderItems(withRates(lines, rates)).items?.[0].unitPrice).toBe(87.5);
     expect(orderItems(withRates([{ ...lines[0], unitPrice: '90' }], rates)).items?.[0].unitPrice).toBe(90);
+  });
+
+  it('marks a price that this person may not change at its line', () => {
+    const answer = (code: string, message: string) => ({ response: { status: 403, data: { error: { code, message } } } });
+    const said = 'Line 2: the suggested price is 100.00, and your role may not change it';
+    expect(refusedPrice(answer('PRICE_OVERRIDE_NOT_ALLOWED', said))).toEqual({ 'lines.1.unitPrice': 'The suggested price is 100.00, and your role may not change it' });
+    expect([refusedPrice(answer('FORBIDDEN', said)), refusedPrice(answer('PRICE_OVERRIDE_NOT_ALLOWED', 'Not allowed')), refusedPrice(null)]).toEqual([{}, {}, {}]);
   });
 });

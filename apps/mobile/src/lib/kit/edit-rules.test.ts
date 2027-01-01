@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NotSentError } from '@/lib/errors';
 import { NOT_FOUND_YET, STILL_OFFLINE } from '@/lib/save-once';
-import { bothChangedText, checkEdit, draftOver, isChangedMeanwhile, meanwhileText, saveEdit, SavedInPart, type EditChange, type EditDeps, type Opened } from './edit-rules';
+import { bothChangedText, checkEdit, draftOver, isChangedMeanwhile, meanwhileText, saveEdit, SavedInPart, sendOver, unmodifiedSince, type EditChange, type EditDeps, type Opened } from './edit-rules';
 
 type Order = { remarks: string; lines: { id: string; quantity: number }[] };
 const opened: Opened<Order> = { version: 'v1', values: { remarks: '', lines: [{ id: 'a', quantity: 2 }] } };
@@ -99,6 +99,31 @@ describe('a record that somebody has changed', () => {
     const now: Opened<Order> = { version: 'v2', values: { remarks: '', lines: [{ id: 'z', quantity: 3 }] } };
     const same = { lines: (one: Order['lines'], other: Order['lines']) => JSON.stringify(one.map(({ quantity }) => quantity)) === JSON.stringify(other.map(({ quantity }) => quantity)) };
     expect(await saveEdit(more, deps({ send: fails(RECORD_CHANGED), read: async () => now, same }))).toEqual({ end: 'saved' });
+  });
+});
+
+describe('a change over a version that is not the newest', () => {
+  const refusedOnce = () => vi.fn<(headers: Record<string, string>) => Promise<unknown>>().mockRejectedValueOnce(RECORD_CHANGED).mockResolvedValueOnce(undefined);
+
+  it('is sent once more when nothing in the form is another thing', async () => {
+    const patch = refusedOnce();
+    await sendOver(change, { patch, read: async () => ({ version: 'v2', values: opened.values }) });
+    expect(patch.mock.calls.map(([headers]) => headers)).toEqual([unmodifiedSince('v1'), unmodifiedSince('v2')]);
+  });
+
+  it('is left alone when somebody has changed something, and when it cannot be read', async () => {
+    for (const read of [async () => byOthers, fails(noAnswer), async () => opened]) {
+      const patch = refusedOnce();
+      await expect(sendOver(change, { patch, read })).rejects.toBe(RECORD_CHANGED);
+      expect(patch).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('is not sent again after any other refusal', async () => {
+    const patch = fails(answer(400));
+    const read = vi.fn(async () => opened);
+    await expect(sendOver(change, { patch, read })).rejects.toEqual(answer(400));
+    expect([patch.mock.calls.length, read.mock.calls.length]).toEqual([1, 0]);
   });
 });
 

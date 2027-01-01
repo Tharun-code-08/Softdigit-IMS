@@ -22,13 +22,13 @@ export function usePaper(paper: Paper | null) {
   const [busy, setBusy] = useState<'share' | 'print' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
-  async function fileOf({ url, filename, version }: Paper): Promise<string> {
+  async function fileOf({ url, filename, version, shopId }: Paper): Promise<string> {
     const before = kept.current;
     const document = `${url} ${version}`;
     // The phone may have cleared its cache meanwhile.
     if (before && inFile.get(before) === document && new File(before).exists) return before;
     if (!isOnline()) throw new NotSentError(NO_SIGNAL);
-    const file = await downloadPdfFile(url, filename);
+    const file = await downloadPdfFile(url, filename, shopId);
     inFile.set(file, document);
     kept.current = file;
     return file;

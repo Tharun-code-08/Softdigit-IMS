@@ -18,6 +18,18 @@ export function heldForm<Request>(body: unknown): { request: Request; shown: unk
 const STAGES: Record<SavePhase, SaveStage> = { loading: 'open', ready: 'open', sending: 'sending', unknown: 'unknown', checking: 'unknown', saved: 'saved' };
 export const stageOf = (phase: SavePhase): SaveStage => STAGES[phase];
 
+/** `over`: why it is too late for the form, such as an order of which everything has left. `notHere`: said where the page does not offer it to this person. */
+export type WhyNoForm = { over: string | null; isOffered: boolean; notHere: string };
+/**
+ * What stands in place of a form that makes something of a record, or null while the form stays. It stays as long as the end of a save is not
+ * known: the record can be over because of that very save, and only the form can look it up. `isOver`: its draft is of no use any more.
+ */
+export function insteadOfForm(phase: SavePhase, { over, isOffered, notHere }: WhyNoForm): { text: string; isOver: boolean } | null {
+  if (phase !== 'ready') return null;
+  if (over !== null) return { text: over, isOver: true };
+  return isOffered ? null : { text: notHere, isOver: false };
+}
+
 /** "Your unsaved entries were brought back. Last saved 31 Dec, 10:42.", in the words of the website. */
 export function broughtBackText(savedAt: number): string {
   const { date, time } = clockOf(new Date(savedAt));

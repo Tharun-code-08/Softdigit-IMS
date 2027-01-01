@@ -1,7 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { useServerCan } from '@/hooks/use-server-can';
+import { QUERY_STALE_TIME } from '@/lib/constants';
+import { deliveryRequest, type KeptDelivery } from '@/lib/delivery-lines';
 import { unwrapData } from '@/lib/envelope';
-import { productKeys, soKeys } from '@/lib/query-keys';
+import { dashboardKeys, productKeys, soKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 export type DeliveryNoteStatus = 'DRAFT' | 'POSTED' | 'CANCELLED';
 
@@ -13,10 +19,13 @@ export type DeliveryNote = {
   shopId: string;
   customerId: string;
   notes: string | null;
+  shop?: { id: string; shopName: string } | null;
   customer: { id: string; customerName: string } | null;
   salesOrder: { id: string; soNumber: string; status: string } | null;
+  /** From here on only on the delivery itself, not in a list. */
   invoices?: { id: string; invoiceNumber: string; status: string }[];
-  items?: { id: string; quantity: string | number; uom: string; product: { id: string; productCode: string; description: string; isSerialised: boolean } }[];
+  ewayBills?: { id: string; ewayBillNumber: string; status: string }[];
+  items?: { id: string; quantity: string | number; uom: string; serialNumbers?: string[]; product: { id: string; productCode: string; description: string; isSerialised: boolean } }[];
   _count?: { items: number };
 };
 
@@ -26,25 +35,36 @@ export type PickList = {
 
 export const dnKeys = {
   all: ['delivery-notes'] as const,
-  list: (status?: string) => [...dnKeys.all, 'list', status ?? 'all'] as const,
+  lists: () => [...dnKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...dnKeys.lists(), filters] as const,
   detail: (id: string) => [...dnKeys.all, 'detail', id] as const,
   pick: (id: string) => [...dnKeys.all, 'pick', id] as const,
 };
 
-export function useDeliveryNotes(status?: DeliveryNoteStatus) {
-  return useQuery({
-    queryKey: dnKeys.list(status),
-    queryFn: async () => {
-      const rows = unwrapData<DeliveryNote[]>((await api.get('/delivery-notes', { params: status ? { status } : {} })).data);
-      return Array.isArray(rows) ? rows : [];
-    },
+/** The list of deliveries. An older server sends its newest ones all at once, and knows no search there. */
+export function useDeliveryNoteList({ shopId, status, search }: { shopId?: string; status?: DeliveryNoteStatus; search?: string }) {
+  const paged = useServerCan('document-search');
+  const params = { shop_id: shopId, status };
+  return usePagedList<DeliveryNote>({
+    queryKey: [...dnKeys.list({ ...params, ...(paged ? { search } : {}) }), 'pages'],
+    path: '/delivery-notes',
+    params,
+    pagedParams: { search },
+    paged,
+    sizeParam: 'take',
+    map: (raw) => raw as DeliveryNote,
+    rowId: (note) => note.id,
+    staleTime: QUERY_STALE_TIME.lists,
   });
 }
+
+/** One delivery as it is now. */
+export const readDeliveryNote = async (id: string): Promise<DeliveryNote> => unwrapData<DeliveryNote>((await api.get(`/delivery-notes/${id}`)).data);
 
 export function useDeliveryNote(id: string) {
   return useQuery({
     queryKey: dnKeys.detail(id),
-    queryFn: async () => unwrapData<DeliveryNote>((await api.get(`/delivery-notes/${id}`)).data),
+    queryFn: () => readDeliveryNote(id),
     enabled: !!id,
   });
 }
@@ -59,30 +79,20 @@ export function usePickList(id: string, enabled: boolean) {
   });
 }
 
-function useInvalidate() {
-  const qc = useQueryClient();
-  return () => {
-    void qc.invalidateQueries({ queryKey: dnKeys.all });
-    void qc.invalidateQueries({ queryKey: soKeys.all });
-    void qc.invalidateQueries({ queryKey: productKeys.all });
-  };
-}
-
 /** Saves a draft note from a confirmed order; the key makes a retry return the note it already made. */
-export function useCreateDeliveryNote() {
-  const invalidate = useInvalidate();
-  return useMutation({
-    mutationFn: async ({ key, salesOrderId, items }: { key: string; salesOrderId: string; items: { salesOrderItemId: string; quantity: number; serialNumbers?: string[] }[] }) =>
-      unwrapData<DeliveryNote>((await api.post('/delivery-notes', { salesOrderId, items }, { headers: { 'x-idempotency-key': key } })).data),
-    onSuccess: invalidate,
-  });
-}
+export const postDeliveryNote = async (body: KeptDelivery, key: string): Promise<DeliveryNote> =>
+  unwrapData<DeliveryNote>((await api.post('/delivery-notes', deliveryRequest(body), { headers: idempotencyHeaders(key) })).data);
 
-/** Posts (the goods leave stock; safe to repeat) or cancels a draft. */
-export function useDeliveryNoteAction() {
-  const invalidate = useInvalidate();
-  return useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: 'post' | 'cancel' }) => unwrapData<DeliveryNote>((await api.post(`/delivery-notes/${id}/${action}`)).data),
-    onSettled: invalidate,
-  });
+type Headers = Record<string, string>;
+/** The steps on a delivery, for hooks/use-step. The goods leave stock. Once is enough: the server answers a second time with the same note. */
+export const shipDeliveryNote = (id: string, headers: Headers) => api.post(`/delivery-notes/${id}/post`, undefined, { headers });
+/** A draft only. */
+export const cancelDeliveryNote = (id: string, headers: Headers) => api.post(`/delivery-notes/${id}/cancel`, undefined, { headers });
+
+/** After a delivery was made or has changed: the lists, its order, the stock and the figures of Home. The page of the delivery reads itself. */
+export function useRefreshDeliveryNotes(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [dnKeys.lists(), soKeys.all, productKeys.all, dashboardKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

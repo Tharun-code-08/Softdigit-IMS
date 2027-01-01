@@ -1,7 +1,10 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import { usePagedList } from '@/hooks/use-paged-list';
+import type { StoredFields } from '@/lib/company-fields';
+import { savedParts, type OrderPatch, type SavedLine } from '@/lib/documents/edit-draft';
 import type { OrderBody } from '@/lib/documents/order-form';
 import { unwrapData } from '@/lib/envelope';
 import { soKeys, dashboardKeys, productKeys } from '@/lib/query-keys';
@@ -22,7 +25,7 @@ export type SalesOrderItem = {
   serialNumbers?: string[];
   uom?: string;
   product?: { id: string; productCode: string; description: string; isSerialised?: boolean };
-};
+} & Pick<SavedLine, 'entry' | 'discountAmount' | 'isFree' | 'taxes'>;
 
 export type SalesOrder = {
   id: string;
@@ -38,10 +41,15 @@ export type SalesOrder = {
   shop?: { id: string; shopName: string; shopNumber?: string };
   items: SalesOrderItem[];
   updatedAt?: string;
+  /** Detail only: the company's own fields. */
+  customFields?: StoredFields;
   /** Detail only (mobile 3.2): the order's invoices and delivery notes. */
   invoices?: { id: string; invoiceNumber: string; status: string }[];
   deliveryNotes?: { id: string; dnNumber: string; status: string }[];
 };
+
+/** What the server makes of an order before it is saved, or of a draft with its changes. */
+export type OrderPreview = { lines: ServerLine[]; totals: ServerTotals; placeOfSupply: string | null; pricesIncludeTax: boolean };
 
 export type SOFilters = {
   shopId?: string;
@@ -63,6 +71,7 @@ function normalizeItem(raw: unknown): SalesOrderItem {
     serialNumbers: Array.isArray(i.serialNumbers) ? (i.serialNumbers as string[]) : undefined,
     uom: (i.uom as string) ?? undefined,
     product: i.product as SalesOrderItem['product'],
+    ...savedParts(i),
   };
 }
 
@@ -128,13 +137,18 @@ export function useSalesOrderList({ shopId, status, search }: { shopId?: string;
 }
 
 /** One order as it is now. */
-export const readSalesOrder = async (id: string): Promise<SalesOrder> => normalizeSalesOrder(unwrapData((await api.get(`/sales-orders/${id}`)).data));
+export async function readSalesOrder(id: string): Promise<SalesOrder> {
+  const raw = unwrapData<Record<string, unknown>>((await api.get(`/sales-orders/${id}`)).data);
+  return { ...normalizeSalesOrder(raw), customFields: (raw.customFields as StoredFields) ?? null };
+}
 
-export function useSalesOrder(id: string) {
+/** `isAnew`: read from the server when the page opens, whatever the phone has of it: for a form that changes it. */
+export function useSalesOrder(id: string, { isAnew = false }: { isAnew?: boolean } = {}) {
   return useQuery({
     queryKey: soKeys.detail(id),
     queryFn: () => readSalesOrder(id),
     enabled: !!id,
+    ...(isAnew ? { refetchOnMount: 'always' as const } : {}),
   });
 }
 
@@ -142,10 +156,15 @@ export function useSalesOrder(id: string) {
 export const postSalesOrder = async (body: OrderBody, key: string): Promise<SalesOrder> => normalizeSalesOrder(unwrapData((await api.post('/sales-orders', body, { headers: idempotencyHeaders(key) })).data));
 
 type Headers = Record<string, string>;
+/** Changes a draft. The headers name the version that was changed (`unmodifiedSince`, lib/kit/edit-rules). */
+export const patchSalesOrder = (id: string, body: OrderPatch, headers: Headers) => api.patch(`/sales-orders/${id}`, body, { headers });
+
 /** The steps on an order, for hooks/use-step. */
 export const confirmSalesOrder = (id: string, headers: Headers) => api.post(`/sales-orders/${id}/confirm`, undefined, { headers });
 /** A confirmed one. A draft is deleted (the server's rule). */
 export const cancelSalesOrder = (id: string, headers: Headers) => api.post(`/sales-orders/${id}/cancel`, undefined, { headers });
+/** One of which a part has shipped: the rest stays. */
+export const closeSalesOrderShort = (id: string, headers: Headers) => api.post(`/sales-orders/${id}/close`, undefined, { headers });
 export const deleteSalesOrder = (id: string, headers: Headers) => api.delete(`/sales-orders/${id}`, { headers });
 /** Ships what is left of every line. `lines` carries the serial numbers of serial-numbered goods. */
 export const fulfilSalesOrder = (id: string, lines: { itemId: string; serialNumbers: string[] }[], headers: Headers) => api.post(`/sales-orders/${id}/fulfill`, lines.length ? { lines } : undefined, { headers });

@@ -31,6 +31,7 @@ describe('sale lines', () => {
     expect(saleItems([]).problem).toBe('Add at least one line.');
     expect(saleItems([{ ...lines[0], quantity: '0' }]).problem).toBe('Line 1 (SKU-1 — Widget): enter a quantity greater than 0.');
     expect(saleItems([{ ...lines[0], quantity: '1.2345' }]).problem).toMatch(/at most 3 decimals/);
+    for (const quantity of ['2.01', '16.1', '1.005', '64.1']) expect(saleItems([{ ...lines[0], quantity }]).items?.[0].quantity).toBe(Number(quantity));
     expect(saleItems([{ ...lines[0], unitPrice: '12a' }]).problem).toMatch(/price as a number/);
     expect(saleItems([{ ...lines[0], discount: '-5' }]).problem).toMatch(/discount as a number/);
   });

@@ -1,0 +1,35 @@
+import type { OwnAnswers, StoredFields } from '@/lib/company-fields';
+import type { FieldAnswer } from '@/lib/assistant-fields';
+import { isSame } from '@/lib/kit/form-values';
+
+/**
+ * The company's own fields in a form that changes a record. Such a form holds them as the record has them, and not only what was
+ * touched: or a change that was saved without an answer could not be told from one that was not. Pure rules, tested in
+ * own-answers.test.ts.
+ */
+function asAnswer(value: unknown): FieldAnswer | undefined {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'number') return String(value);
+  if (Array.isArray(value)) return value.filter((one): one is string => typeof one === 'string');
+  return typeof value === 'string' ? value : undefined;
+}
+
+/** What a record holds, as somebody would have typed it: what the form starts with. */
+export const storedAnswers = (stored: StoredFields): OwnAnswers =>
+  Object.fromEntries(Object.entries(stored ?? {}).flatMap(([key, value]) => {
+    const answer = asAnswer(value);
+    return answer === undefined ? [] : [[key, answer] as const];
+  }));
+
+const isNone = (answer: FieldAnswer | null | undefined) => answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && answer.length === 0);
+const isSameAnswer = (one: FieldAnswer | null | undefined, other: FieldAnswer | null | undefined) => (isNone(one) && isNone(other)) || isSame(one, other);
+
+/** Only what is another answer than the one in the record: for `companyProblems` and `ownBody`, with the same `stored`. */
+export function changedAnswers(answers: OwnAnswers, stored: StoredFields): OwnAnswers {
+  const before = storedAnswers(stored);
+  return Object.fromEntries(Object.entries(answers).filter(([key, answer]) => !isSameAnswer(answer, before[key])));
+}
+
+/** A rule for `same` of hooks/use-edit-form. An empty answer is none, in whatever order they stand. */
+export const sameAnswers = (one: OwnAnswers, other: OwnAnswers): boolean =>
+  [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => isSameAnswer(one[key], other[key]));

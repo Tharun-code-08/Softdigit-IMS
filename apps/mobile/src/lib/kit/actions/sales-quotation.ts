@@ -8,11 +8,18 @@ export type QuoteFacts = {
   /** How it can reach the customer. Only on the quote itself, not in a list. */
   sendBy?: 'email' | 'whatsapp' | 'none';
 };
-export type QuotationAction = 'send' | 'resend' | 'convert' | 'agree' | 'agree-in-person' | 'cancel' | 'delete';
+export type QuotationAction = 'send' | 'reprice' | 'resend' | 'change' | 'convert' | 'agree' | 'agree-in-person' | 'cancel' | 'delete';
 
 export const canReach = ({ sendBy }: Pick<QuoteFacts, 'sendBy'>): boolean => sendBy === 'email' || sendBy === 'whatsapp';
 const sendLabel = ({ sendBy }: QuoteFacts) => (sendBy === 'whatsapp' ? 'Send on WhatsApp' : 'Email to the customer');
 const write = needs('shop:write');
+
+/** A draft, and one that the customer wants at another price, can be changed. */
+const isOpen = ({ status }: QuoteFacts) => status === 'DRAFT' || status === 'USER_REQUESTED';
+/** It can be changed and sent in one go: that is what such a customer waits for. */
+const waitsForPrice = (quote: QuoteFacts) => quote.status === 'USER_REQUESTED' && canReach(quote);
+/** Nothing can reach the customer, so it cannot be sent: the page says what to add. */
+export const isUnreachable = (quote: QuoteFacts): boolean => isOpen(quote) && !canReach(quote);
 
 /** One that was agreed or cancelled since is not taken for sent: the server has refused it. */
 const sent = inState('SENT');
@@ -27,15 +34,17 @@ export const QUOTATION_ACTIONS: readonly RecordAction<QuoteFacts, QuotationActio
     // What carried it stands in the answer: the page says that in place of these words.
     step: { done: ({ quoteNumber }) => `Quote ${quoteNumber} sent`, stands: sent, isRepeatable: true },
   },
+  { id: 'reprice', label: 'Change the price and send again', icon: 'pricetag-outline', when: (quote, { serverCan }) => waitsForPrice(quote) && serverCan('edit-drafts'), may: write },
   {
     id: 'resend',
     label: (quote) => `${sendLabel(quote)} again`,
     icon: 'paper-plane-outline',
-    when: (quote) => quote.status === 'USER_REQUESTED' && canReach(quote),
+    when: waitsForPrice,
     may: write,
     // The customer can ask for another price more than once.
     step: { done: ({ quoteNumber }) => `Quote ${quoteNumber} sent again`, stands: sent, isRepeatable: true },
   },
+  { id: 'change', label: 'Change quote', icon: 'create-outline', isAside: true, when: (quote, { serverCan }) => isOpen(quote) && !waitsForPrice(quote) && serverCan('edit-drafts'), may: write },
   {
     id: 'convert',
     label: 'Turn into a sales order',

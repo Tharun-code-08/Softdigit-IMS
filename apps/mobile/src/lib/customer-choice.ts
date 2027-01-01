@@ -31,3 +31,7 @@ export type PickedCustomer = { id: string; customerName: string; customerCode?: 
 export function pickedCustomer(c: Customer): PickedCustomer {
   return { id: c.id, customerName: c.customerName, customerCode: c.customerCode, ...(c.shop?.id ? { shopId: c.shop.id, shopName: c.shop.shopName } : {}) };
 }
+
+/** The name of the customer's shop when that is another one than the shop of the document, or null. */
+export const otherShopOf = ({ shopId, shopName }: PickedCustomer, documentShopId: string): string | null =>
+  shopId && documentShopId && shopId !== documentShopId ? shopName || 'their shop' : null;

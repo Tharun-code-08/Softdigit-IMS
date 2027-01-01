@@ -1,214 +1,229 @@
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { useState } from 'react';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
+import { AskForPayment } from '@/components/AskForPayment';
+import { CompanyFieldValues } from '@/components/CompanyFieldValues';
 import { DetailField } from '@/components/DetailField';
-import { StatusBadge } from '@/components/StatusBadge';
-import { Badge, Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { useInvoicePayments } from '@/hooks/use-invoice-payments';
-import { canMakeBills } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
-import { invoiceBalance, invoiceLines, useInvoice } from '@/hooks/use-master-data';
-import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
-import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
-import { isPayable } from '@/lib/payment-form';
-import { methodLabel } from '@/lib/pos/till';
-import { InvoiceChase } from '@/components/InvoiceChase';
 import { confirmWithoutEinvoice, EinvoiceNoticeCard } from '@/components/EinvoiceNotice';
-import { PrintReceiptButton } from '@/components/PrintReceiptButton';
-import { WhatsAppSend } from '@/components/WhatsAppSend';
-import { useCanReturnGoods } from '@/hooks/use-customer-returns';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { returnableStatus } from '@/lib/bill-return';
-import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Item, Section, Statuses, Words } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
+import { StepSheet } from '@/components/kit/StepSheet';
+import { PermissionGate } from '@/components/PermissionGate';
+import { RefusalText } from '@/components/RefusalText';
+import { SectionHeader } from '@/components/SectionHeader';
+import { useActionContext, useActions } from '@/hooks/use-actions';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { useRefreshInvoices } from '@/hooks/use-invoice-create';
+import { emailInvoice, invoiceLines, invoiceStatuses, readInvoice, useInvoice, voidInvoice, type Invoice } from '@/hooks/use-invoices';
+import { usePaper } from '@/hooks/use-paper';
+import { recordPaymentRoute } from '@/hooks/use-record-payment';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useStep } from '@/hooks/use-step';
+import type { InvoicePayment } from '@/lib/documents/invoice-payments';
+import { paperVersion } from '@/lib/einvoice';
+import { ewayRoute, ewayTitle } from '@/lib/eway-bill';
 import { formatDate, formatMoney } from '@/lib/format';
-import { colors, spacing, typography } from '@/theme';
+import { canEmailInvoice, isOverdue } from '@/lib/invoice-chase';
+import type { OfferedAction } from '@/lib/kit/actions';
+import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceAction } from '@/lib/kit/actions/invoice';
+import { companyToday } from '@/lib/kit/clock';
+import { documentStatus } from '@/lib/kit/document-status';
+import { paperOf, type HandOverKind } from '@/lib/kit/hand-over';
+import { rereadRecord } from '@/lib/kit/reread';
+import { hasPermission } from '@/lib/permissions';
+import { methodLabel } from '@/lib/pos/till';
+import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
+import { invoiceKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/store/authStore';
 
-export default function InvoiceDetailScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
-  const query = useInvoice(id);
-  const invoice = query.data;
-  const paymentsQuery = useInvoicePayments(id);
-  const payments = paymentsQuery.data ?? [];
+/** Neither a draft nor a voided bill is handed to the customer. */
+const isIssued = ({ status }: Invoice) => canEmailInvoice(status);
+const buyerOf = ({ walkInName, customer }: Invoice) => walkInName ?? customer?.customerName;
+
+const receiptTitle = ({ number, amount }: InvoicePayment, money: (value: number) => string) => [number, money(amount)].filter(Boolean).join(' · ');
+const receiptText = ({ date, method, reference }: InvoicePayment) => [formatDate(date), method ? methodLabel(method) : null, reference].filter(Boolean).join(' · ');
+const receiptStatuses = ({ reversed }: InvoicePayment) => (reversed ? [documentStatus('payment', 'REVERSED')] : []);
+
+/** One customer bill: what it charges and what is still owed, its receipts and what was made of it. It is paid, chased, credited, or voided while nothing has settled it. */
+export default function InvoiceScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
-  const readOnly = useReadOnlyPlan();
-  // Mobile 2.4: credit on an issued invoice (the server refuses what it cannot credit, e.g. a foreign-currency one).
-  const canCredit = !readOnly && canMakeBills(user) && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
-  const money = (value: number | undefined) => formatMoney(value ?? 0, invoice?.currency);
-  const canReceive = useCanRecordPayment('customer');
-  // Mobile 3.4: an e-way bill for an issued invoice's goods.
-  const canEway = useCanMakeEwayBill() && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
-  const canReturn = useCanReturnGoods() && !!invoice && returnableStatus(invoice.status);
-  // Neither a draft nor a voided bill is handed to the customer.
-  const issued = !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
-  const walkIn = invoice?.customer?.customerCode === WALK_IN_CUSTOMER_CODE;
-  const lines = invoice ? invoiceLines(invoice) : [];
-  const overdue =
-    !!invoice?.dueDate &&
-    invoice.status !== 'PAID' &&
-    invoice.status !== 'VOID' &&
-    new Date(invoice.dueDate).getTime() < Date.now();
+  const queryClient = useQueryClient();
+  const query = useInvoice(id);
+  const bill = query.data;
+  const refreshInvoices = useRefreshInvoices();
+  const step = useStep<Invoice>({ record: bill, reread: () => rereadRecord(queryClient, invoiceKeys.detail(id), () => readInvoice(id)), onChanged: refreshInvoices });
+  const can = useActions(INVOICE_ACTIONS, bill);
+  const now = useActionContext();
+  const { own } = useCompanyFields('invoices');
+  const { shops } = useShopScope();
+  const [isAsking, setAsking] = useState(false);
+  const [voiding, setVoiding] = useState<OfferedAction<Invoice>['step'] | null>(null);
+
+  const paper = (kind: HandOverKind, { id: documentId, invoiceNumber: number, status, updatedAt, einvoice }: Invoice) =>
+    paperOf(kind, { id: documentId, number, status, version: paperVersion({ updatedAt, status, einvoice }) }, (permission) => hasPermission(user, permission));
+  // The slip of the till. The invoice itself is under "Send or print".
+  const slip = usePaper(bill ? paper('pos-bill', bill) : null);
+
+  async function printSlip({ einvoice }: Invoice) {
+    if (await confirmWithoutEinvoice(einvoice)) await slip.print();
+  }
+
+  function onAction({ id: action, step: rules }: OfferedAction<Invoice, InvoiceAction>, one: Invoice) {
+    slip.forgetProblem();
+    switch (action) {
+      case 'receive-payment':
+        return router.push(recordPaymentRoute('customer', one.id) as unknown as Href);
+      case 'return-goods':
+        return router.push(`/returns/new?invoiceId=${one.id}` as Href);
+      case 'give-credit':
+        return router.push(`/credit-notes/new?invoiceId=${one.id}` as Href);
+      case 'make-eway-bill':
+        return router.push(`/eway-bills/new?invoiceId=${one.id}` as Href);
+      case 'ask-for-payment':
+        return setAsking(true);
+      case 'print-receipt':
+        step.clear();
+        return void printSlip(one);
+      case 'email':
+        return rules && void step.take(one, { id: action, rules, send: (headers) => emailInvoice(one.id, headers) });
+      case 'void':
+        step.clear();
+        return setVoiding(rules ?? null);
+    }
+  }
 
   return (
     <PermissionGate permission="shop:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : query.isError || !invoice ? (
-          <ErrorState message="Could not load this invoice." onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView
-            refreshControl={
-              <RefreshControl
-                refreshing={query.isRefetching}
-                onRefresh={() => {
-                  void query.refetch();
-                  void paymentsQuery.refetch();
-                }}
-              />
-            }
-          >
-            <Title>{invoice.invoiceNumber}</Title>
-            <StatusBadge status={invoice.status} />
-            {issued ? <EinvoiceNoticeCard einvoice={invoice.einvoice} /> : null}
+      <RecordPage
+        query={query}
+        about="this invoice"
+        head={(one) => ({ title: one.invoiceNumber, statuses: invoiceStatuses(one), who: buyerOf(one), amount: formatMoney(one.totalValue, one.currency) })}
+        actions={can}
+        onAction={onAction}
+        step={step}
+        busyAction={slip.busy ? 'print-receipt' : null}
+        notes={slip.problem ? <RefusalText refusal={{ message: slip.problem, fields: {}, noAnswer: false }} /> : null}
+        instead={bill ? voidHint(bill, now) : null}
+        handOver={(one) => {
+          if (!isIssued(one)) return null;
+          const walkIn = one.customer?.customerCode === WALK_IN_CUSTOMER_CODE;
+          return {
+            paper: paper('invoice', one),
+            whatsapp: { kind: 'invoice', documentId: one.id, customerId: walkIn ? null : (one.customer?.id ?? null), walkIn, walkInPhone: one.walkInPhone },
+            before: () => confirmWithoutEinvoice(one.einvoice),
+          };
+        }}
+      >
+        {(one) => {
+          const money = (value: number) => formatMoney(value, one.currency);
+          const lines = invoiceLines(one);
+          const shop = shops.length > 1 ? shops.find(({ id: shopId }) => shopId === one.shopId)?.shopName : undefined;
+          const { customer, salesOrder, salesOrderId, ewayBills = [], creditNotes = [], payments } = one;
+          return (
+            <>
+              {isIssued(one) ? <EinvoiceNoticeCard einvoice={one.einvoice} /> : null}
+              <Section>
+                <DetailField label="Invoice date" value={formatDate(one.invoiceDate)} />
+                <DetailField label={isOverdue(one, companyToday()) ? 'Due date (overdue)' : 'Due date'} value={formatDate(one.dueDate)} />
+                {shop ? <DetailField label="Shop" value={shop} /> : null}
+                {one.currency ? <DetailField label="Currency" value={one.currency} /> : null}
+                {one.voidedAt ? <DetailField label="Voided on" value={formatDate(one.voidedAt)} /> : null}
+                {one.voidReason ? <DetailField label="Why it was voided" value={one.voidReason} /> : null}
+                {one.remarks ? <DetailField label="Remarks" value={one.remarks} /> : null}
+              </Section>
+              <CompanyFieldValues own={own} stored={one.customFields} />
 
-            <Card>
-              <DetailField label="Invoice date" value={formatDate(invoice.invoiceDate)} />
-              <DetailField label={overdue ? 'Due date (overdue)' : 'Due date'} value={formatDate(invoice.dueDate)} />
-              {invoice.currency ? <DetailField label="Currency" value={invoice.currency} /> : null}
-            </Card>
+              <Section title="Amounts">
+                {one.discountAmount ? <DetailField label="Discount" value={money(one.discountAmount)} /> : null}
+                {one.taxAmount ? <DetailField label="Tax" value={money(one.taxAmount)} /> : null}
+                <DetailField label="Total" value={money(one.totalValue)} />
+                <DetailField label="Paid" value={money(one.paidValue)} />
+                {one.creditedValue ? <DetailField label="Credited" value={money(one.creditedValue)} /> : null}
+                {isIssued(one) ? <DetailField label="Still owed" value={money(one.balance)} /> : null}
+              </Section>
 
-            <Subtitle>Amounts</Subtitle>
-            <Card>
-              {invoice.discountAmount ? <DetailField label="Discount" value={money(invoice.discountAmount)} /> : null}
-              {invoice.taxAmount ? <DetailField label="Tax" value={money(invoice.taxAmount)} /> : null}
-              <DetailField label="Total" value={money(invoice.totalValue)} />
-              <DetailField label="Paid" value={money(invoice.paidValue)} />
-              {invoice.creditedValue ? <DetailField label="Credited" value={money(invoice.creditedValue)} /> : null}
-              <DetailField label="Balance due" value={money(invoiceBalance(invoice))} />
-            </Card>
-
-            {lines.length ? (
-              <>
-                <Subtitle>{`Lines (${lines.length})`}</Subtitle>
-                <Card>
+              {lines.length > 0 ? (
+                <Section title={`Lines (${lines.length})`}>
                   {lines.map((line, index) => (
-                    <View key={line.lineNo} style={[styles.line, index > 0 && styles.lineDivider]}>
-                      <View style={styles.lineText}>
-                        <Text style={styles.lineTitle}>{line.description || 'Line'}</Text>
-                        <Muted>{`${line.quantity}${line.uom ? ` ${line.uom.toLowerCase()}` : ''} × ${money(line.unitPrice)} · GST ${line.gstRate}%`}</Muted>
-                      </View>
-                      <Text style={styles.lineValue}>{money(line.lineValue)}</Text>
-                    </View>
+                    <Item key={line.lineNo} first={index === 0}>
+                      <Words tone="strong">{line.description || 'Line'}</Words>
+                      <Words tone="muted">{`${line.quantity}${line.uom ? ` ${line.uom}` : ''} × ${money(line.unitPrice)} · GST ${line.gstRate}%`}</Words>
+                      <DetailField label="Value" value={money(line.lineValue)} />
+                    </Item>
                   ))}
-                </Card>
-              </>
-            ) : null}
+                </Section>
+              ) : null}
 
-            {invoice.customer ? (
-              <>
-                <Subtitle>Customer</Subtitle>
-                <Link href={`/customers/${invoice.customer.id}` as Href} asChild>
-                  {/* A walk-in buyer by their own name; the link opens the shop's walk-in customer. */}
-                  <ListRow
-                    title={invoice.walkInName ?? invoice.customer.customerName}
-                    subtitle={invoice.walkInName ? ['Walk-in customer', invoice.walkInPhone].filter(Boolean).join(' · ') : (invoice.customer.customerCode ?? '')}
-                  />
-                </Link>
-              </>
-            ) : null}
+              {/* A walk-in buyer by their own name. The card opens the shop's record for walk-in customers. */}
+              {customer && now.sees('customers') ? (
+                <OpenCard
+                  title={buyerOf(one) ?? 'Customer'}
+                  about={one.walkInName ? ['Walk-in customer', one.walkInPhone].filter(Boolean).join(' · ') : (customer.customerCode ?? 'Customer')}
+                  hint="Opens the customer"
+                  onPress={() => router.push(`/customers/${customer.id}` as Href)}
+                />
+              ) : null}
+              {salesOrderId && now.sees('sales-orders') ? <OpenCard title={salesOrder?.soNumber ?? 'Its sales order'} about="The order it bills" hint="Opens the order" onPress={() => router.push(`/sales-orders/${salesOrderId}` as Href)} /> : null}
 
-            {invoice.salesOrderId ? (
-              <>
-                <Subtitle>Sales order</Subtitle>
-                <Link href={`/sales-orders/${invoice.salesOrderId}` as Href} asChild>
-                  <ListRow title={invoice.salesOrder?.soNumber ?? 'View sales order'} subtitle="Open the order this invoice bills" />
-                </Link>
-              </>
-            ) : null}
+              {ewayBills.length > 0 && now.sees('eway-bills') ? <SectionHeader title="E-way bills" count={ewayBills.length} icon="car-outline" /> : null}
+              {now.sees('eway-bills') ? ewayBills.map((eway) => (
+                <OpenCard
+                  key={eway.id}
+                  title={ewayTitle(eway)}
+                  about={eway.validUpto ? `Valid until ${formatDate(eway.validUpto)}` : undefined}
+                  statuses={[documentStatus('eway-bill', eway.status)]}
+                  hint="Opens the e-way bill"
+                  onPress={() => router.push(ewayRoute({ id: eway.id, shopId: one.shopId }) as Href)}
+                />
+              )) : null}
 
-            {canReceive && isPayable(invoice.status, invoiceBalance(invoice)) ? (
-              <Button
-                label="Receive payment"
-                icon="cash-outline"
-                onPress={() => router.push(recordPaymentRoute('customer', invoice.id) as never)}
-              />
-            ) : null}
-            <InvoiceChase invoice={invoice} balance={invoiceBalance(invoice)} />
-            {issued ? <PrintReceiptButton invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} before={() => confirmWithoutEinvoice(invoice.einvoice)} /> : null}
-            {canReturn ? (
-              <Button label="Return goods" icon="arrow-undo-outline" variant="secondary" onPress={() => router.push(`/returns/new?invoiceId=${invoice.id}` as Href)} />
-            ) : null}
-            {canCredit ? (
-              <Button label="Give credit" icon="return-down-back-outline" variant="secondary" onPress={() => router.push(`/credit-notes/new?invoiceId=${invoice.id}` as Href)} />
-            ) : null}
+              {creditNotes.length > 0 ? <SectionHeader title="Credit notes" count={creditNotes.length} icon="return-down-back-outline" /> : null}
+              {creditNotes.map((note) => (
+                <OpenCard
+                  key={note.id}
+                  title={`${note.creditNumber} · ${money(note.amount)}`}
+                  about={formatDate(note.creditDate)}
+                  statuses={[documentStatus('credit-note', note.status)]}
+                  hint="Opens the credit note"
+                  onPress={() => router.push(`/credit-notes/${note.id}` as Href)}
+                />
+              ))}
 
-            {canEway ? (
-              <Button label="Make e-way bill" icon="car-outline" variant="secondary" onPress={() => router.push(`/eway-bills/new?invoiceId=${invoice.id}` as Href)} />
-            ) : null}
-
-            <WhatsAppSend
-              kind="invoice"
-              documentId={invoice.id}
-              customerId={walkIn ? null : (invoice.customer?.id ?? null)}
-              walkIn={walkIn}
-              walkInPhone={invoice.walkInPhone}
-              sendable={issued}
-              before={() => confirmWithoutEinvoice(invoice.einvoice)}
-            />
-
-            {invoice.creditNotes && invoice.creditNotes.length > 0 ? (
-              <>
-                <Subtitle>Credit notes</Subtitle>
-                {invoice.creditNotes.map((note) => (
-                  <Link key={note.id} href={`/credit-notes/${note.id}` as Href} asChild>
-                    <ListRow title={`${note.creditNumber} · ${money(note.amount)}`} subtitle={`${formatDate(note.creditDate)} · ${note.status.toLowerCase()}`} />
-                  </Link>
-                ))}
-              </>
-            ) : null}
-
-            <Subtitle>Payments</Subtitle>
-            {payments.length > 0 ? (
-              payments.map((payment) => (
-                <Card key={payment.id}>
-                  {payment.reversed ? <Badge label="REVERSED" tone="danger" /> : null}
-                  <View style={payment.reversed ? styles.reversed : undefined}>
-                    <DetailField label={formatDate(payment.date)} value={money(payment.amount)} />
-                  </View>
-                  {payment.method || payment.reference ? (
-                    <Muted>{[payment.method ? methodLabel(payment.method) : null, payment.reference].filter(Boolean).join(' · ')}</Muted>
-                  ) : null}
-                </Card>
-              ))
-            ) : (
-              <Card>
-                <Muted>{paymentsQuery.isError ? 'Could not load the payments. Pull down to try again.' : paymentsQuery.isLoading ? 'Loading…' : 'No payments recorded.'}</Muted>
-              </Card>
-            )}
-
-            {invoice.remarks ? (
-              <>
-                <Subtitle>Remarks</Subtitle>
-                <Card>
-                  <Muted>{invoice.remarks}</Muted>
-                </Card>
-              </>
-            ) : null}
-          </ScrollView>
-        )}
-      </Screen>
+              {payments.length > 0 ? <SectionHeader title="Payments" count={payments.length} icon="cash-outline" /> : null}
+              {/* They open where the phone has a page for them, in the menus of this person. */}
+              {now.sees('payments') ? payments.map((payment) => (
+                <OpenCard key={payment.id} title={receiptTitle(payment, money)} about={receiptText(payment)} statuses={receiptStatuses(payment)} hint="Opens the receipt" onPress={() => router.push(`/payments/${payment.id}` as Href)} />
+              )) : payments.length > 0 ? (
+                <Section>
+                  {payments.map((payment, index) => (
+                    <Item key={payment.id} first={index === 0}>
+                      <Words tone={payment.reversed ? 'muted' : 'strong'}>{receiptTitle(payment, money)}</Words>
+                      <Words tone="muted">{receiptText(payment)}</Words>
+                      <Statuses statuses={receiptStatuses(payment)} />
+                    </Item>
+                  ))}
+                </Section>
+              ) : null}
+            </>
+          );
+        }}
+      </RecordPage>
+      {bill && isAsking ? <AskForPayment bill={bill} onClose={() => setAsking(false)} /> : null}
+      {bill && voiding ? (
+        <StepSheet
+          title={`Void ${bill.invoiceNumber}?`}
+          text="It stays in the list, marked void. Its number is not used again. The books are corrected today."
+          warning="Goods do not come back into stock."
+          reason={{ hint: 'It is kept with the bill.' }}
+          isDanger
+          confirmLabel="Void the bill"
+          step={step}
+          onConfirm={(reason) => step.take(bill, { id: 'void', rules: { ...voiding, stands: voidedAs(reason, now.me.id) }, send: (headers) => voidInvoice(bill.id, reason, headers) })}
+          onClose={() => setVoiding(null)}
+        />
+      ) : null}
     </PermissionGate>
   );
 }
-
-const styles = StyleSheet.create({
-  reversed: { opacity: 0.5 },
-  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: spacing.md, paddingVertical: spacing.sm },
-  lineDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  lineText: { flex: 1, gap: 2 },
-  lineTitle: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  lineValue: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-});
