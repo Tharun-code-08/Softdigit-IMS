@@ -295,7 +295,7 @@ describe('CRM after the sale (e2e)', () => {
     expect(await crm.call(seller.token, 'put', path, 200, { customerId: friend.id })).toMatchObject({ customer: { name: 'Friend' } });
     await crm.call(there.token, 'get', path, 404);
     await crm.call(there.token, 'put', path, 404, { customerId: null });
-    expect(await owner('get', '/referrals')).toMatchObject([{ customer: { id: friend.id }, sent: 1, became: 0 }]);
+    expect(await owner('get', '/referrals')).toMatchObject([{ customer: { id: friend.id }, sent: 1, became: 0, leads: [{ id: lead.id, name: lead.name }] }]);
     await crm.call(seller.token, 'post', `/crm/leads/${lead.id}/convert`, 200, {});
     expect(await owner('get', '/referrals')).toMatchObject([{ sent: 1, became: 1 }]);
     await crm.call(seller.token, 'put', path, 200, { customerId: null });

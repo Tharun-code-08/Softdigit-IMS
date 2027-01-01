@@ -4,11 +4,12 @@ import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { visibleLeads } from '../access/crm-access';
+import type { Hidden } from '../access/hidden-fields';
 import { LeadsService } from '../leads/leads.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { automationSchema } from './automation.schema';
-import { after } from './automation-steps';
+import { after, shownNote } from './automation-steps';
 import { AutomationRunner, factsOf, LEAD_FOR_RUN } from './automation-runner.service';
 
 const WITH_STEPS = { steps: { orderBy: { seq: 'asc' } }, lead: { select: { contact: { select: { name: true } } } } } satisfies Prisma.CrmAutomationRunInclude;
@@ -26,9 +27,9 @@ export class AutomationRunsService {
 
   /** The runs of one lead, for whoever may see the lead. */
   async ofLead(user: RequestUser, leadId: string) {
-    const { setup, row } = await this.leads.visible(user, leadId);
+    const { setup, row, hidden } = await this.leads.visible(user, leadId);
     const runs = await this.prisma.crmAutomationRun.findMany({ where: { companyId: row.companyId, leadId: row.id }, include: WITH_STEPS, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 });
-    return runs.map((run) => asJson(run, setup));
+    return runs.map((run) => asJson(run, setup, hidden));
   }
 
   choices(user: RequestUser) {
@@ -46,22 +47,22 @@ export class AutomationRunsService {
 
   /** The latest runs of the leads this person may see. */
   async list(user: RequestUser, state?: string) {
-    const { scope, setup } = await this.leads.open(user);
+    const { scope, setup, hidden } = await this.leads.open(user);
     const runs = await this.prisma.crmAutomationRun.findMany({ where: { companyId: scope.companyId, lead: visibleLeads(scope), ...(state ? { state } : {}) }, include: WITH_STEPS, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100 });
-    return runs.map((run) => asJson(run, setup));
+    return runs.map((run) => asJson(run, setup, hidden));
   }
 
   async stop(user: RequestUser, id: string) {
-    const { setup } = await this.change(user, id, async (tx, run) => {
+    const seen = await this.change(user, id, async (tx, run) => {
       if (run.state === 'DONE' || run.state === 'STOPPED') throw new ConflictException('This run has ended already');
       await this.runner.stop(tx, run, `Stopped by ${await this.nameOf(tx, user.id)}`);
     });
-    return this.one(id, setup);
+    return this.one(id, seen);
   }
 
   /** After a failure: try the step again, or, when the person saw that it had gone, go on behind it. */
   async retry(user: RequestUser, id: string, sent: boolean) {
-    const { setup } = await this.change(user, id, async (tx, run) => {
+    const seen = await this.change(user, id, async (tx, run) => {
       if (run.state !== 'FAILED') throw new ConflictException('Only a failed run can be tried again');
       const last = await tx.crmAutomationStep.findFirst({ where: { runId: run.id, state: { in: ['FAILED', 'UNSURE'] } }, orderBy: { seq: 'desc' } });
       if (sent) {
@@ -71,22 +72,22 @@ export class AutomationRunsService {
       await tx.crmAutomationRun.update({ where: { id: run.id }, data: { state: 'RUNNING', reason: null, attempts: 0, resumeAt: null, waitingFor: null, ...(sent ? { at: after(run.at) } : {}) } });
     });
     await this.runner.advance(id);
-    return this.one(id, setup);
+    return this.one(id, seen);
   }
 
   private async change(user: RequestUser, id: string, act: (tx: Prisma.TransactionClient, run: Prisma.CrmAutomationRunGetPayload<object>) => Promise<void>) {
-    const { scope, setup } = await this.leads.open(user);
+    const { scope, setup, hidden } = await this.leads.open(user);
     const found = await this.prisma.crmAutomationRun.findFirst({ where: { id, companyId: scope.companyId, lead: visibleLeads(scope) }, select: { id: true } });
     if (!found) throw new NotFoundException('Run not found');
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM crm_automation_runs WHERE id = ${id}::uuid FOR UPDATE`;
       await act(tx, await tx.crmAutomationRun.findUniqueOrThrow({ where: { id } }));
     });
-    return { setup };
+    return { setup, hidden };
   }
 
-  private async one(id: string, setup: CrmSetup) {
-    return asJson(await this.prisma.crmAutomationRun.findUniqueOrThrow({ where: { id }, include: WITH_STEPS }), setup);
+  private async one(id: string, { setup, hidden }: { setup: CrmSetup; hidden: Hidden }) {
+    return asJson(await this.prisma.crmAutomationRun.findUniqueOrThrow({ where: { id }, include: WITH_STEPS }), setup, hidden);
   }
 
   private async nameOf(tx: Prisma.TransactionClient, userId: string): Promise<string> {
@@ -95,7 +96,7 @@ export class AutomationRunsService {
   }
 }
 
-function asJson(run: Run, setup: CrmSetup) {
+function asJson(run: Run, setup: CrmSetup, hidden: Hidden) {
   return {
     id: run.id,
     automationKey: run.automationKey,
@@ -107,6 +108,6 @@ function asJson(run: Run, setup: CrmSetup) {
     createdAt: run.createdAt,
     resumeAt: run.state === 'WAITING' ? run.resumeAt : null,
     waitingFor: run.waitingFor,
-    steps: run.steps.map((step) => ({ what: step.what, state: step.state, note: step.note, error: step.error, at: step.createdAt })),
+    steps: run.steps.map((step) => ({ what: step.what, state: step.state, note: shownNote(step, hidden), error: step.error, at: step.createdAt })),
   };
 }
