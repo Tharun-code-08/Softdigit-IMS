@@ -13,7 +13,7 @@ into a real shop. It is separate from production: its own machine, database, key
 | Mode | `NODE_ENV=staging`: emails are captured, not sent; sign-in codes are one private test code |
 | Outgoing calls | The API can reach nothing outside the machine (no SMS, mail, WhatsApp, payments or AI) |
 | Access | No SSH. Commands go through AWS Systems Manager. Only our web address is served |
-| Cost | About $24 a month while it runs (machine about $18, disk about $3, fixed address about $4), before tax |
+| Cost | About $24 a month while it runs (machine about $18, disk about $3, fixed address about $4), before tax. Each deploy adds about 5 cents for the machine that builds |
 
 Stopping it (`stop`) leaves about $6 a month for the disk and the address. A $30 monthly budget, over the costs
 tagged `Project=softdigit-practice`, sends alerts at $27 and $30 to the same people as the test budget. Taxes such
@@ -28,17 +28,35 @@ Run from any worktree of this repository. The AWS command line needs the profile
 | Command | What it does |
 |---|---|
 | `node scripts/practice-server/run.mjs setup` | Creates what is missing. Safe to run again |
-| `node scripts/practice-server/run.mjs deploy` | Builds the last commit on the server and starts it (about 15 to 30 minutes) |
+| `node scripts/practice-server/run.mjs deploy` | Builds the last commit on a throw-away machine and starts it on the server (about 15 minutes, more when the packages changed) |
 | `node scripts/practice-server/run.mjs deploy <branch or commit>` | The same for another commit |
 | `node scripts/practice-server/run.mjs deploy <ref> --reset` | Starts from an empty database with new demo data (use it when going back to older code) |
+| `node scripts/practice-server/run.mjs deploy <ref> --build-there` | Builds on the server itself, for the day the other way does not work (an hour or more, in which the server hardly answers) |
 | `node scripts/practice-server/run.mjs seed` | Adds HR data and payroll that are missing, and check-ins up to now. Shops, products and the owner's login stay as they are |
 | `node scripts/practice-server/run.mjs status` | Address, state and health |
 | `node scripts/practice-server/run.mjs logs` | The end of the API log |
 | `node scripts/practice-server/run.mjs stop` / `start` | Switch the machine off and on |
 | `node scripts/practice-server/run.mjs remove --yes` | Deletes everything it made |
 
-While a deploy runs, the machine may use more CPU than it earns (a few cents); afterwards it goes back to never
-billing for extra CPU.
+## What a deploy does
+
+1. It starts a machine like the one of `npm run test:aws` (see `docs/aws-tests.md`). That one builds the server and the
+   website with `scripts/practice-server/build.sh` in about five minutes, for about 5 cents, and ends. The cents count
+   against the monthly limit of the tests, not against the budget of this server.
+2. Your PC copies the result into the bucket of this server. Neither machine can reach the bucket of the other.
+3. The server unpacks the code and the build. It makes the Prisma client, changes the database, starts the new release
+   and adds the demo data. `npm ci` runs only when `package-lock.json`, the `package.json` of the repository or Node differ
+   from the running release. Otherwise the new release shares the installed files with the running one.
+
+Until the second step is done, nothing on the server has changed. So when the build fails, or you stop it with Ctrl+C,
+the server runs on as before, and the machine that was building is ended. The end of the build's log is printed, and
+all of it is in `test-results/aws/<run>`.
+
+With `--build-there` the server does everything by itself, and always runs `npm ci`. Use it too when the shared packages
+seem broken. It is also the way when the monthly limit of the tests is used up.
+
+While its own part of a deploy runs, the server may use more CPU than it earns (a few cents); afterwards it goes back to
+never billing for extra CPU.
 
 ## Signing in
 
