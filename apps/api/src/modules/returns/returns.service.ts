@@ -917,7 +917,7 @@ export class ReturnsService {
         }
         // Returned goods come back at what they cost, not at the selling price.
         const unitCost = await this.returnUnitCost(tx, ret.shopId, line.productId);
-        const back = await this.valuation.postInflow(tx, {
+        const inflow = await this.valuation.postInflow(tx, {
           type: TransactionType.GOODS_RECEIPT,
           ref: ret.returnNumber,
           date: ret.returnDate,
@@ -933,8 +933,8 @@ export class ReturnsService {
           idempotencyKey: `cust-ret:${ret.id}:${line.id}`,
           userId: user.id,
         });
-        returnedValue = returnedValue.add(back.movement.value ?? 0);
-        returnedByProduct.set(line.productId, (returnedByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(back.movement.value ?? 0));
+        returnedValue = returnedValue.add(inflow.movement.value ?? 0);
+        returnedByProduct.set(line.productId, (returnedByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(inflow.movement.value ?? 0));
         if (line.condition === ReturnCondition.DAMAGED) {
           const writtenOff = await this.writeOffDamagedReturnLine(tx, ret, { ...line, quantity: stocked }, method, user.id);
           writtenOffValue = writtenOffValue.add(writtenOff.value);

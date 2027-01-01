@@ -139,13 +139,14 @@ describe('Phone app: pushes (e2e)', () => {
 
     // An HR notice does not belong to this app: no push, and the phone neither lists, counts nor marks it. The website does.
     const hr = data<{ id: string }>(await notify(live.auth, user.id, 'HR_PAY_CHANGED', 'APPROVAL', 'Pay was changed'));
+    const invoiceId = '0f4b8a52-6d1e-4c3a-9b57-2e8f1c6a4d90';
     const named = data<{ id: string }>(
       await http().post('/api/v1/notifications').set(live.auth)
-        .send({ userId: user.id, title: 'Invoice overdue', message: 'late', type: 'INVOICE_OVERDUE', module: 'SYSTEM', referenceType: 'invoice', referenceId: 'inv-1' })
+        .send({ userId: user.id, title: 'Invoice overdue', message: 'late', type: 'INVOICE_OVERDUE', module: 'SYSTEM', referenceType: 'invoice', referenceId: invoiceId })
         .expect(201),
     );
     const namedPush = await waitFor(() => received.find((m) => m.data.notificationId === named.id), 'the push that names its record');
-    expect(namedPush.data).toMatchObject({ referenceType: 'invoice', referenceId: 'inv-1' });
+    expect(namedPush.data).toMatchObject({ referenceType: 'invoice', referenceId: invoiceId });
     expect(received.some((m) => m.data.notificationId === hr.id)).toBe(false);
 
     type Inbox = { data: Array<{ id: string }>; total: number; unreadCount: number };
