@@ -86,6 +86,7 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
     }
     case 'CONVERTED': return { icon: 'customer', title: 'Made a customer', text: [text(data.customer), text(data.code) && `(${text(data.code)})`].filter(Boolean).join(' ') };
     case 'QUOTATION': return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: '' };
+    case 'EMAIL': return { icon: 'note', title: 'Email sent', text: text(data.subject) };
     case 'DELETED': return { icon: 'change', title: 'Moved to the Bin', text: '' };
     case 'RESTORED': return { icon: 'change', title: 'Restored from the Bin', text: one.rule ?? '' };
     case 'MERGED': return { icon: 'person', title: 'Two people merged', text: `${text(data.from)} into ${text(data.into)}` };

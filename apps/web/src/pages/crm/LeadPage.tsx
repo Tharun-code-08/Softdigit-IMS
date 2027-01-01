@@ -1,4 +1,4 @@
-import { useEffect, useState, Fragment, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, Fragment, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -37,6 +37,8 @@ import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { useIsPhoneScreen } from '@/hooks/use-is-phone-screen';
 import { getApiErrorMessage } from '@/lib/api-error';
 
+const EmailDialog = lazy(() => import('@/features/crm/email/EmailDialog'));
+
 export function LeadPage() {
   const { id = '' } = useParams();
   const lead = useLead(id);
@@ -73,6 +75,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
   const [changing, setChanging] = useState(false);
   const [converting, setConverting] = useState<'convert' | 'quote' | null>(null);
   const [quoting, setQuoting] = useState(false);
+  const [mailing, setMailing] = useState(false);
 
   /** After "Call": the form for how it went. On a phone it comes up over the page. */
   const askHowItWent = () => {
@@ -139,6 +142,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
         <div className="min-w-0 flex-1">
           <PageHeader title={lead.name} description={companyLine(lead) || sourceName(setup, lead.sourceKey)} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Leads', href: '/crm/leads' }, { label: lead.name }]}>
             {lead.phone ? <Button asChild variant="outline"><a href={telLink(lead.phone)} onClick={askHowItWent}><Phone aria-hidden="true" /> Call</a></Button> : null}
+            {on?.email && access.write && lead.email ? <Button variant="outline" onClick={() => setMailing(true)}>Email</Button> : null}
             {mayConvert ? <Button variant="outline" onClick={() => setConverting('convert')}>Convert to customer</Button> : null}
             {mayQuote && quote ? <Button onClick={quote}><FileText aria-hidden="true" /> Create quotation</Button> : null}
           </PageHeader>
@@ -187,6 +191,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
       <StatusDialog lead={lead} setup={setup} open={changing} onClose={() => setChanging(false)} />
       <ConvertDialog lead={lead} askGstin={setup?.document.conversion.askGstin ?? false} open={converting !== null} onClose={() => setConverting(null)} onConverted={afterConverting} />
       <QuotationDialog lead={lead} open={quoting} onClose={() => setQuoting(false)} />
+      {mailing && lead.email ? <Suspense fallback={null}><EmailDialog about={{ leadId: lead.id }} to={lead.email} name={lead.name} permissions={lead.permissions} onClose={() => setMailing(false)} /></Suspense> : null}
     </>
   );
 }

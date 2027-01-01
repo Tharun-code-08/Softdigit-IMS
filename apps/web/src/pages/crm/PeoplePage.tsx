@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Plus, Users } from '@/components/ui/icons';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useCrmAccess } from '@/features/crm/access';
+import { ExportButton } from '@/features/crm/components/ExportButton';
 import { SavedViews } from '@/features/crm/components/SavedViews';
 import { useSearchList } from '@/features/crm/use-search-list';
 import { Chips, StatusPill } from '@/features/crm/components/bits';
@@ -71,6 +72,7 @@ function Everybody() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <SearchInput className="min-w-56 max-w-md flex-1" value={search} onChange={setSearch} placeholder="Search name, phone, email or company" ariaLabel="Search people" isSearching={people.isFetching && Boolean(q)} />
         <SavedViews of="people" now={{ q }} canSave={Boolean(q)} onOpen={open} />
+        <ExportButton of="people" params={q ? { q } : {}} />
       </div>
       {chosen.length > 0 ? (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/60 px-3 py-2 text-sm" role="status">

@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from 'react';
+import { lazy, Suspense, useState, type FormEvent, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { EmptyState, PageHeader, QueryState } from '@/components/shared';
@@ -8,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Leads } from '@/components/ui/icons';
-import { Panel } from '@/features/crm/components/bits';
+import { Chips, Panel } from '@/features/crm/components/bits';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { useSetup } from '@/features/crm/hooks';
 import { useAddTemplate, useRemoveTemplate, useTemplates } from '@/features/crm/inbox/hooks';
@@ -22,13 +23,21 @@ const LANGUAGES = [['en', 'English'], ['ta', 'Tamil'], ['hi', 'Hindi'], ['te', '
 const KINDS = [{ value: 'UTILITY', label: 'Service: about their enquiry or order' }, { value: 'MARKETING', label: 'Offer: only to people who agreed' }];
 const SAYS: Record<string, [BadgeProps['variant'], string]> = { APPROVED: ['success', 'Approved'], PENDING: ['warning', 'Waiting for Meta'], REJECTED: ['destructive', 'Refused'], PAUSED: ['secondary', 'Paused by Meta'], DISABLED: ['destructive', 'Switched off by Meta'] };
 
+const EmailTemplates = lazy(() => import('@/features/crm/email/EmailTemplates'));
+const VIEWS = [{ value: 'whatsapp', label: 'WhatsApp' }, { value: 'email', label: 'Email' }] as const;
+
 export function TemplatesPage() {
-  const off = useSetup().data?.document.features.inbox === false;
-  if (!off) return <Messages />;
-  return <AppLayout><PageHeader title="WhatsApp messages" /><SwitchedOff what="The WhatsApp inbox" /></AppLayout>;
+  const features = useSetup().data?.document.features;
+  const may = hasPermission(useAuthStore((s) => s.user), 'crm_config:write');
+  const [params, setParams] = useSearchParams();
+  const view = features?.email && params.get('view') === 'email' ? 'email' : 'whatsapp';
+  const views = features?.email ? <Chips quiet className="mb-4" label="Show" options={VIEWS} value={view} onChange={(next) => setParams(next === 'email' ? { view: next } : {}, { replace: true })} /> : null;
+  if (view === 'email') return <AppLayout><PageHeader title="Email templates" description="Texts that staff choose when they write to somebody" />{views}<Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}><EmailTemplates may={may} /></Suspense></AppLayout>;
+  if (features?.inbox !== false) return <Messages views={views} />;
+  return <AppLayout><PageHeader title="WhatsApp messages" />{views}<SwitchedOff what="The WhatsApp inbox" /></AppLayout>;
 }
 
-function Messages() {
+function Messages({ views }: { views: ReactNode }) {
   const user = useAuthStore((s) => s.user);
   const may = hasPermission(user, 'crm_config:write');
   const templates = useTemplates();
@@ -41,6 +50,7 @@ function Messages() {
   return (
     <AppLayout>
       <PageHeader title="WhatsApp messages" description="Written here, approved by Meta, sent when the 24 hours are over" />
+      {views}
       <div className="grid items-start gap-4 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2">
           <QueryState query={templates} what="messages" rows={4} cols={2} isEmpty={(data) => data.length === 0} empty={<EmptyState icon={Leads} title="No messages yet" description="Write the first one, for example to follow up on an enquiry." />}>

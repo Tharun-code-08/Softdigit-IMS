@@ -345,14 +345,21 @@ export type LeadChanges = Partial<Record<'name' | 'phone' | 'email' | 'organisat
   answers?: Record<string, Answer>;
 };
 
+/** What the rows of a list are. */
+export type ImportKind = 'leads' | 'people' | 'companies' | 'deals';
 export type ImportTarget = 'name' | 'phone' | 'email' | 'organisation' | 'gstin' | 'city' | 'need' | 'productGroup' | 'quantity' | 'budget';
-export type ColumnMap = (ImportTarget | null)[];
-export type ReadFile = { fileName: string; rows: number; headers: string[]; columns: ColumnMap; firstRow: string[] };
+/** Also `field:<key>` for a field of the shop's own, and the places of a deal. */
+export type ColumnMap = (string | null)[];
+export type ReadFile = { fileName: string; rows: number; headers: string[]; columns: ColumnMap; firstRow: string[]; targets?: { key: string; label: string }[] };
 export type ImportRow = Record<Exclude<ImportTarget, 'name' | 'need'>, string | null> & { row: number; name: string; need: string; problem: string | null; known: boolean };
-export type ImportCheck = { rows: number; fresh: number; known: number; errors: number; sample: ImportRow[]; problems: ImportRow[] };
-export type ImportBatch = { id: string; fileName: string; shopId: string; rows: number; added: number; known: number; skipped: number; createdAt: string; takenBackAt: string | null; mayTakeBack?: boolean };
+export type ImportCheck = { rows: number; fresh: number; known: number; errors: number; sample: ImportRow[]; problems: ImportRow[]; changing?: number; updates?: { id: string; row: number; name: string; changes: FieldChange[] }[]; leftOut?: number; leftOutSample?: { row: number; name: string; reason: string }[] };
+export type ImportBatch = { id: string; fileName: string; shopId: string; rows: number; added: number; known: number; skipped: number; createdAt: string; takenBackAt: string | null; mayTakeBack?: boolean; what?: ImportKind; updated?: number; hasOldValues?: boolean };
 export type ImportResult = ImportBatch & { owners: (Named & { leads: number })[] };
-export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' };
+export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' | 'update' };
+
+/** Whom a mail is for. */
+export type MailAbout = { leadId: string } | { contactId: string };
+export type EmailTemplate = { id: string; name: string; subject: string; body: string };
 
 // ── the inbox ───────────────────────────────────────────────────────────────
 
