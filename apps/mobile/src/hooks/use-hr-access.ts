@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { lockActive } from '@/lib/auth/app-lock-rules';
 import { askHrAccess } from '@/lib/hr/hr-access';
+import { giveUpHrCode } from '@/lib/hr/hr-code';
 import { forgetHrData } from '@/lib/hr/hr-data';
 import { isDoorClosed, useHrClosed, useHrDoor } from '@/lib/hr/hr-door';
 import { hrAccessKeys } from '@/lib/hr/hr-keys';
@@ -40,9 +41,11 @@ export function useHrOpen() {
   const answered = useHrDoor((s) => s.access !== null);
   const open = lockOn && answered && closed === null;
 
-  // Whatever shows HR is gone by now, so nothing asks for it again.
+  // Whatever shows HR is gone by now, so nothing asks for it again, and no step waits for a code any more.
   useEffect(() => {
-    if (!open) forgetHrData();
+    if (open) return;
+    giveUpHrCode();
+    forgetHrData();
   }, [open]);
   return { open, lockOn, closed, access };
 }

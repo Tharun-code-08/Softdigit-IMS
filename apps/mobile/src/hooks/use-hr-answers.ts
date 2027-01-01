@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { NO_SIGNAL_WORDS, NotSentError } from '@/lib/errors';
@@ -22,14 +22,14 @@ export type HrSender = {
 };
 
 /** What changes with any answer: the days with their lists and numbers, leave, and permission. */
-const CHANGED = [hrKeys.attendance, hrKeys.leave, hrKeys.permission];
+const CHANGED: readonly QueryKey[] = [hrKeys.attendance, hrKeys.leave, hrKeys.permission];
 
 /**
  * Sends what HR changes on a page, one thing at a time for each line or day, and reads the pages again after each.
  * Not a mutation of React Query: that would keep names and reasons in its memory, which a closing door does not clear
- * (lib/hr/hr-data). Nothing is ever kept to be sent later.
+ * (lib/hr/hr-data). Nothing is ever kept to be sent later. `changed`: what is read again after each of them (lib/hr/hr-keys).
  */
-export function useHrSender(): HrSender {
+export function useHrSender(changed: readonly QueryKey[] = CHANGED): HrSender {
   const qc = useQueryClient();
   const underWay = useRef(new Set<string>());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
@@ -45,13 +45,12 @@ export function useHrSender(): HrSender {
       setBusy(new Set(underWay.current));
     };
     try {
-      const config = { params, ...(timeout ? { timeout } : {}) };
-      const { data } = method === 'DELETE' ? await api.delete(path, config) : await api.post(path, body ?? {}, config);
+      const { data } = await api.request<unknown>({ url: path, method: method ?? 'POST', data: method === 'DELETE' ? body : body ?? {}, params, ...(timeout ? { timeout } : {}) });
       return { data: unwrapData<T>(data) };
     } finally {
       // Also after a refusal: then somebody else has often decided.
       if (preview) done();
-      else void Promise.all(CHANGED.map((queryKey) => qc.invalidateQueries({ queryKey }))).finally(done);
+      else void Promise.all(changed.map((queryKey) => qc.invalidateQueries({ queryKey }))).finally(done);
     }
   }
 

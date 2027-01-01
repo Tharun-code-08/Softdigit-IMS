@@ -7,32 +7,44 @@ import { SEARCH } from '@/lib/constants';
 
 export function SearchBar({
   placeholder = 'Search…',
+  initial = '',
   onSearch,
   debounceMs = SEARCH.DEBOUNCE_MS,
   style,
 }: {
   placeholder?: string;
+  /** What is searched for already, such as by a link. When it changes from outside, it takes the place of what is typed. */
+  initial?: string;
   onSearch: (term: string) => void;
   debounceMs?: number;
   style?: StyleProp<ViewStyle>;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initial);
   const debouncedText = useDebounce(text, debounceMs);
 
   // Report every change of the debounced term, including back to '' when the
   // user deletes the text (a plain object here was recreated each render).
-  const lastReported = useRef('');
+  const lastReported = useRef(initial);
+  // Only a new term reports: with another function alone, the old term would be reported once more.
+  const report = useRef(onSearch);
+  report.current = onSearch;
   useEffect(() => {
     if (debouncedText === lastReported.current) return;
     lastReported.current = debouncedText;
-    onSearch(debouncedText);
-  }, [debouncedText, onSearch]);
+    report.current(debouncedText);
+  }, [debouncedText]);
+  useEffect(() => {
+    // The page may have left out the spaces around what was typed.
+    if (initial === lastReported.current.trim()) return;
+    lastReported.current = initial;
+    setText(initial);
+  }, [initial]);
 
   const clear = useCallback(() => {
     setText('');
     lastReported.current = '';
-    onSearch('');
-  }, [onSearch]);
+    report.current('');
+  }, []);
 
   return (
     <View style={[styles.container, style]}>

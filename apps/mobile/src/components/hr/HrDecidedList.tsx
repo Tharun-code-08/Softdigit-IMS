@@ -6,7 +6,7 @@ import { HrListTools } from '@/components/hr/HrListTools';
 import { HrStatus } from '@/components/hr/HrParts';
 import { PagedList } from '@/components/PagedList';
 import { Card, Muted } from '@/components/ui';
-import { useHrExport } from '@/hooks/use-hr-export';
+import { useApprovalsExport } from '@/hooks/use-hr-export';
 import type { PagedList as PagedListState } from '@/hooks/use-paged-list';
 import type { Decided, HrApprovalsAsked } from '@/lib/hr/approval-line';
 import { decidedDetails, decisionStatus } from '@/lib/hr/approval-text';
@@ -18,7 +18,7 @@ import { spacing } from '@/theme';
 /** What was decided in the last days, by whom, and with which words. */
 export function HrDecidedList({ list, asked, onShowAll }: { list: PagedListState<Decided>; asked: HrApprovalsAsked; onShowAll: () => void }) {
   const insets = useSafeAreaInsets();
-  const { exporting, share } = useHrExport();
+  const { exporting, share } = useApprovalsExport();
   return (
     <PagedList
       list={list}

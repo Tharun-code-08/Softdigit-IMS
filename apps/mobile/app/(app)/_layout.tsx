@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
 import { HrOnlyScreen } from '@/components/HrOnlyScreen';
+import { HrCodeWindow } from '@/components/hr/HrCodeWindow';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
 import { colors } from '@/theme';
@@ -19,12 +20,14 @@ import { needsSetup, setupRoute } from '@/lib/auth/start-route';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
+import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
 
-/** A file of HR that was shared just before the app was closed is still there, as only the app can take it away. */
+/** A file of HR that was shared, or a photo that was picked, just before the app was closed is still there, as only the app can take it away. */
 function useNoFilesLeft() {
   useEffect(() => {
     removeHrFiles();
+    removePickedCopies();
   }, []);
 }
 
@@ -111,6 +114,7 @@ export default function AppLayout() {
             <Stack.Screen name="support" options={{ ...sectionRootOptions, title: 'Support', headerShown: true }} />
             <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
           </Stack>
+          <HrCodeWindow />
           <OfflineBanner />
           {hrAlone ? null : <ServiceNoticeBanner />}
           <ReadOnlyBanner />

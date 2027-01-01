@@ -35,19 +35,8 @@ const DECIDED: CsvColumn<Decided>[] = [
 
 /** The server shows what was decided for so many days. */
 export const DECIDED_DAYS = 30;
-/** The server writes down no longer period. */
-const MOST_DAYS = 400;
-
-/** What the server writes down about an export before the file is made. */
-export type ExportRecord = { from: string; to: string; people: number };
-
-/** A decision or an old request can be about a day before the period of the list, and the record has to cover every day of the file. */
-export function exportRecord(tab: HrTab, lines: readonly Pick<HrApproval, 'employeeId' | 'date'>[], today: string): ExportRecord {
-  const start = tab === 'DECIDED' ? addDays(today, -DECIDED_DAYS) : firstOpenDay(today);
-  const [first] = [start, ...lines.flatMap(({ date }) => date ?? [])].sort();
-  const limit = addDays(today, 1 - MOST_DAYS);
-  return { from: first < limit ? limit : first, to: today, people: new Set(lines.map(({ employeeId }) => employeeId)).size };
-}
+/** The days that a list is about, for what the server writes down (export-record). */
+export const exportPeriod = (tab: HrTab, today: string) => ({ from: tab === 'DECIDED' ? addDays(today, -DECIDED_DAYS) : firstOpenDay(today), to: today });
 
 export type ExportFile = { name: string; content: string };
 /** `hasExtra`: the company has extra time and work on holidays. */

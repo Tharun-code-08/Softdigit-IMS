@@ -1,3 +1,4 @@
+import { DAY, ID, PERSON_AND_DAY } from '@/lib/hr/address';
 import { HR_APPROVAL_KINDS } from '@/lib/hr/approval-counts';
 import { HR_HISTORY_KINDS } from '@/lib/hr/history-types';
 
@@ -12,11 +13,6 @@ type Page = {
 };
 /** What the address says under a name, when it is one of the values this app knows, so that a link can never say anything else to a page. */
 type Ask = (name: string, known: RegExp | readonly string[]) => string | undefined;
-
-const ID = /^[A-Za-z0-9-]{1,64}$/;
-const DAY = /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-/** A person and a day, as the website writes an open day. */
-const PERSON_AND_DAY = /^[A-Za-z0-9-]{1,64}:20\d\d-\d\d-\d\d$/;
 
 const PAGES: readonly Page[] = [
   { address: /^\/hr$/, route: () => '/hr' },

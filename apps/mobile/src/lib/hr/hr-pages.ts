@@ -1,7 +1,11 @@
 import type { Href } from 'expo-router';
+import { ID } from '@/lib/hr/address';
 import type { HrApproval } from '@/lib/hr/approval-line';
 import type { DayRef } from '@/lib/hr/attendance-types';
 import { dayIn } from '@/lib/hr/clock';
+
+/** Whether an address of this app is a page of HR. */
+export const isHrPage = (path: string) => path === '/hr' || path.startsWith('/hr/');
 
 /** The pages of HR in this app that are about one person. */
 export const dayPage = ({ employeeId, date }: DayRef) => ({ pathname: '/hr/day', params: { person: employeeId, date } }) as unknown as Href;
@@ -15,7 +19,6 @@ export function linePage({ kind, id, employeeId, date }: Pick<HrApproval, 'kind'
   return date ? { href: dayPage({ employeeId, date }), label: 'Open the day' } : null;
 }
 
-const ID = /^[A-Za-z0-9-]{1,64}$/;
 export type ApprovalsAddress = { open?: string; leave?: string; permission?: string };
 
 /** The page that a link to Approvals names beside the list, as on the website: `open=person:day`, `leave=id` or `permission=id`. */

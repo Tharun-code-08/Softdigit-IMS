@@ -69,6 +69,9 @@ describe('what a sign-out finds on the phone', () => {
   it('clears business papers and photos from the cache, and leaves the rest', () => {
     expect(isPersonalCacheEntry('INV-1.pdf', false)).toBe(true);
     expect(isPersonalCacheEntry('photo.JPG', false)).toBe(true);
+    // Files for the PF portal, and all payslips of a month.
+    expect(isPersonalCacheEntry('pf-2027-01.txt', false)).toBe(true);
+    expect(isPersonalCacheEntry('payslips-2027-01.zip', false)).toBe(true);
     expect(isPersonalCacheEntry('Print', true)).toBe(true);
     expect(isPersonalCacheEntry('ImagePicker', true)).toBe(true);
     expect(isPersonalCacheEntry('hr-files', true)).toBe(true);

@@ -16,6 +16,7 @@ export function SelectField({
   placeholder = 'Select',
   required,
   disabled,
+  hint,
   error,
   title,
 }: {
@@ -26,6 +27,7 @@ export function SelectField({
   placeholder?: string;
   required?: boolean;
   disabled?: boolean;
+  hint?: string;
   error?: string | null;
   /** The sheet's heading; the label by default. */
   title?: string;
@@ -49,7 +51,7 @@ export function SelectField({
         </Text>
         <Ionicons name="chevron-down" size={18} color={colors.muted} />
       </Pressable>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <Text style={styles.error} accessibilityLiveRegion="polite">{error}</Text> : hint ? <Text style={styles.hint}>{hint}</Text> : null}
       <SelectSheet visible={open} title={title ?? label} options={options} value={value} onSelect={onChange} onClose={() => setOpen(false)} />
     </View>
   );
@@ -75,4 +77,5 @@ const styles = StyleSheet.create({
   value: { flex: 1, fontSize: 16, color: colors.text },
   placeholder: { color: colors.muted },
   error: { fontSize: 12, color: colors.danger, marginTop: 4 },
+  hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
 });

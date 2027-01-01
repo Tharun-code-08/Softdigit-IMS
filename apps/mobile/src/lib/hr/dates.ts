@@ -34,6 +34,12 @@ export function addMonths(month: string, months: number): string {
   date.setUTCMonth(date.getUTCMonth() + months);
   return date.toISOString().slice(0, 7);
 }
+/** Every month from one to another, the newest first, for a list to choose from. */
+export function monthsBetween(first: string, last: string): string[] {
+  const months: string[] = [];
+  for (let month = last; month >= first; month = addMonths(month, -1)) months.push(month);
+  return months;
+}
 /** The first day that can still be changed: that of last month. */
 export const firstOpenDay = (today: string) => `${addMonths(today.slice(0, 7), -1)}-01`;
 export const weekdayOf = (iso: string) => parse(iso).getUTCDay();

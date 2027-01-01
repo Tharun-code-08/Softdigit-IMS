@@ -9,19 +9,34 @@ const APPROVALS = [...ATTENDANCE, 'approvals'] as const;
 const APPROVAL_LISTS = [...APPROVALS, 'list'] as const;
 const LEAVE = [...HR, 'leave'] as const;
 const PERMISSION = [...HR, 'permission'] as const;
+const HISTORY = [...HR, 'history'] as const;
+const EMPLOYEES = [...HR, 'employees'] as const;
 
 export const hrKeys = {
   all: HR,
   /** Whether the company has switched on a part of HR. */
   available: (part: 'attendance' | 'leave') => [...HR, 'available', part] as const,
-  /** The shops of the company, and which settings it has. */
+  /** The shops with attendance and their rules, and which settings the company has. */
   shops: [...HR, 'shops'] as const,
   settings: [...HR, 'settings'] as const,
   home: [...HR, 'home'] as const,
   setupList: [...HR, 'setup-list'] as const,
   /** How many changes of pay and accounts wait for the Owner. */
   payChanges: [...HR, 'pay-changes'] as const,
-  history: ({ employeeId = '', kind = '', from = '', to = '' }: { employeeId?: string; kind?: string; from?: string; to?: string }) => [...HR, 'history', employeeId, kind, from, to] as const,
+  history: ({ employeeId = '', kind = '', from = '', to = '' }: { employeeId?: string; kind?: string; from?: string; to?: string }) => [...HISTORY, employeeId, kind, from, to] as const,
+  /** The change history with any filter: nearly every change adds a line to it. */
+  histories: HISTORY,
+  /** Staff records, and the lists made of them: the people and the shops to choose from. */
+  employees: EMPLOYEES,
+  peopleToChoose: ({ search = '', state = 'active' }: { search?: string; state?: string }) => [...EMPLOYEES, 'choose', state, search] as const,
+  employeeShops: [...EMPLOYEES, 'shops'] as const,
+  /** The logins of the staff in the HR app, and their phones. */
+  logins: [...HR, 'logins'] as const,
+  /** Shifts, holidays and who works when. */
+  roster: [...HR, 'roster'] as const,
+  /** The months that are closed, and what is open in them. */
+  months: [...HR, 'months'] as const,
+  payroll: [...HR, 'payroll'] as const,
   attendance: ATTENDANCE,
   /** How many people are in now, for HR home. */
   today: [...ATTENDANCE, 'today'] as const,

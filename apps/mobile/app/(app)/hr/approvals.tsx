@@ -5,15 +5,14 @@ import { FilterChips } from '@/components/FilterChips';
 import { HrAnswersOnly } from '@/components/hr/HrAnswersOnly';
 import { HrApprovalsList } from '@/components/hr/HrApprovalsList';
 import { HrDecidedList } from '@/components/hr/HrDecidedList';
-import { SelectField } from '@/components/SelectField';
-import { StaleNotice } from '@/components/StaleNotice';
+import { HrShopFilter } from '@/components/hr/HrShopField';
 import { Button, Screen } from '@/components/ui';
 import { useHrSender, type HrSender } from '@/hooks/use-hr-answers';
 import { useHrApprovalCounts, useHrApprovals } from '@/hooks/use-hr-approvals';
-import { useHrLeaveOn, useHrSettingKeys, useHrShops } from '@/hooks/use-hr-setup';
+import { useHrLeaveOn, useHrSettingKeys } from '@/hooks/use-hr-setup';
 import type { PagedList } from '@/hooks/use-paged-list';
 import { forOwnerWords, kindsOf, TAB_LABEL, tabInAddress, tabsOf } from '@/lib/hr/approval-kinds';
-import { NO_SHOP, type HrApprovalsAsked, type HrTab } from '@/lib/hr/approval-line';
+import type { HrApprovalsAsked, HrTab } from '@/lib/hr/approval-line';
 import { KIND } from '@/lib/hr/approval-text';
 import { companyToday } from '@/lib/hr/clock';
 import { linkedPage } from '@/lib/hr/hr-pages';
@@ -21,7 +20,6 @@ import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
 const TEXT = {
-  shops: 'Could not load the list of shops.',
   ownerAlone: 'Only what waits for the Owner alone.',
   showAll: 'Show everything',
 };
@@ -49,7 +47,6 @@ function Approvals() {
   const params = useLocalSearchParams<Address>();
   useLinkedPage(params);
   const isOwner = useAuthStore((s) => s.user?.role === 'OWNER');
-  const shops = useHrShops();
   const settings = useHrSettingKeys().data;
   const leave = useHrLeaveOn().data?.available;
   // Without a shop: these numbers are there already for the page before, and say whether the company has extra time.
@@ -78,13 +75,7 @@ function Approvals() {
   return (
     <>
       <FilterChips value={tab} onChange={(next) => show({ tab: tabInAddress(next as HrTab) })} options={tabs.map((one) => ({ value: one, label: withCount(TAB_LABEL[one], one === 'MANAGERS' ? withManagers : undefined) }))} />
-      <SelectField
-        label="Shop"
-        value={shopId ?? ''}
-        onChange={(next) => router.setParams({ shop: next || undefined })}
-        options={[{ value: '', label: 'All shops' }, ...(shops.data ?? []).map(({ id, name }) => ({ value: id, label: name })), { value: NO_SHOP, label: 'No shop' }]}
-      />
-      {shops.isError && !shops.data ? <StaleNotice message={TEXT.shops} onRetry={() => void shops.refetch()} /> : null}
+      <HrShopFilter area="attendance" value={shopId ?? ''} onChange={(next) => router.setParams({ shop: next || undefined })} />
       <FilterChips
         value={kind ?? ''}
         onChange={(next) => show({ kind: next || undefined })}

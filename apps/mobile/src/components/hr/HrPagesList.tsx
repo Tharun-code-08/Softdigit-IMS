@@ -10,7 +10,7 @@ import { openHrWebsite } from '@/lib/hr/open-page';
 const TEXT = {
   title: 'Pages of HR',
   countFailed: 'Could not load how many wait',
-  pagesFailed: 'Could not load whether something waits in Approvals.',
+  pagesFailed: 'Could not load every page of HR.',
   website: 'HR on the website',
   rest: 'Everything else, such as employees, attendance, leave, payroll and settings',
 };

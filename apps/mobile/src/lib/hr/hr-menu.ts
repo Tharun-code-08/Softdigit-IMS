@@ -4,11 +4,16 @@ export type HrMenuFor = {
   changePeople: boolean;
   /** The company has attendance, and with it approvals. */
   hasAttendance: boolean;
+  hasLeave: boolean;
   /** The company has the newer parts of HR, such as its settings. */
   hasSettings: boolean;
+  closesMonths: boolean;
 };
 
-export function showsHrPage(id: string, { answersApprovals, changePeople, hasAttendance, hasSettings }: HrMenuFor): boolean {
-  if (id === 'hr-approvals') return answersApprovals && hasAttendance;
-  return id !== 'hr-setup' || (changePeople && hasSettings);
-}
+/** By the `id` of the page in the manifest. A page without a rule is there for everybody who has its right. */
+const RULES: Readonly<Record<string, ((has: HrMenuFor) => boolean) | undefined>> = {
+  'hr-approvals': ({ answersApprovals, hasAttendance }) => answersApprovals && hasAttendance,
+  'hr-setup': ({ changePeople, hasSettings }) => changePeople && hasSettings,
+};
+
+export const showsHrPage = (id: string, has: HrMenuFor): boolean => RULES[id]?.(has) ?? true;

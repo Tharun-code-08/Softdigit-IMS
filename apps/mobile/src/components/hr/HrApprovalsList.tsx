@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { confirmAction } from '@/components/ConfirmSheet';
@@ -8,6 +8,7 @@ import { HrApprovalCard } from '@/components/hr/HrApprovalCard';
 import { HrCorrectSheet } from '@/components/hr/HrCorrectSheet';
 import { HrExtraSheet } from '@/components/hr/HrExtraSheets';
 import { HrLeaveAnswerSheet } from '@/components/hr/HrLeaveAnswerSheet';
+import { HrListBar } from '@/components/hr/HrList';
 import { HrListTools } from '@/components/hr/HrListTools';
 import { HrManyAnswerSheet } from '@/components/hr/HrManyAnswerSheet';
 import { HrRefusalSheet } from '@/components/hr/HrRefusalSheet';
@@ -15,7 +16,7 @@ import { PagedList } from '@/components/PagedList';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
 import { answersBy, type HrSender } from '@/hooks/use-hr-answers';
-import { useHrExport } from '@/hooks/use-hr-export';
+import { useApprovalsExport } from '@/hooks/use-hr-export';
 import { useHrRefusals, useRest } from '@/hooks/use-hr-refusals';
 import type { PagedList as PagedListState } from '@/hooks/use-paged-list';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
@@ -30,7 +31,7 @@ import { websitePath, type LineAction, type PhoneStep } from '@/lib/hr/line-acti
 import { openHrWebsite } from '@/lib/hr/open-page';
 import { saveProblem } from '@/lib/hr/save-problem';
 import { canGoTogether, MOST_TOGETHER, togetherOf } from '@/lib/hr/together';
-import { colors, spacing, typography } from '@/theme';
+import { spacing } from '@/theme';
 
 /** The window over the list. It keeps the lines it was opened with, also when the list is read again meanwhile. */
 type Asking =
@@ -56,7 +57,7 @@ export function HrApprovalsList({ tab, list, asked, sender, hasExtra, onShowAll 
   const answers = answersBy(sender);
   const readOnly = useReadOnlyPlan();
   const insets = useSafeAreaInsets();
-  const { exporting, share } = useHrExport();
+  const { exporting, share } = useApprovalsExport();
   const { rest, isResting } = useRest(list.rows);
   const { refusal, refuse, next } = useHrRefusals('Approvals');
   const [asking, setAsking] = useState<Asking | null>(null);
@@ -164,12 +165,11 @@ export function HrApprovalsList({ tab, list, asked, sender, hasExtra, onShowAll 
         )}
       />
       {together && chosen.length > 0 ? (
-        <View style={[styles.bar, { paddingBottom: insets.bottom + spacing.md }]}>
-          <Text style={styles.count} accessibilityLiveRegion="polite">{`${chosen.length} selected${tooMany ? `. Choose at most ${MOST_TOGETHER} at a time.` : ''}`}</Text>
+        <HrListBar words={`${chosen.length} selected${tooMany ? `. Choose at most ${MOST_TOGETHER} at a time.` : ''}`}>
           <Button label="Clear" variant="ghost" size="sm" fullWidth={false} accessibilityLabel="Clear what is selected" onPress={clear} />
           {together.no ? <Button label={`Reject ${chosen.length}`} variant="secondary" size="sm" fullWidth={false} disabled={tooMany} onPress={() => setAsking({ what: 'MANY', lines: chosen, yes: false })} /> : null}
           <Button label={`${together.yes} ${chosen.length}`} size="sm" fullWidth={false} disabled={tooMany} onPress={() => setAsking({ what: 'MANY', lines: chosen, yes: true })} />
-        </View>
+        </HrListBar>
       ) : null}
 
       {asking?.what === 'ANSWER' ? (
@@ -188,18 +188,4 @@ export function HrApprovalsList({ tab, list, asked, sender, hasExtra, onShowAll 
 
 const styles = StyleSheet.create({
   list: { gap: spacing.sm },
-  bar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: spacing.sm,
-    // To both edges of the page.
-    marginHorizontal: -spacing.base,
-    paddingHorizontal: spacing.base,
-    paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  count: { flexGrow: 1, flexShrink: 1, flexBasis: 90, fontSize: typography.size.base, fontWeight: '600', color: colors.text },
 });

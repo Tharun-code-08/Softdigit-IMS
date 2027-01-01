@@ -68,11 +68,8 @@ export type HrLineOf<T extends HrTab> = T extends 'DECIDED' ? Decided : HrApprov
 /** The privacy notice has the id of the person, so the id alone does not tell two lines apart. */
 export const lineKey = ({ kind, id }: Pick<HrApproval, 'kind' | 'id'>) => `${kind} ${id}`;
 
-/** `shopId`: a shop, or NO_SHOP. `forOwner`: only what nobody but the Owner can decide. */
+/** `shopId`: a shop, or NO_SHOP (shop-types). `forOwner`: only what nobody but the Owner can decide. */
 export type HrApprovalsAsked = { kind?: HrApprovalKind; shopId?: string; forOwner?: boolean };
-
-/** People without a shop. */
-export const NO_SHOP = 'none';
 
 const NOTHING = { onlyOwner: false, alone: null, forgotten: 0, day: null, punchId: null, request: null, leave: null, permission: null, waitingFor: null, phone: null, extra: null, holidayWork: null } satisfies Partial<HrApproval>;
 

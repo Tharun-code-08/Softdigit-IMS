@@ -7,8 +7,9 @@ import { NOT_DONE } from '@/lib/hr/save-problem';
 /** What is sent to change something in HR, and what came of it. */
 export type HrRequest = {
   /** Left out: POST. */
-  method?: 'DELETE';
+  method?: 'DELETE' | 'PATCH' | 'PUT';
   path: string;
+  /** With a file it is the form that lib/hr/pick-file makes. */
   body?: object;
   params?: object;
   /** The server answers for all of it at once, without a line for each. */

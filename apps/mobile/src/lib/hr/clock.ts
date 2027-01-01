@@ -30,7 +30,7 @@ export function setCompanyZone(next: string | null | undefined): string {
 }
 
 /** An instant as the clocks of the company show it. */
-function clockOf(instant: string | Date): { date: string; time: string } {
+export function clockOf(instant: string | Date): { date: string; time: string } {
   const parts = formatIn(zone).formatToParts(new Date(instant));
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((one) => one.type === type)?.value ?? '';
   // Some phones write midnight as 24:00 of the same day.

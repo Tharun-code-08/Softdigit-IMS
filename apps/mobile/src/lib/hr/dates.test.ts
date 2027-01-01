@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, addMonths, firstOpenDay, formatDay, formatDayShort, formatLength, formatLongDay, formatMonth, formatRange, longDate, longDayText, minutesOf, weekdayOf } from './dates';
+import { addDays, addMonths, firstOpenDay, formatDay, formatDayShort, formatLength, formatLongDay, formatMonth, formatRange, longDate, longDayText, minutesOf, monthsBetween, weekdayOf } from './dates';
 
 describe('dates', () => {
   it('does the arithmetic over the end of a month and a year', () => {
@@ -9,6 +9,8 @@ describe('dates', () => {
     expect([addMonths('2026-12', 1), addMonths('2027-01', -1)]).toEqual(['2027-01', '2026-12']);
     expect([firstOpenDay('2027-01-31'), firstOpenDay('2027-03-31')]).toEqual(['2026-12-01', '2027-02-01']);
     expect(minutesOf('09:30')).toBe(570);
+    expect(monthsBetween('2026-11', '2027-01')).toEqual(['2027-01', '2026-12', '2026-11']);
+    expect(monthsBetween('2027-02', '2027-01')).toEqual([]);
   });
 
   it('writes them the way the website does', () => {

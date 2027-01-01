@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkOut, correction, decided, extraLine, leave, newPhone } from './approval-fixtures';
-import { decidedFile, exportRecord, openFile } from './approvals-export';
+import { decidedFile, exportPeriod, openFile } from './approvals-export';
+import { attendanceExported, recordOf } from './export-record';
 
 const today = '2026-12-23';
 /** Without the mark in front, line by line. Only for files without a break inside a cell. */
@@ -34,12 +35,18 @@ describe('the file', () => {
 
 describe('what the server writes down', () => {
   it('counts each person once, from the first day that can wait', () => {
-    expect(exportRecord('WAITING', [correction(), newPhone(), checkOut()], today)).toEqual({ from: '2026-11-01', to: today, people: 2 });
-    expect(exportRecord('DECIDED', [decided()], today)).toEqual({ from: '2026-11-23', to: today, people: 1 });
+    expect(recordOf(exportPeriod('WAITING', today), [correction(), newPhone(), checkOut()])).toEqual({ from: '2026-11-01', to: today, people: 2 });
+    expect(recordOf(exportPeriod('DECIDED', today), [decided()])).toEqual({ from: '2026-11-23', to: today, people: 1 });
   });
 
   it('covers the oldest day of the file, but no more than the server takes', () => {
-    expect(exportRecord('DECIDED', [decided({ date: '2026-08-03' })], today).from).toBe('2026-08-03');
-    expect(exportRecord('WAITING', [correction({ date: '2020-01-01' })], today).from).toBe('2025-11-19');
+    expect(recordOf(exportPeriod('DECIDED', today), [decided({ date: '2026-08-03' })]).from).toBe('2026-08-03');
+    expect(recordOf(exportPeriod('WAITING', today), [correction({ date: '2020-01-01' })]).from).toBe('2025-11-19');
+  });
+
+  it('is sent for any list of attendance, also one without days', () => {
+    expect(attendanceExported({ from: '2026-12-01', to: '2026-12-31', shopId: 's1' }, [{ employeeId: 'e1' }, { employeeId: 'e1', date: null }])).toEqual({
+      path: '/attendance/exported', body: { from: '2026-12-01', to: '2026-12-31', people: 1, shopId: 's1' },
+    });
   });
 });

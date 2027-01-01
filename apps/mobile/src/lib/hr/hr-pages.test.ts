@@ -1,8 +1,12 @@
 import { expect, it } from 'vitest';
 import { checkIn, correction, leave, newPhone, notice, permission } from './approval-fixtures';
-import { linePage, linkedPage } from './hr-pages';
+import { isHrPage, linePage, linkedPage } from './hr-pages';
 
 const day = (person: string, date: string) => ({ pathname: '/hr/day', params: { person, date } });
+
+it('knows its own pages by their address', () => {
+  expect(['/hr', '/hr/day', '/', '/hrx', '/pos', '/step-up'].map(isHrPage)).toEqual([true, true, false, false, false, false]);
+});
 
 it('a line opens its day, leave or permission, and a phone nothing yet', () => {
   expect([correction(), checkIn(), leave(), permission()].map((line) => linePage(line))).toEqual([
