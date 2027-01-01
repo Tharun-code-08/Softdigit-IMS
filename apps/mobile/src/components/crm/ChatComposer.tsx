@@ -26,9 +26,9 @@ function useMessageSender(chatId: string) {
     await action.run<Sent>({ path: `/crm/inbox/${chatId}/${path}`, body: { ...body, key: key.current.key } }, {
       onDone: (answer) => {
         key.current = null;
-        const { clear, problem } = afterSend(answer);
+        const { clear, problem, refused } = afterSend(answer);
         if (clear) onGone();
-        if (problem) showToast(problem, answer.status === 'FAILED' ? 'error' : 'info', 5000);
+        if (problem) showToast(problem, refused ? 'error' : 'info', 5000);
       },
     });
   };
