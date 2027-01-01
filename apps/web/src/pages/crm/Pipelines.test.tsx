@@ -83,3 +83,25 @@ describe('sales stages in the settings', () => {
     for (const name of ['Sales stages', 'Why a sale is lost']) expect(screen.queryByRole('region', { name })).toBeNull();
   });
 });
+
+describe('approval rules in the settings', () => {
+  it('asks for a limit and a person, and sends the rule', async () => {
+    live = setup({ features: { ...setup().document.features, deals: true } }, ['dealRules']);
+    answerGet(api.get, { '/crm/setup': () => live, [`/crm/shops/${SHOP.id}/people`]: [{ id: 'u-priya', name: 'Priya S' }, { id: 'u-karthik', name: 'Karthik R' }] });
+    open();
+    const panel = await part('Which deals need an approval');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add a rule' }));
+    save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Type the limit of approval rule 1');
+    fireEvent.change(within(panel).getByRole('spinbutton', { name: 'Limit of approval rule 1' }), { target: { value: '100000' } });
+    save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose who approves in approval rule 1');
+    choose(within(panel).getByRole('combobox', { name: 'First approver of approval rule 1' }), 'Karthik R');
+    choose(within(panel).getByRole('combobox', { name: 'Second approver of approval rule 1' }), 'Priya S');
+    // Where a deal starts, and where it is lost, nobody is asked.
+    expect(within(panel).getAllByRole('checkbox').map((one) => one.closest('label')?.textContent)).toEqual(['Quoted', 'Won']);
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0]![1].changes).toEqual({ dealRules: [{ by: 'amount', from: 100000, stages: [], approverIds: ['u-karthik', 'u-priya'] }] });
+  });
+});

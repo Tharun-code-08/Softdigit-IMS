@@ -22,11 +22,13 @@ export function mergeProblem(setup: CrmSetup, { pipelineKey, from, into }: Stage
 
 /** The setup with one stage switched off, and everything that named it naming the other. Its key stays: the history speaks of it. */
 export function withStageMerged(setup: CrmSetup, { pipelineKey, from, into }: StageMerge): CrmSetup {
+  const named = (ref: string) => (ref === `${pipelineKey}:${from}` ? `${pipelineKey}:${into}` : ref);
   // An automation names a stage without its pipeline, so it only follows while no other pipeline has a stage of that key.
   const alone = !setup.pipelines.some((one) => one.key !== pipelineKey && one.stages.some((stage) => stage.active && stage.key === from));
   return {
     ...setup,
     pipelines: setup.pipelines.map((one) => (one.key === pipelineKey ? { ...one, stages: one.stages.map((stage) => (stage.key === from ? { ...stage, active: false } : stage)) } : one)),
+    dealRules: setup.dealRules.map((rule) => ({ ...rule, stages: [...new Set(rule.stages.map(named))] })),
     automations: setup.automations.map((one) => (alone && one.trigger.type === 'deal_stage' && one.trigger.to === from ? { ...one, trigger: { ...one.trigger, to: into } } : one)),
   };
 }

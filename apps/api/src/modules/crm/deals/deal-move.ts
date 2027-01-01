@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { ApprovalStatus, CrmStageKind, SalesQuotationStatus, type CrmDeal, type Prisma } from '@prisma/client';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { addDealEvent } from './deal-events';
+import { fits, measure, rulesBefore } from './deal-rules';
 
 type Tx = Prisma.TransactionClient;
 export type Stage = CrmSetup['pipelines'][number]['stages'][number];
@@ -23,12 +24,20 @@ async function missingNeeds(tx: Tx, deal: CrmDeal, stage: Stage): Promise<(keyof
 
 export async function assertNeeds(tx: Tx, deal: CrmDeal, stage: Stage): Promise<void> {
   const needs = await missingNeeds(tx, deal, stage);
-  if (needs.length > 0) throw new ConflictException({ code: 'STAGE_NEEDS', message: `Before "${stage.name}", this deal needs ${needs.map((need) => ASKED[need]).join(' and ')}`, details: { needs } });
+  if (needs.length > 0) throw needsError(stage, needs);
 }
 
+export const needsError = (stage: Stage, needs: (keyof typeof ASKED)[]) => new ConflictException({ code: 'STAGE_NEEDS', message: `Before "${stage.name}", this deal needs ${needs.map((need) => ASKED[need]).join(' and ')}`, details: { needs } });
+
+/** Of a deal that waits for nobody's yes. */
+export const NOT_WAITING = { approvalId: null, pendingStageKey: null, approvalsLeft: [] as string[], approvalByRule: false };
+
 /** For a move that cannot be refused, such as by an order that exists already: what to write down as not there. */
-export async function skipped(tx: Tx, deal: CrmDeal, stage: Stage): Promise<string> {
-  return [...(await missingNeeds(tx, deal, stage)).map((need) => ASKED[need]), ...(stage.needs.approval ? ['an approval'] : [])].join(' and ');
+export async function skipped(tx: Tx, setup: CrmSetup, deal: CrmDeal, stage: Stage): Promise<string> {
+  const rules = rulesBefore(setup, deal.pipelineKey, stage);
+  const measures = rules.length > 0 ? await measure(tx, deal) : null;
+  const approval = stage.needs.approval || (measures !== null && rules.some((rule) => fits(rule, measures)));
+  return [...(await missingNeeds(tx, deal, stage)).map((need) => ASKED[need]), ...(approval ? ['an approval'] : [])].join(' and ');
 }
 
 /** Closes the request a deal is waiting on, when the deal goes somewhere else. */
@@ -43,7 +52,7 @@ export async function moveIn(tx: Tx, setup: CrmSetup, deal: CrmDeal, stage: Stag
   const lost = stage.kind === CrmStageKind.LOST;
   const moved = await tx.crmDeal.update({
     where: { id: deal.id },
-    data: { stageKey: stage.key, stageKind: stage.kind, stageAt: now, closedAt: stage.kind === CrmStageKind.OPEN ? null : now, lostReason: lost ? (more.lostReason ?? null) : null, lostNote: lost ? (more.lostNote ?? null) : null, approvalId: null, pendingStageKey: null },
+    data: { stageKey: stage.key, stageKind: stage.kind, stageAt: now, closedAt: stage.kind === CrmStageKind.OPEN ? null : now, lostReason: lost ? (more.lostReason ?? null) : null, lostNote: lost ? (more.lostNote ?? null) : null, ...NOT_WAITING },
   });
   await addDealEvent(tx, setup, moved, 'STAGE', actorId, { fromStageKey: deal.stageKey, data: { ...(lost && more.lostReason ? { lostReason: more.lostReason } : {}), ...more.data } });
   return moved;

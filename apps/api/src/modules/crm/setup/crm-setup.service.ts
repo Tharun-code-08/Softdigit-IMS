@@ -27,7 +27,7 @@ export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date
 export type SampleLead = { shopId?: string | null; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
-const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', pipelines: 'pipelines', lostReasons: 'lostReasons' };
+const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
 
 @Injectable()
 export class CrmSetupService {
@@ -338,9 +338,11 @@ export class CrmSetupService {
       if (userIds.some((id) => !able.has(id))) throw new BadRequestException('A rule names a person who cannot work leads');
     }
     if (next.dealApproverId && (await this.prisma.companyMembership.count({ where: { companyId, userId: next.dealApproverId, status: MembershipStatus.ACTIVE } })) === 0) throw new BadRequestException('The person who approves deals is not in this company');
+    const named = [...new Set(next.dealRules.flatMap((rule) => rule.approverIds))];
+    if (named.length > 0 && (await this.prisma.companyMembership.count({ where: { companyId, userId: { in: named }, status: MembershipStatus.ACTIVE } })) !== named.length) throw new BadRequestException('A person who approves deals by a rule is not in this company any more. Choose another');
     // Whoever approves does it on the Approvals page.
-    const asksApproval = next.pipelines.some((pipeline) => pipeline.active && pipeline.stages.some((one) => one.active && one.needs.approval));
-    if (asksApproval && !(await this.modules.isEnabled(companyId, null, 'approvals'))) throw new BadRequestException('Switch Approvals on for this company before a stage asks for approval');
+    const asksApproval = next.dealRules.length > 0 || next.pipelines.some((pipeline) => pipeline.active && pipeline.stages.some((one) => one.active && one.needs.approval));
+    if (asksApproval && !(await this.modules.isEnabled(companyId, null, 'approvals'))) throw new BadRequestException('Switch Approvals on for this company before a deal needs an approval');
     if (next.whatsapp.shopId && (await this.prisma.shop.count({ where: { companyId, id: next.whatsapp.shopId } })) === 0) throw new BadRequestException('The shop for new WhatsApp chats is not in this company');
     if (next.conversion.customerGroupId) await assignableNode(this.prisma, companyId, 'customerGroup', next.conversion.customerGroupId);
     await this.checkAutomations(companyId, next);

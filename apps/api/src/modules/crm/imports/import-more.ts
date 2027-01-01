@@ -4,6 +4,7 @@ import { visibleContacts, visibleOrganisations, type CrmScope } from '../access/
 import { heardAlready } from '../automations/automation-origin';
 import { changesOf, type Change } from '../leads/changes';
 import { digitsOf } from '../people/same-person';
+import { rulesBefore } from '../deals/deal-rules';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import type { ReadRow } from './import-rows';
 
@@ -111,10 +112,10 @@ type Pipeline = CrmSetup['pipelines'][number];
 export const importPipeline = (setup: Pick<CrmSetup, 'pipelines'>): Pipeline | undefined => setup.pipelines.find((one) => one.active);
 
 /** Why a deal cannot be put where the row says, or null. A rule of a stage holds for a list as it does by hand. */
-export function dealProblem(pipeline: Pipeline, row: ReadRow): string | null {
+export function dealProblem(setup: Pick<CrmSetup, 'dealRules'>, pipeline: Pipeline, row: ReadRow): string | null {
   const stage = stageOf(pipeline, row);
   if (!stage) return `There is no open stage "${(row.stage ?? '').slice(0, 40)}"`;
-  if (stage.needs.approval || stage.needs.products || stage.needs.quotation) return `"${stage.name}" cannot be reached by a list. Move the deal there later`;
+  if (stage.needs.approval || stage.needs.products || stage.needs.quotation || rulesBefore(setup, pipeline.key, stage).length > 0) return `"${stage.name}" cannot be reached by a list. Move the deal there later`;
   if (stage.needs.value && !row.worth) return `"${stage.name}" needs what the deal is worth`;
   return stage.needs.expectedOn && !row.expectedOn ? `"${stage.name}" needs the day it is expected by` : null;
 }

@@ -180,7 +180,7 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'pipelines' | 'lostReasons';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'pipelines' | 'lostReasons' | 'dealRules';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type ConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -230,6 +230,8 @@ export type SetupDocument = {
   lostReasons: SetupLostReason[];
   /** Who approves a move that asks for it. */
   dealApproverId: string | null;
+  /** Deals that need a yes by what they are worth, or by how far they are below the normal prices. */
+  dealRules: DealRule[];
   /** The reports people who do not see the whole company may open. */
   staffReports: ReportKey[];
   /** The reports shown as boxes on the dashboard, in this order. */
@@ -243,6 +245,8 @@ export type StageKind = 'OPEN' | 'WON' | 'LOST';
 export type StageNeeds = { value: boolean; expectedOn: boolean; products: boolean; quotation: boolean; approval: boolean };
 export type SetupStage = { key: string; name: string; kind: StageKind; chance: number; active: boolean; needs: StageNeeds };
 export type SetupPipeline = { key: string; name: string; active: boolean; stages: SetupStage[] };
+/** `stages`: as "pipeline:stage"; none is before a deal is won. The approvers are asked one after the other. */
+export type DealRule = { by: 'amount' | 'discount'; from: number; stages: string[]; approverIds: string[] };
 export type SetupLostReason = { key: string; name: string; active: boolean };
 
 export type Deal = {
@@ -253,7 +257,7 @@ export type Deal = {
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; stock?: string | null };
 export type DealEvent = {
   id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED' | 'MERGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
-  data: { from?: string; back?: boolean; fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null };
+  data: { from?: string; back?: boolean; then?: string; fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null };
   actor: string | null; createdAt: string;
 };
 /** One action on many records: each is done by the rules of one, and a refused one says why. */
@@ -267,7 +271,7 @@ export type DealRole = 'DECIDES' | 'PAYS' | 'USES' | 'OTHER';
 export type DealPerson = { id: string; name: string; phone: string | null; role: DealRole | null; main: boolean };
 /** A field and its values before and after, as the history tells them. */
 export type FieldChange = { field: string; from: string | number | boolean | null; to: string | number | boolean | null };
-export type DealDetail = Deal & { people: DealPerson[]; items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
+export type DealDetail = Deal & { people: DealPerson[]; items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean; /** Who is asked after that. */ then?: string[] } | null };
 export type DealColumn = { key: string; name: string; kind: StageKind; chance: number; active: boolean; count: number; value: string | null; deals: Deal[] };
 export type DealBoard = { pipeline: { key: string; name: string }; stages: DealColumn[] };
 export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; stage?: string; closed?: boolean };

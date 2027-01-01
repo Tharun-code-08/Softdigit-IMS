@@ -1,5 +1,6 @@
 import type { SetupChanges, SetupDocument, SetupPart } from '../types';
 import { conditionsFilled, everyStepFilled } from './automation-words';
+import { dealRuleProblem } from './deal-rule-problem';
 
 export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'statuses', title: 'Status names and order', hint: 'Use your own words. The program still moves a lead by itself, for example after an answered call.' },
@@ -13,6 +14,7 @@ export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'automations', title: 'Automations', hint: 'What the program does by itself. A change counts for what happens from now on.' },
   { part: 'pipelines', title: 'Sales stages', hint: 'The steps of a deal, in order. The chance says how likely a deal in that stage is won; the forecast uses it. A stage with deals in it cannot be switched off: merge it into another.' },
   { part: 'lostReasons', title: 'Why a sale is lost', hint: 'What staff choose from when they mark a deal as lost.' },
+  { part: 'dealRules', title: 'Which deals need an approval', hint: 'By what a deal is worth, or by the discount on its products. It is asked on the Approvals page, and holds for everybody, also through the API. A deal without products has no discount to look at.' },
   { part: 'scoring', title: 'How leads are scored', hint: 'The AI only says what it sees in an enquiry. These numbers decide whether a lead is Hot, Warm or Cold. A change counts from the next lead judged.' },
 ];
 export const MOST_FIELDS = 10;
@@ -20,7 +22,7 @@ export const MOST_STAGES = 20;
 
 export type Draft = Required<SetupChanges>;
 /** The parts of the setup that this page can change. */
-export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, pipelines, lostReasons }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, pipelines, lostReasons });
+export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, pipelines, lostReasons, dealRules }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, pipelines, lostReasons, dealRules });
 
 /** The parts that differ from what is live, each as a whole, the way the API takes them. */
 export function changedParts(live: SetupDocument, draft: Draft, may: readonly SetupPart[]): SetupChanges {
@@ -50,6 +52,8 @@ export function draftProblem(draft: Draft): string | null {
   if (!draft.pipelines.some((one) => one.active)) return 'Keep at least one pipeline on';
   if (draft.lostReasons.some((one) => !one.name.trim())) return 'Give every reason a name';
   if (!draft.lostReasons.some((one) => one.active)) return 'Keep at least one reason for a lost sale on';
+  const unruly = dealRuleProblem(draft.dealRules);
+  if (unruly) return unruly;
   const nobody = draft.assignment.findIndex((rule) => rule.userIds.length === 0);
   return nobody >= 0 ? `Choose who gets the leads of rule ${nobody + 1}` : null;
 }

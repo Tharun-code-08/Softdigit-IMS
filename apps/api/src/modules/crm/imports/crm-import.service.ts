@@ -241,7 +241,7 @@ export class CrmImportService {
     if (what === 'deals' && !pipeline) throw new BadRequestException('There is no sales pipeline to put the deals into');
     return rows.map(({ cells, row }) => {
       const read = readRow(cells, columns, row, what);
-      return read.problem ? read : { ...read, problem: this.ownProblem(setup, read) ?? (pipeline ? dealProblem(pipeline, read) : null) };
+      return read.problem ? read : { ...read, problem: this.ownProblem(setup, read) ?? (pipeline ? dealProblem(setup, pipeline, read) : null) };
     });
   }
 

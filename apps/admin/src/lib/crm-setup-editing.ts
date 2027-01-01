@@ -7,7 +7,7 @@ export type SetupEdits = Partial<CrmSetup>;
 export type SetupProblem = { part: SetupPart; message: string };
 
 /** As in the API's schema. */
-export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
+export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, dealRules: 20, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
 export const NAME_LENGTH = 60;
 export const REASON_LENGTH = { min: 3, max: 500 } as const;
 
@@ -24,6 +24,7 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
   { part: 'pipelines', label: 'Sales stages and their chances' },
   { part: 'lostReasons', label: 'Why a sale is lost' },
+  { part: 'dealRules', label: 'Which deals need an approval' },
 ];
 
 /** As the server titles them. */
@@ -100,6 +101,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   pipelines: 'Sales stages',
   lostReasons: 'Why a sale is lost',
   dealApproverId: 'Who approves deals',
+  dealRules: 'Which deals need an approval',
   staffReports: 'Which reports staff see',
   dashboardBoxes: 'Dashboard boxes',
   automations: 'Automations',
@@ -320,6 +322,12 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (blank(setup.pipelines.flatMap((one) => [one.name, ...one.stages.map((stage) => stage.name)]))) add('pipelines', 'Give every pipeline and stage a name.');
   if (!setup.pipelines.some((one) => one.active)) add('pipelines', 'Keep at least one pipeline on.');
   if (!setup.dealApproverId && setup.pipelines.some((one) => one.active && one.stages.some((stage) => stage.active && stage.needs.approval))) add('dealApproverId', 'Name who approves deals.');
+  const people = new Set(peopleOf(shops).map((one) => one.id));
+  setup.dealRules.forEach((rule, i) => {
+    if (!Number.isFinite(rule.from) || rule.from <= 0 || (rule.by === 'discount' && rule.from > 100)) add('dealRules', `Approval rule ${i + 1}: type the limit.`);
+    if (rule.approverIds.length === 0) add('dealRules', `Approval rule ${i + 1}: choose who approves.`);
+    if (rule.approverIds.some((id) => !people.has(id))) add('dealRules', `Approval rule ${i + 1} names somebody who cannot work leads any more. Choose another.`);
+  });
   for (const pipeline of setup.pipelines) {
     for (const [kind, word] of [['OPEN', 'open'], ['WON', 'won'], ['LOST', 'lost']] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) add('pipelines', `Keep a stage on in "${pipeline.name}" for a deal that is ${word}.`);
     for (const stage of pipeline.stages) if (!Number.isInteger(stage.chance) || stage.chance < 0 || stage.chance > 100) add('pipelines', `Type the chance of "${stage.name}" as a whole number up to 100.`);

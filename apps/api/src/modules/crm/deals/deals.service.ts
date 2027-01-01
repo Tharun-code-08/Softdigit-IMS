@@ -10,6 +10,7 @@ import { assertFeature } from '../setup/crm-features';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { addDealEvent } from './deal-events';
 import { assertNeeds, moveIn } from './deal-move';
+import { measure } from './deal-rules';
 import { DealApprovalService } from './deal-approval.service';
 import { quotationsOfDeal } from './deal-quotations.service';
 import type { ChangeDealDto, CreateDealDto, DealFilterDto, DealItemDto, DealListDto, MoveDealDto } from './deals.dto';
@@ -157,6 +158,7 @@ export class DealsService {
   async change(user: RequestUser, id: string, dto: ChangeDealDto) {
     await this.locked(user, id, async (tx, deal, { scope, setup }) => {
       const data: Prisma.CrmDealUncheckedUpdateInput = {};
+      const measures = await measure(tx, deal);
       const was: Record<string, unknown> = { title: deal.title, expectedOn: deal.expectedOn, value: deal.value };
       const now: Record<string, unknown> = {};
       if (dto.title !== undefined) data.title = dto.title;
@@ -179,6 +181,7 @@ export class DealsService {
       const fields = Object.keys(dto).filter((key) => dto[key as keyof ChangeDealDto] !== undefined);
       for (const key of ['title', 'expectedOn', 'value'] as const) if (data[key] !== undefined) now[key] = changed[key];
       if (fields.length > 0) await addDealEvent(tx, setup, changed, 'CHANGED', user.id, { data: { fields: fields.join(', '), changes: changesOf(was, now) } });
+      if (dto.value !== undefined || dto.items) await this.approvals.changed(tx, setup, measures, changed, user);
     });
     return this.get(user, id);
   }
@@ -192,7 +195,8 @@ export class DealsService {
       if (lost && !setup.lostReasons.some((one) => one.active && one.key === dto.lostReason)) throw new BadRequestException({ code: 'LOST_REASON', message: 'Say why the sale was lost' });
       await assertNeeds(tx, deal, stage);
       // The approver moving it is the approval; anybody else asks, and the deal waits.
-      if (stage.needs.approval && setup.dealApproverId && setup.dealApproverId !== user.id) return this.approvals.ask(tx, setup, deal, stage, setup.dealApproverId, user.id);
+      const asked = await this.approvals.needed(tx, setup, deal, stage, user);
+      if (asked.people.length > 0) return this.approvals.ask(tx, setup, deal, stage, asked, user.id);
       await moveIn(tx, setup, deal, stage, user.id, { lostReason: dto.lostReason, lostNote: dto.lostNote });
     });
     return this.get(user, id);
