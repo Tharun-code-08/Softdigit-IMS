@@ -20,6 +20,7 @@ import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto,
 import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
 import type { CrmSetup } from './setup/crm-setup.schema';
+import { TargetsService } from './targets/targets.service';
 import { CrmFeature, CrmFeatureGuard } from './setup/crm-feature.guard';
 import { CrmSetupService } from './setup/crm-setup.service';
 
@@ -59,6 +60,7 @@ export class CrmController {
     private readonly setups: CrmSetupService,
     private readonly imports: CrmImportService,
     private readonly dashboards: CrmDashboardService,
+    private readonly targets: TargetsService,
   ) {}
 
   // ── lists ─────────────────────────────────────────────────────────────────
@@ -100,8 +102,8 @@ export class CrmController {
   @RequirePermission('crm_lead:read')
   @Get('my-day')
   async myDay(@CurrentUser() user: RequestUser) {
-    const [day, tasks] = await Promise.all([this.activities.myDay(user), this.tasks.ofToday(user)]);
-    return { ...day, tasks };
+    const [day, tasks, calls] = await Promise.all([this.activities.myDay(user), this.tasks.ofToday(user), this.targets.today(user)]);
+    return { ...day, tasks, calls };
   }
 
   @RequirePermission('crm_lead:read')

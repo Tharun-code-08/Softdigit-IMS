@@ -38,6 +38,8 @@ export const REPORTS: { key: CrmReportKey; name: string }[] = [
   { key: 'first_answer', name: 'First answer' },
   { key: 'lead_age', name: 'How old the open leads are' },
   { key: 'followups', name: 'Follow-ups' },
+  { key: 'forecast', name: 'Forecast against target' },
+  { key: 'revenue_source', name: 'Revenue by source' },
 ];
 
 /** As the server names them for the model. */

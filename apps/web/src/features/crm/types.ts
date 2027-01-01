@@ -111,7 +111,7 @@ export type Summary = { open: number; today: number; overdue: number; qualified:
 export type CheckAnswer = { valid: boolean; leads: Lead[]; colleague: boolean; knownElsewhere: boolean };
 
 export type FollowUp = { id: string; dueAt: string; body: string | null };
-export type MyDay = { overdue: (Lead & { followUp: FollowUp | null })[]; today: (Lead & { followUp: FollowUp | null })[]; fresh: Lead[]; tasks: { overdue: Task[]; today: Task[] } };
+export type MyDay = { overdue: (Lead & { followUp: FollowUp | null })[]; today: (Lead & { followUp: FollowUp | null })[]; fresh: Lead[]; tasks: { overdue: Task[]; today: Task[] }; /** Counted only while somebody set a goal for the day. */ calls?: { made: number; goal: number | null } };
 
 export type TaskRepeat = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
 export type Task = {
@@ -415,7 +415,7 @@ export type QuickReply = { id: string; title: string; body: string; shopId: stri
 
 // ── reports ─────────────────────────────────────────────────────────────────
 
-export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups';
+export type ReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups' | 'forecast' | 'revenue_source';
 export type ReportInfo = { key: ReportKey; title: string; formula: string; periodic: boolean };
 export type Report = {
   key: ReportKey; title: string; formula: string; from: string | null; to: string | null; asOf: string; note: string | null;

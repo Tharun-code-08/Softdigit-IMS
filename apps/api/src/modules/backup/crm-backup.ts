@@ -45,6 +45,8 @@ export const CRM_LIMITS = {
   crmTasks: 100_000,
   crmDealContacts: 100_000,
   crmNotSame: 100_000,
+  crmTargets: 100_000,
+  crmDashboards: 5_000,
   crmAutomationRuns: 50_000,
   crmAutomationSteps: 100_000,
 } as const;
@@ -62,7 +64,7 @@ type Table = { count(args: unknown): Promise<number>; findFirst(args: unknown): 
 const table = (db: object, entity: CrmEntity): Table => {
   const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport',
     crmConversations: 'crmConversation', crmPeriods: 'crmPeriod', crmMessages: 'crmMessage', crmQuickReplies: 'crmQuickReply', crmWaTemplates: 'crmWaTemplate', crmEmailTemplates: 'crmEmailTemplate', crmForms: 'crmForm', crmFormVersions: 'crmFormVersion', crmSubmissions: 'crmSubmission', crmSegments: 'crmSegment', crmCampaigns: 'crmCampaign',
-    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep' }[entity];
+    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmTargets: 'crmTarget', crmDashboards: 'crmDashboard', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
@@ -128,8 +130,9 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   })));
 
   // A saved report comes back without its emails: nothing is sent until somebody sets it again.
+  const reports = newIds('crmReports');
   await add('crmReports', list('crmReports').map((row) => ({
-    name: row.name, definition: row.definition, sharedRoles: row.sharedRoles ?? [], onDashboard: row.onDashboard === true, createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    id: reports.get(String(row.id)), name: row.name, definition: row.definition, sharedRoles: row.sharedRoles ?? [], onDashboard: row.onDashboard === true, createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
 
   await add('crmPeople', list('crmPeople').map((row) => ({ id: people.get(String(row.id)), createdAt: day(row.createdAt) ?? new Date() })));
@@ -204,7 +207,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     value: row.value ?? null, shopId: to(shops, row.shopId), ownerId: member(row.ownerId), data: row.data ?? {}, actorId: member(row.actorId), sourceKey: row.sourceKey ?? null, createdAt: day(row.createdAt) ?? new Date(), autoSeenAt: seen,
   })));
   const present = (ids: Ids, rows: Row[]) => new Map(rows.map((row) => [String(row.id), ids.get(String(row.id))!]));
-  await restoreMore({ list, add, to, member, shops, customers, people, leads: leadIds, deals: dealIds, contacts: present(contacts, keptContacts), organisations: present(organisations, list('crmOrganisations').filter((row) => keptOrganisations.has(String(row.id)))) });
+  await restoreMore({ list, add, to, member, shops, customers, reports, people, leads: leadIds, deals: dealIds, contacts: present(contacts, keptContacts), organisations: present(organisations, list('crmOrganisations').filter((row) => keptOrganisations.has(String(row.id)))) });
   return { leads: leadIds, deals: dealIds };
 }
 

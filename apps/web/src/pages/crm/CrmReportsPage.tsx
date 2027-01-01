@@ -15,6 +15,7 @@ import { HowCounted, ReportTable } from '@/features/crm/reports/ReportTable';
 import type { ReportInfo } from '@/features/crm/types';
 
 const Insights = lazy(() => import('@/features/crm/insights/Insights'));
+const TargetsEditor = lazy(() => import('@/features/crm/targets/TargetsEditor'));
 const PERIODS = [{ value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: 'three', label: 'Last 3 months' }, { value: 'year', label: 'Since April' }] as const;
 type PeriodKey = (typeof PERIODS)[number]['value'];
 
@@ -38,18 +39,18 @@ export function CrmReportsPage() {
   const builder = features?.reportBuilder === true;
   const access = useCrmAccess();
   const estimates = features?.insights === true && access.manage;
-  const views = [...(fixed ? [{ value: 'sales', label: 'Sales reports' }] : []), ...(builder ? [{ value: 'own', label: 'Your own reports' }] : []), ...(estimates ? [{ value: 'estimates', label: 'Estimates' }] : [])];
+  const views = [...(fixed ? [{ value: 'sales', label: 'Sales reports' }] : []), ...(builder ? [{ value: 'own', label: 'Your own reports' }] : []), ...(fixed && access.manage ? [{ value: 'targets', label: 'Targets' }] : []), ...(estimates ? [{ value: 'estimates', label: 'Estimates' }] : [])];
   const view = views.find((one) => one.value === params.get('view'))?.value ?? views[0]?.value ?? 'none';
   const own = view === 'own';
   const list = useReportList(view === 'sales');
   return (
     <AppLayout>
-      <PageHeader title="Reports" description={own ? 'Reports you put together. Everyone sees only what they may see.' : view === 'estimates' ? 'What the past suggests, and how good that was so far' : 'Every number opens the records it was counted from'} />
+      <PageHeader title="Reports" description={own ? 'Reports you put together. Everyone sees only what they may see.' : view === 'estimates' ? 'What the past suggests, and how good that was so far' : view === 'targets' ? 'What each person is to reach in a month' : 'Every number opens the records it was counted from'} />
       {views.length > 1 ? (
         <Chips quiet className="mb-3" label="Kind of report" options={views} value={view}
           onChange={(value) => setParams(value === 'sales' ? {} : { view: value }, { replace: true })} />
       ) : null}
-      {own ? <OwnReports deals={features?.deals === true} mayExport={features?.export === true} /> : view === 'estimates' ? <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}><Insights /></Suspense> : view === 'none' ? <SwitchedOff what="Reports" /> : (
+      {own ? <OwnReports deals={features?.deals === true} mayExport={features?.export === true} /> : view === 'estimates' || view === 'targets' ? <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>{view === 'targets' ? <TargetsEditor deals={features?.deals === true} /> : <Insights />}</Suspense> : view === 'none' ? <SwitchedOff what="Reports" /> : (
         <QueryState query={list} what="reports" rows={6} cols={3} isEmpty={(data) => data.length === 0} empty={<p className="text-sm text-muted-foreground">No report is shared with you.</p>}>
           {(data) => <Reports list={data} mayExport={features?.export === true} />}
         </QueryState>

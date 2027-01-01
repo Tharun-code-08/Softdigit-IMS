@@ -6,6 +6,7 @@ import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { SavedBoxes } from '@/features/crm/builder/SavedBoxes';
 import { useDashboard, useSetup } from '@/features/crm/hooks';
 import { DashboardBoxes } from '@/features/crm/reports/DashboardBoxes';
+import { TeamPanel } from '@/features/crm/targets/TeamPanel';
 import type { Dashboard } from '@/features/crm/types';
 
 /** Where the leads stand today, and the reports chosen for this page. Every number opens its records. */
@@ -17,6 +18,7 @@ export function CrmDashboardPage() {
     <AppLayout>
       <PageHeader title="Dashboard" description="Over the leads and deals you may see" />
       {off ? <SwitchedOff what="The dashboard" /> : <QueryState query={dashboard} what="dashboard" rows={8} cols={3} isEmpty={() => false}>{(data) => <Today data={data} />}</QueryState>}
+      {!off ? <div className="mt-4"><TeamPanel /></div> : null}
       {!off && setup.data ? <DashboardBoxes setup={setup.data} /> : null}
       {!off && setup.data?.document.features.reportBuilder ? <SavedBoxes /> : null}
     </AppLayout>
