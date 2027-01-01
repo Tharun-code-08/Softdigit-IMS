@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { CrmCampaign } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { fillBlanks } from '../email/email-blanks';
-import { OfferMailService, refusedMail } from '../email/offer-mail.service';
+import { OfferMailService } from '../email/offer-mail.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CAMPAIGN_LIMITS } from './campaign-limits';
 import { claim, finish, halt, leadIsOver, putBack } from './campaign-list';
@@ -54,7 +54,7 @@ export class CampaignMailer {
         await this.prisma.crmCampaignRecipient.updateMany({ where: { id: recipient.id }, data: { state: 'SENT', sentAt: new Date(), externalId, body: `${title}\n\n${text}`, note: null } });
         refusedInARow = 0;
       } catch (error) {
-        const refusal = refusedMail(error);
+        const refusal = await this.offers.refused(companyId, recipient.address, error);
         if (refusal.kind === 'unknown') {
           await this.prisma.crmCampaignRecipient.updateMany({ where: { id: recipient.id, state: 'SENDING' }, data: { state: 'UNKNOWN', note: 'The mail server did not answer: it may or may not have gone' } });
           return false;

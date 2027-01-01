@@ -8,7 +8,7 @@ import { addEvent } from '../leads/lead-store';
 import { lockPerson, personWith, pointsOf } from '../people/same-person';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { fillBlanks } from './email-blanks';
-import { OfferMailService, refusedMail, type MailPurpose } from './offer-mail.service';
+import { OfferMailService, type MailPurpose } from './offer-mail.service';
 
 type Lead = Prisma.CrmLeadGetPayload<{ include: { contact: true } }>;
 export type AutoMailed = { status: 'SENT' | 'SKIPPED' | 'FAILED' | 'UNKNOWN'; note: string; retry?: boolean };
@@ -59,7 +59,7 @@ export class AutoMailService {
       await this.prisma.crmMessage.update({ where: { id: made.messageId }, data: { status: 'SENT', externalId } });
       result = { status: 'SENT', note: `Email: ${subject}` };
     } catch (error) {
-      const refusal = refusedMail(error);
+      const refusal = await this.offers.refused(companyId, address, error);
       result = refusal.kind === 'unknown' ? { status: 'UNKNOWN', note: 'The mail server did not answer: it may or may not have gone' } : { status: 'FAILED', note: refusal.reason.slice(0, 300), retry: refusal.kind === 'later' };
       await this.prisma.crmMessage.update({ where: { id: made.messageId }, data: { status: result.status === 'UNKNOWN' ? 'UNKNOWN' : 'FAILED', error: result.note } });
     }

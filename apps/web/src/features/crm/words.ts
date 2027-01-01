@@ -1,7 +1,10 @@
-import type { FieldType, AiSignal, CallOutcome, Lead, LeadMark, Permission, Setup, SetupDocument, StatusKind, Temperature, VerifyState } from './types';
+import type { TicketKind } from './care/hooks';
+import type { FieldType, AiSignal, CallOutcome, Lead, LeadMark, Permission, Priority, Setup, SetupDocument, StatusKind, Temperature, VerifyState } from './types';
 
 export const TEMPERATURES: { value: Temperature; label: string }[] = [{ value: 'HOT', label: 'Hot' }, { value: 'WARM', label: 'Warm' }, { value: 'COLD', label: 'Cold' }];
 export const temperatureName = (value: Temperature) => TEMPERATURES.find((one) => one.value === value)!.label;
+export const PRIORITIES: { value: Priority; label: string }[] = [{ value: 'URGENT', label: 'Urgent' }, { value: 'HIGH', label: 'High' }, { value: 'NORMAL', label: 'Normal' }, { value: 'LOW', label: 'Low' }];
+export const TICKET_KINDS: { value: TicketKind; label: string }[] = [{ value: 'COMPLAINT', label: 'Complaint' }, { value: 'QUESTION', label: 'Question' }, { value: 'REPAIR', label: 'Repair' }, { value: 'RETURN', label: 'Return or exchange' }, { value: 'DELIVERY', label: 'Delivery' }, { value: 'OTHER', label: 'Something else' }];
 /** Where a chat is held. */
 export const CHANNEL_NAME = { WHATSAPP: 'WhatsApp', EMAIL: 'Email', WEBSITE: 'Website' } as const;
 export const MARKS: Record<LeadMark, string> = { COMPANY: 'Company details do not fit', MISTAKE: 'Looks like a mistake', JUNK: 'Looks like junk' };

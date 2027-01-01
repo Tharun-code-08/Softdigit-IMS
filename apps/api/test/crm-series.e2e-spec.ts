@@ -150,6 +150,18 @@ describe('series (e2e)', () => {
     expect(await run(spoken.id, second.id)).toMatchObject({ state: 'DONE', reason: 'Somebody talked to them' });
   });
 
+  it('ends when the lead is closed without a call', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await publish([series('gentle', [label('first'), wait, email()])]);
+    const ravi = await lead();
+    const begun = await start(ravi.id, 'gentle');
+    await as(priya, 'post', `/leads/${ravi.id}/status`, 200, { statusKey: 'lost', reason: 'Too dear' });
+    await tick(DAY + 60_000);
+    expect(await run(ravi.id, begun.id)).toMatchObject({ state: 'STOPPED', reason: 'The lead was closed' });
+    expect(sentTo(ravi.email)).toEqual([]);
+    expect(await start(ravi.id, 'gentle', 409)).toMatchObject({ code: 'LEAD_OVER' });
+  });
+
   it('writes nothing to somebody who said stop, neither in a series nor in another automation', async () => {
     if (!E2E_DB_ENABLED) return;
     await publish([series('gentle', [email(), wait, email(), label('never')]), series('both', [{ kind: 'do', action: 'message', templateId: whatsapp }, email('SERVICE'), label('end')])]);

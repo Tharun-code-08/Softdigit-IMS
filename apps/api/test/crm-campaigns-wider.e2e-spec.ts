@@ -201,7 +201,7 @@ describe('wider campaigns (e2e)', () => {
     mode = 'tenant_smtp';
     await approve(made.id);
     // One address is wrong; then the limit of the day at the mail provider is reached; then the sender is paused.
-    next.push(async () => { throw Object.assign(new Error('No such user'), { responseCode: 550 }); }, async () => { throw new MailRefusedError('CAP_REACHED', 'Enough for today'); });
+    next.push(async () => { throw Object.assign(new Error('No such user'), { responseCode: 550, response: '550 5.1.1 No such user' }); }, async () => { throw new MailRefusedError('CAP_REACHED', 'Enough for today'); });
     await round();
     expect((await result(made.id))).toMatchObject({ campaign: { state: 'RUNNING' }, people: { failed: 1, waiting: 2, sent: 0 } });
     next.push(async () => { throw new MailRefusedError('PAUSED', 'Sending is paused'); });
@@ -215,6 +215,8 @@ describe('wider campaigns (e2e)', () => {
     await round();
     expect(await result(made.id)).toMatchObject({ campaign: { state: 'DONE' }, people: { failed: 1, unknown: 1, sent: 1 } });
     expect(all.flatMap((one) => to(one.email))).toHaveLength(1);
+    // The address that does not exist is left out from now on.
+    expect(await owner('post', '/segments/count', 200, { shopId: crm.shopA, channel: 'EMAIL', definition: { of: 'leads', all: [{ kind: 'city', anyOf: ['Refuseby'] }] } })).toMatchObject({ people: 2, without: { cameBack: 1 } });
   });
 
   it('an answer comes into the chat of the lead it was sent to, and counts as one', async () => {

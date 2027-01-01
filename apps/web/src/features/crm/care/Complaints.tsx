@@ -10,14 +10,13 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
-import { Chips, Panel } from '../components/bits';
+import { Chips, KindAndPriority, Panel } from '../components/bits';
 import { useSetup } from '../hooks';
 import type { Priority } from '../types';
 import { dayText, whenText } from '../when';
 import { telLink } from '../words';
 import { CustomerPick } from './CustomerPick';
 import { useAddComplaint, useCarePeople, useChangeComplaint, useComplaints, type CareCustomer, type Complaint, type ComplaintState, type TicketKind } from './hooks';
-import { PRIORITIES, TICKET_KINDS } from './words';
 
 const failed = (error: unknown, fallback: string) => toast.error(getApiErrorMessage(error, fallback));
 const STATE: Record<ComplaintState, [BadgeProps['variant'], string]> = { OPEN: ['destructive', 'Open'], WORKING: ['warning', 'Being worked on'], SOLVED: ['success', 'Solved'] };
@@ -46,16 +45,6 @@ export function Complaints({ desk, first }: { desk: boolean; first: string | nul
         }}
       </QueryState>
     </div>
-  );
-}
-
-/** The kind and the priority of a ticket. */
-export function KindAndPriority({ kind, priority, name, onChange }: { kind: TicketKind; priority: Priority; name: string; onChange: (next: { kind?: TicketKind; priority?: Priority }) => void }) {
-  return (
-    <>
-      <ChoiceSelect className="w-full sm:w-44" aria-label={`Kind, ${name}`} value={kind} onValueChange={(next) => onChange({ kind: next as TicketKind })} options={TICKET_KINDS} />
-      <ChoiceSelect className="w-full sm:w-36" aria-label={`Priority, ${name}`} value={priority} onValueChange={(next) => onChange({ priority: next as Priority })} options={PRIORITIES} />
-    </>
   );
 }
 

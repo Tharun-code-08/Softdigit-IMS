@@ -10,13 +10,12 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useCrmAccess } from '@/features/crm/access';
 import { Panel } from '@/features/crm/components/bits';
-import { PRIORITIES } from '@/features/crm/care/words';
 import { useChangeSetup, useSetup, useShopPeople } from '@/features/crm/hooks';
 import { AutomationsEditor } from '@/features/crm/setup/automations';
 import { PARTS, changedParts, draftOf, draftProblem } from '@/features/crm/setup/draft';
 import { BoxesEditor, FieldsEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
 import type { Setup, SetupPart } from '@/features/crm/types';
-import { count } from '@/features/crm/words';
+import { count, PRIORITIES } from '@/features/crm/words';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 
 const Erasures = lazy(() => import('@/features/crm/people/ErasePerson').then((one) => ({ default: one.Erasures })));

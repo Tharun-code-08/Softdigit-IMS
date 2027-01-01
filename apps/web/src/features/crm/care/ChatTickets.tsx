@@ -6,10 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
-import { Panel } from '../components/bits';
+import { KindAndPriority, Panel } from '../components/bits';
 import { useSetup } from '../hooks';
 import type { Chat, Priority } from '../types';
-import { KindAndPriority } from './Complaints';
 import { useAddComplaint, useTicketsOfChat, type TicketKind } from './hooks';
 
 /** Tickets made from this chat or mail, and a new one. Only with the service desk on. */

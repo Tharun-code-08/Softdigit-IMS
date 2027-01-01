@@ -155,13 +155,14 @@ Mail the program sends by itself goes through `email/offer-mail.service.ts`: onl
 with a permission on record, never after any stop on that channel, never to an address that bounced or complained
 (`CompanyEmailSuppression`), and at most `emailOffers.aDay` in 24 hours. The stop link (`stop-link.ts`) is a signed contact
 point, works without signing in and never ends; opening it changes nothing, posting to it stops offers (RFC 8058). It is
-recorded for offers only, so bills still go. `emailCampaigns` is off until SoftDigit's owner allows it for a workspace.
+recorded for offers only, so bills still go. Bounces and spam reports come from the mail provider, so only for mail from the
+shop's domain; from a shop's own mail server we know only an address that server refuses at once as unknown. `emailCampaigns` is off until SoftDigit's owner allows it for a workspace.
 
 ## Series and the email step (round 2, step 5)
 
 A series is an automation with the trigger `by_hand`, started for one lead by staff (`POST crm/leads/:id/series`). Before every
 step `series.ts` looks whether the person answered on any channel, was spoken to, enquired again, said stop or became a
-customer, and then ends it. A step that writes is passed over after any stop on its channel, whatever that stop was for.
+customer, and then ends it; like every run it also ends when the lead is closed. A step that writes is passed over after any stop on its channel, whatever that stop was for.
 The `email` step (`auto-mail.service.ts`) is written into the chat and the history like a mail of staff.
 
 ## Chat box for a website (round 2, step 5)

@@ -1,8 +1,4 @@
-import type { Priority } from '../types';
-import type { CareItem, CareKind, TicketKind } from './hooks';
-
-export const PRIORITIES: { value: Priority; label: string }[] = [{ value: 'URGENT', label: 'Urgent' }, { value: 'HIGH', label: 'High' }, { value: 'NORMAL', label: 'Normal' }, { value: 'LOW', label: 'Low' }];
-export const TICKET_KINDS: { value: TicketKind; label: string }[] = [{ value: 'COMPLAINT', label: 'Complaint' }, { value: 'QUESTION', label: 'Question' }, { value: 'REPAIR', label: 'Repair' }, { value: 'RETURN', label: 'Return or exchange' }, { value: 'DELIVERY', label: 'Delivery' }, { value: 'OTHER', label: 'Something else' }];
+import type { CareItem, CareKind } from './hooks';
 
 export const KIND: Record<CareKind, { name: string; when: string }> = {
   WARRANTY: { name: 'A warranty ends', when: 'before a warranty ends' },

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MailRefusedError, describeMailFailure } from '../../../common/mail/mail-failure';
-import { isSuppressed } from '../../../common/mail/email-suppression';
+import { isSuppressed, recordWorkspaceSuppression } from '../../../common/mail/email-suppression';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { BusinessMailService } from '../../business-mail/business-mail.service';
 import { EmailSenderService } from '../../email-senders/email-sender.service';
@@ -11,6 +11,8 @@ import { personWith } from '../people/same-person';
 import { signStop } from './stop-link';
 
 const DAY = 86_400_000;
+/** The codes of a mail server for an address that does not exist (RFC 3463). Any other refusal may be about the mail or the sender. */
+const NOBODY_THERE = /\b5\.1\.(1|10)\b/;
 export type MailPurpose = 'PROMOTION' | 'SERVICE';
 /** What a refusal of a mail means: this address only, later again, or nothing goes until somebody sets it right. */
 export type MailRefusal = { kind: 'person' | 'later' | 'setup'; reason: string } | { kind: 'unknown' };
@@ -90,10 +92,21 @@ export class OfferMailService {
     const sent = await this.mail.post(companyId, { to, subject, text, footer: await this.footer(companyId, to, shop, 'PROMOTION') });
     return sent.providerMessageId ?? sent.messageId ?? null;
   }
+
+  /**
+   * What a mail that did not go means. An address the mail server does not know is remembered like one that bounced:
+   * nobody tells us about the mail of a shop's own server later.
+   */
+  async refused(companyId: string, address: string, error: unknown): Promise<MailRefusal> {
+    const refusal = refusedMail(error);
+    const { response } = (error ?? {}) as { response?: unknown };
+    if (refusal.kind === 'person' && typeof response === 'string' && NOBODY_THERE.test(response)) await recordWorkspaceSuppression(this.prisma, companyId, address, 'BOUNCE', response);
+    return refusal;
+  }
 }
 
-/** What to do after a mail that did not go. No answer at all is no refusal: the mail may be on its way. */
-export function refusedMail(error: unknown): MailRefusal {
+/** No answer at all is no refusal: the mail may be on its way. */
+function refusedMail(error: unknown): MailRefusal {
   const { code, message: reason } = describeMailFailure(error);
   if (code === 'CAP_REACHED') return { kind: 'later', reason };
   if (code === 'SUPPRESSED' || code === 'PROVIDER_REJECTED') return { kind: 'person', reason };
