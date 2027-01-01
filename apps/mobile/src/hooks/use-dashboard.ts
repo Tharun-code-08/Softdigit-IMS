@@ -2,7 +2,9 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
+import { useInFront } from '@/hooks/use-in-front';
 import { useShopScope } from '@/hooks/use-shop-scope';
+import { figuresRefused } from '@/lib/home-figures';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 
@@ -114,14 +116,16 @@ export function useDashboard() {
   // /dashboard/summary requires report:view; don't call it for other roles.
   const canView = useAuthStore((s) => hasPermission(s.user, 'report:view'));
   const { shops, figuresShopId: shopId } = useShopScope();
+  const queryKey = dashboardKeys.summary(shopId || undefined);
   const query = useQuery({
     enabled: canView,
-    queryKey: dashboardKeys.summary(shopId || undefined),
+    queryKey,
     queryFn: async () => {
       const res = await api.get('/dashboard/summary', { params: shopId ? { shop_id: shopId } : undefined });
       return normalizeSummary(unwrapData(res.data));
     },
     staleTime: 60_000,
+    subscribed: useInFront(queryKey),
   });
 
   // Data restored from the offline cache may come from an older app version
@@ -131,6 +135,8 @@ export function useDashboard() {
   return {
     ...query,
     data,
+    /** Why this person gets none, in the server's words. Figures from before are not theirs to see any more then. */
+    refused: figuresRefused(query.error),
     /** The one shop they are about, or nothing when they are about all of them. */
     shopName: shops.find(({ id }) => id === shopId)?.shopName,
     onRefresh: () => query.refetch(),

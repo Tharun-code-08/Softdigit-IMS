@@ -1,19 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import type { AlertEvent } from '@/lib/alerts';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
 import { alertKeys } from '@/lib/query-keys';
 
-/** The last hundred alerts of every shop that the person may see. The server sends no more. */
-export function useAlerts() {
+/**
+ * The newest alerts of one shop, or with '' of every shop that the person may see: a hundred at most, as the server sends no more.
+ * `shopId` only with a server that knows it (`alerts-by-shop`).
+ */
+export function useAlerts(shopId: string) {
   return useQuery({
-    queryKey: alertKeys.list(),
+    queryKey: alertKeys.list(shopId),
     queryFn: async () => {
-      const rows = unwrapData<unknown>((await api.get('/alerts')).data);
+      const rows = unwrapData<unknown>((await api.get('/alerts', { params: shopId ? { shop_id: shopId } : undefined })).data);
       return Array.isArray(rows) ? (rows as AlertEvent[]) : [];
     },
     staleTime: QUERY_STALE_TIME.alerts,
+    subscribed: useInFront(alertKeys.list(shopId)),
   });
 }
 

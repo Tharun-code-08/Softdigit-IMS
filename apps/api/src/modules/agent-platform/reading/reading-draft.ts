@@ -440,7 +440,8 @@ export function draftSummary(draft: ReadingDraft): string {
   const sale = isSale(draft.action);
   const po = isBuying(draft.action) || sale;
   out.push(`📝 *${DRAFT_TITLE[draft.action]} draft*${draft.typed ? '' : ` (from photo reading #${draft.readingNumber})`}`);
-  if (isStockFigure(draft.action) || draft.action === 'goods_issue' || draft.action === 'gi_return') out.push(`Warehouse: ${draft.shop.name}`);
+  // Prices are the same in every shop. An order, a receipt and a product list name their shop further down.
+  if (ownProductsOnly(draft.action) && draft.action !== 'price_change') out.push(`Warehouse: ${draft.shop.name}`);
   if (isCustomerDoc(draft.action) && !sale) out.push(`Customer: ${draft.customer?.name ?? '(not given)'}`);
   if (isSupplierDoc(draft.action)) out.push(`Supplier: ${draft.supplier.name ?? '(not given)'}`);
   for (const ask of draft.asks ?? []) out.push(`${ask.label}: ${ask.chosen?.label ?? '(not chosen)'}`);

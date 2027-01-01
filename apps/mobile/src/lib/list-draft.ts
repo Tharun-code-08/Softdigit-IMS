@@ -139,6 +139,13 @@ export const activeLines = (view: Pick<DraftView, 'lines'>): DraftLine[] => view
 
 export const removedLines = (view: Pick<DraftView, 'lines'>): Set<number> => new Set(view.lines.filter((line) => line.removed).map((line) => line.index));
 
+/** Lists that do not name their shop in the summary of an older server. A draft keeps the summary that it was made with. */
+const SHOP_LEFT_OUT = new Set(['supplier_bill', 'delivery_note', 'customer_return', 'supplier_return']);
+
+/** The shop that a list goes to, where its summary does not say it. */
+export const shopLeftOut = ({ action, warehouse }: Pick<DraftView, 'action' | 'warehouse'>, summary: string): string | null =>
+  SHOP_LEFT_OUT.has(action) && !/^Warehouse: /m.test(summary) ? warehouse : null;
+
 /** What is wrong with one line, without the "Line 3 (name):" the server puts in front. */
 export function lineBlockers(view: Pick<DraftView, 'blockers'>, line: Pick<DraftLine, 'index' | 'name'>): string[] {
   const prefix = `Line ${line.index} (${line.name}): `;

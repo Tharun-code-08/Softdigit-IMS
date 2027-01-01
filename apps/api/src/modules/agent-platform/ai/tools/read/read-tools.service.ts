@@ -88,6 +88,13 @@ export class ReadToolsService implements OnModuleInit {
     return rows.filter((row): row is NonNullable<typeof row> => Boolean(row));
   }
 
+  /** The name of the one store that an answer is for. Not for somebody who has only that one. */
+  private async storeOf(user: RequestUser, shopId: string): Promise<{ store?: string }> {
+    if (accessibleShopIds(user).length < 2) return {};
+    const shop = await this.prisma.shop.findUnique({ where: { id: shopId }, select: { shopName: true } });
+    return shop ? { store: shop.shopName } : {};
+  }
+
   onModuleInit(): void {
     this.registry.register({
       name: 'check_stock',
@@ -146,7 +153,8 @@ export class ReadToolsService implements OnModuleInit {
       featureFlag: 'stock',
       handler: async ({ user }, input) => {
         const product = await this.products.get(user, (await productIdOf(this.finder, user, input.product_id)) ?? '');
-        return pick(product, [...PRODUCT_KEYS, 'hsnCode', 'gstRate', 'isActive', 'barcodes']);
+        // As the other two count it: in every store of the person, and not in that of the request alone.
+        return pick({ ...product, currentStock: product.totalStock }, [...PRODUCT_KEYS, 'hsnCode', 'gstRate', 'isActive', 'barcodes']);
       },
     });
 
@@ -217,7 +225,8 @@ export class ReadToolsService implements OnModuleInit {
 
     this.registry.register({
       name: 'top_selling',
-      description: 'Fastest-moving products by issued quantity over the last `days` days (default 30).',
+      description:
+        'Fastest-moving products of ONE store by issued quantity over the last `days` days (default 30): the store of `shop_id`, else the person\'s own. Name the `store` of the result in your answer when it gives one.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -230,19 +239,20 @@ export class ReadToolsService implements OnModuleInit {
       featureFlag: 'sales',
       handler: async ({ user }, input) => {
         const range = lastDaysRange(typeof input.days === 'number' ? input.days : 30);
+        const shopId = defaultShopId(user, input.shop_id);
         const rows = (await this.reports.fastMoving(user, {
-          shop_id: defaultShopId(user, input.shop_id),
+          shop_id: shopId,
           ...range,
           limit: typeof input.limit === 'number' ? input.limit : 10,
         })) as unknown[];
-        return rows.map((r) => pick(r, ['product_code', 'description', 'total_issued_qty', 'velocity']));
+        return { ...(await this.storeOf(user, shopId)), products: rows.map((r) => pick(r, ['product_code', 'description', 'total_issued_qty', 'velocity'])) };
       },
     });
 
     this.registry.register({
       name: 'reorder_advice',
       description:
-        'Reorder intelligence for a warehouse: urgency, days of stock left, and average daily sales per product. Use for "what should I reorder?".',
+        'Reorder intelligence for ONE warehouse: urgency, days of stock left, and average daily sales per product. Use for "what should I reorder?". It is for the store of `shop_id`, else the person\'s own: name the `store` of the result in your answer when it gives one.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -253,12 +263,15 @@ export class ReadToolsService implements OnModuleInit {
       },
       requiredPermission: 'report:view',
       featureFlag: 'purchase',
-      handler: ({ user }, input) =>
-        this.reports.reorderIntelligence(user, {
-          shop_id: defaultShopId(user, input.shop_id),
+      handler: async ({ user }, input) => {
+        const shopId = defaultShopId(user, input.shop_id);
+        const advice = await this.reports.reorderIntelligence(user, {
+          shop_id: shopId,
           category: typeof input.category === 'string' ? input.category : undefined,
           limit: typeof input.limit === 'number' ? input.limit : 10,
-        }),
+        });
+        return { ...(await this.storeOf(user, shopId)), ...advice };
+      },
     });
 
     this.registry.register({

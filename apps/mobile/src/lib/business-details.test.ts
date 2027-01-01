@@ -46,7 +46,7 @@ describe('the business details', () => {
   });
 
   it('fills the empty records of a new workspace', () => {
-    expect(businessRequests(edit(fresh, typed), fresh)).toEqual({
+    expect(businessRequests(edit(fresh, typed), fresh, true)).toEqual({
       company: { companyName: 'Asha Traders', address: '12 Market Road' },
       shop: { address: '12 Market Road', taxId: '29ABCDE1234F1Z5' },
       profile: null,
@@ -54,22 +54,31 @@ describe('the business details', () => {
   });
 
   it('writes only what changed', () => {
-    expect(businessRequests(edit(running), running)).toEqual({ company: null, shop: null, profile: null });
-    expect(businessRequests(edit(running, { businessName: 'Asha and Sons', yourName: 'Asha R' }), running)).toEqual({
+    expect(businessRequests(edit(running), running, false)).toEqual({ company: null, shop: null, profile: null });
+    expect(businessRequests(edit(running, { businessName: 'Asha and Sons', yourName: 'Asha R' }), running, false)).toEqual({
       company: { companyName: 'Asha and Sons' },
       shop: null,
       profile: { name: 'Asha R' },
     });
   });
 
+  it('never makes the address of a shop that of the company by itself, when only a name was typed', () => {
+    const branch = { ...running, companyAddress: '' };
+    expect(businessStart(branch).address).toBe('12 Market Road');
+    expect(businessRequests(edit(branch, { yourName: 'Asha R' }), branch, false)).toEqual({ company: null, shop: null, profile: { name: 'Asha R' } });
+    expect(businessRequests(edit(branch, { businessName: 'Asha and Sons' }), branch, false).company).toEqual({ companyName: 'Asha and Sons' });
+    // A company without one takes the address that somebody types.
+    expect(businessRequests(edit(branch, { address: '14 Market Road' }), branch, true)).toEqual({ company: { address: '14 Market Road' }, shop: { address: '14 Market Road' }, profile: null });
+  });
+
   it('keeps a company address that differs from the shop’s, and clears a GSTIN that was taken away', () => {
-    expect(businessRequests(edit(running, { address: '14 Market Road', gstin: '' }), running)).toEqual({
+    expect(businessRequests(edit(running, { address: '14 Market Road', gstin: '' }), running, true)).toEqual({
       company: null,
       shop: { address: '14 Market Road', taxId: '' },
       profile: null,
     });
     const same = { ...running, companyAddress: '12 Market Road' };
-    expect(businessRequests(edit(same, { address: '14 Market Road' }), same).company).toEqual({ address: '14 Market Road' });
+    expect(businessRequests(edit(same, { address: '14 Market Road' }), same, true).company).toEqual({ address: '14 Market Road' });
   });
 
   it('still differ from the form when a save breaks off after its first part, so that the rest is sent again', () => {
@@ -79,18 +88,18 @@ describe('the business details', () => {
     expect(isShopFirst(same)).toBe(false);
     const half = { ...same, companyAddress: '14 Market Road' };
     expect(businessStart(half).address).toBe('12 Market Road');
-    expect(businessRequests(form, half)).toEqual({ company: null, shop: { address: '14 Market Road' }, profile: null });
+    expect(businessRequests(form, half, true)).toEqual({ company: null, shop: { address: '14 Market Road' }, profile: null });
   });
 
   it('have the address of the shop first while it has none', () => {
     expect([isShopFirst(fresh), isShopFirst({ ...running, shopAddress: '' }), isShopFirst(running)]).toEqual([true, true, false]);
-    // That of the company goes along with the next save.
+    // That of the company goes along with the next save, as it was typed.
     const half = { ...fresh, shopAddress: '12 Market Road' };
-    expect(businessRequests(edit(half, { businessName: 'Asha Traders' }), half).company).toEqual({ companyName: 'Asha Traders', address: '12 Market Road' });
+    expect(businessRequests(edit(half, { businessName: 'Asha Traders' }), half, true).company).toEqual({ companyName: 'Asha Traders', address: '12 Market Road' });
   });
 
   it('writes to the company alone when there is no shop', () => {
     const none = { ...running, shopAddress: null, gstin: '' };
-    expect(businessRequests(edit(none, { address: '2 New Street' }), none)).toEqual({ company: { address: '2 New Street' }, shop: null, profile: null });
+    expect(businessRequests(edit(none, { address: '2 New Street' }), none, true)).toEqual({ company: { address: '2 New Street' }, shop: null, profile: null });
   });
 });

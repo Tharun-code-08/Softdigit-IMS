@@ -85,11 +85,18 @@ describe('report read tools: each reads the report the app already has, as the p
   it('stock_movements, goods_receipts and goods_issues pass product, dates and warehouse through', async () => {
     const { run, reports } = setup();
     await run('stock_movements', { product_id: 'p1', date_from: '2026-12-01', shop_id: 's1' });
-    expect(reports.stockLedger).toHaveBeenCalledWith(expect.anything(), 'p1', '2026-12-01', undefined, 's1', { page: 1, limit: 40 });
+    expect(reports.stockLedger).toHaveBeenCalledWith(expect.anything(), 'p1', '2026-12-01', undefined, 's1', { page: 1, limit: 40 }, true);
     await run('goods_receipts', { gr_number: 'GR-1', status: 'POSTED' });
     expect(reports.grRegister).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ gr_number: 'GR-1', status: 'POSTED' }), { page: 1, limit: 40 });
     await run('goods_issues', { reason: 'DAMAGE' });
     expect(reports.giRegister).toHaveBeenCalledWith(expect.anything(), undefined, undefined, undefined, { page: 1, limit: 40, reason: 'DAMAGE' });
+  });
+
+  it('stock_movements of a product without a store asks for every store, not for that of the request alone', async () => {
+    const { run, reports } = setup();
+    await run('stock_movements', { product_id: 'p1' });
+    const [, product, , , shopId, , allShops] = reports.stockLedger.mock.calls[0]!;
+    expect({ product, shopId, allShops }).toEqual({ product: 'p1', shopId: undefined, allShops: true });
   });
 
   it('dead_stock keeps the number of days sensible', async () => {

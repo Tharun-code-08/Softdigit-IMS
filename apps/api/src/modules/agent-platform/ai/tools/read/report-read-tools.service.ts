@@ -134,12 +134,18 @@ export class ReportReadToolsService implements OnModuleInit {
       inputSchema: { type: 'object', properties: { product_id: { type: 'string' }, ...DATES } },
       requiredPermission: 'report:view',
       featureFlag: 'stock',
+      // Without a store it is every store of the person, also for one product. Each row names its own.
       handler: async ({ user }, input) =>
         fitForModel(
-          await this.reports.stockLedger(user, await productIdOf(this.finder, user, input.product_id), str(input.date_from), str(input.date_to), str(input.shop_id), {
-            page: 1,
-            limit: 40,
-          }),
+          await this.reports.stockLedger(
+            user,
+            await productIdOf(this.finder, user, input.product_id),
+            str(input.date_from),
+            str(input.date_to),
+            str(input.shop_id),
+            { page: 1, limit: 40 },
+            true,
+          ),
         ),
     });
 
