@@ -4,9 +4,11 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionService } from '../billing/subscription.service';
-import { leadNotFound } from '../crm/access/crm-access';
+import { leadNotFound, visibleDeals } from '../crm/access/crm-access';
 import { LeadsService } from '../crm/leads/leads.service';
 import { assertFeature } from '../crm/setup/crm-features';
+
+const dealNotFound = () => new NotFoundException('Deal not found');
 
 /** How one record is looked up and who may open it. Throws what opening the record would. */
 type Check = (user: RequestUser, companyId: string, id: string) => Promise<void>;
@@ -30,8 +32,12 @@ export class RecordAccess {
     return { companyId };
   }
 
-  /** Keeps a record that can be deleted while the comment is written, or refuses when it is gone. Only leads are deleted (an import taken back). */
+  /** Keeps a record that can be deleted while the comment is written, or refuses when it is gone. Only leads and deals are deleted. */
   async hold(tx: Prisma.TransactionClient, type: CommentedRecordType, recordId: string): Promise<void> {
+    if (type === 'DEAL') {
+      const deal = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_deals WHERE id = ${recordId}::uuid FOR KEY SHARE`;
+      if (deal.length === 0) throw dealNotFound();
+    }
     if (type !== 'LEAD') return;
     const there = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_leads WHERE id = ${recordId}::uuid FOR KEY SHARE`;
     if (there.length === 0) throw leadNotFound();
@@ -111,6 +117,12 @@ export class RecordAccess {
     // Not a matter of the store: a colleague's lead is not theirs to read.
     LEAD: async (user, _companyId, id) => {
       const { setup } = await this.leads.visible(user, id);
+      assertFeature(setup, 'comments');
+    },
+    DEAL: async (user, _companyId, id) => {
+      const { scope, setup } = await this.leads.open(user);
+      assertFeature(setup, 'deals');
+      if ((await this.prisma.crmDeal.count({ where: { AND: [visibleDeals(scope), { id }] } })) === 0) throw dealNotFound();
       assertFeature(setup, 'comments');
     },
   };

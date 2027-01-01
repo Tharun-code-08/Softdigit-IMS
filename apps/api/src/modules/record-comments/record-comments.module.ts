@@ -7,7 +7,9 @@ import { CrmModule } from '../crm/crm.module';
 import { COMMENT_CLEANUP_QUEUE, RecordCommentCleanupProcessor, RecordCommentCleanupScheduler } from './cleanup.jobs';
 import { RecordCommentCleanupService } from './cleanup.service';
 import { RecordAccess } from './record-access';
+import { CommentMentions } from './mentions.service';
 import {
+  DealCommentsController,
   DeliveryNoteCommentsController,
   GoodsIssueCommentsController,
   GoodsReceiptCommentsController,
@@ -39,10 +41,12 @@ import { RecordCommentsService } from './record-comments.service';
     SalesOrderCommentsController,
     DeliveryNoteCommentsController,
     LeadCommentsController,
+    DealCommentsController,
   ],
   providers: [
     RecordCommentsService,
     RecordAccess,
+    CommentMentions,
     ClamavScannerService,
     RecordCommentCleanupService,
     RecordCommentCleanupScheduler,

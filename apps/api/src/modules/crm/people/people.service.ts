@@ -182,6 +182,7 @@ export class PeopleService {
       const below = (await this.above(tx, otherId)).includes(keepId);
       const parentId = above.includes(otherId) ? other.parentId : (keep.parentId ?? (below ? null : other.parentId));
       await tx.crmOrganisation.update({ where: { id: keepId }, data: { parentId, gstin: keep.gstin ?? other.gstin, city: keep.city ?? other.city, ownerId: keep.ownerId ?? other.ownerId, createdById: keep.createdById ?? other.createdById } });
+      await tx.crmTask.updateMany({ where: { organisationId: otherId }, data: { organisationId: keepId } });
       await tx.crmOrganisation.delete({ where: { id: otherId } });
     });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_organisation', entityId: keepId, metadata: { mergedOrganisationId: otherId }, reason: 'Two companies merged' });

@@ -19,7 +19,8 @@ import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { calculated } from './calculated';
-import { assertRefs, refsOf } from './field-refs';
+import { changesOf } from './changes';
+import { assertRefs, refNames, refsOf } from './field-refs';
 import { MOST_WORKED, columnOrder, inOrder, rangeEnd, rangedField, rangedValue, storedRange, within } from './lead-ranges';
 import { Assigner, assignees, teamOf } from './lead-assignment';
 import { openQuestions, statusOf } from './lead-status';
@@ -366,10 +367,11 @@ export class LeadsService {
     const owner = ownerId ? await tx.user.findUnique({ where: { id: ownerId }, select: { name: true, email: true } }) : null;
     let now = await tx.crmLead.update({ where: { id: lead.id }, data: { ownerId, teamId: await teamOf(tx, lead.companyId, ownerId) } });
     const to = owner ? (owner.name ?? owner.email) : null;
+    const before = lead.ownerId && lead.ownerId !== ownerId ? await tx.user.findUnique({ where: { id: lead.ownerId }, select: { name: true, email: true } }) : null;
     // Taken back is told as that, so that no automation hears of somebody being given a lead.
     const byProgram = (actorId === null || rule !== undefined) && lead.ownerId !== ownerId;
     if (takingBack) await addEvent(tx, lead, 'UNDO', actorId, { data: { what: 'owner', to } });
-    else await addEvent(tx, lead, 'OWNER', actorId, { rule, data: { to, ...(byProgram ? { undo: { ownerFrom: lead.ownerId, ownerTo: ownerId } } : {}) } });
+    else await addEvent(tx, lead, 'OWNER', actorId, { rule, data: { to, ...(before ? { from: before.name ?? before.email } : {}), ...(byProgram ? { undo: { ownerFrom: lead.ownerId, ownerTo: ownerId } } : {}) } });
     // Open deals that went with the lead go on with it.
     for (const deal of await tx.crmDeal.findMany({ where: { leadId: lead.id, stageKind: 'OPEN', OR: [{ ownerId: lead.ownerId }, { ownerId: null }] } })) {
       if (deal.ownerId === ownerId) continue;
@@ -394,6 +396,7 @@ export class LeadsService {
     if (dto.name === null || dto.name === '') throw new BadRequestException('Type a name');
     const answers = dto.answers ? cleanAnswers(setup, dto.answers) : undefined;
     if (answers) await assertRefs(this.prisma, setup, { companyId: scope.companyId, shopId: row.shopId, id }, answers);
+    const names = answers ? await refNames(this.prisma, setup, scope.companyId, [row.answers as Record<string, unknown>, answers]) : undefined;
     const { name, phone, email, organisation, city, gstin, ...own } = dto;
     await this.prisma.$transaction(async (tx) => {
       await lockPerson(tx, row.personId);
@@ -420,7 +423,10 @@ export class LeadsService {
       const changed = await tx.crmLead.update({ where: { id }, data });
       const fields = [...Object.keys(own).filter((key) => key !== 'answers' && dto[key as keyof ChangeLeadDto] !== undefined), ...Object.keys(answers ?? {}), ...Object.keys(contact).filter((key) => key !== 'phoneDigits')
         .map((key) => (key === 'organisationId' ? 'organisation' : key)), ...(gstin !== undefined ? ['gstin'] : [])];
-      if (fields.length > 0) await addEvent(tx, lead, 'CHANGED', user.id, { data: { fields: fields.join(', ') } });
+      const was = { ...(lead.answers as object), need: lead.need, productGroup: lead.productGroup, quantity: lead.quantity, budget: lead.budget, neededBy: lead.neededBy, name: row.contact.name, phone: row.contact.phone, email: row.contact.email, city: row.contact.city, organisation: row.contact.organisation?.name, gstin: row.contact.organisation?.gstin };
+      const now = { ...own, ...answers, answers: undefined, name, phone, email: email?.toLowerCase() ?? email, organisation, city, gstin };
+      const changes = changesOf(was, Object.fromEntries(Object.entries(now).filter(([, value]) => value !== undefined)), names);
+      if (fields.length > 0) await addEvent(tx, lead, 'CHANGED', user.id, { data: { fields: fields.join(', '), changes } });
       await qualifyIfReady(tx, setup, changed, user.id);
     });
     return this.get(user, id);
@@ -635,6 +641,10 @@ export class LeadsService {
         await tx.crmContact.update({ where: { id: twin.id }, data: missing });
         await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmDeal.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
+        await tx.crmTask.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
+        // Both can have a role in one deal: the one that stays keeps its own.
+        await tx.crmDealContact.deleteMany({ where: { contactId: contact.id, deal: { contacts: { some: { contactId: twin.id } } } } });
+        await tx.crmDealContact.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmContact.delete({ where: { id: contact.id } });
         for (const lead of leads) await addEvent(tx, lead, 'MERGED', user.id, { data: { from: contact.name, into: twin.name } });
       }
