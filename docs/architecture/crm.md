@@ -71,6 +71,30 @@ shop gets an `ENQUIRED_AGAIN` entry, not a second lead. The "Chat on WhatsApp" l
 keeps the form's shop and campaign for the chat. Forms, submissions and their files are not in the workspace backup file.
 Facebook and Instagram lead forms are not built.
 
+## The Bin, and many at once
+
+Deleting a lead or a deal sets `deleted_at` (`crm/bin/`, #1171). Only whoever manages its shop may. `visibleLeads` and
+`visibleDeals` leave it out; a reader that goes to the table itself says `deletedAt: null` or stands in
+`bin-readers.spec.ts` with its reason. A converted lead and a won deal cannot be deleted. Open deals go with their lead,
+with the same time on both, and come back with it; a lost deal stays as a figure. Waiting automation runs are stopped
+for good and a pending approval is refused. A person who writes again is not made a lead by themselves while the
+deleted one waits. An order that comes from a quotation of a deleted deal takes the deal and its lead out again. The
+`crm-bin` job removes records after 30 days, with the person when nothing else, no permission and no stop, is known.
+
+`POST /crm/leads/batch` and `/crm/deals/batch` do one action on up to 500 records, each by the rules of a single change
+and in its own transaction. A refused one is named with the reason. The new owner gets one notice, and no automation
+hears of it (`unheard`), because a company has 500 runs a day.
+
+## People and companies
+
+A person (`CrmContact`) and a company (`CrmOrganisation`) have a page each (`crm/people/`, #1171). They are seen through
+leads and deals, and by whoever added them without a lead (`owner_id`). `CustomerPartsService` collects what the shop
+has with them, each part by the rights of its own page: one the reader may not open is null. The money part is the
+statement of Accounting, shown only when the owner switched it on (`customerMoney` in the setup) and only with
+`accounting:read`. `POST /crm/leads` takes a `contactId` for a person who is known, so the lead goes to exactly them.
+Companies stand in each other through `parent_id`; changes to that take one lock per shop, so no circle can form.
+`GET /crm/duplicates` lists pairs for managers; "Not the same" is kept in `crm_not_same`, which is not in the backup yet.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.

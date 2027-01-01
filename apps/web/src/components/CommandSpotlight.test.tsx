@@ -36,6 +36,21 @@ describe('workspace record search', () => {
     await screen.findByRole('button', { name:/Alpha item/ });
     await waitFor(() => expect(screen.getByText(/Some records could not be searched/)).toBeInTheDocument());
   });
+  it('finds leads, deals, people and companies of the CRM, and is quiet where deals are switched off', async () => {
+    const sales = { ...useAuthStore.getState().user!, role:'SALES' as const, permissions:['crm_lead:read'] };
+    const usable = (on: boolean) => ({ usable:on, label:'x', config:{ mandatoryFields:[], hiddenFields:[] } });
+    useAuthStore.setState({ user:sales, meConfig:{ userId:sales.id, data:{ version:2, modules:{ crm:usable(true) }, sidebar:[], preferences:{} } as never } as never });
+    vi.mocked(api.get).mockImplementation(async path => {
+      if (path === '/crm/deals') throw Object.assign(new Error('off'), { response:{ status:403 } });
+      return { data:{ data:{ items: path === '/crm/leads' ? [{ id:'l1', name:'Ravi Kumar', need:'Chairs' }] : path === '/crm/people' ? [{ id:'c1', name:'Ravi K', phone:'90000' }] : [] } } };
+    });
+    const user = setup(); await user.type(screen.getByRole('textbox', { name:'Search records and pages' }), 'Ravi');
+    expect(await screen.findByRole('button', { name:/Ravi Kumar/ })).toHaveTextContent('Lead · Chairs');
+    expect(screen.getByRole('button', { name:/Ravi K\s*Person/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Some records could not be searched/)).toBeNull();
+    expect(api.get).toHaveBeenCalledWith('/crm/leads', expect.objectContaining({ params:{ q:'Ravi', limit:6, closed:'true' } }));
+    expect(api.get).toHaveBeenCalledWith('/crm/people', expect.objectContaining({ params:{ q:'Ravi', limit:6 } }));
+  });
   it('searches invoices only when the invoices module is usable, and opens the invoice page', async () => {
     const owner = { ...useAuthStore.getState().user!, role:'OWNER' as const };
     const usable = (on: boolean) => ({ usable:on, label:'x', config:{ mandatoryFields:[], hiddenFields:[] } });

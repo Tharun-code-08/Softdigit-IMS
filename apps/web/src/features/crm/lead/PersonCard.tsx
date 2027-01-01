@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FormErrorBanner } from '@/components/shared';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,7 @@ export function PersonCard({ lead, mayWrite, askGstin = false }: { lead: LeadDet
           { label: 'Company', value: lead.organisation },
           ...(lead.gstin ? [{ label: 'GSTIN', value: lead.gstinWrong ? `${lead.gstin} (check it: this is not a valid GSTIN)` : lead.gstin }] : []),
           { label: 'City', value: lead.city },
+          { label: 'All about them', value: <Link to={`/crm/people/${lead.contactId}`} className="text-primary hover:underline">Open {lead.name}</Link> },
         ]} />
       )}
       <Permissions lead={lead} mayWrite={mayWrite} />
@@ -86,6 +88,19 @@ function stateText({ state, reason, at }: Permission): string {
   return at ? `${reason}, ${dayText(at)}` : reason;
 }
 
+export function PermissionList({ permissions }: { permissions: Permission[] }) {
+  return (
+    <ul className="space-y-2 text-sm">
+      {permissions.map((one) => (
+        <li key={keyOf(one)} className="flex items-start gap-2.5">
+          {one.state === 'YES' ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : one.state === 'NO' ? <X className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" /> : <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+          <span><span className="sr-only">{one.state === 'YES' ? 'Yes: ' : one.state === 'NO' ? 'No: ' : 'Not known: '}</span>{permissionText(one)}<span className="block text-xs text-muted-foreground">{stateText(one)}</span></span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Permissions({ lead, mayWrite }: { lead: LeadDetail; mayWrite: boolean }) {
   const [asking, setAsking] = useState(false);
   return (
@@ -94,14 +109,7 @@ function Permissions({ lead, mayWrite }: { lead: LeadDetail; mayWrite: boolean }
         <h3 className="text-sm font-semibold">May we contact?</h3>
         {mayWrite && !asking ? <Button type="button" size="sm" variant="ghost" onClick={() => setAsking(true)}>Record an answer</Button> : null}
       </div>
-      <ul className="space-y-2 text-sm">
-        {lead.permissions.map((one) => (
-          <li key={keyOf(one)} className="flex items-start gap-2.5">
-            {one.state === 'YES' ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : one.state === 'NO' ? <X className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" /> : <Clock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
-            <span><span className="sr-only">{one.state === 'YES' ? 'Yes: ' : one.state === 'NO' ? 'No: ' : 'Not known: '}</span>{permissionText(one)}<span className="block text-xs text-muted-foreground">{stateText(one)}</span></span>
-          </li>
-        ))}
-      </ul>
+      <PermissionList permissions={lead.permissions} />
       {asking ? <PermissionForm lead={lead} onClose={() => setAsking(false)} /> : null}
     </section>
   );

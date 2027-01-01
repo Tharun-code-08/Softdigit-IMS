@@ -403,8 +403,9 @@ export class InboxService {
       await tx.crmPeriod.update({ where: { id }, data: { ownerId } });
       // The open lead of the chat goes with it.
       if (lead) {
-        const locked = (await lockLead(tx, lead.id))!;
-        if (locked.ownerId !== ownerId) await this.leads.giveIn(tx, setup, locked, ownerId, user.id);
+        // Deleted this moment: only the chat is handed on.
+        const locked = await lockLead(tx, lead.id);
+        if (locked && locked.ownerId !== ownerId) await this.leads.giveIn(tx, setup, locked, ownerId, user.id);
       }
     });
     return { id };
@@ -474,7 +475,7 @@ export class InboxService {
     await this.prisma.$transaction(async (tx) => {
       await lockPerson(tx, row.conversation.personId);
       const period = await tx.crmPeriod.findUniqueOrThrow({ where: { id } });
-      const open = await tx.crmLead.count({ where: { id: period.leadId ?? undefined, companyId: scope.companyId, statusKind: { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } } });
+      const open = await tx.crmLead.count({ where: { id: period.leadId ?? undefined, companyId: scope.companyId, deletedAt: null, statusKind: { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } } });
       if (period.leadId && open > 0) return;
       const last = await tx.crmMessage.findFirst({ where: { periodId: id, direction: 'IN', body: { not: '' } }, orderBy: { at: 'desc' }, select: { body: true } });
       await this.arrivals.makeLead(tx, setup, period, row.conversation.personId, { sourceKey: row.conversation.channel === 'EMAIL' ? 'email' : 'whatsapp', need: last?.body ?? '', at: new Date(), actorId: user.id });

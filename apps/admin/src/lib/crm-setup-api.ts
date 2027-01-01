@@ -18,7 +18,7 @@ export type CrmPipeline = { key: string; name: string; active: boolean; stages: 
 export type CrmLostReason = { key: string; name: string; active: boolean };
 export type CrmRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
-export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations';
+export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type CrmTriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type CrmConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -66,6 +66,7 @@ export type CrmSetup = {
   assignment: CrmRule[];
   conversion: CrmConversion;
   shopSeesAll: boolean;
+  customerMoney: boolean;
   ownerMay: OwnerMay[];
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean; campaignRate: number | null; campaignsADay: number };

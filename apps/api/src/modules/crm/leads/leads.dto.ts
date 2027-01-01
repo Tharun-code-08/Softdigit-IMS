@@ -28,12 +28,13 @@ export class CreateLeadDto {
   @ApiPropertyOptional({ description: "Answers to the setup's own questions and fields, by key" }) @IsOptional() @IsObject() answers?: Record<string, unknown>;
   @ApiProperty({ description: 'Key of a source that is on' }) @IsString() @MaxLength(40) sourceKey!: string;
   @ApiPropertyOptional({ nullable: true, description: 'Null puts it in the company list (needs crm_lead:company)' }) @IsOptional() @IsUUID() shopId?: string | null;
+  @ApiPropertyOptional({ description: 'For a person who is known already: their record is used as it is, and what is typed here about them is not' }) @IsOptional() @IsUUID() contactId?: string;
   @ApiPropertyOptional({ description: '"me", "rule" (the default) or a person' }) @IsOptional() @Matches(/^(me|rule|[0-9a-f-]{36})$/i) owner?: string;
   @ApiPropertyOptional({ type: [AgreedDto], description: 'What the person agreed to' }) @IsOptional() @IsArray() @ArrayMaxSize(15) @ValidateNested({ each: true }) @Type(() => AgreedDto) agreed?: AgreedDto[];
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsDateString() followUpAt?: string | null;
 }
 
-export class ChangeLeadDto extends PartialType(OmitType(CreateLeadDto, ['sourceKey', 'shopId', 'owner', 'agreed', 'followUpAt'] as const)) {}
+export class ChangeLeadDto extends PartialType(OmitType(CreateLeadDto, ['contactId', 'sourceKey', 'shopId', 'owner', 'agreed', 'followUpAt'] as const)) {}
 
 export class CheckPersonDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(30) phone?: string;
@@ -72,6 +73,10 @@ export class GiveShopDto {
 export class SetStatusDto {
   @ApiProperty() @IsString() @MaxLength(40) statusKey!: string;
   @ApiPropertyOptional({ description: 'Needed when the status closes the lead' }) @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) reason?: string;
+}
+export class LabelLeadDto {
+  @ApiProperty() @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(40) label!: string;
+  @ApiPropertyOptional({ description: 'True takes it off' }) @IsOptional() @IsBoolean() off?: boolean;
 }
 export class PermissionDto {
   @ApiProperty({ type: [AgreedDto] }) @IsArray() @ArrayMaxSize(15) @ValidateNested({ each: true }) @Type(() => AgreedDto) agreed!: AgreedDto[];
