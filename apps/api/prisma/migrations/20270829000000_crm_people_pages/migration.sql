@@ -1,7 +1,10 @@
 -- CRM round 2, step 1B (#1171): people and companies can be added without a lead, a company can belong to another one,
 -- and two records that only look the same can be told apart for good.
--- Additive. Rollback: none needed. Older code shows a person only through a lead, so one that was added without a lead
--- is not shown there; nothing is lost.
+-- Additive. Rollback: older code shows a person only through a lead, so one that was added without a lead is not shown
+-- there; nothing is lost. Older code also refuses a CRM setup with settings it does not know, so take them out first:
+--   SELECT set_config('app.allow_unscoped_access', 'true', false);
+--   UPDATE crm_setup_versions SET document = jsonb_set(document - 'customerMoney', '{ownerMay}', (document->'ownerMay') - 'customerMoney')
+--     WHERE document ? 'customerMoney' OR document->'ownerMay' ? 'customerMoney';
 ALTER TABLE "crm_contacts" ADD COLUMN "owner_id" UUID, ADD COLUMN "created_by_id" UUID;
 ALTER TABLE "crm_organisations" ADD COLUMN "owner_id" UUID, ADD COLUMN "created_by_id" UUID, ADD COLUMN "parent_id" UUID;
 

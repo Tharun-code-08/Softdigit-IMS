@@ -28,14 +28,15 @@ beforeEach(() => {
 
 describe('the page of a person', () => {
   const full = parts({
-    leads: { total: 12, items: [{ id: 'l-1', need: '20 chairs', statusKey: 'contacted', statusKind: 'WORKING', createdAt: '2026-12-28T04:42:00.000Z', nextFollowUpAt: null, person: 'Ravi Kumar', owner: 'Priya S' }] },
-    deals: { total: 1, items: [{ id: 'd-1', title: 'Chairs', pipelineKey: 'sales', stageKey: 'quoted', stageKind: 'OPEN', value: '30000', createdAt: '2026-12-28T04:42:00.000Z', owner: null }] },
-    complaints: { total: 1, items: [{ id: 'x', text: 'It wobbles', state: 'OPEN', createdAt: '2026-12-28T04:42:00.000Z' }] },
+    leads: { total: 12, open: 11, items: [{ id: 'l-1', need: '20 chairs', statusKey: 'contacted', statusKind: 'WORKING', createdAt: '2026-12-28T04:42:00.000Z', nextFollowUpAt: null, person: 'Ravi Kumar', owner: 'Priya S' }] },
+    deals: { total: 1, open: 1, worth: '30000', items: [{ id: 'd-1', title: 'Chairs', pipelineKey: 'sales', stageKey: 'quoted', stageKind: 'OPEN', value: '30000', createdAt: '2026-12-28T04:42:00.000Z', owner: null }] },
+    complaints: { total: 1, open: 1, items: [{ id: 'x', text: 'It wobbles', state: 'OPEN', createdAt: '2026-12-28T04:42:00.000Z' }] },
     quotations: null,
     money: { balance: '4500', customerId: 'cu-1', entries: [{ id: 'i', date: '2026-12-28T00:00:00.000Z', type: 'INVOICE', reference: 'INV-7', amount: '4500' }, { id: 'p', date: '2026-12-29T00:00:00.000Z', type: 'PAYMENT', reference: 'RC-1', amount: '-500' }] },
   });
 
   it('shows each part with its links, and leaves out what the person may not open', async () => {
+    signIn({ permissions: [...SALES_RIGHTS, 'report:view'] });
     open(PERSON, { [PERSON]: person({ parts: full }) });
     expect(within(await region('Leads (12)')).getByRole('link', { name: '20 chairs' })).toHaveAttribute('href', '/crm/leads/l-1');
     expect(await region('Leads (12)')).toHaveTextContent('The newest 1 are shown');
@@ -47,7 +48,7 @@ describe('the page of a person', () => {
     expect(money).toHaveTextContent('− ₹500');
     expect(within(money).getByRole('link', { name: 'Open the statement' })).toHaveAttribute('href', '/statements?customer=cu-1');
     const facts = await region('Person');
-    expect(facts).toHaveTextContent('1 open lead, 1 open deal worth ₹30,000, 1 open complaint');
+    expect(facts).toHaveTextContent('11 open leads, 1 open deal worth ₹30,000, 1 open complaint');
     expect(within(facts).getByRole('link', { name: 'Sri Lakshmi Interiors' })).toHaveAttribute('href', COMPANY);
   });
 
@@ -57,6 +58,10 @@ describe('the page of a person', () => {
     expect(address()).toBe('/crm/leads/new');
     expect(await screen.findByLabelText('Phone number')).toHaveValue('+91 90000 12345');
     expect(screen.getByLabelText('Name')).toHaveValue('Ravi Kumar');
+    // It goes to exactly this person, whoever works with them, and with or without a number.
+    api.post.mockResolvedValue(ok({ id: 'l-new', givenAway: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save lead' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/leads', expect.objectContaining({ contactId: 'c-ravi', shopId: SHOP.id })));
   });
 
   it('saves only what was changed, and says when a number is somebody else\'s', async () => {
@@ -96,6 +101,16 @@ describe('the page of a company', () => {
 });
 
 describe('adding without a lead', () => {
+  it('adds somebody to exactly the company whose page it is', async () => {
+    api.post.mockResolvedValue(ok({ id: 'c-new' }));
+    open(COMPANY, { [COMPANY]: company(), '/crm/people/c-new': person({ id: 'c-new' }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add person' }));
+    expect(screen.queryByLabelText('Company')).toBeNull();
+    type('Name', 'Anu');
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/people', { name: 'Anu', city: 'Chennai', shopId: SHOP.id, organisationId: 'o-sri' }));
+  });
+
   it('offers the one who is known already', async () => {
     api.post.mockRejectedValue(refusal(409, 'KNOWN_PERSON', 'You know this person already: Ravi Kumar', { id: 'c-ravi' }));
     open('/crm/people', { '/crm/people': page([]) });

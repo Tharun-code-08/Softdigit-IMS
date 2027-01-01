@@ -12,7 +12,7 @@ import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
 import { isGivenAway, useCheckPerson, useCreateLead, useSetup, useShopPeople } from '../hooks';
-import type { Agreed, CheckAnswer, NewLead } from '../types';
+import type { Agreed, CheckAnswer, Named, NewLead } from '../types';
 import { dayFromToday, followUpProblem, plannedFor, toMoment, type DayTime } from '../when';
 import { Chips, Notice } from './bits';
 import { FollowUpField } from './FollowUpField';
@@ -33,7 +33,7 @@ type Typed = {
 };
 const empty = (): Typed => ({ phone: '', name: '', need: '', organisation: '', gstin: '', email: '', city: '', productGroup: '', budget: '', neededBy: '', agreed: CONSENT.map(() => false), followUp: plannedFor(dayFromToday(1)), answers: {} });
 
-export type KnownPerson = Pick<Typed, 'name' | 'phone' | 'email' | 'organisation' | 'city'>;
+export type KnownPerson = Pick<Typed, 'name' | 'phone' | 'email' | 'organisation' | 'city'> & { id: string; shop: Named | null };
 
 const digits = (text: string) => text.replace(/\D/g, '');
 const looksLikeEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
@@ -55,9 +55,11 @@ function AddLeadForm({ start, onClose }: { start?: KnownPerson; onClose: () => v
   const access = useCrmAccess();
   const setup = useSetup();
   const create = useCreateLead();
-  const [typed, setTyped] = useState(() => ({ ...empty(), ...start }));
+  const [typed, setTyped] = useState((): Typed => (start ? { ...empty(), name: start.name, phone: start.phone, email: start.email, organisation: start.organisation, city: start.city } : empty()));
+  /** Until "Save and add another": the next one is somebody else. */
+  const [known, setKnown] = useState(start ?? null);
   const [source, setSource] = useState<string | null>(null);
-  const [shop, setShop] = useState(access.homeShopId ?? NO_SHOP);
+  const [shop, setShop] = useState((start ? start.shop?.id : access.homeShopId) ?? NO_SHOP);
   const [owner, setOwner] = useState('me');
   /** The open lead this is not about; another number may have another one. */
   const [notAbout, setNotAbout] = useState<string | null>(null);
@@ -87,6 +89,7 @@ function AddLeadForm({ start, onClose }: { start?: KnownPerson; onClose: () => v
     const text = (value: string) => value.trim() || undefined;
     const answers = answersFrom(document, typed.answers);
     const lead: NewLead = {
+      ...(known ? { contactId: known.id } : {}),
       name, phone: text(typed.phone), email: text(typed.email), organisation: text(typed.organisation), gstin: text(typed.organisation) ? text(typed.gstin) : undefined, city: text(typed.city), need: text(typed.need), productGroup: text(typed.productGroup),
       budget: budget ? Number(budget) : undefined, neededBy: typed.neededBy || undefined, answers: Object.keys(answers).length > 0 ? answers : undefined,
       sourceKey: sourceKey!, shopId, owner: shopId ? owner : 'rule',
@@ -99,6 +102,7 @@ function AddLeadForm({ start, onClose }: { start?: KnownPerson; onClose: () => v
       toast.success(away ? `${name} was added and given to a colleague` : `${name} was added`);
       if (another) {
         setTyped(empty());
+        setKnown(null);
         setNotAbout(null);
         window.document.getElementById(`${id}-phone`)?.focus();
         return;

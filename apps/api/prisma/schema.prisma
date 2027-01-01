@@ -16854,7 +16854,7 @@ model CrmOrganisation {
   name      String
   gstin     String?
   city      String?
-  /// Who sees it while nobody works there yet. Set when it was added by itself.
+  /// Whoever added it by itself: they see it also while none of their people works there.
   ownerId     String? @map("owner_id") @db.Uuid
   createdById String? @map("created_by_id") @db.Uuid
   /// The company it is a part of: the same shop's, and never one of its own parts.
@@ -16892,7 +16892,7 @@ model CrmContact {
   phoneDigits    String?  @map("phone_digits")
   email          String?
   city           String?
-  /// Who sees it while it has no lead: whoever added the person. With a lead, the lead decides.
+  /// Whoever added the person by themselves: they see them also without a lead of their own.
   ownerId        String?  @map("owner_id") @db.Uuid
   /// Set when the person was added by themselves, not with a lead. Such a person stays when a lead is removed.
   createdById    String?  @map("created_by_id") @db.Uuid

@@ -27,15 +27,13 @@ function View({ person }: { person: PersonDetail }) {
   const navigate = useNavigate();
   const [changing, setChanging] = useState(false);
   const { name, phone, email, city, organisation } = person;
-  // A lead finds its person by the number or the email. Without one it would make a second person.
-  const mayAdd = access.write && Boolean(phone || email);
-  const addLead = () => navigate('/crm/leads/new', { state: { person: { name, phone: phone ?? '', email: email ?? '', organisation: organisation?.name ?? '', city: city ?? '' } } });
+  const addLead = () => navigate('/crm/leads/new', { state: { person: { id: person.id, shop: person.shop, name, phone: phone ?? '', email: email ?? '', organisation: organisation?.name ?? '', city: city ?? '' } } });
   return (
     <>
       <PageHeader title={name} description={[organisation?.name, city].filter(Boolean).join(', ') || 'Person'} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'People', href: '/crm/people' }, { label: name }]}>
         {phone ? <Button asChild variant="outline"><a href={telLink(phone)}><Phone aria-hidden="true" /> Call</a></Button> : null}
         {access.write ? <Button variant="outline" onClick={() => setChanging(true)}>Edit</Button> : null}
-        {mayAdd ? <Button onClick={addLead}><Plus aria-hidden="true" /> Add lead</Button> : null}
+        {access.write ? <Button onClick={addLead}><Plus aria-hidden="true" /> Add lead</Button> : null}
       </PageHeader>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4"><SalesParts parts={person.parts} setup={setup} many={false} /></div>

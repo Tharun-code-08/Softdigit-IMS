@@ -1,5 +1,5 @@
 import { TO_VERIFY } from './lead-verify';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, CrmStatusKind, Prisma, type CrmLead } from '@prisma/client';
 import { addDealEvent } from '../deals/deal-events';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
@@ -300,9 +300,10 @@ export class LeadsService {
     const now = new Date();
 
     const id = await this.prisma.$transaction(async (tx) => {
-      const personId = await findOrMakePerson(tx, scope.companyId, pointsOf(dto));
-      await lockPerson(tx, personId);
-      const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, dto);
+      const known = dto.contactId ? await this.contactIn(tx, scope, dto.contactId, shopId) : null;
+      const personId = known?.personId ?? (await findOrMakePerson(tx, scope.companyId, pointsOf(dto)));
+      if (!known) await lockPerson(tx, personId);
+      const contact = known ?? await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, dto);
       // The same person's form sent twice (a double click, a repeat after a lost answer) makes one lead.
       const need = dto.need ?? '';
       const twin = await tx.crmLead.findFirst({ where: { contactId: contact.id, deletedAt: null, createdById: user.id, need, createdAt: { gte: new Date(now.getTime() - 60_000) } }, select: { id: true } });
@@ -326,6 +327,16 @@ export class LeadsService {
       return lead.id;
     });
     return this.getIfStillSeen(user, id);
+  }
+
+  /** A person this one may see, of the shop the lead goes to, kept from a merge until the lead is there. */
+  private async contactIn(tx: Prisma.TransactionClient, scope: CrmScope, id: string, shopId: string | null) {
+    const where = { AND: [visibleContacts(scope), { id, shopId }] };
+    const found = await tx.crmContact.findFirst({ where, select: { personId: true } });
+    if (found) await lockPerson(tx, found.personId);
+    const contact = found && (await tx.crmContact.findFirst({ where }));
+    if (!contact) throw new NotFoundException('Person not found');
+    return contact;
   }
 
   /** A lead that was just given to somebody else may no longer be this person's to see. */
@@ -620,7 +631,7 @@ export class LeadsService {
         }
         const leads = await tx.crmLead.findMany({ where: { contactId: contact.id }, select: { id: true, companyId: true } });
         await tx.crmLead.updateMany({ where: { contactId: contact.id }, data: { personId: keep.personId, contactId: twin.id } });
-        const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId'] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
+        const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId', 'ownerId', 'createdById'] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
         await tx.crmContact.update({ where: { id: twin.id }, data: missing });
         await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmDeal.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });

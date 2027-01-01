@@ -60,7 +60,7 @@ function View({ company }: { company: OrganisationDetail }) {
         </div>
       </div>
       {doing === 'change' ? <ChangeCompany company={company} onClose={() => setDoing(null)} /> : null}
-      {doing === 'add' ? <AddDialog what="person" start={{ organisation: name, city: city ?? '' }} onClose={() => setDoing(null)} /> : null}
+      {doing === 'add' ? <AddDialog what="person" into={company} onClose={() => setDoing(null)} /> : null}
     </>
   );
 }

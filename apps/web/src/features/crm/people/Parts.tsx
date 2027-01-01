@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { StatusBadge } from '@/components/shared';
 import { Button } from '@/components/ui/button';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { KIND } from '../care/words';
 import { Panel, StatusPill } from '../components/bits';
 import { money } from '../deals/DealList';
@@ -61,8 +63,10 @@ export function SalesParts({ parts, setup, many, addLead }: { parts: CustomerPar
 /** From the statement in Accounting, which is where anything about it is done. */
 function Money({ parts }: { parts: NonNullable<CustomerParts['money']> }) {
   const balance = Number(parts.balance);
+  // The statement is a page of its own, with a right of its own.
+  const mayOpen = hasPermission(useAuthStore((state) => state.user), 'report:view');
   return (
-    <Panel title="Money" action={parts.customerId ? open(`/statements?customer=${parts.customerId}`, 'Open the statement') : undefined}>
+    <Panel title="Money" action={parts.customerId && mayOpen ? open(`/statements?customer=${parts.customerId}`, 'Open the statement') : undefined}>
       {parts.balance === null ? <p className="text-sm text-muted-foreground">There are too many customers in this company to add up here. Open their statements in Accounting.</p> : (
         <>
           <p className="mb-3 text-sm">{balance > 0 ? 'They owe' : balance < 0 ? 'We owe them' : 'Nothing is owed'}{balance === 0 ? '' : <> <span className="font-semibold tabular-nums">{money(String(Math.abs(balance)))}</span></>}</p>
@@ -103,11 +107,11 @@ export function ServiceParts({ parts }: { parts: CustomerParts }) {
 }
 
 /** What is open now, in one line. */
-export function inShort(parts: CustomerParts): string {
-  const open = (kinds: string[]) => parts.leads.items.filter((one) => !kinds.includes(one.statusKind)).length;
-  const deals = parts.deals?.items.filter((one) => one.stageKind === 'OPEN') ?? [];
-  const worth = deals.reduce((sum, one) => sum + Number(one.value ?? 0), 0);
-  const complaints = parts.complaints?.items.filter((one) => one.state !== 'SOLVED').length ?? 0;
-  const leads = open(['CLOSED', 'CONVERTED']);
-  return [leads ? count(leads, 'open lead') : '', deals.length ? `${count(deals.length, 'open deal')}${worth > 0 ? ` worth ${money(String(worth))}` : ''}` : '', complaints ? count(complaints, 'open complaint') : ''].filter(Boolean).join(', ');
+export function inShort({ leads, deals, complaints }: CustomerParts): string {
+  const worth = Number(deals?.worth ?? 0);
+  return [
+    leads.open ? count(leads.open, 'open lead') : '',
+    deals?.open ? `${count(deals.open, 'open deal')}${worth > 0 ? ` worth ${money(String(worth))}` : ''}` : '',
+    complaints?.open ? count(complaints.open, 'open complaint') : '',
+  ].filter(Boolean).join(', ');
 }

@@ -86,7 +86,7 @@ export const dealDetail = (more: Partial<DealDetail> = {}): DealDetail => ({
   ...more,
 });
 
-const none = { total: 0, items: [] };
+const none = { total: 0, open: 0, worth: null, items: [] };
 export const parts = (more: Partial<CustomerParts> = {}): CustomerParts => ({ leads: none, deals: none, chats: null, quotations: none, orders: none, complaints: none, care: none, money: null, ...more });
 export const person = (more: Partial<PersonDetail> = {}): PersonDetail => ({
   id: 'c-ravi', name: 'Ravi Kumar', phone: '+91 90000 12345', email: null, city: 'Chennai', createdAt: '2026-12-28T04:42:00.000Z', organisation: { id: 'o-sri', name: 'Sri Lakshmi Interiors', mayOpen: true },

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { CrmStageKind, CrmStatusKind, type Prisma } from '@prisma/client';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import { ModuleAccessService } from '../../../common/config/module-access.service';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -57,13 +57,15 @@ export class CustomerPartsService {
   }
 
   private async leadsOf(where: Prisma.CrmLeadWhereInput) {
-    const [total, rows] = await Promise.all([this.prisma.crmLead.count({ where }), this.prisma.crmLead.findMany({ where, orderBy: NEWEST, take: SHOWN, select: { id: true, need: true, statusKey: true, statusKind: true, createdAt: true, nextFollowUpAt: true, contact: { select: { name: true } }, owner: OWNER } })]);
-    return { total, items: rows.map(({ contact, owner, ...row }) => ({ ...row, person: contact.name, owner: person(owner) })) };
+    // Counted over all of them, not over the ones shown.
+    const open = { AND: [where, { statusKind: { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } }] };
+    const [total, openNow, rows] = await Promise.all([this.prisma.crmLead.count({ where }), this.prisma.crmLead.count({ where: open }), this.prisma.crmLead.findMany({ where, orderBy: NEWEST, take: SHOWN, select: { id: true, need: true, statusKey: true, statusKind: true, createdAt: true, nextFollowUpAt: true, contact: { select: { name: true } }, owner: OWNER } })]);
+    return { total, open: openNow, items: rows.map(({ contact, owner, ...row }) => ({ ...row, person: contact.name, owner: person(owner) })) };
   }
 
-  private async dealsOf(where: Prisma.CrmDealWhereInput): Promise<Part<object>> {
-    const [total, rows] = await Promise.all([this.prisma.crmDeal.count({ where }), this.prisma.crmDeal.findMany({ where, orderBy: NEWEST, take: SHOWN, select: { id: true, title: true, pipelineKey: true, stageKey: true, stageKind: true, value: true, createdAt: true, owner: OWNER } })]);
-    return { total, items: rows.map(({ value, owner, ...row }) => ({ ...row, value: text(value), owner: person(owner) })) };
+  private async dealsOf(where: Prisma.CrmDealWhereInput) {
+    const [total, open, rows] = await Promise.all([this.prisma.crmDeal.count({ where }), this.prisma.crmDeal.aggregate({ where: { AND: [where, { stageKind: CrmStageKind.OPEN }] }, _count: { _all: true }, _sum: { value: true } }), this.prisma.crmDeal.findMany({ where, orderBy: NEWEST, take: SHOWN, select: { id: true, title: true, pipelineKey: true, stageKey: true, stageKind: true, value: true, createdAt: true, owner: OWNER } })]);
+    return { total, open: open._count._all, worth: text(open._sum.value), items: rows.map(({ value, owner, ...row }) => ({ ...row, value: text(value), owner: person(owner) })) };
   }
 
   private async chatsOf(where: Prisma.CrmPeriodWhereInput): Promise<Part<object>> {
@@ -83,11 +85,11 @@ export class CustomerPartsService {
     return { total, items: rows.map(({ soNumber, totalValue, orderDate, ...row }) => ({ ...row, number: soNumber, total: text(totalValue), createdAt: orderDate })) };
   }
 
-  private async complaintsOf(customers: string[]): Promise<Part<object>> {
+  private async complaintsOf(customers: string[]) {
     const where = { customerId: { in: customers } };
     // The open ones first, whatever their age.
-    const [total, rows] = await Promise.all([this.prisma.crmComplaint.count({ where }), this.prisma.crmComplaint.findMany({ where, orderBy: [{ solvedAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }, { id: 'desc' }], take: SHOWN, select: { id: true, text: true, state: true, createdAt: true } })]);
-    return { total, items: rows };
+    const [total, open, rows] = await Promise.all([this.prisma.crmComplaint.count({ where }), this.prisma.crmComplaint.count({ where: { ...where, state: { not: 'SOLVED' } } }), this.prisma.crmComplaint.findMany({ where, orderBy: [{ solvedAt: { sort: 'desc', nulls: 'first' } }, { createdAt: 'desc' }, { id: 'desc' }], take: SHOWN, select: { id: true, text: true, state: true, createdAt: true } })]);
+    return { total, open, items: rows };
   }
 
   /** What is still to be done after a sale. */
@@ -100,7 +102,9 @@ export class CustomerPartsService {
   /** The balance and the last lines, as the statement in Accounting has them: nothing is worked out a second way. */
   private async moneyOf(user: RequestUser, customers: string[]) {
     if (customers.length > MOST_STATEMENTS) return { balance: null, entries: [], customerId: null };
-    const statements = await Promise.all(customers.map((id) => this.statements.customer(user, id)));
+    // One after another: each reads a customer's whole history.
+    const statements: Awaited<ReturnType<StatementsService['customer']>>[] = [];
+    for (const id of customers) statements.push(await this.statements.customer(user, id));
     const entries = statements.flatMap((one) => one.entries).sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, SHOWN);
     return {
       balance: (Math.round(statements.reduce((sum, one) => sum + one.closingBalance, 0) * 100) / 100).toString(),

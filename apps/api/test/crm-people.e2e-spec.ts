@@ -65,6 +65,29 @@ describe('people and companies (e2e)', () => {
     await add(priya.token, { shopId: crm.shopB }, 403);
   });
 
+  it('a lead can be added to exactly this person, by a manager and without a number', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const hers = await add(priya.token, { name: 'No Number' });
+    await call(arun.token, 'post', '/leads', 404, { name: 'x', sourceKey: 'walk_in', shopId: crm.shopA, owner: 'me', contactId: hers.id });
+    // Not in another shop than the person's.
+    await boss('post', '/leads', 404, { name: 'x', sourceKey: 'walk_in', shopId: crm.shopB, owner: 'me', contactId: hers.id });
+    const lead = await crm.lead(crm.owner.token, { name: 'Typed over', phone: undefined, contactId: hers.id });
+    expect(lead).toMatchObject({ contactId: hers.id, name: 'No Number' });
+    expect((await call(priya.token, 'get', `/people/${hers.id}`, 200)).parts.leads).toMatchObject({ total: 0, open: 0 });
+    expect((await boss('get', `/people/${hers.id}`, 200)).parts.leads).toMatchObject({ total: 1, open: 1 });
+  });
+
+  it('somebody is added to exactly this company, and whoever added the company keeps seeing it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const firm = await company(priya.token);
+    const his = await boss('post', '/people', 201, { name: 'Of The Owner', shopId: crm.shopA, organisationId: firm.id });
+    expect(his.organisation).toMatchObject({ id: firm.id });
+    // She sees the company, and not a person who is somebody else's.
+    expect(await call(priya.token, 'get', `/organisations/${firm.id}`, 200)).toMatchObject({ people: [] });
+    await call(arun.token, 'post', '/people', 404, { name: 'x', shopId: crm.shopA, organisationId: firm.id });
+    await boss('post', '/people', 404, { name: 'x', shopId: crm.shopB, organisationId: firm.id });
+  });
+
   it('changes a person, and keeps a number that is somebody else\'s', async () => {
     if (!E2E_DB_ENABLED) return;
     const [mine, theirs] = [digits(), digits()];
@@ -169,6 +192,7 @@ describe('people and companies (e2e)', () => {
     await two.call(two.owner.token, 'post', '/crm/duplicates/not-same', 200, { of: 'people', aId: b.id, bId: a.id });
     await two.call(two.owner.token, 'post', '/crm/people/merge', 200, { keepId: first.id, otherId: same.id });
     expect(await pairs()).toEqual([]);
+    await two.call(her.token, 'get', `/crm/people/${first.id}`, 200);
 
     const firm = (name: string, more: Json = {}) => two.call(two.owner.token, 'post', '/crm/organisations', 201, { name, shopId: two.shopA, ...more });
     const [x, y, z] = [await firm('Lakshmi Traders Pvt. Ltd.', { gstin: '33ABCDE1234F1Z5' }), await firm('LAKSHMI TRADERS'), await firm('Quite Different', { gstin: '33abcde1234f1z5' })];

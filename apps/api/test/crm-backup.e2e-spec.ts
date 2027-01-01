@@ -62,7 +62,14 @@ describe('the CRM in a workspace backup (e2e)', () => {
     // One of them waits in the Bin, and does not come back to life with the file.
     await crm.call(crm.owner.token, 'delete', `/crm/leads/${twin.id}`, 200);
 
+    // Somebody added without a lead, and a company that is a part of another.
+    const group = await crm.call(crm.owner.token, 'post', '/crm/organisations', 201, { name: 'Ravi Group', shopId: crm.shopA });
+    await crm.call(crm.owner.token, 'post', '/crm/organisations', 201, { name: 'Ravi Branch', shopId: crm.shopA, parentId: group.id });
+    await crm.call(crm.owner.token, 'post', '/crm/people', 201, { name: 'By Hand', shopId: crm.shopA });
+
     const payload = await throughFile();
+    expect(payload.crmOrganisations).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Ravi Branch', parentId: group.id, ownerId: crm.owner.user.id })]));
+    expect(payload.crmContacts).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'By Hand', ownerId: crm.owner.user.id, createdById: crm.owner.user.id })]));
     expect(payload.crmLeads).toHaveLength(3);
     const target = await makeEmpty();
     await as(target, () => backups.applyTenantReplace(target, renumbered(payload), crm.owner.user.id));
@@ -70,6 +77,7 @@ describe('the CRM in a workspace backup (e2e)', () => {
     const read = <T>(work: () => Promise<T>) => as(target, work);
     const leads = await read(() => crm.prisma.crmLead.findMany({ where: { companyId: target }, include: { contact: { include: { organisation: true, customer: true } }, events: { orderBy: { createdAt: 'asc' } }, activities: true, previousLead: true, shop: true }, orderBy: { createdAt: 'asc' } }));
     expect(leads.map((one) => one.need)).toEqual(['20 chairs', '5 tables', 'A bed']);
+    expect(await read(() => crm.prisma.crmOrganisation.findFirstOrThrow({ where: { companyId: target, name: 'Ravi Branch' }, include: { parent: true } }))).toMatchObject({ parent: { name: 'Ravi Group', companyId: target } });
     const [chairs, tables, bed] = leads;
     expect([chairs.deletedAt, tables.deletedAt, bed.deletedAt]).toEqual([null, null, expect.any(Date)]);
     expect(chairs).toMatchObject({ statusKey: 'converted', ownerId: null, contact: { name: 'Ravi', phone, organisation: { name: 'Ravi Stores' }, customer: { customerName: expect.any(String) } }, shop: { companyId: target } });

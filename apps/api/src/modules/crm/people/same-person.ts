@@ -66,7 +66,7 @@ export type ContactInput = TypedContact & { name: string; organisation?: string 
 export async function organisationOf(tx: Tx, companyId: string, shopId: string | null, input: Pick<ContactInput, 'organisation' | 'city' | 'gstin'>): Promise<string | null> {
   const name = input.organisation?.trim();
   if (!name) return null;
-  const known = await tx.crmOrganisation.findFirst({ where: { companyId, shopId, name: { equals: name, mode: 'insensitive' } }, select: { id: true, gstin: true } });
+  const known = await tx.crmOrganisation.findFirst({ where: { companyId, shopId, name: { equals: name, mode: 'insensitive' } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, gstin: true } });
   if (known) {
     if (input.gstin && !known.gstin) await tx.crmOrganisation.update({ where: { id: known.id }, data: { gstin: input.gstin } });
     return known.id;

@@ -112,14 +112,15 @@ function ParentField({ company, parent, onChange }: { company: OrganisationDetai
 }
 
 /** Adds a person or a company by itself. Somebody known already is offered instead of added twice. */
-export function AddDialog({ what, start, onClose }: { what: 'person' | 'company'; start?: Typed; onClose: () => void }) {
+export function AddDialog({ what, into, onClose }: { what: 'person' | 'company'; /** The company the person works for. */ into?: OrganisationDetail; onClose: () => void }) {
   const access = useCrmAccess();
   const navigate = useNavigate();
   const person = useAddPerson();
   const company = useAddOrganisation();
-  const fields = what === 'person' ? PERSON : COMPANY;
-  const [typed, setTyped] = useState<Typed>(() => ({ ...Object.fromEntries(fields.map((one) => [one.name, ''])), ...start }));
-  const [shopId, setShopId] = useState(access.homeShopId ?? '');
+  const fields = (what === 'person' ? PERSON : COMPANY).filter((one) => !into || one.name !== 'organisation');
+  const [typed, setTyped] = useState<Typed>(() => ({ ...Object.fromEntries(fields.map((one) => [one.name, ''])), ...(into?.city ? { city: into.city } : {}) }));
+  // Somebody of a company belongs to the shop of that company.
+  const [shopId, setShopId] = useState((into ? into.shop?.id : access.homeShopId) ?? '');
   const [problem, setProblem] = useState('');
   const [known, setKnown] = useState<string | null>(null);
   const at = what === 'person' ? '/crm/people' : '/crm/organisations';
@@ -130,7 +131,7 @@ export function AddDialog({ what, start, onClose }: { what: 'person' | 'company'
     if (!shopId) return setProblem('Choose a shop');
     const filled = Object.fromEntries(Object.entries(typed).flatMap(([name, value]) => (value.trim() ? [[name, value.trim()]] : []))) as { name: string };
     try {
-      const made = await (what === 'person' ? person : company).mutateAsync({ ...filled, shopId });
+      const made = await (what === 'person' ? person : company).mutateAsync({ ...filled, shopId, ...(into ? { organisationId: into.id } : {}) });
       toast.success(`${filled.name} was added`);
       onClose();
       navigate(`${at}/${made.id}`);
@@ -144,11 +145,11 @@ export function AddDialog({ what, start, onClose }: { what: 'person' | 'company'
       <DialogContent>
         <form className="space-y-4" noValidate onSubmit={(event) => void save(event)}>
           <DialogHeader>
-            <DialogTitle>{what === 'person' ? 'Add a person' : 'Add a company'}</DialogTitle>
+            <DialogTitle>{into ? `Add a person of ${into.name}` : what === 'person' ? 'Add a person' : 'Add a company'}</DialogTitle>
             <DialogDescription>{what === 'person' ? 'Somebody you want to know without an enquiry. For an enquiry, add a lead: it brings the person along.' : 'You see it, and so do the managers of the shop. Others see it once one of their leads works there.'}</DialogDescription>
           </DialogHeader>
           <Fields fields={fields} typed={typed} onChange={setTyped} />
-          {access.shops.length > 1 ? <ChoiceSelect aria-label="Shop" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
+          {access.shops.length > 1 && !into ? <ChoiceSelect aria-label="Shop" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /> : null}
           <FormErrorBanner message={problem} />
           {known ? <Button asChild variant="outline" size="sm"><Link to={`${at}/${known}`} onClick={onClose}>Open the one you have</Link></Button> : null}
           <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" loading={person.isPending || company.isPending}>Add</Button></DialogFooter>

@@ -85,6 +85,16 @@ deleted one waits. An order that comes from a quotation of a deleted deal takes 
 and in its own transaction. A refused one is named with the reason. The new owner gets one notice, and no automation
 hears of it (`unheard`), because a company has 500 runs a day.
 
+## People and companies
+
+A person (`CrmContact`) and a company (`CrmOrganisation`) have a page each (`crm/people/`, #1171). They are seen through
+leads and deals, and by whoever added them without a lead (`owner_id`). `CustomerPartsService` collects what the shop
+has with them, each part by the rights of its own page: one the reader may not open is null. The money part is the
+statement of Accounting, shown only when the owner switched it on (`customerMoney` in the setup) and only with
+`accounting:read`. `POST /crm/leads` takes a `contactId` for a person who is known, so the lead goes to exactly them.
+Companies stand in each other through `parent_id`; changes to that take one lock per shop, so no circle can form.
+`GET /crm/duplicates` lists pairs for managers; "Not the same" is kept in `crm_not_same`, which is not in the backup yet.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.

@@ -73,7 +73,8 @@ export class PeopleService {
       await lockPerson(tx, personId);
       const known = await tx.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { personId, shopId: dto.shopId }] }, orderBy: { createdAt: 'asc' }, select: { id: true, name: true } });
       if (known) throw new ConflictException({ code: 'KNOWN_PERSON', message: `You know this person already: ${known.name}`, details: { id: known.id } });
-      const organisationId = await organisationOf(tx, scope.companyId, dto.shopId, dto);
+      if (dto.organisationId && (await tx.crmOrganisation.count({ where: { AND: [visibleOrganisations(scope), { id: dto.organisationId, shopId: dto.shopId }] } })) === 0) throw organisationNotFound();
+      const organisationId = dto.organisationId ?? (await organisationOf(tx, scope.companyId, dto.shopId, dto));
       const made = await tx.crmContact.create({
         data: { companyId: scope.companyId, shopId: dto.shopId, personId, organisationId, name: dto.name, phone, phoneDigits: digitsOf(phone), email: dto.email?.toLowerCase() ?? null, city: dto.city ?? null, ownerId: user.id, createdById: user.id },
         select: { id: true },
@@ -89,9 +90,13 @@ export class PeopleService {
     const { scope } = await this.leads.open(user);
     const fields = (['name', 'phone', 'email', 'city', 'organisation'] as const).filter((one) => dto[one] !== undefined);
     await this.prisma.$transaction(async (tx) => {
-      const row = await tx.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { id }] } });
-      if (!row) throw personNotFound();
-      await lockPerson(tx, row.personId);
+      const find = () => tx.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { id }] } });
+      const before = await find();
+      if (!before) throw personNotFound();
+      await lockPerson(tx, before.personId);
+      // Merged into another one in the meantime: there is nothing left to change.
+      const row = await find();
+      if (!row || row.personId !== before.personId) throw personNotFound();
       if (dto.phone !== undefined || dto.email !== undefined) await changePoints(tx, scope.companyId, row, { phone: dto.phone, email: dto.email });
       const data: Prisma.CrmContactUncheckedUpdateInput = {};
       if (dto.name !== undefined) data.name = dto.name;
@@ -176,7 +181,7 @@ export class PeopleService {
       // The one that stays takes the other's place above it, and never stands below its own parts.
       const below = (await this.above(tx, otherId)).includes(keepId);
       const parentId = above.includes(otherId) ? other.parentId : (keep.parentId ?? (below ? null : other.parentId));
-      await tx.crmOrganisation.update({ where: { id: keepId }, data: { parentId, gstin: keep.gstin ?? other.gstin, city: keep.city ?? other.city } });
+      await tx.crmOrganisation.update({ where: { id: keepId }, data: { parentId, gstin: keep.gstin ?? other.gstin, city: keep.city ?? other.city, ownerId: keep.ownerId ?? other.ownerId, createdById: keep.createdById ?? other.createdById } });
       await tx.crmOrganisation.delete({ where: { id: otherId } });
     });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_organisation', entityId: keepId, metadata: { mergedOrganisationId: otherId }, reason: 'Two companies merged' });
