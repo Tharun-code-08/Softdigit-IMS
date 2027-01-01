@@ -22,6 +22,8 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'automations', label: 'Automations' },
   { part: 'customerMoney', label: 'Money from Accounting on customer pages' },
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
+  { part: 'pipelines', label: 'Sales stages and their chances' },
+  { part: 'lostReasons', label: 'Why a sale is lost' },
 ];
 
 /** As the server titles them. */

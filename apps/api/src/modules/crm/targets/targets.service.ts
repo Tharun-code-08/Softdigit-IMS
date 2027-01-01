@@ -145,7 +145,9 @@ export class TargetsService {
     for (const row of found.leads) add(row.ownerId, row.shopId, { newLeads: row._count._all });
     for (const row of found.won) add(row.ownerId, row.shopId, { dealsWon: row._count._all, wonValue: row._sum.value?.toNumber() ?? 0 });
     for (const row of found.open) add(row.ownerId, row.shopId, { open: (row._sum.value ?? new Prisma.Decimal(0)).times(chanceIn(setup, row.pipelineKey, row.stageKey)).dividedBy(100).toDecimalPlaces(2).toNumber() });
-    for (const row of found.calls) add(row.userId, row.shopId, { calls: row.calls, callsToday: row.today });
+    // Today belongs to the month that is running.
+    const running = first === firstOf(today);
+    for (const row of found.calls) if (running || row.calls > 0) add(row.userId, row.shopId, { calls: row.calls, callsToday: running ? row.today : 0 });
     return { lines, undated: found.undated };
   }
 

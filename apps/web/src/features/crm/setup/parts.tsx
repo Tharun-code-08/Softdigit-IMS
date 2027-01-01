@@ -13,9 +13,9 @@ import { AI_SIGNALS } from '../words';
 import { MOST_FIELDS, moved, newKey, wordsOf } from './draft';
 
 type Editor<T> = { value: T; onChange: (value: T) => void };
-const replace = <T,>(list: readonly T[], at: number, change: Partial<T>): T[] => list.map((one, i) => (i === at ? { ...one, ...change } : one));
+export const replace = <T,>(list: readonly T[], at: number, change: Partial<T>): T[] => list.map((one, i) => (i === at ? { ...one, ...change } : one));
 
-function Order({ name, at, last, onMove }: { name: string; at: number; last: number; onMove: (by: -1 | 1) => void }) {
+export function Order({ name, at, last, onMove }: { name: string; at: number; last: number; onMove: (by: -1 | 1) => void }) {
   return (
     <span className="flex shrink-0">
       <Button type="button" variant="ghost" size="icon" aria-label={`Move ${name} up`} disabled={at === 0} onClick={() => onMove(-1)}><ArrowUp aria-hidden="true" /></Button>
@@ -24,7 +24,7 @@ function Order({ name, at, last, onMove }: { name: string; at: number; last: num
   );
 }
 
-function AddByName({ label, button, disabled, onAdd }: { label: string; button: string; disabled?: boolean; onAdd: (name: string) => void }) {
+export function AddByName({ label, button, disabled, onAdd }: { label: string; button: string; disabled?: boolean; onAdd: (name: string) => void }) {
   const id = useId();
   const [name, setName] = useState('');
   const add = (event: FormEvent) => {

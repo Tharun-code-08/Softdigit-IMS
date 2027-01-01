@@ -10,7 +10,7 @@ export type Names = ReadonlyMap<string, string>;
 
 const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice', money: 'money', phone: 'phone number', email: 'email address', link: 'web address', calculated: 'worked out', person: 'team member', product: 'product', file: 'file' } as const;
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
-const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads' } as const;
+const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', pipelines: 'Sales stages', lostReasons: 'Why a sale is lost' } as const;
 
 function ruleInWords(rule: CrmSetup['assignment'][number], names: Names): string {
   const name = (id: string) => names.get(id) ?? 'somebody who left';

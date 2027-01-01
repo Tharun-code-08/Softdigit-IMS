@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
@@ -40,6 +40,17 @@ class EverydaySetupDto {
   @ApiPropertyOptional({ description: 'The version the page read' }) @IsInt() @Min(0) version!: number;
   /** Kept as it was sent: the setup's own schema checks it, and implicit conversion would turn "false" into true. */
   @ApiPropertyOptional({ type: Object }) @Transform(({ obj }) => obj.changes) @IsObject() changes!: Partial<Record<keyof CrmSetup, unknown>>;
+}
+
+class GoBackDto {
+  @ApiProperty({ description: 'The version the page read' }) @IsInt() @Min(0) version!: number;
+  @ApiProperty() @IsInt() @Min(0) to!: number;
+}
+class MergeStageDto {
+  @ApiProperty({ description: 'The version the page read' }) @IsInt() @Min(0) version!: number;
+  @ApiProperty() @IsString() @MaxLength(40) pipelineKey!: string;
+  @ApiProperty() @IsString() @MaxLength(40) from!: string;
+  @ApiProperty() @IsString() @MaxLength(40) into!: string;
 }
 
 /**
@@ -152,6 +163,28 @@ export class CrmController {
   @ApiOperation({ summary: 'The parts SoftDigit opened to the shop owner; live at once as a new version' })
   changeSetup(@CurrentUser() user: RequestUser, @Body() { version, changes }: EverydaySetupDto) {
     return this.setups.changeByOwner(user, version, changes);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Get('setup/versions')
+  setupVersions(@CurrentUser() user: RequestUser) {
+    return this.setups.versions(user);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Post('setup/go-back')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'The parts open to the owner as they were in an earlier version, as a new one. Deals of a merged stage go back with it' })
+  goBack(@CurrentUser() user: RequestUser, @Body() { version, to }: GoBackDto) {
+    return this.setups.goBackByOwner(user, version, to);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Post('setup/merge-stage')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'One sales stage becomes part of another, with its deals. No automation starts' })
+  mergeStage(@CurrentUser() user: RequestUser, @Body() { version, ...merge }: MergeStageDto) {
+    return this.setups.mergeStage(user, version, merge);
   }
 
   // ── import ────────────────────────────────────────────────────────────────

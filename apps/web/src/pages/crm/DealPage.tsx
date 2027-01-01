@@ -153,6 +153,7 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   if (event.type === 'QUOTATION') return quoted(event, actor);
   if (event.type === 'DELETED') return `${actor} moved it to the Bin`;
   if (event.type === 'RESTORED') return event.data.why ? `It came back from the Bin: ${event.data.why}` : `${actor} restored it from the Bin`;
+  if (event.type === 'MERGED') return event.data.back ? `The stages were taken apart again: it is back in ${event.data.to}` : `${event.data.from} became part of ${event.data.to}, and the deal with it`;
   if (event.type === 'APPROVAL') {
     return event.data.state === 'asked'
       ? `${actor} asked ${event.data.approver} to approve moving it to ${event.data.to}`

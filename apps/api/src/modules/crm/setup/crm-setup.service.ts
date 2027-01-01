@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AuditAction, CrmSetupState, CrmStatusKind, Prisma, MembershipStatus } from '@prisma/client';
+import { AuditAction, CrmSetupState, CrmStageKind, CrmStatusKind, Prisma, MembershipStatus } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -15,16 +15,19 @@ import { isQualified, openQuestions } from '../leads/lead-status';
 import { mergePack, type Merged } from './pack-merge';
 import { PACKS, packAt } from './packs';
 import { changesBetween, type Names } from './setup-changes';
+import { mergeProblem, moveMerged, undoMerges, withStageMerged, type StageMerge } from './stage-merge';
 import { FACT_STATUS, MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
 import { hiddenFor, shownSetup } from '../access/hidden-fields';
 import { allowanceMonthStart } from '../../agent-platform/ai/usage/india-time';
 
 type Db = Prisma.TransactionClient | PrismaService;
+/** Many deals may move with a version. */
+const LONG = { timeout: 60_000, maxWait: 10_000 };
 export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date | null };
 export type SampleLead = { shopId?: string | null; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
-const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup' };
+const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', pipelines: 'pipelines', lostReasons: 'lostReasons' };
 
 @Injectable()
 export class CrmSetupService {
@@ -61,7 +64,73 @@ export class CrmSetupService {
     const own = (setup: CrmSetup) => setup.fields.filter((one) => !packed.has(one.key)).length;
     if (own(next) > Math.max(MOST_OWNER_FIELDS, own(live.document))) throw new BadRequestException(`You can add up to ${MOST_OWNER_FIELDS} fields. Ask SoftDigit for more`);
     await this.check(companyId, live.document, next);
+    await this.assertEmptied(companyId, live.document, next);
     return this.publishVersion(companyId, live.version, next, user.id, 'Changed in CRM settings');
+  }
+
+  /** One stage becomes part of another, with its deals. The setup and the deals change together or not at all. */
+  async mergeStage(user: RequestUser, expectedVersion: number, merge: StageMerge) {
+    const { companyId, live } = await this.ownersPart(user, expectedVersion, 'pipelines');
+    const problem = mergeProblem(live.document, merge);
+    if (problem) throw new BadRequestException(problem);
+    const next = this.read(withStageMerged(live.document, merge));
+    await this.check(companyId, live.document, next);
+    const name = (key: string) => next.pipelines.find((one) => one.key === merge.pipelineKey)!.stages.find((one) => one.key === key)!.name;
+    return this.prisma.$transaction(async (tx) => {
+      const { version } = await this.publishVersion(companyId, live.version, next, user.id, `"${name(merge.from)}" merged into "${name(merge.into)}"`, undefined, tx);
+      return { version, moved: await moveMerged(tx, next, companyId, version, merge, user.id) };
+    }, LONG);
+  }
+
+  /** The versions the owner can go back to, the newest first. */
+  async versions(user: RequestUser) {
+    const rows = await this.prisma.crmSetupVersion.findMany({ where: { companyId: requireCompanyId(user), state: CrmSetupState.PUBLISHED }, orderBy: { version: 'desc' }, take: 20, select: { version: true, publishedAt: true, reason: true, publishedById: true } });
+    const people = new Map((await this.prisma.user.findMany({ where: { id: { in: rows.flatMap((row) => row.publishedById ?? []) } }, select: { id: true, name: true, email: true } })).map((one) => [one.id, one.name ?? one.email]));
+    return rows.map(({ publishedById, ...row }) => ({ ...row, by: publishedById ? (people.get(publishedById) ?? null) : null }));
+  }
+
+  /** An older version again, as a new one: only the parts open to the owner. What SoftDigit set since stays. */
+  async goBackByOwner(user: RequestUser, expectedVersion: number, to: number) {
+    const { companyId, live } = await this.ownersPart(user, expectedVersion);
+    if (to >= live.version) throw new BadRequestException('Choose an earlier version');
+    const old = this.earlier(await this.published(companyId, to), live.document);
+    const next = this.read({ ...live.document, ...Object.fromEntries(live.document.ownerMay.map((may) => [PART_OF[may], old[PART_OF[may]]])) });
+    await this.check(companyId, live.document, next);
+    return this.prisma.$transaction(async (tx) => {
+      const { version } = await this.publishVersion(companyId, live.version, next, user.id, `Back to version ${to}`, undefined, tx);
+      const moved = live.document.ownerMay.includes('pipelines') ? await undoMerges(tx, next, companyId, to, user.id) : 0;
+      // After the deals are back where they were: what then still stands in a stage that goes off is refused with everything.
+      await this.assertEmptied(companyId, live.document, next, tx);
+      return { version, moved };
+    }, LONG);
+  }
+
+  private async ownersPart(user: RequestUser, expectedVersion: number, part?: OwnerMay) {
+    const companyId = requireCompanyId(user);
+    const live = await this.live(companyId);
+    if (live.version !== expectedVersion) throw changedMeanwhile();
+    if (part ? !live.document.ownerMay.includes(part) : live.document.ownerMay.length === 0) throw new ForbiddenException(`Ask SoftDigit to change: ${part ?? 'the CRM setup'}`);
+    return { companyId, live };
+  }
+
+  /** The owner takes no stage away from under its deals: they would be out of sight. SoftDigit may, who looks after them. */
+  private async assertEmptied(companyId: string, live: CrmSetup, next: CrmSetup, db: Db = this.prisma): Promise<void> {
+    for (const pipeline of live.pipelines) {
+      const now = next.pipelines.find((one) => one.key === pipeline.key);
+      if (!now || !pipeline.active) continue;
+      const standing = (more: Prisma.CrmDealWhereInput) => db.crmDeal.count({ where: { companyId, deletedAt: null, pipelineKey: pipeline.key, ...more } });
+      const say = (deals: number) => (deals === 1 ? '1 deal stands' : `${deals} deals stand`);
+      if (!now.active) {
+        const deals = await standing({ stageKind: CrmStageKind.OPEN });
+        if (deals > 0) throw new ConflictException({ code: 'PIPELINE_HAS_DEALS', message: `${say(deals)} open in "${pipeline.name}". Win or lose them first, then switch it off`, details: { deals } });
+        continue;
+      }
+      for (const stage of pipeline.stages) {
+        if (!stage.active || now.stages.find((one) => one.key === stage.key)?.active !== false) continue;
+        const deals = await standing({ stageKey: stage.key });
+        if (deals > 0) throw new ConflictException({ code: 'STAGE_HAS_DEALS', message: `${say(deals)} in "${stage.name}". Merge it into another stage instead of switching it off`, details: { pipelineKey: pipeline.key, stageKey: stage.key, deals } });
+      }
+    }
   }
 
   // ── Control Center ────────────────────────────────────────────────────────
@@ -112,12 +181,27 @@ export class CrmSetupService {
 
   /** An older version again, as a new one. Keys that came later stay, switched off, because leads may use them. */
   async goBack(companyId: string, version: number, reason: string, actorId: string) {
+    const live = await this.live(companyId);
+    const document = this.read(this.earlier(await this.published(companyId, version), live.document));
+    await this.check(companyId, live.document, document);
+    await this.prisma.$transaction(async (tx) => {
+      await this.publishVersion(companyId, live.version, document, actorId, reason, undefined, tx);
+      await undoMerges(tx, document, companyId, version, actorId);
+    }, LONG);
+    return this.overview(companyId);
+  }
+
+  private async published(companyId: string, version: number): Promise<CrmSetup> {
     const row = await this.prisma.crmSetupVersion.findFirst({ where: { companyId, version, state: CrmSetupState.PUBLISHED } });
     if (!row && version !== 0) throw new NotFoundException('This version does not exist');
-    const live = await this.live(companyId);
-    const old = row ? storedSetup(row.document) : STARTER_SETUP;
+    return row ? storedSetup(row.document) : STARTER_SETUP;
+  }
+
+  /** An old document with every key that came after it, switched off. */
+  private earlier(old: CrmSetup, now: CrmSetup): CrmSetup {
+    const live = { document: now };
     const kept = <T extends { key: string }>(before: T[], now: T[], off: (one: T) => T) => [...before, ...now.filter((one) => !before.some((other) => other.key === one.key)).map(off)];
-    const document = this.read({
+    return {
       ...old,
       statuses: kept(old.statuses, live.document.statuses, (one) => ({ ...one, active: false })),
       sources: kept(old.sources, live.document.sources, (one) => ({ ...one, active: false })),
@@ -133,10 +217,7 @@ export class CrmSetupService {
       lostReasons: kept(old.lostReasons, live.document.lostReasons, (one) => ({ ...one, active: false })),
       // What came later stays hidden from whom it was, so that switching it on again shows it to nobody new.
       hidden: [...old.hidden, ...live.document.hidden.filter((one) => ![...old.fields, ...old.questions, { key: 'budget' }].some((had) => had.key === one.key))],
-    });
-    await this.check(companyId, live.document, document);
-    await this.publishVersion(companyId, live.version, document, actorId, reason);
-    return this.overview(companyId);
+    };
   }
 
   /** A pack laid on the document the page holds, keeping what the shop changed. Saves nothing: the draft does that. */
@@ -306,17 +387,17 @@ export class CrmSetupService {
     }
   }
 
-  private async publishVersion(companyId: string, from: number, content: CrmSetup, actorId: string, reason: string, draft?: { id: string; revision: number }): Promise<LiveSetup> {
+  private async publishVersion(companyId: string, from: number, content: CrmSetup, actorId: string, reason: string, draft?: { id: string; revision: number }, db: Db = this.prisma): Promise<LiveSetup> {
     const version = from + 1;
     const publishedAt = new Date();
-    const document = stampAutomations((await this.live(companyId)).document, content, publishedAt);
+    const document = stampAutomations((await this.live(companyId, db)).document, content, publishedAt);
     const published = { state: CrmSetupState.PUBLISHED, version, reason, publishedById: actorId, publishedAt, document: document as unknown as Prisma.InputJsonValue };
     try {
       if (draft) {
         // Saved again by somebody while this was being published: look at it first.
-        const done = await this.prisma.crmSetupVersion.updateMany({ where: { id: draft.id, revision: draft.revision, state: CrmSetupState.DRAFT }, data: published });
+        const done = await db.crmSetupVersion.updateMany({ where: { id: draft.id, revision: draft.revision, state: CrmSetupState.DRAFT }, data: published });
         if (done.count === 0) throw changedMeanwhile();
-      } else await this.prisma.crmSetupVersion.create({ data: { companyId, basedOn: from, createdById: actorId, ...published } });
+      } else await db.crmSetupVersion.create({ data: { companyId, basedOn: from, createdById: actorId, ...published } });
     } catch (error) {
       // Two people published at once: the number is taken.
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw changedMeanwhile();
