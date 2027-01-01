@@ -24,7 +24,11 @@ function setup() {
     row.attemptCount += (attemptCount?.increment ?? 0) - (attemptCount?.decrement ?? 0);
   };
   const authChallenge = {
-    findFirst: jest.fn(async ({ where }: { where: Where }) => rows.find((row) => matches(row, where)) ?? null),
+    // A copy, as the database gives one: what is written later is not in it.
+    findFirst: jest.fn(async ({ where }: { where: Where }) => {
+      const found = rows.find((row) => matches(row, where));
+      return found ? { ...found } : null;
+    }),
     create: jest.fn(async ({ data }: { data: Partial<Row> }) => {
       const row = { id: `row-${rows.length + 1}`, attemptCount: 0, consumedAt: null, ...data } as Row;
       rows.push(row);
