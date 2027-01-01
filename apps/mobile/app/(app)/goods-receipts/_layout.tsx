@@ -1,20 +1,5 @@
-import { Stack } from 'expo-router';
-import { colors } from '@/theme';
-import { sectionRootOptions } from '@/components/HeaderButtons';
+import { sectionLayout } from '@/components/kit/section-layout';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
-export default function GoodsReceiptsLayout() {
-  return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.card },
-        headerTintColor: colors.text,
-      }}
-    >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Goods receipts' }} />
-      <Stack.Screen name="new" options={{ title: 'New goods receipt' }} />
-      <Stack.Screen name="[id]" options={{ title: 'Goods receipt' }} />
-    </Stack>
-  );
-}
+export default sectionLayout({ index: 'Goods receipts', new: 'New goods receipt', id: 'Goods receipt' });

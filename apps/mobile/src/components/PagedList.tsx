@@ -19,6 +19,7 @@ export function PagedList<T>({
   empty,
   failedMessage,
   header,
+  windowSize,
   contentContainerStyle,
 }: {
   list: PagedListState<T>;
@@ -28,6 +29,8 @@ export function PagedList<T>({
   failedMessage: string;
   /** Above the first row. It scrolls away with the rows. */
   header?: React.ReactElement;
+  /** How many screens of rows stay drawn, for a long list whose rows have fields to type in. Left out: as FlatList does it. */
+  windowSize?: number;
   contentContainerStyle?: StyleProp<ViewStyle>;
 }) {
   if (list.view === 'loading') return <ListSkeleton />;
@@ -41,6 +44,7 @@ export function PagedList<T>({
         renderItem={({ item }) => renderItem(item)}
         onEndReached={list.loadMore}
         onEndReachedThreshold={0.5}
+        windowSize={windowSize}
         refreshControl={<RefreshControl refreshing={list.pulled ?? list.refreshing} onRefresh={list.refresh} tintColor={colors.primary} />}
         ListHeaderComponent={header}
         ListEmptyComponent={<EmptyState {...empty} />}

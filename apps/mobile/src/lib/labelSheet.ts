@@ -24,6 +24,8 @@ export type LabelOptions = {
   showName: boolean;
   showBarcode: boolean;
   showPrice: boolean;
+  /** On products that have one. */
+  showMrp: boolean;
   showSku: boolean;
 };
 
@@ -37,6 +39,9 @@ export function qrSide(size: LabelSizeKey) {
   const s = LABEL_SIZES[size];
   return Math.min(s.h - 3, Math.round(s.w * 0.48));
 }
+
+/** "MRP ₹25.00 (incl. of all taxes)", in the words of the website, or null where there is none. */
+export const mrpText = ({ mrp }: Product, formatPrice: (value: number) => string): string | null => (mrp === null || mrp === undefined ? null : `MRP ${formatPrice(mrp)} (incl. of all taxes)`);
 
 export function totalLabels(queue: QueueEntry[]) {
   return queue.reduce((sum, e) => sum + e.quantity, 0);
@@ -84,6 +89,8 @@ function labelCell(
       `<div style="font-size:${s.font + 1}px;font-weight:700;">${escapeHtml(formatPrice(product.sellingPrice))}</div>`,
     );
   }
+  const mrp = opts.showMrp ? mrpText(product, formatPrice) : null;
+  if (mrp) parts.push(`<div style="font-size:${s.font - 1.5}px;">${escapeHtml(mrp)}</div>`);
   if (!qr) return `<div class="label">${parts.join('')}</div>`;
   const side = qrSide(opts.size);
   return `<div class="label qr"><img src="${barcodeDataUrl}" style="width:${side}mm;height:${side}mm;"/><div class="words">${parts.join('')}</div></div>`;

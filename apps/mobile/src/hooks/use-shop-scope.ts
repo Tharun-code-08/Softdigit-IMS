@@ -7,7 +7,7 @@ import { useAuthStore, type ShopRow } from '@/store/authStore';
 import { choiceOf, useWorkingShopStore } from '@/store/workingShopStore';
 
 export type ShopScope = {
-  /** The shops this person may act in: what a form offers. Any shop of the company, such as where goods go to, comes from `useShops`. */
+  /** The shops this person may act in: what a form offers, also for both ends of a transfer. Every shop of the company, such as for the name on an old record, comes from `useShops`. */
   shops: ShopRow[];
   /** What a new document starts with. '' when they have to choose. Never written over a form that somebody has begun. */
   shopId: string;

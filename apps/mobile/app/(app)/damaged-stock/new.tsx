@@ -1,215 +1,100 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { StyleSheet, Text } from 'react-native';
+import type { Href } from 'expo-router';
+import { ChoiceField, MarkedGroup, TextField } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
+import { SaveFooter } from '@/components/SaveFooter';
 import { SerialLineButton } from '@/components/SerialLineButton';
-import { useSerialsOn } from '@/hooks/use-serials';
-import { serialProblem } from '@/lib/serials';
 import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, Input, Muted, Screen, Subtitle } from '@/components/ui';
-import { UnknownSavePanel } from '@/components/UnknownSavePanel';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
-import { damageKeys, useCreateDamagedStock, type CreateDamagePayload, type DamagedStock } from '@/hooks/use-stock-movements';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import { useFormDraft } from '@/hooks/use-form-draft';
-import type { Product } from '@/hooks/use-products';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
-import { draftKey } from '@/lib/form-draft';
-import { localDateString } from '@/lib/local-date';
+import { Button, Card, Muted, Subtitle } from '@/components/ui';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { postDamagedStock, useRefreshDamagedStock, type DamagedStock } from '@/hooks/use-damaged-stock';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { resolveProductStock } from '@/hooks/use-products';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useSoleShop } from '@/hooks/use-shops';
+import { DAMAGE_REASONS, damageBody, damageProblems, emptyDamage, hasSerialNumbers, isEmptyDamage, isOtherReason, type DamageBody, type DamageForm } from '@/lib/damage-form';
+import { companyToday } from '@/lib/kit/clock';
+import { useIsOnline } from '@/lib/network';
+import { READ_ONLY_MESSAGE } from '@/lib/plan-wording';
 import { parseQuantity } from '@/lib/quantity';
-import { haptics } from '@/lib/haptics';
-import { colors, spacing, typography } from '@/theme';
-import { showToast } from '@/components/Toast';
+import { typography, colors } from '@/theme';
 
-const REASONS = ['Broken', 'Expired', 'Leaking', 'Water damage', 'Other'];
+const REASONS = DAMAGE_REASONS.map((reason) => ({ value: reason, title: reason }));
 
-type DamageForm = { shopId: string; product: Product | null; quantity: string; reason: string; otherReason: string; remarks: string; serials: string[] };
-/** What is sent, with the form it came from so that a held save can be shown again. */
-type Body = { request: CreateDamagePayload; shown: DamageForm };
-
-const emptyDamage = (shopId: string): DamageForm => ({ shopId, product: null, quantity: '1', reason: REASONS[0]!, otherReason: '', remarks: '', serials: [] });
-
+/** Stock › Report damage: one product, how much of it and why. It is saved as a draft, to be posted from its page. */
 export default function NewDamagedStockScreen() {
-  const user = useAuthStore((s) => s.user);
-  const lockedShopId = defaultShopId(user);
-  const qc = useQueryClient();
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [form, setForm] = useState<DamageForm>(() => emptyDamage(lockedShopId));
-  const [problem, setProblem] = useState<string | null>(null);
-  // Mobile 3.4: a serial-numbered product names the serials damaged.
+  const isReadOnly = useReadOnlyPlan();
+  const isOnline = useIsOnline();
+  const scope = useShopScope();
   const serialsOn = useSerialsOn();
-  const create = useCreateDamagedStock();
+  const refreshReports = useRefreshDamagedStock();
 
-  const save = useSaveOnce<Body, DamagedStock>({
+  const form = useCreateForm<DamageForm, DamageBody, DamagedStock>({
     form: 'damage-new',
-    send: (body, key) => create.mutateAsync({ body: body.request, key }),
-    onSaved: async (saved, screenOpen) => {
-      await draft.clear();
-      void qc.invalidateQueries({ queryKey: damageKeys.all });
-      showToast('Damage report saved as draft');
-      if (screenOpen()) router.replace(`/damaged-stock/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
+    start: () => emptyDamage(scope.shopId),
+    isEmpty: isEmptyDamage,
+    send: postDamagedStock,
+    route: (id) => `/damaged-stock/${id}` as Href,
+    what: 'damage report',
+    saved: (report) => (report ? `Damage report ${report.damageNumber} saved as a draft` : 'Damage report saved as a draft'),
+    onSaved: refreshReports,
+    names: { productId: 'product', damagedQuantity: 'quantity', serialNumbers: 'serials' },
   });
+  const { values, set, locked } = form;
+  const { shopId, product, quantity, serials } = values;
+  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
 
-  const draft = useFormDraft<DamageForm>({
-    key: draftKey('damage-new', user),
-    value: form,
-    isEmpty: (f) => !f.product && !f.remarks.trim() && !f.otherReason.trim(),
-    restore: useCallback((f: DamageForm) => setForm({ ...emptyDamage(lockedShopId), ...f }), [lockedShopId]),
-  });
+  const held = product ? resolveProductStock(product, shopId) : 0;
+  // The phone's figure may be old, and the server checks the stock.
+  const isShort = product !== null && parseQuantity(quantity) > held;
 
-  // While the end of a save is not known, the form shows exactly what was sent.
-  const held = save.unknown?.body.shown;
-  const shown = held ?? form;
-  useEffect(() => {
-    if (save.unknown) setForm(save.unknown.body.shown);
-    // Once for each held save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save.unknown?.firstSentAt]);
-
-  const set = (patch: Partial<DamageForm>) => {
-    if (save.locked) return;
-    setForm((f) => ({ ...f, ...patch }));
-    setProblem(null);
-    save.clearRefusal();
-  };
-  // Not through `set`: the shop can be known before an unfinished save has been looked for.
-  useSoleShop(shops, form.shopId, (shopId) => setForm((f) => ({ ...f, shopId })));
-
-  const { product } = shown;
-  const serialised = serialsOn && Boolean(product?.isSerialised);
-  const available = product ? (product.currentStock ?? product.totalStock ?? 0) : 0;
-  // A warning only: the phone's figure may be old, and the server checks the stock.
-  const over = !!product && parseQuantity(shown.quantity) > available;
-  const wrong = save.refusal?.fields ?? {};
-
-  async function onSave() {
-    const qty = parseQuantity(form.quantity);
-    const reason = form.reason === 'Other' ? form.otherReason.trim() : form.reason;
-    const found = !form.shopId
-      ? 'Choose the shop where the stock was damaged.'
-      : !form.product
-        ? 'Search for the damaged product and select it.'
-        : !(qty > 0)
-          ? 'Enter a quantity greater than 0.'
-          : ((serialised ? serialProblem(form.product.productCode, form.quantity, form.serials) : null) ?? (reason ? null : 'Describe what happened to the stock.'));
-    setProblem(found);
-    if (found || !form.product) return haptics.error();
-    await save.submit({
-      request: {
-        damageDate: localDateString(),
-        shopId: form.shopId,
-        productId: form.product.id,
-        damagedQuantity: qty,
-        ...(serialised ? { serialNumbers: form.serials } : {}),
-        reason,
-        ...(form.remarks.trim() ? { remarks: form.remarks.trim() } : {}),
-      },
-      shown: form,
-    });
+  function save() {
+    const body = damageBody(values, { today: companyToday(), serialsOn });
+    const wrong = damageProblems(values, serialsOn);
+    if (!body) return form.mark(wrong);
+    void form.submit(body, wrong);
   }
-
-  const startOver = async () => {
-    await draft.clear();
-    setProblem(null);
-    setForm((f) => emptyDamage(f.shopId));
-  };
-
-  const message = save.refusal?.message ?? problem;
+  const reason = isReadOnly ? READ_ONLY_MESSAGE : isOnline ? null : 'You’re offline. The report is kept on this phone until you’re connected.';
 
   return (
     <PermissionGate permission="damage:create">
-      <Screen
-        footer={
-          <>
-            {message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}
-            {save.unknown ? (
-              <UnknownSavePanel save={save} what="damage report" onStartOver={startOver} />
-            ) : (
-              <Button label="Save draft" onPress={() => void onSave()} loading={save.busy} disabled={!save.ready || !draft.ready || save.locked} />
-            )}
-          </>
-        }
-      >
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <Subtitle>Shop</Subtitle>
-          <ShopChips shops={shops} value={shown.shopId} onChange={(shopId) => set({ shopId, product: null, serials: [] })} disabled={isShopOnlyUser(user) || save.locked} />
+      <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} label="Save draft" onSave={save} reason={reason} />}>
+        {scope.shops.length > 1 || form.field('shopId').error ? (
+          <MarkedGroup error={form.field('shopId').error}>
+            <Subtitle>Shop</Subtitle>
+            <ShopChips shops={scope.shops} value={shopId} onChange={(id) => (id === shopId ? undefined : set({ shopId: id, product: null, serials: [] }))} disabled={locked} />
+          </MarkedGroup>
+        ) : null}
 
+        <MarkedGroup error={form.field('product').error}>
           <Subtitle>Product</Subtitle>
           {product ? (
             <Card>
-              <Text style={styles.productCode}>{product.productCode}</Text>
-              <Muted>{product.description}</Muted>
-              <Muted>{`In stock: ${available} ${product.uom}`}</Muted>
-              {wrong.productId ? <Muted style={styles.error}>{wrong.productId}</Muted> : null}
-              <Button label="Change product" variant="secondary" size="sm" disabled={save.locked} onPress={() => set({ product: null, serials: [] })} />
+              <Text style={styles.name}>{product.description}</Text>
+              <Muted>{`${product.productCode} · In stock: ${held} ${product.uom}`}</Muted>
+              {locked ? null : <Button label="Change product" variant="secondary" size="sm" onPress={() => set({ product: null, serials: [] })} />}
             </Card>
-          ) : (
-            <ProductPicker shopId={shown.shopId || undefined} onPick={(picked) => set({ product: picked })} />
-          )}
+          ) : locked ? null : <ProductPicker shopId={shopId || undefined} onPick={(picked) => set({ product: picked, serials: [] })} />}
+        </MarkedGroup>
 
-          <Subtitle>{`Damaged quantity${product ? ` (${product.uom})` : ''}`}</Subtitle>
-          <Input
-            keyboardType="decimal-pad"
-            value={shown.quantity}
-            editable={!save.locked}
-            error={wrong.damagedQuantity}
-            onChangeText={(quantity) => set({ quantity })}
-            accessibilityLabel="Damaged quantity"
-          />
-          {over && product ? <Muted style={styles.warning}>{`This phone shows only ${available} ${product.uom} in stock here.`}</Muted> : null}
-          {product && serialised ? (
-            <SerialLineButton label={product.productCode} quantity={shown.quantity} mode="out" productId={product.id} shopId={shown.shopId || undefined} value={shown.serials} onChange={(serials) => set({ serials })} disabled={save.locked} />
-          ) : null}
+        <TextField label={`Damaged quantity${product ? ` (${product.uom})` : ''}`} keyboardType="decimal-pad" {...form.field('quantity')} hint={isShort && product ? `This phone shows only ${held} ${product.uom} in stock here.` : undefined} />
+        {product && hasSerialNumbers(values, serialsOn) ? (
+          <MarkedGroup error={form.field('serials').error}>
+            <SerialLineButton label={product.productCode} quantity={quantity} mode="out" productId={product.id} shopId={shopId || undefined} value={serials} onChange={form.field('serials').onChange} disabled={locked} />
+          </MarkedGroup>
+        ) : null}
 
-          <Subtitle>Reason</Subtitle>
-          <View style={styles.reasons} accessibilityRole="radiogroup">
-            {REASONS.map((r) => {
-              const selected = r === shown.reason;
-              return (
-                <Pressable
-                  key={r}
-                  onPress={() => set({ reason: r })}
-                  disabled={save.locked}
-                  style={[styles.chip, selected && styles.chipSelected]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected, disabled: save.locked }}
-                >
-                  <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{r}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {shown.reason === 'Other' ? (
-            <Input placeholder="What happened?" value={shown.otherReason} editable={!save.locked} error={wrong.reason} onChangeText={(otherReason) => set({ otherReason })} />
-          ) : null}
-
-          <Input placeholder="Remarks (optional)" value={shown.remarks} editable={!save.locked} error={wrong.remarks} onChangeText={(remarks) => set({ remarks })} />
-        </ScrollView>
-      </Screen>
+        <ChoiceField label="Reason" {...form.field('reason')} choices={REASONS} />
+        {isOtherReason(values.reason) ? <TextField label="What happened?" {...form.field('otherReason')} /> : null}
+        <TextField label="Remarks (optional)" multiline {...form.field('remarks')} />
+      </FormPage>
     </PermissionGate>
   );
 }
 
 const styles = StyleSheet.create({
-  productCode: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  error: { color: colors.dangerSolid, fontSize: 14 },
-  warning: { color: colors.warning, marginBottom: spacing.sm },
-  reasons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginBottom: spacing.md },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: spacing.base,
-    justifyContent: 'center',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  chipSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  chipText: { fontSize: typography.size.base, color: colors.text },
-  chipTextSelected: { color: colors.primary, fontWeight: typography.weight.semibold as '600' },
+  name: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
 });

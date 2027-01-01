@@ -142,8 +142,8 @@ A company can add fields to eight kinds of records, and ask for or hide some sta
 ## The shop
 
 `useShopScope` (`hooks/use-shop-scope`, rules in `lib/working-shop`): `shops` for the chips of a form, `shopId` for what a new form starts with, `listShopId` for the
-`shop_id` of a list, `sole` when there is only one. Never write `shopId` over a form that somebody has begun. All shops of the company, such as where a transfer goes to, still come
-from `useShops`. An answer that hangs on nothing but the shop of the request needs `shopKey` in its query key.
+`shop_id` of a list, `sole` when there is only one. Never write `shopId` over a form that somebody has begun. A transfer goes between two of `shops`, as the
+server wants both to be open to the person. Every shop of the company, such as for the name on an old record, comes from `useShops`. An answer that hangs on nothing but the shop of the request needs `shopKey` in its query key.
 
 ## Customers and suppliers
 
@@ -171,6 +171,6 @@ search, as at the till.
 | `invoices`, `quotations`, `delivery-notes`, `eway-bills`, `accounting/bills`, `pos/receipt` | `invoice`, `sales-quotation`, `delivery-note`, `eway-bill` | The forms keep `invoice-new` and `quotation-new`. `before` of `handOver` asks about a missing e-invoice number. A delivery is billed with `useMakeInvoice('dn', …)`; then `save-outcome` has no user left. What a sent quote says comes from the answer (`said`, `sentWords`) |
 | `purchase-orders`, `supplier-bills`, `supplier-returns`, `material-requests` | `purchase-order`, `supplier-bill`, `supplier-return`, `material-request` | `PoLinesEditor` marks by `PO_LINE_MARKS`. The PDF of a purchase order comes from the shared route now. Choosing an approver or a supplier for a request goes into a `StepSheet` |
 | `customers`, `suppliers`, `credit-notes`, `returns`, `record-payment`, `statement` | `credit-note`, `customer-return`, `payment`, `supplier-payment` | `customers/edit` and `suppliers/edit` keep `customer-new` and `supplier-new`, and take what `QuickParty` sends along. The save of a new customer was kept as the bare request: `shownFrom`. A statement has a paper of its own, made by hand for `handOver` |
-| `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: use `useTyped`, `useFormDraft` and `useLeaveGuard` there. A list that hangs on the shop of the request names it in its key |
+| `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key |
 | `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
 | `approvals`, `reports`, `settings`, `alerts`, `notifications`, `sync-status` | none | Lists and questions only |

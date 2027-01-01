@@ -21,9 +21,11 @@ export type KitForm = {
  * The page of a form. `foot` stays in reach above the keyboard, with what is wrong right over the button: SaveFooter for
  * something new, EditFooter for a change. After a refusal the first field that is marked comes into view.
  */
-export function FormPage({ form, foot, hidesKeyboard = false, children }: {
+export function FormPage({ form, foot, hidesKeyboard = false, aboveTabBar, children }: {
   form: KitForm;
   foot: ReactNode;
+  /** The page stands above a tab bar, which keeps clear of the navigation bar already. */
+  aboveTabBar?: boolean;
   /** Scrolling puts the keyboard away: for a long form with a search in it. */
   hidesKeyboard?: boolean;
   children: ReactNode;
@@ -31,7 +33,7 @@ export function FormPage({ form, foot, hidesKeyboard = false, children }: {
   const { scroll, inner, spots } = useFirstMark(form.looks);
   return (
     // A window over the form can take the keyboard with it: looked at again each time the form is drawn with other values.
-    <Screen resetKey={form.values} footer={foot}>
+    <Screen resetKey={form.values} footer={foot} aboveTabBar={aboveTabBar}>
       <ScrollView ref={scroll} innerViewRef={inner} contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled" keyboardDismissMode={hidesKeyboard ? 'on-drag' : 'none'}>
         {form.broughtBack ? <BroughtBack {...form.broughtBack} /> : null}
         <MarkedSpots value={spots}>{children}</MarkedSpots>

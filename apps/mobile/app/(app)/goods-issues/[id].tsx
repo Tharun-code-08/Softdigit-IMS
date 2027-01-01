@@ -1,88 +1,70 @@
-import { Alert, ScrollView, RefreshControl, StyleSheet, Text } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { PermissionGate } from '@/components/PermissionGate';
-import { useGoodsIssue, usePostGoodsIssue } from '@/hooks/use-goods-issues';
-import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
-import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { Button, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { StatusBadge } from '@/components/StatusBadge';
+import { useQueryClient } from '@tanstack/react-query';
+import { AuditInfo } from '@/components/AuditInfo';
+import { CompanyFieldValues } from '@/components/CompanyFieldValues';
 import { DetailField } from '@/components/DetailField';
-import { colors } from '@/theme';
+import { Item, Section, Words } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
+import { PermissionGate } from '@/components/PermissionGate';
+import { useActions } from '@/hooks/use-actions';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { postGoodsIssue, readGoodsIssue, useGoodsIssue, useRefreshGoodsIssues, type GoodsIssue } from '@/hooks/use-goods-issues';
+import { useStep } from '@/hooks/use-step';
 import { formatDate } from '@/lib/format';
-import { showToast } from '@/components/Toast';
-import { confirmAlert } from '@/components/ConfirmSheet';
+import { GOODS_ISSUE_ACTIONS } from '@/lib/kit/actions/goods-issue';
+import { documentStatus } from '@/lib/kit/document-status';
+import { paperOf } from '@/lib/kit/hand-over';
+import { rereadRecord } from '@/lib/kit/reread';
+import { hasPermission } from '@/lib/permissions';
+import { giKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/store/authStore';
 
-export default function GoodsIssueDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+/** One goods issue, which is posted once. */
+export default function GoodsIssueScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
-  const query = useGoodsIssue(id ?? '');
-  const postGi = usePostGoodsIssue();
-  const canPost = hasPermission(user, 'goods_issue:create');
-  const gi = query.data;
-
-  function onPost() {
-    if (!id) return;
-    confirmAlert('Post goods issue', 'This will deduct stock. Continue?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Post',
-        onPress: async () => {
-          try {
-            await postGi.mutateAsync(id);
-            showToast('Goods issue posted. Stock updated.');
-            query.refetch();
-          } catch (err) {
-            const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
-            if (end === 'done') showToast('Goods issue posted. Stock updated.');
-            else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
-            else Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this issue.'));
-          }
-        },
-      },
-    ]);
-  }
+  const queryClient = useQueryClient();
+  const query = useGoodsIssue(id);
+  const company = useCompanyFields('goods-issues');
+  const refreshIssues = useRefreshGoodsIssues();
+  const step = useStep<GoodsIssue>({ record: query.data, reread: () => rereadRecord(queryClient, giKeys.detail(id), () => readGoodsIssue(id)), onChanged: refreshIssues });
+  const actions = useActions(GOODS_ISSUE_ACTIONS, query.data);
 
   return (
     <PermissionGate permission="goods_issue:read">
-      <Screen>
-        <ScrollView refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}>
-          {query.isError ? (
-            <ErrorState message={getApiErrorMessage(query.error, 'Could not load goods issue.')} onRetry={() => query.refetch()} />
-          ) : query.isLoading || !gi ? (
-            <DetailSkeleton />
-          ) : (
-            <>
-              <Title>{gi.giNumber}</Title>
-              <StatusBadge status={gi.status} />
-              <Card>
-                <DetailField label="Date" value={formatDate(gi.giDate)} />
-                <DetailField label="Shop" value={gi.shop?.shopName ?? gi.shopId} />
-                <DetailField label="Reason" value={gi.issueReason} />
-                {gi.remarks ? <DetailField label="Remarks" value={gi.remarks} /> : null}
-              </Card>
-              <Subtitle>Lines ({gi.items.length})</Subtitle>
-              {gi.items.map((line) => (
-                <Card key={line.id}>
-                  <Text style={styles.code}>{line.product.productCode}</Text>
-                  <Muted>{line.product.description}</Muted>
-                  <DetailField label="Quantity" value={`${line.quantity} ${line.uom}`} />
-                </Card>
+      <RecordPage
+        query={query}
+        about="this goods issue"
+        head={({ giNumber, status, issueReason }) => ({ title: giNumber, statuses: [documentStatus('goods-issue', status)], who: issueReason })}
+        actions={actions}
+        onAction={({ id: action, step: rules }, issue) => {
+          if (rules) void step.take(issue, { id: action, rules, send: (headers) => postGoodsIssue(issue.id, headers) });
+        }}
+        step={step}
+        handOver={({ id: documentId, giNumber: number, status, updatedAt }) => ({ paper: paperOf('goods-issue', { id: documentId, number, status, version: updatedAt }, (permission) => hasPermission(user, permission)) })}
+      >
+        {({ giDate, shop, otherReason, remarks, postedAt, items, customFields, createdAt, updatedAt }) => (
+          <>
+            <Section>
+              <DetailField label="Issue date" value={formatDate(giDate)} />
+              <DetailField label="Shop" value={shop?.shopName} />
+              {otherReason ? <DetailField label="Reason" value={otherReason} /> : null}
+              {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
+              {postedAt ? <DetailField label="Posted" value={formatDate(postedAt)} /> : null}
+            </Section>
+            <Section title={`Lines (${items.length})`}>
+              {items.map(({ id: lineId, product, quantity, uom }, index) => (
+                <Item key={lineId} first={index === 0}>
+                  <Words tone="strong">{product?.description ?? 'Item'}</Words>
+                  <Words tone="muted">{[product?.productCode, `${quantity} ${uom}`].filter(Boolean).join(' · ')}</Words>
+                </Item>
               ))}
-              {gi.status === 'DRAFT' && canPost ? (
-                <Button label="Post issue" onPress={onPost} loading={postGi.isPending} />
-              ) : null}
-            </>
-          )}
-        </ScrollView>
-      </Screen>
+            </Section>
+            <CompanyFieldValues own={company.own} stored={customFields} />
+            <AuditInfo createdAt={createdAt} updatedAt={updatedAt} />
+          </>
+        )}
+      </RecordPage>
     </PermissionGate>
   );
 }
-
-const styles = StyleSheet.create({
-  code: { fontSize: 15, fontWeight: '600', color: colors.text },
-});

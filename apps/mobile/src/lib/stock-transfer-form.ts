@@ -3,7 +3,10 @@
  * optional storage location each, the transfer date, notes and the lines (Product, Qty, UOM). Pure, tested in
  * stock-transfer-form.test.ts.
  */
+import type { FieldErrors } from '@/lib/errors';
 import { parseQuantity } from '@/lib/quantity';
+import { addQuantity } from '@/lib/scan-add';
+import { serialProblem } from '@/lib/serials';
 
 export type TransferLineDraft = { productId: string; label: string; uom: string; quantity: string; available: number; serialised?: boolean; serials?: string[] };
 
@@ -17,15 +20,28 @@ export type TransferFormValues = {
   lines: TransferLineDraft[];
 };
 
-/** The first thing to fix before saving, in the web's words; null when fine. */
-export function transferProblem(values: TransferFormValues, today: string): string | null {
-  if (!values.fromShopId || !values.toShopId) return 'Select from and to plants';
-  if (values.fromShopId === values.toShopId) return 'From and to plants must differ';
-  if (values.lines.length === 0) return 'Add at least one line';
-  const bad = values.lines.find((l) => !(parseQuantity(l.quantity) > 0));
-  if (bad) return `${bad.label}: enter a quantity greater than 0.`;
-  if (!values.transferDate || values.transferDate > today) return 'Transfer date cannot be in the future';
-  return null;
+/** What can be marked in a line, in the server's words (`lines` of the form). */
+export const TRANSFER_LINE_MARKS = ['quantity', 'serialNumbers'] as const;
+
+export const emptyTransfer = (fromShopId: string, today: string): TransferFormValues => ({ fromShopId, toShopId: '', fromStorageLocationId: '', toStorageLocationId: '', transferDate: today, notes: '', lines: [] });
+/** The shops and the day alone are not worth keeping. */
+export const isEmptyTransfer = ({ lines, notes }: TransferFormValues): boolean => lines.length === 0 && !notes.trim();
+
+function lineProblems({ quantity, serialised, label, serials = [] }: TransferLineDraft): FieldErrors {
+  if (!(parseQuantity(quantity) > 0)) return { quantity: 'Enter a quantity greater than 0' };
+  const serial = serialised ? serialProblem(label, quantity, serials) : null;
+  return serial ? { serialNumbers: serial } : {};
+}
+
+/** What is missing or wrong, by the fields of the form, in the web's words. */
+export function transferProblems({ fromShopId, toShopId, transferDate, lines }: TransferFormValues, today: string): FieldErrors {
+  return {
+    ...(fromShopId ? {} : { fromShopId: 'Select the from plant' }),
+    ...(!toShopId ? { toShopId: 'Select the to plant' } : fromShopId === toShopId ? { toShopId: 'From and to plants must differ' } : {}),
+    ...(transferDate && transferDate <= today ? {} : { transferDate: transferDate ? 'Transfer date cannot be in the future' : 'Choose a date' }),
+    ...(lines.length > 0 ? {} : { lines: 'Add at least one line' }),
+    ...Object.fromEntries(lines.flatMap((line, index) => Object.entries(lineProblems(line)).map(([name, said]) => [`lines.${index}.${name}`, said]))),
+  };
 }
 
 /** A warning, not a refusal: the phone's stock figure may be old, so the server decides. */
@@ -33,6 +49,11 @@ export function transferWarning(values: TransferFormValues): string | null {
   const over = values.lines.find((l) => parseQuantity(l.quantity) > l.available);
   return over ? `${over.label}: this phone shows ${over.available} ${over.uom} to send.` : null;
 }
+
+/** Another shop to send from: the storage location and the lines were chosen from the one before. */
+export const sentFrom = ({ toShopId, toStorageLocationId }: TransferFormValues, fromShopId: string): Partial<TransferFormValues> => ({
+  fromShopId, fromStorageLocationId: '', lines: [], ...(toShopId === fromShopId ? { toShopId: '', toStorageLocationId: '' } : { toShopId, toStorageLocationId }),
+});
 
 /** Swapping from and to also swaps their storage locations, and clears the lines (they were chosen from the old source). */
 export function swapped(values: TransferFormValues): TransferFormValues {
@@ -44,6 +65,12 @@ export function swapped(values: TransferFormValues): TransferFormValues {
     toStorageLocationId: values.fromStorageLocationId,
     lines: [],
   };
+}
+
+/** One more of a product, or a line for it. */
+export function withProduct(lines: readonly TransferLineDraft[], line: Omit<TransferLineDraft, 'quantity' | 'serials'>): TransferLineDraft[] {
+  if (!lines.some(({ productId }) => productId === line.productId)) return [...lines, { ...line, quantity: '1', serials: [] }];
+  return lines.map((one) => (one.productId === line.productId ? { ...one, quantity: String(addQuantity(parseQuantity(one.quantity) || 0, 1)) } : one));
 }
 
 export type StockTransferBody = {

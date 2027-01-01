@@ -1,101 +1,71 @@
-import { Alert, RefreshControl, ScrollView } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { useQueryClient } from '@tanstack/react-query';
+import { AuditInfo } from '@/components/AuditInfo';
 import { DetailField } from '@/components/DetailField';
-import { StatusBadge } from '@/components/StatusBadge';
-import { Button, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { usePostStockTransfer, useStockTransfer } from '@/hooks/use-stock-movements';
-import { useShops } from '@/hooks/use-shops';
-import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
-import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { Item, Section, Words } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
+import { PermissionGate } from '@/components/PermissionGate';
+import { useActions } from '@/hooks/use-actions';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useStep } from '@/hooks/use-step';
+import { moveStockTransfer, readStockTransfer, transferKeys, useRefreshStockTransfers, useStockTransfer, type StockTransfer } from '@/hooks/use-stock-transfers';
 import { formatDate } from '@/lib/format';
-import { showToast } from '@/components/Toast';
-import { confirmAlert } from '@/components/ConfirmSheet';
+import { isOffered, withoutAction } from '@/lib/kit/actions';
+import { STOCK_TRANSFER_ACTIONS } from '@/lib/kit/actions/stock-transfer';
+import { documentStatus } from '@/lib/kit/document-status';
+import { rereadRecord } from '@/lib/kit/reread';
 
-export default function StockTransferDetailScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
-  const user = useAuthStore((s) => s.user);
+type Place = { code: string; name: string } | null | undefined;
+const placeName = (shop: { shopName: string } | null | undefined, place: Place) => [shop?.shopName, place ? place.name || place.code : null].filter(Boolean).join(' · ');
+
+/** One stock transfer, which is posted once. */
+export default function StockTransferScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const queryClient = useQueryClient();
   const query = useStockTransfer(id);
-  const post = usePostStockTransfer();
-  const shops = useShops();
   const transfer = query.data;
-  // The detail response carries shop ids only; names come from the shop list.
-  const shopName = (shopId: string, fallback?: string | null) =>
-    fallback ?? shops.data?.find((s) => s.id === shopId)?.shopName ?? '—';
-
-  function onPost() {
-    if (!transfer) return;
-    confirmAlert(
-      'Post transfer',
-      `This moves the stock from ${shopName(transfer.fromShopId, transfer.fromShop?.shopName)} to ${shopName(transfer.toShopId, transfer.toShop?.shopName)} and cannot be undone. Continue?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Post',
-          onPress: async () => {
-            try {
-              await post.mutateAsync(transfer.id);
-              showToast('Transfer posted. Stock moved.');
-            } catch (err) {
-              const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
-              if (end === 'done') showToast('Transfer posted. Stock moved.');
-              else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
-              else Alert.alert('Not posted', getApiErrorMessage(err, 'Could not post this transfer.'));
-            }
-          },
-        },
-      ],
-    );
-  }
+  const { shops } = useShopScope();
+  const refreshTransfers = useRefreshStockTransfers();
+  const step = useStep<StockTransfer>({ record: transfer, reread: () => rereadRecord(queryClient, transferKeys.detail(id), () => readStockTransfer(id)), onChanged: refreshTransfers });
+  const can = useActions(STOCK_TRANSFER_ACTIONS, transfer);
+  // Posting takes stock out of one shop and into the other, so the server wants both to be open to the person.
+  const isOfBoth = !transfer || shops.length === 0 || [transfer.fromShopId, transfer.toShopId].every((shopId) => shops.some((shop) => shop.id === shopId));
 
   return (
     <PermissionGate permission="stock_transfer:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : query.isError || !transfer ? (
-          <ErrorState message="Could not load this transfer." onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-          >
-            <Title>{transfer.transferNumber}</Title>
-            <StatusBadge status={transfer.status} />
-
-            <Card>
-              <DetailField label="From" value={shopName(transfer.fromShopId, transfer.fromShop?.shopName)} />
-              <DetailField label="To" value={shopName(transfer.toShopId, transfer.toShop?.shopName)} />
-              <DetailField label="Date" value={formatDate(transfer.transferDate)} />
-              {transfer.postedAt ? <DetailField label="Posted" value={formatDate(transfer.postedAt)} /> : null}
-            </Card>
-
-            {transfer.notes ? (
-              <Card>
-                <Muted>{transfer.notes}</Muted>
-              </Card>
-            ) : null}
-
-            <Subtitle>{`Lines (${transfer.items.length})`}</Subtitle>
-            {transfer.items.map((item) => (
-              <Card key={item.id}>
-                <DetailField
-                  label={item.product ? `${item.product.productCode} — ${item.product.description}` : 'Product'}
-                  value={`${item.quantity} ${item.uom}`}
-                />
-              </Card>
-            ))}
-
-            {transfer.status === 'DRAFT' && hasPermission(user, 'stock_transfer:create') ? (
-              <Button label="Post transfer" onPress={onPost} loading={post.isPending} />
-            ) : null}
-          </ScrollView>
+      <RecordPage
+        query={query}
+        about="this transfer"
+        head={({ transferNumber, status, fromShop, toShop }) => ({ title: transferNumber, statuses: [documentStatus('stock-transfer', status)], who: fromShop && toShop ? `${fromShop.shopName} → ${toShop.shopName}` : null })}
+        actions={isOfBoth ? can : withoutAction(can, 'post')}
+        onAction={({ id: action, step: rules }, now) => {
+          if (rules) void step.take(now, { id: action, rules, send: (headers) => moveStockTransfer(now.id, headers) });
+        }}
+        step={step}
+        instead={!isOfBoth && isOffered(can, 'post') ? 'Somebody who may use both shops has to post it.' : null}
+      >
+        {({ fromShop, toShop, fromStorageLocation, toStorageLocation, transferDate, postedAt, notes, items, createdAt, updatedAt }) => (
+          <>
+            <Section>
+              <DetailField label="From" value={placeName(fromShop, fromStorageLocation) || '—'} />
+              <DetailField label="To" value={placeName(toShop, toStorageLocation) || '—'} />
+              <DetailField label="Date" value={formatDate(transferDate)} />
+              {postedAt ? <DetailField label="Posted" value={formatDate(postedAt)} /> : null}
+              {notes ? <DetailField label="Notes" value={notes} /> : null}
+            </Section>
+            <Section title={`Lines (${items.length})`}>
+              {items.map(({ id: lineId, product, quantity, uom, serialNumbers }, index) => (
+                <Item key={lineId} first={index === 0}>
+                  <Words tone="strong">{product?.description ?? 'Product'}</Words>
+                  <Words tone="muted">{[product?.productCode, `${quantity} ${uom}`].filter(Boolean).join(' · ')}</Words>
+                  {serialNumbers.length > 0 ? <Words tone="muted">{`Serial numbers: ${serialNumbers.join(', ')}`}</Words> : null}
+                </Item>
+              ))}
+            </Section>
+            <AuditInfo createdAt={createdAt} updatedAt={updatedAt} />
+          </>
         )}
-      </Screen>
+      </RecordPage>
     </PermissionGate>
   );
 }

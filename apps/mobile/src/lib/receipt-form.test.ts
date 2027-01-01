@@ -1,19 +1,30 @@
 import { describe, expect, it } from 'vitest';
+import type { CompanyField } from '@/lib/company-fields';
 import {
   addToReceipt,
+  emptyReceipt,
+  isEmptyReceipt,
   keepsEnteredLines,
-  lineErrors,
-  overReceived,
+  leftOnOrder,
+  linesAsKnown,
+  orderLaidOver,
+  rateOf,
   receiptBody,
   receiptFormFromPayload,
-  receiptProblem,
+  receiptProblems,
+  restoredReceipt,
+  sameReceiptLines,
   splitLine,
   typeFromLines,
+  unknownProducts,
   withLineIds,
+  withReceivingShop,
+  type OrderToReceive,
   type ReceiptForm,
   type ReceiptLine,
 } from './receipt-form';
 
+const TODAY = '2027-01-01';
 const line = (over: Partial<ReceiptLine> = {}): ReceiptLine => ({
   lineId: 'a',
   productId: 'p1',
@@ -26,9 +37,10 @@ const line = (over: Partial<ReceiptLine> = {}): ReceiptLine => ({
   batchNumber: '',
   ...over,
 });
-const form = (over: Partial<ReceiptForm> = {}): ReceiptForm => ({ shopId: 's1', grDate: '2027-01-01', receiptType: null, inwardShift: '', supplierName: 'Sri Traders', supplierRef: '', remarks: '', lines: [line()], ...over });
+const form = (over: Partial<ReceiptForm> = {}): ReceiptForm => ({ ...emptyReceipt('s1', TODAY), supplierName: 'Sri Traders', lines: [line()], ...over });
 const scanned = { productId: 'p1', label: 'RICE1 — Basmati', uom: 'KG', purchaseRate: '50' };
 const where = { order: false, storageLocationId: 'bin' };
+const problems = (over: Partial<ReceiptForm> = {}, more: { isPost?: boolean; hasPlace?: boolean } = {}) => receiptProblems(form(over), { today: TODAY, isPost: false, hasPlace: true, ...more });
 
 describe('a scan on a receipt', () => {
   it('starts a line, then adds the pack’s pieces to it', () => {
@@ -50,41 +62,50 @@ describe('a scan on a receipt', () => {
     const two = splitLine([line({ quantity: '8', remainingQty: 10 })], 'a');
     expect(two).toHaveLength(2);
     expect(two[1]).toMatchObject({ quantity: '', batchNumber: '', productId: 'p1', remainingQty: 10 });
-    const filled = [two[0]!, { ...two[1]!, quantity: '3' }];
-    expect(overReceived(filled)).toMatchObject({ entered: 11, remaining: 10 });
+    expect(problems({ lines: [two[0]!, { ...two[1]!, quantity: '3' }] })).toEqual({ 'lines.0.quantity': 'Only 10 still to come on this order', 'lines.1.quantity': 'Only 10 still to come on this order' });
     expect(typeFromLines([two[0]!, { ...two[1]!, quantity: '2' }], new Map([['p1', 10]]))).toBe('FULL');
     expect(typeFromLines([two[0]!], new Map([['p1', 10]]))).toBe('PARTIAL');
-    // A product of the order with no line at all is not received in full.
+    // A product of the order with no line at all is not received in full, but for one that has come already.
     expect(typeFromLines([line({ quantity: '10' })], new Map([['p1', 10], ['p2', 1]]))).toBe('PARTIAL');
+    expect(typeFromLines([line({ quantity: '10' })], new Map([['p1', 10], ['p2', 0]]))).toBe('FULL');
     expect(typeFromLines([line()], null)).toBe('FULL');
+  });
+
+  it('asks for the rate of a product that has no purchase price', () => {
+    expect([rateOf(50), rateOf('12.5'), rateOf(0), rateOf(undefined), rateOf('x')]).toEqual(['50', '12.5', '', '', '']);
+    expect(problems({ lines: [line({ purchaseRate: rateOf(0) })] })).toHaveProperty(['lines.0.purchaseRate']);
+    expect(problems({ lines: [line({ purchaseRate: '0' })] })).toEqual({});
   });
 });
 
 describe('what must be fixed before saving', () => {
   it('asks for an expiry date only where it is required, and only to post', () => {
-    const needed = form({ lines: [line({ expiry: 'MANDATORY' })] });
-    expect(receiptProblem(needed, '2027-01-01', { post: false })).toBeNull();
-    expect(receiptProblem(needed, '2027-01-01', { post: true })).toMatchObject({ lineId: 'a', field: 'expiryDate' });
-    for (const expiry of ['OPTIONAL', 'NONE', undefined] as const) {
-      expect(receiptProblem(form({ lines: [line({ expiry })] }), '2027-01-01', { post: true })).toBeNull();
-    }
+    const needed = { lines: [line({ expiry: 'MANDATORY' as const })] };
+    expect(problems(needed)).toEqual({});
+    expect(problems(needed, { isPost: true })).toEqual({ 'lines.0.expiryDate': 'Choose the expiry date before posting' });
+    for (const expiry of ['OPTIONAL', 'NONE', undefined] as const) expect(problems({ lines: [line({ expiry })] }, { isPost: true })).toEqual({});
   });
 
-  it('names the line and the field', () => {
-    expect(receiptProblem(form({ supplierName: ' ' }), '2027-01-01', { post: false })?.message).toBe('Supplier name is required');
-    expect(receiptProblem(form({ grDate: '2027-01-02' }), '2027-01-01', { post: false })?.message).toMatch(/future/);
-    expect(receiptProblem(form({ lines: [line({ quantity: '0' })] }), '2027-01-01', { post: false })).toMatchObject({ field: 'quantity' });
-    expect(receiptProblem(form({ lines: [line({ purchaseRate: 'x' })] }), '2027-01-01', { post: false })).toMatchObject({ field: 'purchaseRate' });
-    expect(receiptProblem(form({ lines: [line({ serialised: true, serials: ['S1'] })] }), '2027-01-01', { post: false })).toMatchObject({ field: 'serials' });
-    expect(receiptProblem(form({ lines: [line({ quantity: '3', remainingQty: 2 })] }), '2027-01-01', { post: false })?.message).toMatch(/only 2 still to come/);
+  it('marks everything at once, in each line', () => {
+    expect(receiptProblems(emptyReceipt('', TODAY), { today: TODAY, isPost: false, hasPlace: true })).toEqual({ shopId: 'Choose the shop', supplierName: 'Supplier name is required', lines: 'Add at least one product' });
+    expect(problems({ grDate: '2027-01-02' }).grDate).toMatch(/future/);
+    const wrong = problems({ lines: [line(), line({ lineId: 'b', quantity: '0', purchaseRate: '1,250', expiryDate: '2030-02-30' }), line({ lineId: 'c', serialised: true, serials: ['S1'] })] });
+    expect(Object.keys(wrong)).toEqual(['lines.1.quantity', 'lines.1.purchaseRate', 'lines.1.expiryDate', 'lines.2.serialNumbers']);
+  });
+
+  it('needs a storage place on each line, as far as the shop has none to start with', () => {
+    expect(problems({}, { hasPlace: false })).toEqual({ 'lines.0.storageLocationId': 'Choose the storage location' });
+    expect(problems({ lines: [line({ storageLocationId: 'rack' })] }, { hasPlace: false })).toEqual({});
   });
 });
 
 describe('the receipt sent to the server', () => {
+  const send = { receiptType: 'FULL' as const, defaultLocationId: 'bin', own: [] };
+
   it('sends nothing empty, and no expiry date for goods that do not expire', () => {
-    const body = receiptBody(form({ inwardShift: 'DAY_SHIFT', lines: [line({ expiry: 'NONE', expiryDate: '2030-01-01' })] }), { receiptType: 'FULL', defaultLocationId: 'bin' });
+    const body = receiptBody(form({ inwardShift: 'DAY_SHIFT', lines: [line({ expiry: 'NONE', expiryDate: '2030-01-01' })] }), send);
     expect(body).toEqual({
-      grDate: '2027-01-01',
+      grDate: TODAY,
       shopId: 's1',
       receiptType: 'FULL',
       receiptSource: 'OUTSIDE',
@@ -92,25 +113,91 @@ describe('the receipt sent to the server', () => {
       supplierName: 'Sri Traders',
       items: [{ productId: 'p1', quantity: 2, uom: 'KG', purchaseRate: 50, storageLocationId: 'bin' }],
     });
-    expect(receiptBody(form({ lines: [line({ expiryDate: '2030-01-01', batchNumber: ' B1 ' })] }), { purchaseOrderId: 'po', receiptType: 'PARTIAL', defaultLocationId: 'bin' })).toMatchObject({
+    expect(receiptBody(form({ lines: [line({ expiryDate: '2030-01-01', batchNumber: ' B1 ' })] }), { ...send, purchaseOrderId: 'po', receiptType: 'PARTIAL' })).toMatchObject({
       receiptSource: 'PURCHASE_ORDER',
       purchaseOrderId: 'po',
       items: [{ expiryDate: '2030-01-01', batchNumber: 'B1' }],
     });
   });
 
-  it('puts the server’s field messages on the right line', () => {
-    expect(lineErrors({ 'items.1.quantity': 'Too many', supplierName: 'Required' }, [{ lineId: 'a' }, { lineId: 'b' }])).toEqual({ b: { quantity: 'Too many' } });
+  it('is written as an earlier build wrote it, or the queue would not know a document that it holds', () => {
+    const body = receiptBody(form({ supplierRef: 'INV-7', remarks: 'Late', lines: [line({ batchNumber: 'B1' })] }), { ...send, purchaseOrderId: 'po' });
+    expect(JSON.stringify(body)).toBe(
+      '{"grDate":"2027-01-01","shopId":"s1","receiptType":"FULL","receiptSource":"PURCHASE_ORDER","purchaseOrderId":"po","supplierName":"Sri Traders","supplierRef":"INV-7","remarks":"Late","items":[{"productId":"p1","quantity":2,"uom":"KG","purchaseRate":50,"storageLocationId":"bin","batchNumber":"B1"}]}',
+    );
+  });
+
+  it('carries the company’s own fields, and gives them back from a queued request', () => {
+    const own: CompanyField[] = [{ fieldKey: 'weight', label: 'Weight', fieldType: 'number', required: true, sortOrder: 0, writable: true }];
+    const body = receiptBody(form({ own: { weight: '2.5' } }), { ...send, own });
+    expect(body.customFields).toEqual({ weight: 2.5 });
+    expect(receiptFormFromPayload(body).own).toEqual({ weight: '2.5' });
+    expect(receiptBody(form(), { ...send, own })).not.toHaveProperty('customFields');
   });
 
   it('fills the form again from a queued request, and gives kept lines an id', () => {
-    const again = receiptFormFromPayload({ shopId: 's1', grDate: '2027-01-01', supplierName: 'A', items: [{ productId: 'p1', quantity: 3, uom: 'KG', purchaseRate: 5, storageLocationId: 'bin' }] });
+    const again = receiptFormFromPayload({ shopId: 's1', grDate: TODAY, supplierName: 'A', items: [{ productId: 'p1', quantity: 3, uom: 'KG', purchaseRate: 5, storageLocationId: 'bin' }] });
     expect(again.lines[0]).toMatchObject({ productId: 'p1', quantity: '3', purchaseRate: '5', expiryDate: '' });
     expect(withLineIds([{ ...line(), lineId: undefined }])[0]!.lineId).toBeTruthy();
   });
 });
 
+describe('a receipt that was kept', () => {
+  it('comes back from the draft of an older version of the app', () => {
+    const older = { shopId: 's1', grDate: '2026-12-31', supplierName: 'Sri Traders', lines: [{ productId: 'p1', label: 'RICE1 — Basmati', quantity: '2', uom: 'KG', purchaseRate: '50' }], idempotencyKey: 'm-1' };
+    const back = restoredReceipt(older, emptyReceipt('home', TODAY));
+    expect(back).toMatchObject({ shopId: 's1', grDate: '2026-12-31', supplierRef: '', inwardShift: '', own: {}, orderId: undefined });
+    expect(back).not.toHaveProperty('idempotencyKey');
+    expect(back.lines[0]).toMatchObject({ quantity: '2', expiryDate: '', batchNumber: '', storageLocationId: '' });
+    expect(restoredReceipt(null, emptyReceipt('home', TODAY))).toEqual({ ...emptyReceipt('home', TODAY), orderId: undefined });
+  });
+
+  it('is worth keeping once something is typed, and against an order once there are lines', () => {
+    expect(isEmptyReceipt(emptyReceipt('s1', TODAY))).toBe(true);
+    for (const more of [{ supplierName: 'A' }, { remarks: 'x' }, { lines: [line()] }, { own: { weight: '1' } }]) expect(isEmptyReceipt({ ...emptyReceipt('s1', TODAY), ...more })).toBe(false);
+    expect(isEmptyReceipt({ ...emptyReceipt('s1', TODAY), supplierName: 'A', orderId: 'po' })).toBe(true);
+    expect(isEmptyReceipt({ ...emptyReceipt('s1', TODAY), supplierName: 'A' }, { isCorrection: true })).toBe(true);
+  });
+
+  it('chooses its storage places again in another shop', () => {
+    expect(withReceivingShop(form({ lines: [line({ storageLocationId: 'rack' })] }), 's2')).toMatchObject({ shopId: 's2', lines: [{ quantity: '2', storageLocationId: '' }] });
+  });
+});
+
 describe('an order laid over the form', () => {
+  const order: OrderToReceive = {
+    id: 'po1',
+    shopId: 'town',
+    supplier: 'Sri Traders',
+    remarks: null,
+    items: [
+      { productId: 'p1', orderQty: 10, rate: 50, lineDescription: null, product: { productCode: 'RICE1', description: 'Basmati', uom: 'KG' } },
+      { productId: 'p2', orderQty: 4, rate: 20, lineDescription: 'Toor dal' },
+      { productId: 'p1', orderQty: 5, rate: 50, lineDescription: null },
+    ],
+    receiptProgress: [{ productId: 'p2', remainingQty: 0 }],
+  };
+
+  it('fills in a line for each product that is still to come', () => {
+    expect([...leftOnOrder(order)]).toEqual([['p1', 15], ['p2', 0]]);
+    const laid = orderLaidOver(order);
+    expect(laid).toMatchObject({ shopId: 'town', supplierName: 'Sri Traders', orderId: 'po1' });
+    expect(laid.lines.map(({ label, quantity, purchaseRate, remainingQty }) => [label, quantity, purchaseRate, remainingQty])).toEqual([['RICE1 — Basmati', '15', '50', 15]]);
+  });
+
+  it('learns the rest from the product and the order, and nothing of that counts as typed', () => {
+    const facts = new Map([['p1', { productCode: 'RICE1', description: 'Basmati', uom: 'KG', isSerialised: true, expiryTracking: 'MANDATORY' as const }]]);
+    const filled = [line({ uom: 'UNIT', label: 'Product' })];
+    expect(unknownProducts(filled)).toEqual(['p1']);
+    const known = linesAsKnown(filled, { facts, hasSerials: true, left: new Map([['p1', 7]]) });
+    expect(known[0]).toMatchObject({ uom: 'KG', label: 'RICE1 — Basmati', serialised: true, expiry: 'MANDATORY', remainingQty: 7 });
+    expect(unknownProducts(known)).toEqual([]);
+    expect(sameReceiptLines(filled, known)).toBe(true);
+    expect(sameReceiptLines(filled, [{ ...known[0]!, quantity: '3' }])).toBe(false);
+    // What a scan has said already stays, and so does what was still to come while the order cannot be read.
+    expect(linesAsKnown([line({ expiry: 'NONE', uom: 'BAG', remainingQty: 3 })], { facts, hasSerials: true, left: null })[0]).toMatchObject({ expiry: 'NONE', uom: 'BAG', remainingQty: 3 });
+  });
+
   it('keeps only lines that are there and are not for another order', () => {
     expect(keepsEnteredLines(2, true, null)).toBe(true);
     expect(keepsEnteredLines(2, false, null)).toBe(false);

@@ -149,12 +149,14 @@ describe('stock', () => {
   });
 
   it('is counted by one and approved by another', () => {
-    const count = (status: string, approvalAssigneeId: string) => ({ id: 's1', sessionNumber: 'SC-1', status, approvalAssigneeId });
+    const count = (status: string, approvalAssigneeId: string, startedById = 'ravi') => ({ id: 's1', sessionNumber: 'SC-1', status, approvalAssigneeId, startedById, assignedCounterIds: [startedById] });
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha'))).toEqual(['submit', ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'me'))).toEqual([null, ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('PENDING_APPROVAL', 'me'))).toEqual(['approve', ['send-back', 'cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('PENDING_APPROVAL', 'asha'))).toEqual([null, ['cancel']]);
-    expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha'), withRights('stock_count:write'))).toEqual(['submit', ['cancel']]);
+    // Only who is on the count, or a manager, can cancel it.
+    expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha', 'me'), withRights('stock_count:write'))).toEqual(['submit', ['cancel']]);
+    expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha'), withRights('stock_count:write'))).toEqual(['submit', []]);
   });
 });
 

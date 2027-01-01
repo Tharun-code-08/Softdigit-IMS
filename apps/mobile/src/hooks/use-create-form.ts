@@ -25,7 +25,7 @@ export type CreateFormOptions<T extends object, B, R> = {
   start: () => T;
   /** Nothing is worth keeping yet, whatever the form has filled in or the person has chosen on the way, such as the shop. */
   isEmpty?: (values: T) => boolean;
-  /** Reads what was kept of the form. Left out: every field that it knows (`restoredValues`). */
+  /** Reads what was kept of the form, as a draft or with an unfinished save. Left out: every field that it knows (`restoredValues`). */
   restore?: (kept: unknown, start: T) => T;
   /** False for a window: it asks before what is typed is lost, and keeps no draft. */
   keepsDraft?: boolean;
@@ -136,7 +136,7 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
     if (!held) return;
     const { request, shown } = heldForm<B>(held.body);
     const { start, shownFrom } = latest.current;
-    bringBack(restoredValues(start(), shown ?? shownFrom?.(request)));
+    bringBack(shown ? readBack(shown) : restoredValues(start(), shownFrom?.(request)));
     setBack(false);
     // Once for each held save.
     // eslint-disable-next-line react-hooks/exhaustive-deps

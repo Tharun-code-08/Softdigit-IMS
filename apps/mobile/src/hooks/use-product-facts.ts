@@ -1,12 +1,14 @@
+import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import { fetchProduct, productKeys, type Product } from '@/hooks/use-products';
 import { queryClient } from '@/lib/query-client';
+import type { Facts } from '@/lib/queued-form';
 
 const AT_ONCE = 6;
 
 /**
  * The products behind a form's lines (unit, serial numbers, whether an expiry date is required), for
- * lines filled from an order or kept from before. A product that cannot be read is left out: the
- * form then asks nothing extra and the server decides.
+ * lines filled from an order or kept from before. Without an answer the copy on the phone is taken, and a
+ * product that it does not have is left out: the form then asks nothing extra and the server decides.
  */
 export async function fetchProductFacts(ids: readonly string[]): Promise<Map<string, Product>> {
   const facts = new Map<string, Product>();
@@ -17,10 +19,29 @@ export async function fetchProductFacts(ids: readonly string[]): Promise<Map<str
     try {
       facts.set(id, await queryClient.fetchQuery({ queryKey: productKeys.detail(id), queryFn: () => fetchProduct(id), staleTime: 5 * 60_000 }));
     } catch {
-      // Left out.
+      const kept = queryClient.getQueryData<Product>(productKeys.detail(id));
+      if (kept) facts.set(id, kept);
     }
     return next();
   };
   await Promise.all(Array.from({ length: AT_ONCE }, next));
   return facts;
+}
+
+/**
+ * Reads what a form is still without about the products of its lines, and hands it to `keep`, which adds it to what is known. Each
+ * is asked for once while the form is open.
+ */
+export function useMissingFacts(ids: readonly string[], keep: Dispatch<SetStateAction<Facts>>): void {
+  const missing = [...new Set(ids)].sort().join(',');
+  useEffect(() => {
+    if (!missing) return;
+    let isThere = true;
+    void fetchProductFacts(missing.split(',')).then((read) => {
+      if (isThere && read.size > 0) keep((known) => new Map([...known, ...read]));
+    });
+    return () => {
+      isThere = false;
+    };
+  }, [missing, keep]);
 }

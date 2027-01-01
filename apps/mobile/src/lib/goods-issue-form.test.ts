@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildBatchRemark, buildGiRemarks, buildUsageReason, giFormFromPayload, goodsIssueBody, goodsIssueProblem, issuedLines, issueLineErrors, linesFromSalesOrder, manualLine, stockWarning, type GiFormValues, type GiLineDraft } from './goods-issue-form';
+import type { CompanyField } from '@/lib/company-fields';
+import {
+  buildBatchRemark, buildGiRemarks, buildUsageReason, emptyIssue, giFormFromPayload, goodsIssueBody, goodsIssueProblems, hasOrderLines, isEmptyIssue, issuedLines, issueLinesAsKnown, linesFromSalesOrder, manualLine, placeOfIssued, restoredIssue,
+  sameIssueLines, stockWarning, withIssueType, withIssuingShop, withOrderLines, withSalesOrder, type GiFormValues, type GiLineDraft,
+} from './goods-issue-form';
 
 const line = (over: Partial<GiLineDraft> = {}): GiLineDraft => ({ productId: 'p1', label: 'RICE1 — Basmati', soQty: 0, batch: '', issueQty: '2', uom: 'KG', ...over });
 const values = (over: Partial<GiFormValues> = {}): GiFormValues => ({
@@ -11,8 +15,11 @@ const values = (over: Partial<GiFormValues> = {}): GiFormValues => ({
   giDate: '2026-12-18',
   notes: '',
   lines: [line()],
+  own: {},
   ...over,
 });
+const TODAY = '2026-12-18';
+const problems = (over: Partial<GiFormValues> = {}) => goodsIssueProblems(values(over), TODAY);
 const stock = new Map([['p1', 10]]);
 
 describe('the sales order fills the lines', () => {
@@ -34,39 +41,67 @@ describe('the sales order fills the lines', () => {
     expect(linesFromSalesOrder(order, true)[1]!.serialised).toBe(true);
     expect(linesFromSalesOrder(order, false)[1]!.serialised).toBe(false);
   });
+
+  it('has one line for a product that the order has twice', () => {
+    const twice = { items: [...order.items, { productId: 'p1', quantity: 2.5, shippedQty: 0, uom: 'KG' }] };
+    expect(linesFromSalesOrder(twice, false).map((l) => [l.productId, l.soQty, l.issueQty])).toEqual([['p1', 12.5, '8.5'], ['p2', 3, '0']]);
+  });
+
+  it('takes the lines of the order before away at once, and keeps what was added by hand', () => {
+    const byHand = line({ productId: 'p9' });
+    const before = values({ issueType: 'Sales Order', salesOrder: { id: 'so1', soNumber: 'SO-1' }, lines: [line({ productId: 'p5', soQty: 4 }), byHand] });
+    const chosen = withSalesOrder(before, { id: 'so2', soNumber: 'SO-2' });
+    expect(chosen).toEqual({ salesOrder: { id: 'so2', soNumber: 'SO-2' }, lines: [byHand] });
+    expect([hasOrderLines(before.lines), hasOrderLines(chosen.lines!)]).toEqual([true, false]);
+    // Scanned while the order was on its way.
+    const filled = withOrderLines({ ...before, ...chosen, lines: [byHand, line({ issueQty: '1' })] }, { ...order, shopId: 's2' }, false);
+    expect(filled.shopId).toBe('s1');
+    expect(filled.lines!.map((l) => [l.productId, l.issueQty])).toEqual([['p1', '6'], ['p2', '0'], ['p9', '2']]);
+    expect(withOrderLines(values({ shopId: '', lines: [] }), { ...order, shopId: 's2' }, false).shopId).toBe('s2');
+  });
 });
 
 describe('what must be fixed before saving, in the web’s words', () => {
   it('needs a plant, a date that is not in the future, and a reason for Others', () => {
-    expect(goodsIssueProblem(values({ shopId: '' }), '2026-12-18')).toBe('Select a plant before saving');
-    expect(goodsIssueProblem(values({ giDate: '2026-12-19' }), '2026-12-18')).toBe('Issue date cannot be in the future');
-    expect(goodsIssueProblem(values({ giDate: '' }), '2026-12-18')).toBe('Issue date cannot be in the future');
-    expect(goodsIssueProblem(values({ issueType: 'Others', otherReason: '  ' }), '2026-12-18')).toBe('Enter the other reason for this issue');
-    expect(goodsIssueProblem(values({ issueType: 'Usage' }), '2026-12-18')).toBe('Enter the usage reason for this issue');
-    expect(goodsIssueProblem(values({ issueType: 'Others', otherReason: 'Sample' }), '2026-12-18')).toBeNull();
+    expect(problems({ shopId: '', giDate: '2026-12-19' })).toEqual({ shopId: 'Select a plant before saving', giDate: 'Issue date cannot be in the future' });
+    expect(problems({ giDate: '' })).toEqual({ giDate: 'Choose a date' });
+    expect(problems({ issueType: 'Others', otherReason: '  ' })).toEqual({ otherReason: 'Enter the other reason for this issue' });
+    expect(problems({ issueType: 'Usage' })).toEqual({ otherReason: 'Enter the usage reason for this issue' });
+    expect(problems({ issueType: 'Others', otherReason: 'Sample' })).toEqual({});
   });
 
   it('needs a line with a quantity above 0', () => {
-    expect(goodsIssueProblem(values({ lines: [] }), '2026-12-18')).toBe('Add at least one line with an issue quantity greater than zero');
-    expect(goodsIssueProblem(values({ lines: [line({ issueQty: '0' })] }), '2026-12-18')).toMatch(/at least one line/);
+    expect(problems({ lines: [] })).toEqual({ lines: 'Add at least one line with an issue quantity greater than zero' });
+    expect(problems({ lines: [line({ issueQty: '0' }), line({ productId: 'p2', issueQty: '' })] }).lines).toMatch(/at least one line/);
+  });
+
+  it('marks a quantity that is no number, and serial numbers that are missing', () => {
+    expect(problems({ lines: [line({ issueQty: '0' }), line({ productId: 'p2', issueQty: '1.2.3' }), line({ productId: 'p3', serialised: true, serials: ['S1'] })] })).toEqual({
+      'lines.1.quantity': 'Enter a quantity, or 0 to leave it out',
+      'lines.2.serialNumbers': 'RICE1 — Basmati: scan 2 serials (1 so far).',
+    });
+    expect(problems({ lines: [line(), line({ productId: 'p3', issueQty: '0', serialised: true })] })).toEqual({});
   });
 
   it('warns, without refusing, when the phone shows less stock than is issued', () => {
     const over = values({ lines: [line({ issueQty: '11' })] });
-    expect(goodsIssueProblem(over, '2026-12-18')).toBeNull();
+    expect(goodsIssueProblems(over, TODAY)).toEqual({});
     expect(stockWarning(over, stock)).toBe('This phone shows 10 of RICE1 here: less than you are issuing.');
     expect(stockWarning(values({ lines: [line({ issueQty: '10' })] }), stock)).toBeNull();
     // A product whose stock is not known here is left to the server.
     expect(stockWarning(values({ lines: [line({ productId: 'p9' })] }), stock)).toBeNull();
   });
 
-  it('puts the server’s field messages on the line that was sent', () => {
-    expect(issueLineErrors({ 'items.0.quantity': 'Too many', giDate: 'Late' }, [line({ productId: 'p0', issueQty: '0' }), line()])).toEqual({ p1: { quantity: 'Too many' } });
+  it('finds the line the server means, which counts only those that were sent', () => {
+    const lines = [line({ productId: 'p0', issueQty: '0' }), line(), line({ productId: 'p2', issueQty: '' }), line({ productId: 'p3' })];
+    expect([placeOfIssued(lines, 0), placeOfIssued(lines, 1), placeOfIssued(lines, 5)]).toEqual([1, 3, 5]);
   });
 
   it('writes the usage reason and fills the form again from a queued request', () => {
-    expect(buildUsageReason(new Date(2027, 0, 5, 14, 7))).toBe('Usage of the stock on 05/01/2027 and 02:07 PM');
-    expect(goodsIssueBody(values({ issueType: 'Usage', otherReason: 'Used' }))).toMatchObject({ issueType: 'Usage', otherReason: 'Used' });
+    // By the clocks of the company, which is in India here.
+    expect(buildUsageReason(new Date('2027-01-05T08:37:00Z'))).toBe('Usage of the stock on 05/01/2027 and 02:07 PM');
+    expect(buildUsageReason(new Date('2027-01-04T19:00:00Z'))).toBe('Usage of the stock on 05/01/2027 and 12:30 AM');
+    expect(goodsIssueBody(values({ issueType: 'Usage', otherReason: 'Used' }), [])).toMatchObject({ issueType: 'Usage', otherReason: 'Used' });
     expect(giFormFromPayload({ shopId: 's1', giDate: '2027-01-01', issueType: 'Damage', items: [{ productId: 'p1', quantity: 2, uom: 'KG' }] })).toMatchObject({ issueType: 'Damage', lines: [{ productId: 'p1', issueQty: '2' }] });
   });
 
@@ -75,9 +110,51 @@ describe('what must be fixed before saving, in the web’s words', () => {
   });
 });
 
+describe('the form of an issue', () => {
+  const start = emptyIssue('home', TODAY, 'Sales Order');
+
+  it('comes back from the draft of an older version of the app, which had other names', () => {
+    const older = { issueReason: 'Damage', remarks: 'Wet', shopId: 's1', giDate: '2026-12-17', lines: [{ productId: 'p1', label: 'RICE1 — Basmati', quantity: '3', uom: 'KG' }], idempotencyKey: 'm-1' };
+    const back = restoredIssue(older, start);
+    expect(back).toMatchObject({ issueType: 'Damage', notes: 'Wet', shopId: 's1', giDate: '2026-12-17', salesOrder: null, own: {} });
+    expect(back.lines[0]).toMatchObject({ issueQty: '3', soQty: 0, batch: '', serials: [] });
+    expect(back).not.toHaveProperty('idempotencyKey');
+    expect(restoredIssue({ issueType: 'Something else' }, start)).toMatchObject({ issueType: 'Sales Order', shopId: 'home', giDate: TODAY });
+  });
+
+  it('is worth keeping once something is typed, and not for the reason that it has filled in', () => {
+    expect([isEmptyIssue(start), isEmptyIssue(emptyIssue('home', TODAY, 'Usage'))]).toEqual([true, true]);
+    for (const more of [{ notes: 'x' }, { lines: [line()] }, { issueType: 'Others' as const, otherReason: 'x' }, { own: { grade: 'a' } }]) expect(isEmptyIssue({ ...start, ...more })).toBe(false);
+    expect(isEmptyIssue({ ...start, notes: 'x' }, { isCorrection: true })).toBe(true);
+  });
+
+  it('leaves the order with another kind of issue, and fills in the reason for Usage once', () => {
+    const order = { id: 'so1', soNumber: 'SO-12' };
+    expect(withIssueType(values({ issueType: 'Sales Order', salesOrder: order }), 'Sales Order').salesOrder).toBe(order);
+    expect(withIssueType(values({ issueType: 'Sales Order', salesOrder: order }), 'Damage')).toEqual({ issueType: 'Damage', salesOrder: null, otherReason: '' });
+    expect(withIssueType(values(), 'Usage').otherReason).toMatch(/^Usage of the stock on /);
+    expect(withIssueType(values({ otherReason: 'For the kitchen' }), 'Usage').otherReason).toBe('For the kitchen');
+  });
+
+  it('keeps nothing in another shop that belongs to the one before', () => {
+    const byHand = line({ productId: 'p2', serialised: true, serials: ['S1', 'S2'] });
+    const filled = values({ issueType: 'Sales Order', salesOrder: { id: 'so1', soNumber: 'SO-12' }, storageLocation: { id: 'l1', name: 'Rack A' }, lines: [line({ soQty: 6 }), byHand] });
+    expect(withIssuingShop(filled, 's2')).toEqual({ shopId: 's2', storageLocation: null, salesOrder: null, lines: [{ ...byHand, serials: [] }] });
+    expect(withIssuingShop(values(), 's2').lines).toHaveLength(1);
+  });
+
+  it('names the lines of a document that had only numbers, and that is nothing typed', () => {
+    const facts = new Map([['p1', { productCode: 'RICE1', description: 'Basmati', uom: 'KG', isSerialised: true }]]);
+    const unnamed = [line({ label: 'Product', uom: '' })];
+    const known = issueLinesAsKnown(unnamed, facts, true);
+    expect(known[0]).toMatchObject({ label: 'RICE1 — Basmati', uom: 'KG', serialised: true });
+    expect([sameIssueLines(unnamed, known), sameIssueLines(unnamed, [line({ issueQty: '5' })])]).toEqual([true, false]);
+  });
+});
+
 describe('the issue sent to the server', () => {
   it('sends the type, date, plant and the lines with a quantity', () => {
-    const body = goodsIssueBody(values({ lines: [line(), line({ productId: 'p2', issueQty: '0' })] }));
+    const body = goodsIssueBody(values({ lines: [line(), line({ productId: 'p2', issueQty: '0' })] }), []);
     expect(body).toEqual({ giDate: '2026-12-18', shopId: 's1', issueType: 'Production', items: [{ productId: 'p1', quantity: 2, uom: 'KG' }] });
   });
 
@@ -88,19 +165,31 @@ describe('the issue sent to the server', () => {
       notes: 'Urgent',
       storageLocation: { id: 'l1', name: 'Rack A' },
       lines: [line({ batch: 'B-17' })],
-    }));
+    }), []);
     expect(body.remarks).toBe('Reference: SO-12\nUrgent\nStorage: Rack A\nBatch: RICE1 B-17');
   });
 
   it('keeps the other reason only for Others, and a reference only for a Sales Order', () => {
-    expect(goodsIssueBody(values({ issueType: 'Others', otherReason: ' Sample ' }))).toMatchObject({ issueType: 'Others', otherReason: 'Sample' });
-    expect(goodsIssueBody(values({ issueType: 'Damage', otherReason: 'stale' }))).not.toHaveProperty('otherReason');
-    expect(goodsIssueBody(values({ issueType: 'Damage', salesOrder: { id: 'so1', soNumber: 'SO-12' } })).remarks).toBeUndefined();
+    expect(goodsIssueBody(values({ issueType: 'Others', otherReason: ' Sample ' }), [])).toMatchObject({ issueType: 'Others', otherReason: 'Sample' });
+    expect(goodsIssueBody(values({ issueType: 'Damage', otherReason: 'stale' }), [])).not.toHaveProperty('otherReason');
+    expect(goodsIssueBody(values({ issueType: 'Damage', salesOrder: { id: 'so1', soNumber: 'SO-12' } }), []).remarks).toBeUndefined();
   });
 
   it('names the serials that leave on a serial-numbered line', () => {
-    const body = goodsIssueBody(values({ lines: [line({ serialised: true, serials: ['S1', 'S2'] })] }));
+    const body = goodsIssueBody(values({ lines: [line({ serialised: true, serials: ['S1', 'S2'] })] }), []);
     expect(body.items[0]).toEqual({ productId: 'p1', quantity: 2, uom: 'KG', serialNumbers: ['S1', 'S2'] });
+  });
+
+  it('is written as an earlier build wrote it, or the queue would not know a document that it holds', () => {
+    expect(JSON.stringify(goodsIssueBody(values({ issueType: 'Usage', otherReason: 'Kitchen', notes: 'Urgent' }), []))).toBe(
+      '{"giDate":"2026-12-18","shopId":"s1","issueType":"Usage","otherReason":"Kitchen","remarks":"Urgent","items":[{"productId":"p1","quantity":2,"uom":"KG"}]}',
+    );
+  });
+
+  it('carries the company’s own fields, and gives them back from a queued request', () => {
+    const own: CompanyField[] = [{ fieldKey: 'grade', label: 'Grade', fieldType: 'text', required: true, sortOrder: 0, writable: true }];
+    const body = goodsIssueBody(values({ own: { grade: 'a' } }), own);
+    expect([body.customFields, giFormFromPayload(body).own]).toEqual([{ grade: 'a' }, { grade: 'a' }]);
   });
 
   it('builds the remarks pieces on their own', () => {

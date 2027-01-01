@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSheetHtml, LABEL_SIZES, qrSide, type LabelOptions, type LabelSizeKey, type QueueEntry } from './labelSheet';
 
 const queue = [{ product: { id: 'p1', productCode: 'RICE-5', description: 'Rice <5 kg>', sellingPrice: 320 }, quantity: 2 }] as unknown as QueueEntry[];
-const options: LabelOptions = { size: 'small', code: 'barcode', showName: true, showBarcode: true, showPrice: true, showSku: false };
+const options: LabelOptions = { size: 'small', code: 'barcode', showName: true, showBarcode: true, showPrice: true, showMrp: true, showSku: false };
 const sheet = (change: Partial<LabelOptions> = {}) => buildSheetHtml(queue, { p1: 'data:image/png;base64,AAAA' }, { ...options, ...change }, (value) => `Rs ${value}`);
 const count = (html: string, part: string) => html.split(part).length - 1;
 
@@ -30,6 +30,14 @@ describe('a label sheet', () => {
       expect(html).not.toContain('<div class="label qr">');
       expect(count(html, '>RICE-5<')).toBe(2);
     }
+  });
+
+  it('prints the MRP of products that have one, unless it is switched off', () => {
+    const packed = [{ product: { ...queue[0].product, mrp: 340 }, quantity: 1 }];
+    const html = (change: Partial<LabelOptions>) => buildSheetHtml(packed, {}, { ...options, ...change }, (value) => `Rs ${value}`);
+    expect(count(html({}), 'MRP Rs 340 (incl. of all taxes)')).toBe(1);
+    expect(html({ showMrp: false })).not.toContain('MRP');
+    expect(sheet()).not.toContain('MRP');
   });
 
   it('fits a full page of labels inside the A4 Android prints on, 296.9 mm high', () => {
