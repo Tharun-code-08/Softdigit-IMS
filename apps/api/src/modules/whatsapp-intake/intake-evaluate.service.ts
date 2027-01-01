@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InvoiceStatus, WhatsAppIntakeDocType } from '@prisma/client';
 import { isValidGstin } from '../../common/utils/gstin';
+import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 import { PrismaService } from '../../prisma/prisma.service';
 import { supplierInvoiceKey } from '../supplier-bills/supplier-bill-lines';
 import { UNIT_FACTS, inStockUnit, unitQuestion } from '../units/stock-unit';
@@ -55,8 +56,6 @@ type Context = { companyId: string; shopId: string | null; senderCustomerId: str
 /** "10", or "2 Box = 24 pcs" where the stock goes up by another figure than the bill shows. */
 const amountText = (line: { quantity: number | null; unit?: string | null }, match: PurchaseBillMatches['lines'][number]): string =>
   match.stockQuantity !== undefined && match.stockQuantity !== line.quantity ? `${line.quantity} ${line.unit ?? ''} = ${match.stockQuantity}` : `${line.quantity}`;
-
-const money = (v: unknown) => Number(v ?? 0);
 
 /**
  * Matches what was read to this workspace's records and checks it: totals and tax, duplicates, open balances,
@@ -181,10 +180,10 @@ export class IntakeEvaluateService {
     }
     if (!customer.id) issues.push({ code: 'customer_unmatched', severity: 'error', message: `Pick the customer who paid${data.payer.name ? ` ("${data.payer.name}")` : ''}.` });
 
-    const open = (inv: { totalValue: unknown; paidValue: unknown }) => Math.round((money(inv.totalValue) - money(inv.paidValue)) * 100) / 100;
+    const open = (inv: Parameters<typeof invoiceOpenBalance>[0]) => invoiceOpenBalance(inv).toNumber();
     let invoice: PaymentMatches['invoice'] = null;
     let suggestions: PaymentMatches['invoiceSuggestions'] = [];
-    const select = { id: true, invoiceNumber: true, customerId: true, status: true, totalValue: true, paidValue: true, shopId: true } as const;
+    const select = { id: true, invoiceNumber: true, customerId: true, status: true, totalValue: true, paidValue: true, creditedValue: true, shopId: true } as const;
     const wanted = manual.invoiceId
       ? await this.prisma.invoiceHeader.findFirst({ where: { id: manual.invoiceId, shop: { companyId: ctx.companyId } }, select })
       : data.invoiceNumber

@@ -2,8 +2,8 @@ import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AI_VISION } from '../ai/provider/ai-provider.token';
 import type { VisionAi } from '../ai/provider/ai-provider.factory';
-import type { AiAttachment, AiCallUsage } from '../ai/provider/ai-provider.interface';
-import { EFFORTS, type Effort } from '../ai/provider/claude-messages';
+import { modelRefused, PDFS_NOT_READ, type AiAttachment, type AiCallUsage } from '../ai/provider/ai-provider.interface';
+import { effortFrom, type Effort } from '../ai/provider/claude-messages';
 import { isPriced } from '../ai/usage/model-cost';
 import { prepareImages, type ImageLimits, type IncomingFile, type PreparedImage } from './image-prep';
 import { READING_SYSTEM_PROMPT, readingUserMessage } from './reading.prompt';
@@ -13,9 +13,10 @@ export type ReadOutcome =
   | { ok: true; parsed: ParsedReading; model: string }
   /**
    * unavailable: not set up or no price. unreadable: no usable answer. too_long: the answer was cut off (too many
-   * lines for one reading). blocked: the model declined. `message` is what the person is told.
+   * lines for one reading). blocked: the model declined. input: a file the model does not take. `message` is what the
+   * person is told.
    */
-  | { ok: false; reason: 'unavailable' | 'unreadable' | 'too_long' | 'blocked'; message: string };
+  | { ok: false; reason: 'unavailable' | 'unreadable' | 'too_long' | 'blocked' | 'input'; message: string };
 
 export type ReadOptions = {
   /** Called for every provider call (the caller bills it against the person's allowance and the company's limits). */
@@ -41,14 +42,16 @@ const PICK_SCHEMA = {
 
 export type PickItem = { line: number; written: string; english: string; candidates: string[] };
 
+const NOT_AVAILABLE = 'Reading photos is not available right now. Please type the details, or try again later.';
+
 const DEFAULTS = { maxTokens: 16_000, timeoutMs: 120_000, maxImages: 4, maxImageBytes: 12 * 1024 * 1024, retryMs: 1_500 };
 
 /**
  * Reads photos of notes, bills and lists: one call to the vision model with no tools, its answer forced into the
  * reading schema. Matching to the workspace's records, drafting and saving are done by the callers, in code.
  *
- * Settings (all optional): AI_READING_MODEL (default AI_VISION_MODEL), AI_READING_EFFORT (high), AI_READING_MAX_TOKENS,
- * AI_READING_TIMEOUT_MS, AI_READING_MAX_IMAGES, AI_READING_MAX_IMAGE_BYTES.
+ * Settings (all optional): AI_READING_MODEL (default AI_VISION_MODEL), AI_READING_EFFORT (see `effort`),
+ * AI_READING_MAX_TOKENS, AI_READING_TIMEOUT_MS, AI_READING_MAX_IMAGES, AI_READING_MAX_IMAGE_BYTES.
  */
 @Injectable()
 export class ReadingService {
@@ -70,6 +73,12 @@ export class ReadingService {
     return Boolean(this.vision?.provider.isConfigured() && this.vision.provider.supportsAttachments && model && isPriced(model));
   }
 
+  /** Whether the model that reads takes PDFs as well as photos. */
+  readsPdfs(): boolean {
+    const model = this.model();
+    return Boolean(model && (this.vision?.provider.readsPdfs?.(model) ?? true));
+  }
+
   limits(): ImageLimits {
     return {
       maxFiles: this.number('AI_READING_MAX_IMAGES', DEFAULTS.maxImages),
@@ -84,9 +93,12 @@ export class ReadingService {
   async read(images: AiAttachment[], note: string, options: ReadOptions = {}): Promise<ReadOutcome> {
     const model = this.model();
     if (!this.vision || !model || !this.available()) {
-      return { ok: false, reason: 'unavailable', message: 'Reading photos is not available right now. Please type the details, or try again later.' };
+      return { ok: false, reason: 'unavailable', message: NOT_AVAILABLE };
     }
+    // The pages are one paper: with one of them a PDF the model refuses, the rest would be read as if it were all.
+    if (images.some((a) => a.kind === 'pdf') && !this.readsPdfs()) return { ok: false, reason: 'input', message: PDFS_NOT_READ };
     const provider = this.vision.provider;
+    const effort = this.effort();
     const request = (): Parameters<typeof provider.runConversation>[0] => ({
         model,
         system: READING_SYSTEM_PROMPT,
@@ -99,7 +111,7 @@ export class ReadingService {
         // Only what the provider needs: not the stored copy of the image.
         attachments: images.map((a) => ({ kind: a.kind, mediaType: a.mediaType, data: a.data, name: a.name })),
         responseSchema: READING_JSON_SCHEMA,
-        effort: this.effort(),
+        ...(effort ? { effort } : {}),
         timeoutMs: this.number('AI_READING_TIMEOUT_MS', DEFAULTS.timeoutMs),
         ...(options.onUsage ? { onUsage: options.onUsage } : {}),
         ...(options.signal ? { signal: options.signal } : {}),
@@ -114,6 +126,10 @@ export class ReadingService {
         // A budget stop or an abort belongs to the caller.
         if (err instanceof Error && (err.name === 'TurnBudgetExceeded' || err.name === 'AbortError')) throw err;
         this.logger.error(`Reading failed (try ${attempt}): ${err instanceof Error ? err.message : String(err)}`);
+        if (modelRefused(err)) {
+          this.logger.error(`The reading model ${model} is refused: set another one (AI_READING_MODEL, AI_VISION_MODEL) or give this server the right to it`);
+          return { ok: false, reason: 'unavailable', message: NOT_AVAILABLE };
+        }
         if (attempt >= 2) return { ok: false, reason: 'unavailable', message: 'I could not read the photo just now. Please try again in a minute.' };
         await new Promise((resolve) => setTimeout(resolve, this.number('AI_READING_RETRY_MS', DEFAULTS.retryMs)));
       }
@@ -172,9 +188,9 @@ export class ReadingService {
     return picks;
   }
 
-  private effort(): Effort {
-    const raw = this.config.get<string>('AI_READING_EFFORT')?.trim().toLowerCase();
-    return (EFFORTS as readonly string[]).includes(raw ?? '') ? (raw as Effort) : 'high';
+  /** AI_READING_EFFORT. Not set: high for Claude, and nothing for the models read through Converse, which keep their own. */
+  private effort(): Effort | null {
+    return effortFrom(this.config.get<string>('AI_READING_EFFORT')) ?? (this.vision?.provider.name === 'bedrock-converse' ? null : 'high');
   }
 
   private number(key: string, fallback: number): number {

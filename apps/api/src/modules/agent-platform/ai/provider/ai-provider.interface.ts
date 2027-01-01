@@ -98,6 +98,22 @@ export function isAbort(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.name === 'APIUserAbortError');
 }
 
+/** What the person is told about a PDF when the model in use takes none: waiting does not help, a photo does. */
+export const PDFS_NOT_READ = 'PDFs cannot be read right now. Take a photo of the page.';
+
+/**
+ * Whether the provider refuses the model itself: it has been ended, its name is not known, or this server has no right to
+ * it. Every call then fails until the settings change, so it is not tried again. AWS's client names the error, the Claude
+ * one gives its status.
+ */
+export function modelRefused(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'ResourceNotFoundException' || error.name === 'AccessDeniedException') return true;
+  if (error.name === 'ValidationException') return /model identifier is invalid/i.test(error.message);
+  const { status } = error as { status?: unknown };
+  return status === 403 || status === 404;
+}
+
 /** What one provider call used. `inputTokens` is the uncached remainder only; cache tokens are counted apart. */
 export type AiCallUsage = {
   model: string;
@@ -140,6 +156,8 @@ export interface AiProvider {
   readonly name: string;
   /** Can read photos and PDFs (`request.attachments`). */
   readonly supportsAttachments?: boolean;
+  /** Whether this model takes PDFs, and not photos only. Left out: every model of the provider does. */
+  readsPdfs?(model: string): boolean;
   /** Streams text through `request.onText`. */
   readonly supportsStreaming?: boolean;
   isConfigured(): boolean;

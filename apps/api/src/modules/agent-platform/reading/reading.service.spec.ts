@@ -32,19 +32,20 @@ const result = (over: Partial<AiConversationResult> = {}): AiConversationResult 
   ...over,
 });
 
-function build(steps: Array<AiConversationResult | Error>, env: Record<string, string> = {}) {
+function build(steps: Array<AiConversationResult | Error>, env: Record<string, string> = {}, over: Partial<AiProvider> = {}) {
   const queue = [...steps];
   const run = jest.fn(async (_request: AiConversationRequest) => {
     const next = queue.shift();
     if (next instanceof Error) throw next;
     return next ?? result();
   });
-  const provider = { name: 'anthropic', isConfigured: () => true, supportsAttachments: true, runConversation: run } as unknown as AiProvider;
+  const provider = { name: 'anthropic', isConfigured: () => true, supportsAttachments: true, runConversation: run, ...over } as unknown as AiProvider;
   const vision: VisionAi = { provider, model: 'claude-opus-5-5' };
   return { service: new ReadingService(config({ AI_READING_RETRY_MS: '1', ...env }), vision), run };
 }
 
 const image: AiAttachment = { kind: 'image', mediaType: 'image/jpeg', data: 'AAAA', name: 'note.jpg' };
+const pdf: AiAttachment = { kind: 'pdf', mediaType: 'application/pdf', data: 'JVBERg==', name: 'bill.pdf' };
 
 describe('ReadingService.read', () => {
   it('asks once, with the schema, the effort and no tools, and returns the parsed reading', async () => {
@@ -66,6 +67,51 @@ describe('ReadingService.read', () => {
     const down = build([new Error('timeout'), new Error('still down')]);
     expect(await down.service.read([image], '')).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/try again in a minute/) });
     expect(down.run).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not try a refused model again, and does not say that a minute helps', async () => {
+    const refusals = [
+      Object.assign(new Error('This model version has reached the end of its life.'), { name: 'ResourceNotFoundException' }),
+      Object.assign(new Error('not authorized to perform: bedrock:InvokeModel'), { name: 'AccessDeniedException' }),
+      Object.assign(new Error('The provided model identifier is invalid.'), { name: 'ValidationException' }),
+      Object.assign(new Error('404 model not found'), { status: 404 }),
+    ];
+    for (const refusal of refusals) {
+      const { service, run } = build([refusal]);
+      const out = await service.read([image], '');
+      expect(out).toMatchObject({ ok: false, reason: 'unavailable', message: expect.stringMatching(/not available right now/) });
+      expect(out).not.toMatchObject({ message: expect.stringMatching(/in a minute/) });
+      expect(run).toHaveBeenCalledTimes(1);
+    }
+    // Another fault of the same name, or the provider's own trouble, is tried again as before.
+    for (const passing of [Object.assign(new Error('Input is too long'), { name: 'ValidationException' }), Object.assign(new Error('503'), { status: 503 })]) {
+      const { service, run } = build([passing, result()]);
+      expect(await service.read([image], '')).toMatchObject({ ok: true });
+      expect(run).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('says that a PDF cannot be read, and calls nothing, when the model takes photos only', async () => {
+    const photosOnly = build([], { AI_READING_MODEL: 'in.moonshotai.kimi-k3.1' }, { readsPdfs: (model) => !model.includes('kimi') });
+    for (const pages of [[pdf], [image, pdf]]) {
+      expect(await photosOnly.service.read(pages, '')).toEqual({ ok: false, reason: 'input', message: 'PDFs cannot be read right now. Take a photo of the page.' });
+    }
+    expect(photosOnly.run).not.toHaveBeenCalled();
+    expect(await photosOnly.service.read([image], '')).toMatchObject({ ok: true });
+
+    const both = build([result()]);
+    expect(await both.service.read([pdf], '')).toMatchObject({ ok: true });
+    expect([photosOnly.service.readsPdfs(), both.service.readsPdfs()]).toEqual([false, true]);
+  });
+
+  it('leaves the effort to a model read through Converse until the setting names one', async () => {
+    const asked = async (env: Record<string, string>) => {
+      const { service, run } = build([result()], env, { name: 'bedrock-converse' });
+      await service.read([image], '');
+      return run.mock.calls[0]![0];
+    };
+    expect(await asked({})).not.toHaveProperty('effort');
+    expect(await asked({ AI_READING_EFFORT: 'medium' })).toMatchObject({ effort: 'medium' });
   });
 
   it('never retries a budget stop or an abort: they belong to the caller', async () => {

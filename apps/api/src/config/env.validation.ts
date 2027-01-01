@@ -332,16 +332,18 @@ export const envValidationSchema = Joi.object({
   AI_FALLBACK_PROVIDER: Joi.string().trim().lowercase().valid('anthropic').empty('').optional(),
   AI_FALLBACK_MODEL: Joi.string().trim().empty('').optional(),
   /**
-   * Who reads photos and PDFs attached in Ask AI (AI-3): bedrock (Claude in Amazon Bedrock, for production) or
-   * anthropic (local testing only: refused unless NODE_ENV is development or test). Unset = attachments are not read.
+   * Who reads photos and PDFs attached in Ask AI (AI-3): kimi (photos only), nova or bedrock (Claude), all three in
+   * Amazon Bedrock, for production; or anthropic (local testing only: refused unless NODE_ENV is development or test).
+   * Unset = attachments are not read.
    */
   AI_VISION_PROVIDER: Joi.string().trim().lowercase().valid('kimi', 'nova', 'bedrock', 'anthropic').empty('').optional(),
   /** Model for photos and PDFs; defaults to in.moonshotai.kimi-k3 (kimi), apac.amazon.nova-pro-v1:0 (nova), anthropic.claude-opus-5-5 (bedrock), claude-opus-5-5 (anthropic). */
   AI_VISION_MODEL: Joi.string().trim().empty('').optional(),
   /**
    * Reading photos of notes, bills and lists (all optional). AI_READING_MODEL defaults to AI_VISION_MODEL; effort
-   * defaults to high; at most AI_READING_MAX_IMAGES photos of AI_READING_MAX_IMAGE_BYTES each per message; the photos
-   * are kept privately for AI_READING_RETENTION_DAYS and then deleted (the text reading stays).
+   * defaults to high for Claude and to the model's own (the highest) for Kimi; at most AI_READING_MAX_IMAGES photos of
+   * AI_READING_MAX_IMAGE_BYTES each per message; the photos are kept privately for AI_READING_RETENTION_DAYS and then
+   * deleted (the text reading stays).
    */
   AI_READING_MODEL: Joi.string().trim().empty('').optional(),
   AI_READING_EFFORT: Joi.string().trim().lowercase().valid('low', 'medium', 'high', 'xhigh', 'max').empty('').optional(),
