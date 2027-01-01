@@ -43,7 +43,7 @@ describe('the deal page', () => {
   });
 
   it('tells a colleague who is named in a comment', async () => {
-    answerGet(api.get, { ...answers(), [`/crm/shops/${SHOP.id}/staff`]: [{ id: ME, name: 'Priya S' }, { id: 'u-arun', name: 'Arun M' }] });
+    answerGet(api.get, { ...answers(), '/crm/deals/d-chairs/comments/people': [{ id: ME, name: 'Priya S' }, { id: 'u-arun', name: 'Arun M' }] });
     open();
     await loaded();
     const field = await screen.findByPlaceholderText(/Type @ to tell a colleague/);

@@ -238,7 +238,11 @@ export class TenantBackupService {
     const from = String(payload.company.id ?? '');
     const deleted = from ? await TenantContext.runWithSystemAccess(async () => {
       const marks = await copyErasures(this.prisma, from);
-      return marks && { marks, values: new Set((await erasedAmong(this.prisma, from, (payload.crmContactPoints ?? []).map((row) => String(row.value)))).keys()) };
+      if (!marks) return null;
+      // Somebody who was deleted before the file was made, and is in it, came back by themselves since.
+      const madeAt = payload.exportedAt ? new Date(payload.exportedAt) : new Date(0);
+      const erased = await erasedAmong(this.prisma, from, (payload.crmContactPoints ?? []).map((row) => String(row.value)));
+      return { marks, values: new Set([...erased].filter(([, at]) => at > madeAt).map(([value]) => value)) };
     }) : null;
     const wanted = deleted ? withoutErased(payload, deleted.values) : payload;
     await this.prisma.$transaction(async (tx) => {
