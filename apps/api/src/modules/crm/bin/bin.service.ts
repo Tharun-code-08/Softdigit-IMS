@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditAction, CrmAiState, CrmStageKind, CrmStatusKind, Prisma, type CrmAutomationRun } from '@prisma/client';
+import { AuditAction, CrmAiState, CrmSetupState, CrmStageKind, CrmStatusKind, Prisma, type CrmAutomationRun } from '@prisma/client';
 import { leaveComments } from '../../../common/record-comments/commented';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -156,6 +156,44 @@ export class BinService {
     const found = await tx.crmAutomationRun.findMany({ where: open, orderBy: { id: 'asc' }, select: { id: true } });
     for (const { id } of found) await tx.$queryRaw`SELECT 1 FROM crm_automation_runs WHERE id = ${id}::uuid FOR UPDATE`;
     return tx.crmAutomationRun.findMany({ where: { ...open, id: { in: found.map((one) => one.id) } } });
+  }
+
+  // ── old closed leads, for a shop that wants it ────────────────────────────
+
+  /**
+   * Puts leads into the Bin that were closed long ago and never bought anything, after as many months as the company chose.
+   * Through the Bin, so that a mistake can be taken back for 30 days. Nothing while the company has not chosen.
+   */
+  async cleanUp(now = new Date()): Promise<number> {
+    const setups = await TenantContext.runWithSystemAccess(() => this.prisma.crmSetupVersion.findMany({ where: { state: CrmSetupState.PUBLISHED }, orderBy: [{ companyId: 'asc' }, { version: 'desc' }], distinct: ['companyId'], select: { companyId: true, document: true } }));
+    let binnedNow = 0;
+    for (const { companyId, document } of setups) {
+      // Only this one choice is read: an odd document of one company must not stop the others.
+      const months = (document as { cleanup?: { closedLeadMonths?: unknown } } | null)?.cleanup?.closedLeadMonths;
+      if (typeof months !== 'number' || months < 6) continue;
+      const before = new Date(now);
+      before.setUTCMonth(before.getUTCMonth() - months);
+      const old: Prisma.CrmLeadWhereInput = {
+        companyId, deletedAt: null, statusKind: CrmStatusKind.CLOSED, statusAt: { lt: before }, convertedAt: null,
+        // Nothing was sold or is being sold, and nobody is still at work on it.
+        deals: { none: { stageKind: { in: [CrmStageKind.OPEN, CrmStageKind.WON] } } }, activities: { none: { type: 'FOLLOW_UP', doneAt: null } }, tasks: { none: { doneAt: null } },
+      };
+      binnedNow += await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
+        let count = 0;
+        for (const { id } of await this.prisma.crmLead.findMany({ where: old, orderBy: { statusAt: 'asc' }, take: AT_ONCE, select: { id: true } })) {
+          count += await this.tried(id, () => this.prisma.$transaction(async (tx) => {
+            await tx.$queryRaw`SELECT 1 FROM crm_leads WHERE id = ${id}::uuid FOR UPDATE`;
+            const lead = await tx.crmLead.findFirst({ where: { ...old, id } });
+            if (!lead) return false;
+            await tx.crmLead.update({ where: { id }, data: { deletedAt: now, deletedById: null, aiDueAt: null } });
+            await addEvent(tx, lead, 'DELETED', null, { rule: `Closed more than ${months} months ago` });
+            return true;
+          }));
+        }
+        return count;
+      });
+    }
+    return binnedNow;
   }
 
   // ── after 30 days ─────────────────────────────────────────────────────────

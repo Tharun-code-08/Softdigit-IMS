@@ -8,6 +8,7 @@ import { CareController } from '../src/modules/crm/care/care.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { SavedReportsController } from '../src/modules/crm/report-builder/saved-reports.controller';
 import { InsightsController } from '../src/modules/crm/insights/insights.controller';
+import { ErasureController } from '../src/modules/crm/erasure/erasure.controller';
 import { EmailController } from '../src/modules/crm/email/email.controller';
 import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
@@ -150,6 +151,8 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
     expect(routesOf(TasksController).sort()).toEqual(TASK_ROUTES);
     expect(routesOf(EmailController).sort()).toEqual(EMAIL_ROUTES);
+    // Only the Owner. Tested in crm-erasure.
+    expect(routesOf(ErasureController).sort()).toEqual(['GET erasures', 'GET people/:id/erase', 'POST people/:id/erase']);
     // Tested in crm-import-more.
     expect(routesOf(ListExportsController).sort()).toEqual(['GET deals/export', 'GET people/export']);
     // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.

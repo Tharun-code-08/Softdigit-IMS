@@ -2,10 +2,14 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { repointComments } from '../../common/record-comments/repoint';
 import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
+import { TenantContext } from '../../common/tenant/tenant-context';
 import { gunzipSync, gzipSync } from 'zlib';
 import { PrismaService } from '../../prisma/prisma.service';
 import { BACKUP_SCHEMA_VERSION, type DryRunReport, type TenantBackupPayload } from './backup.constants';
 import { decryptBackup, encryptBackup, isEncryptedBackup, type BackupKeyRing } from './backup-crypto';
+import { copyErasures, withoutErased } from './crm-backup-more';
+import { ERASURE_SALT, erasedAmong } from '../crm/erasure/erased-points';
 import { crmListsAreValid, crmRows, exportCrm, restoreCrm } from './crm-backup';
 import { protectExport } from './export-policy';
 
@@ -229,10 +233,26 @@ export class TenantBackupService {
       throw new BadRequestException('Restore requires an isolated inactive and empty recovery target; active tenant replacement is prohibited');
     }
     let processed = 0;
+    // Whoever had their data deleted after the file was made does not come back with it. Their marks are kept by the
+    // workspace the file is from, which is another company for the database's own rules.
+    const from = String(payload.company.id ?? '');
+    const deleted = from ? await TenantContext.runWithSystemAccess(async () => {
+      const marks = await copyErasures(this.prisma, from);
+      return marks && { marks, values: new Set((await erasedAmong(this.prisma, from, (payload.crmContactPoints ?? []).map((row) => String(row.value)))).keys()) };
+    }) : null;
+    const wanted = deleted ? withoutErased(payload, deleted.values) : payload;
     await this.prisma.$transaction(async (tx) => {
-      processed = await this.applyTenantReplaceTx(tx, companyId, payload, userId);
+      processed = await this.applyTenantReplaceTx(tx, companyId, wanted, userId);
+      if (deleted) await this.keepErasures(tx, companyId, deleted.marks);
     }, { timeout: 120_000 });
     return { recordsProcessed: processed };
+  }
+
+  private async keepErasures(tx: Prisma.TransactionClient, companyId: string, { salt, erasures, points }: NonNullable<Awaited<ReturnType<typeof copyErasures>>>): Promise<void> {
+    const ids = new Map(erasures.map((row) => [String(row.id), randomUUID() as string]));
+    await tx.companySetting.createMany({ data: [{ companyId, key: ERASURE_SALT, value: salt }], skipDuplicates: true });
+    await tx.crmErasure.createMany({ data: erasures.map((row) => ({ id: ids.get(String(row.id))!, companyId, askedBy: String(row.askedBy), removed: row.removed as Prisma.InputJsonValue, createdAt: row.createdAt as Date })) });
+    await tx.crmErasedPoint.createMany({ data: points.map((row) => ({ companyId, erasureId: ids.get(String(row.erasureId))!, hash: String(row.hash), createdAt: row.createdAt as Date })) });
   }
 
   private async applyTenantReplaceTx(

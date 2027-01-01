@@ -15,6 +15,7 @@ import { ChangePerson } from './forms';
 import { SalesParts, ServiceParts, inShort } from './Parts';
 
 const EmailDialog = lazy(() => import('../email/EmailDialog'));
+const ErasePerson = lazy(() => import('./ErasePerson'));
 
 /** The page of one person: who they are, and everything the shop has with them. */
 export default function PersonView({ id }: { id: string }) {
@@ -30,6 +31,7 @@ function View({ person }: { person: PersonDetail }) {
   const navigate = useNavigate();
   const [changing, setChanging] = useState(false);
   const [mailing, setMailing] = useState(false);
+  const [erasing, setErasing] = useState(false);
   const { name, phone, email, city, organisation } = person;
   const addLead = () => navigate('/crm/leads/new', { state: { person: { id: person.id, shop: person.shop, name, phone: phone ?? '', email: email ?? '', organisation: organisation?.name ?? '', city: city ?? '' } } });
   return (
@@ -58,9 +60,11 @@ function View({ person }: { person: PersonDetail }) {
           </Panel>
           {person.knownElsewhere ? <Notice title="Already known in the company">Another shop has a contact with this number. Details stay with that shop.</Notice> : null}
           <ServiceParts parts={person.parts} />
+          {access.owner ? <Button type="button" size="sm" variant="ghost" onClick={() => setErasing(true)}>Delete this person's data</Button> : null}
         </div>
       </div>
       {changing ? <ChangePerson person={person} onClose={() => setChanging(false)} /> : null}
+      {erasing ? <Suspense fallback={null}><ErasePerson id={person.id} name={name} onClose={() => setErasing(false)} /></Suspense> : null}
       {mailing && email ? <Suspense fallback={null}><EmailDialog about={{ contactId: person.id }} to={email} name={name} permissions={person.permissions} onClose={() => setMailing(false)} /></Suspense> : null}
     </>
   );

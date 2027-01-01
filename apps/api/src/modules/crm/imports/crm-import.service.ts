@@ -11,6 +11,7 @@ import { ContactPermissionService } from '../contact/contact-permission.service'
 import { Assigner, assignees, teamOf } from '../leads/lead-assignment';
 import { FACT_RULE } from '../leads/lead-status';
 import { LeadsService, type Opened } from '../leads/leads.service';
+import { erasedAmong } from '../erasure/erased-points';
 import { digitsOf, pointsOf } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import type { CheckLeadImportDto, SaveLeadImportDto } from './import.dto';
@@ -62,7 +63,7 @@ export class CrmImportService {
     const opened = await this.openFor(user, what);
     const { scope } = opened;
     assertCrmShop(scope, shopId);
-    const rows = this.rowsOf(this.table(file), columns, what, opened);
+    const rows = await this.withoutErased(scope.companyId, this.rowsOf(this.table(file), columns, what, opened));
     const known = await this.knownOf(this.prisma, scope.companyId, shopId, rows, what);
     const { updates, leftOut } = await this.updatesOf(this.prisma, scope, shopId, rows.filter((one) => !one.problem && known.has(one.row)), what);
     const result = rows.map((one) => ({ ...one, known: !one.problem && known.has(one.row) }));
@@ -98,7 +99,7 @@ export class CrmImportService {
     const before = await this.prisma.crmImport.findFirst({ where: { companyId: scope.companyId, key: dto.key } });
     if (before) return this.repeated(before, table.checksum);
     await this.assertOwner(scope, dto);
-    const all = this.rowsOf(table, dto.columns, what, opened);
+    const all = await this.withoutErased(scope.companyId, this.rowsOf(table, dto.columns, what, opened));
     const good = all.filter((one) => !one.problem);
     if (good.length === 0) throw new BadRequestException('No row can be imported');
 
@@ -242,6 +243,12 @@ export class CrmImportService {
       const read = readRow(cells, columns, row, what);
       return read.problem ? read : { ...read, problem: this.ownProblem(setup, read) ?? (pipeline ? dealProblem(pipeline, read) : null) };
     });
+  }
+
+  /** Somebody who had their data deleted does not come back with a list. */
+  private async withoutErased(companyId: string, rows: ReadRow[]): Promise<ReadRow[]> {
+    const erased = await erasedAmong(this.prisma, companyId, rows.flatMap((one) => (one.problem ? [] : pointsOf(one).map((point) => point.value))));
+    return erased.size === 0 ? rows : rows.map((one) => (!one.problem && pointsOf(one).some((point) => erased.has(point.value)) ? { ...one, problem: 'This person asked for their data to be deleted' } : one));
   }
 
   private ownProblem(setup: CrmSetup, { own }: ReadRow): string | null {

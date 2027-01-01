@@ -833,6 +833,8 @@ model Company {
   crmTasks              CrmTask[]
   crmDealContacts       CrmDealContact[]
   crmEmailTemplates     CrmEmailTemplate[]
+  crmErasures           CrmErasure[]
+  crmErasedPoints       CrmErasedPoint[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -17029,6 +17031,40 @@ model CrmEmailTemplate {
 
   @@index([companyId, name])
   @@map("crm_email_templates")
+}
+
+/// A person's data that was deleted on request. It does not say who the person was.
+model CrmErasure {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  /// PERSON | FOR_THEM | AUTHORITY | COMPANY
+  askedBy   String   @map("asked_by")
+  /// How many of each kind were removed.
+  removed   Json
+  doneById  String?  @map("done_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  points  CrmErasedPoint[]
+
+  @@index([companyId, createdAt])
+  @@map("crm_erasures")
+}
+
+/// A salted mark of a number or email whose person asked to be deleted: nobody writes to it first (`erased-points.ts`).
+model CrmErasedPoint {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  erasureId String   @map("erasure_id") @db.Uuid
+  hash      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  erasure CrmErasure @relation(fields: [erasureId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, hash])
+  @@index([erasureId])
+  @@map("crm_erased_points")
 }
 
 model CrmNotSame {

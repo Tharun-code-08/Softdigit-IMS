@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { CrmChannel, CrmContactPointKind, CrmPermissionBasis, CrmPurpose, type CrmContactPermission, type Prisma } from '@prisma/client';
 import { phoneKey } from '../../../common/matching/name-matching';
+import { erasedAmong } from '../erasure/erased-points';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -13,6 +14,8 @@ export type Answer = Agreed & {
 };
 
 const DAY = 86_400_000;
+const CHANNELS = Object.values(CrmChannel);
+const latest = (dates: (Date | null)[]): Date | null => dates.reduce((last, one) => (one && (!last || one > last) ? one : last), null);
 /** How long an enquiry alone allows an answer (TRAI press release 119/2026). Given permission has its own end, or none. */
 export const ENQUIRY_DAYS = 7;
 const KIND_OF: Readonly<Record<CrmChannel, CrmContactPointKind>> = { WHATSAPP: 'PHONE', PHONE: 'PHONE', AI_PHONE: 'PHONE', SMS: 'PHONE', EMAIL: 'EMAIL' };
@@ -49,10 +52,15 @@ export class ContactPermissionService {
 
   async mayContact(companyId: string, shopId: string | null, personId: string, wanted: Agreed[], enquiryAt: Date | null, now = new Date(), db: Db = this.prisma): Promise<Answer[]> {
     const points = await db.crmContactPoint.findMany({ where: { companyId, personId }, include: { permissions: { orderBy: { createdAt: 'desc' } } } });
-    const stopped = await this.stoppedBefore(db, companyId, points.map((point) => point.value));
+    const values = points.map((point) => point.value);
+    const [stopped, erased] = await Promise.all([this.stoppedBefore(db, companyId, values), erasedAmong(db, companyId, values)]);
+    const erasedAt = latest([...erased.values()]);
     return wanted.map((one) => {
       const rows = points.filter((point) => point.kind === KIND_OF[one.channel]).flatMap((point) => point.permissions.filter((row) => row.channel === one.channel && row.purpose === one.purpose));
-      return { ...one, ...answer(countingFor(shopId, rows), one, one.channel === 'WHATSAPP' || one.channel === 'EMAIL' ? stopped[one.channel] : null, enquiryAt, now) };
+      const before = one.channel === 'WHATSAPP' || one.channel === 'EMAIL' ? stopped[one.channel] : null;
+      // Somebody whose data was deleted is answered when they ask again, and never written to first.
+      const askedAgain = one.purpose === 'ENQUIRY' && erasedAt !== null && enquiryAt !== null && enquiryAt > erasedAt;
+      return { ...one, ...answer(countingFor(shopId, rows), one, latest([before, askedAgain ? null : erasedAt]), enquiryAt, now) };
     });
   }
 
@@ -86,7 +94,7 @@ export class ContactPermissionService {
 
   /** Of these points, the channels on which the person said stop last: `<point id>:<channel>`. A list must not undo that. */
   async stopped(db: Db, companyId: string, points: { id: string; value: string }[]): Promise<Set<string>> {
-    const said = await db.crmContactPermission.findMany({ where: { companyId, contactPointId: { in: points.map((one) => one.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['contactPointId', 'channel', 'purpose'], select: { contactPointId: true, channel: true, given: true } });
+    const said = await db.crmContactPermission.findMany({ where: { companyId, contactPointId: { in: points.map((one) => one.id) } }, orderBy: { createdAt: 'desc' }, distinct: ['contactPointId', 'channel', 'purpose'], select: { contactPointId: true, channel: true, given: true, createdAt: true } });
     const stops = new Set(said.filter((one) => !one.given).map((one) => `${one.contactPointId}:${one.channel}`));
     const byKey = new Map(points.map((one) => [one.value.includes('@') ? one.value : phoneKey(one.value), one.id]));
     const [rows, settings] = await Promise.all([
@@ -96,6 +104,13 @@ export class ContactPermissionService {
     for (const { channel, address } of [...rows, ...(settings?.optedOutNumbers ?? []).map((address) => ({ channel: 'WHATSAPP', address }))]) {
       const id = byKey.get(address.includes('@') ? address.toLowerCase() : phoneKey(address));
       if (id) stops.add(`${id}:${channel}`);
+    }
+    // Whoever had their data deleted said stop to everything, unless they agreed to something after that.
+    const erased = await erasedAmong(db, companyId, points.map((one) => one.value));
+    for (const { id, value } of points) {
+      const at = erased.get(value);
+      if (!at) continue;
+      for (const channel of CHANNELS) if (!said.some((one) => one.contactPointId === id && one.channel === channel && one.given && one.createdAt > at)) stops.add(`${id}:${channel}`);
     }
     return stops;
   }
@@ -108,10 +123,10 @@ export class ContactPermissionService {
       db.customerContactChannel.findMany({ where: { companyId, consentState: 'OPTED_OUT', OR: keys.map((key) => ({ address: { endsWith: key, mode: 'insensitive' as const } })) }, select: { channel: true, consentAt: true, updatedAt: true } }),
       db.whatsAppDocumentSettings.findUnique({ where: { companyId }, select: { optedOutNumbers: true } }),
     ]);
-    const latest = (channel: string) => rows.filter((row) => row.channel === channel).map((row) => row.consentAt ?? row.updatedAt).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
+    const last = (channel: string) => rows.filter((row) => row.channel === channel).map((row) => row.consentAt ?? row.updatedAt).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
     // A walk-in's stop has no time: it counts as said just now.
     const walkIn = settings?.optedOutNumbers.some((number) => keys.includes(phoneKey(number)));
-    return { WHATSAPP: walkIn ? new Date() : latest('WHATSAPP'), EMAIL: latest('EMAIL') };
+    return { WHATSAPP: walkIn ? new Date() : last('WHATSAPP'), EMAIL: last('EMAIL') };
   }
 }
 

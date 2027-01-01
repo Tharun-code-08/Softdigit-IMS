@@ -30,7 +30,7 @@ FIELDS.crmContactPoints = ['id', 'personId', 'kind', 'value', 'createdAt'];
 FIELDS.crmContactPermissions = ['id', 'contactPointId', 'shopId', 'channel', 'purpose', 'given', 'basis', 'text', 'textVersion', 'source', 'proof', 'validUntil', 'createdById', 'createdAt'];
 FIELDS.crmOrganisations = ['id', 'shopId', 'name', 'gstin', 'city', 'ownerId', 'createdById', 'parentId', 'createdAt'];
 FIELDS.crmContacts = ['id', 'shopId', 'personId', 'organisationId', 'customerId', 'name', 'phone', 'phoneDigits', 'email', 'city', 'ownerId', 'createdById', 'createdAt'];
-FIELDS.crmImports = ['id', 'shopId', 'key', 'checksum', 'fileName', 'rows', 'added', 'known', 'skipped', 'takenBackAt', 'createdById', 'createdAt'];
+FIELDS.crmImports = ['id', 'shopId', 'what', 'key', 'checksum', 'fileName', 'rows', 'added', 'known', 'skipped', 'takenBackAt', 'createdById', 'createdAt'];
 FIELDS.crmLeads = ['id', 'shopId', 'personId', 'contactId', 'customerId', 'importId', 'previousLeadId', 'need', 'productGroup', 'quantity', 'budget', 'neededBy', 'answers', 'statusKey', 'statusKind', 'statusAt', 'closedReason', 'ownerId', 'sourceKey', 'latestSourceKey', 'campaign', 'enquiryAt', 'nextFollowUpAt', 'firstContactAt', 'convertedAt', 'deletedAt', 'deletedById', 'createdById', 'createdAt', 'temperature', 'points', 'marks', 'labels', 'verify'];
 FIELDS.crmActivities = ['id', 'leadId', 'type', 'outcome', 'body', 'dueAt', 'doneAt', 'remindedAt', 'createdById', 'createdAt'];
 FIELDS.crmLeadEvents = ['id', 'leadId', 'type', 'fromStatusKey', 'toStatusKey', 'rule', 'data', 'undoneAt', 'actorId', 'createdAt'];
@@ -38,6 +38,29 @@ FIELDS.crmLeadScores = ['id', 'leadId', 'temperature', 'points', 'reason', 'sign
 FIELDS.crmDeals = ['id', 'shopId', 'contactId', 'leadId', 'ownerId', 'title', 'pipelineKey', 'stageKey', 'stageKind', 'value', 'expectedOn', 'lostReason', 'lostNote', 'stageAt', 'closedAt', 'deletedAt', 'deletedById', 'createdById', 'createdAt'];
 FIELDS.crmDealItems = ['id', 'dealId', 'productId', 'name', 'quantity', 'price', 'position'];
 FIELDS.crmDealEvents = ['id', 'dealId', 'type', 'pipelineKey', 'fromStageKey', 'stageKey', 'stageName', 'stageKind', 'chance', 'value', 'shopId', 'ownerId', 'data', 'actorId', 'sourceKey', 'createdAt'];
+// Not in a file: the files of chats and forms, the addresses and secrets of forms, and the connections to Meta.
+FIELDS.crmConversations = ['id', 'channel', 'account', 'address', 'personId', 'profileName', 'lastInboundAt', 'createdAt'];
+FIELDS.crmPeriods = ['id', 'conversationId', 'shopId', 'ownerId', 'contactId', 'leadId', 'state', 'labels', 'waitingSince', 'lastMessageAt', 'sharesEarlier', 'startedAt', 'endedAt'];
+FIELDS.crmMessages = ['id', 'conversationId', 'periodId', 'direction', 'kind', 'body', 'externalId', 'status', 'error', 'sentById', 'byAi', 'at', 'mediaType', 'fileName', 'sizeBytes', 'createdAt'];
+FIELDS.crmQuickReplies = ['id', 'shopId', 'title', 'body', 'createdAt'];
+FIELDS.crmWaTemplates = ['id', 'wabaId', 'title', 'name', 'language', 'category', 'body', 'variables', 'status', 'createdById', 'createdAt'];
+FIELDS.crmEmailTemplates = ['id', 'name', 'subject', 'body', 'createdById', 'createdAt'];
+FIELDS.crmForms = ['id', 'shopId', 'name', 'waCode', 'sourceKey', 'campaign', 'active', 'version', 'createdById', 'createdAt'];
+FIELDS.crmFormVersions = ['id', 'formId', 'version', 'content', 'createdById', 'createdAt'];
+FIELDS.crmSubmissions = ['id', 'formId', 'shopId', 'via', 'externalId', 'data', 'isTest', 'state', 'attempts', 'personId', 'leadId', 'createdAt', 'processedAt'];
+FIELDS.crmSegments = ['id', 'shopId', 'name', 'definition', 'createdById', 'createdAt'];
+FIELDS.crmCampaigns = ['id', 'shopId', 'name', 'segmentId', 'templateId', 'windowDays', 'state', 'stopReason', 'definition', 'rate', 'people', 'approvedById', 'approvedAt', 'finishedAt', 'createdById', 'createdAt'];
+FIELDS.crmCampaignRecipients = ['id', 'campaignId', 'careItemId', 'shopId', 'customerId', 'name', 'address', 'state', 'note', 'body', 'claimedAt', 'sentAt', 'externalId', 'deliveredAt', 'readAt', 'answeredAt', 'stoppedAt', 'createdAt'];
+FIELDS.crmCareRules = ['id', 'shopId', 'name', 'kind', 'category', 'days', 'templateId', 'active', 'createdById', 'createdAt'];
+FIELDS.crmCareItems = ['id', 'shopId', 'ruleId', 'kind', 'customerId', 'about', 'aboutDate', 'sourceKey', 'state', 'note', 'doneById', 'doneAt', 'createdAt'];
+FIELDS.crmFeedback = ['id', 'shopId', 'itemId', 'customerId', 'rating', 'words', 'answeredAt', 'expiresAt', 'createdAt'];
+FIELDS.crmComplaints = ['id', 'shopId', 'customerId', 'feedbackId', 'text', 'state', 'ownerId', 'solution', 'solvedAt', 'createdById', 'createdAt'];
+FIELDS.crmReferrals = ['id', 'leadId', 'customerId', 'createdById', 'createdAt'];
+FIELDS.crmTasks = ['id', 'shopId', 'title', 'note', 'dueAt', 'repeat', 'repeatDay', 'assigneeId', 'createdById', 'doneAt', 'doneById', 'remindedAt', 'leadId', 'dealId', 'contactId', 'organisationId', 'createdAt'];
+FIELDS.crmDealContacts = ['id', 'dealId', 'contactId', 'role', 'createdAt'];
+FIELDS.crmNotSame = ['id', 'aId', 'bId', 'createdById', 'createdAt'];
+FIELDS.crmAutomationRuns = ['id', 'automationKey', 'setupVersion', 'recordType', 'recordId', 'leadId', 'dealId', 'sourceKey', 'chain', 'at', 'state', 'reason', 'seq', 'attempts', 'createdAt'];
+FIELDS.crmAutomationSteps = ['id', 'runId', 'seq', 'at', 'what', 'state', 'note', 'error', 'createdAt', 'finishedAt'];
 const SECRET_KEY = /password|secret|token|credential|private.?key|api.?key|smtp|encrypted|authorization|session/i;
 function scrub(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(scrub);
@@ -47,8 +70,8 @@ function scrub(value: unknown): unknown {
 export function exportRecord(entity: string, row: Record<string, unknown>): Record<string, unknown> {
   const allowed = Object.hasOwn(FIELDS, entity) ? FIELDS[entity] : undefined;
   if (!allowed) throw new Error(`Entity is not approved for tenant export: ${entity}`);
-  // The answers of a lead are stored by the key of the company's own field, such as `token_amount`: a name, not a secret.
-  const asIs = (key: string) => entity === 'crmLeads' && key === 'answers';
+  // The answers of a lead, and what was typed into a form, are stored by the key of the company's own field, such as `token_amount`: a name, not a secret.
+  const asIs = (key: string) => (entity === 'crmLeads' && key === 'answers') || (entity === 'crmSubmissions' && key === 'data') || (entity === 'crmFormVersions' && key === 'content');
   return Object.fromEntries(allowed.filter((key) => Object.hasOwn(row, key)).map((key) => [key, asIs(key) ? row[key] : scrub(row[key])]));
 }
 export function protectExport<T extends { company: Record<string, unknown> }>(payload: T): T {

@@ -180,7 +180,7 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type ConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -220,6 +220,7 @@ export type SetupDocument = {
   conversion: { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
   shopSeesAll: boolean;
   customerMoney: boolean;
+  cleanup: { closedLeadMonths: number | null };
   ownerMay: SetupPart[];
   /** What of the CRM is on for this company. */
   features: Record<CrmFeature, boolean>;
@@ -356,6 +357,10 @@ export type ImportCheck = { rows: number; fresh: number; known: number; errors: 
 export type ImportBatch = { id: string; fileName: string; shopId: string; rows: number; added: number; known: number; skipped: number; createdAt: string; takenBackAt: string | null; mayTakeBack?: boolean; what?: ImportKind; updated?: number; hasOldValues?: boolean };
 export type ImportResult = ImportBatch & { owners: (Named & { leads: number })[] };
 export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' | 'update' };
+
+/** How many of each kind deleting a person removes. */
+export type Erased = Record<'leads' | 'openDeals' | 'closedDeals' | 'chats' | 'messages' | 'emails' | 'comments' | 'files' | 'tasks' | 'forms' | 'campaigns' | 'afterSale', number>;
+export type Erasure = { id: string; askedBy: 'PERSON' | 'FOR_THEM' | 'AUTHORITY' | 'COMPANY'; at: string; by: string | null; removed: Erased };
 
 /** Whom a mail is for. */
 export type MailAbout = { leadId: string } | { contactId: string };

@@ -62,7 +62,7 @@ export class StartMailService {
     const periodId = await this.prisma.$transaction(async (tx) => {
       const personId = await findOrMakePerson(tx, companyId, [{ kind: 'EMAIL', value: address }]);
       await lockPerson(tx, personId);
-      const [mail] = await this.permissions.mayContact(companyId, contact.shopId, personId, [{ channel: 'EMAIL', purpose: 'ENQUIRY' }], null, new Date(), tx);
+      const [mail] = await this.permissions.mayContact(companyId, contact.shopId, personId, [{ channel: 'EMAIL', purpose: 'ENQUIRY' }], lead?.enquiryAt ?? null, new Date(), tx);
       if (mail!.state === 'NO') throw new ConflictException({ code: 'STOPPED', message: 'This person asked for no more messages' });
       return this.chat(tx, opened, { address, personId, name: contact.name, contactId: contact.id, shopId: contact.shopId, leadId: lead?.id ?? null });
     });
