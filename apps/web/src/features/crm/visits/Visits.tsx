@@ -81,7 +81,7 @@ function VisitItem({ visit, up, down, busy }: { visit: Visit; up?: () => void; d
   const [open, setOpen] = useState<'out' | 'change' | null>(null);
   const [finding, setFinding] = useState(false);
   const { about } = visit;
-  const name = about?.name ?? 'Somebody else\'s lead';
+  const name = about?.name ?? 'Not yours to see';
   const state = visit.checkedOutAt ? 'done' : visit.checkedInAt ? 'there' : 'planned';
   const arrive = async () => {
     setFinding(true);

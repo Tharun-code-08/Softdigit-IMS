@@ -21,7 +21,7 @@ import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/c
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
 const digits = (length: number) => String(Math.floor(Math.random() * 10 ** length)).padStart(length, '0');
-const ON = { ...STARTER_SETUP.features, automations: true, inbox: true, email: true, emailCampaigns: true, automationEmails: true, series: true };
+const ON = { ...STARTER_SETUP.features, automations: true, inbox: true, email: true, emailCampaigns: true, automationEmails: true, series: true, visits: true };
 const DAY = 86_400_000;
 const wait: Step = { kind: 'wait', minutes: 1440, workingHours: false };
 const label = (text: string): Step => ({ kind: 'do', action: 'label', label: text });
@@ -148,6 +148,15 @@ describe('series (e2e)', () => {
     await as(priya, 'post', `/leads/${spoken.id}/calls`, 200, { outcome: 'INTERESTED' });
     await tick(DAY + 60_000);
     expect(await run(spoken.id, second.id)).toMatchObject({ state: 'DONE', reason: 'Somebody talked to them' });
+
+    const seen = await lead();
+    const third = await start(seen.id, 'gentle');
+    const visit = await as(priya, 'post', '/visits', 201, { onDay: new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10), leadId: seen.id });
+    await as(priya, 'post', `/visits/${visit.id}/check-in`, 200, {});
+    await as(priya, 'post', `/visits/${visit.id}/check-out`, 200, { met: true });
+    await tick(DAY + 60_000);
+    expect(await run(seen.id, third.id)).toMatchObject({ state: 'DONE', reason: 'Somebody met them' });
+    expect(sentTo(seen.email)).toEqual([]);
   });
 
   it('ends when the lead is closed without a call', async () => {

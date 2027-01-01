@@ -176,8 +176,12 @@ export class VisitsService {
   private async shopOfCustomer(user: RequestUser, scope: CrmScope, customerId: string): Promise<string> {
     const row = await this.prisma.customer.findFirst({ where: { id: customerId, customerCode: { not: 'WALK-IN' }, shop: { companyId: scope.companyId, ...(scope.company ? {} : { id: { in: scope.shopIds } }) } }, select: { shopId: true } });
     if (!row) throw new NotFoundException('Customer not found');
-    if (!holdsPermission(user.shopPermissions?.[row.shopId] ?? user.permissions, 'shop:read')) throw new ForbiddenException('You may not see customers');
+    if (!this.seesCustomers(user, row.shopId)) throw new ForbiddenException('You may not see customers');
     return row.shopId;
+  }
+
+  private seesCustomers(user: RequestUser, shopId: string): boolean {
+    return holdsPermission(user.shopPermissions?.[shopId] ?? user.permissions, 'shop:read');
   }
 
   /** The place behind the last visit of that day. */
@@ -219,7 +223,7 @@ export class VisitsService {
     return (await this.json(user, scope, [row]))[0]!;
   }
 
-  /** Whom a visit is at is told to whoever goes there, and else only to who may open the record. */
+  /** Whom a visit is at is told to whoever goes there, and else only to who may open the record. Customers are for people with that right, as on their own pages. */
   private async json(user: RequestUser, scope: CrmScope, rows: Row[]) {
     // Where a colleague was is for people, not for another system nor for support.
     const inPerson = !user.apiKeyId && !user.supportSessionId;
@@ -232,7 +236,7 @@ export class VisitsService {
       const person = row.lead?.contact ?? row.contact;
       const recordId = row.leadId ?? row.contactId;
       const mayOpen = recordId !== null && open.has(recordId);
-      const told = mayOpen || row.customerId !== null || row.userId === scope.userId;
+      const told = row.customerId === null ? mayOpen || row.userId === scope.userId : inPerson && (row.userId === scope.userId || this.seesCustomers(user, row.shopId));
       return {
         id: row.id, onDay: dayText(row.onDay), position: row.position, purpose: row.purpose, checkedInAt: row.checkedInAt, checkedOutAt: row.checkedOutAt, outcome: row.outcome,
         who: { id: row.user.id, name: row.user.name ?? row.user.email }, shop: { id: row.shop.id, name: row.shop.shopName },

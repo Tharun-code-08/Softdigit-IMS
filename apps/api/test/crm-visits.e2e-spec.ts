@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { resolveRequestUser } from '../src/common/auth/membership-resolver';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
@@ -127,5 +128,11 @@ describe('CRM visits (e2e)', () => {
     const made = await visit(priya.token, { customerId: id });
     expect(made).toMatchObject({ about: { kind: 'customer', id, name: 'Old Customer' }, shop: { id: crm.shopA } });
     await visit(meera.token, { customerId: id }, 404);
+
+    // Who leads the team sees the visit, and the customer only with the right to see customers.
+    expect((await find(lena.token, made.id)).about).toMatchObject({ name: 'Old Customer' });
+    await crm.prisma.systemSetting.create({ data: { key: rolePermissionsKey(crm.owner.companyId), value: { SALES: ['crm_lead:read', 'crm_lead:write'] } } });
+    expect(await find(lena.token, made.id)).toMatchObject({ purpose: 'Show the samples', about: null });
+    expect((await find(priya.token, made.id)).about).toMatchObject({ name: 'Old Customer' });
   });
 });
