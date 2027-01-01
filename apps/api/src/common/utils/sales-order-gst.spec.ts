@@ -3,6 +3,7 @@ import { GstSupplyType } from '@prisma/client';
 import {
   computeSalesOrderLineTotals,
   forLine,
+  onSupplySide,
   productGstRateToLinePercents,
   resolveLineGstPercents,
   validateGstSlab,
@@ -135,6 +136,24 @@ describe('sales-order-gst', () => {
 
     it('names the line in a rate error', () => {
       expect(() => forLine('Line 2', () => productGstRateToLinePercents(10, GstSupplyType.INTRA_STATE))).toThrow(/^Line 2: Combined GST must be one of/);
+    });
+  });
+
+  describe('onSupplySide', () => {
+    const { INTRA_STATE, INTER_STATE } = GstSupplyType;
+    const percents = (line: object, supply: GstSupplyType) => resolveLineGstPercents(onSupplySide(line, supply), supply);
+
+    it('moves the rate of a line that is now supplied on the other side', () => {
+      const saved = { taxRate: 0.18, cgstRate: 9, sgstRate: 9, igstRate: 0 };
+      expect(percents(saved, INTER_STATE)).toEqual({ cgstPercent: 0, sgstPercent: 0, igstPercent: 18 });
+      expect(percents({ taxRate: 0.0025, cgstRate: 0, sgstRate: 0, igstRate: 0.25 }, INTRA_STATE)).toEqual({ cgstPercent: 0.125, sgstPercent: 0.125, igstPercent: 0 });
+    });
+
+    it('leaves a line that is already right, and one without tax', () => {
+      const right = { cgstRate: 9, sgstRate: 9, igstRate: 0 };
+      const untaxed = { cgstRate: 0, sgstRate: 0, igstRate: 0 };
+      expect(onSupplySide(right, INTRA_STATE)).toBe(right);
+      expect(onSupplySide(untaxed, INTER_STATE)).toBe(untaxed);
     });
   });
 

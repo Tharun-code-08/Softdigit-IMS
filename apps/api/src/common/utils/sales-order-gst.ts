@@ -220,6 +220,18 @@ export function productGstRateToLinePercents(
   return { cgstPercent: half, sgstPercent: half, igstPercent: 0 };
 }
 
+/**
+ * A line of a document that is now supplied on the other side (in-state to out-of-state, or back): its rate, split for
+ * the side it was on, as one combined rate, which `resolveLineGstPercents` splits for the side it is on now.
+ */
+export function onSupplySide<T extends SalesOrderLineGstInput>(line: T, supplyType: GstSupplyType): T {
+  const inState = round4(Number(line.cgstRate ?? 0) + Number(line.sgstRate ?? 0));
+  const outOfState = round4(Number(line.igstRate ?? 0));
+  const [here, there] = isInterStateSupply(supplyType) ? [outOfState, inState] : [inState, outOfState];
+  if (here > 0 || there <= 0) return line;
+  return { ...line, taxRate: there / 100, cgstRate: undefined, sgstRate: undefined, igstRate: undefined };
+}
+
 /** Run a GST check for one line, naming the line in the error ("Line 2: Combined GST must be one of …"). */
 export function forLine<T>(at: string, work: () => T): T {
   try {

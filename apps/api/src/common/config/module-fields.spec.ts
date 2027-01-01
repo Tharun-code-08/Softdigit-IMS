@@ -79,8 +79,9 @@ describe('registry field lists', () => {
   };
 
   // Locked fields the server fills in itself in one stated case, so the DTO may leave them out then (and only then):
-  // a walk-in invoice (walkIn: true) is billed to the plant's walk-in customer, so the stored invoice still has one.
-  const serverFilled: Partial<Record<ModuleKey, string[]>> = { invoices: ['customerId'] };
+  // a walk-in invoice (walkIn: true) is billed to the plant's walk-in customer, so the stored invoice still has one; a
+  // product sent without a code gets the next one of the company's series.
+  const serverFilled: Partial<Record<ModuleKey, string[]>> = { invoices: ['customerId'], products: ['productCode'] };
 
   it('every locked mandatory field is already required by the create DTO, so the default config keeps 400s', () => {
     const storage = getMetadataStorage();

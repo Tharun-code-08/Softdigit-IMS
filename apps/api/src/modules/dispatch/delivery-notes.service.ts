@@ -7,6 +7,8 @@ import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { shopToday } from '../../common/utils/tenant-today';
+import { pageOrWhole } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { ModuleAccessService } from '../../common/config/module-access.service';
 import { assertEntryDecimals } from '../../common/utils/entry-decimals';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -55,16 +57,28 @@ export class DeliveryNotesService {
       assertShopScope(user, query.shop_id);
     }
     const scoped = shopIdsForUser(user);
-    return this.prisma.deliveryNote.findMany({
+    const search = searchTerm(query.search);
+    const { paged, args, answer } = pageOrWhole(query, 200);
+    const rows = await this.prisma.deliveryNote.findMany({
       where: {
         ...(query.shop_id ? { shopId: query.shop_id } : scoped?.length ? { shopId: { in: scoped } } : {}),
         ...(query.status ? { status: query.status } : {}),
         ...(query.sales_order_id ? { salesOrderId: query.sales_order_id } : {}),
+        ...(search
+          ? {
+              OR: [
+                { dnNumber: { contains: search, mode: 'insensitive' as const } },
+                { customer: { customerName: { contains: search, mode: 'insensitive' as const } } },
+                { salesOrder: { soNumber: { contains: search, mode: 'insensitive' as const } } },
+              ],
+            }
+          : {}),
       },
       include: { shop: DETAIL.shop, customer: DETAIL.customer, salesOrder: DETAIL.salesOrder, _count: { select: { items: true } } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      take: 200,
+      orderBy: paged ? [{ dnDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] : [{ createdAt: 'desc' }, { id: 'asc' }],
+      ...args,
     });
+    return answer(rows);
   }
 
   async get(user: RequestUser, id: string) {

@@ -34,6 +34,14 @@ export class SupplierBillsController {
     return this.supplierBills.lineAccounts(user);
   }
 
+  /** Before :id. The books' own list needs accounting:read, which a counter person lacks. */
+  @RequireAnyPermission('shop:write', 'billing:write')
+  @Get('payment-terms')
+  @ApiOperation({ summary: 'The payment terms a supplier bill can name (empty until the books are set up)' })
+  paymentTerms(@CurrentUser() user: RequestUser) {
+    return this.supplierBills.paymentTerms(user);
+  }
+
   @RequireAnyPermission('shop:write', 'billing:write')
   @Post('preview')
   @ApiOperation({ summary: 'Work out a bill without a goods receipt without saving it: its lines with GST, totals, TDS and what the supplier is owed' })

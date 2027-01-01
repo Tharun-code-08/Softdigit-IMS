@@ -29,6 +29,7 @@ import { UpdateSupplierReturnDto } from './dto/update-supplier-return.dto';
 import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image.dto';
 import { ReturnsService } from './returns.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
+import { takeOf } from '../../common/utils/pagination';
 import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 import { SaveKey } from '../../common/decorators/save-key.decorator';
 import { RequireStepUp } from '../../common/auth/step-up';
@@ -40,11 +41,18 @@ import { RequireStepUp } from '../../common/auth/step-up';
 export class ReturnsController {
   constructor(private readonly service: ReturnsService) {}
 
+  // The two lists read their query by name, so that a parameter an older client sends is ignored as before, not refused.
   @Get('customer')
   @RequirePermission('shop:read')
-  @ApiOperation({ summary: 'List customer returns' })
-  listCustomer(@CurrentUser() user: RequestUser) {
-    return this.service.listCustomerReturns(user);
+  @ApiOperation({ summary: 'List customer returns: page by page with take or cursor, else the newest 200' })
+  listCustomer(
+    @CurrentUser() user: RequestUser,
+    @Query('shop_id') shopId?: string,
+    @Query('search') search?: string,
+    @Query('take') take?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.service.listCustomerReturns(user, { shop_id: shopId, search, take: takeOf(take), cursor });
   }
 
   // Before ':id', which would otherwise read it as a return's id.
@@ -125,9 +133,15 @@ export class ReturnsController {
 
   @Get('supplier')
   @RequirePermission('shop:read')
-  @ApiOperation({ summary: 'List supplier returns' })
-  listSupplier(@CurrentUser() user: RequestUser) {
-    return this.service.listSupplierReturns(user);
+  @ApiOperation({ summary: 'List supplier returns: page by page with take or cursor, else the newest 200' })
+  listSupplier(
+    @CurrentUser() user: RequestUser,
+    @Query('shop_id') shopId?: string,
+    @Query('search') search?: string,
+    @Query('take') take?: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.service.listSupplierReturns(user, { shop_id: shopId, search, take: takeOf(take), cursor });
   }
 
   @Get('supplier/:id')

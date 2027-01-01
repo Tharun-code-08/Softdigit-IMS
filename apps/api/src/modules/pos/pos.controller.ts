@@ -1,11 +1,14 @@
-import { Body, Controller, Headers, Post } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
+import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { CompletePosSaleDto, PreviewPosSaleDto } from './dto/complete-pos-sale.dto';
+import { ListPosSalesDto } from './dto/pos-sales.dto';
+import { PosSalesService } from './pos-sales.service';
 import { PosService } from './pos.service';
 import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
 
@@ -16,7 +19,18 @@ import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decor
 @RequiresPlanFeature('pos')
 @Controller('pos')
 export class PosController {
-  constructor(private readonly pos: PosService) {}
+  constructor(
+    private readonly pos: PosService,
+    private readonly sales: PosSalesService,
+  ) {}
+
+  /** Past bills: not for somebody who holds pos:sell alone. */
+  @Get('sales')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: "A shop's till bills of one day, newest first" })
+  listSales(@CurrentUser() user: RequestUser, @Query() query: ListPosSalesDto) {
+    return this.sales.list(user, query);
+  }
 
   @Post('sales/preview')
   @RequireAnyPermission('shop:write', 'pos:sell')

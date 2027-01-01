@@ -190,7 +190,9 @@ export class PaymentWriteToolsService implements OnModuleInit {
     const number = text(input, 'invoice_number', 60);
     if (!number) return { clarify: 'Ask which invoice the payment is for (its number).' };
 
-    const { data } = await this.invoices.list(ctx.user, { search: number, take: 10 });
+    // A number of digits alone also finds the bills of customers with those digits in their phone number: read the most
+    // a page holds, so that they do not push the invoice out.
+    const { data } = await this.invoices.list(ctx.user, { search: number, take: 100 });
     const invoice = (data as InvoiceRow[]).find((row) => row.invoiceNumber.toLowerCase() === number.toLowerCase());
     if (!invoice) return { clarify: `No invoice numbered "${number}" was found. Ask the user to check the number.` };
     if (invoice.status === InvoiceStatus.DRAFT || invoice.status === InvoiceStatus.VOID) {

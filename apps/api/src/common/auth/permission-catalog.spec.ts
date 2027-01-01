@@ -30,6 +30,20 @@ describe('system permission catalog', () => {
     }
   });
 
+  it('lets Warehouse staff count and ask for goods in the seed as in the migration, without changing stores', () => {
+    const prisma = join(__dirname, '..', '..', '..', 'prisma');
+    const seed = readFileSync(join(prisma, 'seed.ts'), 'utf8');
+    const sql = readFileSync(join(prisma, 'migrations', '20270826002700_warehouse_staff_counts', 'migration.sql'), 'utf8');
+    const list = /const WAREHOUSE_STAFF_PERMISSIONS = \[([\s\S]*?)\];/.exec(seed)?.[1] ?? '';
+    for (const permission of ['stock_count:write', 'material_request:write']) {
+      expect(isSystemPermission(permission)).toBe(true);
+      expect(list).toContain(`'${permission}'`);
+    }
+    expect(list).not.toContain("'shop:write'");
+    // Once for the shared role list and once for the companies' own.
+    expect(sql.split("(VALUES ('stock_count:write'), ('material_request:write'))").length - 1).toBe(2);
+  });
+
   it('recognises catalogued permissions only', () => {
     expect(isSystemPermission('product:read')).toBe(true);
     expect(isSystemPermission('product:delete')).toBe(false);

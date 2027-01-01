@@ -121,6 +121,6 @@ export class PoCancelService {
       data: { consumedAt: new Date() },
     });
 
-    return this.purchaseOrders.cancel(user, poId);
+    return this.purchaseOrders.cancel(user, poId, undefined, trimmedReason);
   }
 }

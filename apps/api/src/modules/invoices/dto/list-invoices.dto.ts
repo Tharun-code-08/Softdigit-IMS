@@ -24,7 +24,7 @@ export class ListInvoicesDto extends IntersectionType(CursorPageDto, DateRangeQu
   @IsUUID()
   customer_id?: string;
 
-  @ApiPropertyOptional({ description: 'Number or party name contains (case-insensitive)' })
+  @ApiPropertyOptional({ description: 'Number or party name contains (case-insensitive); four or more digits also match a phone number, however it was typed' })
   @IsOptional()
   @IsString()
   @MaxLength(100)

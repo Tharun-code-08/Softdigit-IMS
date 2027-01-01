@@ -32,9 +32,17 @@ export class InvoicesController {
     return this.invoices.list(user, query);
   }
 
+  /** Before :id. The books' own list needs accounting:read, which a counter person lacks. */
+  @RequireAnyPermission('shop:write', 'billing:write')
+  @Get('payment-terms')
+  @ApiOperation({ summary: 'The payment terms an invoice can name (empty until the books are set up)' })
+  paymentTerms(@CurrentUser() user: RequestUser) {
+    return this.invoices.paymentTerms(user);
+  }
+
   @RequireAnyPermission('shop:write', 'billing:write')
   @Post('preview')
-  @ApiOperation({ summary: "Work out an invoice of its own lines without saving it: the server's prices, GST, totals and any credit-limit warning" })
+  @ApiOperation({ summary: "Work out an invoice of its own lines without saving it: the server's prices, GST, totals, due date and any credit-limit warning" })
   preview(@CurrentUser() user: RequestUser, @Body() dto: CreateInvoiceDto) {
     return this.invoices.preview(user, dto);
   }

@@ -113,13 +113,34 @@ describe('register paging', () => {
   });
 
   it('pages the stock ledger newest first', async () => {
-    const row = { id: 'l', transactionDate: new Date('2026-11-02'), transactionType: 'GR', product: { productCode: 'A', description: 'Apple' }, inQty: 1, outQty: 0, balanceQty: 1, transactionRef: 'GR-1' };
+    const row = { id: 'l', transactionDate: new Date('2026-11-02'), transactionType: 'GR', product: { productCode: 'A', description: 'Apple' }, shopId: 's1', shop: { shopName: 'Town shop' }, inQty: 1, outQty: 0, balanceQty: 1, transactionRef: 'GR-1' };
     const prisma = { stockLedger: { findMany: jest.fn().mockResolvedValue([row]), count: jest.fn().mockResolvedValue(1) } } as any;
     const service = new ReportsService(prisma, subscriptions, {} as any);
     const result: any = await service.stockLedger(owner, undefined, RANGE.date_from, RANGE.date_to, undefined, { page: 1 });
     expect(result.pagination).toEqual({ page: 1, limit: 50, totalCount: 1 });
-    expect(result.rows[0]).toMatchObject({ product_code: 'A', reference_number: 'GR-1' });
+    expect(result.rows[0]).toMatchObject({ product_code: 'A', reference_number: 'GR-1', shop_id: 's1', shop_name: 'Town shop' });
     expect(prisma.stockLedger.findMany.mock.calls[0][0].orderBy[0]).toEqual({ transactionDate: 'desc' });
+  });
+
+  it("keeps a product's movements to the working shop, unless every shop is asked for", async () => {
+    const prisma = {
+      stockLedger: { findMany: jest.fn().mockResolvedValue([]) },
+      product: { findUnique: jest.fn().mockResolvedValue({ id: 'p1', plants: [{ shopId: 's1' }, { shopId: 's2' }] }) },
+    } as any;
+    const service = new ReportsService(prisma, subscriptions, {} as any);
+    const atHome = { ...owner, shopId: 's1', tenantShopIds: ['s1', 's2'] };
+    const asked = async (shopId?: string, all?: boolean) => {
+      prisma.stockLedger.findMany.mockClear();
+      await service.stockLedger(atHome, 'p1', RANGE.date_from, RANGE.date_to, shopId, undefined, all);
+      return prisma.stockLedger.findMany.mock.calls[0][0].where;
+    };
+    expect(await asked()).toMatchObject({ productId: 'p1', shopId: 's1' });
+    const everywhere = await asked(undefined, true);
+    expect(everywhere).not.toHaveProperty('shopId');
+    // Still only shops this person may see.
+    expect(everywhere.shop).toBeDefined();
+    // A shop that is named wins.
+    expect(await asked('s2', true)).toMatchObject({ shopId: 's2' });
   });
 
   it('sends one page of low stock with bands counted over all of it', async () => {

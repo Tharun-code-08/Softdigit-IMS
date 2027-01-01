@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { MaterialRequestPurpose, MaterialRequestStatus } from '@prisma/client';
+import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
 
 export class MaterialRequestLineDto {
   @ApiProperty()
@@ -71,7 +72,7 @@ export class SubmitMaterialRequestDto {
   approverId!: string;
 }
 
-export class ListMaterialRequestsDto {
+export class ListMaterialRequestsDto extends CursorPageDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
@@ -81,6 +82,12 @@ export class ListMaterialRequestsDto {
   @IsOptional()
   @IsEnum(MaterialRequestStatus)
   status?: MaterialRequestStatus;
+
+  @ApiPropertyOptional({ description: 'Request number contains (case-insensitive)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }
 
 export class ReorderCheckDto {

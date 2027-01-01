@@ -69,12 +69,21 @@ export class SalesOrdersController {
   @CustomFieldsWrite('update')
   @Patch(':id')
   @ApiOperation({ summary: 'Update a DRAFT sales order' })
+  @ApiResponse({ status: 409, description: 'RECORD_CHANGED: the order is no longer as it was at If-Unmodified-Since, or no longer a draft.' })
   update(
     @CurrentUser() user: RequestUser,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateSalesOrderDto,
+    @Headers('if-unmodified-since') ifUnmodifiedSince?: string,
   ) {
-    return this.salesOrders.update(user, id, dto);
+    return this.salesOrders.update(user, id, dto, ifUnmodifiedSince);
+  }
+
+  @RequirePermission('shop:write')
+  @Post(':id/preview')
+  @ApiOperation({ summary: 'Work out a DRAFT sales order with these changes without saving them' })
+  previewUpdate(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateSalesOrderDto) {
+    return this.salesOrders.previewUpdate(user, id, dto);
   }
 
   @RequirePermission('shop:write')

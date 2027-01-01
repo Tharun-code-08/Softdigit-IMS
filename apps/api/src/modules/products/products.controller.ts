@@ -8,11 +8,14 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { assertStepUp } from '../../common/auth/step-up';
 import { productImageMulterOptions } from '../../common/upload/product-image-multer.options';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -22,6 +25,7 @@ import { BulkInventoryDto } from './dto/bulk-inventory.dto';
 import { BulkProductUpsertDto } from './dto/bulk-product-upsert.dto';
 import { CreateProductDto } from './dto/create-product.dto';
 import { ListProductsDto } from './dto/list-products.dto';
+import { ProductLevelsDto } from './dto/product-levels.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { SearchHsnDto } from './dto/search-hsn.dto';
 import { ApplyGstCategoryRulesDto } from './dto/apply-gst-category-rules.dto';
@@ -43,6 +47,7 @@ export class ProductsController {
   constructor(
     private readonly products: ProductsService,
     private readonly gstHsn: GstHsnService,
+    private readonly config: ConfigService,
   ) {}
 
   @RequirePermission('product:read')
@@ -70,7 +75,7 @@ export class ProductsController {
   @ModuleFieldsWrite('create')
   @CustomFieldsWrite('create')
   @Post()
-  @ApiOperation({ summary: 'Create a product' })
+  @ApiOperation({ summary: 'Create a product; without a code it gets the next one of the company’s series' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateProductDto, @SaveKey() idempotencyKey?: string) {
     return this.products.create(user, dto, { idempotencyKey });
   }
@@ -160,13 +165,28 @@ export class ProductsController {
   @ModuleFieldsWrite('update')
   @CustomFieldsWrite('update')
   @Patch(':id')
-  @ApiOperation({ summary: 'Update a product' })
+  @ApiOperation({ summary: 'Update a product; the phone app confirms it is you before a price changes' })
   update(
     @CurrentUser() user: RequestUser,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: UpdateProductDto,
+    @Req() req: { headers: Record<string, unknown> },
   ) {
+    // Here and not in the service, which the chat uses too: a change approved there follows the chat's own rules.
+    if (dto.sellingPrice !== undefined || dto.purchasePrice !== undefined || dto.mrp !== undefined) assertStepUp(this.config, req.headers, user);
     return this.products.update(user, id, dto);
+  }
+
+  @RequirePermission('product:write')
+  @Patch(':id/shops/:shopId/levels')
+  @ApiOperation({ summary: 'Set the minimum, maximum and reorder quantity of a product in one shop' })
+  setShopLevels(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('shopId', new ParseUUIDPipe()) shopId: string,
+    @Body() dto: ProductLevelsDto,
+  ) {
+    return this.products.setShopLevels(user, id, shopId, dto);
   }
 
   @RequirePermission('product:write')

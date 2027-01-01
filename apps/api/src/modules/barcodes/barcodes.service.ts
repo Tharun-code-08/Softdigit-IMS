@@ -17,8 +17,13 @@ const LOOKUP_PRODUCT_SELECT = {
   category: true,
   purchasePrice: true,
   sellingPrice: true,
+  mrp: true,
   gstRate: true,
   isActive: true,
+  thumbnailUrl: true,
+  // A template is sold and received as one of its variants, so whoever scans its code is asked which.
+  isTemplate: true,
+  expiryTracking: true,
   // Mobile 3.4: a scanned serial-numbered product asks for its serials.
   isSerialised: true,
   barcodes: {

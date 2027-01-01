@@ -50,6 +50,14 @@ describe('payment write tools (AI-4)', () => {
     expect(payload.idempotencyKey).toMatch(/^ai-pay-/);
   });
 
+  it('finds an invoice numbered by digits alone among the bills of customers with those digits in their phone', async () => {
+    const h = harness();
+    const others = Array.from({ length: 30 }, (_, i) => invoice({ id: `other-${i}`, invoiceNumber: String(2000 + i) }));
+    h.invoices.list.mockImplementation(async (_user: unknown, query: { take: number }) => ({ data: [...others, invoice({ invoiceNumber: '1024' })].slice(0, query.take) }));
+    await h.registry.get(RECORD_PAYMENT)!.handler(ctx, { invoice_number: '1024' });
+    expect(h.tasks.createDraft.mock.calls[0][0].payload).toMatchObject({ invoiceId: 'i1' });
+  });
+
   it('asks instead of drafting for an overpayment, a void or paid invoice, or an unknown number', async () => {
     const h = harness();
     const run = (input: Record<string, unknown>) => h.registry.get(RECORD_PAYMENT)!.handler(ctx, input) as Promise<{ clarify?: string }>;

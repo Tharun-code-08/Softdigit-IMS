@@ -50,6 +50,8 @@ In Git Bash, put `MSYS_NO_PATHCONV=1` in front. It holds the owner's email and p
 demo users (`manager@softdigit-demo.test`, `staff.chennai@softdigit-demo.test`, `staff.bengaluru@softdigit-demo.test`,
 `hr@softdigit-demo.test`) and the test code that mobile-number sign-in accepts.
 
+`own-fields@softdigit-demo.test` is the owner of another company, see below. It signs in with the demo password.
+
 `hr@softdigit-demo.test` works only for HR. It signs in with the demo password and then the test code, and opens the HR
 pages. The owner cannot open them until they turn on two-step verification.
 
@@ -77,6 +79,14 @@ the built services of the API, in the owner's name and with all their checks. No
 - Each thing is made once. A step that is refused is left out, with a line in the deploy log that begins with `[demo-pay] -`,
   and is tried again after the next deploy. Once somebody else has done something in payroll, nothing more is made.
 - With the books in use, the script does not approve the first month: the owner does.
+
+## The shop with its own fields
+
+`apps/api/scripts/seed-demo-own-fields.mjs` also runs after every deploy and after `seed`. It makes one more company, Own
+Fields Trading, whose products, customers, suppliers, purchase orders, sales orders, invoices, goods receipts and goods
+issues each ask for six fields of its own, one of every kind, all required. Standard fields that a company can make
+mandatory are mandatory there too, but for the contract and the quote request on a purchase order, which only the website
+can fill. Use it to check that every form of the phone app shows and saves such fields. What is there is never changed again.
 
 ## A phone test build
 

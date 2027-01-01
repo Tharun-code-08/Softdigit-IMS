@@ -82,8 +82,9 @@ export class ReadToolsService implements OnModuleInit {
     const direct = await this.products.list(user, { ...query, search: search || undefined });
     if (direct.data.length || !search.trim() || !this.finder) return direct.data;
     const close = (await this.finder.open(user)).search(search, options.limit);
-    // Read again by code, so the stock shown is the same the Products page shows.
-    const rows = await Promise.all(close.map(async (p) => (await this.products.list(user, { shop_id: options.shopId, search: p.productCode, limit: 5 })).data.find((row) => row.id === p.id)));
+    // Read again by code, so the stock shown is the same the Products page shows. The search also finds names, brands and
+    // barcodes with these letters: enough rows that the product itself is among them.
+    const rows = await Promise.all(close.map(async (p) => (await this.products.list(user, { shop_id: options.shopId, search: p.productCode, limit: 50 })).data.find((row) => row.id === p.id)));
     return rows.filter((row): row is NonNullable<typeof row> => Boolean(row));
   }
 

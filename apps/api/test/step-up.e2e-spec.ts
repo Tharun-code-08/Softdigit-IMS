@@ -219,6 +219,53 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
     expect(code(await http().post('/api/v1/me/step-up/code').set(phone.auth()).send({ code: '000000', ticket: 'A'.repeat(43) }))).toBe('STEP_UP_USE_AUTHENTICATOR');
   });
 
+  it('five wrong codes in half an hour close this way for the person on every phone, and the fingerprint goes on', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const who = await person('tries');
+    const phone = await phoneSignIn(who.email);
+    const second = await phoneSignIn(who.email);
+    const { publicKey, privateKey } = keyPair();
+    await register(phone, publicKey).expect(201);
+    await prisma.user.update({ where: { id: who.id }, data: { mfaEnabled: true, mfaSecretEncrypted: 'stubbed' } });
+    const check = jest.spyOn(app.get(MfaService), 'verifyAuthenticatorCode').mockResolvedValue(false);
+    const send = (p: Phone) => http().post('/api/v1/me/step-up/code').set(p.auth()).send({ code: '123456' });
+    for (let i = 0; i < 4; i += 1) expect((await send(i % 2 ? second : phone)).body.error.message).toBe('That code is not correct.');
+    const last = await send(phone);
+    expect([last.status, code(last), last.body.error.message]).toEqual([400, 'TOO_MANY_CODES', 'Too many wrong codes. Try again in 30 minutes, or use your fingerprint.']);
+
+    check.mockResolvedValue(true);
+    for (const p of [phone, second]) expect(code(await send(p))).toBe('TOO_MANY_CODES');
+    expect(check).toHaveBeenCalledTimes(5);
+    const pass = await confirm(phone, privateKey);
+    expect((await signOutOther(phone.auth({ 'X-Step-Up': pass.token }))).status).toBe(404);
+    // The login itself is not locked.
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: who.id } })).lockedUntil).toBeNull();
+
+    await prisma.authChallenge.updateMany({ where: { userId: who.id, tokenHash: `step-up-tries:${who.id}` }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await send(phone).expect(201);
+    check.mockRestore();
+  });
+
+  it('emailed codes count with them over several emails; a right one clears them, an ended one is no try', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const who = await person('mailed');
+    const phone = await phoneSignIn(who.email);
+    const email = async () => data<{ ticket: string }>(await http().post('/api/v1/me/step-up/email/start').set(phone.auth()).expect(201)).ticket;
+    const send = (ticket: string, typed: string) => http().post('/api/v1/me/step-up/code').set(phone.auth()).send({ code: typed, ticket });
+    const first = await email();
+    for (let i = 0; i < 3; i += 1) expect((await send(first, '111111')).status).toBe(400);
+    const next = await email();
+    for (let i = 0; i < 3; i += 1) expect((await send(first, '111111')).body.error.message).toBe('This code has expired. Ask for a new one.');
+    await send(next, '000000').expect(201);
+
+    const third = await email();
+    for (let i = 0; i < 3; i += 1) expect(code(await send(third, '111111'))).not.toBe('TOO_MANY_CODES');
+    const fourth = await email();
+    expect(code(await send(fourth, '111111'))).not.toBe('TOO_MANY_CODES');
+    expect(code(await send(fourth, '111111'))).toBe('TOO_MANY_CODES');
+    expect(code(await send(fourth, '000000'))).toBe('TOO_MANY_CODES');
+  });
+
   it('signing a phone out removes its key', async () => {
     if (!E2E_DB_ENABLED) return;
     const who = await person('signout');

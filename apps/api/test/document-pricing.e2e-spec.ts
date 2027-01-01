@@ -129,6 +129,10 @@ describe('document pricing (e2e)', () => {
     // Keeping the line (even changing its quantity) keeps its 15 and needs no permission.
     const kept = ok<{ items: Line[] }>(await manager.patch(`/api/v1/sales-orders/${order.id}`).send({ items: [{ productId: ctx.productId, quantity: 4, unitPrice: 15 }] }));
     expect(kept.items[0]).toMatchObject({ unitPrice: '15', suggestedRate: '15', rateManual: false, quantity: '4' });
+    // So does working the change out before it is saved; a changed price is refused there too.
+    const tried = (items: object[]) => manager.post(`/api/v1/sales-orders/${order.id}/preview`).send({ items });
+    expect(Number(ok<{ totals: { totalValue: string } }>(await tried([{ productId: ctx.productId, quantity: 5, unitPrice: 15 }])).totals.totalValue)).toBe(75);
+    expect((await tried([{ productId: ctx.productId, quantity: 5, unitPrice: 14 }])).status).toBe(403);
     // Saving the order without lines keeps them too.
     expect(ok<{ items: Line[] }>(await manager.patch(`/api/v1/sales-orders/${order.id}`).send({ remarks: 'Kept' })).items[0]).toMatchObject({ suggestedRate: '15' });
     // A second line at 15 is new: today's price is 16, so it is a change the manager may not make.

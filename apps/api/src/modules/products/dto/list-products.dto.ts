@@ -89,7 +89,7 @@ export class ListProductsDto {
   @IsBoolean()
   hide_variants?: boolean;
 
-  @ApiPropertyOptional({ description: 'Substring match on product code or description.' })
+  @ApiPropertyOptional({ description: 'Part of the product code, name or brand, or how a barcode begins.' })
   @IsOptional()
   @IsString()
   search?: string;
