@@ -15,11 +15,11 @@ export async function cashMethods(db: Pick<Db, 'modeOfPayment'>, companyId: stri
 }
 
 /**
- * Money taken at a shop on the days from `from` up to (not including) `to`: payment receipts, and payment
- * entries received at the shop (whose allocation receipts are not counted again).
+ * Money taken at a shop on the days from `from` up to (not including) `to`: payment receipts that still stand, and
+ * payment entries received at the shop (whose allocation receipts are not counted again).
  */
 export async function shopTakings(db: Db, companyId: string, shopId: string, from: Date, to: Date): Promise<Takings> {
-  const receipts = await db.paymentReceipt.findMany({ where: { shopId, receiptDate: { gte: from, lt: to }, paymentEntryId: null }, select: { method: true, amount: true } });
+  const receipts = await db.paymentReceipt.findMany({ where: { shopId, receiptDate: { gte: from, lt: to }, reversedAt: null, paymentEntryId: null }, select: { method: true, amount: true } });
   const entries = await db.paymentEntry.findMany({
     where: { shopId, paymentType: PaymentEntryType.RECEIVE, status: PaymentEntryStatus.SUBMITTED, postingDate: { gte: from, lt: to } },
     select: { method: true, amount: true },
@@ -33,7 +33,7 @@ export async function shopTakingsByDay(db: Db, companyId: string, shopId: string
   const dayAfter = (day: Date) => { const end = new Date(day); end.setUTCDate(end.getUTCDate() + 1); return end; };
   const ranges = days.map((day) => ({ gte: day, lt: dayAfter(day) }));
   const [receipts, entries, cash] = await Promise.all([
-    db.paymentReceipt.findMany({ where: { shopId, paymentEntryId: null, OR: ranges.map((receiptDate) => ({ receiptDate })) }, select: { method: true, amount: true, receiptDate: true } }),
+    db.paymentReceipt.findMany({ where: { shopId, reversedAt: null, paymentEntryId: null, OR: ranges.map((receiptDate) => ({ receiptDate })) }, select: { method: true, amount: true, receiptDate: true } }),
     db.paymentEntry.findMany({
       where: { shopId, paymentType: PaymentEntryType.RECEIVE, status: PaymentEntryStatus.SUBMITTED, OR: ranges.map((postingDate) => ({ postingDate })) },
       select: { method: true, amount: true, postingDate: true },
