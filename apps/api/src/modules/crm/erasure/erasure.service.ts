@@ -187,6 +187,7 @@ export class ErasureService {
   private async closeApprovals(tx: Tx, companyId: string, { leadIds, dealIds }: Found): Promise<void> {
     const where: Prisma.ApprovalRequestWhereInput = { companyId, OR: [{ approvalType: 'CRM_DEAL', referenceId: { in: dealIds } }, { approvalType: 'CRM_AUTOMATION', referenceId: { in: leadIds } }] };
     const requests = (await tx.approvalRequest.findMany({ where, select: { id: true } })).map((one) => one.id);
+    await this.outbox.forget(tx, companyId, requests);
     await tx.notification.deleteMany({ where: { companyId, referenceId: { in: requests } } });
     await tx.approvalComment.deleteMany({ where: { approvalId: { in: requests } } });
     await tx.approvalRequest.updateMany({ where: { id: { in: requests } }, data: { documentNumber: DELETED_PERSON, description: null, rejectionReason: null } });
