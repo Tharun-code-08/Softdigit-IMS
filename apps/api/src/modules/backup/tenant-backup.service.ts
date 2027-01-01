@@ -10,7 +10,7 @@ import { BACKUP_SCHEMA_VERSION, type DryRunReport, type TenantBackupPayload } fr
 import { decryptBackup, encryptBackup, isEncryptedBackup, type BackupKeyRing } from './backup-crypto';
 import { copyErasures, withoutErased } from './crm-backup-more';
 import { ERASURE_SALT, erasedAmong } from '../crm/erasure/erased-points';
-import { crmListsAreValid, crmRows, exportCrm, restoreCrm } from './crm-backup';
+import { crmListsAreValid, crmRows, exportCrm, restoreCrm, restoreLoyalty } from './crm-backup';
 import { protectExport } from './export-policy';
 
 /** Largest decompressed backup accepted for upload/restore. */
@@ -769,6 +769,7 @@ export class TenantBackupService {
       });
       invoiceIdMap.set(String(row.id), saved.id);
     }
+    await restoreLoyalty(tx, companyId, payload, { shops: shopIdMap, customers: customerIdMap, invoices: invoiceIdMap });
     // Who reversed a receipt stays on it when they are somebody of this company.
     const members = new Set((await tx.companyMembership.findMany({ where: { companyId }, select: { userId: true } })).map((one) => one.userId));
     for (const row of payload.paymentReceipts ?? []) {

@@ -9,6 +9,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertCrmShop } from '../access/crm-access';
 import { LeadsService } from '../leads/leads.service';
+import { marketplaceOf } from '../marketplaces/registry';
 import { formContentSchema, type FormContent, type Typed } from './form-content';
 import type { FormDto } from './forms.dto';
 import { hashOf, PublicFormsService } from './public-forms.service';
@@ -31,7 +32,8 @@ export class FormsService {
 
   private async scoped(user: RequestUser) {
     const { scope, setup } = await this.leads.open(user);
-    return { scope, setup, where: { companyId: scope.companyId, ...(scope.company ? {} : { shopId: { in: scope.shopIds } }) } satisfies Prisma.CrmFormWhereInput };
+    // The form behind a booking page is that page's own.
+    return { scope, setup, where: { companyId: scope.companyId, bookingPage: null, ...(scope.company ? {} : { shopId: { in: scope.shopIds } }) } satisfies Prisma.CrmFormWhereInput };
   }
 
   private async one(user: RequestUser, id: string): Promise<CrmForm> {
@@ -97,7 +99,7 @@ export class FormsService {
 
   async create(user: RequestUser, dto: FormDto) {
     const { companyId, content, data } = await this.checked(user, dto);
-    if ((await this.prisma.crmForm.count({ where: { companyId } })) >= 100) throw new BadRequestException('A company can have 100 forms. Change one of them instead.');
+    if ((await this.prisma.crmForm.count({ where: { companyId, bookingPage: null } })) >= 100) throw new BadRequestException('A company can have 100 forms. Change one of them instead.');
     const form = await this.prisma.crmForm.create({
       data: { ...data, companyId, publicKey: randomBytes(24).toString('base64url'), waCode: waCode(), createdById: user.id, versions: { create: { companyId, version: 1, content: content as unknown as Prisma.InputJsonValue, createdById: user.id } } },
     });
@@ -143,9 +145,9 @@ export class FormsService {
       const typed = one.data as unknown as Typed;
       return {
         id: one.id,
-        at: one.createdAt,
+        at: typed.askedAt ?? one.createdAt,
         via: one.via,
-        form: forms.find((form) => form.id === one.formId)?.name ?? '',
+        form: forms.find((form) => form.id === one.formId)?.name ?? marketplaceOf(typed.marketplace)?.name ?? '',
         name: typed.name,
         phone: typed.phone,
         email: typed.email,

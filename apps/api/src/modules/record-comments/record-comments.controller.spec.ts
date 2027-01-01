@@ -20,6 +20,7 @@ const ALL = [
   controllers.DeliveryNoteCommentsController,
   controllers.LeadCommentsController,
   controllers.DealCommentsController,
+  controllers.TicketCommentsController,
 ];
 
 describe('record comment routes', () => {
@@ -38,6 +39,7 @@ describe('record comment routes', () => {
       'DeliveryNote',
       'Lead',
       'Deal',
+      'Ticket',
     ];
     const declared = ALL.map((cls) => ({
       name: cls.name,

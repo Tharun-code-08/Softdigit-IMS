@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useCrmKey } from '../hooks';
-import type { Chat, ChatFilters, ChatRow, ChatState, ChatSummary, Page, QuickReply, Template } from '../types';
+import type { Article, Chat, ChatFilters, ChatRow, ChatState, ChatSummary, Page, QuickReply, Template } from '../types';
 
 /** New messages show up on their own: asked for again every few seconds while the page is open. */
 const AGAIN = 10_000;
@@ -63,6 +63,14 @@ export const useMakeLead = (id: string) => useWrite(() => post(`/crm/inbox/${id}
 export const useChatAi = (id: string) => useWrite((on: boolean) => post(`/crm/inbox/${id}/ai`, { on }));
 /** A summary, a reply to look at, or a translation. Nothing is sent, so nothing is asked for again. */
 export const useAssist = (id: string) => useMutation({ mutationFn: (input: { kind: 'summary' } | { kind: 'reply' } | { kind: 'translate'; messageId: string; to: 'en' | 'ta' }) => post<{ text: string }>(`/crm/inbox/${id}/assist`, input) });
+/** Help articles for staff, found by their words or a label. */
+export function useArticles(q: string, label: string) {
+  const key = useCrmKey();
+  const params = { ...(q.trim() ? { q: q.trim() } : {}), ...(label ? { label } : {}) };
+  return useQuery({ queryKey: key('articles', params), queryFn: () => get<{ items: Article[]; labels: string[] }>('/crm/articles', params), placeholderData: keepPreviousData, staleTime: 30_000 });
+}
+export const useSaveArticle = () => useWrite(async ({ id, ...article }: Pick<Article, 'title' | 'body' | 'labels'> & { id?: string }) => apiData<Article>(await (id ? api.put(`/crm/articles/${id}`, article) : api.post('/crm/articles', article))));
+export const useRemoveArticle = () => useWrite(async (id: string) => apiData<{ id: string }>(await api.delete(`/crm/articles/${id}`)));
 export const useAddQuickReply = () => useWrite((input: { title: string; body: string }) => post('/crm/inbox/quick-replies', input));
 export const useRemoveQuickReply = () => useWrite(async (replyId: string) => apiData(await api.delete(`/crm/inbox/quick-replies/${replyId}`)));
 

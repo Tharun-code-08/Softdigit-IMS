@@ -8,14 +8,14 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Notice } from '../components/bits';
 import { REPORT_NAMES, reportName } from '../reports/names';
-import type { AiSignal, FieldType, Named, ReportKey, Scoring, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
+import type { AiSignal, FieldType, LoyaltyRule, Named, ReportKey, Scoring, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
 import { AI_SIGNALS } from '../words';
 import { MOST_FIELDS, moved, newKey, wordsOf } from './draft';
 
 type Editor<T> = { value: T; onChange: (value: T) => void };
-const replace = <T,>(list: readonly T[], at: number, change: Partial<T>): T[] => list.map((one, i) => (i === at ? { ...one, ...change } : one));
+export const replace = <T,>(list: readonly T[], at: number, change: Partial<T>): T[] => list.map((one, i) => (i === at ? { ...one, ...change } : one));
 
-function Order({ name, at, last, onMove }: { name: string; at: number; last: number; onMove: (by: -1 | 1) => void }) {
+export function Order({ name, at, last, onMove }: { name: string; at: number; last: number; onMove: (by: -1 | 1) => void }) {
   return (
     <span className="flex shrink-0">
       <Button type="button" variant="ghost" size="icon" aria-label={`Move ${name} up`} disabled={at === 0} onClick={() => onMove(-1)}><ArrowUp aria-hidden="true" /></Button>
@@ -24,7 +24,7 @@ function Order({ name, at, last, onMove }: { name: string; at: number; last: num
   );
 }
 
-function AddByName({ label, button, disabled, onAdd }: { label: string; button: string; disabled?: boolean; onAdd: (name: string) => void }) {
+export function AddByName({ label, button, disabled, onAdd }: { label: string; button: string; disabled?: boolean; onAdd: (name: string) => void }) {
   const id = useId();
   const [name, setName] = useState('');
   const add = (event: FormEvent) => {
@@ -78,7 +78,8 @@ const TYPES: { value: FieldType; label: string }[] = [
 ];
 
 /** `live`: keys that are published. Their type stays, because leads hold answers of it. */
-export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<SetupField[]> & { live: readonly string[]; questionKeys: readonly string[] }) {
+export function FieldsEditor({ value, onChange, live, questionKeys, plain }: Editor<SetupField[]> & { live: readonly string[]; questionKeys: readonly string[]; /** Without the kinds that only a lead has. */ plain?: boolean }) {
+  const types = plain ? TYPES.slice(0, 9) : TYPES;
   return (
     <>
       {value.length === 0 ? <p className="text-sm text-muted-foreground">No fields of your own yet.</p> : null}
@@ -87,7 +88,7 @@ export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<Set
           <li key={one.key} className="space-y-2 rounded-lg border border-border p-3">
             <div className="flex flex-wrap items-center gap-3">
               <Input aria-label={`Name of field ${i + 1}`} className="max-w-xs" value={one.label} maxLength={60} onChange={(e) => onChange(replace(value, i, { label: e.target.value }))} />
-              <ChoiceSelect aria-label={`Kind of ${one.label || `field ${i + 1}`}`} className="w-40" value={one.type} disabled={live.includes(one.key)} onValueChange={(type) => onChange(replace(value, i, { type: type as FieldType }))} options={TYPES} />
+              <ChoiceSelect aria-label={`Kind of ${one.label || `field ${i + 1}`}`} className="w-40" value={one.type} disabled={live.includes(one.key)} onValueChange={(type) => onChange(replace(value, i, { type: type as FieldType }))} options={types} />
               <Switch aria-label={`${one.label} is on`} checked={one.active} onCheckedChange={(active) => onChange(replace(value, i, { active }))} />
               {live.includes(one.key) ? null : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${one.label}`} onClick={() => onChange(value.filter((other) => other.key !== one.key))}><Trash2 aria-hidden="true" /></Button>}
             </div>
@@ -144,7 +145,7 @@ export function ScoringEditor({ value, onChange }: { value: Scoring; onChange: (
   );
 }
 
-export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule[]> & { shops: Named[]; people: Named[] }) {
+export function RulesEditor({ value, onChange, shops, sources, people }: Editor<SetupRule[]> & { shops: Named[]; sources: SetupSource[]; people: Named[] }) {
   // The text boxes of a rule must move and go with it, so each rule keeps an id of its own while the page is open.
   const [ids, setIds] = useState(() => value.map((_, i) => i));
   const [next, setNext] = useState(value.length);
@@ -168,6 +169,7 @@ export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-3">
                   {shops.length > 1 ? <CheckList label={`Rule ${i + 1} shops`} caption="Shop is (none ticked: any)" options={names(shops)} chosen={rule.shopIds} onChange={(shopIds) => change(i, { shopIds })} /> : null}
+                  <CheckList label={`Rule ${i + 1} sources`} caption="Source is (none ticked: any)" options={sources.filter((one) => one.active || rule.sources?.includes(one.key)).map((one) => ({ value: one.key, label: one.name }))} chosen={rule.sources ?? []} onChange={(chosen) => change(i, { sources: chosen })} />
                   <WordsField label="City is" value={rule.cities} placeholder="Any city. Example: Madurai, Trichy" onChange={(cities) => change(i, { cities })} />
                   <WordsField label="Product group is" value={rule.productGroups} placeholder="Any product. Example: Furniture" onChange={(productGroups) => change(i, { productGroups })} />
                 </div>
@@ -183,6 +185,34 @@ export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule
       <p className="mt-3 text-sm text-muted-foreground">Nothing fits: the lead waits under Unassigned, where the managers see it.</p>
       <Button type="button" variant="outline" className="mt-3" onClick={() => { onChange([...value, { shopIds: [], cities: [], productGroups: [], userIds: [] }]); setIds([...ids, next]); setNext(next + 1); }}><Plus aria-hidden="true" /> Add a rule</Button>
     </>
+  );
+}
+
+const ENDS = [6, 12, 18, 24, 36];
+/** What a customer gets points for. */
+export function LoyaltyEditor({ value, onChange }: Editor<LoyaltyRule>) {
+  const id = useId();
+  const number = (key: 'pointsPer100' | 'referralPoints', label: string) => (
+    <div className="flex items-center justify-between gap-3">
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      {/* An emptied box is not a zero: it stays empty, and the save says so. */}
+      <Input id={`${id}-${key}`} type="number" inputMode="numeric" min={0} className="w-24 shrink-0" value={Number.isNaN(value[key]) ? '' : value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value.trim() === '' ? Number.NaN : Number(e.target.value) })} />
+    </div>
+  );
+  return (
+    <div className="grid max-w-xl gap-2 text-sm">
+      {number('pointsPer100', 'Points for each 100 of a sale')}
+      {number('referralPoints', 'Points for a customer who sent somebody, once that person buys')}
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={`${id}-from`}>Sales count from</label>
+        <Input id={`${id}-from`} type="date" className="w-44 shrink-0" value={value.startsOn ?? ''} onChange={(e) => onChange({ ...value, startsOn: e.target.value || null })} />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span>Points end</span>
+        <ChoiceSelect aria-label="Points end" className="w-44" value={value.expiryMonths ? String(value.expiryMonths) : ''} emptyLabel="never" onValueChange={(months) => onChange({ ...value, expiryMonths: months ? Number(months) : null })} options={[...new Set([...ENDS, ...(value.expiryMonths ? [value.expiryMonths] : [])])].sort((a, b) => a - b).map((months) => ({ value: String(months), label: `after ${months} months` }))} />
+      </div>
+      <p className="text-muted-foreground">A change counts for new sales. Points that customers have already stay as they were counted.</p>
+    </div>
   );
 }
 

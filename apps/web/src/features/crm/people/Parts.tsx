@@ -10,7 +10,7 @@ import { money } from '../deals/DealList';
 import { stageName } from '../deals/StageMove';
 import type { CustomerParts, Part, Setup } from '../types';
 import { dayText, plainDayText } from '../when';
-import { count } from '../words';
+import { CHANNEL_NAME, count } from '../words';
 
 const COMPLAINT: Record<string, string> = { OPEN: 'Open', WORKING: 'Being worked on', SOLVED: 'Solved' };
 const LINE: Record<string, string> = { INVOICE: 'Invoice', PAYMENT: 'Payment', CREDIT_NOTE: 'Credit note', REFUND: 'Refund', OPENING_BALANCE: 'Opening balance', OPENING_BALANCE_REVERSAL: 'Opening balance reversed' };
@@ -93,7 +93,7 @@ export function ServiceParts({ parts }: { parts: CustomerParts }) {
     <>
       <PartPanel title="Chats" part={parts.chats} row={(one) => (
         <Row key={one.id} end={<Small>{dayText(one.lastMessageAt)}</Small>}>
-          <Link to={`/crm/inbox/${one.id}`} className="font-medium text-primary hover:underline">{one.channel === 'EMAIL' ? 'Email' : 'WhatsApp'}</Link>
+          <Link to={`/crm/inbox/${one.id}`} className="font-medium text-primary hover:underline">{CHANNEL_NAME[one.channel]}</Link>
           <Small>{one.handedOver ? 'Handed to another shop' : one.state === 'RESOLVED' ? 'Done' : 'Open'}</Small>
         </Row>
       )} />

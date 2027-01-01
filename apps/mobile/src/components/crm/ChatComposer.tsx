@@ -41,7 +41,7 @@ export function ChatComposer({ chat, mayWrite }: { chat: Chat; mayWrite: boolean
   const left = free ? timeLeft(chat.windowEndsAt) : null;
   return (
     <View style={styles.box}>
-      {chat.blocked ? <Notice text={chat.channel === 'EMAIL' && chat.blocked === 'STOPPED' ? 'This person asked for no more messages.' : BLOCKED[chat.blocked]} /> : null}
+      {chat.blocked ? <Notice text={chat.channel !== 'WHATSAPP' && chat.blocked === 'STOPPED' ? 'This person asked for no more messages.' : BLOCKED[chat.blocked]} /> : null}
       {left ? <Muted>{left}</Muted> : null}
       {!mayWrite ? null : free ? <FreeText chat={chat} /> : chat.blocked === 'WINDOW_OVER' ? <Approved chat={chat} /> : null}
     </View>

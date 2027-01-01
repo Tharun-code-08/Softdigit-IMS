@@ -141,7 +141,8 @@ export class ArrivalService {
   async place(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, shopId: string, actorId: string | null): Promise<CrmPeriod> {
     const companyId = period.companyId;
     const from = period.contactId ? await tx.crmContact.findUnique({ where: { id: period.contactId } }) : null;
-    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: from?.city ?? null, productGroup: null });
+    const channel = (await tx.crmConversation.findUniqueOrThrow({ where: { id: period.conversationId }, select: { channel: true } })).channel;
+    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: from?.city ?? null, productGroup: null, sourceKey: channel === 'EMAIL' ? 'email' : 'whatsapp' });
     const contact = from && (await findOrMakeContact(tx, { companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: from.name, phone: from.phone, email: from.email }));
     const placed = await tx.crmPeriod.update({ where: { id: period.id }, data: { shopId, contactId: contact?.id ?? null, ownerId: owner?.userId ?? null } });
     const lead = period.leadId ? await tx.crmLead.findFirst({ where: { id: period.leadId, shopId: null, deletedAt: null } }) : null;
@@ -163,7 +164,7 @@ export class ArrivalService {
   }
 
   /** Links the open lead, or makes one for a new enquiry. True when its owner was told just now. */
-  private async leadFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, arriving: Arriving): Promise<boolean> {
+  async leadFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, arriving: { companyId: string; from: string | null; at: Date; message: { body: string } }, sourceKey: 'whatsapp' | 'website' = 'whatsapp'): Promise<boolean> {
     const { companyId } = arriving;
     const known = await tx.crmLead.findMany({ where: { companyId, personId, shopId: period.shopId }, orderBy: { createdAt: 'desc' } });
     // A colleague's lead is not tied to somebody else's chat: the chat's owner would read it.
@@ -180,9 +181,9 @@ export class ArrivalService {
       return false;
     }
     // A closed lead stays closed and a deleted one deleted (a person presses "Make it a lead"), and a customer is no lead.
-    if (known.length > 0 || (await this.isCustomer(tx, companyId, arriving.from))) return false;
+    if (known.length > 0 || (arriving.from && (await this.isCustomer(tx, companyId, arriving.from)))) return false;
     const form = await this.formOf(tx, setup, companyId, arriving.message.body);
-    return this.makeLead(tx, setup, period, personId, { sourceKey: 'whatsapp', need: arriving.message.body, at: arriving.at, actorId: null, campaign: form ? (form.campaign ?? form.name) : undefined });
+    return this.makeLead(tx, setup, period, personId, { sourceKey, need: arriving.message.body, at: arriving.at, actorId: null, campaign: form ? (form.campaign ?? form.name) : undefined });
   }
 
   /** A chat opened by a form's "Chat on WhatsApp" link carries the form's code: it keeps the campaign and the shop. */
@@ -209,7 +210,7 @@ export class ArrivalService {
       },
     });
     await addEvent(tx, lead, 'CREATED', what.actorId, { toStatusKey: first.key, data: { source: source.name, need: clean(need, 200) } });
-    const owner = period.ownerId ? { userId: period.ownerId, rule: undefined } : await new Assigner(tx, companyId, setup).ownerFor({ shopId: period.shopId, city: contact.city, productGroup: null });
+    const owner = period.ownerId ? { userId: period.ownerId, rule: undefined } : await new Assigner(tx, companyId, setup).ownerFor({ shopId: period.shopId, city: contact.city, productGroup: null, sourceKey: source.key });
     if (owner) await this.leads.giveIn(tx, setup, lead, owner.userId, what.actorId, owner.rule);
     await tx.crmPeriod.update({ where: { id: period.id }, data: { leadId: lead.id, ownerId: owner?.userId ?? null } });
     return Boolean(owner);

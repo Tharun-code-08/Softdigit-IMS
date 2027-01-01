@@ -106,6 +106,19 @@ describe('CRM settings', () => {
     expect(api.patch.mock.calls[0][1].changes).toEqual({ assignment: [{ shopIds: [OTHER_SHOP.id], cities: ['Madurai', 'Trichy'], productGroups: [], userIds: ['u-karthik'] }] });
   });
 
+  it('makes a rule for a source', async () => {
+    open();
+    const rules = await part('Who receives which lead');
+    fireEvent.click(await within(rules).findByRole('button', { name: 'Add a rule' }));
+    fireEvent.click(within(rules).getByRole('checkbox', { name: 'Walk-in' }));
+    // One that is switched off is not offered.
+    expect(within(rules).queryByRole('checkbox', { name: 'Old fair' })).toBeNull();
+    fireEvent.click(within(rules).getByRole('checkbox', { name: 'Karthik R' }));
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0][1].changes.assignment).toEqual([{ shopIds: [], sources: ['walk_in'], cities: [], productGroups: [], userIds: ['u-karthik'] }]);
+  });
+
   it('names a rule whose person left, and takes them out', async () => {
     live = setup({ assignment: [{ shopIds: [], cities: [], productGroups: [], userIds: ['u-gone', ME] }] }, EVERYDAY);
     open();
@@ -146,6 +159,23 @@ describe('CRM settings', () => {
     fireEvent.click(within(questions).getByRole('switch', { name: 'Budget given is needed' }));
     save();
     await waitFor(() => expect(api.patch.mock.calls[0]?.[1].changes.questions[1]).toEqual({ key: 'budget', label: 'Budget given', needed: false }));
+  });
+});
+
+describe('points for purchases', () => {
+  it('need a day from which sales count, and are not shown while they are switched off', async () => {
+    live = setup({ features: { ...setup().document.features, loyalty: true } }, ['loyalty', 'visits']);
+    open();
+    const points = await part('Points for purchases');
+    type(within(points).getByRole('spinbutton', { name: 'Points for each 100 of a sale' }), '2');
+    save();
+    expect(await screen.findByText('Choose from which day sales count for points')).toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+    type(within(points).getByLabelText('Sales count from'), '2027-01-01');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0][1].changes).toEqual({ loyalty: { pointsPer100: 2, expiryMonths: null, referralPoints: 0, startsOn: '2027-01-01' } });
+    expect(screen.queryByRole('region', { name: 'Visits at customers' })).toBeNull();
   });
 });
 
@@ -198,7 +228,7 @@ describe('automations', () => {
     expect(body.changes.automations[0]).toMatchObject({ key: 'follow_up_on_a_quotation', active: true, trigger: { type: 'quotation_sent', to: '' }, steps: [{ kind: 'wait' }, { action: 'task' }, { action: 'label', label: 'chased' }] });
   });
 
-  it('keeps the unit of a wait while its number is typed anew, and leaves "is not" to SoftDigit', async () => {
+  it('keeps the unit of a wait while its number is typed anew, and shows every condition and wait as it is', async () => {
     const steps = [{ kind: 'wait' as const, minutes: 2880, workingHours: false }];
     const plain = { key: 'plain', name: 'Plain', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps };
     const not = { ...plain, key: 'not', name: 'Not walk-in', when: [{ field: 'source' as const, is: 'not' as const, value: 'walk_in' }] };
@@ -212,22 +242,80 @@ describe('automations', () => {
     type(time, '3');
     expect(time).toHaveValue(3);
     expect(within(panel).getByRole('combobox', { name: 'step 1 of Plain, time, unit' })).toHaveTextContent('days');
-    expect(within(panel).queryByRole('combobox', { name: 'Which leads Not walk-in is for' })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole('combobox', { name: 'Add a step to Either way' })).not.toBeInTheDocument();
+    expect(within(panel).getByRole('combobox', { name: 'Test of condition 1 of Not walk-in' })).toHaveTextContent('is not');
+    expect(within(panel).getByRole('combobox', { name: 'Value of condition 1 of Not walk-in' })).toHaveTextContent('Walk-in');
+    expect(within(panel).getByRole('switch', { name: 'step 1 of Either way, stop if they answer' })).not.toBeChecked();
   });
 
-  it('only switches what has choices inside it, and hides all of it while the feature is off', async () => {
-    const rich = { key: 'rich', name: 'With choices', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'if' as const, all: [{ field: 'city' as const, is: 'equals' as const, value: 'Salem' }], then: [], otherwise: [] }] };
+  it('builds a choice with several conditions, points and a yes, started by a deal', async () => {
+    live = setup({ features: { ...setup().document.features, automations: true, deals: true } }, ['automations']);
+    answerGet(api.get, { '/crm/setup': () => live, '/crm/automations/choices': { people: [{ id: 'u-karthik', name: 'Karthik R' }], templates: [], connections: ['sheet'] } });
+    open();
+    const panel = await part('Automations');
+    const pick = (name: string, option: string) => choose(within(panel).getByRole('combobox', { name }), option);
+    pick('Add an automation', 'Make my own');
+    pick('When New automation starts', 'A deal changes its stage');
+    pick('What starts New automation exactly', 'to Won');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add a condition to New automation' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add a condition to New automation' }));
+    pick('Value of condition 1 of New automation', 'Walk-in');
+    pick('What condition 2 of New automation looks at', 'the budget');
+    pick('Test of condition 2 of New automation', 'is at least');
+    save();
+    expect(await screen.findByText('Fill in every condition of "New automation"')).toBeInTheDocument();
+    type(within(panel).getByRole('textbox', { name: 'Value of condition 2 of New automation' }), '50000');
+    pick('Add a step to New automation', 'Only if, otherwise');
+    pick('What condition 1 of step 2 of New automation looks at', 'they answered');
+    pick('Value of condition 1 of step 2 of New automation', 'no');
+    pick('Add a step to step 2 of New automation, if so', 'Ask somebody for a yes');
+    pick('step 1 of step 2 of New automation, if so, who says yes', 'Karthik R');
+    type(within(panel).getByRole('textbox', { name: 'step 1 of step 2 of New automation, if so, what they are asked' }), 'Give a discount?');
+    pick('Add a step to step 2 of New automation, otherwise', 'Add points');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0]![1].changes.automations).toEqual([{
+      key: 'new_automation', name: 'New automation', active: true, activeSince: null, trigger: { type: 'deal_stage', to: 'won' },
+      when: [{ field: 'source', is: 'equals', value: 'walk_in' }, { field: 'budget', is: 'at_least', value: '50000' }],
+      steps: [
+        { kind: 'do', action: 'task', title: 'Call them', inMinutes: 60 },
+        { kind: 'if', all: [{ field: 'replied', is: 'equals', value: 'no' }], then: [{ kind: 'do', action: 'approval', approverId: 'u-karthik', text: 'Give a discount?' }], otherwise: [{ kind: 'do', action: 'points', points: 10 }] },
+      ],
+    }]);
+  });
+
+  it('only switches what calls another system, and hides all of it while the feature is off', async () => {
+    const rich = { key: 'rich', name: 'With choices', active: true, activeSince: null, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'if' as const, all: [{ field: 'city' as const, is: 'equals' as const, value: 'Salem' }], then: [], otherwise: [{ kind: 'do' as const, action: 'webhook' as const, connection: 'sheet', path: '' }] }] };
     live = setup({ features: { ...setup().document.features, automations: true }, automations: [rich] }, ['automations']);
     answerGet(api.get, { '/crm/setup': () => live, '/crm/automations/choices': { people: [], templates: [], connections: [] } });
     const { unmount } = open();
     const panel = await part('Automations');
     expect(within(panel).getByRole('switch', { name: 'With choices is on' })).toBeInTheDocument();
     expect(within(panel).queryByRole('button', { name: 'Remove With choices' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('combobox', { name: 'Add a step to With choices' })).not.toBeInTheDocument();
     unmount();
     live = setup({ automations: [rich] }, ['automations', 'sources']);
     open();
     await part('Lead sources');
     expect(screen.queryByRole('region', { name: 'Automations' })).not.toBeInTheDocument();
+  });
+
+  it('adds a field to a company and a limit for the discount, once the limit is typed', async () => {
+    live = setup({}, ['moreFields', 'checks']);
+    open();
+    const companies = await part('Companies');
+    type(within(companies).getByLabelText('New field'), 'Customer since');
+    fireEvent.click(within(companies).getByRole('button', { name: 'Add field' }));
+    const rules = await part('Rules for what may be saved');
+    fireEvent.click(within(rules).getByRole('button', { name: 'Add a rule' }));
+    save();
+    expect(await screen.findByText(/Finish every rule/)).toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+    type(within(rules).getByLabelText('Limit of rule 1'), '10');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0][1].changes).toEqual({
+      moreFields: { deal: [], person: [], company: [{ key: 'customer_since', label: 'Customer since', type: 'text', choices: [], active: true }] },
+      checks: [{ key: 'rule', of: 'deal', field: 'discount', is: 'at_most', value: 10, message: '', active: true }],
+    });
   });
 });

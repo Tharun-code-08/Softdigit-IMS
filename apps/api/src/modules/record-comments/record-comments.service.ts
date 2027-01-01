@@ -123,7 +123,7 @@ export class RecordCommentsService {
         include: WITH_FILES,
       });
       const row =
-        type === 'LEAD' || type === 'DEAL'
+        type === 'LEAD' || type === 'DEAL' || type === 'TICKET'
           ? await this.prisma.$transaction(async (tx) => {
               await this.access.hold(tx, type, recordId);
               const written = await write(tx);

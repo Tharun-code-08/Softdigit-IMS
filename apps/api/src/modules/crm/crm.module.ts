@@ -30,6 +30,14 @@ import { EmailSendService } from './inbox/email-send.service';
 import { InboxController } from './inbox/inbox.controller';
 import { INBOX_QUEUE, InboxProcessor, InboxScheduler } from './inbox/inbox.jobs';
 import { InboxService } from './inbox/inbox.service';
+import { MarketplaceDoors } from './marketplaces/marketplace-doors.service';
+import { MarketplaceFetcher } from './marketplaces/marketplace-fetcher.service';
+import { MarketplaceIntake } from './marketplaces/marketplace-intake.service';
+import { MarketplaceWeb } from './marketplaces/marketplace-web';
+import { MarketplacesController } from './marketplaces/marketplaces.controller';
+import { MARKETPLACE_QUEUE, MarketplaceProcessor, MarketplaceScheduler } from './marketplaces/marketplaces.jobs';
+import { MarketplacesService } from './marketplaces/marketplaces.service';
+import { PublicMarketplacesController } from './marketplaces/public-marketplaces.controller';
 import { MetaLeadReader } from './meta/meta-lead-reader.service';
 import { MetaPagesService } from './meta/meta-pages.service';
 import { MetaWebhookService } from './meta/meta-webhook.service';
@@ -46,11 +54,29 @@ import { PeopleService } from './people/people.service';
 import { PlatformModule } from '../platform/platform.module';
 import { SalesQuotationsModule } from '../sales-quotations/sales-quotations.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
+import { PricingModule } from '../pricing/pricing.module';
+import { DealPricesService } from './deals/deal-prices.service';
 import { DealApprovalService } from './deals/deal-approval.service';
 import { DealQuotationsService } from './deals/deal-quotations.service';
 import { DEAL_QUOTATION_QUEUE, DealQuotationConsumer, DealQuotationProcessor } from './deals/quotation-news.jobs';
+import { MergeController } from './merge/merge.controller';
+import { MergeService } from './merge/merge.service';
 import { TasksController } from './tasks/tasks.controller';
 import { TasksService } from './tasks/tasks.service';
+import { BookingController } from './booking/booking.controller';
+import { BookingPagesService } from './booking/booking-pages.service';
+import { PublicBookingController } from './booking/public-booking.controller';
+import { PublicBookingService } from './booking/public-booking.service';
+import { LoyaltyController } from './loyalty/loyalty.controller';
+import { LoyaltyService } from './loyalty/loyalty.service';
+import { VisitPlaces } from './visits/visit-places.service';
+import { VisitsController } from './visits/visits.controller';
+import { VisitsService } from './visits/visits.service';
+import { CalendarFeedService } from './meetings/calendar-feed.service';
+import { MeetingInvites } from './meetings/meeting-invites.service';
+import { MeetingsController } from './meetings/meetings.controller';
+import { MeetingsService } from './meetings/meetings.service';
+import { PublicCalendarController } from './meetings/public-calendar.controller';
 import { EmailController } from './email/email.controller';
 import { StartMailService } from './email/start-mail.service';
 import { ListExportsController } from './reports/list-exports.controller';
@@ -76,7 +102,19 @@ import { ReportSendsService } from './report-builder/report-sends.service';
 import { SavedReportsController } from './report-builder/saved-reports.controller';
 import { SavedReportsService } from './report-builder/saved-reports.service';
 import { CAMPAIGN_QUEUE, CampaignProcessor, CampaignScheduler } from './campaigns/campaign.jobs';
+import { BusinessMailModule } from '../business-mail/business-mail.module';
+import { PublicMailStopController } from './email/mail-stop.controller';
+import { MailStopService } from './email/mail-stop.service';
+import { AutoMailService } from './email/auto-mail.service';
+import { ArticlesController } from './articles/articles.controller';
+import { ArticlesService } from './articles/articles.service';
+import { PublicChatController } from './site-chat/public-chat.controller';
+import { PublicChatService } from './site-chat/public-chat.service';
+import { SiteChatsController } from './site-chat/site-chats.controller';
+import { SiteChatsService } from './site-chat/site-chats.service';
+import { OfferMailService } from './email/offer-mail.service';
 import { AudienceService } from './campaigns/audience.service';
+import { CampaignMailer } from './campaigns/campaign-mailer.service';
 import { CampaignSender } from './campaigns/campaign-sender.service';
 import { CampaignsController } from './campaigns/campaigns.controller';
 import { CampaignsService } from './campaigns/campaigns.service';
@@ -86,16 +124,21 @@ import { CareController } from './care/care.controller';
 import { CareService } from './care/care.service';
 import { CareSweep } from './care/care-sweep.service';
 import { FeedbackService } from './care/feedback.service';
+import { TicketDeadlines } from './care/ticket-deadlines.service';
 import { PublicFeedbackController } from './care/public-feedback.controller';
 import { InsightsController } from './insights/insights.controller';
 import { InsightsService } from './insights/insights.service';
+import { MyDashboardController } from './dashboards/my-dashboard.controller';
+import { MyDashboardService } from './dashboards/my-dashboard.service';
+import { TargetsController } from './targets/targets.controller';
+import { TargetsService } from './targets/targets.service';
 import { PlatformCrmSetupController } from './setup/platform-crm-setup.controller';
 
 /** CRM step 1 (#1091): leads, follow-ups, conversion, import and the setup of a company (module key `crm`, off by default). */
 @Module({
-  imports: [ApprovalsModule, AuditModule, CustomersModule, EmailSendersModule, MailInboxModule, MailModule, PlatformModule, SalesQuotationsModule, StatementsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, WorkflowEngineModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE }, { name: DEAL_QUOTATION_QUEUE }, { name: AUTOMATION_QUEUE }, { name: REPORT_QUEUE }, { name: CAMPAIGN_QUEUE }, { name: CARE_QUEUE }, { name: BIN_QUEUE })],
-  controllers: [ListExportsController, ErasureController, BatchController, TasksController, EmailController, PeopleController, CrmController, DealsController, InboxController, TemplatesController, FormsController, PublicFormsController, MetaPagesController, PublicMetaController, PlatformCrmSetupController, CrmReportsController, SavedReportsController, CampaignsController, CareController, PublicFeedbackController, InsightsController, AutomationsController],
-  providers: [ListExportsService, ErasureService, TasksService, StartMailService, CustomerPartsService, DuplicatesService, PeopleService, BatchService, BinService, BinScheduler, BinProcessor, InsightsService, CareService, FeedbackService, CareSweep, CareScheduler, CareProcessor, SegmentsService, AudienceService, CampaignsService, CampaignSender, CampaignScheduler, CampaignProcessor, SavedReportsService, ReportSendsService, ReportSendScheduler, ReportSendProcessor, AutomationRunner, AutomationRunsService, AutomationTriggers, AutomationScheduler, AutomationProcessor, CrmReportsService, DealApprovalService, DealQuotationsService, DealQuotationConsumer, DealQuotationProcessor, ChatDeskService, DealsService, CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService, IntakeService, PublicFormsService, FormsService, MetaLeadReader, MetaPagesService, MetaWebhookService],
+  imports: [PricingModule, ApprovalsModule, AuditModule, BusinessMailModule, CustomersModule, EmailSendersModule, MailInboxModule, MailModule, PlatformModule, SalesQuotationsModule, StatementsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, WorkflowEngineModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE }, { name: DEAL_QUOTATION_QUEUE }, { name: AUTOMATION_QUEUE }, { name: REPORT_QUEUE }, { name: CAMPAIGN_QUEUE }, { name: CARE_QUEUE }, { name: BIN_QUEUE }, { name: MARKETPLACE_QUEUE })],
+  controllers: [MeetingsController, PublicCalendarController, BookingController, PublicBookingController, LoyaltyController, VisitsController, ArticlesController, PublicMailStopController, PublicChatController, SiteChatsController, MergeController, TargetsController, MyDashboardController, ListExportsController, ErasureController, BatchController, TasksController, EmailController, PeopleController, CrmController, DealsController, InboxController, TemplatesController, FormsController, PublicFormsController, MetaPagesController, PublicMetaController, MarketplacesController, PublicMarketplacesController, PlatformCrmSetupController, CrmReportsController, SavedReportsController, CampaignsController, CareController, PublicFeedbackController, InsightsController, AutomationsController],
+  providers: [MeetingsService, MeetingInvites, CalendarFeedService, BookingPagesService, PublicBookingService, LoyaltyService, VisitsService, VisitPlaces, ArticlesService, PublicChatService, SiteChatsService, OfferMailService, AutoMailService, MailStopService, CampaignMailer, DealPricesService, MergeService, TargetsService, MyDashboardService, ListExportsService, ErasureService, TasksService, StartMailService, CustomerPartsService, DuplicatesService, PeopleService, BatchService, BinService, BinScheduler, BinProcessor, InsightsService, CareService, FeedbackService, TicketDeadlines, CareSweep, CareScheduler, CareProcessor, SegmentsService, AudienceService, CampaignsService, CampaignSender, CampaignScheduler, CampaignProcessor, SavedReportsService, ReportSendsService, ReportSendScheduler, ReportSendProcessor, AutomationRunner, AutomationRunsService, AutomationTriggers, AutomationScheduler, AutomationProcessor, CrmReportsService, DealApprovalService, DealQuotationsService, DealQuotationConsumer, DealQuotationProcessor, ChatDeskService, DealsService, CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService, IntakeService, PublicFormsService, FormsService, MetaLeadReader, MetaPagesService, MetaWebhookService, MarketplacesService, MarketplaceIntake, MarketplaceDoors, MarketplaceWeb, MarketplaceFetcher, MarketplaceScheduler, MarketplaceProcessor],
   // Comments on leads and the AI assistant ask here who may see a lead.
   // The WhatsApp webhook hands the messages of a company's own number to the inbox.
   exports: [LeadsService, CrmReportsService, DealsService, ActivitiesService, TasksService, WaCaptureService, CrmSetupService, ChatDeskService, InboxService, CrmFeatureGuard],

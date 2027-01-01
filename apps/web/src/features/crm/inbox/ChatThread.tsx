@@ -8,6 +8,8 @@ import { cn } from '@/lib/cn';
 import { Notice } from '../components/bits';
 import type { Chat, ChatMessage } from '../types';
 import { whenText } from '../when';
+import { useSetup } from '../hooks';
+import { ArticlesDialog } from './Articles';
 import { AiTools, Translation, useAiOn } from './AiTools';
 import { fetchChatFile, useAddNote, useQuickReplies, useSendFile, useSendText } from './hooks';
 import { SendApproved } from './SendApproved';
@@ -86,12 +88,18 @@ function Composer({ chat }: { chat: Chat }) {
     if (!text.trim() || send.isPending) return;
     send.mutate({ text: text.trim(), key: key.current }, { onSuccess: (answer) => { sent(answer); if (answer.status !== 'FAILED') setText(''); }, onError: failed });
   };
+  const withArticles = useSetup().data?.document.features.articles === true;
+  const [articles, setArticles] = useState(false);
+  const website = chat.channel === 'WEBSITE';
+  /** Put under what is written already. */
+  const use = (words: string) => { setText((now) => (now.trim() ? `${now.trim()}\n\n${words}` : words).slice(0, 4096)); key.current = crypto.randomUUID(); };
   const free = chat.blocked === null;
   const left = free ? timeLeft(chat.windowEndsAt) : null;
   return (
     <div className="space-y-2 border-t border-border p-3">
-      {chat.blocked ? <Notice warn>{BLOCKED[chat.blocked]}</Notice> : null}
+      {chat.blocked ? <Notice warn>{website && chat.blocked === 'STOPPED' ? 'This visitor asked for no more messages. You can answer again when they write.' : BLOCKED[chat.blocked]}</Notice> : null}
       {chat.blocked === 'WINDOW_OVER' ? <SendApproved chat={chat} /> : null}
+      {free && website ? <p className="text-xs text-muted-foreground">They read it on your website, where they wrote. If they have left, call them.</p> : null}
       {left ? <p className="text-xs text-muted-foreground">{left}</p> : null}
       <AiTools chat={chat} onReply={free ? (suggested) => { setText(suggested); key.current = crypto.randomUUID(); } : null} />
       {free && quick.data?.length ? (
@@ -104,10 +112,12 @@ function Composer({ chat }: { chat: Chat }) {
           <Textarea aria-label="Message" rows={2} maxLength={4096} value={text} placeholder={free ? (chat.channel === 'EMAIL' ? 'Write your answer by email' : 'Write a message') : 'Write a note for your colleagues'} onChange={(event) => { setText(event.target.value); key.current = crypto.randomUUID(); }}
             onKeyDown={(event) => { if (free && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) submit(); }} />
           <div className="flex flex-wrap items-center gap-2">
-            {free ? <FilePicker label="File to send" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" chosen={sendFile.isPending ? 'Sending…' : null} onFiles={([file]) => file && sendFile.mutate({ file, key: crypto.randomUUID() }, { onSuccess: sent, onError: failed })} /> : null}
+            {free && !website ? <FilePicker label="File to send" accept=".jpg,.jpeg,.png,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" chosen={sendFile.isPending ? 'Sending…' : null} onFiles={([file]) => file && sendFile.mutate({ file, key: crypto.randomUUID() }, { onSuccess: sent, onError: failed })} /> : null}
+            {free && withArticles ? <Button type="button" variant="ghost" size="sm" onClick={() => setArticles(true)}>Help articles</Button> : null}
             <Button type="button" variant="ghost" size="sm" disabled={!text.trim()} loading={note.isPending} onClick={() => note.mutate(text.trim(), { onSuccess: () => setText(''), onError: (error) => toast.error(getApiErrorMessage(error, 'Could not save the note')) })}>Save as note</Button>
             {free ? <Button type="button" size="sm" className="ml-auto" disabled={!text.trim()} loading={send.isPending} onClick={submit}>Send</Button> : null}
           </div>
+          {articles ? <ArticlesDialog onClose={() => setArticles(false)} onUse={use} /> : null}
         </>
       )}
     </div>

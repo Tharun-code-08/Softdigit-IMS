@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { formulaRefs, parseFormula } from '../../../common/utils/formula';
 import { STARTING_HOURS, automationSchema, workingHoursSchema } from '../automations/automation.schema';
 import { REPORT_KEYS, STARTING_BOXES } from '../reports/report-keys';
+import { BUILTIN_CHECKS, CHECKED, checkedField } from './checks';
 
 /**
  * The CRM setup of one company: which statuses, sources, questions and fields it has, when a lead is
@@ -29,8 +30,17 @@ export const fieldSchema = z.strictObject({
   formula: z.string().trim().max(200).optional(),
   active: z.boolean(),
 });
+/** A field of a deal, a person or a company. Nothing worked out or pointed to: those belong to an enquiry. */
+export const moreFieldSchema = z.strictObject({ key, label: name, type: z.enum(['text', 'number', 'date', 'yes_no', 'choice', 'money', 'phone', 'email', 'link']), choices: z.array(z.string().trim().min(1).max(60)).max(30).default([]), active: z.boolean() });
+export const MORE_FIELDS_OF = ['deal', 'person', 'company'] as const;
+const moreFields = z.array(moreFieldSchema).max(20);
+export const moreFieldsSchema = z.strictObject({ deal: moreFields, person: moreFields, company: moreFields });
+const NO_MORE_FIELDS: z.infer<typeof moreFieldsSchema> = { deal: [], person: [], company: [] };
+/** A rule of the shop for what may be saved (`checks.ts`). `message` is what the person reads; without one it is made from the rule. */
+export const checkSchema = z.strictObject({ key, of: z.enum(CHECKED), field: key, is: z.enum(['filled', 'at_most', 'at_least']), value: z.number().min(-1e12).max(1e12).nullable().default(null), message: z.string().trim().max(200).default(''), active: z.boolean() });
 export const ruleSchema = z.strictObject({
-  /** All that are filled in must fit. */
+  /** All that are filled in must fit. `sources` came later, so a rule from before has none. */
+  sources: z.array(key).max(40).optional(),
   shopIds: z.array(uuid).max(50).default([]),
   cities: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
   productGroups: z.array(z.string().trim().min(1).max(100)).max(50).default([]),
@@ -52,6 +62,18 @@ const stageSchema = z.strictObject({ key, name, kind: z.enum(CrmStageKind), chan
 /** A way of selling: its stages in order. A deal stays in its pipeline. */
 export const pipelineSchema = z.strictObject({ key, name, active: z.boolean(), stages: z.array(stageSchema).min(3).max(20) });
 export const lostReasonSchema = z.strictObject({ key, name, active: z.boolean() });
+/**
+ * A deal that somebody has to say yes to before it is won, or before it comes into the stages named (`pipeline:stage`): from
+ * this worth on, or from this many percent below the normal prices. The approvers are asked one after the other.
+ */
+export const dealRuleSchema = z
+  .strictObject({
+    by: z.enum(['amount', 'discount']),
+    from: z.number().positive().max(1_000_000_000_000),
+    stages: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}:[a-z][a-z0-9_]{0,39}$/)).max(20),
+    approverIds: z.array(uuid).min(1).max(2).refine((ids) => new Set(ids).size === ids.length, 'Name two different people'),
+  })
+  .refine((rule) => rule.by === 'amount' || rule.from <= 100, 'A discount is at most 100 percent');
 const stage = (stageKey: string, label: string, kind: CrmStageKind, chance: number) => ({ key: stageKey, name: label, kind, chance, active: true, needs: NO_NEEDS });
 const STARTING_PIPELINES: z.infer<typeof pipelineSchema>[] = [
   { key: 'sales', name: 'Sales', active: true, stages: [stage('new', 'New', 'OPEN', 10), stage('quoted', 'Quoted', 'OPEN', 40), stage('negotiation', 'Negotiation', 'OPEN', 70), stage('won', 'Won', 'WON', 100), stage('lost', 'Lost', 'LOST', 0)] },
@@ -64,8 +86,14 @@ const STARTING_LOST_REASONS = [['price', 'Price too high'], ['elsewhere', 'Bough
  * strangers reach the CRM, because it keeps what strangers write; the AI, and campaigns, which write to customers.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: on, automations: on, reportBuilder: on, campaigns: z.boolean().default(false), care: on, insights: on });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: true, automations: true, reportBuilder: true, campaigns: false, care: true, insights: true };
+const off = z.boolean().default(false);
+/**
+ * Step 5 of round 2 (#1175). `emailCampaigns` and `automationEmails` let a shop send offers by email. Until then such mail
+ * came only from Control Center, so the owner of SoftDigit has to allow it for a workspace before it is switched on.
+ */
+const NEW_FEATURES = { serviceDesk: off, articles: off, leadCampaigns: off, emailCampaigns: off, automationEmails: off, series: off, siteChat: off };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), marketplaces: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: on, automations: on, reportBuilder: on, campaigns: z.boolean().default(false), care: on, insights: on, meetings: z.boolean().default(false), booking: z.boolean().default(false), loyalty: z.boolean().default(false), visits: z.boolean().default(false), ...NEW_FEATURES });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, marketplaces: false, aiScore: false, aiChat: false, deals: true, automations: true, reportBuilder: true, campaigns: false, care: true, insights: true, meetings: false, booking: false, loyalty: false, visits: false, serviceDesk: false, articles: false, leadCampaigns: false, emailCampaigns: false, automationEmails: false, series: false, siteChat: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({
   shopId: uuid.nullable().default(null),
@@ -111,7 +139,36 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'] as const;
+/**
+ * Points for purchases. `pointsPer100`: for each full 100 of an invoice without tax; none while it is 0. Sales count from
+ * `startsOn`, so that switching it on does not give away points for years of old invoices.
+ */
+export const loyaltySchema = z
+  .strictObject({
+    pointsPer100: z.number().int().min(0).max(1000),
+    expiryMonths: z.number().int().min(1).max(120).nullable(),
+    /** For whoever sent somebody who then bought for the first time. */
+    referralPoints: z.number().int().min(0).max(100_000),
+    startsOn: z.iso.date().nullable(),
+  })
+  .refine((rule) => (rule.pointsPer100 === 0 && rule.referralPoints === 0) || rule.startsOn !== null, { path: ['startsOn'], message: 'Choose from which day sales count for points' });
+export type LoyaltyRule = z.infer<typeof loyaltySchema>;
+const NO_LOYALTY: LoyaltyRule = { pointsPer100: 0, expiryMonths: null, referralPoints: 0, startsOn: null };
+/** How long the place of a check-in at a customer is kept. */
+export const visitsSchema = z.strictObject({ keepPlaceDays: z.number().int().min(1).max(365) });
+const STARTING_VISITS: z.infer<typeof visitsSchema> = { keepPlaceDays: 90 };
+
+/** By when a ticket has to be solved, in hours the company is at work, for each priority. */
+export const PRIORITIES = ['URGENT', 'HIGH', 'NORMAL', 'LOW'] as const;
+export type Priority = (typeof PRIORITIES)[number];
+const hours = z.number().int().min(1).max(720);
+export const serviceSchema = z.strictObject({ hours: z.strictObject({ URGENT: hours, HIGH: hours, NORMAL: hours, LOW: hours }) });
+const STARTING_SERVICE: z.infer<typeof serviceSchema> = { hours: { URGENT: 4, HIGH: 9, NORMAL: 18, LOW: 45 } };
+/** People who may get an offer by email in 24 hours, from campaigns and automations together. */
+export const emailOffersSchema = z.strictObject({ aDay: z.number().int().min(1).max(5_000) });
+const STARTING_EMAIL_OFFERS: z.infer<typeof emailOffersSchema> = { aDay: 200 };
+
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'loyalty', 'visits', 'service', 'moreFields', 'checks', 'pipelines', 'lostReasons', 'dealRules'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -142,6 +199,8 @@ export const crmSetupSchema = z
     sources: z.array(sourceSchema).min(1).max(40),
     questions: z.array(questionSchema).max(20),
     fields: z.array(fieldSchema).max(50),
+    moreFields: moreFieldsSchema.default(NO_MORE_FIELDS),
+    checks: z.array(checkSchema).max(30).default([]),
     /** `budget`, a field or a question of the shop's own, and the roles that neither see nor change it. */
     hidden: z.array(hiddenSchema).max(70).default([]),
     layouts: z.array(layoutSchema).max(10).default([]),
@@ -153,6 +212,10 @@ export const crmSetupSchema = z
     customerMoney: z.boolean().default(false),
     /** Closed leads that never bought go to the Bin after this many months. Null: they stay. */
     cleanup: z.strictObject({ closedLeadMonths: z.number().int().min(6).max(60).nullable() }).default(NO_CLEANUP),
+    loyalty: loyaltySchema.default(NO_LOYALTY),
+    visits: visitsSchema.default(STARTING_VISITS),
+    service: serviceSchema.default(STARTING_SERVICE),
+    emailOffers: emailOffersSchema.default(STARTING_EMAIL_OFFERS),
     ownerMay: z.array(z.enum(OWNER_MAY)),
     features: featuresSchema.default(DEFAULT_FEATURES),
     whatsapp: whatsappSchema.default(NO_WHATSAPP_CHOICE),
@@ -166,13 +229,28 @@ export const crmSetupSchema = z
     dashboardBoxes: z.array(z.enum(REPORT_KEYS)).refine((keys) => new Set(keys).size === keys.length, 'Each box once').default(STARTING_BOXES),
     /** Who says yes to a move into a stage that needs approval. */
     dealApproverId: uuid.nullable().default(null),
+    /** Deals that need a yes by what they are, beside the stages that always ask. */
+    dealRules: z.array(dealRuleSchema).max(20).default([]),
     /** What happens by itself, and when the company is at work. */
     automations: z.array(automationSchema).max(50).default([]),
     workingHours: workingHoursSchema.default(STARTING_HOURS),
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
-    for (const list of ['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons', 'automations'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    for (const list of ['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons', 'automations', 'checks'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    for (const of of MORE_FIELDS_OF) {
+      if (!unique(setup.moreFields[of])) problem('moreFields', 'Two entries have the same key');
+      for (const field of setup.moreFields[of]) {
+        if (BUILTIN_CHECKS[of][field.key]) problem('moreFields', `"${field.label}" has the name of something that is there already`);
+        if (field.type === 'choice' && field.choices.length === 0) problem('moreFields', `Give "${field.label}" at least one choice`);
+      }
+    }
+    for (const check of setup.checks.filter((one) => one.active)) {
+      const field = checkedField(setup, check.of, check.field);
+      if (!field) problem('checks', `A rule is about "${check.field}", which is not there or switched off`);
+      else if (check.is !== 'filled' && field.kind !== 'number') problem('checks', `"${field.label}" holds no number, so it has no limit`);
+      if (check.is !== 'filled' && check.value === null) problem('checks', `Give the limit for "${field?.label ?? check.field}"`);
+    }
     for (const pipeline of setup.pipelines) {
       if (!unique(pipeline.stages)) problem('pipelines', `Two stages of "${pipeline.name}" have the same key`);
       for (const kind of ['OPEN', 'WON', 'LOST'] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) problem('pipelines', `"${pipeline.name}" needs a stage that is ${{ OPEN: 'open', WON: 'won', LOST: 'lost' }[kind]}`);
@@ -183,6 +261,14 @@ export const crmSetupSchema = z
         if (one.kind === 'LOST' && Object.values(one.needs).some(Boolean)) problem('pipelines', `Nothing can be asked before "${one.name}": it is how a sale is lost`);
         if (one === first && (one.needs.quotation || one.needs.approval)) problem('pipelines', `"${one.name}" is where a deal starts: it cannot need a quotation or an approval`);
       }
+    }
+    for (const ref of setup.dealRules.flatMap((rule) => rule.stages)) {
+      const [pipelineKey, stageKey] = ref.split(':');
+      const stages = setup.pipelines.find((one) => one.key === pipelineKey)?.stages ?? [];
+      const named = stages.find((one) => one.key === stageKey);
+      if (!named) problem('dealRules', 'An approval rule names a stage that is not there');
+      else if (named.kind === 'LOST') problem('dealRules', `Nobody can be asked before "${named.name}": it is how a sale is lost`);
+      else if (named === stages.find((one) => one.active && one.kind === 'OPEN')) problem('dealRules', `"${named.name}" is where a deal starts: nobody can be asked before it. Change the approval rule first`);
     }
     if (!setup.pipelines.some((one) => one.active)) problem('pipelines', 'Keep at least one pipeline on');
     if (!setup.lostReasons.some((one) => one.active)) problem('lostReasons', 'Keep at least one reason for a lost sale on');
@@ -214,6 +300,7 @@ export const crmSetupSchema = z
     }
     if (!setup.statuses.some((one) => one.active && one.kind === CrmStatusKind.CLOSED)) problem('statuses', 'Keep at least one status that closes a lead');
     if (!setup.sources.some((one) => one.active)) problem('sources', 'Keep at least one source on');
+    if (setup.assignment.some((rule) => rule.sources?.some((named) => !setup.sources.some((one) => one.key === named)))) problem('assignment', 'A rule names a source that is not there');
     if (!setup.questions.some((one) => one.key === 'need' && one.needed)) problem('questions', 'The need is always asked');
     for (const field of setup.fields) if (field.type === 'choice' && field.choices.length === 0) problem('fields', `Give "${field.label}" at least one choice`);
   });
@@ -230,12 +317,14 @@ export const GOOGLE_ADS_SOURCE = { key: 'google_ads', name: 'Google Ads', active
 /** Meta says which of the two a lead of its forms came from. */
 export const FACEBOOK_SOURCE = { key: 'facebook', name: 'Facebook', active: true };
 export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: true };
+/** The marketplaces a shop can connect (`marketplaces/registry.ts`), by the same keys. */
+export const MARKETPLACE_SOURCES = [{ key: 'indiamart', name: 'IndiaMART', active: true }, { key: 'tradeindia', name: 'TradeIndia', active: true }, { key: 'justdial', name: 'JustDial', active: true }];
 
 /** A stored document, with what the schema got since it was stored: every part that has a default (`stored-setup.spec.ts`). */
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
-  const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], customerMoney: setup.customerMoney ?? false, cleanup: setup.cleanup ?? NO_CLEANUP, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE, ...MARKETPLACE_SOURCES].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
+  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], customerMoney: setup.customerMoney ?? false, cleanup: setup.cleanup ?? NO_CLEANUP, service: setup.service ?? STARTING_SERVICE, emailOffers: setup.emailOffers ?? STARTING_EMAIL_OFFERS, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, dealRules: setup.dealRules ?? [], automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS, loyalty: setup.loyalty ?? NO_LOYALTY, visits: setup.visits ?? STARTING_VISITS, moreFields: { ...NO_MORE_FIELDS, ...setup.moreFields }, checks: setup.checks ?? [] };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -243,7 +332,8 @@ export function lostKeys(before: CrmSetup, after: CrmSetup): string[] {
   const lost = (['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons'] as const).flatMap((list) =>
     before[list].filter((row) => !after[list].some((one) => one.key === row.key)).map((row) => `${list}: ${row.key}`),
   );
-  return [...lost, ...stagesBoth(before, after).flatMap(({ pipeline, was, now }) => (now ? [] : [`stages: ${pipeline}.${was.key}`]))];
+  const more = MORE_FIELDS_OF.flatMap((of) => before.moreFields[of].filter((row) => !after.moreFields[of].some((one) => one.key === row.key)).map((row) => `moreFields: ${of}.${row.key}`));
+  return [...lost, ...more, ...stagesBoth(before, after).flatMap(({ pipeline, was, now }) => (now ? [] : [`stages: ${pipeline}.${was.key}`]))];
 }
 
 type Stage = CrmSetup['pipelines'][number]['stages'][number];
@@ -267,7 +357,8 @@ export function changedKinds(before: CrmSetup, after: CrmSetup): string[] {
 
 /** Fields whose type would change under answers that are stored already. */
 export function changedTypes(before: CrmSetup, after: CrmSetup): string[] {
-  return before.fields.filter((row) => after.fields.some((one) => one.key === row.key && one.type !== row.type)).map((row) => row.label);
+  const changed = (was: { key: string; type: string; label: string }[], now: { key: string; type: string }[]) => was.filter((row) => now.some((one) => one.key === row.key && one.type !== row.type)).map((row) => row.label);
+  return [...changed(before.fields, after.fields), ...MORE_FIELDS_OF.flatMap((of) => changed(before.moreFields[of], after.moreFields[of]))];
 }
 
 const status = (statusKey: string, label: string, kind: CrmStatusKind) => ({ key: statusKey, name: label, kind, active: true });
@@ -288,7 +379,7 @@ export const STARTER_SETUP: CrmSetup = {
     status('not_suitable', 'Not suitable', CrmStatusKind.CLOSED),
     status('lost', 'Lost', CrmStatusKind.CLOSED),
   ],
-  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp'), source('email', 'Email'), source('website', 'Website'), source('google_ads', 'Google Ads'), source('facebook', 'Facebook'), source('instagram', 'Instagram')],
+  sources: [source('walk_in', 'Walk-in'), source('phone_call', 'Phone call'), source('referral', 'Referral'), source('exhibition', 'Exhibition'), source('excel_import', 'Excel import'), source('other', 'Other'), source('whatsapp', 'WhatsApp'), source('email', 'Email'), source('website', 'Website'), source('google_ads', 'Google Ads'), source('facebook', 'Facebook'), source('instagram', 'Instagram'), ...MARKETPLACE_SOURCES],
   questions: [
     { key: 'need', label: 'Need is clear', needed: true },
     { key: 'budget', label: 'Budget given', needed: true },
@@ -298,16 +389,23 @@ export const STARTER_SETUP: CrmSetup = {
   hidden: [],
   layouts: [],
   fields: [],
+  moreFields: NO_MORE_FIELDS,
+  checks: [],
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
   customerMoney: false,
   cleanup: NO_CLEANUP,
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'],
+  loyalty: NO_LOYALTY,
+  visits: STARTING_VISITS,
+  service: STARTING_SERVICE,
+  emailOffers: STARTING_EMAIL_OFFERS,
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'loyalty', 'visits', 'service', 'moreFields', 'checks', 'pipelines', 'lostReasons', 'dealRules'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,
   dealApproverId: null,
+  dealRules: [],
   automations: [],
   workingHours: STARTING_HOURS,
   staffReports: [...REPORT_KEYS],

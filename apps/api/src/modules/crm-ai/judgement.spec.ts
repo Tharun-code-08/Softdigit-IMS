@@ -13,6 +13,13 @@ describe('reading what the model says of a lead', () => {
     for (const text of ['no idea', '{"signals": "hot"}', '{"signals": {}, "reason": 5}', '']) expect(parseJudgement(text)).toBeNull();
   });
 
+  it('takes a next step, and does without one', () => {
+    const read = (nextStep: unknown) => parseJudgement(JSON.stringify({ ...answer, nextStep }))?.nextStep;
+    expect(read('Ask which size they need')).toBe('Ask which size they need');
+    expect(read('x'.repeat(400))).toHaveLength(200);
+    for (const odd of [null, undefined, '', ['a'], { do: 'x' }]) expect(read(odd)).toBeNull();
+  });
+
   it('cuts a long reason and never takes points or a temperature from the model', () => {
     const read = parseJudgement(JSON.stringify({ ...answer, reason: 'x'.repeat(900), points: 100, temperature: 'HOT' }))!;
     expect(read.reason).toHaveLength(300);

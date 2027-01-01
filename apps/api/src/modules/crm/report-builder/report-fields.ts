@@ -10,11 +10,15 @@ import type { CrmSetup } from '../setup/crm-setup.schema';
  * query of their own, and a field that is hidden from the reader is not in their list.
  */
 export type FieldKind = 'text' | 'number' | 'date' | 'choice';
-export type ReportField = { key: string; label: string; kind: FieldKind; groups: boolean };
+/** `adds: false` is a figure that cannot be added up here, because it would be counted more than once. */
+export type ReportField = { key: string; label: string; kind: FieldKind; groups: boolean; adds?: false };
 export type Value = string | number | null;
 export type ReportRecord = Record<string, Value>;
-export const DATASETS = ['leads', 'deals'] as const;
+export const DATASETS = ['leads', 'deals', 'leads_deals', 'calls', 'tasks', 'campaigns', 'complaints'] as const;
 export type Dataset = (typeof DATASETS)[number];
+
+/** What the lines of a report are called when they are counted. */
+export const COUNTED: Record<Dataset, string> = { leads: 'Leads', deals: 'Deals', leads_deals: 'Lines', calls: 'Calls', tasks: 'Tasks', campaigns: 'Campaigns', complaints: 'Complaints' };
 
 /** A company's own field has its key with `f_` before it, so it never stands for one of the CRM's. */
 export const OWN = 'f_';
@@ -32,15 +36,41 @@ const DEAL_FIELDS: ReportField[] = [
   field('owner', 'Owner', 'choice'), field('shop', 'Shop', 'choice'), field('added', 'Added', 'date'), field('closed', 'Closed', 'date'),
 ];
 
+/** A deal beside its lead: its fields have names of their own, so that none stands for one of the lead. */
+const BESIDE: ReportField[] = [
+  field('deal_title', 'Deal', 'text', false), field('deal_value', 'Deal worth', 'number'), field('deal_won', 'Worth won', 'number'), field('deal_state', 'Deal open, won or lost', 'choice'), field('deal_stage', 'Deal stage', 'choice'),
+  field('deal_pipeline', 'Pipeline', 'choice'), field('deal_lost_reason', 'Why lost', 'choice'), field('deal_owner', 'Owner of the deal', 'choice'), field('deal_added', 'Deal added', 'date'), field('deal_expected', 'Deal expected', 'date'), field('deal_closed', 'Deal closed', 'date'),
+];
+const CALL_FIELDS: ReportField[] = [
+  field('called', 'Called', 'date'), field('by', 'Who called', 'choice'), field('outcome', 'Result', 'choice'), field('name', 'Person', 'text', false), field('company', 'Company', 'text'), field('note', 'Note', 'text', false),
+  field('owner', 'Owner of the lead', 'choice'), field('source', 'Source of the lead', 'choice'), field('status', 'Status of the lead', 'choice'), field('shop', 'Shop', 'choice'),
+];
+const TASK_FIELDS: ReportField[] = [
+  field('title', 'Task', 'text', false), field('state', 'Open, late or done', 'choice'), field('assignee', 'Who does it', 'choice'), field('given_by', 'Given by', 'choice'), field('shop', 'Shop', 'choice'), field('note', 'Note', 'text', false),
+  field('due', 'Due', 'date'), field('done', 'Done', 'date'), field('added', 'Added', 'date'),
+];
+const CAMPAIGN_FIELDS: ReportField[] = [
+  field('name', 'Campaign', 'text'), field('state', 'State', 'choice'), field('shop', 'Shop', 'choice'), field('people', 'People on the list', 'number'), field('sent', 'Sent', 'number'), field('delivered', 'Delivered', 'number'), field('read', 'Read', 'number'),
+  field('answered', 'Answered', 'number'), field('stopped', 'Asked for no more', 'number'), field('failed', 'Not sent, or not sure', 'number'), field('added', 'Added', 'date'), field('approved', 'Approved', 'date'), field('finished', 'Finished', 'date'),
+];
+const COMPLAINT_FIELDS: ReportField[] = [
+  field('customer', 'Customer', 'text'), field('text', 'Complaint', 'text', false), field('state', 'Open or solved', 'choice'), field('owner', 'Who takes care', 'choice'), field('shop', 'Shop', 'choice'), field('rating', 'Mark given (1 to 5)', 'number'),
+  field('days', 'Days until solved', 'number'), field('solution', 'Solution', 'text', false), field('added', 'Added', 'date'), field('solved', 'Solved', 'date'),
+];
+const FIXED: Partial<Record<Dataset, ReportField[]>> = { deals: DEAL_FIELDS, calls: CALL_FIELDS, tasks: TASK_FIELDS, campaigns: CAMPAIGN_FIELDS, complaints: COMPLAINT_FIELDS };
+
 /** The fields of a report's records, as this reader has them. */
 export function reportFields(setup: Pick<CrmSetup, 'fields'>, dataset: Dataset, hidden: Hidden): ReportField[] {
-  if (dataset === 'deals') return DEAL_FIELDS;
+  const fixed = FIXED[dataset];
+  if (fixed) return fixed;
   const own = setup.fields.filter((one) => one.active).map((one) => {
     const kind: FieldKind = one.type === 'number' || one.type === 'money' || one.type === 'calculated' ? 'number' : one.type === 'date' ? 'date' : one.type === 'choice' || one.type === 'yes_no' || one.type === 'person' || one.type === 'product' ? 'choice' : 'text';
     return { ...field(`${OWN}${one.key}`, one.label, kind, kind === 'choice' || kind === 'date'), own: one.key };
   });
   // Of the CRM's own fields only the budget can be hidden; a company's field may well share a name with another of them.
-  return [...LEAD_FIELDS.filter((one) => !isHidden(hidden, one.key)), ...own.filter((one) => !hidden.has(one.own)).map(({ own: _own, ...one }) => one)];
+  const ofLead: ReportField[] = [...LEAD_FIELDS.filter((one) => !isHidden(hidden, one.key)), ...own.filter((one) => !hidden.has(one.own)).map(({ own: _own, ...one }) => one)];
+  // A lead with two deals stands on two lines: its budget added up would count twice.
+  return dataset === 'leads_deals' ? [...ofLead.map((one): ReportField => (one.kind === 'number' ? { ...one, adds: false } : one)), ...BESIDE] : ofLead;
 }
 
 /** Whether a name in a report stands for something this reader must not see. */
@@ -83,6 +113,52 @@ export function leadRecord(setup: CrmSetup, row: LeadSource, hidden: Hidden, ref
     out[`${OWN}${own.key}`] = value;
   }
   return out;
+}
+
+/** The deal under its own names, or nothing of one. What a deal is worth counts as won only when it is. */
+export function leadDealRecord(lead: ReportRecord, deal: ReportRecord | null, won: boolean): ReportRecord {
+  const of = (key: string) => deal?.[key] ?? null;
+  return {
+    ...lead, deal_title: of('title'), deal_value: of('value'), deal_won: won ? of('value') : null, deal_state: of('state'), deal_stage: of('stage'), deal_pipeline: of('pipeline'), deal_lost_reason: of('lost_reason'),
+    deal_owner: of('owner'), deal_added: of('added'), deal_expected: of('expected'), deal_closed: of('closed'),
+  };
+}
+
+type Who = { name: string | null; email: string } | null;
+const OUTCOME: Readonly<Record<string, string>> = { INTERESTED: 'Interested', WANTS_PRICE: 'Wants a price', CALL_BACK: 'Call back later', NO_ANSWER: 'No answer', NOT_INTERESTED: 'Not interested', WRONG_NUMBER: 'Wrong number' };
+
+export function callRecord(setup: CrmSetup, row: { outcome: string | null; body: string | null; createdAt: Date; createdBy: Who; lead: { sourceKey: string; statusKey: string; contact: { name: string; organisation: { name: string } | null }; owner: Who; shop: { shopName: string } | null } }, timeZone: string): ReportRecord {
+  const { lead } = row;
+  return {
+    called: dayIn(row.createdAt, timeZone), by: who(row.createdBy), outcome: row.outcome ? (OUTCOME[row.outcome] ?? row.outcome) : null, name: lead.contact.name, company: lead.contact.organisation?.name ?? null, note: row.body,
+    owner: who(lead.owner), source: named(setup.sources, lead.sourceKey), status: named(setup.statuses, lead.statusKey), shop: lead.shop?.shopName ?? null,
+  };
+}
+
+export function taskRecord(row: { title: string; note: string | null; dueAt: Date; doneAt: Date | null; createdAt: Date; assignee: Who; createdBy: Who; shop: { shopName: string } }, timeZone: string, today: string): ReportRecord {
+  const due = dayIn(row.dueAt, timeZone)!;
+  return { title: row.title, state: row.doneAt ? 'Done' : due < today ? 'Late' : 'Open', assignee: who(row.assignee), given_by: who(row.createdBy), shop: row.shop.shopName, note: row.note, due, done: dayIn(row.doneAt, timeZone), added: dayIn(row.createdAt, timeZone) };
+}
+
+type Recipients = { state: string; _all: number; deliveredAt: number; readAt: number; answeredAt: number; stoppedAt: number };
+const CAMPAIGN_STATE: Readonly<Record<string, string>> = { DRAFT: 'Draft', RUNNING: 'Being sent', STOPPED: 'Stopped', DONE: 'Finished' };
+
+/** Counted as the page of the campaign counts them. */
+export function campaignRecord(row: { name: string; state: string; people: number | null; createdAt: Date; approvedAt: Date | null; finishedAt: Date | null; shop: { shopName: string } }, recipients: Recipients[], timeZone: string): ReportRecord {
+  const sum = (key: Exclude<keyof Recipients, 'state'>, ...states: string[]) => recipients.filter((one) => states.length === 0 || states.includes(one.state)).reduce((all, one) => all + one[key], 0);
+  return {
+    name: row.name, state: CAMPAIGN_STATE[row.state] ?? row.state, shop: row.shop.shopName, people: row.people, sent: sum('_all', 'SENT'), delivered: sum('deliveredAt'), read: sum('readAt'), answered: sum('answeredAt'), stopped: sum('stoppedAt'), failed: sum('_all', 'SKIPPED', 'FAILED', 'UNKNOWN'),
+    added: dayIn(row.createdAt, timeZone), approved: dayIn(row.approvedAt, timeZone), finished: dayIn(row.finishedAt, timeZone),
+  };
+}
+
+const COMPLAINT_STATE: Readonly<Record<string, string>> = { OPEN: 'Open', WORKING: 'Being worked on', SOLVED: 'Solved' };
+export function complaintRecord(row: { text: string; state: string; solution: string | null; createdAt: Date; solvedAt: Date | null; customer: { customerName: string } | null; contact: { name: string } | null; feedback: { rating: number | null } | null }, { owner, shop }: { owner: Who; shop: { shopName: string } | null }, timeZone: string): ReportRecord {
+  const [added, solved] = [dayIn(row.createdAt, timeZone)!, dayIn(row.solvedAt, timeZone)];
+  return {
+    customer: row.customer?.customerName ?? row.contact?.name ?? null, text: row.text, state: COMPLAINT_STATE[row.state] ?? row.state, owner: who(owner), shop: shop?.shopName ?? null, rating: row.feedback?.rating ?? null,
+    days: solved ? Math.round((Date.parse(solved) - Date.parse(added)) / 86_400_000) : null, solution: row.solution, added, solved,
+  };
 }
 
 export type DealSource = {

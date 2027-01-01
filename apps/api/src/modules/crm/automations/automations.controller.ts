@@ -5,7 +5,7 @@ import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
-import { RetryRunDto, RunListDto, TestAutomationDto } from './automations.dto';
+import { PutInSeriesDto, RetryRunDto, RunListDto, TestAutomationDto } from './automations.dto';
 import { AutomationRunsService } from './automation-runs.service';
 
 const uuid = new ParseUUIDPipe();
@@ -24,6 +24,14 @@ export class AutomationsController {
   @Get('leads/:id/automation-runs')
   ofLead(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string) {
     return this.runs.ofLead(user, id);
+  }
+
+  /** Into a series, which staff start by hand. Needs the Series switch too, which the service checks. */
+  @RequirePermission('crm_lead:write')
+  @Post('leads/:id/series')
+  @HttpCode(200)
+  putIn(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { key }: PutInSeriesDto) {
+    return this.runs.putIn(user, id, key);
   }
 
   @RequirePermission('crm_config:write')

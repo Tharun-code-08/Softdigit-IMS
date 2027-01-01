@@ -3,12 +3,11 @@ import { AppLayout } from '@/components/AppLayout';
 import { PageHeader, QueryState } from '@/components/shared';
 import { Panel } from '@/features/crm/components/bits';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
-import { SavedBoxes } from '@/features/crm/builder/SavedBoxes';
 import { useDashboard, useSetup } from '@/features/crm/hooks';
 import { DashboardBoxes } from '@/features/crm/reports/DashboardBoxes';
 import type { Dashboard } from '@/features/crm/types';
 
-/** Where the leads stand today, and the reports chosen for this page. Every number opens its records. */
+/** Where the leads stand today, the targets, and the reports chosen for this page. Every number opens its records. */
 export function CrmDashboardPage() {
   const setup = useSetup();
   const off = setup.data?.document.features.dashboard === false;
@@ -16,14 +15,16 @@ export function CrmDashboardPage() {
   return (
     <AppLayout>
       <PageHeader title="Dashboard" description="Over the leads and deals you may see" />
-      {off ? <SwitchedOff what="The dashboard" /> : <QueryState query={dashboard} what="dashboard" rows={8} cols={3} isEmpty={() => false}>{(data) => <Today data={data} />}</QueryState>}
-      {!off && setup.data ? <DashboardBoxes setup={setup.data} /> : null}
-      {!off && setup.data?.document.features.reportBuilder ? <SavedBoxes /> : null}
+      {off ? <SwitchedOff what="The dashboard" /> : (
+        <QueryState query={setup} what="dashboard" rows={8} cols={3} isEmpty={() => false}>
+          {(data) => <DashboardBoxes setup={data} today={<QueryState query={dashboard} what="leads" rows={8} cols={3} isEmpty={() => false}>{(figures) => <Today data={figures} />}</QueryState>} />}
+        </QueryState>
+      )}
     </AppLayout>
   );
 }
 
-/** The counts by status, always there. Follow-ups and the rest are boxes the shop chooses and orders. */
+/** The counts by status: a box like the others, which a person may leave out. */
 function Today({ data }: { data: Dashboard }) {
   const most = Math.max(1, ...data.statuses.map((one) => one.leads));
   return (

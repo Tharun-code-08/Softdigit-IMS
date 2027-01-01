@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { CrmSetupState, MailDirection, MembershipStatus, type MailAttachment, type MailMessage, type Prisma } from '@prisma/client';
+import { CrmSetupState, MailDirection, MembershipStatus, type CrmPeriod, type MailAttachment, type MailMessage, type Prisma } from '@prisma/client';
 import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -8,6 +8,8 @@ import { isEmailAddress } from '../people/email-address';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { judgeAgain } from '../leads/lead-store';
+import { ANSWER_DAYS } from '../campaigns/campaign-limits';
+import { OPEN_LEAD } from '../campaigns/segment-query';
 import { ArrivalService } from './arrival.service';
 import { clean } from './wa-payload';
 
@@ -124,6 +126,7 @@ export class EmailCaptureService {
       const contact = await findOrMakeContact(tx, { companyId, shopId: null, personId, ownerId: null, shared: setup.shopSeesAll }, { name, email: address });
       period = await tx.crmPeriod.create({ data: { companyId, conversationId: conversation.id, contactId: contact.id, startedAt: mail.receivedAt, lastMessageAt: mail.receivedAt } });
     }
+    period = await this.answersCampaign(tx, setup, period, address, personId, mail.receivedAt);
     const common = { companyId, conversationId: conversation.id, periodId: period.id, direction: 'IN' as const, status: 'RECEIVED' as const, at: mail.receivedAt };
     await tx.crmMessage.create({ data: { ...common, externalId: `mail:${mail.id}`, kind: 'email', body: cut(`${unchecked(mail)}${mail.subject}\n\n${mail.textBody ?? ''}`.trim()) } });
     for (const file of mail.attachments.slice(0, 10)) {
@@ -135,5 +138,23 @@ export class EmailCaptureService {
     // A mail on a thread that is a lead already: the AI looks at that lead again.
     if (period.leadId) await judgeAgain(tx, setup, period.leadId);
     if (firstWaiting) await this.arrivals.tell(tx, companyId, period.id, isNew || reopened);
+  }
+
+  /**
+   * Somebody answers a campaign by email (#1175). We wrote first, so it is known which shop it was: the mail goes to that
+   * shop, and to the open lead it was sent to, instead of waiting in the company list.
+   */
+  private async answersCampaign(tx: Prisma.TransactionClient, setup: CrmSetup, period: CrmPeriod, address: string, personId: string, at: Date): Promise<CrmPeriod> {
+    const { companyId } = period;
+    const sent = await tx.crmCampaignRecipient.findFirst({ where: { companyId, address, state: 'SENT', campaign: { channel: 'EMAIL' }, sentAt: { gte: new Date(at.getTime() - ANSWER_DAYS * 86_400_000) } }, orderBy: { sentAt: 'desc' } });
+    if (!sent) return period;
+    if (!sent.answeredAt) await tx.crmCampaignRecipient.update({ where: { id: sent.id }, data: { answeredAt: at } });
+    if (period.shopId) return period;
+    const lead = sent.leadId ? await tx.crmLead.findFirst({ where: { id: sent.leadId, companyId, shopId: sent.shopId, ...OPEN_LEAD } }) : null;
+    if (!lead) return this.arrivals.place(tx, setup, period, personId, sent.shopId, null);
+    const placed = await tx.crmPeriod.update({ where: { id: period.id }, data: { shopId: lead.shopId, leadId: lead.id, contactId: lead.contactId, ownerId: lead.ownerId } });
+    // The one without a shop that the mail came in with is nobody's any more.
+    if (period.contactId && period.contactId !== lead.contactId) await tx.crmContact.deleteMany({ where: { id: period.contactId, shopId: null, leads: { none: {} }, periods: { none: {} } } });
+    return placed;
   }
 }

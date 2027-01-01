@@ -58,6 +58,12 @@ export function plainDayText(day: string): string {
   return write(new Date(year, month - 1, date), { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** A birthday: "25 December", with the year when it is known. */
+export function birthdayWords(birthday: string): string {
+  const [day, month, year] = birthday.split('-').reverse().map(Number);
+  return write(new Date(year ?? 2000, month! - 1, day), { day: 'numeric', month: 'long', ...(year ? { year: 'numeric' } : {}) });
+}
+
 /** "Tuesday, 29 December" */
 export const longToday = (now = new Date()) => write(now, { weekday: 'long', day: 'numeric', month: 'long' });
 

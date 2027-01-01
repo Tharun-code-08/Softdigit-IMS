@@ -14,10 +14,10 @@ import { cn } from '@/lib/cn';
 import { useCrmAccess } from '../access';
 import { Chips, Due, Panel } from '../components/bits';
 import { FollowUpField } from '../components/FollowUpField';
-import { isGivenAway } from '../hooks';
+import { isGivenAway, useStaff } from '../hooks';
 import type { Task, TaskOf, TaskRepeat } from '../types';
 import { dayFromToday, fromMoment, plannedFor, toMoment, whenText } from '../when';
-import { useAddTask, useChangeTask, useRemoveTask, useStaff, useTasks } from './hooks';
+import { useAddTask, useChangeTask, useRemoveTask, useTasks } from './hooks';
 
 const REPEAT: Record<TaskRepeat, string> = { NONE: 'Once', DAILY: 'Every day', WEEKLY: 'Every week', MONTHLY: 'Every month' };
 const PAGE = { lead: 'leads', deal: 'deals', person: 'people', company: 'organisations' } as const;

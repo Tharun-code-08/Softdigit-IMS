@@ -25,11 +25,11 @@ export const FILE_LIMITS = { files: MOST_FILES, fileSize: MOST_FILE_BYTES, field
 /** What is taken, and the ending its name gets: by the content, not by what the stranger called it. */
 const FILE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 /** How many one form takes in an hour, by door. More than this is not a busy shop. */
-const MOST_AN_HOUR: Record<Exclude<CrmSubmissionVia, 'META'>, number> = { FORM: 200, HOOK: 500, GOOGLE: 1000 };
+const MOST_AN_HOUR: Record<Exclude<CrmSubmissionVia, 'META' | 'MARKETPLACE'>, number> = { FORM: 200, HOOK: 500, GOOGLE: 1000 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const hashOf = (secret: string) => createHash('sha256').update(secret).digest('hex');
-const matches = (secret: unknown, hash: string | null) => typeof secret === 'string' && hash !== null && timingSafeEqual(Buffer.from(hashOf(secret)), Buffer.from(hash));
+export const matches = (secret: unknown, hash: string | null) => typeof secret === 'string' && hash !== null && timingSafeEqual(Buffer.from(hashOf(secret)), Buffer.from(hash));
 const notOpen = () => new NotFoundException('This form is not open.');
 const busy = () => new HttpException('Too many messages in a short time. Please try again in an hour.', 429);
 /** The same message without an id of its own is kept once a day. */

@@ -8,9 +8,9 @@ import { crmSetupApi, type CrmSetup, type CrmShop, type SampleLead, type SampleR
 import { extraQuestions, inWords, sampleToSend } from '@/lib/crm-setup-editing';
 import { inputClass } from './parts';
 
-type Sample = Required<SampleLead>;
+type Sample = Required<Omit<SampleLead, 'source'>> & Pick<SampleLead, 'source'>;
 
-const FIELDS: { key: Exclude<keyof Sample, 'shopId' | 'answers'>; label: string; type: 'text' | 'number' | 'date'; maxLength?: number }[] = [
+const FIELDS: { key: Exclude<keyof Sample, 'shopId' | 'source' | 'answers'>; label: string; type: 'text' | 'number' | 'date'; maxLength?: number }[] = [
   { key: 'need', label: 'Need', type: 'text', maxLength: 500 },
   { key: 'city', label: 'City', type: 'text', maxLength: 80 },
   { key: 'productGroup', label: 'Product group', type: 'text', maxLength: 100 },
@@ -65,6 +65,17 @@ export function TrialPanel({ companyId, setup, shops, blocked }: { companyId: st
                     {shops.map((shop) => (
                       <option key={shop.id} value={shop.id}>
                         {shop.name}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+                <label className="block min-w-0 text-xs font-medium text-slate-600">
+                  Source
+                  <Select value={sample.source ?? ''} onChange={(event) => set(i, { source: event.target.value })} className="mt-1 block w-full">
+                    <option value="">Any</option>
+                    {setup.sources.filter((one) => one.active).map((one) => (
+                      <option key={one.key} value={one.key}>
+                        {one.name}
                       </option>
                     ))}
                   </Select>

@@ -148,4 +148,43 @@ describe('the deal page', () => {
     open();
     expect(await screen.findByText('Deal not found')).toBeInTheDocument();
   });
+
+  it('sets the price by a discount from the price list, and keeps an answer of its own field', async () => {
+    const moreFields = { deal: [{ key: 'site', label: 'Site', type: 'text' as const, choices: [], active: true }], person: [], company: [] };
+    answerGet(api.get, { ...answers(), '/crm/setup': setup({ features: { ...setup().document.features, deals: true }, moreFields }) });
+    api.post.mockImplementation(async (url: string) => ok(url === '/crm/deals/prices' ? [{ productId: 'p-chair', quantity: 20, listPrice: 2000 }] : dealDetail()));
+    open();
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the deal' }));
+    const dialog = await screen.findByRole('dialog');
+    const discount = await within(dialog).findByLabelText('Discount in percent, line 1');
+    // 1,500 instead of 2,000.
+    expect(discount).toHaveValue(25);
+    fireEvent.change(discount, { target: { value: '10' } });
+    expect(within(dialog).getByLabelText('Price each (₹)')).toHaveValue(1800);
+    fireEvent.change(within(dialog).getByLabelText('Site'), { target: { value: 'Anna Nagar' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/crm/deals/d-chairs', { items: [{ productId: 'p-chair', quantity: 20, price: 1800 }], answers: { site: 'Anna Nagar' } }));
+  });
+
+  it('says why the deal looks as it does', async () => {
+    now = dealDetail({ score: { score: 25, reasons: [{ good: true, text: 'A quotation was sent' }, { good: false, text: 'Nothing is planned next' }] } });
+    open();
+    await loaded();
+    expect(region('Deal score')).toHaveTextContent('25 of 100');
+    expect(region('Deal score')).toHaveTextContent('Nothing is planned next');
+  });
+
+  it('merges another open deal of the same person, for a manager', async () => {
+    signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:manage'] });
+    const other = { id: 'd-tables', title: 'Five tables', pipelineKey: 'sales', stageKey: 'new', stageKind: 'OPEN', value: '9000', createdAt: '2026-12-29T04:00:00.000Z', owner: null };
+    answerGet(api.get, { ...answers(), '/crm/people/c-ravi': { id: 'c-ravi', parts: { deals: { open: 2, worth: '39000', total: 3, items: [other, { ...other, id: 'd-chairs', title: 'Twenty chairs' }, { ...other, id: 'd-won', title: 'Old sale', stageKind: 'WON' }] } } } });
+    open();
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Merge Five tables into this deal' }));
+    expect(within(dialog).queryByText('Old sale')).toBeNull();
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/deals/merge', { keepId: 'd-chairs', otherId: 'd-tables' }));
+  });
 });

@@ -306,6 +306,31 @@ describe('CRM deals and quotations (e2e)', () => {
     }
   });
 
+  it('takes an approval by rule back when a quotation makes the deal larger, and never stops an order', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await crm.publish({ features: on, dealRules: [{ by: 'amount', from: 150, stages: [], approverIds: [crm.owner.user.id] }] });
+    try {
+      // Two at 100, agreed at 160.
+      const { dealId } = await quotable(160);
+      expect((await move(priya.token, dealId, 'won')).approval).toMatchObject({ stageKey: 'won' });
+      const made = await quote(dealId);
+      const changed = await read(dealId);
+      expect(changed).toMatchObject({ stageKind: 'OPEN', approval: null });
+      expect(Number(changed.value)).toBeGreaterThan(160);
+      expect(changed.events.find((one: Json) => one.type === 'APPROVAL' && one.data.state === 'dropped')).toBeDefined();
+      expect(await crm.prisma.approvalRequest.count({ where: { referenceId: dealId, status: 'PENDING' } })).toBe(0);
+      await send(made.id);
+      await until(dealId, (one) => states(one).includes('SENT'));
+      expect((await portal(made.id, 'accept')).status).toBe(201);
+      await until(dealId, (one) => states(one).includes('ACCEPTED'));
+      await crm.call(crm.owner.token, 'post', `/sales-quotations/${made.id}/convert-to-sales-order`, 201);
+      const deal = await until(dealId, (one) => one.stageKind === 'WON');
+      expect(deal.events.filter((one: Json) => one.type === 'STAGE').at(-1)).toMatchObject({ data: { automatic: true, missing: 'an approval' } });
+    } finally {
+      await crm.publish({ features: on, dealRules: [] });
+    }
+  });
+
   it('wins a deal for an order that exists, and writes down what the stage asked for and did not get', async () => {
     if (!E2E_DB_ENABLED) return;
     const stages = STARTER_SETUP.pipelines[0]!.stages;

@@ -10,11 +10,14 @@ import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
 import { Notice, Panel } from '../components/bits';
+import { useSetup } from '../hooks';
 import { useTemplates } from '../inbox/hooks';
 import { useRemoveRule, useRules, useSaveRule, type CareKind, type CareRule } from './hooks';
 import { KIND } from './words';
 
-const DAYS: Record<CareKind, number> = { WARRANTY: 30, RENEWAL: 30, SERVICE: 180, REPEAT: 90, FEEDBACK: 3 };
+const DAYS: Record<CareKind, number> = { WARRANTY: 30, RENEWAL: 30, SERVICE: 180, REPEAT: 90, FEEDBACK: 3, SOLVED: 0, BIRTHDAY: 0 };
+/** Nobody is asked anything without a message: there is no task in place of it. */
+const asks = (kind: CareKind) => kind === 'FEEDBACK' || kind === 'SOLVED';
 const failed = (error: unknown, fallback: string) => toast.error(getApiErrorMessage(error, fallback));
 
 export function Rules() {
@@ -40,7 +43,7 @@ export function Rules() {
                   <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-label={`Change ${rule.name}`} onClick={() => setEditing(rule)}>Change</Button>
                   <Button type="button" size="sm" variant="ghost" aria-label={`Delete ${rule.name}`} onClick={() => void drop(rule)}>Delete</Button>
                 </div>
-                <p className="mt-1 text-muted-foreground">{rule.days} days {KIND[rule.kind].when}{rule.category ? `, ${rule.category} only` : ''}. {rule.template ? `Sends "${rule.template.title}" to those who agreed${rule.kind === 'FEEDBACK' ? '. The others are not asked.' : ', a task for the others.'}` : 'A task for staff.'}</p>
+                <p className="mt-1 text-muted-foreground">{rule.days} days {KIND[rule.kind].when}{rule.category ? `, ${rule.category} only` : ''}. {rule.template ? `Sends "${rule.template.title}" to those who agreed${asks(rule.kind) ? '. The others are not asked.' : ', a task for the others.'}` : 'A task for staff.'}</p>
                 {rule.stopReason ? <Notice warn title="It was switched off">{rule.stopReason}</Notice> : null}
               </li>
             ))}
@@ -55,6 +58,8 @@ export function Rules() {
 function RuleForm({ rule, onDone }: { rule: CareRule | null; onDone: () => void }) {
   const access = useCrmAccess();
   const templates = useTemplates();
+  const birthdays = useSetup().data?.document.features.loyalty === true;
+  const desk = useSetup().data?.document.features.serviceDesk === true;
   const save = useSaveRule();
   const [name, setName] = useState(rule?.name ?? '');
   const [shopId, setShopId] = useState(rule?.shopId ?? access.homeShopId ?? '');
@@ -73,15 +78,15 @@ function RuleForm({ rule, onDone }: { rule: CareRule | null; onDone: () => void 
       <form className="space-y-4" onSubmit={send}>
         <label className="block text-sm font-medium"><span className="mb-1 block">Name</span><Input maxLength={80} value={name} placeholder="Warranty ends soon" onChange={(event) => setName(event.target.value)} /></label>
         {!rule && access.shops.length > 1 ? <div className="text-sm font-medium"><span className="mb-1 block">Shop</span><ChoiceSelect aria-label="Shop" value={shopId} onValueChange={setShopId} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /></div> : null}
-        {rule ? <p className="text-sm">{KIND[kind].name}</p> : <div className="text-sm font-medium"><span className="mb-1 block">What about</span><ChoiceSelect aria-label="What about" value={kind} onValueChange={(next) => { setKind(next as CareKind); setDays(DAYS[next as CareKind]); }} options={(Object.keys(KIND) as CareKind[]).map((one) => ({ value: one, label: KIND[one].name }))} /></div>}
+        {rule ? <p className="text-sm">{KIND[kind].name}</p> : <div className="text-sm font-medium"><span className="mb-1 block">What about</span><ChoiceSelect aria-label="What about" value={kind} onValueChange={(next) => { setKind(next as CareKind); setDays(DAYS[next as CareKind]); }} options={(Object.keys(KIND) as CareKind[]).filter((one) => one !== 'BIRTHDAY' || birthdays).filter((one) => one !== 'SOLVED' || desk).map((one) => ({ value: one, label: KIND[one].name }))} /></div>}
         <label className="flex flex-wrap items-center gap-2 text-sm"><Input type="number" min={0} max={1100} className="w-24" aria-label="Days" value={days} onChange={(event) => setDays(Math.min(1100, Math.max(0, Math.round(Number(event.target.value) || 0))))} /> days {KIND[kind].when}</label>
-        {kind === 'RENEWAL' ? null : <label className="block text-sm font-medium"><span className="mb-1 block">Only for this product category (optional)</span><Input maxLength={200} value={category} onChange={(event) => setCategory(event.target.value)} /></label>}
+        {kind === 'RENEWAL' || kind === 'BIRTHDAY' || kind === 'SOLVED' ? null : <label className="block text-sm font-medium"><span className="mb-1 block">Only for this product category (optional)</span><Input maxLength={200} value={category} onChange={(event) => setCategory(event.target.value)} /></label>}
         <div className="text-sm font-medium"><span className="mb-1 block">WhatsApp message</span>
-          <ChoiceSelect aria-label="WhatsApp message" value={templateId} onValueChange={setTemplateId} emptyLabel={kind === 'FEEDBACK' ? 'Choose a message' : 'None: a task for staff'} options={approved.map((one) => ({ value: one.id, label: one.title }))} />
-          <p className="mt-1 font-normal text-muted-foreground">{`{{name}}, {{company}}, {{shop}}, {{product}} and {{date}} are filled in.${kind === 'FEEDBACK' ? ' {{link}} takes the customer to the question.' : ''} It goes only to people who agreed to ${kind === 'REPEAT' || approved.find((one) => one.id === templateId)?.category === 'MARKETING' ? 'offers' : 'service messages'}. WhatsApp charges for each one.`}</p>
+          <ChoiceSelect aria-label="WhatsApp message" value={templateId} onValueChange={setTemplateId} emptyLabel={asks(kind) ? 'Choose a message' : 'None: a task for staff'} options={approved.map((one) => ({ value: one.id, label: one.title }))} />
+          <p className="mt-1 font-normal text-muted-foreground">{`{{name}}, {{company}}, {{shop}}, {{product}} and {{date}} are filled in.${asks(kind) ? ' {{link}} takes the customer to the question.' : ''} It goes only to people who agreed to ${kind === 'REPEAT' || kind === 'BIRTHDAY' || approved.find((one) => one.id === templateId)?.category === 'MARKETING' ? 'offers' : 'service messages'}. WhatsApp charges for each one.`}</p>
         </div>
         <div className="flex items-center justify-between gap-2 text-sm"><span className="font-medium">It is on</span><Switch aria-label="It is on" checked={active} onCheckedChange={setActive} /></div>
-        <div className="flex gap-2"><Button type="submit" loading={save.isPending} disabled={!name.trim() || !shopId || (kind === 'FEEDBACK' && !templateId)}>Save</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
+        <div className="flex gap-2"><Button type="submit" loading={save.isPending} disabled={!name.trim() || !shopId || (asks(kind) && !templateId)}>Save</Button><Button type="button" variant="ghost" onClick={onDone}>Cancel</Button></div>
       </form>
     </Panel>
   );

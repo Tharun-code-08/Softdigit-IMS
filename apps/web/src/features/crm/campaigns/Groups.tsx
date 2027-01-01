@@ -7,10 +7,13 @@ import { Input } from '@/components/ui/input';
 import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
-import { Notice, Panel } from '../components/bits';
+import { Chips, Notice, Panel } from '../components/bits';
+import { useSetup } from '../hooks';
+import type { SetupDocument } from '../types';
+import { TEMPERATURES } from '../words';
 import { useChoices, useCount, useRemoveSegment, useSaveSegment, useSegments } from './hooks';
-import type { Choices, Condition, Segment } from './types';
-import { conditionInWords, splitWords, whyWithout } from './words';
+import type { Choices, Condition, Definition, LeadCondition, Segment } from './types';
+import { conditionInWords, leadConditionInWords, splitWords, whyWithout } from './words';
 
 const KINDS: { value: Condition['kind']; label: string }[] = [
   { value: 'bought', label: 'What they bought' }, { value: 'spent', label: 'How much they bought for' }, { value: 'city', label: 'City' },
@@ -24,6 +27,14 @@ const FRESH: Record<Condition['kind'], (choices: Choices) => Condition> = {
   points: () => ({ kind: 'points', atLeast: 60 }),
   field: (choices) => ({ kind: 'field', key: choices.fields[0]?.key ?? '', anyOf: [] }),
 };
+const LEAD_KINDS: { value: LeadCondition['kind']; label: string }[] = [
+  { value: 'source', label: 'Where they came from' }, { value: 'status', label: 'Status' }, { value: 'temperature', label: 'Hot, Warm or Cold' }, { value: 'city', label: 'City' }, { value: 'label', label: 'Label' }, { value: 'added', label: 'When they were added' },
+];
+const FRESH_LEAD: Record<LeadCondition['kind'], LeadCondition> = {
+  source: { kind: 'source', anyOf: [] }, status: { kind: 'status', anyOf: [] }, temperature: { kind: 'temperature', anyOf: [] }, city: { kind: 'city', anyOf: [] }, label: { kind: 'label', anyOf: [] }, added: { kind: 'added', days: 30, not: true },
+};
+/** Something typed half is not sent: the server would refuse it. */
+const filled = (one: Condition | LeadCondition) => ('anyOf' in one ? one.anyOf.length > 0 : 'ids' in one ? one.ids.length > 0 : 'days' in one ? one.days > 0 : true);
 const NO_CHOICES: Choices = { categories: [], groups: [], fields: [] };
 const whole = (text: string) => Math.max(0, Math.round(Number(text) || 0));
 
@@ -66,8 +77,11 @@ export default function Groups() {
 }
 
 function Described({ group }: { group: Segment }) {
-  const choices = useChoices(group.definition.all.some((one) => one.kind === 'group' || one.kind === 'field') ? group.shopId : '');
-  return <ul className="mt-1 list-disc pl-5 text-muted-foreground">{group.definition.all.map((one, at) => <li key={at}>{conditionInWords(one, choices.data)}</li>)}</ul>;
+  const { definition } = group;
+  const setup = useSetup().data?.document;
+  const choices = useChoices(!definition.of && definition.all.some((one) => one.kind === 'group' || one.kind === 'field') ? group.shopId : '');
+  const lines = definition.of ? ['Open leads', ...definition.all.map((one) => leadConditionInWords(one, setup))] : definition.all.map((one) => conditionInWords(one, choices.data));
+  return <ul className="mt-1 list-disc pl-5 text-muted-foreground">{lines.map((line, at) => <li key={at}>{line}</li>)}</ul>;
 }
 
 function GroupForm({ group, onDone }: { group: Segment | null; onDone: () => void }) {
@@ -76,24 +90,28 @@ function GroupForm({ group, onDone }: { group: Segment | null; onDone: () => voi
   const count = useCount();
   const [name, setName] = useState(group?.name ?? '');
   const [shopId, setShopId] = useState(group?.shopId ?? access.homeShopId ?? '');
-  const [all, setAll] = useState<Condition[]>(group?.definition.all ?? [FRESH.bought(NO_CHOICES)]);
+  const setup = useSetup().data?.document;
+  const [leads, setLeads] = useState(group?.definition.of === 'leads');
+  const [all, setAll] = useState<Condition[]>(group && !group.definition.of ? group.definition.all : [FRESH.bought(NO_CHOICES)]);
+  const [ofLeads, setOfLeads] = useState<LeadCondition[]>(group?.definition.of ? group.definition.all : []);
+  const definition: Definition = leads ? { of: 'leads', all: ofLeads } : { all };
   const choices = useChoices(shopId).data ?? NO_CHOICES;
   const change = (next: Condition[]) => { setAll(next); count.reset(); };
   const put = (at: number, one: Condition) => change(all.map((old, i) => (i === at ? one : old)));
   const kinds = KINDS.filter(({ value }) => (value !== 'group' || choices.groups.length > 0) && (value !== 'field' || choices.fields.length > 0));
-  // Something typed half is not sent: the server would refuse it.
-  const ready = all.length > 0 && all.every((one) => ('anyOf' in one ? one.anyOf.length > 0 : 'ids' in one ? one.ids.length > 0 : 'days' in one ? one.days > 0 : true));
+  const ready = leads ? ofLeads.every(filled) : all.length > 0 && all.every(filled);
   const failed = (error: unknown, fallback: string) => toast.error(getApiErrorMessage(error, fallback));
   const send = (event: FormEvent) => {
     event.preventDefault();
-    save.mutate({ id: group?.id, name: name.trim(), shopId, definition: { all } }, { onSuccess: () => { toast.success('Saved'); onDone(); }, onError: (error) => failed(error, 'Could not save the group') });
+    save.mutate({ id: group?.id, name: name.trim(), shopId, definition }, { onSuccess: () => { toast.success('Saved'); onDone(); }, onError: (error) => failed(error, 'Could not save the group') });
   };
   return (
     <Panel title={group ? 'Change the group' : 'New group'} className="max-w-2xl">
       <form className="space-y-4" onSubmit={send}>
         <label className="block text-sm font-medium"><span className="mb-1 block">Name</span><Input maxLength={80} value={name} placeholder="Not seen for 90 days" onChange={(event) => setName(event.target.value)} /></label>
         {!group && access.shops.length > 1 ? <div className="text-sm font-medium"><span className="mb-1 block">Shop</span><ChoiceSelect aria-label="Shop" className="w-full sm:w-56" value={shopId} onValueChange={(next) => { setShopId(next); count.reset(); }} options={access.shops.map((one) => ({ value: one.id, label: one.name }))} /></div> : null}
-        <fieldset className="space-y-3">
+        {setup?.features.leadCampaigns && !group ? <Chips label="Who is in it" options={[{ value: 'customers', label: 'Customers' }, { value: 'leads', label: 'Open leads' }]} value={leads ? 'leads' : 'customers'} onChange={(value) => { setLeads(value === 'leads'); count.reset(); }} /> : null}
+        {leads ? <LeadConditions all={ofLeads} setup={setup} onChange={(next) => { setOfLeads(next); count.reset(); }} /> : <fieldset className="space-y-3">
           <legend className="mb-2 text-sm font-medium">A customer belongs to it when all of this is true</legend>
           {all.map((one, at) => (
             <div key={at} className="space-y-2 rounded-xl border border-border p-4">
@@ -105,20 +123,51 @@ function GroupForm({ group, onDone }: { group: Segment | null; onDone: () => voi
             </div>
           ))}
           {all.length < 10 ? <Button type="button" size="sm" variant="outline" onClick={() => change([...all, FRESH.bought(choices)])}>Add a condition</Button> : null}
-        </fieldset>
+        </fieldset>}
         {count.data ? (
-          <Notice title={`${count.data.customers} customers, ${count.data.people} may be written to`}>
+          <Notice title={`${count.data.customers} ${leads ? 'open leads' : 'customers'}, ${count.data.people} may be written to on WhatsApp`}>
             {whyWithout(count.data).map((why) => <p key={why}>{why}</p>)}
             {count.data.first.length > 0 ? <p className="text-muted-foreground">For example: {count.data.first.join(', ')}</p> : null}
           </Notice>
         ) : null}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" loading={save.isPending} disabled={!name.trim() || !shopId || !ready}>Save</Button>
-          <Button type="button" variant="outline" loading={count.isPending} disabled={!shopId || !ready} onClick={() => count.mutate({ shopId, definition: { all } }, { onError: (error) => failed(error, 'Could not count them') })}>Count them</Button>
+          <Button type="button" variant="outline" loading={count.isPending} disabled={!shopId || !ready} onClick={() => count.mutate({ shopId, definition }, { onError: (error) => failed(error, 'Could not count them') })}>Count them</Button>
           <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
         </div>
       </form>
     </Panel>
+  );
+}
+
+/** What an open lead has to be to belong to the group. Without a condition it is every open lead of the shop. */
+function LeadConditions({ all, setup, onChange }: { all: LeadCondition[]; setup: SetupDocument | undefined; onChange: (all: LeadCondition[]) => void }) {
+  const put = (at: number, one: LeadCondition) => onChange(all.map((old, i) => (i === at ? one : old)));
+  const pick = (n: number, one: Extract<LeadCondition, { anyOf: string[] }>, label: string, options: { value: string; label: string }[]) => (
+    <ChoiceSelect className="w-full sm:w-56" aria-label={`${label}, condition ${n}`} value={one.anyOf[0] ?? ''} emptyLabel="Choose…" onValueChange={(value) => put(n - 1, { ...one, anyOf: value ? [value] : [] } as LeadCondition)} options={options} />
+  );
+  return (
+    <fieldset className="space-y-3">
+      <legend className="mb-2 text-sm font-medium">{all.length === 0 ? 'Every open lead of the shop belongs to it' : 'An open lead belongs to it when all of this is true'}</legend>
+      {all.map((one, at) => (
+        <div key={at} className="space-y-2 rounded-xl border border-border p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <ChoiceSelect className="w-full sm:w-56" aria-label={`Kind of condition ${at + 1}`} value={one.kind} onValueChange={(kind) => put(at, FRESH_LEAD[kind as LeadCondition['kind']])} options={LEAD_KINDS.filter(({ value }) => value !== 'temperature' || setup?.features.aiScore)} />
+            <Button type="button" size="sm" variant="ghost" className="ml-auto" aria-label={`Remove condition ${at + 1}`} onClick={() => onChange(all.filter((_, i) => i !== at))}>Remove</Button>
+          </div>
+          {one.kind === 'source' ? pick(at + 1, one, 'Source', (setup?.sources ?? []).map((each) => ({ value: each.key, label: each.name })))
+            : one.kind === 'status' ? pick(at + 1, one, 'Status', (setup?.statuses ?? []).filter((each) => each.kind !== 'CLOSED' && each.kind !== 'CONVERTED').map((each) => ({ value: each.key, label: each.name })))
+              : one.kind === 'temperature' ? pick(at + 1, one, 'Temperature', TEMPERATURES.map((each) => ({ value: each.value, label: each.label })))
+                : one.kind === 'added' ? (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <ChoiceSelect className="w-full sm:w-40" aria-label={`Before or since, condition ${at + 1}`} value={one.not ? 'before' : 'since'} onValueChange={(value) => put(at, { ...one, not: value === 'before' })} options={[{ value: 'since', label: 'In the last' }, { value: 'before', label: 'More than' }]} />
+                    <Input type="number" min={1} max={3650} className="w-24" aria-label={`Days, condition ${at + 1}`} value={one.days || ''} onChange={(event) => put(at, { ...one, days: Math.min(3650, whole(event.target.value)) })} /> days{one.not ? ' ago' : ''}
+                  </div>
+                ) : <Words label={`${one.kind === 'city' ? 'Cities' : 'Labels'}, condition ${at + 1}`} words={one.anyOf} onChange={(anyOf) => put(at, { ...one, anyOf })} />}
+        </div>
+      ))}
+      {all.length < 10 ? <Button type="button" size="sm" variant="outline" onClick={() => onChange([...all, FRESH_LEAD.source])}>Add a condition</Button> : null}
+    </fieldset>
   );
 }
 

@@ -10,13 +10,17 @@ import { ApprovalService } from '../../approvals/services/approval.service';
 import { ChatDeskService } from '../inbox/chat-desk.service';
 import { Assigner, assignees } from '../leads/lead-assignment';
 import { addEvent, lockLead, refreshFollowUp, setStatus } from '../leads/lead-store';
+import { momentText } from '../meetings/meeting-store';
 import { LeadsService } from '../leads/leads.service';
 import { scoreOf } from '../leads/temperature';
 import { storedSetup, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
-import type { ActionStep, Automation, Step } from './automation.schema';
+import { ContactPermissionService } from '../contact/contact-permission.service';
+import { AutoMailService } from '../email/auto-mail.service';
+import { isSeries, type ActionStep, type Automation, type Step } from './automation.schema';
 import { automationOrigin } from './automation-origin';
 import { after, type Facts, holds, inWords, settle, stepAt } from './automation-steps';
+import { isByHand, seriesOver } from './series';
 import { nextWorkingMoment } from './working-hours';
 
 type Tx = Prisma.TransactionClient;
@@ -29,7 +33,10 @@ const LEASE = 5 * 60_000;
 const TRIES = 3;
 const RETRY_AFTER = 5 * 60_000;
 const MOST_MESSAGES_A_DAY = 3;
+/** Steps that write to the person. */
+const WRITES = ['message', 'email'];
 export const LEAD_DELETED = 'The lead was deleted';
+const ENOUGH = { state: 'SKIPPED' as const, note: `This lead had ${MOST_MESSAGES_A_DAY} automatic messages in the last day` };
 
 export const LEAD_FOR_RUN = { contact: true } satisfies Prisma.CrmLeadInclude;
 export type RunLead = Prisma.CrmLeadGetPayload<{ include: typeof LEAD_FOR_RUN }>;
@@ -71,6 +78,8 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     private readonly approvals: ApprovalService,
     private readonly handlers: ApprovalHandlerRegistry,
     private readonly modules: ModuleAccessService,
+    private readonly mails: AutoMailService,
+    private readonly permissions: ContactPermissionService,
   ) {}
 
   onModuleInit(): void {
@@ -129,6 +138,11 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     if (lead.deletedAt) return this.end(tx, run, 'STOPPED', LEAD_DELETED);
     if (lead.statusKind === CrmStatusKind.CLOSED && lead.statusAt > run.createdAt) return this.end(tx, run, 'STOPPED', 'The lead was closed');
 
+    if (isSeries(automation)) {
+      const over = live.document.features.series ? await seriesOver(tx, run, lead) : ({ state: 'STOPPED', reason: 'Series are switched off' } as const);
+      if (over) return this.end(tx, run, over.state, over.reason);
+    }
+
     const at = settle(automation.steps, run.at);
     if (at === null) return this.end(tx, run, 'DONE', null);
     const step = stepAt(automation.steps, at)!;
@@ -154,7 +168,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       await this.askApproval(tx, here, lead, step, automation);
       return 'STOP';
     }
-    if (step.action === 'message' || step.action === 'webhook') {
+    if (step.action === 'message' || step.action === 'email' || step.action === 'webhook') {
       const claimed = await this.write(tx, here, step.action, 'CLAIMED', null);
       await tx.crmAutomationRun.update({ where: { id: run.id }, data: { at, seq: { increment: 1 }, state: 'RUNNING', waitingFor: null, resumeAt: new Date(now.getTime() + LEASE) } });
       return { stepId: claimed.id, run: { ...here, seq: here.seq + 1 }, automation, step, setup: live.document };
@@ -179,7 +193,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       return 'AGAIN';
     }
     // An answer counts from the message it answers, also one that came before this wait began.
-    const since = forReply ? ((await tx.crmAutomationStep.findFirst({ where: { runId: run.id, what: 'message', state: 'DONE' }, orderBy: { seq: 'desc' }, select: { createdAt: true } }))?.createdAt ?? run.createdAt) : null;
+    const since = forReply ? ((await tx.crmAutomationStep.findFirst({ where: { runId: run.id, what: { in: WRITES }, state: 'DONE' }, orderBy: { seq: 'desc' }, select: { createdAt: true } }))?.createdAt ?? run.createdAt) : null;
     if (since && (await repliedSince(tx, run.leadId, since))) {
       await this.write(tx, run, step.kind, 'DONE', stops ? 'They had answered already: nothing more to do' : 'They had answered already');
       if (stops) return this.end(tx, { ...run, seq: run.seq + 1 }, 'DONE', null);
@@ -187,11 +201,11 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
       return 'AGAIN';
     }
     let until = new Date(now.getTime() + step.minutes * 60_000);
+    const timeZone = await companyTimeZone(this.prisma, run.companyId);
     if (step.workingHours) {
-      const timeZone = await companyTimeZone(this.prisma, run.companyId);
       until = nextWorkingMoment(until, live.workingHours ?? pinned.workingHours, timeZone);
     }
-    if (!forReply) await this.write(tx, run, step.kind, 'DONE', `Waits until ${until.toISOString()}`);
+    if (!forReply) await this.write(tx, run, step.kind, 'DONE', `Waits until ${momentText(until, timeZone)}`);
     await tx.crmAutomationRun.update({ where: { id: run.id }, data: { at: run.at, state: 'WAITING', waitingFor: forReply ? 'reply' : 'time', resumeAt: until, ...(since ? { waitingSince: since } : {}), ...(forReply ? {} : { seq: { increment: 1 } }) } });
     return 'STOP';
   }
@@ -203,7 +217,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     const rule = `Automation: ${automation.name}`;
     if (step.action === 'assign') {
       if (!lead.shopId) return skipped('The lead has no shop yet');
-      const to = step.to === 'rule' ? (await new Assigner(this.prisma, lead.companyId, setup).ownerFor({ shopId: lead.shopId, city: lead.contact.city, productGroup: lead.productGroup }))?.userId : step.to;
+      const to = step.to === 'rule' ? (await new Assigner(this.prisma, lead.companyId, setup).ownerFor({ shopId: lead.shopId, city: lead.contact.city, productGroup: lead.productGroup, sourceKey: lead.sourceKey }))?.userId : step.to;
       if (!to) return skipped('No assignment rule fits this lead');
       if (to === lead.ownerId) return skipped('They have the lead already');
       if (!(await assignees(this.prisma, lead.companyId, lead.shopId)).some((one) => one.id === to)) return skipped('This person cannot work leads of this shop any more');
@@ -281,7 +295,7 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     let result: { state: 'DONE' | 'SKIPPED' | 'FAILED' | 'UNSURE'; note: string; retry?: boolean };
     try {
       const greeting = automation.trigger.type === 'lead_created' || automation.trigger.type === 'form_sent';
-      result = step.action === 'message' ? await this.message(run, step, setup, stepId, greeting, now) : await this.webhook(run, automation, step as Extract<ActionStep, { action: 'webhook' }>);
+      result = step.action === 'message' ? await this.message(run, step, setup, stepId, greeting, now) : step.action === 'email' ? await this.email(run, automation, step, setup, stepId, now) : await this.webhook(run, automation, step as Extract<ActionStep, { action: 'webhook' }>);
     } catch (error) {
       this.logger.warn(`Step ${stepId} of run ${run.id}: ${error instanceof Error ? error.message : String(error)}`);
       result = { state: 'UNSURE', note: 'No answer came back: it may or may not have gone' };
@@ -307,8 +321,9 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     const lead = await this.prisma.crmLead.findUniqueOrThrow({ where: { id: run.leadId }, include: LEAD_FOR_RUN });
     // Deleted after the step was claimed: it is not written to any more.
     if (lead.deletedAt) return { state: 'SKIPPED' as const, note: LEAD_DELETED };
-    const today = await this.prisma.crmAutomationStep.count({ where: { what: 'message', state: 'DONE', createdAt: { gte: new Date(now.getTime() - 86_400_000) }, run: { leadId: run.leadId } } });
-    if (today >= MOST_MESSAGES_A_DAY) return { state: 'SKIPPED' as const, note: `This lead had ${MOST_MESSAGES_A_DAY} automatic messages in the last day` };
+    if (await this.hadEnough(run.leadId, now)) return ENOUGH;
+    // Whoever said stop on WhatsApp, for whatever it was, gets nothing of a series there.
+    if (isByHand(run) && (await this.permissions.saidStop(run.companyId, lead.personId, 'WHATSAPP'))) return { state: 'SKIPPED' as const, note: 'This person asked for no more messages' };
     const { templateId } = step as Extract<ActionStep, { action: 'message' }>;
     // A second message of this run, or one a person sends again, is no second greeting.
     const first = greeting && (await this.prisma.crmAutomationStep.count({ where: { runId: run.id, what: 'message', id: { not: stepId }, state: { not: 'SKIPPED' } } })) === 0;
@@ -317,6 +332,18 @@ export class AutomationRunner implements ApprovalDecisionHandler, OnModuleInit {
     if (sent.status === 'SKIPPED') return { state: 'SKIPPED' as const, note: sent.note };
     // A clear refusal is not repeated by itself: WhatsApp would refuse the same message again.
     return { state: sent.status === 'FAILED' ? ('FAILED' as const) : ('UNSURE' as const), note: sent.note };
+  }
+
+  private async hadEnough(leadId: string, now: Date): Promise<boolean> {
+    return (await this.prisma.crmAutomationStep.count({ where: { what: { in: WRITES }, state: 'DONE', createdAt: { gte: new Date(now.getTime() - 86_400_000) }, run: { leadId } } })) >= MOST_MESSAGES_A_DAY;
+  }
+
+  private async email(run: CrmAutomationRun, automation: Automation, step: Extract<ActionStep, { action: 'email' }>, setup: CrmSetup, stepId: string, now: Date) {
+    const lead = await this.prisma.crmLead.findUniqueOrThrow({ where: { id: run.leadId }, include: LEAD_FOR_RUN });
+    if (lead.deletedAt) return { state: 'SKIPPED' as const, note: LEAD_DELETED };
+    if (await this.hadEnough(run.leadId, now)) return ENOUGH;
+    const { status, note, retry } = await automationOrigin.run(run.id, () => this.mails.send(setup, lead, step, `auto:${stepId}`, `Automation: ${automation.name}`, now));
+    return { state: status === 'SENT' ? ('DONE' as const) : status === 'UNKNOWN' ? ('UNSURE' as const) : status, note, retry };
   }
 
   private async webhook(run: CrmAutomationRun, automation: Automation, step: Extract<ActionStep, { action: 'webhook' }>) {

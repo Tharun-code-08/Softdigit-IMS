@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication } from '@nestjs/common';
+import type { Queue } from 'bullmq';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { FollowUpReminders } from '../src/modules/crm/activities/follow-up-reminders.jobs';
 import type { Automation, Step } from '../src/modules/crm/automations/automation.schema';
+import { AUTOMATION_QUEUE } from '../src/modules/crm/automations/automation.jobs';
 import { AutomationTriggers } from '../src/modules/crm/automations/automation-triggers.service';
 import { BinService } from '../src/modules/crm/bin/bin.service';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
@@ -25,6 +28,8 @@ describe('the Bin and many at once (e2e)', () => {
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
+    // The program's own round, every half minute, would take a run at the moment this looks at it.
+    await app.get<Queue>(getQueueToken(AUTOMATION_QUEUE), { strict: false }).pause();
     crm = await crmCompany(app);
     await crm.publish({ features });
     [priya, arun] = [await crm.person('Priya'), await crm.person('Arun')];
@@ -32,7 +37,11 @@ describe('the Bin and many at once (e2e)', () => {
     const receipt = await crm.call(crm.owner.token, 'post', '/goods-receipts', 201, { grDate: todayDateString(), shopId: crm.shopA, supplierName: 'Stock Supplier', items: [grLineItem({ productId: crm.owner.productId, storageLocationId: crm.owner.storageLocationId, quantity: 100, purchaseRate: 60 })] });
     await crm.call(crm.owner.token, 'post', `/goods-receipts/${receipt.id}/post`, 201);
   });
-  afterAll(async () => { if (app) await app.close(); });
+  afterAll(async () => {
+    if (!app) return;
+    await app.get<Queue>(getQueueToken(AUTOMATION_QUEUE), { strict: false }).resume();
+    await app.close();
+  });
 
   const boss = (method: 'get' | 'post' | 'delete' | 'patch', path: string, status: number, body?: Json) => crm.call(crm.owner.token, method, `/crm${path}`, status, body);
   const db = <T>(work: () => Promise<T>) => TenantContext.run({ companyId: crm.owner.companyId, inRLSTx: false, systemAccess: false }, async () => await work());

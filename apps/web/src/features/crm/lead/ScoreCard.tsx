@@ -40,6 +40,7 @@ export function ScoreCard({ lead, judging, mayWrite, onMistake }: { lead: LeadDe
           <p className="flex items-center gap-2"><HeatPill temperature={temperature} /><span className="text-muted-foreground">{lead.points} points{added ? `, with ${added} from automations` : ''}</span></p>
         ) : <p className="text-muted-foreground">Not judged.{added ? ` ${added} points from automations.` : ''}</p>}
         {judgement ? <p>{judgement.reason}</p> : null}
+        {judgement?.nextStep ? <p><span className="font-medium">Suggested next step: </span>{judgement.nextStep}</p> : null}
         {marks.length > 0 ? <ul className="list-disc pl-5 text-destructive">{marks.map((mark) => <li key={mark}>{MARKS[mark]}</li>)}</ul> : null}
         {open && mayWrite ? (
           <div className="space-y-2">

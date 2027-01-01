@@ -1,21 +1,18 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { api } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { outsideAddress } from '../hooks';
 import type { LeadForm, LeadForms } from '../types';
 import { useCodeImage, useFormSecret } from './hooks';
-
-/** Where the server is reached from outside: what it was told, else where this app asks. */
-export const outsideAddress = (base: string | null, path: string) => `${base ?? new URL(api.defaults.baseURL ?? '/', window.location.origin).origin}${path}`;
 
 /** Lines for a website: the form in a frame, with the campaign of the page's own address passed on. */
 export const embedCode = (link: string) =>
   `<iframe id="sd-lead-form" src="${link}" title="Enquiry form" style="width:100%;height:720px;border:0"></iframe>\n<script>var c=new URLSearchParams(location.search).get('utm_campaign');if(c)document.getElementById('sd-lead-form').src='${link}?c='+encodeURIComponent(c)</script>`;
 
-function Copy({ label, value }: { label: string; value: string }) {
+export function Copy({ label, value }: { label: string; value: string }) {
   const copy = () => void navigator.clipboard.writeText(value).then(() => toast.success('Copied'), () => toast.error('Could not copy. Select the text and copy it.'));
   return (
     <div>

@@ -109,6 +109,62 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       deepLink: '/crm/my-day?view=tasks',
     }),
   },
+  'crm.meeting-soon': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.CRM_MEETING,
+      priority: NotificationPriority.HIGH,
+      title: `Meeting soon: ${str(p.title, 'a meeting')}`,
+      message: [str(p.when), str(p.place)].filter(Boolean).join(', ') || 'It starts in half an hour.',
+      referenceType: 'crm_meeting',
+      referenceId: uuid(p.meetingId),
+      deepLink: '/crm/my-day',
+    }),
+  },
+  'crm.meeting-news': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => {
+      const by = str(p.by, 'A colleague');
+      const said: Record<string, string> = { INVITED: `${by} planned a meeting with you`, MOVED: `${by} changed a meeting`, CANCELLED: `${by} cancelled a meeting`, BOOKED: 'A customer booked a meeting with you' };
+      return {
+        alertType: AlertType.CRM_MEETING,
+        priority: NotificationPriority.NORMAL,
+        title: said[str(p.what)] ?? 'News of a meeting',
+        message: `${str(p.title, 'A meeting')}, ${str(p.when)}`,
+        referenceType: 'crm_meeting',
+        referenceId: uuid(p.meetingId),
+        deepLink: '/crm/calendar',
+      };
+    },
+  },
+  'crm.ticket-late': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.CRM_TICKET,
+      priority: NotificationPriority.HIGH,
+      title: `Late: ticket ${typeof p.number === 'number' ? p.number : ''} of ${str(p.name, 'a customer')}`.replace('  ', ' '),
+      message: `${str(p.owner) ? `With ${str(p.owner)}` : 'Nobody has it'}. ${str(p.text, 'It is not solved yet.')}`,
+      referenceType: 'crm_complaint',
+      referenceId: uuid(p.ticketId),
+      deepLink: `/crm/people?view=care&part=complaints&ticket=${uuid(p.ticketId)}`,
+    }),
+  },
+  'crm.ticket-given': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.CRM_TICKET,
+      priority: NotificationPriority.NORMAL,
+      title: (p.again === true ? `Not solved, says ${str(p.by, 'the customer')}: ticket ${typeof p.number === 'number' ? p.number : ''}` : `${str(p.by, 'A colleague')} gave you ticket ${typeof p.number === 'number' ? p.number : ''}`).trim(),
+      message: str(p.text, 'Have a look at it.'),
+      referenceType: 'crm_complaint',
+      referenceId: uuid(p.ticketId),
+      deepLink: `/crm/people?view=care&part=complaints&ticket=${uuid(p.ticketId)}`,
+    }),
+  },
   'crm.mentioned': {
     module: NotificationModule.CRM,
     recipient: { kind: 'payloadUser', field: 'userId' },

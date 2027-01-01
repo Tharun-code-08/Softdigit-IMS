@@ -15,6 +15,7 @@ export const FEATURE_NAME = {
   hooks: 'Leads from other systems',
   googleLeads: 'Leads from Google Ads forms',
   metaLeads: 'Leads from Facebook and Instagram forms',
+  marketplaces: 'Leads from IndiaMART, TradeIndia and JustDial',
   aiScore: 'AI scoring of leads',
   aiChat: 'AI answering new enquiries',
   deals: 'Deals and sales stages',
@@ -23,6 +24,17 @@ export const FEATURE_NAME = {
   campaigns: 'WhatsApp campaigns',
   care: 'After the sale',
   insights: 'Estimates from past sales',
+  meetings: 'Meetings',
+  booking: 'The booking page',
+  loyalty: 'Points and birthdays',
+  visits: 'Visits at customers',
+  serviceDesk: 'The service desk',
+  articles: 'Help articles for staff',
+  leadCampaigns: 'Campaigns to open leads',
+  emailCampaigns: 'Offers by email',
+  automationEmails: 'Emails in automations and series',
+  series: 'Series that staff start',
+  siteChat: 'The chat box for your website',
 } as const;
 export type CrmFeatureKey = keyof typeof FEATURE_NAME;
 

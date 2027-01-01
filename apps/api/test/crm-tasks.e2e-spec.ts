@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
+import request = require('supertest');
 import { FollowUpReminders } from '../src/modules/crm/activities/follow-up-reminders.jobs';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { setModule } from './helpers/module-config';
 import { settleRelay } from './helpers/relay';
 
 const features = { ...STARTER_SETUP.features, deals: true };
@@ -208,5 +210,25 @@ describe('CRM tasks and deal work (e2e)', () => {
     expect(worth.events.at(-1).data.changes).toEqual(expect.arrayContaining([{ field: 'items', from: null, to: expect.stringMatching(/ × 2$/) }, { field: 'value', from: null, to: '900' }]));
     await boss('post', `/leads/${lead.id}/owner`, 200, { ownerId: arun.id });
     expect((await call(arun.token, 'get', `/leads/${lead.id}`, 200)).timeline.find((one: Json) => one.type === 'OWNER').data).toMatchObject({ from: 'Priya', to: 'Arun' });
+  });
+
+  it('another system reads and writes tasks, people and companies with a key, and no more than the key may', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await setModule(app, crm.owner, 'api-access', true);
+    const keyOf = async (permissions: string[]) => (await crm.call(crm.owner.token, 'post', '/api-access/keys', 201, { name: 'Other system', permissions })).key as string;
+    const [reads, writes] = [await keyOf(['crm_lead:read']), await keyOf(['crm_lead:read', 'crm_lead:write'])];
+    const ask = async (key: string, method: 'get' | 'post', path: string, status: number, body?: Json) => {
+      const sent = request(app.getHttpServer())[method](`/api/v1/crm${path}`).set('X-Api-Key', key);
+      const res = await (body ? sent.send(body) : sent);
+      expect({ path, status: res.status }).toEqual({ path, status });
+      return res.body.data;
+    };
+    const person = await ask(writes, 'post', '/people', 201, { name: 'From Outside', phone: '9822200011', shopId: crm.shopA });
+    const company = await ask(writes, 'post', '/organisations', 201, { name: 'Outside Traders', shopId: crm.shopA });
+    const task = await ask(writes, 'post', '/tasks', 201, { title: 'From outside', dueAt: soon(20), shopId: crm.shopA });
+    expect(await ask(reads, 'get', `/people/${person.id}`, 200)).toMatchObject({ name: 'From Outside' });
+    expect(await ask(reads, 'get', `/organisations/${company.id}`, 200)).toMatchObject({ name: 'Outside Traders' });
+    expect(JSON.stringify(await ask(reads, 'get', '/tasks?of=all', 200))).toContain(task.id);
+    await ask(reads, 'post', '/tasks', 403, { title: 'Not allowed', dueAt: soon(20), shopId: crm.shopA });
   });
 });
