@@ -7,7 +7,7 @@ import { useServerCan } from '@/hooks/use-server-can';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { deliveryRequest, type KeptDelivery } from '@/lib/delivery-lines';
 import { unwrapData } from '@/lib/envelope';
-import { dashboardKeys, productKeys, soKeys } from '@/lib/query-keys';
+import { dashboardKeys, MONEY_FIGURES, productKeys, reportKeys, soKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 
 export type DeliveryNoteStatus = 'DRAFT' | 'POSTED' | 'CANCELLED';
@@ -91,10 +91,10 @@ export const shipDeliveryNote = (id: string, headers: Headers) => api.post(`/del
 /** A draft only. */
 export const cancelDeliveryNote = (id: string, headers: Headers) => api.post(`/delivery-notes/${id}/cancel`, undefined, { headers });
 
-/** After a delivery was made or has changed: the lists, its order, the stock and the figures of Home. The page of the delivery reads itself. */
+/** After a delivery was made or has changed: the lists, its order, the stock with its reports, the figures of Home, and the books, which take the cost of what was sold. The page of the delivery reads itself. */
 export function useRefreshDeliveryNotes(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [dnKeys.lists(), soKeys.all, productKeys.all, dashboardKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [dnKeys.lists(), soKeys.all, productKeys.all, dashboardKeys.all, reportKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

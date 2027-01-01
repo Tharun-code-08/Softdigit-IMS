@@ -8,6 +8,7 @@ import { useShopScope } from '@/hooks/use-shop-scope';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
 import { digitsOnly, ewayRequest, type CancelReason, type EwayLine, type FixBody, type KeptEwayBill, type TransportChange, type VehicleBody } from '@/lib/eway-bill';
+import { inShop } from '@/lib/in-shop';
 import { invoiceKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import { narrowedTo, shopKey } from '@/lib/working-shop';
@@ -65,8 +66,6 @@ export const ewayKeys = {
 };
 
 type Headers = Record<string, string>;
-/** The server looks for an e-way bill, and for what it is made from, in the shop of the request: somebody who works in another one would not find it. */
-const inShop = (shopId: string | null | undefined): Headers => (shopId ? { 'X-Shop-Id': shopId } : {});
 
 function useShopOfRequest() {
   const user = useAuthStore((state) => state.user);
@@ -97,10 +96,13 @@ export function useEwayBillList({ status, search }: { status?: EwayBillStatus; s
   });
 }
 
-/** One e-way bill as it is now. `shopId`: its shop, as far as the page knows it. */
-export const readEwayBill = async (id: string, shopId?: string): Promise<EwayBill> => unwrapData<EwayBill>((await api.get(`/eway-bills/${id}`, { headers: inShop(shopId) })).data);
+/**
+ * One e-way bill as it is now. `shopId`: its shop, or null where the page does not know it. The server looks for an e-way bill, and for what it is made
+ * from, in the shop of the request: somebody who works in another one would not find it.
+ */
+export const readEwayBill = async (id: string, shopId: string | null): Promise<EwayBill> => unwrapData<EwayBill>((await api.get(`/eway-bills/${id}`, { headers: inShop(shopId) })).data);
 
-export function useEwayBill(id: string, shopId?: string) {
+export function useEwayBill(id: string, shopId: string | null) {
   return useQuery({
     queryKey: ewayKeys.detail(id),
     queryFn: () => readEwayBill(id, shopId),
@@ -109,10 +111,10 @@ export function useEwayBill(id: string, shopId?: string) {
   });
 }
 
-/** A draft made from an invoice or a delivery note; the key makes a retry return the one it already made. */
+/** A draft made from an invoice or a delivery note; the key makes a retry return the one it already made. One without a shop goes out as from the home shop. */
 export async function postEwayBill(bill: KeptEwayBill, key: string): Promise<EwayBill> {
   const { path, sent } = ewayRequest(bill);
-  return unwrapData<EwayBill>((await api.post(path, sent, { headers: { ...inShop(bill.shopId), ...idempotencyHeaders(key) } })).data);
+  return unwrapData<EwayBill>((await api.post(path, sent, { headers: { ...inShop(bill.shopId ?? null), ...idempotencyHeaders(key) } })).data);
 }
 
 type Which = Pick<EwayBill, 'id' | 'shopId'>;

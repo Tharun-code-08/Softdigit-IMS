@@ -20,7 +20,6 @@ import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/Appro
 import { useLinkFilter, useSectionLinks } from '@/hooks/use-apps';
 import { INVENTORY_JOBS } from '@/lib/home-jobs';
 import { ColumnChart, DonutChart } from '@/components/charts';
-import { StatusBadge } from '@/components/StatusBadge';
 import { recentActivity } from '@/lib/activity';
 import { colors, radius, spacing, typography } from '@/theme';
 
@@ -77,7 +76,7 @@ export default function HomeScreen() {
           title: 'Draft receipts',
           detail: `${plural(data.pendingGR, 'receipt')} waiting to be posted`,
           badge: plural(data.pendingGR, 'draft'),
-          route: '/goods-receipts',
+          route: '/goods-receipts?status=DRAFT',
         },
         data.pendingSO > 0 && {
           key: 'so',
@@ -86,7 +85,7 @@ export default function HomeScreen() {
           title: 'Open sales orders',
           detail: `${plural(data.pendingSO, 'order')} to fulfil`,
           badge: plural(data.pendingSO, 'order'),
-          route: '/sales-orders',
+          route: '/sales-orders?status=CONFIRMED',
         },
       ].filter(Boolean) as Attention[])
     : [];
@@ -227,7 +226,7 @@ export default function HomeScreen() {
                       left={<IconCircle name={a.icon} tone="default" size={36} />}
                       title={a.title}
                       subtitle={a.subtitle}
-                      right={<StatusBadge status={a.status} />}
+                      right={<Badge {...a.status} />}
                     />
                   </Link>
                 ))}

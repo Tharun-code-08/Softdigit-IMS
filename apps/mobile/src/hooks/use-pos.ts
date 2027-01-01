@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { rereadRecord } from '@/lib/kit/reread';
 import type { CountBody } from '@/lib/pos/cash-count';
-import { closingKeys, dashboardKeys, invoiceKeys, paymentKeys, posKeys, productKeys } from '@/lib/query-keys';
+import { closingKeys, dashboardKeys, invoiceKeys, MONEY_FIGURES, paymentKeys, posKeys, productKeys, reportKeys, searchKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import type { TillDraft, TillLine, TillPayment } from '@/lib/pos/till';
@@ -57,6 +58,7 @@ export function useTills(shopId: string) {
       return (Array.isArray(rows) ? rows : []).filter((t) => t.isActive);
     },
     enabled: !!shopId,
+    subscribed: useInFront(posKeys.tills(shopId)),
     retry: false,
   });
 }
@@ -67,7 +69,7 @@ async function readShifts(shopId: string, status?: 'OPEN' | 'CLOSED'): Promise<S
 }
 
 export function useShifts(shopId: string, status?: 'OPEN' | 'CLOSED') {
-  return useQuery({ queryKey: posKeys.shifts(shopId, status), queryFn: () => readShifts(shopId, status), enabled: !!shopId, retry: false });
+  return useQuery({ queryKey: posKeys.shifts(shopId, status), queryFn: () => readShifts(shopId, status), enabled: !!shopId, subscribed: useInFront(posKeys.shifts(shopId, status)), retry: false });
 }
 
 /** The shift of one till among the open ones. `tillId` null: the shop sells without tills of its own. */
@@ -157,7 +159,7 @@ export function useRefreshAfterSale() {
   const queryClient = useQueryClient();
   return () => {
     void refreshTillPreview(queryClient);
-    const shown = [posKeys.all, invoiceKeys.all, productKeys.all, paymentKeys.lists(), dashboardKeys.all, closingKeys.all, ['finance-overview'], ['party-finance'], ['statement']];
+    const shown = [posKeys.all, invoiceKeys.all, productKeys.all, paymentKeys.lists(), dashboardKeys.all, closingKeys.all, reportKeys.all, ...MONEY_FIGURES, searchKeys.all];
     for (const queryKey of shown) void queryClient.invalidateQueries({ queryKey });
   };
 }

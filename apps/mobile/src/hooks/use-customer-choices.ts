@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { fetchPage, type Customer } from '@/hooks/use-master-data';
+import type { Customer } from '@/hooks/use-customers';
+import { fetchPage } from '@/lib/fetch-page';
 import { toCustomerChoice } from '@/lib/customer-choice';
 import { unwrapData } from '@/lib/envelope';
 import { customerKeys } from '@/lib/query-keys';

@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import type { Shift } from '@/hooks/use-pos';
 import { unwrapData } from '@/lib/envelope';
 import { rereadRecord } from '@/lib/kit/reread';
 import type { CountBody } from '@/lib/pos/cash-count';
-import { closingKeys, posKeys } from '@/lib/query-keys';
+import { closingKeys, MONEY_FIGURES, posKeys } from '@/lib/query-keys';
 
 export { closingKeys };
 
@@ -49,7 +50,7 @@ async function readDays(shopId: string): Promise<Closing[]> {
 
 /** The store days of a shop, the newest first. */
 export function useClosings(shopId: string) {
-  return useQuery({ queryKey: closingKeys.list(shopId), queryFn: () => readDays(shopId), enabled: !!shopId, retry: false });
+  return useQuery({ queryKey: closingKeys.list(shopId), queryFn: () => readDays(shopId), enabled: !!shopId, subscribed: useInFront(closingKeys.list(shopId)), retry: false });
 }
 
 /** Reads the days of this shop anew. The server has no address for a single one. */
@@ -61,6 +62,7 @@ export function useDaySummary(shopId: string, date: string, enabled: boolean) {
     queryKey: closingKeys.summary(shopId, date),
     queryFn: async () => unwrapData<DaySummary>((await api.get('/pos/day-summary', { params: { shopId, date } })).data),
     enabled: enabled && !!shopId,
+    subscribed: useInFront(closingKeys.summary(shopId, date)),
     retry: false,
   });
 }
@@ -85,6 +87,6 @@ export const completeDay = (id: string, headers: Headers) => api.post(`/store-cl
 export function useRefreshClosing(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [closingKeys.all, posKeys.all, ['finance-overview']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [closingKeys.all, posKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { billAgeingSums, toBillAgeingRow, type BillAgeingRow, type BillAgeingSums } from '@/lib/bill-ageing';
 import { unwrapData } from '@/lib/envelope';
@@ -17,6 +18,7 @@ export const ageingKeys = {
 export function useAging(side: AgingSide) {
   return useQuery({
     queryKey: ageingKeys.books(side),
+    subscribed: useInFront(ageingKeys.books(side)),
     queryFn: async () => toAging(unwrapData((await api.get('/accounting/reports/aging', { params: { side } })).data)),
   });
 }
@@ -36,17 +38,21 @@ export function useBillAgeing(shopId: string) {
 }
 
 export function useProfitAndLoss(range: DateRange | null) {
+  const queryKey = ['profit-and-loss', range?.from, range?.to];
   return useQuery({
-    queryKey: ['profit-and-loss', range?.from, range?.to],
+    queryKey,
     enabled: !!range,
+    subscribed: useInFront(queryKey),
     queryFn: async () => toProfitAndLoss(unwrapData((await api.get(reportUrl('profit-and-loss', range!))).data)),
   });
 }
 
 export function useBalanceSheet(range: DateRange | null) {
+  const queryKey = ['balance-sheet', range?.from, range?.to];
   return useQuery({
-    queryKey: ['balance-sheet', range?.from, range?.to],
+    queryKey,
     enabled: !!range,
+    subscribed: useInFront(queryKey),
     queryFn: async () => toBalanceSheet(unwrapData((await api.get(reportUrl('balance-sheet', range!))).data)),
   });
 }

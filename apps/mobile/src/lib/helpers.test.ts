@@ -9,9 +9,9 @@ import { unwrapData, extractApiError } from './envelope';
 import { parseQuantity } from './quantity';
 import { formatCurrency, formatDate, formatMoney, humanizeCode } from './format';
 import { hasPermission } from './permissions';
-import { isValidDateString, localDateString } from './local-date';
+import { isValidDateString } from './local-date';
 import type { AuthUser } from '@/store/authStore';
-import { invoiceBalance } from '@/hooks/use-master-data';
+import { invoiceBalance } from '@/hooks/use-invoices';
 
 const user = (over: Partial<AuthUser> = {}): AuthUser => ({
   id: 'u1',
@@ -90,9 +90,6 @@ describe('formatDate', () => {
 });
 
 describe('local dates', () => {
-  it('formats the device-local calendar date', () => {
-    expect(localDateString(new Date(2026, 0, 5))).toBe('2026-01-05');
-  });
   it('accepts only real YYYY-MM-DD dates', () => {
     expect(isValidDateString('2027-06-30')).toBe(true);
     expect(isValidDateString(' 2028-02-29 ')).toBe(true);

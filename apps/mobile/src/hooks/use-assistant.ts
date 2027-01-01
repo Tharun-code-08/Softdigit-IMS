@@ -80,6 +80,7 @@ export function useAssistantUsage(enabled: boolean) {
   return useQuery({
     queryKey: assistantKeys.usage(companyId),
     enabled,
+    subscribed: useInFront(assistantKeys.usage(companyId)),
     staleTime: 30_000,
     retry: false,
     queryFn: async () => unwrapData<AssistantUsage>((await api.get('/assistant/usage')).data),
@@ -89,7 +90,7 @@ export function useAssistantUsage(enabled: boolean) {
 /** The latest saved chats made in the app or on the website. */
 export function useAssistantChats(enabled: boolean) {
   const companyId = useCompanyId();
-  return useQuery({ queryKey: assistantKeys.chats(companyId), enabled, staleTime: 30_000, queryFn: fetchChats });
+  return useQuery({ queryKey: assistantKeys.chats(companyId), enabled, subscribed: useInFront(assistantKeys.chats(companyId)), staleTime: 30_000, queryFn: fetchChats });
 }
 
 /** Every saved chat, with the search and the filter done by the server, which also says how many come at a time. */
@@ -150,12 +151,14 @@ export function useContinueChat() {
   });
 }
 
-/** One saved chat; looked at again every few seconds while a question is being answered or a draft is being saved. */
+/** One saved chat; looked at again every few seconds while a question is being answered or a draft is being saved, as long as a page that shows it is in front. */
 export function useAssistantChat(chatId: string | null, enabled: boolean) {
   const companyId = useCompanyId();
   return useQuery({
     queryKey: assistantKeys.chat(companyId, chatId),
     enabled: enabled && !!chatId,
+    // Without its key, as it is always read anew in front, and must not go on asking behind another page.
+    subscribed: useInFront(),
     staleTime: 0,
     // A chat deleted elsewhere is not asked for again.
     retry: (count, err: unknown) => (err as { response?: { status?: number } } | null)?.response?.status !== 404 && count < 2,
@@ -304,6 +307,7 @@ export function usePhotoStage(clientKey: string | null) {
   return useQuery({
     queryKey: ['assistant', 'photo-stage', clientKey],
     enabled: !!clientKey,
+    subscribed: useInFront(),
     refetchInterval: 2_500,
     retry: false,
     gcTime: 0,

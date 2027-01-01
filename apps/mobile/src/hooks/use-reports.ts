@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
@@ -63,8 +64,10 @@ export function useProfitabilityReport(shopId: string) {
 /** What left the shelf most in the last 90 days. The server sends the first 100 and no more. */
 export function useFastMovingReport(shopId: string) {
   const { from, to } = lastDays(companyToday());
+  const queryKey = reportKeys.fastMoving({ shopId, from, to });
   const query = useQuery({
-    queryKey: reportKeys.fastMoving({ shopId, from, to }),
+    queryKey,
+    subscribed: useInFront(queryKey),
     queryFn: async () => {
       const rows = unwrapData<unknown>((await api.get('/reports/fast-moving', { params: { limit: REPORT_ROWS, date_from: from, date_to: to, ...(shopId ? { shop_id: shopId } : {}) } })).data);
       return Array.isArray(rows) ? rows.map(toMovementRow) : [];

@@ -1,6 +1,7 @@
 export const dashboardKeys = {
   all: ['dashboard'] as const,
-  summary: () => [...dashboardKeys.all, 'summary'] as const,
+  /** `shopId`: left out for the figures of every shop. */
+  summary: (shopId?: string) => [...dashboardKeys.all, 'summary', shopId ?? 'all'] as const,
 };
 
 export const productKeys = {
@@ -143,6 +144,18 @@ export const reportKeys = {
   profitability: (filters?: Record<string, unknown>) => [...reportKeys.all, 'profitability', filters] as const,
   shopSummary: (filters?: Record<string, unknown>) => [...reportKeys.all, 'shop-summary', filters] as const,
   overview: (filters?: Record<string, unknown>) => [...reportKeys.all, 'overview', filters] as const,
+};
+
+/**
+ * What is worked out from bills, payments, credit, the cash of a day and the cost of what was sold: the money of the Accounting home and of one
+ * customer or supplier, statements, the ageing, and the reports from the books. Whoever changes one of those has all of these read again.
+ */
+export const MONEY_FIGURES = [['finance-overview'], ['party-finance'], ['statement'], ['aging'], ['profit-and-loss'], ['balance-sheet']] as const;
+
+/** What the search over everything has found. */
+export const searchKeys = {
+  all: ['search'] as const,
+  of: (kind: string, asked: { search: string; shopId: string }) => [...searchKeys.all, kind, asked] as const,
 };
 
 export const shopKeys = {

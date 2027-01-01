@@ -177,6 +177,7 @@ export default function AssistantScreen() {
 
   // What stands at the end: older messages that are loaded above do not change it.
   const newest = [rows[rows.length - 1]?.key, draft?.id, outgoing?.phase, finished?.reply].join('|');
+  const written = outgoing && outgoing.chatId === activeId ? `${outgoing.clientKey} ${outgoing.startedAt}` : undefined;
 
   function ask(question: string) {
     const text = question.trim();
@@ -377,7 +378,7 @@ export default function AssistantScreen() {
         }}
       />
       <KeyboardAvoider resetKey={!!reporting || addingPhotos || scanning || !!viewer}>
-        <Thread rows={rows} rowId={(row) => row.key} renderRow={renderRow} newest={newest} header={header} footer={footer} growsUp />
+        <Thread rows={rows} rowId={(row) => row.key} renderRow={renderRow} talk={activeId ?? ''} newest={newest} written={written} header={header} footer={footer} growsUp />
         {elsewhere ? (
           <View style={styles.waiting}>
             <View style={styles.flex}>

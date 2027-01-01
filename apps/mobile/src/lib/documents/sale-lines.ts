@@ -17,7 +17,7 @@ export type SaleLineDraft = {
   unitPrice: string;
   /** Discount on the line, in money; empty means none. */
   discount: string;
-  /** GST % for a line without a product (one of GST_RATES). On a product line: empty for the server's rate, or the
+  /** GST % for a line without a product (one of GST_RATES of lib/gst). On a product line: empty for the server's rate, or the
    *  rate of the invoice line it was copied from (a credit note credits at the invoice's rate). */
   gstRate: string;
   /** Copied from an invoice line: shown as such. */
@@ -49,9 +49,6 @@ export type SaleItem = {
 
 /** What SaleLinesEditor can mark in a line, in the server's words (`lines` of hooks/use-create-form). */
 export const SALE_LINE_MARKS = ['productId', 'description', 'quantity', 'unitPrice', 'discountAmount', 'gstRate', 'taxRate'] as const;
-
-/** The GST rates offered for a line without a product. */
-export const GST_RATES = ['0', '5', '12', '18', '28'] as const;
 
 const decimal = (value: string): number | null => {
   const text = value.trim().replace(/,/g, '');
@@ -130,11 +127,9 @@ export function lineProblems(lines: readonly SaleLineDraft[], { needsPrice = fal
  */
 export function addProductLine(
   lines: SaleLineDraft[],
-  product: { id: string; productCode: string; description: string; uom: string; sellingPrice?: number | null; purchasePrice?: number | null },
-  /** Which price fills an empty line: the selling price (sales), or the purchase price (a purchase order). */
-  priceKind: 'selling' | 'purchase' = 'selling',
+  product: { id: string; productCode: string; description: string; uom: string; sellingPrice?: number | null },
 ): SaleLineDraft[] {
-  const usual = priceKind === 'purchase' ? product.purchasePrice : product.sellingPrice;
+  const usual = product.sellingPrice;
   const existing = lines.find((l) => l.productId === product.id && !l.isFree && !l.isOtherUnit);
   if (existing) {
     return lines.map((l) => {
@@ -203,17 +198,4 @@ export function orderItems(lines: SaleLineDraft[]): { items: OrderItem[]; proble
     });
   }
   return { items, problem: null };
-}
-
-/**
- * Lines of a purchase order (mobile 3.3, T1): products with a quantity and rate (typed, else the product's purchase
- * price), as the server takes them; and the sum of quantity × rate to show before saving (a purchase order carries no
- * GST; the saved order shows the server's total).
- */
-export function purchaseItems(lines: SaleLineDraft[]): { items: { productId: string; orderQty: number; rate: number; uom?: string }[]; estimate: number; problem: null } | { items: null; estimate: null; problem: string } {
-  const checked = orderItems(lines);
-  if (!checked.items) return { items: null, estimate: null, problem: checked.problem };
-  const items = checked.items.map((i) => ({ productId: i.productId, orderQty: i.quantity, rate: i.unitPrice, ...(i.uom ? { uom: i.uom } : {}) }));
-  const estimate = Math.round(items.reduce((sum, i) => sum + i.orderQty * i.rate, 0) * 100) / 100;
-  return { items, estimate, problem: null };
 }
