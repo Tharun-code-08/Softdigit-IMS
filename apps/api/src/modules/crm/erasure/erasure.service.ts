@@ -11,6 +11,7 @@ import { MailRepliesService } from '../../mail-inbox/mail-replies.service';
 import { SalesQuotationsService } from '../../sales-quotations/sales-quotations.service';
 import { lockPerson, pointsOf } from '../people/same-person';
 import { markErased } from './erased-points';
+import { saysPoint } from './says-point';
 import type { EraseDto } from './erasure.dto';
 
 type Tx = Prisma.TransactionClient;
@@ -134,7 +135,9 @@ export class ErasureService {
   private async submissions(db: Db, companyId: string, { personIds, leadIds, emails, phones }: { personIds: string[]; leadIds: string[]; emails: string[]; phones: string[] }): Promise<string[]> {
     const known = await db.crmSubmission.findMany({ where: { companyId, OR: [{ personId: { in: personIds } }, { leadId: { in: leadIds } }] }, select: { id: true } });
     const patterns = [...emails.map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), ...phones.map((one) => one.replace(/\D/g, '').slice(-10).split('').join('[ ().-]*'))];
-    const typed = patterns.length > 0 ? await db.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM crm_submissions WHERE company_id = ${companyId}::uuid AND data::text ~* ${patterns.join('|')}`) : [];
+    // The database finds what may hold them; whether it does is looked at value by value, or a longer address would go too.
+    const maybe = patterns.length > 0 ? await db.$queryRaw<{ id: string; data: unknown }[]>(Prisma.sql`SELECT id, data FROM crm_submissions WHERE company_id = ${companyId}::uuid AND data::text ~* ${patterns.join('|')}`) : [];
+    const typed = maybe.filter((one) => saysPoint(one.data, [...emails, ...phones]));
     return [...new Set([...known, ...typed].map((one) => one.id))];
   }
 

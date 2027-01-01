@@ -5,7 +5,7 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog';
 import { FilePicker } from '@/components/shared/file-picker';
 import { Button } from '@/components/ui/button';
 import { Download, Eye, EyeOff, Trash2 } from '@/components/ui/icons';
-import { useRecordCommentActions, useRecordComments } from '@/hooks/use-record-comments';
+import { useCommentPeople, useRecordCommentActions, useRecordComments } from '@/hooks/use-record-comments';
 import { getApiErrorMessage } from '@/lib/api-error';
 import {
   emptyDraft,
@@ -25,8 +25,6 @@ type Props = {
   recordId: string;
   /** Where the approval's own comments are already on screen. */
   hideApproval?: boolean;
-  /** Who can be told with an @ in a comment. */
-  people?: { id: string; name: string }[];
 };
 
 /** The internal comments and files of one saved record. */
@@ -35,7 +33,8 @@ export function CommentsPanel(props: Props) {
   return <Panel key={`${props.kind}:${props.recordId}`} {...props} />;
 }
 
-function Panel({ kind, recordId, hideApproval, people }: Props) {
+function Panel({ kind, recordId, hideApproval }: Props) {
+  const people = useCommentPeople(kind, recordId);
   const comments = useRecordComments(kind, recordId);
   const actions = useRecordCommentActions(kind, recordId);
   const [draft, setDraft] = useState(() => keptDraft(kind, recordId) ?? emptyDraft());

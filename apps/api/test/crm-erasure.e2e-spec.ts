@@ -61,22 +61,31 @@ describe('data care (e2e)', () => {
     await boss('post', '/tasks', 201, { title: `Ask ${tag}`, leadId: lead.id, assigneeId: priya.id, dueAt: '2027-06-01T10:00:00Z' });
     await call(priya.token, 'post', '/emails', 200, { leadId: lead.id, subject: `Hello ${tag}`, text: 'x', key: randomUUID() });
     await boss('post', '/complaints', 201, { customerId, text: `${tag} is angry` });
+    // What they typed into a form, and what somebody with a longer address typed.
+    const entry = await db(async () => {
+      const companyId = crm.owner.companyId;
+      const form = await crm.prisma.crmForm.create({ data: { companyId, shopId: crm.shopA, name: 'Website', publicKey: randomUUID(), waCode: 'FEDCBA', sourceKey: 'website' } });
+      const [, longer] = await Promise.all([{ email, text: 'theirs' }, { email: `raj${email.replace(tag.toLowerCase(), 'kumar')}`, text: `not ${email.length} letters` }].map((data) => crm.prisma.crmSubmission.create({ data: { companyId, formId: form.id, shopId: crm.shopA, via: 'FORM', externalId: randomUUID(), data, state: 'DONE' } })));
+      return longer!.id;
+    });
     // A second enquiry of the same person, in another shop, and a say in somebody else's deal.
     await crm.lead(crm.owner.token, { name: `${tag} again`, phone, shopId: crm.shopB });
     const other = await crm.lead(crm.owner.token, { name: 'Somebody Else' });
     const others = await boss('post', `/leads/${other.id}/deals`, 201, { title: 'Not theirs' });
     await crm.call(crm.owner.token, 'put', `/crm/deals/${others.id}/contacts/${lead.contactId}`, 200, { role: 'PAYS' });
     expect(await everythingSaid()).toContain(tag);
+    expect(entry).toEqual(expect.any(String));
 
     await call(priya.token, 'get', `/people/${lead.contactId}/erase`, 403);
     await call(priya.token, 'post', `/people/${lead.contactId}/erase`, 403, { askedBy: 'PERSON', confirmed: true });
     await boss('post', `/people/${lead.contactId}/erase`, 400, { askedBy: 'PERSON', confirmed: false });
     const asked = await boss('get', `/people/${lead.contactId}/erase`, 200);
-    expect(asked).toMatchObject({ staysCustomer: true, removed: { leads: 2, openDeals: 1, closedDeals: 1, chats: 1, messages: 1, emails: 1, comments: 3, tasks: 2, afterSale: 1 } });
+    expect(asked).toMatchObject({ staysCustomer: true, removed: { leads: 2, openDeals: 1, closedDeals: 1, chats: 1, messages: 1, emails: 1, comments: 3, tasks: 2, forms: 1, afterSale: 1 } });
     expect((await erase(lead.contactId)).removed).toEqual(asked.removed);
 
     const left = await everythingSaid();
     for (const word of [tag, email, phone]) expect(left.split('\n').filter((one) => one.toLowerCase().includes(word.toLowerCase()))).toEqual([]);
+    expect(await db(() => crm.prisma.crmSubmission.count({ where: { id: entry } }))).toBe(1);
     await boss('get', `/people/${lead.contactId}`, 404);
     await boss('get', `/leads/${lead.id}`, 404);
     // The figure of the sale stays, without a name.
@@ -135,7 +144,7 @@ describe('data care (e2e)', () => {
     await at(async () => {
       const companyId = company.owner.companyId;
       const form = await company.prisma.crmForm.create({ data: { companyId, shopId: company.shopA, name: 'Website', publicKey: randomUUID(), waCode: 'ABCDEF', sourceKey: 'website', active: true, hookHash: 'hash-of-a-secret', versions: { create: { companyId, version: 1, content: { title: 'Ask us' } } } } });
-      for (const phone of ['+91 98110 00011', '9811000099']) await company.prisma.crmSubmission.create({ data: { companyId, formId: form.id, shopId: company.shopA, via: 'PAGE', externalId: randomUUID(), data: { phone, token_amount: '500' }, state: 'DONE' } });
+      for (const phone of ['+91 98110 00011', '9811000099']) await company.prisma.crmSubmission.create({ data: { companyId, formId: form.id, shopId: company.shopA, via: 'FORM', externalId: randomUUID(), data: { phone, token_amount: '500' }, state: 'DONE' } });
       const segment = await company.prisma.crmSegment.create({ data: { companyId, shopId: company.shopA, name: 'Chennai', definition: { all: [{ kind: 'city', anyOf: ['Chennai'] }] } } });
       await company.prisma.crmCampaign.create({ data: { companyId, shopId: company.shopA, name: 'Pongal', segmentId: segment.id, state: 'RUNNING', people: 2, recipients: { create: ['+919811000011', '+919811000099'].map((address) => ({ companyId, shopId: company.shopA, name: 'x', address, state: 'QUEUED' })) } } });
     });
@@ -161,6 +170,12 @@ describe('data care (e2e)', () => {
     expect(await read(() => company.prisma.crmForm.findMany({ ...of, include: { versions: true } }))).toMatchObject([{ active: false, hookHash: null, versions: [{ content: { title: 'Ask us' } }] }]);
     expect((await read(() => company.prisma.crmSubmission.findMany(of))).map((one) => one.data)).toEqual([{ phone: '9811000099', token_amount: '500' }]);
     expect(await read(() => company.prisma.crmCampaign.findMany({ ...of, include: { recipients: true, segment: true } }))).toMatchObject([{ state: 'STOPPED', segment: { name: 'Chennai' }, recipients: [{ address: '+919811000099', state: 'SKIPPED' }] }]);
+    // They come to the shop again. A file made after that holds them, and brings them back.
+    await company.lead(owner, { name: 'Here Again', phone: '9811000011' });
+    const later = backups.parseBackupBuffer(backups.serializeBackup(await at(() => backups.exportCompany(company.owner.companyId))));
+    const second = (await TenantContext.runWithSystemAccess(async () => await company.prisma.company.create({ data: { companyCode: `RST2-${tag}`, companyName: `Restored twice ${tag}`, isActive: false, subscriptionPlan: 'PLUS', subscriptionStatus: 'ACTIVE', billingCycle: 'YEARLY' } }))).id;
+    await db(() => backups.applyTenantReplace(second, { ...later, shops: later.shops.map((shop, i) => ({ ...shop, shopNumber: `RST2-${i}-${tag}` })) }, company.owner.user.id), second);
+    expect((await db(() => company.prisma.crmContact.findMany({ where: { companyId: second } }), second)).map((one) => one.name).sort()).toEqual(['Here Again', 'Stays']);
     // And the copy knows whom not to write to.
     expect(await read(() => company.prisma.crmErasure.count(of))).toBe(1);
     expect(await read(() => app.get(ContactPermissionService, { strict: false }).offersTo(target, company.shopA, ['+919811000011']))).toEqual(new Map());
@@ -187,5 +202,8 @@ describe('data care (e2e)', () => {
     await company.call(owner, 'get', `/crm/leads/${recent.id}`, 200);
     await company.call(owner, 'post', `/crm/leads/${old.id}/restore`, 200);
     expect((await company.call(owner, 'get', `/crm/leads/${old.id}`, 200)).timeline.find((one: Json) => one.type === 'DELETED')).toMatchObject({ rule: 'Closed more than 12 months ago', by: null });
+    // Taken back, it stays: the next round does not put it there again.
+    await app.get(BinService).cleanUp();
+    expect(await names()).toEqual([]);
   });
 });

@@ -58,7 +58,7 @@ const TABLES: Record<CommentedRecordType, string> = {
   DEAL: 'crmDeal',
 };
 
-function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; products?: Row[]; orders?: Row[]; chats?: Row[] } = {}) {
+function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; products?: Row[]; orders?: Row[]; chats?: Row[]; forms?: Row[] } = {}) {
   const prisma = {
     recordComment: table(seed.comments ?? []),
     recordAttachment: table(seed.files ?? []),
@@ -77,6 +77,7 @@ function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; product
     crmLead: table([]),
     crmDeal: table([]),
     crmMessage: table(seed.chats ?? []),
+    crmSubmissionFile: table(seed.forms ?? []),
   };
   const storage = { kind: () => 'assets_x', remove: jest.fn().mockResolvedValue(undefined) };
   const accounting = { remove: jest.fn(async (_company: string, _kind: string, _key: string, remove: () => Promise<unknown>) => remove()) };
@@ -148,6 +149,7 @@ describe('RecordCommentCleanupService', () => {
     const { service, removedKeys } = setup({
       // A file of a CRM chat lies in the same storage: it is not a comment's, and stays.
       chats: [{ id: 'm1', companyId: 'co1', storageKey: 'chat' }],
+      forms: [{ id: 'sf1', companyId: 'co1', storageKey: 'form' }],
       files: [attachment({})],
       comments: [comment({})],
       objects: [
@@ -158,10 +160,14 @@ describe('RecordCommentCleanupService', () => {
         stored({ id: 's5', objectKey: 'recovery', status: 'RECOVERY' }),
         stored({ id: 's6', objectKey: 'other-kind', storageKind: 'assets_y' }),
         stored({ id: 's7', objectKey: 'chat' }),
+        // So does the file of a form.
+        stored({ id: 's8', objectKey: 'form' }),
+        // Its removal broke off half-way: it is tried again.
+        stored({ id: 's9', objectKey: 'half-gone', status: 'DELETING' }),
       ],
     });
-    expect(await service.run(NOW)).toMatchObject({ files: 1, failed: 0 });
-    expect(removedKeys()).toEqual(['lost']);
+    expect(await service.run(NOW)).toMatchObject({ files: 2, failed: 0 });
+    expect(removedKeys().sort()).toEqual(['half-gone', 'lost']);
   });
 
   it('goes on after a file that cannot be removed', async () => {
