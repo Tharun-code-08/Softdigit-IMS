@@ -9,6 +9,7 @@ import { NotSentError } from '@/lib/errors';
 import { isOnline } from '@/lib/network';
 import { queryClient } from '@/lib/query-client';
 import { newSaveKey } from '@/lib/save-key';
+import { idempotencyHeaders } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
 
 /** Shorter than for other requests: what gets no answer is kept and sent again. */
@@ -30,7 +31,7 @@ export async function unsentSteps(): Promise<Step[]> {
 async function send(row: Step): Promise<unknown> {
   // Somebody else signed in, or another company was opened, while the ones before were on their way.
   if (signedIn()?.owner !== row.owner) throw new NotSentError('Another company is open now.');
-  const headers = { 'x-idempotency-key': row.id };
+  const headers = idempotencyHeaders(row.id);
   return unwrapData((await api.request({ method: row.method, url: row.path, data: row.body, headers, timeout: SEND_MS })).data);
 }
 

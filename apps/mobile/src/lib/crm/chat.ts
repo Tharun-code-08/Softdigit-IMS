@@ -49,8 +49,8 @@ export const filled = ({ body, variables }: Pick<Template, 'body' | 'variables'>
  * After a send: whether what was typed can go, and what to say. A message that did not go stays in the box. One that nobody
  * knows about is looked at first, as sending it again could make two.
  */
-export function afterSend(answer: { status: MessageStatus; error: string | null }): { clear: boolean; problem: string | null } {
-  if (answer.status === 'FAILED') return { clear: false, problem: answer.error ?? 'The message was not accepted' };
-  if (answer.status === 'UNKNOWN') return { clear: true, problem: 'There was no answer. Look whether it arrived before you send it again.' };
-  return { clear: true, problem: null };
+export function afterSend(answer: { status: MessageStatus; error: string | null }): { clear: boolean; problem: string | null; refused: boolean } {
+  if (answer.status === 'FAILED') return { clear: false, problem: answer.error ?? 'The message was not accepted', refused: true };
+  if (answer.status === 'UNKNOWN') return { clear: true, problem: 'There was no answer. Look whether it arrived before you send it again.', refused: false };
+  return { clear: true, problem: null, refused: false };
 }
