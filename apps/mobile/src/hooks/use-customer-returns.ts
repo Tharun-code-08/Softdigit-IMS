@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { unwrapData } from '@/lib/envelope';
 import { idempotencyHeaders } from '@/lib/save-once';
 import { returnableStatus, toReturnableBill, type CustomerReturnBody, type HandBackBody, type ReturnCondition } from '@/lib/bill-return';
@@ -130,7 +131,7 @@ export function useCustomerReturnList({ shopId, search }: { shopId?: string; sea
 export const readCustomerReturn = async (id: string): Promise<CustomerReturn> => toReturn(unwrapData<Record<string, unknown>>((await api.get(`/returns/customer/${id}`)).data));
 
 export function useCustomerReturn(id: string) {
-  return useQuery({ queryKey: customerReturnKeys.detail(id), queryFn: () => readCustomerReturn(id), enabled: !!id });
+  return useQuery({ queryKey: customerReturnKeys.detail(id), queryFn: () => readCustomerReturn(id), enabled: !!id, subscribed: useInFront(customerReturnKeys.detail(id)) });
 }
 
 export type SoldBill = { id: string; number: string; date: string; buyer: string; total: number; currency: string | null; status: string };

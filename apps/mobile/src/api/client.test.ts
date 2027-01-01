@@ -4,11 +4,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   saveSession: vi.fn(async () => undefined),
   clearLocalSession: vi.fn(async () => undefined),
+  readAllAnew: vi.fn(),
 }));
 
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { apiUrl: 'https://api.example.test' } } } }));
-vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession }));
-vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: mocks.clearLocalSession }));
+vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession, clearSession: async () => undefined }));
+// Joined to the real ones in lib/session-start.test.ts.
+vi.mock('@/lib/session-cleanup', () => ({
+  clearLocalSession: mocks.clearLocalSession,
+  readAllAnew: mocks.readAllAnew,
+  moveToCompany: async (_user: unknown, open: () => void) => {
+    open();
+    return true;
+  },
+}));
 vi.mock('@/lib/auth/client-identity', () => ({
   clientIdentityHeaders: async () => ({ 'X-Client': 'mobile-app', 'X-Device-Id': 'device-test-0001' }),
 }));
@@ -141,6 +150,20 @@ describe('expired access token handling', () => {
     expect(fromStartup).toBe('new-access');
     expect(again).toBe('new-access');
     expect(calls.filter((c) => c.url === '/auth/mobile/refresh')).toHaveLength(1);
+  });
+
+  it('sends a request that is refused late again with the token that has come meanwhile, without another renewal', async () => {
+    const calls = serve((config) => {
+      if (config.url === '/auth/mobile/refresh') return { status: 200, data: refreshed };
+      if (config.headers?.Authorization === 'Bearer new-access') return { status: 200, data: {} };
+      // The renewal ends while this one is on its way.
+      useAuthStore.getState().setSession('new-access', 'new-refresh', user);
+      return { status: 401 };
+    });
+
+    await api.get('/products');
+
+    expect(calls.map((c) => [c.url, c.auth])).toEqual([['/products', 'Bearer old-access'], ['/products', 'Bearer new-access']]);
   });
 
   it('allows a new refresh once the previous one has finished', async () => {

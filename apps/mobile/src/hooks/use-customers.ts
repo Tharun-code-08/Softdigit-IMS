@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import type { StoredFields } from '@/lib/company-fields';
 import { unwrapData } from '@/lib/envelope';
@@ -69,7 +70,7 @@ export async function readCustomer(id: string): Promise<Customer> {
 }
 
 export function useCustomer(id: string) {
-  return useQuery({ queryKey: customerKeys.detail(id), queryFn: () => readCustomer(id), enabled: !!id });
+  return useQuery({ queryKey: customerKeys.detail(id), queryFn: () => readCustomer(id), enabled: !!id, subscribed: useInFront(customerKeys.detail(id)) });
 }
 
 /** After a customer was added or changed: the lists, the pickers and their own page. */

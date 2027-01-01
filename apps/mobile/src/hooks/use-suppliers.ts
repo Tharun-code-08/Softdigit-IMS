@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { fetchPage, num } from '@/lib/fetch-page';
@@ -93,5 +94,6 @@ export function useSupplier(id: string) {
     queryKey: supplierKeys.detail(id),
     queryFn: () => readSupplier(id),
     enabled: !!id,
+    subscribed: useInFront(supplierKeys.detail(id)),
   });
 }

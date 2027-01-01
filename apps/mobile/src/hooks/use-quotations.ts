@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { whatsAppKeys } from '@/hooks/use-whatsapp';
@@ -99,6 +100,7 @@ export function useQuotation(id: string, { isAnew = false }: { isAnew?: boolean 
     queryKey: quoteKeys.detail(id),
     queryFn: () => readQuotation(id),
     enabled: !!id,
+    subscribed: useInFront(quoteKeys.detail(id)) || isAnew,
     ...(isAnew ? { refetchOnMount: 'always' as const } : {}),
   });
 }

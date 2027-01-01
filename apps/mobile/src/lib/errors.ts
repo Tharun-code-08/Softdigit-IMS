@@ -114,7 +114,7 @@ function statusWords(status: number | undefined): string {
 }
 
 /** How long the server asks to wait after "too many requests", in seconds. */
-function waitSeconds(headers: Record<string, unknown> | undefined): number | null {
+export function waitSeconds(headers: Record<string, unknown> | undefined): number | null {
   for (const name of ['retry-after', 'retry-after-global', 'retry-after-auth']) {
     const value = Number(headers?.[name]);
     if (Number.isFinite(value) && value > 0) return Math.ceil(value);

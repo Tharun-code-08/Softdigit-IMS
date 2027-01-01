@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClie
 import * as Crypto from 'expo-crypto';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
+import { useInFront } from '@/hooks/use-in-front';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { afterListEdit, fieldValuesBody, mergeMissing, stillAsked } from '@/lib/assistant-fields';
 import { CARD_WORDS, REVIEW_WORDS } from '@/lib/assistant-words';
@@ -58,11 +59,12 @@ const fetchChats = async () => unwrapData<ChatPage>((await api.get('/assistant/c
 export const fetchOlderMessages = async (chatId: string, before: string) =>
   unwrapData<ChatDetail>((await api.get(`/assistant/chats/${chatId}`, { params: { before } })).data);
 
-/** Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes. */
+/** Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes, while a page that shows it is in front. */
 export function useAssistantStatus() {
   const companyId = useCompanyId();
   return useQuery({
     queryKey: assistantKeys.status(companyId),
+    subscribed: useInFront(),
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
     retry: false,

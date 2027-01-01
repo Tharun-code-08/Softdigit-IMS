@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NotSentError } from '@/lib/errors';
 import {
   configFingerprint,
   moduleStamp,
@@ -337,6 +338,44 @@ describe('durable warehouse intent queue', () => {
     const counting = io({ create: async () => { calls++; return answer; } });
     await Promise.all([queue.sync(mine, today, counting), queue.sync(mine, today, counting)]);
     expect(calls).toBe(1);
+  });
+
+  it('tells whoever shows it once for each write, and only when it stands on the phone', async () => {
+    const { queue, storage } = setup();
+    let told = 0;
+    const seen: number[] = [];
+    const stop = queue.onChange(() => {
+      told += 1;
+      throw new Error('a page that failed');
+    });
+    queue.onChange(() => void queue.list().then((rows) => seen.push(rows.length)));
+    await queue.enqueue(intent('one'));
+    expect(told).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(seen).toEqual([1]);
+    // Nothing of theirs is without a company: nothing is written.
+    await queue.adopt('a', 'c1', new Set(['shop']));
+    await queue.list();
+    expect(told).toBe(1);
+    await queue.remove('one');
+    expect(told).toBe(2);
+
+    const write = storage.setItem;
+    storage.setItem = async () => Promise.reject(new Error('full'));
+    await expect(queue.enqueue(intent('two'))).rejects.toThrow('full');
+    expect(told).toBe(2);
+    storage.setItem = write;
+    stop();
+    await queue.enqueue(intent('two'));
+    expect(told).toBe(2);
+  });
+
+  it('knows that a document which never left the phone is not on the server', async () => {
+    const { queue } = setup();
+    await queue.enqueue(intent());
+    await queue.sync(mine, today, io({ create: async () => { throw new NotSentError('Signed out'); } }));
+    const [row] = await queue.list();
+    expect([row.state, row.unanswered]).toEqual(['pending', undefined]);
   });
 
   it('fails visibly on damaged storage instead of replacing pending data', async () => {

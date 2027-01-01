@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
@@ -147,7 +148,7 @@ export async function readGoodsReceipt(id: string): Promise<GoodsReceipt> {
 }
 
 export function useGoodsReceipt(id: string) {
-  return useQuery({ queryKey: grKeys.detail(id), queryFn: () => readGoodsReceipt(id), enabled: !!id });
+  return useQuery({ queryKey: grKeys.detail(id), queryFn: () => readGoodsReceipt(id), enabled: !!id, subscribed: useInFront(grKeys.detail(id)) });
 }
 
 /** Sum of quantity x rate over the lines; used when the header total is missing or zero. */

@@ -1,0 +1,57 @@
+import { dehydrate, hydrate, type QueryKey } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ stored: new Map<string, string>() }));
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async (key: string) => h.stored.get(key) ?? null,
+    setItem: async (key: string, value: string) => void h.stored.set(key, value),
+    removeItem: async (key: string) => void h.stored.delete(key),
+  },
+}));
+
+import { hrKeys } from '@/lib/hr/hr-keys';
+import { filesIn, read } from '@/lib/kit/source-files';
+import { barcodeKeys, customerKeys, invoiceKeys, poKeys, productKeys, supplierKeys } from '@/lib/query-keys';
+import { OFFLINE_KEPT_MS, queryClient, RECORD_KINDS } from './query-client';
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+/** How long what nobody shows any more stays in the memory. */
+const keptFor = (queryKey: QueryKey) => queryClient.getQueryCache().build(queryClient, { queryKey }).gcTime;
+
+afterEach(() => queryClient.clear());
+
+describe('how long an answer stays in the memory', () => {
+  it('is half an hour for lists, searches and filters', () => {
+    expect([customerKeys.list({ search: 'sri' }), [...invoiceKeys.list({ status: 'DRAFT' }), 'pages'], ['document-preview', 'x']].map(keptFor)).toEqual([30 * MINUTE, 30 * MINUTE, 30 * MINUTE]);
+  });
+
+  it('is a day for a record, which can be open behind another page', () => {
+    expect([invoiceKeys.detail('i1'), customerKeys.detail('c1')].map(keptFor)).toEqual([DAY, DAY]);
+  });
+
+  it('is a week for what is written to the phone, and for what receiving without a signal needs', () => {
+    const keys = [productKeys.list({ search: 'rice' }), productKeys.detail('p1'), ['dashboard', 'summary', ''], ['shops', 'list'], ['storage-locations', 's1'], ['mobile-config', 'u1', null, 'A'], poKeys.list({}), poKeys.detail('o1'), supplierKeys.list({}), barcodeKeys.list({})];
+    expect(new Set(keys.map(keptFor))).toEqual(new Set([OFFLINE_KEPT_MS]));
+    expect(OFFLINE_KEPT_MS).toBe(7 * DAY);
+  });
+
+  it('is as long for what comes back from the phone, or the copy there would go with it', () => {
+    queryClient.setQueryData(productKeys.detail('p1'), { id: 'p1' });
+    const copy = dehydrate(queryClient);
+    queryClient.clear();
+    hydrate(queryClient, copy);
+    expect(queryClient.getQueryCache().find({ queryKey: productKeys.detail('p1') })?.gcTime).toBe(OFFLINE_KEPT_MS);
+  });
+
+  it('is minutes for HR, and one for pay', () => {
+    expect([hrKeys.home, [...hrKeys.payroll, 'runs']].map(keptFor)).toEqual([5 * MINUTE, MINUTE]);
+  });
+
+  it('knows every kind of record of the app', () => {
+    const files = [...filesIn('src/hooks'), 'src/lib/query-keys.ts'];
+    const kinds = files.flatMap((file) => [...read(file).matchAll(/const \w+ = \{\s*all: \['([^']+)'\][\s\S]*?\n\};/g)].filter(([keys]) => keys.includes("'detail'")).map(([, kind]) => kind));
+    expect([...kinds].sort()).toEqual([...RECORD_KINDS].sort());
+  });
+});

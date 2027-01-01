@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ post: vi.fn(), clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), clearChat: vi.fn(), loadShop: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), loadShop: vi.fn() }));
 
 vi.mock('@/api/client', () => ({
   api: { post: h.post },
   applyAccessToken: vi.fn(),
   refreshSessionOnce: vi.fn(),
+  // Its order with the renewals: lib/session-start.test.ts.
+  withRenewalToken: (send: (refreshToken: string) => Promise<void>) => send('refresh-1'),
   extractMobileAuthPayload: (payload: { accessToken: string; refreshToken: string; user: unknown }) => payload,
 }));
 vi.mock('@/lib/secure-storage', () => ({ clearSession: vi.fn(), loadSession: vi.fn(), saveSession: h.saveSession }));
-vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: vi.fn(), clearWorkspaceChat: h.clearChat }));
 vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache }));
 vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: vi.fn(), clearEmailHint: vi.fn() }));
 vi.mock('@/lib/auth/sign-out-data', () => ({ removePersonalData: vi.fn() }));
@@ -25,6 +26,7 @@ import { switchWorkspace } from './session';
 import { useAccessStore } from '@/store/accessStore';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
+import { useSupportStore } from '@/store/supportStore';
 
 const user = { id: 'u1', email: 'r@example.com', name: 'Ravi', role: 'ADMIN', shopId: 'shop-a', permissions: [], companyId: 'A' };
 
@@ -36,11 +38,12 @@ describe('Switching workspace on the phone', () => {
 
   it('switches with the refresh token, drops the old cache and keeps the new session', async () => {
     h.post.mockResolvedValue({ data: { accessToken: 'access-b', refreshToken: 'refresh-2', user: { ...user, companyId: 'B', role: 'SALES' } } });
+    useSupportStore.setState({ draft: 'About company A' });
     await switchWorkspace('B');
     expect(h.post).toHaveBeenCalledWith('/auth/mobile/workspaces/switch', { companyId: 'B', refreshToken: 'refresh-1' });
     expect(h.clearQueryCache).toHaveBeenCalled();
     // The support chat draft and unsent messages belong to the old workspace's conversation.
-    expect(h.clearChat).toHaveBeenCalledTimes(1);
+    expect(useSupportStore.getState().draft).toBe('');
     expect(useAuthStore.getState()).toMatchObject({ accessToken: 'access-b', refreshToken: 'refresh-2', user: { companyId: 'B', role: 'SALES' } });
     expect(h.saveSession).toHaveBeenCalledWith('access-b', 'refresh-2', expect.stringContaining('"companyId":"B"'));
     // A switch is not a fresh sign-in, and the next sign-in on this phone opens B (P7).

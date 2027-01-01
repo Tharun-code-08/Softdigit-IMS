@@ -40,10 +40,10 @@ export const SUPPORT_NOTE_WORDS = {
   send: 'Send note',
   skip: 'Skip',
 };
-/** The open screen polls every 3 seconds, as the web panel does. */
-export const OPEN_POLL_MS = 3_000;
-/** The unread badge on the More tab, while the app is in front. */
-export const BADGE_POLL_MS = 60_000;
+/** How often the open screen asks for new messages, while it is in front. */
+export const OPEN_POLL_MS = 5_000;
+/** The same for the unread badge on the More tab. */
+export const BADGE_POLL_MS = 5 * 60_000;
 
 export const ACTIVE_STATUSES: readonly SupportStatus[] = ['BOT', 'WAITING_HUMAN', 'HUMAN', 'PENDING_CUSTOMER'];
 

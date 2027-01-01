@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { ownerOf } from '@/lib/auth/session-rules';
 import { unwrapData } from '@/lib/envelope';
+import { inShop } from '@/lib/in-shop';
 import type { MePlan } from '@/lib/plan-facts';
-import { shopKey, type ShopChoice } from '@/lib/working-shop';
+import { readTagged } from '@/lib/settings-tag';
+import { shopHeader, shopKey, type ShopChoice } from '@/lib/working-shop';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { choiceOf, useWorkingShopStore } from '@/store/workingShopStore';
 
@@ -23,16 +26,51 @@ export type MobileConfig = {
   /** What this server can do that an older one cannot; asked through useServerCan. None from an older server. */
   serverCan?: string[];
 };
-export async function fetchMobileConfig(): Promise<MobileConfig> {
-  return unwrapData<MobileConfig>((await api.get('/me/config')).data);
+function isSettings(value: unknown): value is MobileConfig {
+  const modules = (value as Partial<MobileConfig> | null | undefined)?.modules;
+  return !!modules && typeof modules === 'object';
 }
-/** The settings hang on the shop that the request names, or else on the person's own. */
-export const mobileConfigKey = (user: AuthUser | null, choice: ShopChoice | null) => ['mobile-config', user?.id, shopKey(user, choice)] as const;
-/** `passive`: reads the settings without adding its own timer (page gates and switches: the screens below poll). */
+
+/**
+ * The settings of this person in the shop that they work in. The shop is named here, and not by the request client: they can have changed it before
+ * the request goes out, and the answer stands under the shop it was asked for. With the tag of the last answer the server sends them only when
+ * something in them is another thing, also a right, the plan or a section that is switched off.
+ */
+export function fetchMobileConfig(user: AuthUser, choice: ShopChoice | null): Promise<MobileConfig> {
+  return readTagged(`${ownerOf(user)}:${shopKey(user, choice) ?? ''}`, async (tag) => {
+    const { status, data, headers } = await api.get('/me/config', {
+      headers: { ...inShop(shopHeader(user, choice)), ...(tag ? { 'If-None-Match': tag } : {}) },
+      // Not changed.
+      validateStatus: (code) => code === 304 || (code >= 200 && code < 300),
+    });
+    const settings = unwrapData<unknown>(data);
+    const etag: unknown = headers?.etag;
+    return { isSame: status === 304, settings: isSettings(settings) ? settings : null, tag: typeof etag === 'string' ? etag : null };
+  });
+}
+
+/** They hang on the person, the company, and the shop that the request names, or else the person's own. The company stands last: the shop is read from its place (lib/warehouse-queue). */
+export const mobileConfigKey = (user: AuthUser | null, choice: ShopChoice | null) => ['mobile-config', user?.id, shopKey(user, choice), user?.companyId ?? null] as const;
+
+/** A section that is switched off closes within this time, or at once when the app is opened again. */
+const ASKED_EVERY_MS = 5 * 60_000;
+
+/** `passive`: reads the settings without adding its own timer (page gates and switches: the screens below ask again). */
 export function useMobileConfig({ passive = false }: { passive?: boolean } = {}) {
   const user = useAuthStore((state) => state.user);
   const choice = useWorkingShopStore((state) => choiceOf(state, user));
-  // Mobile P15: refreshed when the app comes back to the front (React Query's focus, wired to the
-  // app state in query-lifecycle) and every 60 s, instead of every 5 s.
-  return useQuery({ queryKey: mobileConfigKey(user, choice), queryFn: fetchMobileConfig, enabled: !!user, staleTime: 30_000, refetchInterval: passive ? false : 60_000, refetchOnWindowFocus: 'always', retry: false });
+  return useQuery({
+    queryKey: mobileConfigKey(user, choice),
+    queryFn: () => {
+      if (!user) throw new Error('Nobody is signed in');
+      return fetchMobileConfig(user, choice);
+    },
+    enabled: !!user,
+    // Every page that opens looks at them, which is no reason to ask again.
+    staleTime: ASKED_EVERY_MS,
+    refetchInterval: passive ? false : ASKED_EVERY_MS,
+    // The app comes back to the front (lib/query-lifecycle).
+    refetchOnWindowFocus: 'always',
+    retry: false,
+  });
 }

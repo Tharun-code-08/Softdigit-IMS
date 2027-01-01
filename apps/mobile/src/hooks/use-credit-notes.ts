@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import type { CreditBody } from '@/lib/documents/credit-form';
@@ -99,6 +100,7 @@ export function useCreditNote(id: string) {
     queryKey: creditNoteKeys.detail(id),
     queryFn: async () => toCreditNote(unwrapData<Record<string, unknown>>((await api.get(`/credit-notes/${id}`)).data)),
     enabled: !!id,
+    subscribed: useInFront(creditNoteKeys.detail(id)),
   });
 }
 

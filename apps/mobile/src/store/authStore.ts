@@ -44,8 +44,18 @@ type AuthState = {
   accessToken: string | null;
   refreshToken: string | null;
   user: AuthUser | null;
+  /** This run of the app knows who is signed in, or that nobody is. */
   initialized: boolean;
+  /**
+   * They are only known from what the phone has kept: the server has not said yet who they are now. What is decided only once waits
+   * for it (lib/auth/confirmed). It lasts a few seconds at most (lib/session).
+   */
+  isUnconfirmed: boolean;
   setSession: (accessToken: string, refreshToken: string, user: AuthUser) => void;
+  /** The sign-in that the phone has kept, as the app opens. */
+  openSaved: (accessToken: string, refreshToken: string, user: AuthUser) => void;
+  /** The server has answered, or will not in time. */
+  confirm: () => void;
   setInitialized: (initialized: boolean) => void;
   /** The server said the person is at this set-up stage (ONBOARDING_INCOMPLETE). */
   setOnboardingStage: (stage: string) => void;
@@ -57,9 +67,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   refreshToken: null,
   user: null,
   initialized: false,
+  isUnconfirmed: false,
   setSession: (accessToken, refreshToken, user) =>
-    set({ accessToken, refreshToken, user, initialized: true }),
+    set({ accessToken, refreshToken, user, initialized: true, isUnconfirmed: false }),
+  openSaved: (accessToken, refreshToken, user) => set({ accessToken, refreshToken, user, initialized: true, isUnconfirmed: true }),
+  confirm: () => set({ isUnconfirmed: false }),
   setInitialized: (initialized) => set({ initialized }),
   setOnboardingStage: (stage) => set((state) => (state.user ? { user: { ...state.user, onboardingStage: stage } } : {})),
-  clear: () => set({ accessToken: null, refreshToken: null, user: null, initialized: true }),
+  clear: () => set({ accessToken: null, refreshToken: null, user: null, initialized: true, isUnconfirmed: false }),
 }));

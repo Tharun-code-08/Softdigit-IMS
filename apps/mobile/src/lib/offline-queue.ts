@@ -6,7 +6,7 @@
  *
  * No native imports: tested in offline-queue.test.ts. The app uses lib/warehouse-queue.
  */
-import { describeError, type FieldErrors } from '@/lib/errors';
+import { describeError, NotSentError, type FieldErrors } from '@/lib/errors';
 import { classifySaveError } from '@/lib/save-once';
 
 export type QueuePath = '/goods-receipts' | '/goods-issues';
@@ -177,6 +177,7 @@ export function unsentElsewhere(rows: OfflineOperation[], userId: string, compan
 /** Serialized durable writes; only document intents, never inventory balances. */
 export class OfflineQueue {
   private tail: Promise<unknown> = Promise.resolve();
+  private listeners = new Set<() => void>();
   constructor(private storage: QueueStorage, private key: string, private now: () => number = Date.now) {}
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -193,8 +194,21 @@ export class OfflineQueue {
     return rows as OfflineOperation[];
   }
 
-  private write(rows: OfflineOperation[]): Promise<unknown> {
-    return this.storage.setItem(this.key, JSON.stringify(rows));
+  /** Tells `listener` of every change, once it stands on the phone. Answers how to stop. */
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  private async write(rows: OfflineOperation[]): Promise<void> {
+    await this.storage.setItem(this.key, JSON.stringify(rows));
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch {
+        // What is drawn from the queue is no reason to lose a document.
+      }
+    }
   }
 
   /** Changes one row of this person's; throws when there is no such row. */
@@ -316,10 +330,9 @@ export class OfflineQueue {
   adopt(userId: string, companyId: string, shopIds: ReadonlySet<string>) {
     return this.serial(async () => {
       const rows = await this.list();
-      for (const row of rows) {
-        if (!row.companyId && row.owner.startsWith(`${userId}:`) && shopIds.has(row.shopId)) row.companyId = companyId;
-      }
-      await this.write(rows);
+      const theirs = rows.filter((row) => !row.companyId && row.owner.startsWith(`${userId}:`) && shopIds.has(row.shopId));
+      for (const row of theirs) row.companyId = companyId;
+      if (theirs.length > 0) await this.write(rows);
     });
   }
 
@@ -374,6 +387,7 @@ export class OfflineQueue {
         if (fate === 'refused' && !unansweredBefore) delete row.unanswered;
         return 'next';
       }
+      if (error instanceof NotSentError && !unansweredBefore) delete row.unanswered;
       // Not known: it keeps its key and is sent again.
       return fate === 'stop' ? 'stop' : 'next';
     }

@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import type { StoredFields } from '@/lib/company-fields';
 import { QUERY_STALE_TIME } from '@/lib/constants';
@@ -175,6 +176,7 @@ export function useInvoice(id: string) {
     queryKey: invoiceKeys.detail(id),
     queryFn: () => readInvoice(id),
     enabled: !!id,
+    subscribed: useInFront(invoiceKeys.detail(id)),
   });
 }
 

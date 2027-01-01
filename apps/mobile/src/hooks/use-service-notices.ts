@@ -6,13 +6,15 @@ import type { ServiceNotices } from '@/lib/service-notices';
 
 export const SERVICE_NOTICES_KEY = ['service-notices'] as const;
 
-/** Checked every 5 minutes while the app is in front; a failure (or an older server) shows nothing. Not persisted. */
+const ASKED_EVERY_MS = 5 * 60_000;
+
+/** Checked every 5 minutes while the app is in front, whichever page is open; a failure (or an older server) shows nothing. Not persisted. */
 export function useServiceNotices(enabled: boolean) {
   return useQuery({
     queryKey: SERVICE_NOTICES_KEY,
     enabled,
-    staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    staleTime: ASKED_EVERY_MS,
+    refetchInterval: ASKED_EVERY_MS,
     retry: false,
     queryFn: async () => unwrapData<ServiceNotices>((await api.get('/status/notices')).data),
   });

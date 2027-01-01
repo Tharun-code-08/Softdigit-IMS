@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import type { StoredFields } from '@/lib/company-fields';
 import { savedParts, type OrderPatch, type SavedLine } from '@/lib/documents/edit-draft';
@@ -148,6 +149,7 @@ export function useSalesOrder(id: string, { isAnew = false }: { isAnew?: boolean
     queryKey: soKeys.detail(id),
     queryFn: () => readSalesOrder(id),
     enabled: !!id,
+    subscribed: useInFront(soKeys.detail(id)) || isAnew,
     ...(isAnew ? { refetchOnMount: 'always' as const } : {}),
   });
 }

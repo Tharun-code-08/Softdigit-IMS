@@ -1,10 +1,11 @@
+import { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { uploadAssetUrl } from '@/lib/asset-url';
 import { colors } from '@/theme';
 
 type Props = {
-  /** Server-relative or absolute image URL; falls back to a category icon. */
+  /** Server-relative or absolute image URL; falls back to a category icon, also when it does not load. */
   uri?: string | null;
   category?: string | null;
   size?: number;
@@ -37,10 +38,12 @@ function categoryFallback(category?: string | null) {
 
 export function ProductImage({ uri, category, size = 44, radius = 8 }: Props) {
   const resolved = uploadAssetUrl(uri);
+  // The address that did not load: another picture is tried.
+  const [failed, setFailed] = useState<string | null>(null);
   const box = { width: size, height: size, borderRadius: radius };
 
-  if (resolved) {
-    return <Image source={{ uri: resolved }} style={[styles.image, box]} resizeMode="cover" />;
+  if (resolved && resolved !== failed) {
+    return <Image source={{ uri: resolved }} style={[styles.image, box]} resizeMode="cover" onError={() => setFailed(resolved)} />;
   }
   const fallback = categoryFallback(category);
   return (

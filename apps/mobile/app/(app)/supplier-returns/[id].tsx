@@ -43,7 +43,7 @@ export default function SupplierReturnScreen() {
   const can = useActions(SUPPLIER_RETURN_ACTIONS, record);
   // Read again on coming back, so that an address just added is seen.
   const { refetch } = query;
-  useFocusEffect(useCallback(() => void refetch(), [refetch]));
+  useFocusEffect(useCallback(() => void refetch({ cancelRefetch: false }), [refetch]));
 
   // It can be cancelled as long as it can be changed, and by the same people.
   const isOpen = isOffered(can, 'cancel');

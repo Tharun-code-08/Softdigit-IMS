@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import type { NewStocktake } from '@/lib/count-form';
 import { unwrapData } from '@/lib/envelope';
 import { inShop } from '@/lib/in-shop';
@@ -50,7 +51,7 @@ export function useStocktakes(shopId: string) {
 export const readStocktake = async (id: string): Promise<Stocktake> => toStocktake(unwrapData<Record<string, unknown>>((await api.get(`/stocktakes/${id}`)).data));
 
 export function useStocktake(id: string) {
-  return useQuery({ queryKey: stockCountKeys.detail(id), enabled: !!id, queryFn: () => readStocktake(id), staleTime: 5_000 });
+  return useQuery({ queryKey: stockCountKeys.detail(id), enabled: !!id, subscribed: useInFront(stockCountKeys.detail(id)), queryFn: () => readStocktake(id), staleTime: 5_000 });
 }
 
 export type Approver = { id: string; name: string; role: string };

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { mrKeys } from '@/hooks/use-material-requests';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
@@ -101,7 +102,7 @@ export const readPurchaseOrder = async (id: string): Promise<PurchaseOrder> => n
 
 /** `isFresh`: read again when the page opens, whatever the phone has of it. */
 export function usePurchaseOrder(id: string, { isFresh = false }: { isFresh?: boolean } = {}) {
-  return useQuery({ queryKey: poKeys.detail(id), queryFn: () => readPurchaseOrder(id), enabled: !!id, ...(isFresh ? { refetchOnMount: 'always' as const } : {}) });
+  return useQuery({ queryKey: poKeys.detail(id), queryFn: () => readPurchaseOrder(id), enabled: !!id, subscribed: useInFront(poKeys.detail(id)) || isFresh, ...(isFresh ? { refetchOnMount: 'always' as const } : {}) });
 }
 
 type OwnFields = { customFields?: Record<string, unknown> };
