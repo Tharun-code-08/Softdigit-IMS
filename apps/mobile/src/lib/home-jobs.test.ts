@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { section } from './apps/manifest';
 import { ACCOUNTING_JOBS, INVENTORY_JOBS } from './home-jobs';
 
 describe('Home’s job buttons', () => {
@@ -11,5 +12,12 @@ describe('Home’s job buttons', () => {
     expect(INVENTORY_JOBS[0].phoneSwitch).toBe('pos');
     expect(INVENTORY_JOBS.every((j) => !['payments', 'supplier-bills', 'accounting'].includes(j.module ?? ''))).toBe(true);
     expect(INVENTORY_JOBS.every((j) => !!j.permission)).toBe(true);
+  });
+
+  it('leave closing the day to Accounting, and the till where it was', () => {
+    const idsOf = (...[app, id]: Parameters<typeof section>) => section(app, id)?.links.map((link) => link.id) ?? [];
+    expect(idsOf('accounting', 'receivables')).toContain('store-closing');
+    expect(idsOf('inventory', 'sales')).not.toContain('store-closing');
+    expect(idsOf('inventory', 'sales')).toContain('pos');
   });
 });

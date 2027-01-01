@@ -84,7 +84,6 @@ export const PHONE_APPS: PhoneApp[] = [
           { id: 'pos', webId: 'pos', label: 'Point of sale', description: 'Sell at the counter, take payment, give change', icon: 'storefront-outline', route: r('/pos'), module: 'invoices', permission: 'shop:write', phoneSwitch: 'pos' },
           { id: 'delivery-notes', webId: 'delivery-notes', label: 'Deliveries', description: 'Pick and deliver confirmed orders', icon: 'cube-outline', route: r('/delivery-notes'), module: 'dispatch', permission: 'shop:read' },
           { id: 'eway-bills', label: 'E-way bills', description: 'Move goods with an e-way bill', icon: 'car-outline', route: r('/eway-bills'), module: 'eway-bills', permission: 'shop:read', phoneSwitch: 'eway-bills' },
-          { id: 'store-closing', webId: 'store-closing', label: 'Store closing', description: 'Count the cash and close the day', icon: 'lock-closed-outline', route: r('/store-closing'), module: 'payments', permission: 'shop:read' },
           { id: 'sales-orders', webId: 'sales', label: 'Sales orders', icon: 'cart-outline', route: r('/sales-orders'), module: 'sales', permission: 'shop:read', createRoute: r('/sales-orders/new'), createPermission: 'shop:write' },
           { id: 'quotations', webId: 'quotations', label: 'Price quotes', description: 'Price offers for customers', icon: 'pricetag-outline', route: r('/quotations'), module: 'sales-quotations', permission: 'shop:read', phoneSwitch: 'quotations' },
           { id: 'returns', label: 'Customer returns', icon: 'return-down-back-outline', route: r('/returns'), module: 'returns', permission: 'shop:read', phoneSwitch: 'customer-returns' },
@@ -123,6 +122,8 @@ export const PHONE_APPS: PhoneApp[] = [
         links: [
           { id: 'invoices', webId: 'invoices', label: 'Customer bills', description: 'Invoices and what is still owed', icon: 'receipt-outline', route: r('/accounting/bills'), module: 'invoices', permission: 'shop:read' },
           { id: 'credit-notes', webId: 'credit-notes', label: 'Credit notes', description: 'Credit given to customers', icon: 'return-down-back-outline', route: r('/credit-notes'), module: 'invoices', permission: 'shop:read' },
+          // The till stays in Inventory: what it took is counted here, and its pages lead here.
+          { id: 'store-closing', webId: 'store-closing', label: 'Store closing', description: 'Count the cash and close the day', icon: 'lock-closed-outline', route: r('/store-closing'), module: 'payments', permission: 'shop:read' },
           { id: 'payments', webId: 'payments', label: 'Payments received', description: 'What customers have paid, and by what', icon: 'cash-outline', route: r('/payments'), module: 'payments', permission: 'shop:read' },
           { id: 'acc-customers', webId: 'acc-customers', label: 'Customers', icon: 'people-outline', route: r('/customers'), module: 'customers', permission: 'shop:read' },
         ],

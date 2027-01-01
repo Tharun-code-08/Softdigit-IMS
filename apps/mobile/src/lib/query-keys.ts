@@ -100,6 +100,22 @@ export const paymentKeys = {
   detail: (side: string, id: string) => [...paymentKeys.all, 'detail', side, id] as const,
 };
 
+/** The till: its shifts and its bills. */
+export const posKeys = {
+  all: ['pos'] as const,
+  tills: (shopId: string) => [...posKeys.all, 'tills', shopId] as const,
+  shifts: (shopId: string, status?: string) => [...posKeys.all, 'shifts', shopId, status ?? 'all'] as const,
+  shift: (id: string) => [...posKeys.all, 'shift', id] as const,
+  sales: (filters: Record<string, unknown>) => [...posKeys.all, 'sales', filters] as const,
+};
+
+/** The store days of a shop. */
+export const closingKeys = {
+  all: ['store-closings'] as const,
+  list: (shopId: string) => [...closingKeys.all, shopId] as const,
+  summary: (shopId: string, date: string) => [...closingKeys.all, 'summary', shopId, date] as const,
+};
+
 export const supplierKeys = {
   all: ['suppliers'] as const,
   lists: () => [...supplierKeys.all, 'list'] as const,

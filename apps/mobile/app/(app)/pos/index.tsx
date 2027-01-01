@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { EarlierSavePanel } from '@/components/EarlierSavePanel';
+import { Buttons } from '@/components/kit/Parts';
 import { LineHeader } from '@/components/LineHeader';
 import { HeldSaleSummary } from '@/components/pos/HeldSaleSummary';
 import { ParkedSaleCard } from '@/components/pos/ParkedSaleCard';
@@ -17,26 +19,25 @@ import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ChoiceChips, ShopChips } from '@/components/ShopChips';
 import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { useActionContext } from '@/hooks/use-actions';
 import { scanForDocument } from '@/hooks/use-barcodes';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useParkedSales } from '@/hooks/use-parked-sales';
-import { postSale, refreshTillPreview, useRefreshAfterSale, useShifts, useTills, type CompletedSale, type HeldSale, type SaleBody, type SalePreview, type SaleRequest } from '@/hooks/use-pos';
+import { postSale, refreshTillPreview, shiftOf, useRefreshAfterSale, useShifts, useTills, type CompletedSale, type HeldSale, type SaleBody, type SalePreview, type SaleRequest } from '@/hooks/use-pos';
 import { usePaymentModes } from '@/hooks/use-record-payment';
 import { useSaveOnce } from '@/hooks/use-save-once';
-import { useShops } from '@/hooks/use-shops';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
 import { draftKey, saveDraft } from '@/lib/form-draft';
 import { formatMoney } from '@/lib/format';
 import { useIsOnline } from '@/lib/network';
-import { hasPermission } from '@/lib/permissions';
 import { CASH_CUSTOMER_NAME, sellsToWalkIn, walkInFields, walkInProblem } from '@/lib/pos/walk-in';
-import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, withHeldSale, withReferences, type TillDraft } from '@/lib/pos/till';
+import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, tillShop, withHeldSale, withReferences, type TillDraft } from '@/lib/pos/till';
 import { serialProblem } from '@/lib/serials';
 import type { Saved, SaveRecord } from '@/lib/save-once';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
@@ -52,12 +53,13 @@ const freshSale = (shopId: string, tillId = '', method = ''): TillDraft => ({ sh
  */
 export default function TillScreen() {
   const user = useAuthStore((s) => s.user);
-  const readOnly = useReadOnlyPlan();
+  // What this person may do, and which pages stand in their menus.
+  const now = useActionContext();
+  const readOnly = now.isReadOnly;
   const online = useIsOnline();
   const guestHouse = isGuestHouse(useMobileConfig().data);
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [draft, setDraft] = useState<TillDraft>(() => freshSale(defaultShopId(user)));
+  const { shops, shopId: workingShop } = useShopScope();
+  const [draft, setDraft] = useState<TillDraft>(() => freshSale(workingShop));
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [pickCustomer, setPickCustomer] = useState(false);
@@ -79,7 +81,7 @@ export default function TillScreen() {
     value: draft,
     isEmpty: (d) => emptySale(d) || cartExpired(d.editedAt),
     restore: (d) => {
-      setDraft({ ...freshSale(defaultShopId(user)), ...d, editedAt: d.editedAt ?? Date.now() });
+      setDraft({ ...freshSale(workingShop), ...d, editedAt: d.editedAt ?? Date.now() });
       // A key that may hold an earlier version's sale is only asked about, never sent again.
       if (!d.unconfirmed) save.adoptKey(d.key);
     },
@@ -91,10 +93,14 @@ export default function TillScreen() {
     setDraft((d) => ({ ...d, ...(typeof change === 'function' ? change(d) : change), editedAt: Date.now() }));
   };
 
-  // The shop: the person's own, else the first active one.
+  const editable = !save.locked && !draft.unconfirmed;
+  // The cart goes to another shop by itself only where it has none, or where its own is no longer open to the person: with one shop left
+  // there are no chips to change it with.
+  const shopId = tillShop(draft.shopId, shops, workingShop);
   useEffect(() => {
-    if (!draft.shopId && shops.length) setDraft((d) => ({ ...d, shopId: d.shopId || shops[0].id }));
-  }, [draft.shopId, shops]);
+    if (shopId === draft.shopId || (draft.shopId && !editable)) return;
+    setDraft((d) => (d.shopId ? { ...d, shopId, tillId: '', customer: null } : { ...d, shopId }));
+  }, [shopId, draft.shopId, editable]);
 
   // A sale held from an earlier visit: its change is shown if the server turns out to hold it, and its cart comes back
   // if the phone no longer has it.
@@ -124,7 +130,7 @@ export default function TillScreen() {
   const tills = tillsQuery.data ?? [];
   const till = tills.find((t) => t.id === draft.tillId) ?? tills[0] ?? null;
   const shiftsQuery = useShifts(draft.shopId, 'OPEN');
-  const shift = (shiftsQuery.data ?? []).find((s) => (s.posProfileId ?? null) === (till?.id ?? null)) ?? null;
+  const shift = shiftOf(shiftsQuery.data, till?.id ?? null);
   const methods = tillMethods(till?.paymentMethods);
   const method = methods.includes(draft.method) ? draft.method : methods[0];
   const cashNames = cashMethodNames(usePaymentModes('customer').data);
@@ -138,11 +144,11 @@ export default function TillScreen() {
       : null;
   const walkInIssue = walkIn ? walkInProblem(draft.walkInName, draft.walkInPhone) : null;
   const preview = useDocumentPreview<SalePreview>('/pos/sales/preview', save.unknown ? null : body);
-  const current = body !== null && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
+  // Not for a moment after a change either: the total would be that of the cart before it.
+  const current = body !== null && preview.isOfNow && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
   const p = preview.data;
   const payments = p ? tillPayments(p.totals.totalValue, method, draft.split) : null;
   const cash = p && payments?.payments ? cashTaken(p.totals.totalValue, payments.payments, cashNames, draft.received) : null;
-  const editable = !save.locked && !draft.unconfirmed;
 
   // Serial-numbered lines (the preview says which) are sold with their serials.
   const needsSerials = (productId: string) => Boolean(p?.lines.find((l) => l.productId === productId)?.needsSerials);
@@ -217,42 +223,33 @@ export default function TillScreen() {
     router.push({ pathname: '/pos/receipt', params: { invoiceId, change: '' } } as never);
   }
 
-  /** A set-aside sale goes back into the cart, under the key it was sent with. */
-  async function putBack(held: HeldSale, key: string | undefined): Promise<boolean> {
-    if (!drafts.ready || save.locked || !emptySale(draft)) {
-      Alert.alert('Finish this sale first', 'Complete or clear the sale in the cart, then put the other one back.');
-      return false;
-    }
+  /** A set-aside sale goes back into the cart, under the key it was sent with. Answers why not, or null. */
+  async function putBack(held: HeldSale, key: string | undefined): Promise<string | null> {
+    if (!drafts.ready || save.locked || !emptySale(draft)) return 'Complete or clear the sale in the cart first, then put this one back.';
     const next = putBackSale(held.form, key);
     const at = draftKey('pos-sale', user);
     try {
       // Written at once: the set-aside copy is removed next.
       if (at) await saveDraft(AsyncStorage, at, next);
     } catch {
-      Alert.alert('Not put back', 'The phone could not keep the cart. Try again.');
-      return false;
+      return 'Not put back: the phone could not keep the cart. Try again.';
     }
     setDraft(next);
     save.adoptKey(key);
     save.clearRefusal();
-    return true;
+    return null;
   }
 
-  function confirmCharge() {
+  async function charge() {
     if (!sale) return;
     const { currency, change } = sale.summary;
     const how = sale.request.payments.map((x) => `${formatMoney(x.amount, currency)} by ${methodLabel(x.method)}`).join(' and ');
-    Alert.alert('Complete the sale?', `${how}${change ? `. Change: ${formatMoney(change, currency)}` : ''}.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Complete',
-        onPress: () => {
-          sentSale.current = sale;
-          sentAt.current = Date.now();
-          void save.submit(sale);
-        },
-      },
-    ]);
+    const message = `${how}${change ? `. Change: ${formatMoney(change, currency)}` : ''}.`;
+    if (!(await confirmAction({ title: 'Complete the sale?', message, confirmLabel: 'Complete', icon: 'cash-outline' }))) return;
+    // The sale that was asked about, whatever the page has read since.
+    sentSale.current = sale;
+    sentAt.current = Date.now();
+    void save.submit(sale);
   }
 
   /** The unconfirmed sale is kept aside (same key), and the till is free for the next buyer. */
@@ -262,7 +259,7 @@ export default function TillScreen() {
     if (!held) return;
     const record: SaveRecord<HeldSale> = { v: 1, key: save.key, body: held.body, firstSentAt: held.firstSentAt, ...(held.why === 'key-used' ? { keyUsed: true as const } : {}) };
     if (!(await parked.park(record))) {
-      Alert.alert('Not set aside', 'The phone could not keep this sale. Check it, or try again.');
+      showToast('Not set aside: the phone could not keep this sale. Check it, or try again.', 'error', 5000);
       return;
     }
     // Together, as in `finish`: the cart is emptied as the next key is taken.
@@ -272,23 +269,35 @@ export default function TillScreen() {
     void save.startNew();
   }
 
+  const addProduct = (product: Parameters<typeof addToCart>[1], quantity?: number) => edit((d) => ({ cart: addToCart(d.cart, product, quantity) }));
+  const unknownCode = useUnknownCode({ shopId: draft.shopId, where: 'till', onResolved: (product) => addProduct(product) });
+
   async function onScanned(code: string) {
     try {
       const result = await scanForDocument(code, draft.shopId || undefined);
       if (result.kind === 'repeat') return;
-      if (result.kind === 'unknown') return setScanNote({ text: 'No product has that barcode', tone: 'error' });
+      if (result.kind === 'unknown') {
+        // Its window opens over the cart. The code may still lie before the camera, so scanning is not taken up again by itself.
+        closeScanner();
+        return unknownCode.offer(result.barcode, result.policy);
+      }
       if (result.kind === 'refused') return setScanNote({ text: result.message, tone: 'error' });
-      edit((d) => ({ cart: addToCart(d.cart, result.product, result.quantity) }));
+      addProduct(result.product, result.quantity);
       setScanNote({ text: result.message, tone: 'success' });
     } catch (error) {
       setScanNote({ text: tillRefusal(error, 'Could not look up the barcode.'), tone: 'error' });
     }
   }
 
-  const closeScanner = () => {
+  function closeScanner() {
     setScanning(false);
     setScanNote(null);
-  };
+  }
+
+  // An older server cannot list them.
+  const openSales = now.serverCan('till-sales')
+    ? () => router.push({ pathname: '/pos/sales', params: { shopId: draft.shopId, ...(till && tills.length > 1 ? { tillId: till.id } : {}) } } as unknown as Href)
+    : undefined;
 
   const unconfirmed = parked.forms.length ? (
     <View>
@@ -299,7 +308,7 @@ export default function TillScreen() {
     </View>
   ) : null;
 
-  if (!hasPermission(user, 'shop:write')) {
+  if (!now.can('shop:write')) {
     return (
       <Screen>
         <EmptyState icon="lock-closed-outline" message="Your role can’t sell at the till in this workspace." />
@@ -310,7 +319,7 @@ export default function TillScreen() {
   if (readOnly && !save.unknown && !parked.forms.length) {
     return (
       <Screen>
-        <EmptyState icon="lock-closed-outline" message={READ_ONLY_MESSAGE} />
+        <EmptyState icon="lock-closed-outline" message={READ_ONLY_MESSAGE} actionLabel="Today’s sales" onAction={openSales} />
       </Screen>
     );
   }
@@ -336,7 +345,8 @@ export default function TillScreen() {
 
   return (
     <Screen
-      resetKey={scanning}
+      // Both windows can take the keyboard with them.
+      resetKey={`${scanning}:${unknownCode.isOpen}`}
       footer={
         draft.unconfirmed ? (
           <EarlierSavePanel
@@ -354,7 +364,7 @@ export default function TillScreen() {
             {preview.isError ? <Button label="Try again" variant="ghost" size="sm" onPress={() => void preview.refetch()} /> : null}
             <Button
               label={p && current ? `Charge ${formatMoney(Number(p.totals.totalValue), p.currency)}` : 'Charge'}
-              onPress={confirmCharge}
+              onPress={() => void charge()}
               loading={save.busy}
               disabled={!!problem || !sale || save.locked || !drafts.ready}
             />
@@ -372,7 +382,7 @@ export default function TillScreen() {
         ) : (
           <>
             {shops.length > 1 ? (
-              <ShopChips shops={shops} value={draft.shopId} onChange={(shopId) => edit({ shopId, tillId: '', customer: null })} disabled={isShopOnlyUser(user) || !editable || draft.cart.length > 0} />
+              <ShopChips shops={shops} value={draft.shopId} onChange={(picked) => edit({ shopId: picked, tillId: '', customer: null })} disabled={!editable || draft.cart.length > 0} />
             ) : null}
             {tills.length > 1 ? <ChoiceChips options={tills.map((t) => ({ value: t.id, label: t.name }))} value={till?.id ?? ''} onChange={(tillId) => edit({ tillId })} disabled={!editable} /> : null}
             <Card>
@@ -384,10 +394,14 @@ export default function TillScreen() {
                     ? 'No shift open: open one before selling.'
                     : 'No shift needed on this till.'}
               </Muted>
-              <Button label={shift ? 'Shift and closing' : 'Open a shift'} variant="ghost" size="sm" onPress={() => router.push({ pathname: '/pos/shift', params: { shopId: draft.shopId, tillId: till?.id ?? '' } } as never)} />
+              <Buttons>
+                <Button label={shift ? 'Shift and closing' : 'Open a shift'} variant="ghost" size="sm" fullWidth={false} onPress={() => router.push({ pathname: '/pos/shift', params: { shopId: draft.shopId, tillId: till?.id ?? '' } } as never)} />
+                {openSales ? <Button label="Today’s sales" variant="ghost" size="sm" fullWidth={false} onPress={openSales} /> : null}
+                {now.sees('store-closing') ? <Button label="Close the day" variant="ghost" size="sm" fullWidth={false} onPress={() => router.push({ pathname: '/store-closing', params: { shopId: draft.shopId } } as unknown as Href)} /> : null}
+              </Buttons>
             </Card>
 
-            <ProductPicker shopId={draft.shopId || undefined} onPick={(product) => editable && edit((d) => ({ cart: addToCart(d.cart, product) }))} />
+            <ProductPicker shopId={draft.shopId || undefined} onPick={(product) => editable && addProduct(product)} />
             {editable ? <Button label="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => setScanning(true)} /> : null}
 
             <Subtitle>{`Cart (${draft.cart.length})`}</Subtitle>
@@ -512,6 +526,7 @@ export default function TillScreen() {
         )}
       </ScrollView>
       <BarcodeScanner visible={scanning} onClose={closeScanner} onScanned={onScanned} continuous title="Scan products" statusMessage={scanNote?.text ?? null} statusTone={scanNote?.tone ?? 'info'} />
+      {unknownCode.sheet}
     </Screen>
   );
 }

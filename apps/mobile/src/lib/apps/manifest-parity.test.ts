@@ -10,16 +10,15 @@ type WebApp = { id: string; sections: Array<{ links: WebLink[] }> };
 const WEB_MANIFEST = path.resolve(__dirname, '..', '..', '..', '..', 'web', 'src', 'lib', 'apps', 'manifest.ts');
 
 /**
- * Pages the website has moved and the phone has not followed yet. The module partition of December
+ * Pages the website has moved, and the phone has not followed yet or keeps on purpose. The module partition of December
  * 2026 put every website page in one app; the phone's screens change later, with their own approved
  * brief. Keyed by the phone's `app:link id`; each entry names the website page the phone link still
  * mirrors, and that page's module is still compared. Remove an entry when the phone moves the page:
  * the test fails on an entry that is no longer needed.
  */
 const WAITING_FOR_PHONE: Record<string, { webApp: string; webId: string; why: string }> = {
-  'inventory:store-closing': { webApp: 'accounting', webId: 'store-closing', why: 'Store closing is an Accounting page on the website (Receivables)' },
-  'accounting:acc-customers': { webApp: 'inventory', webId: 'customers', why: 'Customers are an Inventory page only on the website' },
-  'accounting:acc-suppliers': { webApp: 'inventory', webId: 'suppliers', why: 'Suppliers are an Inventory page only on the website' },
+  'accounting:acc-customers': { webApp: 'inventory', webId: 'customers', why: 'Kept on purpose: the Parties tab' },
+  'accounting:acc-suppliers': { webApp: 'inventory', webId: 'suppliers', why: 'Kept on purpose: the Parties tab' },
 };
 
 /**

@@ -6,6 +6,7 @@ import { generateSecret, generateSync } from 'otplib';
 import { refusal } from '../../common/auth/sign-in-refusals';
 import { MfaService } from './mfa.service';
 import { PhoneShareService } from './phone-share.service';
+import { MAX_WRONG_CODES } from './wrong-codes';
 
 jest.mock('bcrypt');
 
@@ -23,11 +24,27 @@ function makeConfig(): ConfigService {
 
 type User = { id: string; email: string; isActive: boolean; mfaEnabled: boolean; mfaMethod: 'TOTP' | 'SMS' | null; mfaEnrolledAt: Date | null; mfaSecretEncrypted: string | null; phoneE164: string | null; phoneVerifiedAt: Date | null; lastLoginAt?: Date | null };
 
+type TriesRow = { id: string; tokenHash: string; attemptCount: number; expiresAt: Date; consumedAt: Date | null };
+
 function setup(user: Partial<User> = {}) {
   const me: User = { id: 'u1', email: 'owner@example.com', isActive: true, mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaSecretEncrypted: null, phoneE164: null, phoneVerifiedAt: null, ...user };
+  // The row that counts the wrong codes typed as proof for a change. Everything else in the transactions is only written.
+  const tries: TriesRow[] = [];
+  const openTries = (where: { tokenHash?: string }) => tries.filter((row) => row.tokenHash === where.tokenHash && row.consumedAt === null);
   const tx = {
+    $executeRaw: jest.fn(),
     user: { update: jest.fn(), findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'SECURITY', securityReturnStage: 'SETUP' }) },
-    authChallenge: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), update: jest.fn(), create: jest.fn() },
+    authChallenge: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: jest.fn(async ({ where }: { where: { tokenHash: string; expiresAt: { gt: Date } } }) => {
+        const row = openTries(where).find(({ expiresAt }) => expiresAt > where.expiresAt.gt);
+        return row ? { ...row } : null;
+      }),
+      update: jest.fn(async ({ where }: { where: { id: string } }) => {
+        for (const row of tries) if (row.id === where.id) row.attemptCount += 1;
+      }),
+      create: jest.fn(async ({ data }: { data: Omit<TriesRow, 'id'> }) => void tries.push({ id: `t${tries.length + 1}`, ...data })),
+    },
     userBackupCode: { deleteMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     trustedMfaDevice: { updateMany: jest.fn() },
     phoneShareRequest: { deleteMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'ps1' }) },
@@ -41,7 +58,13 @@ function setup(user: Partial<User> = {}) {
       findUniqueOrThrow: jest.fn().mockResolvedValue({ role: { name: 'SALES' } }),
     },
     authChallenge: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: jest.fn(async ({ where, data }: { where: { tokenHash?: string }; data: { consumedAt?: Date; attemptCount?: { decrement?: number } } }) => {
+        for (const row of openTries(where)) {
+          row.attemptCount -= data.attemptCount?.decrement ?? 0;
+          row.consumedAt = data.consumedAt ?? null;
+        }
+        return { count: 1 };
+      }),
       aggregate: jest.fn().mockResolvedValue({ _sum: { attemptCount: 0 } }),
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         const row = { id: `c${challenges.length + 1}`, attemptCount: 0, consumedAt: null, codeHash: null, totpSecretEncrypted: null, ...data };
@@ -64,7 +87,7 @@ function setup(user: Partial<User> = {}) {
     testCode: jest.fn(() => null),
     sendVerification: jest.fn(async () => ({ expiresAt: new Date(Date.now() + 600_000) })),
     verifyVerification: jest.fn(async (_u: string, _p: string, _purpose: string, code: string) => {
-      if (code !== '123456') throw new BadRequestException('That code is not correct.');
+      if (code !== '123456') throw new BadRequestException(refusal(400, 'CODE_WRONG', 'That code is not correct.'));
       return 'pv1';
     }),
   };
@@ -73,7 +96,7 @@ function setup(user: Partial<User> = {}) {
     issueSessionForUser: jest.fn().mockResolvedValue({ accessToken: 'a', refreshCookieValue: 'r', user: { id: 'u1' } }),
   };
   const svc = new MfaService(prisma as never, makeConfig(), auth as never, undefined, otp as never, new PhoneShareService(prisma as never));
-  return { svc, prisma, tx, otp, auth, me, challenges };
+  return { svc, prisma, tx, otp, auth, me, challenges, tries };
 }
 
 describe('Two-step by mobile code', () => {
@@ -456,6 +479,72 @@ describe('Two ways at once: mobile code (main) and the authenticator app', () =>
       await expect(app.svc.removeMethod('u1', { remove: 'totp', code: app.appCode() })).rejects.toThrow('Add the other way first');
       expect(mobileOnly.tx.user.update).not.toHaveBeenCalled();
       expect(app.tx.user.update).not.toHaveBeenCalled();
+    });
+
+    describe('wrong codes typed as proof', () => {
+      const saidTo = (work: Promise<unknown>) => work.then(
+        () => 'done',
+        (error: BadRequestException) => error.getResponse() as { code?: string; message: string; details?: { retryAfterSeconds: number } },
+      );
+
+      it('add up over every change and both ways; after the last one not even the right code is looked at', async () => {
+        const { svc, otp, tx, appCode } = both();
+        const changes = [
+          () => svc.regenerateBackupCodes('u1', { code: '000000', method: 'totp' }),
+          () => svc.disableAccountMfa('u1', { code: '000000' }),
+          () => svc.removeMethod('u1', { remove: 'sms', code: '000000', method: 'totp' }),
+          () => svc.startPhoneEnrollment('u1', { phone: OTHER, currentCode: '000000' }),
+        ];
+        const words = [];
+        for (const change of changes) words.push(await saidTo(change()));
+        expect(words).toMatchObject([{ message: 'Invalid authenticator code.' }, { code: 'CODE_WRONG' }, { message: 'Invalid authenticator code.' }, { code: 'CODE_WRONG' }]);
+        const last = await saidTo(svc.disableAccountMfa('u1', { code: '000000', method: 'totp' }));
+        expect(last).toMatchObject({ code: 'TOO_MANY_CODES', message: 'Too many wrong codes. Try again in 30 minutes.', details: { retryAfterSeconds: expect.any(Number) } });
+        expect(changes.length + 1).toBe(MAX_WRONG_CODES);
+
+        const asked = otp.verifyVerification.mock.calls.length;
+        for (const proof of [{ code: '123456' }, { code: appCode(), method: 'totp' as const }]) expect(await saidTo(svc.disableAccountMfa('u1', proof))).toMatchObject({ code: 'TOO_MANY_CODES' });
+        expect(otp.verifyVerification).toHaveBeenCalledTimes(asked);
+        expect(tx.user.update).not.toHaveBeenCalled();
+      });
+
+      it('leave the sign-in alone: the login is not locked, and has all its tries', async () => {
+        const { svc, auth, prisma, appCode } = both();
+        for (let i = 0; i <= MAX_WRONG_CODES; i += 1) await saidTo(svc.regenerateBackupCodes('u1', { code: '000000', method: 'totp' }));
+        expect(auth.lockAccountForMfa).not.toHaveBeenCalled();
+        const { challengeToken } = await svc.createLoginChallenge('u1', 'owner@example.com');
+        await expect(svc.verifyLogin({ challengeToken, code: '000000', method: 'totp' })).rejects.toThrow('4 tries left');
+        // What the lock of the sign-in adds up are its own codes alone.
+        expect(prisma.authChallenge.aggregate).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ purpose: 'LOGIN_MFA_VERIFY' }) }));
+        await svc.verifyLogin({ challengeToken, code: appCode(), method: 'totp' });
+        expect(auth.issueSessionForUser).toHaveBeenCalledTimes(1);
+      });
+
+      it('are cleared by a right one, and by the time', async () => {
+        const { svc, tries } = both();
+        for (let round = 0; round < 2; round += 1) {
+          for (let i = 1; i < MAX_WRONG_CODES; i += 1) await saidTo(svc.regenerateBackupCodes('u1', { code: '000000' }));
+          expect(await saidTo(svc.regenerateBackupCodes('u1', { code: '123456' }))).toBe('done');
+        }
+        for (let i = 0; i < MAX_WRONG_CODES; i += 1) await saidTo(svc.regenerateBackupCodes('u1', { code: '000000' }));
+        expect(await saidTo(svc.regenerateBackupCodes('u1', { code: '123456' }))).toMatchObject({ code: 'TOO_MANY_CODES' });
+        for (const row of tries) row.expiresAt = new Date(Date.now() - 1);
+        expect(await saidTo(svc.regenerateBackupCodes('u1', { code: '123456' }))).toBe('done');
+      });
+
+      it('are only wrong codes: not one that has ended, none at all, or one for a way that is not on', async () => {
+        const { svc, otp, tries } = both();
+        for (const code of ['CODE_ENDED', 'CODE_TRIES_USED'] as const) {
+          otp.verifyVerification.mockRejectedValueOnce(new BadRequestException(refusal(400, code, 'Request a new one.')));
+          expect(await saidTo(svc.regenerateBackupCodes('u1', { code: '123456' }))).toMatchObject({ code });
+        }
+        expect(tries.map(({ attemptCount }) => attemptCount)).toEqual([0]);
+
+        const mobileOnly = setup({ mfaEnabled: true, mfaMethod: 'SMS', phoneE164: PHONE });
+        expect(await saidTo(mobileOnly.svc.disableAccountMfa('u1', { code: '000000', method: 'totp' }))).toMatchObject({ message: 'Invalid authenticator code.' });
+        expect(await saidTo(mobileOnly.svc.startPhoneEnrollment('u1', { phone: OTHER }))).toMatchObject({ message: 'Enter the code we sent to your mobile.' });
+        expect(mobileOnly.tries).toEqual([]);
+      });
     });
 
     it('the step-up fallback accepts an app code from an account that has both', async () => {

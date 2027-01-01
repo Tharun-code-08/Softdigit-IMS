@@ -31,6 +31,7 @@ import { MfaRemoveMethodDto, MfaSettingsVerifyDto } from './dto/mfa-settings-ver
 import type { MfaPhoneResendDto, MfaPhoneStartDto, MfaPhoneVerifyDto } from './dto/mfa-phone.dto';
 import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind } from './security-alerts.service';
 import { PhoneShareService } from './phone-share.service';
+import { tooManyCodes, WrongCodes } from './wrong-codes';
 
 /** What a code to the mobile is for. One for the HR pages opens nothing else, and the other way round. */
 type CodePurpose = 'MFA' | 'HR_ACCESS';
@@ -81,6 +82,7 @@ export type LoginCodeDelivery = {
 @Injectable()
 export class MfaService {
   private readonly logger = new Logger(MfaService.name);
+  private readonly wrongProofs: WrongCodes;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -90,7 +92,9 @@ export class MfaService {
     @Optional() private readonly otp?: OtpService,
     @Optional() private readonly share?: PhoneShareService,
     private readonly hrDoor?: HrDoor,
-  ) {}
+  ) {
+    this.wrongProofs = new WrongCodes(prisma, 'two-step-tries');
+  }
 
   /** The phone app confirms it is the person before two-step gives their account its first number. */
   async assertFirstNumberConfirmed(user: RequestUser, headers: Record<string, unknown> | undefined): Promise<void> {
@@ -156,7 +160,8 @@ export class MfaService {
   /**
    * Proves the person holds a current second factor before it is changed or removed: the code
    * just sent to the number on the account, or an authenticator code. With both on, `method`
-   * says which one the code came from; left out, it is the account's main method.
+   * says which one the code came from; left out, it is the account's main method. Wrong ones add up
+   * (WrongCodes): too many close these changes for a while. They never count for the sign-in, nor lock it.
    */
   private async verifySecondFactor(
     user: FactorUser & { id: string },
@@ -167,13 +172,35 @@ export class MfaService {
     if (!code) {
       throw new BadRequestException(app ? 'Enter the code from your authenticator app.' : 'Enter the code we sent to your mobile.');
     }
-    if (!app) {
-      if (!hasMobileCodes(user)) throw new BadRequestException('Codes to a mobile are not on for this account.');
-      await this.checkMfaCode(user.id, user.phoneE164!, code);
-      return;
+    if (!app && !hasMobileCodes(user)) throw new BadRequestException('Codes to a mobile are not on for this account.');
+    // Without an app no code can be right, so this is no try either.
+    if (app && !user.mfaSecretEncrypted) throw new BadRequestException('Invalid authenticator code.');
+    const check = await this.wrongProofs.check(user.id, () => (app ? this.isAppProof(user, code) : this.isMobileProof(user, code)));
+    if (check.end === 'closed') {
+      this.logger.warn(JSON.stringify({ event: 'TWO_STEP_TOO_MANY_CODES', userId: user.id }));
+      throw tooManyCodes(check.until);
     }
-    this.assertAppCode(user, code);
+    if (check.end === 'wrong') {
+      throw new BadRequestException(app ? 'Invalid authenticator code.' : refusal(400, 'CODE_WRONG', 'That code is not correct.'));
+    }
+  }
+
+  /** Whether the code of the app is right. A right one is used up for the HR pages. */
+  private async isAppProof(user: FactorUser & { id: string }, code: string): Promise<boolean> {
+    if (!this.isValidTotp(this.decryptSecret(user.mfaSecretEncrypted!), code)) return false;
     await this.noteUsedAppCode(user.id, code);
+    return true;
+  }
+
+  /** Whether the code to the mobile is right. A right one is used up. One that has ended, or has no tries left, throws: that is no wrong code. */
+  private async isMobileProof(user: FactorUser & { id: string }, code: string): Promise<boolean> {
+    try {
+      await this.checkMfaCode(user.id, user.phoneE164!, code);
+      return true;
+    } catch (error) {
+      if (error instanceof BadRequestException && (error.getResponse() as { code?: SignInRefusal }).code === 'CODE_WRONG') return false;
+      throw error;
+    }
   }
 
   private assertAppCode(user: FactorUser, code: string): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToCart, cartExpired, cashMethodNames, cashTaken, changeDue, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, withHeldSale, withReferences, type TillDraft } from './till';
+import { addToCart, cartExpired, cashMethodNames, cashTaken, changeDue, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, tillShop, withHeldSale, withReferences, type TillDraft } from './till';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
 
@@ -110,6 +110,22 @@ describe('a set-aside sale put back', () => {
     expect(emptySale(sold)).toBe(false);
     expect(emptySale({ ...sold, cart: [] })).toBe(true);
     expect(emptySale({ ...sold, cart: [], walkInName: 'Ravi' })).toBe(false);
+  });
+});
+
+describe('the shop of the till', () => {
+  const shops = [{ id: 'main' }, { id: 'town' }];
+
+  it('stays that of the cart, whichever shop the person works in by now', () => {
+    expect(tillShop('town', shops, 'main')).toBe('town');
+  });
+
+  it('is the one they work in for an empty cart, or where the other is no longer theirs, and else the first', () => {
+    expect([tillShop('', shops, 'town'), tillShop('closed', shops, 'town'), tillShop('', shops, '')]).toEqual(['town', 'town', 'main']);
+  });
+
+  it('is not guessed while no shop is known', () => {
+    expect([tillShop('', [], 'main'), tillShop('town', [], 'main')]).toEqual(['', 'town']);
   });
 });
 

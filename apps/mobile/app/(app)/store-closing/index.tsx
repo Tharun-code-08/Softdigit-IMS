@@ -1,238 +1,280 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text } from 'react-native';
+import { useEffect, useState } from 'react';
+import { RefreshControl, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import { DetailField } from '@/components/DetailField';
-import { ShopChips } from '@/components/ShopChips';
-import { StatusBadge } from '@/components/StatusBadge';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { FilterChips } from '@/components/FilterChips';
+import { TextField } from '@/components/kit/Fields';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Item, NotUpToDate, Section, Statuses, Words } from '@/components/kit/Parts';
+import { StepNotes } from '@/components/kit/StepNotes';
+import { StepSheet } from '@/components/kit/StepSheet';
+import { PermissionGate } from '@/components/PermissionGate';
+import { CashCountSheet } from '@/components/pos/CashCountSheet';
+import { SectionHeader } from '@/components/SectionHeader';
 import { showToast } from '@/components/Toast';
-import { Button, Card, EmptyState, Input, KeyboardAvoider, ListRow, Muted, Screen, Subtitle } from '@/components/ui';
-import { useShops } from '@/hooks/use-shops';
-import { useClosingAction, useClosings, useDaySummary, type Closing } from '@/hooks/use-store-closing';
-import { formatDate, formatMoney } from '@/lib/format';
-import { localDateString } from '@/lib/local-date';
-import { isOnline } from '@/lib/network';
-import { hasPermission } from '@/lib/permissions';
-import { cashDifference } from '@/lib/pos/cash-count';
-import { CLOSING_STATUS_TEXT, closingActions } from '@/lib/pos/closing-rules';
-import { tillRefusal, methodLabel } from '@/lib/pos/till';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
-import { useAuthStore } from '@/store/authStore';
-import { colors, typography } from '@/theme';
+import { Button, EmptyState, Muted, Screen } from '@/components/ui';
+import { useActionContext, useActions } from '@/hooks/use-actions';
+import { askToLeave, useLeaveGuard } from '@/hooks/use-leave-guard';
+import { useListAddress } from '@/hooks/use-list-address';
+import { usePulled } from '@/hooks/use-pulled';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useStep } from '@/hooks/use-step';
+import { approveDay, completeDay, rereadDays, sendDayBack, startDay, submitDay, useClosings, useDaySummary, useRefreshClosing, type Closing, type DaySummary } from '@/hooks/use-store-closing';
+import { useTyped } from '@/hooks/use-typed';
+import { formatMoney } from '@/lib/format';
+import type { OfferedAction } from '@/lib/kit/actions';
+import { START_DAY, startedAs, STARTED_BY_ANOTHER, STORE_DAY_ACTIONS, submittedAs, type ShopToday, type StoreDayAction } from '@/lib/kit/actions/store-day';
+import { ID } from '@/lib/kit/address';
+import { companyToday } from '@/lib/kit/clock';
+import { formatDate } from '@/lib/kit/dates';
+import { documentStatus } from '@/lib/kit/document-status';
+import { leaveQuestion } from '@/lib/kit/leave-rules';
+import { typedAmount } from '@/lib/kit/money-field';
+import { READ_ONLY_MESSAGE } from '@/lib/plan-wording';
+import { cashOf, openingProblems, overOrShort } from '@/lib/pos/cash-count';
+import { CLOSING_STATUS_TEXT, closingHint, countedText, dayOf, dayToShow, isOver, openingHint, sentBackFor, startedToday } from '@/lib/pos/closing-rules';
+import { methodLabel, tillRefusal, tillShop } from '@/lib/pos/till';
+import { spacing } from '@/theme';
 
-const n = (v: string | number | null | undefined) => Number(v ?? 0);
+/** How many of the other days stand below. */
+const OTHER_DAYS = 14;
+const amountText = (value: string | number | null | undefined) => formatMoney(Number(value ?? 0));
+/** The cash at opening of today, as it is typed. */
+const useOpening = () => useTyped(() => ({ opening: '' }));
 
 /**
- * Inventory › Sales › Store closing (mobile 3.1, S2): start the day, see its till shifts and takings, count the cash
- * against the expected figure (shown first, owner's choice) and submit; an owner or admin approves or sends it back,
- * then completes it, which posts the cash short or over. Approve and complete ask for a fingerprint, face or PIN.
+ * Accounting › Money in › Store closing: start the day, see what was taken and its till shifts, count the cash and send it in. An owner or admin approves it or sends
+ * it back, and completing it posts what the cash was over or short. `shopId` and `day` stand in the address: the till leads here with its shop.
  */
 export default function StoreClosingScreen() {
-  const user = useAuthStore((s) => s.user);
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [shopId, setShopId] = useState(defaultShopId(user));
-  useEffect(() => {
-    if (!shopId && shops.length) setShopId(shops[0].id);
-  }, [shopId, shops]);
-  const today = localDateString();
-  const closings = useClosings(shopId);
-  const summary = useDaySummary(shopId, today, hasPermission(user, 'report:view'));
-  const act = useClosingAction();
-  const [opening, setOpening] = useState('');
-  const [counted, setCounted] = useState('');
-  const [reason, setReason] = useState('');
-  const [rejectReason, setRejectReason] = useState('');
-  const canWrite = hasPermission(user, 'shop:write');
-
-  const all = closings.data ?? [];
-  const todays = all.find((c) => c.closingDate.slice(0, 10) === today) ?? null;
-  // The day to work on: today's, else the latest one still in progress.
-  const current = todays ?? all.find((c) => c.status !== 'COMPLETED') ?? null;
-  const past = all.filter((c) => c !== current).slice(0, 14);
-
-  async function run(action: Parameters<typeof act.mutateAsync>[0], done: string) {
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Store closing works only while connected.');
-    try {
-      await act.mutateAsync(action);
-      showToast(done);
-      setCounted('');
-      setReason('');
-      setRejectReason('');
-    } catch (error) {
-      Alert.alert('Not done', tillRefusal(error, 'The server refused it.'));
-    }
-  }
-
-  if (!hasPermission(user, 'shop:read')) {
-    return (
-      <Screen>
-        <EmptyState icon="lock-closed-outline" message="Your role can’t see store closing." />
-      </Screen>
-    );
+  const scope = useShopScope();
+  const { asked, change } = useListAddress({ shopId: ID, day: ID }, ['shopId', 'day']);
+  const shopId = tillShop(asked.shopId ?? '', scope.shops, scope.shopId);
+  const today = companyToday();
+  const query = useClosings(shopId);
+  /** Here and not in the part that is drawn anew for another day, so that looking at one loses nothing. */
+  const opening = useOpening();
+  const { restart } = opening;
+  // It is the cash of one shop on one day.
+  useEffect(() => restart({ opening: '' }), [restart, shopId, today]);
+  /** The day that somebody is at work on. It stays, also when a colleague starts today meanwhile. */
+  const [held, setHeld] = useState<string | null>(null);
+  const day = dayToShow(query.data ?? [], { asked: held ?? asked.day, today });
+  function go(to: Parameters<typeof change>[0]) {
+    setHeld(null);
+    change(to);
   }
 
   return (
-    <Screen>
-      <KeyboardAvoider>
-        <ScrollView keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={closings.isRefetching} onRefresh={() => void closings.refetch()} />}>
-          {shops.length > 1 ? <ShopChips shops={shops} value={shopId} onChange={setShopId} disabled={isShopOnlyUser(user)} /> : null}
+    <PermissionGate permission="shop:read">
+      {/* Another day, or another shop, begins anew: what was refused or is not known yet belongs to the one before. */}
+      <StoreDays key={`${shopId}:${day?.id ?? ''}`} shopId={shopId} today={today} query={query} day={day} opening={opening} onShop={(id) => go({ shopId: id, day: '' })} onDay={(id) => go({ day: id })} onHold={setHeld} />
+    </PermissionGate>
+  );
+}
 
-          {summary.data ? (
-            <>
-              <Subtitle>Today’s sales</Subtitle>
-              <Card>
-                <DetailField label="Sales" value={`${summary.data.sales.invoices} · ${formatMoney(n(summary.data.sales.total))}`} />
-                {summary.data.sales.creditNotes ? <DetailField label="Credit given" value={formatMoney(n(summary.data.sales.credited))} /> : null}
-                <DetailField label="Net" value={formatMoney(n(summary.data.sales.net))} />
-                {Object.entries(summary.data.takings.byMethod).map(([method, amount]) => (
-                  <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
-                ))}
-                {Object.entries(summary.data.handedBack?.byMethod ?? {}).map(([method, amount]) => (
-                  <DetailField key={method} label={`Handed back by ${methodLabel(method)}`} value={formatMoney(amount)} />
-                ))}
-              </Card>
-            </>
-          ) : null}
+function StoreDays({ shopId, today, query, day, opening, onShop, onDay, onHold }: {
+  shopId: string;
+  today: string;
+  query: ReturnType<typeof useClosings>;
+  /** The one that is shown. Null: none was started today, and every earlier one is done with. */
+  day: Closing | null;
+  opening: ReturnType<typeof useOpening>;
+  onShop: (shopId: string) => void;
+  onDay: (id: string) => void;
+  /** The day that has to stay as long as a window is open, a step is not over, or there is something to read about one. Or null. */
+  onHold: (id: string | null) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const { shops } = useShopScope();
+  const now = useActionContext();
+  const queryClient = useQueryClient();
+  const refresh = useRefreshClosing();
+  const date = day ? dayOf(day) : today;
+  const seesSales = now.can('report:view');
+  const summary = useDaySummary(shopId, date, seesSales);
+  const { pulled, pull } = usePulled(() => Promise.all([query.refetch(), seesSales ? summary.refetch() : null]));
 
-          {closings.isError ? (
-            <Muted style={styles.problem}>{tillRefusal(closings.error, 'Could not load store closing.')}</Muted>
-          ) : current ? (
-            <CurrentDay
-              closing={current}
-              me={{ id: user?.id ?? '', role: user?.role, canWrite }}
-              counted={counted}
-              setCounted={setCounted}
-              reason={reason}
-              setReason={setReason}
-              rejectReason={rejectReason}
-              setRejectReason={setRejectReason}
-              busy={act.isPending}
-              run={run}
-            />
-          ) : canWrite ? (
-            <>
-              <Subtitle>Today</Subtitle>
-              <Muted>Start today’s closing to count the drawer at the end of the day.</Muted>
-              <Input label="Cash in the drawer at opening" keyboardType="decimal-pad" value={opening} onChangeText={setOpening} placeholder="Last counted cash" />
-              <Button label="Start today’s closing" loading={act.isPending} onPress={() => run({ kind: 'start', shopId, ...(opening.trim() ? { openingCash: Number(opening) } : {}) }, 'Today’s closing started')} />
-            </>
-          ) : (
-            <Muted>No store day has been started today.</Muted>
-          )}
+  const step = useStep<Closing>({ record: day, reread: async () => (await rereadDays(queryClient, shopId))?.find(({ id }) => id === day?.id) ?? null, onChanged: refresh });
+  const { main, rest } = useActions(STORE_DAY_ACTIONS, day);
+  /** The window that is open. */
+  const [asking, setAsking] = useState<OfferedAction<Closing, StoreDayAction> | null>(null);
 
-          {past.length ? <Subtitle>Earlier days</Subtitle> : null}
-          {past.map((c) => (
-            <ListRow key={c.id} title={formatDate(c.closingDate)} subtitle={c.actualCash !== null ? `Counted ${formatMoney(n(c.actualCash))} · ${n(c.variance) === 0 ? 'matched' : `${n(c.variance) > 0 ? 'over' : 'short'} ${formatMoney(Math.abs(n(c.variance)))}`}` : CLOSING_STATUS_TEXT[c.status]} right={<StatusBadge status={c.status} />} />
-          ))}
-        </ScrollView>
-      </KeyboardAvoider>
+  async function onAction(action: OfferedAction<Closing, StoreDayAction>, one: Closing) {
+    const { id, step: rules } = action;
+    if (!rules) return;
+    step.clear();
+    if (id === 'submit' || id === 'send-back') return setAsking(action);
+    await step.take(one, { id, rules, send: (headers) => (id === 'approve' ? approveDay : completeDay)(one.id, headers) });
+  }
+
+  const days = query.data;
+  const isBusy = step.busy !== null;
+  const hint = day === null || isOver(day) ? null : now.isReadOnly ? READ_ONLY_MESSAGE : closingHint(day, { id: now.me.id, mayWrite: now.can('shop:write') });
+  const hasNotes = step.refusal !== null || step.other !== null || step.unknown !== null;
+  const hasFoot = day !== null && (main !== null || rest.length > 0 || hint !== null || hasNotes);
+  const heldId = day && (asking !== null || isBusy || hasNotes) ? day.id : null;
+  useEffect(() => onHold(heldId), [onHold, heldId]);
+
+  const mayStart = days !== undefined && startedToday(days, today) === null && now.can('shop:write') && !now.isReadOnly;
+  const rules = asking?.step;
+  const others = (days ?? []).filter(({ id }) => id !== day?.id).slice(0, OTHER_DAYS);
+
+  return (
+    <Screen
+      // The window can take the keyboard with it.
+      resetKey={asking !== null}
+      footer={
+        day && hasFoot ? (
+          <>
+            {asking ? null : <StepNotes step={step} />}
+            {hint ? <Muted>{hint}</Muted> : null}
+            {main ? <Button label={main.label} icon={main.icon} onPress={() => void onAction(main, day)} loading={step.busy === main.id} disabled={isBusy} /> : null}
+            {rest.map((action) => <Button key={action.id} label={action.label} icon={action.icon} variant="secondary" size="sm" onPress={() => void onAction(action, day)} loading={step.busy === action.id} disabled={isBusy} />)}
+          </>
+        ) : null
+      }
+    >
+      {shops.length > 1 ? <FilterChips options={shops.map(({ id, shopName }) => ({ value: id, label: shopName }))} value={shopId} onChange={(id) => (isBusy ? undefined : onShop(id))} keepsChosenInView /> : null}
+      <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: (hasFoot ? 0 : insets.bottom) + spacing.xl }} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void pull()} />}>
+        <NotUpToDate query={query} />
+        {!days ? (
+          !shopId ? <EmptyState icon="storefront-outline" message="There is no shop you can close the day for." />
+          : query.isError ? <ErrorState message={tillRefusal(query.error, 'Could not load store closing.')} onRetry={() => void query.refetch()} />
+          : <DetailSkeleton />
+        ) : (
+          <>
+            {day ? <DayFacts day={day} /> : null}
+            {mayStart ? <StartToday shopId={shopId} today={today} days={days} form={opening} onStarted={refresh} /> : day ? null : <Section><Words>No store day has been started today.</Words></Section>}
+            {summary.data ? <Sales title={date === today ? 'Today’s sales' : `Sales on ${formatDate(date)}`} {...summary.data} /> : null}
+            {others.length > 0 ? <SectionHeader title="Other days" /> : null}
+            {others.map((other) => (
+              <OpenCard
+                key={other.id}
+                title={formatDate(dayOf(other))}
+                about={countedText(other, CLOSING_STATUS_TEXT[other.status])}
+                statuses={[documentStatus('store-day', other.status)]}
+                hint="Shows this day"
+                onPress={() => (isBusy ? undefined : onDay(other.id))}
+              />
+            ))}
+          </>
+        )}
+      </ScrollView>
+
+      {asking?.id === 'submit' && rules && day ? (
+        <CashCountSheet
+          title={`Submit ${formatDate(date)} for approval?`}
+          expected={day.expectedCash}
+          confirmLabel={asking.label}
+          step={step}
+          onCounted={(count) => step.take(day, { id: 'submit', rules: { ...rules, stands: submittedAs(count.actualCash, now.me.id) }, send: (headers) => submitDay(day.id, count, headers) })}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
+      {asking?.id === 'send-back' && rules && day ? (
+        <StepSheet
+          title={`Send ${formatDate(date)} back?`}
+          text="The cash is counted again, and the day is submitted once more."
+          reason={{ hint: 'Whoever counts again reads it.' }}
+          confirmLabel={asking.label}
+          step={step}
+          onConfirm={(reason) => step.take(day, { id: 'send-back', rules, send: (headers) => sendDayBack(day.id, reason, headers) })}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
     </Screen>
   );
 }
 
-function CurrentDay({
-  closing,
-  me,
-  counted,
-  setCounted,
-  reason,
-  setReason,
-  rejectReason,
-  setRejectReason,
-  busy,
-  run,
-}: {
-  closing: Closing;
-  me: { id: string; role: string | null | undefined; canWrite: boolean };
-  counted: string;
-  setCounted: (v: string) => void;
-  reason: string;
-  setReason: (v: string) => void;
-  rejectReason: string;
-  setRejectReason: (v: string) => void;
-  busy: boolean;
-  run: (action: Parameters<ReturnType<typeof useClosingAction>['mutateAsync']>[0], done: string) => Promise<void>;
-}) {
-  const can = closingActions(closing, me);
-  const difference = cashDifference(closing.expectedCash, counted);
-  const needsReason = difference !== null && difference !== 0;
-
+/** The cash of a day as the server has it, and its till shifts. */
+function DayFacts({ day }: { day: Closing }) {
+  const { status, openingCash, paymentTotals, cashRefunds, expectedCash, actualCash, variance, varianceReason, shifts } = day;
+  const sentBack = sentBackFor(day);
+  const difference = overOrShort(Number(variance));
   return (
     <>
-      <Subtitle>{formatDate(closing.closingDate)}</Subtitle>
-      <Card>
-        <StatusBadge status={closing.status} />
-        <Muted>{CLOSING_STATUS_TEXT[closing.status]}</Muted>
-        {closing.status === 'REJECTED' && closing.rejectionReason ? <Muted style={styles.problem}>{`Sent back: ${closing.rejectionReason}`}</Muted> : null}
-        <DetailField label="Cash at opening" value={formatMoney(n(closing.openingCash))} />
-        {Object.entries(closing.paymentTotals ?? {}).map(([method, amount]) => (
-          <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
-        ))}
-        {n(closing.cashRefunds) > 0 ? <DetailField label="Handed back in cash" value={formatMoney(n(closing.cashRefunds))} /> : null}
-        <DetailField label="Cash expected in the drawer" value={formatMoney(n(closing.expectedCash))} />
-        {closing.actualCash !== null ? <DetailField label="Counted" value={formatMoney(n(closing.actualCash))} /> : null}
-        {closing.actualCash !== null && n(closing.variance) !== 0 ? <DetailField label={n(closing.variance) > 0 ? 'Over' : 'Short'} value={formatMoney(Math.abs(n(closing.variance)))} /> : null}
-        {closing.varianceReason ? <Muted>{`Reason: ${closing.varianceReason}`}</Muted> : null}
-      </Card>
-
-      {closing.shifts.length ? <Subtitle>Till shifts</Subtitle> : null}
-      {closing.shifts.map((s) => (
-        <ListRow
-          key={s.id}
-          title={s.posProfile?.name ?? 'Shop counter'}
-          subtitle={s.status === 'OPEN' ? 'Still open: close it from the till' : `Counted ${formatMoney(n(s.actualCash))}${n(s.variance) ? ` · ${n(s.variance) > 0 ? 'over' : 'short'} ${formatMoney(Math.abs(n(s.variance)))}` : ''}`}
-          right={<StatusBadge status={s.status} />}
-        />
-      ))}
-
-      {can.submit ? (
-        can.openShifts ? (
-          <Muted style={styles.problem}>{`Close the open till shift${can.openShifts === 1 ? '' : 's'} first.`}</Muted>
-        ) : (
-          <>
-            <Subtitle>Count the cash</Subtitle>
-            <Input label="Cash counted in the drawer" keyboardType="decimal-pad" value={counted} onChangeText={setCounted} />
-            {difference !== null ? <Muted style={difference ? styles.problem : undefined}>{difference === 0 ? 'Matches the expected cash.' : `${difference > 0 ? 'Over' : 'Short'} by ${formatMoney(Math.abs(difference))}.`}</Muted> : null}
-            {needsReason ? <Input label="Why it differs" value={reason} onChangeText={setReason} maxLength={300} /> : null}
-            <Button
-              label="Submit for approval"
-              loading={busy}
-              disabled={difference === null || (needsReason && !reason.trim()) || busy}
-              onPress={() => run({ kind: 'submit', id: closing.id, actualCash: Number(counted), ...(needsReason ? { varianceReason: reason.trim() } : {}) }, 'Submitted for approval')}
-            />
-          </>
-        )
+      <Section title={formatDate(dayOf(day))} warning={sentBack !== null}>
+        <Statuses statuses={[documentStatus('store-day', status)]} />
+        <Words tone="muted">{CLOSING_STATUS_TEXT[status]}</Words>
+        {sentBack ? <Words>{`Sent back: ${sentBack}`}</Words> : null}
+        <DetailField label="Cash at opening" value={amountText(openingCash)} />
+        {Object.entries(paymentTotals ?? {}).map(([method, amount]) => <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={amountText(amount)} />)}
+        {Number(cashRefunds ?? 0) > 0 ? <DetailField label="Handed back in cash" value={amountText(cashRefunds)} /> : null}
+        <DetailField label="Cash expected in the drawer" value={amountText(expectedCash)} />
+        {actualCash !== null ? <DetailField label="Counted" value={amountText(actualCash)} /> : null}
+        {actualCash !== null && difference ? <DetailField label={Number(variance) > 0 ? 'Over' : 'Short'} value={formatMoney(Math.abs(Number(variance)))} /> : null}
+        {varianceReason ? <Words tone="muted">{`Reason: ${varianceReason}`}</Words> : null}
+      </Section>
+      {shifts.length > 0 ? (
+        <Section title="Till shifts">
+          {shifts.map((shift, index) => (
+            <Item key={shift.id} first={index === 0}>
+              <Words tone="strong">{shift.posProfile?.name ?? 'Shop counter'}</Words>
+              <Statuses statuses={[documentStatus('pos-shift', shift.status)]} />
+              <Words tone="muted">{[countedText(shift, 'Still open: close it from the till'), shift.varianceReason].filter(Boolean).join(' · ')}</Words>
+            </Item>
+          ))}
+        </Section>
       ) : null}
-
-      {can.decide ? (
-        <>
-          <Subtitle>Approve</Subtitle>
-          <Button label="Approve" icon="checkmark" loading={busy} onPress={() => run({ kind: 'approve', id: closing.id }, 'Closing approved')} />
-          <Input label="Reason to send it back" value={rejectReason} onChangeText={setRejectReason} maxLength={300} />
-          <Button label="Send back" variant="danger" disabled={!rejectReason.trim() || busy} onPress={() => run({ kind: 'reject', id: closing.id, reason: rejectReason.trim() }, 'Sent back to count again')} />
-        </>
-      ) : closing.status === 'PENDING_APPROVAL' && closing.submittedById === me.id ? (
-        <Muted>You submitted this count, so someone else approves it.</Muted>
-      ) : null}
-
-      {can.complete ? (
-        <Button
-          label="Complete the day"
-          icon="lock-closed-outline"
-          loading={busy}
-          onPress={() =>
-            Alert.alert('Complete the day?', n(closing.variance) ? `The cash ${n(closing.variance) > 0 ? 'over' : 'short'} of ${formatMoney(Math.abs(n(closing.variance)))} is posted to the books.` : 'The day is closed.', [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Complete', onPress: () => void run({ kind: 'complete', id: closing.id }, 'Day completed') },
-            ])
-          }
-        />
-      ) : null}
-      <Text style={styles.spacer} />
     </>
   );
 }
 
-const styles = StyleSheet.create({
-  problem: { color: colors.danger },
-  spacer: { height: 24, fontSize: typography.size.base },
-});
+/** The sales of the day and the money taken, for whoever sees reports. */
+function Sales({ title, sales, takings, handedBack }: { title: string } & Pick<DaySummary, 'sales' | 'takings' | 'handedBack'>) {
+  return (
+    <Section title={title}>
+      <DetailField label="Sales" value={`${sales.invoices} · ${amountText(sales.total)}`} />
+      {sales.creditNotes ? <DetailField label="Credit given" value={amountText(sales.credited)} /> : null}
+      <DetailField label="Net" value={amountText(sales.net)} />
+      {Object.entries(takings.byMethod).map(([method, amount]) => <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={amountText(amount)} />)}
+      {Object.entries(handedBack?.byMethod ?? {}).map(([method, amount]) => <DetailField key={method} label={`Handed back by ${methodLabel(method)}`} value={amountText(amount)} />)}
+    </Section>
+  );
+}
+
+/** Starts the store day of today. It goes once the day is there. */
+function StartToday({ shopId, today, days, form, onStarted }: { shopId: string; today: string; days: readonly Closing[]; form: ReturnType<typeof useOpening>; onStarted: () => void }) {
+  const queryClient = useQueryClient();
+  const withDay = (day: ShopToday['day']): ShopToday => ({ id: shopId, day });
+  const step = useStep<ShopToday>({ record: withDay(null), reread: async () => withDay(startedToday((await rereadDays(queryClient, shopId)) ?? [], today)), onChanged: onStarted });
+  const isBusy = step.busy !== null;
+  const question = leaveQuestion({ isTyped: form.isChanged, stage: isBusy ? 'sending' : 'open', keepsDraft: false, keepsSent: false });
+  useLeaveGuard(question, () => askToLeave(question, () => undefined));
+
+  async function start() {
+    const problems = openingProblems(form.values);
+    if (Object.keys(problems).length > 0) return form.mark(problems);
+    const cash = form.values.opening.trim() ? cashOf(form.values.opening) : null;
+    const isAsTyped = startedAs(cash);
+    const { end } = await step.take(withDay(null), {
+      id: 'start',
+      rules: { ...START_DAY, stands: isAsTyped },
+      send: () => startDay(shopId, cash),
+      said: (day) => (isAsTyped(withDay(day)) === 'done' ? 'Today’s closing started' : STARTED_BY_ANOTHER),
+    });
+    if (end === 'done' || end === 'other') form.restart({ opening: '' });
+    // The day stands in the place of this by now, so its words would not be seen here.
+    if (end === 'other') showToast(STARTED_BY_ANOTHER, 'info', 5000);
+  }
+
+  return (
+    <Section title="Today">
+      <Words tone="muted">Start today’s closing to count the drawer at the end of the day.</Words>
+      <TextField
+        label="Cash in the drawer at opening"
+        {...form.field('opening')}
+        onChange={(text) => form.set({ opening: typedAmount(text) })}
+        keyboardType="decimal-pad"
+        hint={openingHint(days, today)}
+        disabled={isBusy}
+      />
+      <StepNotes step={step} />
+      <Button label="Start today’s closing" onPress={() => void start()} loading={isBusy} disabled={isBusy} />
+    </Section>
+  );
+}
