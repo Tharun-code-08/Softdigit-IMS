@@ -126,7 +126,7 @@ describe('people and companies (e2e)', () => {
     await crm.call(crm.owner.token, 'post', `/sales-quotations/${quotation.id}/convert-to-sales-order`, 201);
     const { customerId } = await call(priya.token, 'get', `/leads/${lead.id}`, 200);
     await boss('post', '/complaints', 201, { customerId, text: 'One chair wobbles' });
-    await db(() => crm.prisma.invoiceHeader.create({ data: { invoiceNumber: `INV-${tag}`, invoiceDate: new Date(todayDateString()), shopId: crm.shopA, customerId, status: 'ISSUED', totalValue: 236, subtotal: 200 } as never }));
+    await db(() => crm.prisma.invoiceHeader.create({ data: { invoiceNumber: `INV-${tag}`, invoiceDate: new Date(todayDateString()), shopId: crm.shopA, customerId, status: 'ISSUED', totalValue: 236 } }));
 
     const seen = await boss('get', `/people/${lead.contactId}`, 200);
     expect(seen).toMatchObject({
