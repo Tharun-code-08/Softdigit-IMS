@@ -1,5 +1,5 @@
 import type { SetupChanges, SetupDocument, SetupPart } from '../types';
-import { conditionsFilled, everyStepFilled } from './automation-words';
+import { automationProblem } from './automation-words';
 import { dealRuleProblem } from './deal-rule-problem';
 
 export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
@@ -41,8 +41,8 @@ export function draftProblem(draft: Draft): string | null {
   if (draft.fields.some((one) => !one.label.trim())) return 'Give every field a name';
   const bare = draft.fields.find((one) => one.type === 'choice' && one.choices.length === 0);
   if (bare) return `Type the choices of "${bare.label}"`;
-  const unfinished = draft.automations.find((one) => !one.name.trim() || one.steps.length === 0 || !conditionsFilled(one.when) || !everyStepFilled(one.steps));
-  if (unfinished) return `Fill in every step of "${unfinished.name || 'the automation without a name'}"`;
+  const unfinished = draft.automations.map(automationProblem).find((one) => one !== null);
+  if (unfinished) return unfinished;
   for (const pipeline of draft.pipelines) {
     if (!pipeline.name.trim() || pipeline.stages.some((one) => !one.name.trim())) return 'Give every pipeline and stage a name';
     const odd = pipeline.stages.find((one) => !Number.isInteger(one.chance) || one.chance < 0 || one.chance > 100);

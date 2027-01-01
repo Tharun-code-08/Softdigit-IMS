@@ -15,6 +15,7 @@ import { isQualified, openQuestions } from '../leads/lead-status';
 import { mergePack, type Merged } from './pack-merge';
 import { PACKS, packAt } from './packs';
 import { changesBetween, type Names } from './setup-changes';
+import { ownersProblem, withoutCallsOut } from './owner-automations';
 import { mergeProblem, moveMerged, undoMerges, withStageMerged, type StageMerge } from './stage-merge';
 import { FACT_STATUS, MOST_OWNER_FIELDS, STARTER_SETUP, changedKinds, changedStageKinds, changedTypes, crmSetupSchema, lostKeys, storedSetup, type CrmSetup, type OwnerMay } from './crm-setup.schema';
 import { hiddenFor, shownSetup } from '../access/hidden-fields';
@@ -59,6 +60,8 @@ export class CrmSetupService {
     const closed = Object.keys(patch).filter((part) => !open.includes(part as keyof CrmSetup));
     if (closed.length > 0) throw new ForbiddenException(`Ask SoftDigit to change: ${closed.join(', ')}`);
     const next = this.read({ ...live.document, ...patch });
+    const calls = ownersProblem(live.document.automations, next.automations);
+    if (calls) throw new ForbiddenException(calls);
     // What the pack brought is not the owner's doing.
     const packed = new Set(packAt(live.document.pack, live.document.packVersion).fields.map((one) => one.key));
     const own = (setup: CrmSetup) => setup.fields.filter((one) => !packed.has(one.key)).length;
@@ -93,7 +96,8 @@ export class CrmSetupService {
   async goBackByOwner(user: RequestUser, expectedVersion: number, to: number) {
     const { companyId, live } = await this.ownersPart(user, expectedVersion);
     if (to >= live.version) throw new BadRequestException('Choose an earlier version');
-    const old = this.earlier(await this.published(companyId, to), live.document);
+    const earlier = this.earlier(await this.published(companyId, to), live.document);
+    const old = { ...earlier, automations: withoutCallsOut(earlier.automations, live.document.automations) };
     const next = this.read({ ...live.document, ...Object.fromEntries(live.document.ownerMay.map((may) => [PART_OF[may], old[PART_OF[may]]])) });
     await this.check(companyId, live.document, next);
     return this.prisma.$transaction(async (tx) => {

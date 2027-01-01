@@ -133,6 +133,23 @@ describe('CRM pipelines changed by the owner (e2e)', () => {
     await merge('visit', 'quoted', 403);
   });
 
+  it('changes automations with conditions and choices, but none that calls another system', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const own = await crmCompany(app);
+    const step = { kind: 'do' as const, action: 'label' as const, label: 'x' };
+    const out = { key: 'out', name: 'Tell the other system', active: false, trigger: { type: 'lead_created' as const, to: '' }, when: [], steps: [{ kind: 'do' as const, action: 'webhook' as const, connection: 'sheet', path: '' }], activeSince: null };
+    const { version: first } = await own.publish({ automations: [out] });
+    const set = async (automations: Json[], status = 200) => own.call(own.owner.token, 'patch', '/crm/setup', status, { version: (await own.call(own.owner.token, 'get', '/crm/setup', 200)).version, changes: { automations } });
+    const mine = { ...out, key: 'mine', name: 'Mine', active: true, trigger: { type: 'deal_stage', to: 'won' }, when: [{ field: 'city', is: 'equals', value: 'Salem' }, { field: 'budget', is: 'at_least', value: '100' }], steps: [{ kind: 'if', all: [{ field: 'replied', is: 'equals', value: 'yes' }], then: [step], otherwise: [{ kind: 'do', action: 'points', points: 5 }] }] };
+    await set([out, mine]);
+    expect((await set([out, mine, { ...out, key: 'another' }], 403)).message).toMatch(/calls another system/);
+    await set([{ ...out, steps: [step] }, mine], 403);
+    await set([mine], 403);
+    // Back to before hers: what SoftDigit made stays as it is.
+    await own.call(own.owner.token, 'post', '/crm/setup/go-back', 200, { version: (await own.call(own.owner.token, 'get', '/crm/setup', 200)).version, to: first });
+    expect((await own.call(own.owner.token, 'get', '/crm/setup', 200)).document.automations.map((one: Json) => one.key)).toEqual(['out']);
+  });
+
   it('SoftDigit going back puts merged deals back too', async () => {
     if (!E2E_DB_ENABLED) return;
     const own = await crmCompany(app);
