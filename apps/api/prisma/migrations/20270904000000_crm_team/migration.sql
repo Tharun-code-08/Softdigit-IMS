@@ -4,13 +4,9 @@
 -- first one. Decide or refuse what is waiting before (SELECT title FROM crm_deals WHERE approval_by_rule). It also refuses a
 -- CRM setup with parts, rights or reports it does not know, so take them out first:
 --   SELECT set_config('app.allow_unscoped_access', 'true', false);
---   UPDATE crm_setup_versions SET document = (document - 'dealRules')
---     || jsonb_build_object(
---       'ownerMay', COALESCE(document->'ownerMay', '[]'::jsonb) - 'pipelines' - 'lostReasons' - 'dealRules',
---       'staffReports', COALESCE(document->'staffReports', '[]'::jsonb) - 'forecast' - 'revenue_source',
---       'dashboardBoxes', COALESCE(document->'dashboardBoxes', '[]'::jsonb) - 'forecast' - 'revenue_source')
---     WHERE document ?| ARRAY['dealRules'] OR document->'ownerMay' ?| ARRAY['pipelines', 'lostReasons', 'dealRules']
---       OR document->'staffReports' ?| ARRAY['forecast', 'revenue_source'] OR document->'dashboardBoxes' ?| ARRAY['forecast', 'revenue_source'];
+--   UPDATE crm_setup_versions SET document = jsonb_set(document - 'dealRules', '{ownerMay}', COALESCE(document->'ownerMay', '[]'::jsonb) - 'pipelines' - 'lostReasons' - 'dealRules');
+--   UPDATE crm_setup_versions SET document = jsonb_set(document, '{staffReports}', (document->'staffReports') - 'forecast' - 'revenue_source') WHERE document ? 'staffReports';
+--   UPDATE crm_setup_versions SET document = jsonb_set(document, '{dashboardBoxes}', (document->'dashboardBoxes') - 'forecast' - 'revenue_source') WHERE document ? 'dashboardBoxes';
 -- And reports made of what it does not know:
 --   DELETE FROM crm_reports WHERE definition->>'dataset' NOT IN ('leads', 'deals');
 CREATE TABLE "crm_targets" (

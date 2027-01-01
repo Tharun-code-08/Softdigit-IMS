@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { rolePermissionsKey } from '../src/common/auth/role-permissions';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { TenantBackupService } from '../src/modules/backup/tenant-backup.service';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -144,6 +146,34 @@ describe('CRM targets (e2e)', () => {
     expect(await mine(priya.token, [])).toEqual({ boxes: [] });
     await mine(priya.token, null);
     expect(await mine(priya.token)).toEqual({ boxes: null });
+  });
+
+  it('come back from a backup with the dashboards, for who is a member there', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { companyId, token, user } = crm.owner;
+    const definition = { dataset: 'leads', columns: ['name'], filters: [], period: { field: 'added', range: 'all' }, group: null, across: null, measure: { how: 'count', of: null }, chart: 'none' };
+    const report = await crm.call(token, 'post', '/crm/saved-reports', 201, { name: 'Mine', definition });
+    await crm.call(token, 'put', '/crm/my-dashboard', 200, { boxes: ['team', `saved:${report.id}`, `saved:${randomUUID()}`] });
+    await set(token, [{ userId: user.id, wonValue: 1234.5, callsADay: 3 }]);
+    const backups = app.get(TenantBackupService, { strict: false });
+    const as = <T>(of: string, work: () => Promise<T>) => TenantContext.run({ companyId: of, inRLSTx: false, systemAccess: false }, async () => await work());
+    const payload = backups.parseBackupBuffer(backups.serializeBackup(await as(companyId, () => backups.exportCompany(companyId))));
+    expect(payload.crmTargets).toHaveLength(4);
+    const tag = randomUUID().slice(0, 8);
+    const copy = await TenantContext.runWithSystemAccess(async () => {
+      const made = await crm.prisma.company.create({ data: { companyCode: `RST-${tag}`, companyName: `Restored ${tag}`, isActive: false, subscriptionPlan: 'PLUS', subscriptionStatus: 'ACTIVE', billingCycle: 'YEARLY' } });
+      const { roleId } = await crm.prisma.companyMembership.findFirstOrThrow({ where: { companyId, userId: user.id } });
+      await crm.prisma.companyMembership.create({ data: { companyId: made.id, userId: user.id, roleId, status: 'ACTIVE' } });
+      return made.id;
+    });
+    await as(copy, () => backups.applyTenantReplace(copy, { ...payload, shops: payload.shops.map((shop, i) => ({ ...shop, shopNumber: `RST-${i}-${tag}` })) }, user.id));
+    const targets = await as(copy, () => crm.prisma.crmTarget.findMany({ where: { companyId: copy }, include: { shop: true } }));
+    expect(targets).toMatchObject([{ userId: user.id, callsADay: 3, shop: { companyId: copy } }]);
+    expect(targets[0]!.wonValue?.toString()).toBe('1234.5');
+    const [again] = await as(copy, () => crm.prisma.crmReport.findMany({ where: { companyId: copy } }));
+    expect(await as(copy, () => crm.prisma.crmDashboard.findMany({ where: { companyId: copy } }))).toMatchObject([{ userId: user.id, boxes: ['team', `saved:${again!.id}`] }]);
+    await crm.call(token, 'put', '/crm/my-dashboard', 200, { boxes: null });
+    await set(token, [{ userId: user.id }]);
   });
 
   it('are closed with the dashboard', async () => {
