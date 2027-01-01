@@ -165,6 +165,7 @@ export class NotificationController {
   }
 
   @AuthenticatedOnly(OWN_NOTIFICATIONS)
+  @AllowHrAlone()
   @Delete(':id')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Delete a notification' })
@@ -192,6 +193,7 @@ export class NotificationController {
   // ========== PREFERENCES ENDPOINTS ==========
 
   @AuthenticatedOnly(OWN_NOTIFICATIONS)
+  @AllowHrAlone()
   @Get('preferences/my')
   @ApiOperation({ summary: 'Get current user notification preferences' })
   @ApiResponse({ status: 200, type: NotificationPreferenceResponseDto })
@@ -214,6 +216,7 @@ export class NotificationController {
   }
 
   @AuthenticatedOnly(OWN_NOTIFICATIONS)
+  @AllowHrAlone()
   @Put('preferences/my')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update current user notification preferences' })

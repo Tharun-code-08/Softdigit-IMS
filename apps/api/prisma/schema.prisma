@@ -1718,7 +1718,7 @@ model AuthChallenge {
   /// PHONE_SIGN_IN_EMAIL: the emailed code's hash and the phone app device it was sent for.
   codeHash            String?              @map("code_hash")
   deviceId            String?              @map("device_id") @db.VarChar(128)
-  /// LOGIN_MFA_VERIFY in the HR app: how the person signed in before the second step (`phone` = the number was proven).
+  /// LOGIN_MFA_VERIFY in the phone apps: how the person signed in before the second step (`phone` = the number was proven).
   signInMethod        String?              @map("sign_in_method") @db.VarChar(20)
   /// LOGIN_MFA_VERIFY after a password: when that password was set. The session takes it over.
   passwordSetAt       DateTime?            @map("password_set_at") @db.Timestamptz(6)
@@ -2340,6 +2340,8 @@ model Session {
   hrCodeAt        DateTime? @map("hr_code_at") @db.Timestamptz(6)
   /// Opened with a password: when that password was set (User.passwordChangedAt). Empty for Google, a number, HR's code.
   passwordSetAt   DateTime? @map("password_set_at") @db.Timestamptz(6)
+  /// What the two-step check of this sign-in was passed with (common/auth/second-step.ts). Empty when none was asked, and for older sign-ins.
+  secondStep      String?   @map("second_step") @db.VarChar(16)
 
   user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   pushPhone HrPushPhone?

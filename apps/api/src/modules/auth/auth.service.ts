@@ -109,6 +109,8 @@ export type LoginContext = {
   appLockOff?: boolean;
   /** A password was typed or chosen for this sign-in: when that password was set. Never for Google, a number or HR's code. */
   passwordSetAt?: Date | null;
+  /** The two-step check was passed for this sign-in, and with what. */
+  secondStep?: SecondStep;
   /** The sign-in the request belongs to. */
   sessionId?: string;
 };
@@ -426,6 +428,7 @@ export class AuthService {
         client: app?.client ?? null,
         deviceId: app?.deviceId ?? null,
         ...(ctx.passwordSetAt ? { passwordSetAt: ctx.passwordSetAt } : {}),
+        ...(ctx.secondStep ? { secondStep: ctx.secondStep } : {}),
       },
     });
     await this.enforceSessionLimit(userId, session.id, activeCompanyId);

@@ -836,6 +836,7 @@ export class AuthController {
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowHrAlone()
   @Post('mobile/google/link/start')
   @ApiOperation({ summary: 'Phone app: connect Google to the signed-in account (step-up); returns the begin link for the secure browser tab' })
   mobileGoogleLinkStart(@CurrentUser() user: RequestUser, @Body() dto: MobileGoogleLinkStartDto) {
@@ -846,6 +847,7 @@ export class AuthController {
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowHrAlone()
   @Post('mobile/sessions/sign-out-everywhere')
   @ApiOperation({ summary: 'Phone app: sign out every other device (step-up); also forgets their remembered-phone and step-up keys, trusted two-step devices and notification registrations' })
   async mobileSignOutEverywhere(@CurrentUser() user: RequestUser, @Body() dto: MobileLogoutDto, @Req() req: Request) {

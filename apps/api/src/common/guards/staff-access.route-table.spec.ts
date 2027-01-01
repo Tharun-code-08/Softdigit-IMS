@@ -82,8 +82,8 @@ const OPEN_TO_STAFF = [
 ].sort();
 
 /**
- * Somebody who works for HR alone reaches these beside the HR pages and the list above: what the website asks for on
- * every page, and the person's own account.
+ * Somebody who works for HR alone reaches these beside the HR pages and the list above: what the website and the phone
+ * app ask for on every page, and the person's own account and phones.
  */
 const OPEN_TO_HR_ALONE = [
   'AuthController.accountSecurity',
@@ -91,9 +91,14 @@ const OPEN_TO_HR_ALONE = [
   'AuthController.listSessions',
   'AuthController.mfaSettingsRegenerateBackupCodes',
   'AuthController.mfaSettingsRemoveMethod',
+  'AuthController.mobileGoogleLinkStart',
+  'AuthController.mobileSignOutEverywhere',
   'AuthController.revokeSession',
   'AuthController.updatePassword',
   'AuthController.updateProfile',
+  'DeviceRegistrationController.getUserDevices',
+  'DeviceRegistrationController.registerDevice',
+  'DeviceRegistrationController.unregisterDevice',
   'EmailChangeController.start',
   'EmailChangeController.verify',
   'HrAccessController.confirm',
@@ -101,10 +106,19 @@ const OPEN_TO_HR_ALONE = [
   'HrAccessController.status',
   'MeConfigController.config',
   'MeConfigController.setPreferences',
+  'NotificationController.deleteNotification',
+  'NotificationController.getMyPreferences',
   'NotificationController.getNotifications',
   'NotificationController.getUnreadCount',
   'NotificationController.markAllAsRead',
   'NotificationController.markAsRead',
+  'NotificationController.updateMyPreferences',
+  'StepUpController.challenge',
+  'StepUpController.code',
+  'StepUpController.options',
+  'StepUpController.registerKey',
+  'StepUpController.startEmail',
+  'StepUpController.verify',
 ].sort();
 
 /** What a staff login still does when its person has left: send what waits on the phone for two days, sign out, and go to another company. */

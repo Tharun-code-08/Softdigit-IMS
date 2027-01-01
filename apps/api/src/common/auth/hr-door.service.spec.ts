@@ -12,7 +12,7 @@ const OWN_LOGIN = {
   mfaEnabled: true, mfaEnrolledAt: minutesAgo(9000) as Date | null, mfaOwnSince: minutesAgo(9000) as Date | null,
 };
 const SESSION = {
-  createdAt: minutesAgo(600), expiresAt: null, hrCodeAt: null as Date | null,
+  createdAt: minutesAgo(600), expiresAt: null, hrCodeAt: null as Date | null, client: null as string | null, secondStep: null as string | null,
   user: OWN_LOGIN,
 };
 
@@ -75,8 +75,38 @@ describe('HrDoor', () => {
       if (login.mfaEnabled !== false) expect(await door(session).door.look(user())).toMatchObject({ state: 'OPEN' });
     });
 
-    it('is never open for a phone app, whatever its sign-in says', async () => {
-      expect(await door().door.look(user({ appDeviceId: 'phone-1' }))).toMatchObject({ state: 'WEBSITE_ONLY' });
+    describe('in a phone app', () => {
+      const onPhone = user({ appDeviceId: 'phone-1' });
+
+      it('is never open in the HR app, nor in an app it does not know, whatever the sign-in says', async () => {
+        for (const client of ['hr-app', 'some-app', null]) expect(await door({ client, secondStep: 'app' }).door.look(onPhone)).toMatchObject({ state: 'WEBSITE_ONLY' });
+      });
+
+      it.each(['app', 'phone', 'backup'])('opens in the app of the business after a second step with %s', async (secondStep) => {
+        expect(await door({ client: 'mobile-app', secondStep }).door.look(onPhone)).toMatchObject({ state: 'OPEN' });
+      });
+
+      it('asks for a new sign-in when this one says nothing about a second step', async () => {
+        expect(await door({ client: 'mobile-app' }).door.look(onPhone)).toMatchObject({ state: 'SIGN_IN_AGAIN', codeUntil: null });
+      });
+
+      it('asks for another way to sign in when number and code were the same phone', async () => {
+        const { door: there } = door({ client: 'mobile-app', secondStep: 'same_phone', hrCodeAt: minutesAgo(1) });
+        expect(await there.look(onPhone)).toMatchObject({ state: 'OTHER_SIGN_IN_REQUIRED', codeUntil: null });
+      });
+
+      it('asks for everything the website asks for', async () => {
+        const session = (login: object) => ({ client: 'mobile-app', secondStep: 'app', user: { ...OWN_LOGIN, ...login } });
+        const hr = user({ appDeviceId: 'phone-1', role: RoleName.STAFF, isHr: true });
+        expect(await door(session({ mfaEnabled: false })).door.look(onPhone)).toMatchObject({ state: 'TWO_STEP_REQUIRED' });
+        expect(await door(session({ mfaEnrolledAt: minutesAgo(5) })).door.look(onPhone)).toMatchObject({ state: 'SIGN_IN_AGAIN' });
+        expect(await door(session({ loginProvenAt: null })).door.look(hr)).toMatchObject({ state: 'OWN_PASSWORD_REQUIRED' });
+        expect(await door(session({ mfaOwnSince: null })).door.look(hr)).toMatchObject({ state: 'NEW_TWO_STEP_REQUIRED' });
+      });
+    });
+
+    it('asks nothing new of the website and the desktop app, whose sign-ins name no second step from before', async () => {
+      expect(await door({ client: null, secondStep: null }).door.look(user())).toMatchObject({ state: 'OPEN' });
     });
 
     it.each([['no sign-in in the token', user({ sessionId: undefined }), {}], ['an ended sign-in', user(), null], ['a sign-in past its end', user(), { expiresAt: minutesAgo(1) as never }]])(

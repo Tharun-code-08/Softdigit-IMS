@@ -16,6 +16,7 @@ const SECTIONS = [
   { key: 'assistant-lists', label: 'Assistant lists' },
   { key: 'assistant-photos', label: 'Assistant photos' },
   { key: 'sign-up', label: 'Sign-up' },
+  { key: 'hr', label: 'HR' },
 ];
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 

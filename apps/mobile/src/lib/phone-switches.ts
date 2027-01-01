@@ -14,6 +14,7 @@ export const PHONE_SWITCHES = [
   'assistant-lists',
   'assistant-photos',
   'sign-up',
+  'hr',
 ] as const;
 
 export type PhoneSwitch = (typeof PHONE_SWITCHES)[number];

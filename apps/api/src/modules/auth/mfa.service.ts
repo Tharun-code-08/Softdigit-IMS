@@ -1,7 +1,8 @@
 ﻿import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthChallengePurpose, MfaMethod, OnboardingStage, type Prisma, type RoleName } from '@prisma/client';
-import { HR_APP_CLIENT } from '../../common/auth/app-session';
+import { HR_APP_CLIENT, isPhoneApp } from '../../common/auth/app-session';
+import { secondStepOf } from '../../common/auth/second-step';
 import { HrDoor } from '../../common/auth/hr-door.service';
 import { isOwnSignIn } from '../../common/auth/pay-logins';
 import { isPhoneAppSignIn } from '../../common/auth/phone-app-sign-in';
@@ -291,7 +292,7 @@ export class MfaService {
         expiresAt,
         requestedIp: ctx.ip ?? null,
         requestedUserAgent: ctx.userAgent?.slice(0, 512) ?? null,
-        ...(ctx.client === HR_APP_CLIENT && ctx.method === 'phone' ? { signInMethod: ctx.method } : {}),
+        ...(isPhoneApp(ctx.client) && ctx.method === 'phone' ? { signInMethod: ctx.method } : {}),
         ...(ctx.passwordSetAt ? { passwordSetAt: ctx.passwordSetAt } : {}),
       },
     });
@@ -1059,7 +1060,8 @@ export class MfaService {
       })();
     }
 
-    return { userId: challenge.userId, usingBackupCode, numberProven: challenge.signInMethod === 'phone', passwordSetAt: challenge.passwordSetAt };
+    const numberProven = challenge.signInMethod === 'phone';
+    return { userId: challenge.userId, usingBackupCode, numberProven, secondStep: secondStepOf({ usingBackupCode, useApp, numberProven }), passwordSetAt: challenge.passwordSetAt };
   }
 
   async verifyOnboardingLogin(dto: MfaLoginVerifyDto, expectedUserId: string) {
@@ -1069,8 +1071,8 @@ export class MfaService {
   }
 
   async verifyLogin(dto: MfaLoginVerifyDto, ctx: LoginContext = {}) {
-    const { userId, usingBackupCode, numberProven, passwordSetAt } = await this.verifyLoginFactor(dto, ctx);
-    const authResult = await this.auth.issueSessionForUser(userId, { ...ctx, ...(numberProven && ctx.client === HR_APP_CLIENT ? { method: 'phone' as const } : {}), ...(passwordSetAt ? { passwordSetAt } : {}) });
+    const { userId, usingBackupCode, numberProven, secondStep, passwordSetAt } = await this.verifyLoginFactor(dto, ctx);
+    const authResult = await this.auth.issueSessionForUser(userId, { ...ctx, secondStep, ...(numberProven && ctx.client === HR_APP_CLIENT ? { method: 'phone' as const } : {}), ...(passwordSetAt ? { passwordSetAt } : {}) });
     if (dto.rememberDevice && !usingBackupCode) {
       const rawToken = randomBytes(32).toString('base64url');
       await this.prisma.trustedMfaDevice.create({

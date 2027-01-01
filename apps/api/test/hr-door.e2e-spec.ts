@@ -232,14 +232,45 @@ describe('HR pages: two-step and fresh code (e2e)', () => {
     expect((await prisma.user.findUniqueOrThrow({ where: { id: owner.user.id } })).lockedUntil).not.toBeNull();
   });
 
-  it('opens on the website only, and with a token that names its sign-in', async () => {
+  it('opens in the phone app after a real second step, by the same rules as the website', async () => {
     if (!E2E_DB_ENABLED) return;
     await useMobileCodes(owner.user.id);
-    const phone = await signInQuietly(owner.user.id, { client: 'mobile-app', deviceId: 'device-door-1' });
-    await openHr(prisma, owner.user.id);
-    expect(await call(phone, 'get', '/employees', 403)).toMatchObject({ code: 'HR_WEBSITE_ONLY' });
-    expect(await confirm(phone, 403, { code: MOBILE_CODE })).toMatchObject({ code: 'HR_WEBSITE_ONLY' });
+    const { phoneE164 } = await prisma.user.findUniqueOrThrow({ where: { id: owner.user.id } });
+    let phones = 0;
+    const onPhone = () => ({ 'X-Client': 'mobile-app', 'X-Device-Id': `device-door-${randomUUID().slice(0, 8)}-${++phones}`, 'X-Device-Name': 'Pixel%208' });
+    const send = async (path: string, headers: Headers, body: Json) => unwrap<Json>((await request(app.getHttpServer()).post(`/api/v1/auth/mobile${path}`).set(headers).send(body).expect(201)).body);
+    const secondStep = async (headers: Headers, started: Json) => {
+      expect(started).toMatchObject({ mfaRequired: true, codeSent: true });
+      return (await send('/mfa/login/verify', headers, { challengeToken: started.challengeToken, code: MOBILE_CODE, method: 'sms' })).accessToken as string;
+    };
 
+    const byPassword = onPhone();
+    const open = await secondStep(byPassword, await send('/login', byPassword, { email: owner.user.email, password: WORKFLOW_OWNER_PASSWORD }));
+    for (const path of HR_ADDRESSES) await call(open, 'get', path, 200);
+    expect(await access(open)).toMatchObject({ applies: true, state: 'OPEN', codeUntil: null });
+    // Steps about money ask for the code here too, and it counts for this sign-in.
+    await typeMobileCode(open, MOBILE_CODE, 200);
+    expect(await access(open)).toMatchObject({ state: 'OPEN', codeUntil: expect.any(String) });
+
+    // The number and the code to the same number are one phone.
+    await prisma.phoneVerification.updateMany({ data: { sentAt: minutesAgo(2) }, where: { userId: owner.user.id } });
+    const byNumber = onPhone();
+    const { ticket } = await send('/phone/start', byNumber, { phone: phoneE164 });
+    const samePhone = await secondStep(byNumber, await send('/phone/verify', byNumber, { ticket, code: MOBILE_CODE }));
+    expect(await call(samePhone, 'get', '/employees', 403)).toMatchObject({ code: 'HR_NEEDS_OTHER_SIGN_IN' });
+    expect(await confirm(samePhone, 403, { code: MOBILE_CODE })).toMatchObject({ code: 'HR_NEEDS_OTHER_SIGN_IN' });
+    await call(samePhone, 'get', '/products', 200);
+
+    // A sign-in from before, which names no second step, and the HR app.
+    const older = await signInQuietly(owner.user.id, { client: 'mobile-app', deviceId: 'device-door-older' });
+    expect(await call(older, 'get', '/employees', 403)).toMatchObject({ code: 'HR_SIGN_IN_AGAIN' });
+    const hrApp = await signInQuietly(owner.user.id, { client: 'hr-app', deviceId: 'device-door-hr-app', secondStep: 'app' });
+    expect(await call(hrApp, 'get', '/employees', 403)).toMatchObject({ code: 'HR_WEBSITE_ONLY' });
+  });
+
+  it('opens with a token that names its sign-in only', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await useMobileCodes(owner.user.id);
     const token = await signInQuietly(owner.user.id);
     await openHr(prisma, owner.user.id);
     await call(token, 'get', '/employees', 200);
