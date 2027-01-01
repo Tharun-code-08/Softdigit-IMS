@@ -106,7 +106,7 @@ describe('adding without a lead', () => {
     api.post.mockResolvedValue(ok({ id: 'c-new' }));
     open(COMPANY, { [COMPANY]: company(), '/crm/people/c-new': person({ id: 'c-new' }) });
     fireEvent.click(await screen.findByRole('button', { name: 'Add person' }));
-    expect(screen.queryByLabelText('Company')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Company' })).toBeNull();
     type('Name', 'Anu');
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/people', { name: 'Anu', city: 'Chennai', shopId: SHOP.id, organisationId: 'o-sri' }));
