@@ -9,10 +9,11 @@ import { Label } from '@/components/ui/label';
 import { useConfirm } from '@/hooks/use-confirm';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
+import { outsideAddress } from '../hooks';
 import type { Marketplace, MarketplaceConnection, Marketplaces as Data } from '../types';
 import { whenText } from '../when';
 import { type MarketplaceKeys, useConnectMarketplace, useMarketplaceAddress, useMarketplaceKeys, useMarketplaces, usePauseMarketplace, useRemoveMarketplace } from './hooks';
-import { Copy, outsideAddress } from './Share';
+import { Copy } from './Share';
 
 /** What the shop does on the side of the marketplace. */
 const ADDRESS_STEPS: Record<string, string[]> = {

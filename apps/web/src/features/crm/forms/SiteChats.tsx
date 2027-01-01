@@ -9,9 +9,10 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { outsideAddress } from '../hooks';
 import type { SiteChat } from '../types';
 import { useSaveSiteChat, useSiteChats } from './hooks';
-import { Copy, outsideAddress } from './Share';
+import { Copy } from './Share';
 
 type Shop = { id: string; name: string };
 const FRESH = { name: '', active: false, colour: '#1d4ed8', greeting: 'Hello! How can we help you?', consent: 'You may contact me about my question.', origins: [] as string[] };

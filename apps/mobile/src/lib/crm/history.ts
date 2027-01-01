@@ -106,6 +106,7 @@ function ofDeal(event: DealEvent, deal: Pick<Deal, 'pipelineKey'>, doc: Doc): Sa
   if (event.type === 'QUOTATION') return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: money(text(data.total)) };
   if (event.type === 'DELETED') return { icon: 'change', title: 'Moved to the Bin', text: '' };
   if (event.type === 'RESTORED') return { icon: 'change', title: 'Restored from the Bin', text: text(data.why) };
+  if (event.type === 'MEETING') return { icon: 'person', title: `${MEETING_NEWS[text(data.what)] ?? 'Meeting'}: ${text(data.title)}`, text: joined(text(data.at) && whenText(text(data.at)), text(data.outcome)) };
   if (event.type === 'DEALS_MERGED') return { icon: 'change', title: 'Another deal was merged into this one', text: text(data.from) };
   if (event.type === 'MERGED') return data.back ? { icon: 'change', title: 'The stages were taken apart again', text: `Back in ${text(data.to)}` } : { icon: 'change', title: `${text(data.from)} became part of ${text(data.to)}`, text: 'The deal moved with it' };
   if (event.type === 'APPROVAL') {

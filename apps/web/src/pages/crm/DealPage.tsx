@@ -22,8 +22,8 @@ import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup,
 import type { DealDetail, DealEvent, DealItem, DealScore, Setup } from '@/features/crm/types';
 import { plainDayText, whenText } from '@/features/crm/when';
 import { DeleteDeal } from '@/features/crm/many/DeleteOne';
-import { MEETING_NEWS, MergeDeal } from '@/features/crm/many/Merge';
-import { QUOTED, valueText } from '@/features/crm/history';
+import { MergeDeal } from '@/features/crm/many/Merge';
+import { MEETING_NEWS, QUOTED, valueText } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
 
