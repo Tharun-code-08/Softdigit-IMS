@@ -48,6 +48,26 @@ export default function HrLayout() {
         <Stack.Screen name="company-settings" options={{ ...sectionRootOptions, title: 'Settings' }} />
         <Stack.Screen name="departments" options={{ ...sectionRootOptions, title: 'Departments' }} />
         <Stack.Screen name="roles" options={{ ...sectionRootOptions, title: 'Roles' }} />
+
+        {/* Leave and permission. */}
+        <Stack.Screen name="leave-requests" options={{ ...sectionRootOptions, title: 'Leave requests' }} />
+        <Stack.Screen name="leave-record" options={{ ...sectionRootOptions, title: 'Record leave' }} />
+        <Stack.Screen name="leave-calendar" options={{ ...sectionRootOptions, title: 'Leave calendar' }} />
+        <Stack.Screen name="leave-away" options={{ ...sectionRootOptions, title: 'Who is away' }} />
+        <Stack.Screen name="leave-balances" options={{ ...sectionRootOptions, title: 'Leave balances' }} />
+        <Stack.Screen name="leave-person" options={{ ...sectionRootOptions, title: 'Leave' }} />
+        <Stack.Screen name="permission" options={{ ...sectionRootOptions, title: 'Permission' }} />
+        <Stack.Screen name="permission-record" options={{ ...sectionRootOptions, title: 'Record permission' }} />
+        <Stack.Screen name="leave-types" options={{ ...sectionRootOptions, title: 'Leave types' }} />
+        <Stack.Screen name="leave-type-new" options={{ ...sectionRootOptions, title: 'Add leave type' }} />
+        <Stack.Screen name="leave-type-rules" options={{ ...sectionRootOptions, title: 'Change the rules' }} />
+        <Stack.Screen name="leave-year-end" options={{ ...sectionRootOptions, title: 'Leave year end' }} />
+        <Stack.Screen name="leave-import" options={{ ...sectionRootOptions, title: 'Import opening balances' }} />
+        <Stack.Screen name="leave-settings" options={{ ...sectionRootOptions, title: 'Leave settings' }} />
+        {/* Month close and the privacy notice. */}
+        <Stack.Screen name="month-close" options={{ ...sectionRootOptions, title: 'Month close' }} />
+        <Stack.Screen name="privacy-notice" options={{ ...sectionRootOptions, title: 'Privacy notice' }} />
+        <Stack.Screen name="privacy-notice-edit" options={{ ...sectionRootOptions, title: 'Draft of the notice' }} />
       </Stack>
     </HrGate>
   );

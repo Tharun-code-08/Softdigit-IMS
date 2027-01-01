@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { HrApprovalKind } from './approval-counts';
 import { checkIn, correction, leave, newPhone, notice, permission } from './approval-fixtures';
-import { isHrPage, linePage, linkedPage, monthPage, reportPage, rosterPage } from './hr-pages';
+import { awayPage, balancePage, isHrPage, linePage, linkedPage, monthPage, reportPage, rosterPage, typeRulesPage } from './hr-pages';
 
 const day = (person: string, date: string) => ({ pathname: '/hr/day', params: { person, date } });
 
@@ -44,4 +44,10 @@ it('a link names a page beside the list, as on the website', () => {
 
 it('leaves out what is no person, no day or no request', () => {
   for (const address of [{}, { open: '' }, { open: 'e1' }, { open: ':2026-12-21' }, { open: '../x:2026-12-21' }, { leave: '../approve' }, { permission: 'a b' }]) expect(linkedPage(address, '2026-12-23')).toBeNull();
+});
+
+it('what somebody has left, who is away and the rules of a leave type have pages of their own', () => {
+  expect(typeRulesPage('casual')).toEqual({ pathname: '/hr/leave-type-rules', params: { id: 'casual' } });
+  expect(balancePage('e1')).toEqual({ pathname: '/hr/leave-person', params: { person: 'e1' } });
+  expect([awayPage('2027-01-04'), awayPage('2027-01-04', 'none')]).toEqual([{ pathname: '/hr/leave-away', params: { date: '2027-01-04' } }, { pathname: '/hr/leave-away', params: { date: '2027-01-04', shop: 'none' } }]);
 });

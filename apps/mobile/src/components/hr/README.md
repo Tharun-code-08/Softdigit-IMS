@@ -40,7 +40,7 @@ Staff records:
 |---|---|
 | A page about one person | `HrEmployeePage` with `HrEmployeeHead` (`HrEmployeePage`): it reads `id` from the address, loads the record and scrolls. The bar on top says what the page is (the title in `_layout`), and the head below it who it is about. Its addresses: `employeePage`, `employeeFormPage` and `loginPage` (`lib/hr/hr-pages`), and `employeePath` for one of its tabs |
 | What somebody may see and do in a record | `recordRights` (`lib/hr/employee-record`): the own record, hidden pay, and who may edit |
-| Leave of one person, how they check in, their face check, and their answer to the privacy notice | Name the component in `EMPLOYEE_PLACES` (`HrEmployeePlaces`). Then the page shows it in place of the way to the website |
+| Leave of one person, how they check in, their face check, and their answer to the privacy notice | `HrEmployeeLeave`, `HrCheckInWay`, `HrFaceCheck` (each `{ employeeId, name }`) and `HrNoticeAnswer`. They ask for their own rights and have no scrolling of their own |
 | What a change brings, before it is saved | `HrWhatHappens` |
 | A number that is saved encrypted | `HrHiddenNumber` to show it, `HrNumberField` to type another one |
 | After a change of a record, a job or a login | `useHrSender(STAFF_CHANGED)` (`hooks/use-hr-employees`): names, shops and days of the staff stand in nearly every list |
@@ -77,6 +77,32 @@ Attendance:
 | The shop of a list | `useHrShopText` (`hooks/use-hr-setup`) says which one, in the line above the rows, and `HrShopSheet` changes it. What stands above the rows does not scroll, so a search, one stepper or chips and that line are enough on a small phone |
 | Sorting a list that is there as a whole | `sortRows` (`lib/hr/sort-rows`) |
 | What one does on a page, in the bar on top | `HrTopButton`, which is only an icon with large text |
+
+### Leave, month close and the privacy notice
+
+- A page stands inside `HrLeaveSwitch` (the company has leave, and the person may see it) or `HrLeaveStarted` (leave also has a
+  first day, which it hands on), and one about permission also inside `HrPermissionOnly`. The lists have `HrLeaveTabs` on top.
+- A page about the privacy notice stands inside `HrNoticeOnly`. Month close is there once the company has the setting `CLOSE_FROM`.
+- The way to a month that is closed: `openHrAddress('/hr/month-close?month=…')` (`lib/hr/open-page`).
+- `HrEmployeeLeave` is the leave of one person for the page of an employee. It stands inside the scrolling of that page and has no
+  list that scrolls by itself. It opens a window with fields: `onWindow` says when, for the `resetKey` of a page with a button at its
+  foot.
+- What is read again after a change: `LEAVE_CHANGES` and `PERMISSION_CHANGES` (`lib/hr/leave-requests`), for `useHrSender`.
+- `leave-words.test.ts`, `month-words.test.ts` and `notice-words.test.ts` hold the words to those of the website.
+
+Pieces that came with it, for other pages too:
+
+| For | Use |
+|---|---|
+| A row that opens its page | `HrOpenCard` |
+| Any number of a few things, such as days | `HrCheckList` |
+| What a change would take, before it is saved | In a window: `HrFormSheet` with `endIsNew`, as `HrNewDatesSheet` (`HrLeaveChangeSheets`) does. From a page: a window over the form with the button that saves, as in `leave-record` |
+| Cancelling something that has a version | `HrCancelSheet` |
+| A list that comes in one piece, or without its rows in `data` | `wholeList` (`hooks/use-hr-leave`) makes one of it for `HrList` |
+| A list whose pages have numbers, beside sums of all of it | `useHrNumbered` (`hooks/use-hr-numbered`): `usePagedList` reads neither |
+| A list below what can be done with all of it, such as a month | `HrHeadedList`: its head stays while the rows load, are empty or fail |
+| Settings with their window | `<HrSettingCards keys={…} />`. Another setting is a line in both tables of `lib/hr/setting-forms` |
+| What follows, with a reason or without one | `HrReasonSheet`. Unlike `HrActionSheet` it says after a lost answer that the button can be pressed again |
 
 ### A form
 

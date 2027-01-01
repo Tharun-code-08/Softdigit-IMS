@@ -167,14 +167,18 @@ export const PHONE_APPS: PhoneApp[] = [
           { id: 'hr-attendance', label: 'Attendance', description: 'Who is in, late, off or missing on a day', icon: 'timer-outline', route: r('/hr/attendance'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-attendance-month', label: 'Attendance by month', description: 'Every day of a month, and many days at once', icon: 'calendar-outline', route: r('/hr/attendance-month'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-attendance-selfies', label: 'Selfie check', description: 'The selfies of the check-ins, and faces to confirm', icon: 'camera-outline', route: r('/hr/attendance-selfies'), module: 'employees', permission: 'attendance:private', phoneSwitch: 'hr' },
+          // One line for all of leave, as in the website's menu of HR: its pages and permission stand beside each other there.
+          { id: 'hr-leave', label: 'Leave', description: 'Requests, calendar, balances, permission, year end and leave types', icon: 'sunny-outline', route: r('/hr/leave-requests'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           // One line for the roster with its shifts, holidays and shops, and one for the reports, as in the website's menu of HR.
           { id: 'hr-roster', label: 'Shifts and roster', description: 'Who works when, shifts, holidays and check-in rules', icon: 'calendar-number-outline', route: r('/hr/roster'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-reports', label: 'Reports', description: 'Attendance, late, absent, joiners and leavers', icon: 'bar-chart-outline', route: r('/hr/reports'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          { id: 'hr-month-close', label: 'Month close', description: 'Settle the days of a month, and close it before pay', icon: 'lock-closed-outline', route: r('/hr/month-close'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-history', webId: 'hr-history', label: 'Change history', description: 'Who changed what in staff and pay', icon: 'time-outline', route: r('/hr/history'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          // After the history, which is the first page of somebody who only reads.
+          { id: 'hr-notice', label: 'Privacy notice', description: 'What you collect about your staff, and who has read it', icon: 'shield-checkmark-outline', route: r('/hr/privacy-notice'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           // Settings of HR. The website has them only in the menu of HR too.
           { id: 'hr-roles', label: 'Roles', description: 'Who works for HR, and who sees salaries', icon: 'key-outline', route: r('/hr/roles'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-settings', label: 'Settings', description: 'The rules of HR for the company, and the departments', icon: 'settings-outline', route: r('/hr/company-settings'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
-
           // The website has this one only in the menu of HR too.
           { id: 'hr-setup', label: 'Setup list', description: 'What is entered, and what is still missing', icon: 'list-outline', route: r('/hr/setup'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
         ],

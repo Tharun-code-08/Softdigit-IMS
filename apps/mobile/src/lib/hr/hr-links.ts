@@ -2,6 +2,8 @@ import { DAY, ID, MONTH, PERSON_AND_DAY } from '@/lib/hr/address';
 import { HR_APPROVAL_KINDS } from '@/lib/hr/approval-counts';
 import { GROUP_NAMES } from '@/lib/hr/attendance-day';
 import { HR_HISTORY_KINDS } from '@/lib/hr/history-types';
+import { OPEN_KINDS } from '@/lib/hr/month-types';
+import { NOTICE_STATES } from '@/lib/hr/notice-types';
 import type { ReportName } from '@/lib/hr/report-text';
 import { SELFIE_SHOWS } from '@/lib/hr/selfie-check';
 
@@ -17,6 +19,8 @@ type Page = {
 /** What the address says under a name, when it is one of the values this app knows, so that a link can never say anything else to a page. */
 type Ask = (name: string, known: RegExp | readonly string[]) => string | undefined;
 
+/** A leave year. */
+const YEAR = /^20\d\d$/;
 /** What somebody has typed into a search. It can be anything, so it is the one value that has to be written out for an address. */
 const TYPED = /^[^\ud800-\udfff]{1,100}$/u;
 const typedIn = (ask: Ask, name: string) => {
@@ -57,8 +61,23 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/reports\/late$/, route: reportRoute('late') },
   { address: /^\/hr\/reports\/absent$/, route: reportRoute('absent') },
   { address: /^\/hr\/reports\/joiners-and-leavers$/, route: reportRoute('joiners-and-leavers') },
-  { address: /^\/hr\/leave\/requests$/, route: (ask) => only('/hr/leave-request', { id: ask('open', ID) }) },
-  { address: /^\/hr\/leave\/permission$/, route: (ask) => only('/hr/permission-request', { id: ask('open', ID) }) },
+  // Leave. `open` names one leave, or one person in the balances.
+  {
+    address: /^\/hr\/leave(?:\/requests)?$/,
+    route: (ask) => only('/hr/leave-request', { id: ask('open', ID) })
+      ?? withQuery('/hr/leave-requests', { status: ask('status', ['WAITING', 'APPROVED', 'REJECTED', 'CANCELLED']), type: ask('type', ID), shop: ask('shop', ID) }),
+  },
+  { address: /^\/hr\/leave\/calendar$/, route: (ask) => only('/hr/leave-request', { id: ask('open', ID) }) ?? withQuery('/hr/leave-calendar', { month: ask('month', MONTH), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/away$/, route: (ask) => withQuery('/hr/leave-away', { date: ask('date', DAY), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/balances$/, route: (ask) => only('/hr/leave-person', { person: ask('open', ID) }, { year: ask('year', YEAR) }) ?? withQuery('/hr/leave-balances', { shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/permission$/, route: (ask) => only('/hr/permission-request', { id: ask('open', ID) }) ?? withQuery('/hr/permission', { month: ask('month', MONTH), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/balances\/import$/, route: () => '/hr/leave-import' },
+  { address: /^\/hr\/leave\/types$/, route: (ask) => withQuery('/hr/leave-types', { archived: ask('archived', ['yes']) }) },
+  { address: /^\/hr\/leave\/year-end$/, route: (ask) => withQuery('/hr/leave-year-end', { year: ask('year', YEAR), type: ask('type', ID) }) },
+  { address: /^\/hr\/settings\/leave$/, route: () => '/hr/leave-settings' },
+  // Month close and the privacy notice.
+  { address: /^\/hr\/month-close$/, route: (ask) => withQuery('/hr/month-close', { month: ask('month', MONTH), kind: ask('kind', OPEN_KINDS), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/settings\/privacy-notice$/, route: (ask) => withQuery('/hr/privacy-notice', { view: ask('view', ['Who has read it']) && 'people', show: ask('show', NOTICE_STATES) }) },
   { address: /^\/hr\/history$/, route: (ask) => withQuery('/hr/history', { kind: ask('kind', HR_HISTORY_KINDS), from: ask('from', DAY), to: ask('to', DAY) }) },
   { address: /^\/hr\/setup$/, route: (ask) => withQuery('/hr/setup', { show: ask('show', ['Still open']) && 'open' }) },
 
@@ -69,7 +88,7 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})\/edit$/, route: (_ask, id) => withQuery('/hr/employee-form', { id }) },
   { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})$/, route: (ask, id) => employeeRoute(ask('tab', /^[a-z]+$/), id) },
 
-  // The settings of HR. Those of leave and the privacy notice belong to other parts.
+  // The settings of HR. Those of leave and the privacy notice stand with their parts.
   { address: /^\/hr\/settings(?:\/company)?$/, route: () => '/hr/company-settings' },
   { address: /^\/hr\/settings\/departments$/, route: (ask) => withQuery('/hr/departments', { archived: ask('archived', ['yes']) }) },
   { address: /^\/hr\/settings\/roles$/, route: () => '/hr/roles' },

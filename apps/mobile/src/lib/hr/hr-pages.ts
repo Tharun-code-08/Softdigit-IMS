@@ -25,6 +25,10 @@ export const loginPage = (id: string) => ({ pathname: '/hr/employee-login', para
 /** Without an `id`: a new record. */
 export const employeeFormPage = (id?: string) => ({ pathname: '/hr/employee-form', params: id ? { id } : {} }) as unknown as Href;
 export const employeeImportPage = '/hr/employee-import' as Href;
+/** What somebody has left of their leave. */
+export const balancePage = (employeeId: string) => ({ pathname: '/hr/leave-person', params: { person: employeeId } }) as unknown as Href;
+export const typeRulesPage = (id: string) => ({ pathname: '/hr/leave-type-rules', params: { id } }) as unknown as Href;
+export const awayPage = (date: string, shop?: string) => ({ pathname: '/hr/leave-away', params: { date, ...(shop && { shop }) } }) as unknown as Href;
 
 /** What a line opens, and the words for it. Null for one without a page, such as a kind of a newer server that has no day. */
 export function linePage({ kind, id, employeeId, date }: Pick<HrApproval, 'kind' | 'id' | 'employeeId' | 'date'>): { href: Href; label: string } | null {

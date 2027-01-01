@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countText, datesText, deciderText, leaveDays, mayBeHalf, notCountedText, periodText, stepBy, stepText, takenText } from './leave-text';
+import { awayText, beforeStartText, countText, datesText, deciderText, isDays, leaveDays, lineText, listedBy, listedDays, mayBeHalf, notCountedText, numberOf, openDays, openingText, periodText, signed, stepBy, stepText, takenText, yearText } from './leave-text';
 import type { LeaveCount, LeaveStep, LeaveType } from './leave-types';
 
 const count = (patch: Partial<LeaveCount> = {}): LeaveCount => ({ days: 6, unpaidDays: 0, balance: { now: 12, after: 6 }, nextYear: null, notCounted: [], ...patch });
@@ -76,4 +76,41 @@ it('only a single day can be half, by the rules of the type on that day', () => 
   const type: LeaveType = { id: 'casual', name: 'Casual leave', shortName: 'Casual', archived: false, versions: [{ validFrom: '2027-01-01', halfDays: false }, { validFrom: null, halfDays: true }] };
   const on = (from: string, to = from) => mayBeHalf({ from, to }, type);
   expect([on('2026-12-23'), on('2027-01-04'), on('2026-12-23', '2026-12-24'), mayBeHalf({ from: '2026-12-23', to: '2026-12-23' }, undefined)]).toEqual([true, false, false, false]);
+});
+
+it('a line of the list says what it takes, and who has it or decided', () => {
+  const row = { status: 'APPROVED', days: 2, unpaidDays: 0.5 } as const;
+  expect([listedDays(row), listedDays({ ...row, status: 'CANCELLED' })]).toEqual(['2 days, 0.5 unpaid', null]);
+  expect([listedBy({ by: 'Meena', waitingFor: null }), listedBy({ by: null, waitingFor: null }), listedBy({ by: null, waitingFor: { as: 'MANAGER', name: 'Ravi', designation: null } })]).toEqual(['Meena', 'A former user', 'Waits for Ravi, manager']);
+});
+
+it('only days that are open can be taken out, and of the own leave only those to come', () => {
+  const halves = ['2026-10-31', '2026-11-02', '2026-12-24'].flatMap((date) => (['FIRST', 'SECOND'] as const).map((half) => ({ date, half, paid: true })));
+  expect(openDays({ halves, firstOpenDay: '2026-11-01' }, null)).toEqual(['2026-11-02', '2026-12-24']);
+  expect(openDays({ halves, firstOpenDay: '2026-11-01' }, '2026-12-23')).toEqual(['2026-12-24']);
+  expect(openDays({ halves, firstOpenDay: '2026-11-01' }, '2026-12-24')).toEqual([]);
+});
+
+describe('a balance', () => {
+  it('names its lines, and what comes over from one leave year to the next', () => {
+    expect([lineText({ kind: 'TAKEN', day: '2027-01-04' }), lineText({ kind: 'CARRIED_OVER', day: '2027-01-01' }), lineText({ kind: 'CARRIED_OVER', day: '2026-12-31' })]).toEqual(['Taken', 'From last year', 'Into the next leave year']);
+    expect([signed(2), signed(-0.5), signed(0)]).toEqual(['+2', '-0.5', '0']);
+    expect([yearText(2027, 1), yearText(2027, 4)]).toEqual(['2027', 'April 2027 to March 2028']);
+  });
+
+  it('says what the opening balance is', () => {
+    expect(openingText('Asha Rao', '2027-01-01', 1)).toBe('What Asha Rao has left at the start of 1 Jan 2027, before the days given on that day. Without the days of 2027.');
+    expect(openingText('Asha Rao', '2027-02-01', 1)).toBe('What Asha Rao has left at the start of 1 Feb 2027, before the days given on that day.');
+    expect(beforeStartText('2027-02-01')).toBe('Leave starts on 1 Feb 2027. The numbers are those of that day.');
+  });
+
+  it('takes a number of days as people type it', () => {
+    expect([' 7.5 ', '.5', '2', '', 'two', '-1', '1,5'].map(numberOf)).toEqual([7.5, 0.5, 2, null, null, null, null]);
+    expect([0, 365, 0.25].every(isDays)).toBe(true);
+    expect([366, 0.125, null].some(isDays)).toBe(false);
+  });
+});
+
+it('the list for the wall never says which leave it is', () => {
+  expect([awayText({ why: 'LEAVE', part: 'SECOND' }), awayText({ why: 'HOLIDAY', part: 'WHOLE' }), awayText({ why: 'OFF', part: 'WHOLE' })]).toEqual(['Leave, second half', 'Holiday', 'Day off']);
 });

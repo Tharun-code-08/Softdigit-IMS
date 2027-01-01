@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { hrKeys } from '@/lib/hr/hr-keys';
-import type { LeaveOn, LeaveType } from '@/lib/hr/leave-types';
 import type { HrContact } from '@/lib/hr/company-settings';
+import type { LeaveOn, LeaveTypeFull } from '@/lib/hr/leave-types';
 import type { HrSetting } from '@/lib/hr/settings-types';
 import { NO_SHOP, type HrShop, type ShopRef } from '@/lib/hr/shop-types';
 import type { SetupLine } from '@/lib/hr/setup-text';
@@ -69,7 +69,7 @@ export function useHrLeaveOn(enabled = true) {
 export function useHrLeaveTypes() {
   return useQuery({
     queryKey: hrKeys.leaveTypes,
-    queryFn: async () => unwrapData<LeaveType[]>((await api.get('/hr-leave/types')).data),
+    queryFn: async () => unwrapData<LeaveTypeFull[]>((await api.get('/hr-leave/types')).data),
   });
 }
 

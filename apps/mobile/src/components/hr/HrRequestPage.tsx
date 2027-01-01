@@ -10,25 +10,25 @@ import { useHrRights } from '@/hooks/use-hr-access';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { getApiErrorMessage } from '@/lib/api-error';
 import type { Person } from '@/lib/hr/attendance-types';
+import { LEAVE_STATUS } from '@/lib/hr/leave-text';
 import type { LeaveStatus } from '@/lib/hr/leave-types';
-import type { StatusName } from '@/lib/hr/status-words';
 import { colors, spacing } from '@/theme';
-
-const STATUS: Record<LeaveStatus, StatusName> = { WAITING: 'waiting', APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled' };
 
 type Query<T> = { data: T | undefined; isError: boolean; isRefetchError: boolean; isRefetching: boolean; error: unknown; dataUpdatedAt: number; refetch: () => unknown };
 
-/** The page of one request, for leave or for permission: what it is about, and a yes and a no while it waits for HR. */
-export function HrRequestPage<T>({ title, query, failed, headOf, busy, onAnswer, children, sheet }: {
+/** The page of one request, for leave or for permission: what it is about, a yes and a no while it waits for HR, and what can change once it is approved. */
+export function HrRequestPage<T>({ title, query, failed, headOf, busy, onAnswer, actions, children, sheet }: {
   /** Until it is known whose it is. */
   title: string;
   query: Query<T>;
   failed: string;
-  /** `text`: the heading. `changing`: how an approved one is changed, which this page does not do. */
-  headOf: (data: T) => { person: Person; text: string; status: LeaveStatus; onlyOwner: boolean; changing: string | null };
+  /** `text`: the heading. `fixed`: what cannot change of an approved one, and why. */
+  headOf: (data: T) => { person: Person; text: string; status: LeaveStatus; onlyOwner: boolean; fixed: string | null };
   /** An answer is under way. */
   busy: boolean;
   onAnswer: (yes: boolean) => void;
+  /** The buttons that change an approved one. Null for one that cannot change. */
+  actions: (data: T) => ReactNode;
   children: (data: T) => ReactNode;
   /** What stands over the page. */
   sheet: ReactNode;
@@ -66,11 +66,13 @@ export function HrRequestPage<T>({ title, query, failed, headOf, busy, onAnswer,
           <HrSection title={head.text}>
             {/* Also the name: the bar on top cuts a long one off. */}
             <HrText tone="muted">{[head.person.name, head.person.employeeCode, head.person.designation, head.person.shop?.name ?? 'No shop'].filter(Boolean).join(' · ')}</HrText>
-            <HrStatuses statuses={[STATUS[head.status]]} />
+            <HrStatuses statuses={[LEAVE_STATUS[head.status]]} />
           </HrSection>
           {waits && head.onlyOwner ? <HrLocked>Only the Owner can decide about this request.</HrLocked> : null}
           {waits && !head.onlyOwner && readOnly ? <HrLocked>Your workspace is read-only, so this cannot be answered.</HrLocked> : null}
-          {head.changing ? <HrText tone="muted">{head.changing}</HrText> : null}
+          {head.status === 'APPROVED' && !readOnly ? actions(data) : null}
+          {head.fixed ? <HrLocked>{head.fixed}</HrLocked> : null}
+          {head.status === 'APPROVED' && readOnly ? <HrLocked>Your workspace is read-only, so this cannot be changed.</HrLocked> : null}
           {children(data)}
         </ScrollView>
       )}
