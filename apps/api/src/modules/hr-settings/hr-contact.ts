@@ -1,4 +1,5 @@
 import { MembershipStatus, type Prisma, RoleName } from '@prisma/client';
+import { worksForHrAt } from '../../common/auth/company-members';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { companyToday } from '../../common/utils/tenant-today';
@@ -8,13 +9,12 @@ import { loadCompanyRules } from './company-rules.loader';
 
 export type HrContact = { userId: string; name: string; role: 'OWNER' | 'HR' };
 
-const WORKS_FOR_HR = () => ({ isHr: true, OR: [{ workEndedAt: null }, { workEndedAt: { gt: new Date() } }] }) satisfies Prisma.CompanyMembershipWhereInput;
 const ACTIVE = { status: MembershipStatus.ACTIVE, user: { isActive: true } } satisfies Prisma.CompanyMembershipWhereInput;
 
 /** The active logins that work for HR and are not an Owner's, as HrRules asks for a person. */
 export async function hrLogins(prisma: PrismaService, companyId: string): Promise<Pick<RequestUser, 'id' | 'companyId' | 'role' | 'isHr' | 'ownEmployeeId'>[]> {
   const members = await TenantContext.runWithSystemAccess(() =>
-    prisma.companyMembership.findMany({ where: { companyId, ...ACTIVE, ...WORKS_FOR_HR(), role: { name: { not: RoleName.OWNER } } }, select: { userId: true, ownEmployeeId: true, role: { select: { name: true } } } }),
+    prisma.companyMembership.findMany({ where: { companyId, ...ACTIVE, ...worksForHrAt(), role: { name: { not: RoleName.OWNER } } }, select: { userId: true, ownEmployeeId: true, role: { select: { name: true } } } }),
   );
   return members.map(({ userId, ownEmployeeId, role }) => ({ id: userId, companyId, role: role.name, isHr: true, ownEmployeeId: ownEmployeeId ?? undefined }));
 }
@@ -25,7 +25,7 @@ export const possibleContacts = (prisma: PrismaService, companyId: string): Prom
 /** The same in a transaction of the company. */
 export async function contactsIn(db: Pick<Prisma.TransactionClient, 'companyMembership'>, companyId: string): Promise<HrContact[]> {
   const members = await db.companyMembership.findMany({
-    where: { companyId, ...ACTIVE, OR: [{ role: { name: RoleName.OWNER } }, WORKS_FOR_HR()] },
+    where: { companyId, ...ACTIVE, OR: [{ role: { name: RoleName.OWNER } }, worksForHrAt()] },
     orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
     select: { userId: true, role: { select: { name: true } }, user: { select: { name: true } } },
   });

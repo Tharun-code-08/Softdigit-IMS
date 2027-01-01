@@ -1,14 +1,17 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
+import { router, useIsFocused, type Href } from 'expo-router';
 import { appVersion } from '@/lib/app-info';
 import { AppBar } from './AppBar';
 import { ListGroup } from './ListGroup';
 import { Badge, Button, IconCircle, ListRow, Screen } from './ui';
 import { requestSignOut } from './SignOutSheet';
 import { switchApp, useLinkFilter, useOtherApps } from '@/hooks/use-apps';
+import { useHrWaiting } from '@/hooks/use-hr-waiting';
 import { useSupportUnread } from '@/hooks/use-support';
 import { useAssistantStatus } from '@/hooks/use-assistant';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
+import { waitingWords } from '@/lib/hr/approval-counts';
+import { countLabel } from '@/lib/notification-rules';
 import { badgeText } from '@/lib/support-chat';
 import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
 import { useAuthStore } from '@/store/authStore';
@@ -23,6 +26,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const user = useAuthStore((s) => s.user);
   const visible = useLinkFilter();
   const others = useOtherApps(app);
+  const focused = useIsFocused();
   // Shown only where the workspace has support chat on; the badge is the server's unread count, shared with the web.
   const support = useSupportUnread();
   const supportBadge = badgeText(support.data);
@@ -75,14 +79,8 @@ export function AppMore({ app }: { app: PhoneAppId }) {
 
         {others.length > 0 ? (
           <ListGroup title="Apps">
-            {others.map((id) => (
-              <ListRow
-                key={id}
-                left={<IconCircle name={phoneApp(id).icon} tone="primary" size={36} />}
-                title={`Open ${phoneApp(id).title}`}
-                onPress={() => switchApp(id)}
-              />
-            ))}
+            {/* The tab stays loaded behind the others: the number of HR is asked for only while it can be seen. */}
+            {others.map((id) => (id === 'hr' && focused ? <OpenHrRow key={id} /> : <OpenAppRow key={id} id={id} />))}
           </ListGroup>
         ) : null}
 
@@ -108,6 +106,24 @@ export function AppMore({ app }: { app: PhoneAppId }) {
       </ScrollView>
     </Screen>
   );
+}
+
+/** `waiting`: how many wait there for an answer. */
+function OpenAppRow({ id, waiting = 0 }: { id: PhoneAppId; waiting?: number }) {
+  return (
+    <ListRow
+      left={<IconCircle name={phoneApp(id).icon} tone="primary" size={36} />}
+      title={`Open ${phoneApp(id).title}`}
+      subtitle={waiting > 0 ? waitingWords(waiting) : undefined}
+      right={waiting > 0 ? <Badge label={countLabel(waiting)} tone="primary" /> : undefined}
+      onPress={() => switchApp(id)}
+    />
+  );
+}
+
+function OpenHrRow() {
+  const waiting = useHrWaiting() ?? 0;
+  return <OpenAppRow id="hr" waiting={waiting} />;
 }
 
 const styles = StyleSheet.create({

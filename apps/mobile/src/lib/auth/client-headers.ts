@@ -13,8 +13,10 @@ export const CLIENT_NAME = 'mobile-app';
  * 'stocktake-reasons': approving a stock count sends a reason for every line that differs, so the server holds
  * this build to the same rule as the web app. (Sign-in ignores values it does not know; the count routes read
  * this header themselves.)
+ * 'hr': it has the HR pages, so the server lists the notices of HR here and sends their pushes to this phone. Said by the
+ * code and not read from the version, which an over-the-air update leaves as it was.
  */
-export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding', 'stocktake-reasons'];
+export const CLIENT_CAPABILITIES: readonly string[] = ['onboarding', 'stocktake-reasons', 'hr'];
 
 export type ClientIdentity = {
   deviceId: string;

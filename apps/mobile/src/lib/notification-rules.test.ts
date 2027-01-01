@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterTapWords, countLabel, needsWorkspaceSwitch, notificationRoute, phoneRouteFor, PREFERENCE_GROUPS, priorityLabel, priorityTone, PUSH_ASK_AGAIN_MS, pushFromElsewhere, pushTarget, recordRoute, shouldExplainPush, toPreferences } from './notification-rules';
+import { afterTapWords, countLabel, needsWorkspaceSwitch, notificationRoute, phoneRouteFor, PREFERENCE_GROUPS, priorityLabel, priorityTone, PUSH_ASK_AGAIN_MS, pushReason, pushFromElsewhere, pushTarget, recordRoute, shouldExplainPush, toPreferences } from './notification-rules';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -20,6 +20,15 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
   it('opens the support chat for a "SoftDigit support replied" notification (release 9 follow-up)', () => {
     expect(phoneRouteFor('/support')).toBe('/support');
     expect(phoneRouteFor(`/support/${ID}`)).toBe('/support');
+  });
+
+  it('opens what waits in HR, and leaves an HR page the phone does not have yet to the website', () => {
+    expect(phoneRouteFor('/hr/approvals?for=owner')).toBe('/hr/approvals?for=owner');
+    expect(pushTarget({ notificationId: ID, companyId: 'co-1', deepLink: '/hr/approvals' }).route).toBe('/hr/approvals');
+    for (const deepLink of ['/hr/payroll/changes', `/hr/employees/${ID}?tab=history`, '/hr/history?from=2026-12-24&to=2026-12-24']) {
+      expect(notificationRoute({ deepLink })).toBeNull();
+      expect(afterTapWords(pushTarget({ notificationId: ID, deepLink }).route, null)).toBe('Opens on the website.');
+    }
   });
 
   it('stays on the inbox for paths the phone does not have, or that look wrong', () => {
@@ -89,6 +98,12 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(shouldExplainPush({ granted: false, canAskAgain: true }, now - 1000, now)).toBe(false);
     expect(shouldExplainPush({ granted: false, canAskAgain: true }, now - PUSH_ASK_AGAIN_MS, now)).toBe(true);
     expect(shouldExplainPush({ granted: false, canAskAgain: true }, Number.NaN, now)).toBe(true);
+  });
+
+  it('gives somebody who works only for HR a reason of their own, without stock', () => {
+    expect(pushReason(false)).toMatch(/approval.*stock/);
+    expect(pushReason(true)).toMatch(/HR/);
+    expect(pushReason(true)).not.toMatch(/stock/);
   });
 
   it('shows only the switches that decide a push', () => {

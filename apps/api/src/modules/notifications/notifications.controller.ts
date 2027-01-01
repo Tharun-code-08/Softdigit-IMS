@@ -21,6 +21,7 @@ import { RolesGuard } from '@/common/guards/roles.guard';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { Roles } from '@/common/decorators/roles.decorator';
+import { isOwnerOrHr } from '@/common/auth/hr-office.service';
 import { requireCompanyId } from '@/common/utils/shop-scope';
 import type { RequestUser } from '@/common/types/request-user';
 import { RoleName } from '@prisma/client';
@@ -93,12 +94,13 @@ export class NotificationController {
   @ApiQuery({ name: 'priority', required: false, type: String })
   async getNotifications(
     @Query() filter: NotificationFilterDto,
-    @CurrentUser() user: any,
+    @CurrentUser() user: RequestUser,
   ): Promise<NotificationListResponseDto> {
     const { data, total, unreadCount } = await this.notificationService.getNotifications(
       user.id,
       user.companyId!,
       filter,
+      isOwnerOrHr(user),
     );
 
     const page = filter.page || 1;
@@ -121,9 +123,9 @@ export class NotificationController {
   @ApiOperation({ summary: 'Get unread notification count' })
   @ApiResponse({ status: 200, schema: { properties: { count: { type: 'number' } } } })
   async getUnreadCount(
-    @CurrentUser() user: any,
+    @CurrentUser() user: RequestUser,
   ): Promise<{ count: number }> {
-    const count = await this.notificationService.getUnreadCount(user.id, user.companyId!);
+    const count = await this.notificationService.getUnreadCount(user.id, user.companyId!, isOwnerOrHr(user));
     return { count };
   }
 
@@ -158,9 +160,9 @@ export class NotificationController {
   @ApiOperation({ summary: 'Mark all notifications as read' })
   @ApiResponse({ status: 200, schema: { properties: { updated: { type: 'number' } } } })
   async markAllAsRead(
-    @CurrentUser() user: any,
+    @CurrentUser() user: RequestUser,
   ): Promise<{ updated: number }> {
-    const result = await this.notificationService.markAllAsRead(user.id, user.companyId!);
+    const result = await this.notificationService.markAllAsRead(user.id, user.companyId!, isOwnerOrHr(user));
     return result;
   }
 

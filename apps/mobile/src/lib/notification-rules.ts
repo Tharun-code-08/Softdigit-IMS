@@ -1,3 +1,5 @@
+import { hrRouteFor, isHrLink } from '@/lib/hr/hr-links';
+
 /**
  * The phone's notifications inbox (mobile roadmap P13): the server's list, not a list kept on the
  * phone. Pure rules, tested in notification-rules.test.ts.
@@ -57,10 +59,12 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
 /**
  * The phone screen for a notification's server path (`/goods-receipts/<id>`, `/approvals/<id>`,
  * `/invoices`, …). Null when the phone has no such screen: the inbox then stays where it is.
- * Only plain ids are accepted, so a path can never point anywhere unexpected.
+ * Only plain ids are accepted, so a path can never point anywhere unexpected. The pages of HR have
+ * their own list (lib/hr/hr-links), with the part of a page that a link is about.
  */
 export function phoneRouteFor(deepLink: string | null | undefined): string | null {
   if (!deepLink || typeof deepLink !== 'string') return null;
+  if (isHrLink(deepLink)) return hrRouteFor(deepLink);
   const path = deepLink.split(/[?#]/)[0].trim();
   if (!path.startsWith('/')) return null;
   const parts = path.split('/').filter(Boolean);
@@ -152,6 +156,11 @@ export const PUSH_ASK_AGAIN_MS = 14 * 24 * 60 * 60 * 1000;
 export function shouldExplainPush(permission: { granted: boolean; canAskAgain: boolean }, declinedAt: number | null, now: number): boolean {
   if (permission.granted || !permission.canAskAgain) return false;
   return declinedAt === null || !Number.isFinite(declinedAt) || now - declinedAt >= PUSH_ASK_AGAIN_MS;
+}
+
+/** Why notifications are wanted, said before the phone's own question. Somebody who works only for HR has no stock here. */
+export function pushReason(hrAlone: boolean): string {
+  return hrAlone ? 'Get told when something in HR waits for an answer.' : 'Get told when something needs your approval or your stock runs low.';
 }
 
 export type Tone = 'danger' | 'warning' | 'info' | 'default';

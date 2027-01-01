@@ -1,7 +1,7 @@
-import { AlertType, NotificationModule } from '@prisma/client';
+import { AlertType, NotificationModule, NotificationStatus, RoleName } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { ExpoPushClient, isExpoPushToken, type ExpoMessage } from './expo-push.client';
-import { NOT_IN_PHONE_APP, pushAllowed, pushTextFor } from './push-text';
+import { hiddenInPhoneApp, NOT_IN_PHONE_APP, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
 import { PushProcessor, PushService, RECEIPT_DELAY_MS, pushEnabled } from './push.service';
 
 const TOKEN_A = 'ExponentPushToken[aaaaaaaaaaaaaaaaaaaa]';
@@ -46,15 +46,33 @@ describe('push settings (mobile A12)', () => {
   it('approvals are pushed even when the purchase-order switch is off', () => expect(pushAllowed({ ...on, poApprovalRequired: false }, approval)).toBe(true));
   it('kinds without a switch are pushed', () => expect(pushAllowed(on, { module: NotificationModule.SYSTEM, type: AlertType.PERIOD_LOCK_REMINDER })).toBe(true));
 
-  it('never pushes HR or CRM notices, with or without saved settings, approvals included', () => {
-    const kinds = Object.values(AlertType).filter((type) => type.startsWith('HR_') || type.startsWith('LEAD_'));
-    expect([...NOT_IN_PHONE_APP].sort()).toEqual([...kinds].sort());
-    for (const type of kinds) {
+  const kindsOf = (start: string) => Object.values(AlertType).filter((type) => type.startsWith(start)).sort();
+
+  it('never pushes CRM notices, with or without saved settings, approvals included', () => {
+    expect([...NOT_IN_PHONE_APP].sort()).toEqual(kindsOf('LEAD_'));
+    for (const type of kindsOf('LEAD_')) {
       for (const module of [NotificationModule.SYSTEM, NotificationModule.CRM, NotificationModule.APPROVAL]) {
         expect(pushAllowed(null, { module, type })).toBe(false);
         expect(pushAllowed(on, { module, type })).toBe(false);
       }
     }
+  });
+
+  it('pushes HR notices, which have no switch of their own, unless "push" is off', () => {
+    for (const type of kindsOf('HR_')) {
+      for (const module of [NotificationModule.SYSTEM, NotificationModule.APPROVAL]) {
+        expect([pushAllowed(null, { module, type }), pushAllowed(on, { module, type }), pushAllowed({ ...on, pushEnabled: false }, { module, type })]).toEqual([true, true, false]);
+      }
+    }
+  });
+
+  it('hides HR notices from a build without the HR pages and from who may not open HR, and CRM notices from every build', () => {
+    expect(hiddenInPhoneApp({ showsHr: false }).sort()).toEqual([...kindsOf('HR_'), ...kindsOf('LEAD_')].sort());
+    expect(hiddenInPhoneApp({ showsHr: true }).sort()).toEqual(kindsOf('LEAD_'));
+  });
+
+  it('of HR only a changed bank account rings at night; nothing else waits', () => {
+    expect(Object.values(AlertType).filter(waitsForMorning).sort()).toEqual(['HR_PAY_CHANGED', 'HR_STAFF_CHANGED', 'HR_WAITING']);
   });
 
   it('still pushes the other approvals, a CRM deal approval among them', () => {
@@ -164,9 +182,9 @@ describe('PushProcessor (mobile A12)', () => {
       notificationPreference: { findMany: jest.fn().mockResolvedValue(opts.prefs ?? []) },
       deviceRegistration: {
         findMany: jest.fn().mockResolvedValue(opts.devices ?? [
-          { userId: 'u1', deviceId: 'phone-1', pushToken: TOKEN_A },
-          { userId: 'u1', deviceId: 'phone-old', pushToken: TOKEN_B },
-          { userId: 'u2', deviceId: 'phone-2', pushToken: 'not-an-expo-token' },
+          { userId: 'u1', deviceId: 'phone-1', pushToken: TOKEN_A, capabilities: [] },
+          { userId: 'u1', deviceId: 'phone-old', pushToken: TOKEN_B, capabilities: [] },
+          { userId: 'u2', deviceId: 'phone-2', pushToken: 'not-an-expo-token', capabilities: [] },
         ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -248,7 +266,7 @@ describe('PushProcessor (mobile A12)', () => {
     const send = jest.spyOn(processor, 'send').mockResolvedValue({ sent: 0, failed: 0, removed: 0, skipped: 0 });
     const read = jest.spyOn(processor, 'readReceipts').mockResolvedValue({ delivered: 0, failed: 0, removed: 0 });
     await processor.process({ name: 'send', data: { notificationIds: ['n1'] } } as never);
-    expect(send).toHaveBeenCalledWith(['n1'], expect.anything());
+    expect(send).toHaveBeenCalledWith(['n1'], expect.anything(), { waited: false });
     await processor.process({ name: 'receipts', data: { tickets: [{ id: 'a', token: TOKEN_A }] } } as never);
     expect(read).not.toHaveBeenCalled();
     const on = new PushProcessor(prisma as never, new ConfigService({ PUSH_PROVIDER: 'expo' }));
@@ -261,6 +279,118 @@ describe('PushProcessor (mobile A12)', () => {
     const { processor, prisma, client } = setup();
     prisma.notification.findMany.mockResolvedValueOnce([]);
     expect(await processor.send(['n1'], client)).toEqual({ sent: 0, failed: 0, removed: 0, skipped: 0 });
-    expect(prisma.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['n1'] }, isRead: false } }));
+    expect(prisma.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['n1'] }, isRead: false, status: { not: NotificationStatus.DELETED } } }));
+  });
+});
+
+describe('pushes about HR', () => {
+  const india = (time: string) => new Date(`2026-12-24T${time}+05:30`);
+  const [DAY, NIGHT] = [india('11:00:00'), india('22:30:00')];
+  const notice = (id: string, type: AlertType, more: Record<string, unknown> = {}) => ({ id, userId: 'owner', companyId: 'co', module: NotificationModule.SYSTEM, type, deepLink: '/hr/approvals?for=owner', ...more });
+  const phone = (deviceId: string, pushToken: string, capabilities: string[]) => ({ userId: 'owner', deviceId, pushToken, capabilities });
+  const isNewBuild = ['onboarding', 'hr'];
+
+  function setup({ notices, devices = [phone('new', TOKEN_A, isNewBuild)], opensHr = [{ companyId: 'co', userId: 'owner' }] }: { notices: unknown[]; devices?: ReturnType<typeof phone>[]; opensHr?: unknown[] }) {
+    const prisma = {
+      notification: { findMany: jest.fn().mockResolvedValue(notices) },
+      notificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
+      deviceRegistration: { findMany: jest.fn().mockResolvedValue(devices), updateMany: jest.fn() },
+      session: { findMany: jest.fn().mockResolvedValue(devices.map(({ userId, deviceId }) => ({ userId, deviceId }))) },
+      companyMembership: { findMany: jest.fn().mockResolvedValue(opensHr) },
+      tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
+      hrPayChange: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const queue = { add: jest.fn() };
+    const client = { send: jest.fn(async (messages: ExpoMessage[]) => messages.map((m) => ({ token: m.to, ok: true, gone: false }))) };
+    const processor = new PushProcessor(prisma as never, new ConfigService({ PUSH_PROVIDER: 'expo' }), undefined, queue as never);
+    const sent = () => client.send.mock.calls.flatMap(([messages]) => messages.map(({ to, title, data }) => [to, title, data.notificationId]));
+    return { prisma, queue, client, processor, sent };
+  }
+
+  it('reach only the phones whose app has the HR pages, and the same person’s older build gets everything else', async () => {
+    const { processor, client, sent } = setup({
+      notices: [notice('w', AlertType.HR_WAITING), notice('s', AlertType.LOW_STOCK, { deepLink: '/products/p' })],
+      devices: [phone('new', TOKEN_A, isNewBuild), phone('old', TOKEN_B, ['onboarding'])],
+    });
+    await processor.send(['w', 's'], client, { now: DAY });
+    expect(sent()).toEqual([[TOKEN_A, 'Something waits for you in HR', 'w'], [TOKEN_A, 'Stock is running low', 's'], [TOKEN_B, 'Stock is running low', 's']]);
+  });
+
+  it('show a fixed phrase, never what the notice says', async () => {
+    const { processor, client } = setup({ notices: [notice('b', AlertType.HR_BANK_CHANGED, { title: 'Bank details changed', message: 'Meena changed the bank details of Ravi' })] });
+    await processor.send(['b'], client, { now: DAY });
+    expect(client.send.mock.calls[0][0]).toEqual([
+      { to: TOKEN_A, title: 'Bank details of staff were changed', body: 'Open SoftdigitIMS to see it.', data: { notificationId: 'b', companyId: 'co', deepLink: '/hr/approvals?for=owner' }, sound: 'default', priority: 'high' },
+    ]);
+  });
+
+  it('go only to an Owner or somebody who works for HR at that moment, in the company of the notice', async () => {
+    const { processor, client, prisma, sent } = setup({ notices: [notice('w', AlertType.HR_WAITING), notice('x', AlertType.HR_WAITING, { companyId: 'other' })] });
+    expect(await processor.send(['w', 'x'], client, { now: DAY })).toMatchObject({ sent: 1, skipped: 1 });
+    expect(sent().map(([, , id]) => id)).toEqual(['w']);
+    expect(prisma.companyMembership.findMany.mock.calls[0][0].where).toMatchObject({
+      status: 'ACTIVE', user: { isActive: true, deletedAt: null }, companyId: { in: ['co', 'other'] }, userId: { in: ['owner'] },
+      OR: [{ role: { name: RoleName.OWNER } }, { isHr: true, OR: [{ workEndedAt: null }, { workEndedAt: { gt: DAY } }] }],
+    });
+
+    const lost = setup({ notices: [notice('w', AlertType.HR_WAITING)], opensHr: [] });
+    expect(await lost.processor.send(['w'], lost.client, { now: DAY })).toMatchObject({ sent: 0, skipped: 1 });
+    expect(lost.client.send).not.toHaveBeenCalled();
+  });
+
+  it('wait at night until 07:00, each under one name, while a bank account and everything else ring', async () => {
+    const { processor, client, queue, sent } = setup({
+      notices: [notice('w', AlertType.HR_WAITING), notice('p', AlertType.HR_PAY_CHANGED), notice('b', AlertType.HR_BANK_CHANGED), notice('s', AlertType.LOW_STOCK)],
+    });
+    await processor.send(['w', 'p', 'b', 's'], client, { now: NIGHT });
+    expect(sent().map(([, , id]) => id)).toEqual(['b', 's']);
+    const untilSeven = new Date('2026-12-25T07:00:00+05:30').getTime() - NIGHT.getTime();
+    expect(queue.add.mock.calls).toEqual(['w', 'p'].map((id) => ['send', { notificationIds: [id], waited: true }, expect.objectContaining({ jobId: `morning-${id}`, delay: untilSeven, attempts: 4 })]));
+  });
+
+  it('are kept before anything is sent, so a failed send keeps them once and sends the rest again', async () => {
+    const { processor, client, queue } = setup({ notices: [notice('w', AlertType.HR_WAITING), notice('b', AlertType.HR_BANK_CHANGED)] });
+    client.send.mockRejectedValueOnce(new Error('Expo is away'));
+    await expect(processor.send(['w', 'b'], client, { now: NIGHT })).rejects.toThrow('Expo is away');
+    await processor.send(['w', 'b'], client, { now: NIGHT });
+    expect(new Set(queue.add.mock.calls.map(([, , { jobId }]) => jobId))).toEqual(new Set(['morning-w']));
+
+    queue.add.mockRejectedValueOnce(new Error('redis down'));
+    client.send.mockClear();
+    await expect(processor.send(['w', 'b'], client, { now: NIGHT })).rejects.toThrow('redis down');
+    expect(client.send).not.toHaveBeenCalled();
+  });
+
+  it('go out in the morning whatever the clock says, and not when it was read meanwhile or push was switched off', async () => {
+    const waited = { name: 'send', data: { notificationIds: ['w'], waited: true } } as never;
+    const { processor, client, queue, sent, prisma } = setup({ notices: [notice('w', AlertType.HR_WAITING)] });
+    await processor.send(['w'], client, { waited: true, now: india('06:59:59') });
+    expect(sent().map(([, , id]) => id)).toEqual(['w']);
+    expect(queue.add).not.toHaveBeenCalled();
+
+    client.send.mockClear();
+    prisma.notification.findMany.mockResolvedValueOnce([]);
+    await processor.send(['w'], client, { waited: true });
+    expect(client.send).not.toHaveBeenCalled();
+
+    const send = jest.spyOn(processor, 'send').mockResolvedValue({ sent: 1, failed: 0, removed: 0, skipped: 0 });
+    await processor.process(waited);
+    expect(send).toHaveBeenCalledWith(['w'], expect.anything(), { waited: true });
+    const off = new PushProcessor(prisma as never, new ConfigService({}), undefined, queue as never);
+    expect(await off.process(waited)).toEqual({ sent: 0, failed: 0, removed: 0, skipped: 1 });
+  });
+
+  it('leave out in the morning a change of pay that the Owner decided in the night, and tell the others', async () => {
+    const asks = (id: string, time: string) => notice(id, AlertType.HR_PAY_CHANGED, { module: NotificationModule.APPROVAL, createdAt: india(time) });
+    const notices = [asks('first', '21:30:00'), asks('second', '23:00:00'), notice('made', AlertType.HR_PAY_CHANGED, { createdAt: india('21:30:00') })];
+    const { processor, client, prisma, sent } = setup({ notices });
+    prisma.hrPayChange.findMany.mockResolvedValueOnce([{ companyId: 'co', askedAt: india('22:59:30') }, { companyId: 'other', askedAt: india('20:00:00') }]);
+    await processor.send(['first', 'second', 'made'], client, { waited: true });
+    expect(sent().map(([, , id]) => id)).toEqual(['second', 'made']);
+    expect(prisma.hrPayChange.findMany.mock.calls[0][0].where).toEqual({ companyId: { in: ['co'] }, state: 'WAITING', kind: { in: ['PAY_SET', 'PAY_END'] } });
+
+    client.send.mockClear();
+    await processor.send(['first', 'second', 'made'], client, { waited: true });
+    expect(sent().map(([, , id]) => id)).toEqual(['made']);
   });
 });
