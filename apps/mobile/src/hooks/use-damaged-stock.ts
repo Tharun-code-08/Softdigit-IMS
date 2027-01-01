@@ -6,7 +6,7 @@ import { QUERY_STALE_TIME } from '@/lib/constants';
 import type { DamageBody } from '@/lib/damage-form';
 import { unwrapData } from '@/lib/envelope';
 import { num } from '@/lib/fetch-page';
-import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { dashboardKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 
 type ShopRef = { id: string; shopName: string; shopNumber?: string };
@@ -89,6 +89,6 @@ export const writeOffDamagedStock = (id: string, headers: Record<string, string>
 export function useRefreshDamagedStock(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [damageKeys.lists(), productKeys.all, dashboardKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [damageKeys.lists(), productKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

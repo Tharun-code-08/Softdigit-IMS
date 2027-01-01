@@ -1,5 +1,5 @@
 import { describeError, NotSentError, type Refusal } from '@/lib/errors';
-import { clashesOf, hasChanges, knownFields, onNewerRecord, valuesOf, type SameRules } from '@/lib/kit/form-values';
+import { clashesOf, hasChanges, knownFields, onNewerRecord, typedOver, valuesOf, type JoinRules, type SameRules } from '@/lib/kit/form-values';
 import { classifySaveError, NOT_FOUND_YET, STILL_OFFLINE } from '@/lib/save-once';
 
 /**
@@ -42,6 +42,7 @@ export type EditDeps<T extends object> = {
   /** Said when there is no signal. */
   offline: string;
   same?: SameRules<T>;
+  joins?: JoinRules<T>;
   /**
    * For a server that does not compare versions: the record is read before anything is sent, and the person is asked when
    * somebody else has changed the same fields since.
@@ -49,7 +50,8 @@ export type EditDeps<T extends object> = {
   askFirst?: (clashes: (keyof T & string)[], now: T) => Promise<boolean>;
 };
 
-const stands = <T extends object>(typed: Partial<T>, now: Opened<T>, same?: SameRules<T>) => !hasChanges(onNewerRecord(now.values, typed, same));
+const stands = <T extends object>({ typed, opened }: EditChange<T>, now: Opened<T>, { same, joins }: Pick<EditDeps<T>, 'same' | 'joins'>) =>
+  !hasChanges(onNewerRecord(now.values, typedOver(typed, opened.values, now.values, joins), same));
 
 /** The header for a route that compares versions. An older server does not look at it. */
 export const unmodifiedSince = (version: string): Record<string, string> => ({ 'If-Unmodified-Since': version });
@@ -77,7 +79,7 @@ export function isChangedMeanwhile(error: unknown): boolean {
 
 /** `wasUnknown`: it was sent before, and no answer came back. */
 export async function saveEdit<T extends object>(change: EditChange<T>, deps: EditDeps<T>, wasUnknown = false): Promise<EditEnd<T>> {
-  const { send, read, askFirst, same } = deps;
+  const { send, read, askFirst, same, joins } = deps;
   const notSent = (error: unknown): EditEnd<T> => {
     const refusal = describeError(error);
     return wasUnknown ? { end: 'unknown', note: refusal.message } : { end: 'refused', refusal };
@@ -91,10 +93,11 @@ export async function saveEdit<T extends object>(change: EditChange<T>, deps: Ed
     } catch (error) {
       return notSent(error);
     }
-    if (wasUnknown && stands(change.typed, now, same)) return { end: 'saved' };
-    const clashes = clashesOf(change.opened.values, now.values, change.typed, same);
+    if (wasUnknown && stands(change, now, deps)) return { end: 'saved' };
+    const clashes = clashesOf(change.opened.values, now.values, change.typed, same, joins);
     if (clashes.length > 0 && !(await askFirst(clashes, now.values))) return { end: 'stopped' };
-    sent = { typed: change.typed, values: valuesOf(now.values, change.typed), opened: now };
+    const typed = typedOver(change.typed, change.opened.values, now.values, joins);
+    sent = { typed, values: valuesOf(now.values, typed), opened: now };
   }
   try {
     await send(sent);
@@ -104,7 +107,8 @@ export async function saveEdit<T extends object>(change: EditChange<T>, deps: Ed
   }
 }
 
-async function afterFailure<T extends object>(error: unknown, sent: EditChange<T>, { read, same, askFirst }: EditDeps<T>, wasUnknown: boolean): Promise<EditEnd<T>> {
+async function afterFailure<T extends object>(error: unknown, sent: EditChange<T>, deps: EditDeps<T>, wasUnknown: boolean): Promise<EditEnd<T>> {
+  const { read, askFirst } = deps;
   const isPart = error instanceof SavedInPart;
   const isChanged = isChangedMeanwhile(error);
   const refused: EditEnd<T> | null = !isPart && classifySaveError(error, wasUnknown).end === 'refused' ? { end: 'refused', refusal: describeError(error) } : null;
@@ -113,7 +117,7 @@ async function afterFailure<T extends object>(error: unknown, sent: EditChange<T
   const now = await read().catch(() => null);
   if (isPart) return { end: 'part', message: error.message, now };
   // Also after "somebody has changed it": that was the own save, of which the answer got lost.
-  if (now && stands(sent.typed, now, same)) return { end: 'saved' };
+  if (now && stands(sent, now, deps)) return { end: 'saved' };
   if (isChanged) return { end: 'changed', now };
   if (refused) return refused;
   return now ? notThere(now, sent, askFirst !== undefined) : { end: 'unknown', note: null };
@@ -124,11 +128,12 @@ const notThere = <T extends object>(now: Opened<T>, sent: EditChange<T>, readsFi
   !readsFirst && now.version !== sent.opened.version ? { end: 'changed', now } : { end: 'unknown', note: NOT_FOUND_YET };
 
 /** "Check" after a lost answer. */
-export async function checkEdit<T extends object>(sent: EditChange<T>, { read, isOnline, same, askFirst }: EditDeps<T>): Promise<EditEnd<T>> {
+export async function checkEdit<T extends object>(sent: EditChange<T>, deps: EditDeps<T>): Promise<EditEnd<T>> {
+  const { read, isOnline, askFirst } = deps;
   if (!isOnline()) return { end: 'unknown', note: STILL_OFFLINE };
   try {
     const now = await read();
-    return stands(sent.typed, now, same) ? { end: 'saved' } : notThere(now, sent, askFirst !== undefined);
+    return stands(sent, now, deps) ? { end: 'saved' } : notThere(now, sent, askFirst !== undefined);
   } catch (error) {
     return { end: 'unknown', note: `Couldn’t check. ${describeError(error).message}` };
   }
@@ -146,11 +151,12 @@ const isKept = (kept: unknown): kept is KeptEdit<object> => {
  * What a kept draft still changes in the record as it is now, or null when that is nothing: it was saved after all. `since`: the
  * record it was typed over, when that is an older one. Then the person says whether the changes stay.
  */
-export function draftOver<T extends object>(kept: unknown, opened: Opened<T>, same?: SameRules<T>): { typed: Partial<T>; since: Opened<T> | null } | null {
+export function draftOver<T extends object>(kept: unknown, opened: Opened<T>, same?: SameRules<T>, joins?: JoinRules<T>): { typed: Partial<T>; since: Opened<T> | null } | null {
   if (!isKept(kept)) return null;
-  const typed = onNewerRecord(opened.values, knownFields(opened.values, kept.typed), same);
+  const began = { ...opened.values, ...knownFields(opened.values, kept.began) };
+  const typed = onNewerRecord(opened.values, typedOver(knownFields(opened.values, kept.typed), began, opened.values, joins), same);
   if (!hasChanges(typed)) return null;
-  return { typed, since: kept.version === opened.version ? null : { version: kept.version, values: { ...opened.values, ...knownFields(opened.values, kept.began) } } };
+  return { typed, since: kept.version === opened.version ? null : { version: kept.version, values: began } };
 }
 
 /** "You both changed: Lines, Remarks." */

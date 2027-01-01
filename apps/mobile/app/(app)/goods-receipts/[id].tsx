@@ -8,7 +8,7 @@ import { Item, Section, Words } from '@/components/kit/Parts';
 import { RecordPage } from '@/components/kit/RecordPage';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SectionHeader } from '@/components/SectionHeader';
-import { useActions } from '@/hooks/use-actions';
+import { useActionContext, useActions } from '@/hooks/use-actions';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { postGoodsReceipt, readGoodsReceipt, useGoodsReceipt, useRefreshGoodsReceipts, type GoodsReceipt } from '@/hooks/use-goods-receipts';
 import { useStep } from '@/hooks/use-step';
@@ -33,6 +33,7 @@ export default function GoodsReceiptScreen() {
   const refreshReceipts = useRefreshGoodsReceipts();
   const step = useStep<GoodsReceipt>({ record: query.data, reread: () => rereadRecord(queryClient, grKeys.detail(id), () => readGoodsReceipt(id)), onChanged: refreshReceipts });
   const actions = useActions(GOODS_RECEIPT_ACTIONS, query.data);
+  const seesBills = useActionContext().sees('supplier-bills');
 
   async function onAction({ id: action, step: rules }: OfferedAction<GoodsReceipt, GoodsReceiptAction>, receipt: GoodsReceipt) {
     if (action === 'make-bill') return router.push(`/supplier-bills/from-receipt?grId=${receipt.id}` as Href);
@@ -83,7 +84,7 @@ export default function GoodsReceiptScreen() {
             <CompanyFieldValues own={company.own} stored={customFields} />
 
             {supplierBills.length > 0 ? <SectionHeader title="Supplier bills" count={supplierBills.length} icon="document-text-outline" /> : null}
-            {supplierBills.map(({ id: billId, billNumber, billDate, status, totalValue }) => (
+            {supplierBills.map(({ id: billId, billNumber, billDate, status, totalValue }) => (seesBills ? (
               <OpenCard
                 key={billId}
                 title={`${billNumber} · ${formatCurrency(totalValue)}`}
@@ -92,7 +93,9 @@ export default function GoodsReceiptScreen() {
                 hint="Opens the bill"
                 onPress={() => router.push(`/supplier-bills/${billId}` as Href)}
               />
-            ))}
+            ) : (
+              <Section key={billId}><DetailField label={billNumber} value={`${formatCurrency(totalValue)} · ${documentStatus('supplier-bill', status).label}`} /></Section>
+            )))}
             <AuditInfo createdAt={createdAt} updatedAt={updatedAt} />
           </>
         )}

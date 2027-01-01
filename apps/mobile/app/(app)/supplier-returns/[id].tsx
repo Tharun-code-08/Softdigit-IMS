@@ -8,7 +8,7 @@ import { RecordPage } from '@/components/kit/RecordPage';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ReturnPhotos } from '@/components/ReturnPhotos';
 import { Button, Muted } from '@/components/ui';
-import { useActions } from '@/hooks/use-actions';
+import { useActionContext, useActions } from '@/hooks/use-actions';
 import { useStep } from '@/hooks/use-step';
 import {
   acknowledgeSupplierReturn, cancelSupplierReturn, emailSupplierReturnAgain, postSupplierReturnNow, readSupplierReturn, srKeys, submitSupplierReturn, useRefreshSupplierReturns, useSupplierReturn, type SupplierReturn,
@@ -41,6 +41,7 @@ export default function SupplierReturnScreen() {
   const reread = () => rereadRecord(queryClient, srKeys.detail(id), () => readSupplierReturn(id));
   const step = useStep<SupplierReturn>({ record, reread, onChanged: refreshReturns });
   const can = useActions(SUPPLIER_RETURN_ACTIONS, record);
+  const now = useActionContext();
   // Read again on coming back, so that an address just added is seen.
   const { refetch } = query;
   useFocusEffect(useCallback(() => void refetch(), [refetch]));
@@ -93,7 +94,11 @@ export default function SupplierReturnScreen() {
 
             <ReturnPhotos record={one} isEditable={isOpen && takesPhotos(one)} reread={reread} />
 
-            {one.goodsReceipt ? <OpenCard title={one.goodsReceipt.grNumber} about="The goods receipt it is from" hint="Opens the goods receipt" onPress={() => router.push(`/goods-receipts/${one.goodsReceipt?.id}` as Href)} /> : null}
+            {one.goodsReceipt ? (
+              now.sees('goods-receipts')
+                ? <OpenCard title={one.goodsReceipt.grNumber} about="The goods receipt it is from" hint="Opens the goods receipt" onPress={() => router.push(`/goods-receipts/${one.goodsReceipt?.id}` as Href)} />
+                : <Section><DetailField label="Goods receipt" value={one.goodsReceipt.grNumber} /></Section>
+            ) : null}
           </>
         )}
       </RecordPage>

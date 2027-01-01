@@ -50,8 +50,8 @@ export default function NewInvoiceScreen() {
     form: 'invoice-new',
     start: () => emptyBill(scope.shopId, companyToday()),
     isEmpty: isEmptyBill,
-    // What is owed can be another amount by now, so the "yes" to the credit limit is asked for anew.
-    restore: (kept, start) => ({ ...restoredValues(start, kept), overLimit: '' }),
+    // What is owed can be another amount by now, so a draft asks anew for the "yes" to the credit limit. What was sent already shows it.
+    restore: (kept, start, isSent) => ({ ...restoredValues(start, kept), ...(isSent ? {} : { overLimit: '' }) }),
     send: postInvoice,
     route: (id) => `/invoices/${id}` as Href,
     what: 'invoice',

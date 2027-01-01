@@ -24,7 +24,7 @@ import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from '@/lib/kit/actio
 import { companyToday } from '@/lib/kit/clock';
 import { documentStatus } from '@/lib/kit/document-status';
 import { sendOver, type Opened } from '@/lib/kit/edit-rules';
-import { storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
+import { joinedAnswers, storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
 import { rereadRecord } from '@/lib/kit/reread';
 import { parsePoRemarks } from '@/lib/po-document';
 import { PO_LINE_MARKS, PO_NAMES, purchaseOrderProblems, quantityPlaces, type PoEntry } from '@/lib/po-form';
@@ -111,6 +111,7 @@ function ChangeForm({ po }: { po: PurchaseOrder }) {
     lines: { lines: PO_LINE_MARKS },
     groups: ['own', 'oneTime'],
     same: PO_SAME,
+    joins: { own: joinedAnswers },
     company,
   });
 

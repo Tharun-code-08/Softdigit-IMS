@@ -71,10 +71,13 @@ async function decide(id: string, wanted: ApprovalRequest['status'], send: () =>
   }
 }
 
-/** A decision also changes the notifications (the requester's, and this person's count). */
+/** A decision also changes the notifications (the requester's, and this person's count), and what was decided about, of whatever kind: that is read again when it is opened. */
 function useAfterDecision() {
   const qc = useQueryClient();
-  return () => Promise.all([qc.invalidateQueries({ queryKey: approvalKeys.all }), qc.invalidateQueries({ queryKey: notificationKeys.all })]);
+  return async () => {
+    await qc.invalidateQueries({ refetchType: 'none' });
+    await Promise.all([qc.invalidateQueries({ queryKey: approvalKeys.all }), qc.invalidateQueries({ queryKey: notificationKeys.all })]);
+  };
 }
 
 /**

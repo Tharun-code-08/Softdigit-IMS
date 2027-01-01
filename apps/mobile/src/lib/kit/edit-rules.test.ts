@@ -162,6 +162,34 @@ describe('where the server does not compare versions', () => {
   });
 });
 
+describe('a field that holds several values', () => {
+  type Card = { name: string; own: Record<string, string> };
+  const joins = { own: (typed: Card['own'], began: Card['own'], now: Card['own']) => ({ ...now, ...Object.fromEntries(Object.entries(typed).filter(([key, value]) => value !== began[key])) }) };
+  const was: Opened<Card> = { version: 'v1', values: { name: 'Asha', own: { route: 'East', tier: 'Gold' } } };
+  const own = { route: 'West', tier: 'Gold' };
+  const mine: EditChange<Card> = { typed: { own }, values: { ...was.values, own }, opened: was };
+  const theirs: Opened<Card> = { version: 'v2', values: { name: 'Asha', own: { route: 'East', tier: 'Silver' } } };
+  const given = (more: Partial<EditDeps<Card>>): EditDeps<Card> => ({ send: vi.fn(async () => undefined), read: async () => theirs, isOnline: () => true, offline: '', joins, ...more });
+
+  it('goes out over the newest record without undoing what somebody else has changed in it', async () => {
+    const askFirst = vi.fn(async () => true);
+    const send = vi.fn(async () => undefined);
+    expect(await saveEdit(mine, given({ askFirst, send }))).toEqual({ end: 'saved' });
+    expect(askFirst).not.toHaveBeenCalled();
+    const both = { route: 'West', tier: 'Silver' };
+    expect(send).toHaveBeenCalledWith({ typed: { own: both }, values: { name: 'Asha', own: both }, opened: theirs });
+  });
+
+  it('is saved after a lost answer, also when somebody else has changed another value since', async () => {
+    const now: Opened<Card> = { version: 'v3', values: { name: 'Asha', own: { route: 'West', tier: 'Silver' } } };
+    expect(await checkEdit(mine, given({ read: async () => now }))).toEqual({ end: 'saved' });
+  });
+
+  it('comes back from a draft over the record of now', () => {
+    expect(draftOver({ version: 'v1', began: was.values, typed: { own } }, theirs, undefined, joins)).toEqual({ typed: { own: { route: 'West', tier: 'Silver' } }, since: was });
+  });
+});
+
 describe('the draft of a change', () => {
   const kept = { version: 'v1', began: opened.values, typed: { remarks: 'Call first' } };
 

@@ -24,9 +24,9 @@ import { SALE_LINE_MARKS, type SaleLineDraft } from '@/lib/documents/sale-lines'
 import { formatCurrency } from '@/lib/format';
 import { isOffered } from '@/lib/kit/actions';
 import { SALES_ORDER_ACTIONS } from '@/lib/kit/actions/sales-order';
-import { sendOver, type Opened } from '@/lib/kit/edit-rules';
+import { sendOver, type EditChange, type Opened } from '@/lib/kit/edit-rules';
 import { lineMarks } from '@/lib/kit/marks';
-import { changedAnswers, sameAnswers } from '@/lib/kit/own-answers';
+import { joinedAnswers, sameAnswers, touchedAnswers } from '@/lib/kit/own-answers';
 import { rereadRecord } from '@/lib/kit/reread';
 import { isGuestHouse } from '@/lib/pos/till';
 import { soKeys } from '@/lib/query-keys';
@@ -69,7 +69,7 @@ function ChangeOrder({ order }: { order: SalesOrder }) {
     form: formOf(id),
     opened: openedOrder(order),
     read,
-    send: (change) => sendOver(change, { read, patch: (headers) => patchSalesOrder(id, bodyOf(change.typed, asSent(change.values.lines, sent.current)), headers) }),
+    send: (change) => sendOver(change, { read, patch: (headers) => patchSalesOrder(id, bodyOf(change, asSent(change.values.lines, sent.current)), headers) }),
     what: 'order',
     saved: 'Order changed',
     onSaved: () => {
@@ -83,25 +83,25 @@ function ChangeOrder({ order }: { order: SalesOrder }) {
     lines: { lines: SALE_LINE_MARKS },
     groups: ['own'],
     same: { own: sameAnswers },
+    joins: { own: joinedAnswers },
     stands: { own: sameAnswers, lines: (typed, now) => sameOrderLines(asSent(typed, sent.current), now, isFine) },
   });
-  const { values, typed } = form;
+  const { values, typed, opened } = form;
 
   /** Only what was changed. */
-  function bodyOf(changed: Partial<OrderEdit>, lines: SaleLineDraft[]) {
-    const { own } = changed;
-    return { ...orderPatch({ ...changed, ...(changed.lines ? { lines } : {}) }), ...(own ? ownBody(company.own, changedAnswers(own, customFields), customFields) : {}) };
+  function bodyOf({ typed: changed, values: all, opened: before }: EditChange<OrderEdit>, lines: SaleLineDraft[]) {
+    return { ...orderPatch({ ...changed, ...(changed.lines ? { lines } : {}) }), ...ownBody(company.own, touchedAnswers(before.values.own, all.own), customFields) };
   }
 
   const priced = useLinePrices({ customerId: customerId ?? undefined, shopId, date: values.orderDate, lines: values.lines });
   const lines = priced.ready ? priced.lines : values.lines;
-  const body = bodyOf(typed, lines);
+  const body = bodyOf(form, lines);
   const wrongLines = changedLineProblems(typed.lines && lines, priced.ready);
   const wrong = {
     ...(values.orderDate ? {} : { orderDate: 'Choose a date' }),
     ...wrongLines,
     // The server asks for every field of the company's own at each save.
-    ...companyProblems(company, 'sales', body, { own: changedAnswers(values.own, customFields), stored: customFields }),
+    ...companyProblems(company, 'sales', body, { own: touchedAnswers(opened.values.own, values.own), stored: customFields }),
   };
   const isComplete = Object.keys(wrong).length === 0;
   const canPreview = priced.ready && Object.keys(wrongLines).length === 0;

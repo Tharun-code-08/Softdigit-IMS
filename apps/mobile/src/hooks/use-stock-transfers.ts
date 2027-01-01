@@ -5,7 +5,7 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
 import { num } from '@/lib/fetch-page';
-import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { dashboardKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import type { StockTransferBody } from '@/lib/stock-transfer-form';
 
@@ -105,6 +105,6 @@ export const moveStockTransfer = (id: string, headers: Record<string, string>) =
 export function useRefreshStockTransfers(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [transferKeys.lists(), productKeys.all, dashboardKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [transferKeys.lists(), productKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

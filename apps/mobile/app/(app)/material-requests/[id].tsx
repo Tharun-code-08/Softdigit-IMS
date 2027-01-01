@@ -12,7 +12,7 @@ import { SectionHeader } from '@/components/SectionHeader';
 import { SelectField } from '@/components/SelectField';
 import { SupplierPicker } from '@/components/SupplierPicker';
 import { Button } from '@/components/ui';
-import { useActions } from '@/hooks/use-actions';
+import { useActionContext, useActions } from '@/hooks/use-actions';
 import { cancelMaterialRequest, mrKeys, orderMaterialRequest, readMaterialRequest, submitMaterialRequest, useApprovers, useMaterialRequest, useRefreshMaterialRequests, type MaterialRequest } from '@/hooks/use-material-requests';
 import { useStep, type StepHandle, type StepResult } from '@/hooks/use-step';
 import { describeError } from '@/lib/errors';
@@ -34,6 +34,7 @@ export default function MaterialRequestScreen() {
   const refreshRequests = useRefreshMaterialRequests();
   const step = useStep<MaterialRequest>({ record: request, reread: () => rereadRecord(queryClient, mrKeys.detail(id), () => readMaterialRequest(id)), onChanged: refreshRequests });
   const can = useActions(MATERIAL_REQUEST_ACTIONS, request);
+  const seesOrders = useActionContext().sees('purchase-orders');
   const approvers = useApprovers(isOffered(can, 'submit'));
   /** The window that asks for something first. `before`: the orders there were when it opened, so that one made from it is known as its own. */
   const [open, setOpen] = useState<{ action: 'submit' | 'order'; rules: Rules; before: string[] } | null>(null);
@@ -101,9 +102,11 @@ export default function MaterialRequestScreen() {
             </Section>
 
             {purchaseOrders.length > 0 ? <SectionHeader title="Purchase orders" count={purchaseOrders.length} icon="document-text-outline" /> : null}
-            {purchaseOrders.map((one) => (
+            {purchaseOrders.map((one) => (seesOrders ? (
               <OpenCard key={one.id} title={one.poNumber} about={one.supplier} statuses={[documentStatus('purchase-order', one.status)]} hint="Opens the purchase order" onPress={() => router.push(`/purchase-orders/${one.id}` as Href)} />
-            ))}
+            ) : (
+              <Section key={one.id}><DetailField label={one.poNumber} value={documentStatus('purchase-order', one.status).label} /></Section>
+            )))}
           </>
         )}
       </RecordPage>

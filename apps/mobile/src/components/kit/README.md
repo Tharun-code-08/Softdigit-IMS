@@ -145,7 +145,7 @@ A company can add fields to eight kinds of records, and ask for or hide some sta
 | Before sending | `companyProblems` among what goes in as `wrong`. It answers by the names of the form, and has the standard fields and the company's own. `missingText` is the sentence for it |
 | What the phone has no input for | `websiteOnly`: show it in place of the form |
 | In the body | `...ownBody(company.own, form.values.own)`. Keep it out of the body of a preview |
-| A change | The same with `stored`, the `customFields` of the record. Every required field is asked for, also when nobody touched it. The form starts with `storedAnswers(stored)`, has `same: { own: sameAnswers }`, and hands `changedAnswers` to `companyProblems` and `ownBody` (`lib/kit/own-answers`) |
+| A change | The same with `stored`, the `customFields` of the record. Every required field is asked for, also when nobody touched it. The form starts with `storedAnswers(stored)`, has `same: { own: sameAnswers }` and `joins: { own: joinedAnswers }`, and hands `touchedAnswers` of the opened record and the form to `companyProblems` and `ownBody` (`lib/kit/own-answers`) |
 | On the page of a record | `CompanyFieldValues` |
 
 ## The shop

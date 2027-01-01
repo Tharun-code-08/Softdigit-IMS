@@ -7,11 +7,11 @@ import { otherShopOf, pickedCustomer, type PickedCustomer } from '@/lib/customer
 import { colors, typography } from '@/theme';
 
 /**
- * Whose order, quote or bill it is: the search, and then the one that was picked. A customer belongs to a shop, and the document is made
+ * Whose order, quote, bill or return it is: the search, and then the one that was picked. A customer belongs to a shop, and the document is made
  * there: one of another shop than the document's is asked about first.
  */
 export function CustomerField({ what, customer, shopId, disabled = false, error, onPick, onClear, onWalkIn }: {
-  /** "order", "quote" or "bill", for the question. */
+  /** "order", "quote", "bill" or "return", for the question. */
   what: string;
   customer: PickedCustomer | null;
   /** The shop of the document, '' while none is chosen. */

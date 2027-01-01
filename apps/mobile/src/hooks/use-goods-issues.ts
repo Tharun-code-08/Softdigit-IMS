@@ -5,7 +5,7 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
 import { num } from '@/lib/fetch-page';
-import { alertKeys, dashboardKeys, giKeys, productKeys } from '@/lib/query-keys';
+import { alertKeys, dashboardKeys, giKeys, productKeys, reportKeys } from '@/lib/query-keys';
 
 export type GoodsIssueItem = {
   id: string;
@@ -97,6 +97,6 @@ export const postGoodsIssue = (id: string, headers: Record<string, string>) => a
 export function useRefreshGoodsIssues(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [giKeys.lists(), productKeys.all, dashboardKeys.all, alertKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [giKeys.lists(), productKeys.all, dashboardKeys.all, alertKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

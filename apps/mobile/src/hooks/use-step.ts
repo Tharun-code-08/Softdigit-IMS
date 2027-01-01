@@ -164,19 +164,26 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
 
   const { unknown } = shown;
   const isSettled = unknown !== null && record !== undefined && !unknown.isStill(record);
-  // Read again by itself, such as once the signal is back, the record says what became of it. That is the answer: when it comes
-  // to this step once more, it is another time.
+  // Read again by itself, such as once the signal is back, the record says what became of it. That is the answer, as after "Check".
+  // When it comes to this step once more, it is another time.
   useEffect(() => {
-    if (!isSettled || !unknown) return;
+    // Who is sending or checking settles it.
+    if (!isSettled || !unknown || isBusy.current) return;
     repeatKeys.drop(unknown.key);
-    setShown((now) => (now.unknown === unknown ? { ...now, unknown: null } : now));
+    const asked = last.current;
+    const standing = asked?.id === unknown.id ? asked.stands((record ?? null) as T | null) : 'open';
+    if (!asked || standing === 'open') return setShown((now) => (now.unknown === unknown ? { ...now, unknown: null } : now));
+    void latest.current.onChanged?.();
+    void asked.settle({ end: standing });
+    // Once for each step that is settled.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSettled, unknown]);
   return {
     /** The id of the step that is on its way. */
     busy: shown.busy,
     refusal: shown.refusal,
     other: shown.other,
-    unknown: unknown && !isSettled ? { note: unknown.note, hasTrace: unknown.hasTrace } : null,
+    unknown: unknown && { note: unknown.note, hasTrace: unknown.hasTrace },
     take,
     check,
     /** What the page has found itself, in the place of a refusal: "Name the serial numbers of Phone X first." */

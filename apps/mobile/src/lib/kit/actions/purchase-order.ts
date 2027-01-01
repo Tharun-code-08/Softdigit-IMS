@@ -51,7 +51,7 @@ export const PURCHASE_ORDER_ACTIONS: readonly RecordAction<PurchaseOrderFacts, P
     when: (po, { serverCan }) => po.status === 'DRAFT' && !isFromElsewhere(po) && serverCan('edit-drafts'),
     may: needs('purchase_order:create'),
   },
-  { id: 'receive', label: 'Receive items', icon: 'enter-outline', when: ({ lifecycleStatus }) => lifecycleStatus === 'CONFIRMED' || lifecycleStatus === 'PARTIALLY_RECEIVED', may: needs('goods_receipt:create') },
+  { id: 'receive', label: 'Receive items', icon: 'enter-outline', when: ({ lifecycleStatus }, { usable }) => usable('goods-receipts') && (lifecycleStatus === 'CONFIRMED' || lifecycleStatus === 'PARTIALLY_RECEIVED'), may: needs('goods_receipt:create') },
   {
     id: 'email',
     label: 'Email to the supplier',

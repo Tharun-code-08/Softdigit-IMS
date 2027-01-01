@@ -7,7 +7,7 @@ import { supplierBillKeys } from '@/hooks/use-supplier-bills';
 import { unwrapData } from '@/lib/envelope';
 import { NotSentError } from '@/lib/errors';
 import { clearPhotoTags, PHOTO_NOT_CLEARED } from '@/lib/photo-tags';
-import { dashboardKeys, grKeys, productKeys } from '@/lib/query-keys';
+import { dashboardKeys, grKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 
 export type SupplierReturnStatus = 'DRAFT' | 'SUBMITTED' | 'ACKNOWLEDGED' | 'POSTED' | 'DONE' | 'CANCELLED';
@@ -85,7 +85,7 @@ export const emailSupplierReturnAgain = (id: string, headers: Headers) => step(i
 export function useRefreshSupplierReturns(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [srKeys.lists(), productKeys.all, grKeys.all, supplierBillKeys.all, dashboardKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [srKeys.lists(), productKeys.all, grKeys.all, supplierBillKeys.all, dashboardKeys.all, reportKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }
 

@@ -24,12 +24,15 @@ export const storedAnswers = (stored: StoredFields): OwnAnswers =>
 const isNone = (answer: FieldAnswer | null | undefined) => answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && answer.length === 0);
 const isSameAnswer = (one: FieldAnswer | null | undefined, other: FieldAnswer | null | undefined) => (isNone(one) && isNone(other)) || isSame(one, other);
 
-/** Only what somebody has made another answer than it was when the form was opened. */
+/** Only what the person has made another answer than it was in the record the form lies over: for `companyProblems` and `ownBody`, with its `stored`. */
 export const touchedAnswers = (before: OwnAnswers, now: OwnAnswers): OwnAnswers =>
   Object.fromEntries(Object.entries(now).filter(([key, answer]) => !isSameAnswer(answer, before[key])));
 
-/** The same against the record itself: for `companyProblems` and `ownBody`, with the same `stored`. */
-export const changedAnswers = (answers: OwnAnswers, stored: StoredFields): OwnAnswers => touchedAnswers(storedAnswers(stored), answers);
+/** A rule for `joins` of hooks/use-edit-form: what the person has changed, over the answers of now. A field that only somebody else has changed stays theirs. */
+export function joinedAnswers(typed: OwnAnswers, began: OwnAnswers, now: OwnAnswers): OwnAnswers {
+  const changed = [...new Set([...Object.keys(began), ...Object.keys(typed)])].filter((key) => !isSameAnswer(typed[key], began[key]));
+  return { ...now, ...Object.fromEntries(changed.map((key) => [key, typed[key] ?? null])) };
+}
 
 /** A rule for `same` of hooks/use-edit-form. An empty answer is none, in whatever order they stand. */
 export const sameAnswers = (one: OwnAnswers, other: OwnAnswers): boolean =>

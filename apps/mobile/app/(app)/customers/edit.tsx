@@ -24,7 +24,7 @@ import { knownFields } from '@/lib/kit/form-values';
 import { rereadRecord } from '@/lib/kit/reread';
 import { STEP_OFFLINE } from '@/lib/kit/step-rules';
 import { useIsOnline } from '@/lib/network';
-import { sameAnswers, storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
+import { joinedAnswers, sameAnswers, storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
 import { hasPermission } from '@/lib/permissions';
 import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
 import { customerKeys } from '@/lib/query-keys';
@@ -152,6 +152,7 @@ function ChangeForm({ customer }: { customer: Customer }) {
     route: `/customers/${id}` as Href,
     labels: CUSTOMER_LABELS,
     same: { own: sameAnswers },
+    joins: { own: joinedAnswers },
     company,
     ...OWN,
   });

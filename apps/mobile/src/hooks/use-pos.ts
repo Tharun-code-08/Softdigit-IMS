@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
-import { invoiceKeys, productKeys } from '@/lib/query-keys';
+import { dashboardKeys, invoiceKeys, paymentKeys, productKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import type { TillDraft, TillLine, TillPayment } from '@/lib/pos/till';
@@ -120,9 +120,8 @@ export function useRefreshAfterSale() {
   const queryClient = useQueryClient();
   return () => {
     void refreshTillPreview(queryClient);
-    void queryClient.invalidateQueries({ queryKey: posKeys.all });
-    void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
-    void queryClient.invalidateQueries({ queryKey: productKeys.all });
-    void queryClient.invalidateQueries({ queryKey: ['finance-overview'] });
+    // 'store-closings': the closing of the day (hooks/use-store-closing, which takes the keys of the till from here).
+    const shown = [posKeys.all, invoiceKeys.all, productKeys.all, paymentKeys.lists(), dashboardKeys.all, ['store-closings'], ['finance-overview'], ['party-finance'], ['statement']];
+    for (const queryKey of shown) void queryClient.invalidateQueries({ queryKey });
   };
 }

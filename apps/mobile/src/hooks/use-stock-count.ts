@@ -4,7 +4,7 @@ import { api } from '@/api/client';
 import type { NewStocktake } from '@/lib/count-form';
 import { unwrapData } from '@/lib/envelope';
 import { inShop } from '@/lib/in-shop';
-import { approvalKeys, dashboardKeys, productKeys } from '@/lib/query-keys';
+import { approvalKeys, dashboardKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import { toStocktake, toStocktakeItem, type LineReason, type Stocktake, type StocktakeItem } from '@/lib/stock-count';
 import { shopKey } from '@/lib/working-shop';
@@ -115,6 +115,6 @@ export const postStockAdjustments = (id: string, headers: Headers) => api.post(`
 export function useRefreshStocktakes(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [stockCountKeys.lists(), approvalKeys.all, productKeys.all, dashboardKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [stockCountKeys.lists(), approvalKeys.all, productKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

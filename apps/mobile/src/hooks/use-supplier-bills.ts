@@ -157,6 +157,6 @@ export const voidSupplierBill = (id: string, reason: string, headers: Record<str
 export function useRefreshSupplierBills(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [supplierBillKeys.lists(), grKeys.all, ['finance-overview'], ['party-finance']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [supplierBillKeys.lists(), grKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

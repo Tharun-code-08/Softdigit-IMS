@@ -22,7 +22,7 @@ import { knownFields } from '@/lib/kit/form-values';
 import { rereadRecord } from '@/lib/kit/reread';
 import { STEP_OFFLINE } from '@/lib/kit/step-rules';
 import { useIsOnline } from '@/lib/network';
-import { sameAnswers, storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
+import { joinedAnswers, sameAnswers, storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
 import { hasPermission } from '@/lib/permissions';
 import { supplierKeys } from '@/lib/query-keys';
 import { emptySupplier, EMPTY_SUPPLIER, ONE_TIME_SUPPLIER_CODE, supplierBody, SUPPLIER_ALIKE, supplierEntry, SUPPLIER_LABELS, supplierPatch, supplierProblems, type SupplierEntry, type SupplierForm } from '@/lib/supplier-form';
@@ -154,6 +154,7 @@ function ChangeForm({ supplier }: { supplier: Supplier }) {
     route: `/suppliers/${id}` as Href,
     labels: SUPPLIER_LABELS,
     same: { own: sameAnswers },
+    joins: { own: joinedAnswers },
     company,
     ...OWN,
   });

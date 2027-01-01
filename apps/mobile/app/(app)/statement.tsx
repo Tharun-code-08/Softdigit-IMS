@@ -61,7 +61,9 @@ export default function StatementScreen() {
     const title = `${label} · ${reference}`;
     const about = [formatDate(date), description && description !== label ? description : null].filter(Boolean).join(' · ');
     const amounts = [debit ? `Debit ${money(debit)}` : null, credit ? `Credit ${money(credit)}` : null, `Balance ${money(balance)}`].filter(Boolean).join(' · ');
-    const route = entryRoute(type, entry);
+    const page = entryRoute(type, entry);
+    // The pages have the names of their links: '/credit-notes/<id>'.
+    const route = page && now.sees(page.split('/')[1]) ? page : null;
     const paymentId = opensPayments ? paymentIn(entry) : null;
     if (!route && !paymentId) {
       return (

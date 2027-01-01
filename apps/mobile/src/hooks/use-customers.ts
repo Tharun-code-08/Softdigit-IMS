@@ -5,7 +5,7 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import type { StoredFields } from '@/lib/company-fields';
 import { unwrapData } from '@/lib/envelope';
 import { fetchPage } from '@/lib/fetch-page';
-import { customerKeys } from '@/lib/query-keys';
+import { customerKeys, invoiceKeys, quoteKeys } from '@/lib/query-keys';
 
 export type Customer = {
   id: string;
@@ -72,8 +72,10 @@ export function useCustomer(id: string) {
   return useQuery({ queryKey: customerKeys.detail(id), queryFn: () => readCustomer(id), enabled: !!id });
 }
 
-/** After a customer was added or changed: the lists, the pickers and their own page. */
+/** After a customer was added or changed: the lists, the pickers, their own page, and the bills and quotes, which can be emailed once there is an address. */
 export function useRefreshCustomers(): () => void {
   const queryClient = useQueryClient();
-  return useCallback(() => void queryClient.invalidateQueries({ queryKey: customerKeys.all }), [queryClient]);
+  return useCallback(() => {
+    for (const queryKey of [customerKeys.all, invoiceKeys.all, quoteKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

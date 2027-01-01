@@ -1,7 +1,6 @@
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { Href } from 'expo-router';
-import { CustomerPicker } from '@/components/CustomerPicker';
-import { PickedParty } from '@/components/forms/PickedParty';
+import { CustomerField } from '@/components/forms/CustomerField';
 import { MarkedGroup, TextField } from '@/components/kit/Fields';
 import { FormPage } from '@/components/kit/FormPage';
 import { LineHeader } from '@/components/LineHeader';
@@ -20,7 +19,6 @@ import { useSoleShop } from '@/hooks/use-shops';
 import { useUndo } from '@/hooks/use-undo';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { mayReturnWithoutBill, RETURN_CONDITIONS, type CustomerReturnBody, type ReturnPreview } from '@/lib/bill-return';
-import { pickedCustomer } from '@/lib/customer-choice';
 import type { FieldErrors } from '@/lib/errors';
 import { formatCurrency } from '@/lib/format';
 import { companyToday } from '@/lib/kit/clock';
@@ -104,12 +102,7 @@ function NoBillReturn() {
         </MarkedGroup>
       ) : null}
 
-      <MarkedGroup error={form.field('customer').error}>
-        <Subtitle>Customer</Subtitle>
-        {customer ? (
-          <PickedParty name={customer.customerName} detail={[customer.customerCode, customer.shopName].filter(Boolean).join(' · ')} changeLabel="Change customer" onChange={form.locked ? undefined : () => form.set({ customer: null })} />
-        ) : form.locked ? null : <CustomerPicker adds={{ shopId }} onPick={(picked) => form.set(withReturning(pickedCustomer(picked)))} />}
-      </MarkedGroup>
+      <CustomerField what="return" customer={customer} shopId={shopId} disabled={form.locked} error={form.field('customer').error} onPick={(picked) => form.set(withReturning(picked))} onClear={() => form.set({ customer: null })} />
 
       <TextField label="Reason for return (optional)" {...form.field('reason')} maxLength={300} />
 

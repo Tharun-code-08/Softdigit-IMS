@@ -14,7 +14,7 @@ import { worksOnlyForHr } from '@/lib/hr/who';
 import { inShop } from '@/lib/in-shop';
 import { newSaveKey } from '@/lib/save-key';
 import { idempotencyHeaders, readCheck } from '@/lib/save-once';
-import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys } from '@/lib/query-keys';
+import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import {
   isUnsent,
   moduleStamp,
@@ -130,7 +130,7 @@ function keptSettings(user: AuthUser) {
 
 /** Lists, products and totals after a queued document reached the server. */
 function refreshAfterSave() {
-  for (const queryKey of [grKeys.all, giKeys.all, poKeys.all, productKeys.all, dashboardKeys.all, alertKeys.all]) {
+  for (const queryKey of [grKeys.all, giKeys.all, poKeys.all, productKeys.all, dashboardKeys.all, alertKeys.all, reportKeys.all]) {
     void queryClient.invalidateQueries({ queryKey });
   }
 }

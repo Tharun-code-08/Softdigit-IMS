@@ -103,10 +103,14 @@ export default function SupplierBillScreen() {
               ))}
               {paymentsQuery.isError && !paymentsQuery.data ? <Muted>Could not load its payments. Pull down to try again.</Muted> : null}
 
-              {one.supplier ? (
+              {one.supplier && now.sees('suppliers') ? (
                 <OpenCard title={billSupplierName(one)} about={one.purchaseOrder?.oneTimeSupplierName ? 'One-time supplier' : (one.supplier.supplierCode ?? 'Supplier')} hint="Opens the supplier" onPress={() => router.push(`/suppliers/${one.supplier?.id}` as Href)} />
               ) : null}
-              {one.goodsReceipt ? <OpenCard title={one.goodsReceipt.grNumber} about="The goods receipt it is for" hint="Opens the goods receipt" onPress={() => router.push(`/goods-receipts/${one.goodsReceipt?.id}` as Href)} /> : null}
+              {one.goodsReceipt ? (
+                now.sees('goods-receipts')
+                  ? <OpenCard title={one.goodsReceipt.grNumber} about="The goods receipt it is for" hint="Opens the goods receipt" onPress={() => router.push(`/goods-receipts/${one.goodsReceipt?.id}` as Href)} />
+                  : <Section><DetailField label="Goods receipt" value={one.goodsReceipt.grNumber} /></Section>
+              ) : null}
             </>
           );
         }}

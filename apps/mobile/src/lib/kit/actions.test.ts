@@ -216,6 +216,7 @@ describe('a purchase order', () => {
     expect(offer(PURCHASE_ORDER_ACTIONS, po('DRAFT'), person({ serverCan: () => false }))).toEqual(['confirm', ['cancel']]);
     expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'PARTIALLY_RECEIVED'))).toEqual(['receive', ['email']]);
     expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'FULLY_RECEIVED'))).toEqual([null, ['email']]);
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'PARTIALLY_RECEIVED'), person({ off: ['goods-receipts'] }))).toEqual([null, ['email']]);
   });
 
   it('is cancelled until goods have come, and then it has gone out already', () => {

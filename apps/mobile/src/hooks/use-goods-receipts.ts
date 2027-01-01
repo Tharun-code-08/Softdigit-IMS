@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
-import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
+import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys, reportKeys } from '@/lib/query-keys';
 import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
 import type { CursorPageMeta } from '@/types/documents';
 
@@ -167,6 +167,6 @@ export const postGoodsReceipt = (id: string, headers: Record<string, string>) =>
 export function useRefreshGoodsReceipts(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [grKeys.lists(), productKeys.all, poKeys.all, dashboardKeys.all, alertKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [grKeys.lists(), productKeys.all, poKeys.all, dashboardKeys.all, alertKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }
