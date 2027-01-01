@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
+import { Thread } from '@/components/kit/Thread';
 import { Button, Card, Input, KeyboardAvoider, Muted, Screen } from '@/components/ui';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { SUPPORT_UNREAD_KEY, supportApi } from '@/hooks/use-support';
@@ -14,7 +15,10 @@ import {
   botIsWriting,
   draftProblem,
   isActive,
+  isResolved,
+  isWithBot,
   markPending,
+  mayAskForPerson,
   mergeMessages,
   messageToMarkRead,
   OPEN_POLL_MS,
@@ -45,7 +49,7 @@ function errorOf(err: unknown): { status?: number; code?: string } {
 }
 
 /**
- * Contact support (Control Center release 9): the same conversation as the web app's support panel, on the same
+ * Contact support: the same conversation as the web app's support panel, on the same
  * endpoints. The assistant answers first and a person can take over at any time. A message is sent with a key made
  * on the phone and retried with the same key, so a dropped connection never sends it twice. Nothing is saved to disk.
  */
@@ -73,7 +77,6 @@ export default function SupportScreen() {
   const convRef = useRef<SupportConversation | null>(null);
   const messagesRef = useRef<SupportMessage[]>([]);
   const markedRef = useRef<string | null>(null);
-  const listRef = useRef<FlatList<Row>>(null);
   convRef.current = conversation;
   messagesRef.current = messages;
 
@@ -135,7 +138,7 @@ export default function SupportScreen() {
         setConversation(res.conversation);
         merge([res.message], startedNew);
         setNotice(null);
-        if (useSupportStore.getState().wantPerson && res.conversation.status === 'BOT') {
+        if (useSupportStore.getState().wantPerson && isWithBot(res.conversation)) {
           setWantPerson(false);
           const moved = await supportApi.human(res.conversation.id);
           setConversation(moved.conversation);
@@ -187,11 +190,6 @@ export default function SupportScreen() {
     heardRef.current = messages.at(-1)?.id ?? null;
   }, [messages, loaded, visible]);
 
-  useEffect(() => {
-    const t = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
-    return () => clearTimeout(t);
-  }, [messages.length, pending.length]);
-
   function submit() {
     if (draftProblem(draft)) return;
     const item: PendingMessage = { clientKey: Crypto.randomUUID(), body: draft.trim(), state: 'sending' };
@@ -215,7 +213,7 @@ export default function SupportScreen() {
     }
   }
 
-  const status = conversation?.status ?? null;
+  const isBot = isWithBot(conversation);
   const rows: Row[] = [...messages.map((message) => ({ kind: 'message' as const, message })), ...pending.map((item) => ({ kind: 'pending' as const, item }))];
   const problem = draft.trim() ? draftProblem(draft) : null;
   const canSend = !off && !problem && draft.trim().length > 0;
@@ -257,7 +255,7 @@ export default function SupportScreen() {
   const footer = (
     <View style={styles.footerArea}>
       {botIsWriting(conversation, messages, pending) ? <Muted style={styles.small}>The assistant is writing…</Muted> : null}
-      {status === 'RESOLVED' && conversation && !readOnly ? (
+      {conversation && isResolved(conversation) && !readOnly ? (
         <Card style={styles.resolved}>
           {conversation.rating ? (
             <Muted style={styles.small}>Thanks for rating this conversation.</Muted>
@@ -286,15 +284,13 @@ export default function SupportScreen() {
     <Screen style={styles.screen}>
       <Stack.Screen options={{ title: 'Support' }} />
       <KeyboardAvoider>
-        <FlatList
-          ref={listRef}
-          data={rows}
-          keyExtractor={(row) => (row.kind === 'message' ? row.message.id : row.item.clientKey)}
-          contentContainerStyle={styles.list}
-          ListHeaderComponent={header}
-          ListFooterComponent={footer}
-          keyboardShouldPersistTaps="handled"
-          renderItem={({ item: row }) => {
+        <Thread
+          rows={rows}
+          rowId={(row) => (row.kind === 'message' ? row.message.id : row.item.clientKey)}
+          newest={`${messages.length}|${pending.length}`}
+          header={header}
+          footer={footer}
+          renderRow={(row) => {
             if (row.kind === 'pending') {
               const p = row.item;
               return (
@@ -340,16 +336,16 @@ export default function SupportScreen() {
         ) : (
           <>
             <View style={styles.actions}>
-              {status === null || status === 'BOT' || status === 'RESOLVED' ? (
+              {mayAskForPerson(conversation) ? (
                 <Pressable
                   disabled={busy}
-                  onPress={() => (status === 'BOT' && conversation ? void act(() => supportApi.human(conversation.id)) : setWantPerson(!wantPerson))}
-                  style={[styles.chip, wantPerson && status !== 'BOT' && styles.chipOn]}
+                  onPress={() => (isBot && conversation ? void act(() => supportApi.human(conversation.id)) : setWantPerson(!wantPerson))}
+                  style={[styles.chip, wantPerson && !isBot && styles.chipOn]}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: status !== 'BOT' ? wantPerson : undefined }}
+                  accessibilityState={{ selected: isBot ? undefined : wantPerson }}
                 >
                   <Ionicons name="person-outline" size={14} color={colors.text} />
-                  <Text style={styles.chipText}>{status !== 'BOT' && wantPerson ? 'Your next message goes to a person' : 'Talk to a person'}</Text>
+                  <Text style={styles.chipText}>{!isBot && wantPerson ? 'Your next message goes to a person' : 'Talk to a person'}</Text>
                 </Pressable>
               ) : null}
               {isActive(conversation) && conversation ? (
@@ -441,7 +437,6 @@ function ThumbsRow({ conversationId, messageId, helpful, onRate }: { conversatio
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  list: { padding: spacing.base, gap: spacing.sm },
   intro: { gap: spacing.sm, marginBottom: spacing.sm },
   statusCard: { marginBottom: 0, backgroundColor: colors.primaryLight, borderColor: colors.primaryLight },
   statusText: { color: colors.primaryText, fontSize: typography.size.sm },

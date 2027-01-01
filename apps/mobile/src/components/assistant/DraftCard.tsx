@@ -7,7 +7,7 @@ import { Button, Card } from '@/components/ui';
 import { useDecideDraft, type DecisionInput } from '@/hooks/use-assistant';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { draftGate, draftState, plainText, type AssistantDraft } from '@/lib/assistant';
+import { draftGate, draftState, isDraftOver, plainText, type AssistantDraft } from '@/lib/assistant';
 import { canRetry, confirmKind } from '@/lib/assistant-draft';
 import { fieldKey, fieldsReady, stillAsked, type FieldAnswer } from '@/lib/assistant-fields';
 import { CARD_WORDS } from '@/lib/assistant-words';
@@ -60,7 +60,7 @@ export function DraftCard({ draft, chatId, disabled, listsOff, inReview, unsaved
       const result = await decide.mutateAsync({ chatId, draftId: draft.id, how: action });
       if (result.kind !== 'replied') return;
       AccessibilityInfo.announceForAccessibility(plainText(result.decision.reply));
-      if (result.decision.status === 'COMPLETED' || result.decision.status === 'CANCELLED') onOver?.();
+      if (isDraftOver(result.decision)) onOver?.();
     } catch (err) {
       setNote(draft.id, getApiErrorMessage(err, CARD_WORDS.failed));
     }

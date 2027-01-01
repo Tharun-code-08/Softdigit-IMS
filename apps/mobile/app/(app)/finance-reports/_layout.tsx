@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
 import { colors } from '@/theme';
 
-/** Accounting reports on the phone (mobile 2.2, N2), opened from Accounting › More › Reports. */
+/** Accounting reports, opened from Accounting › More › Reports. They have no page of their own on top. */
 export default function FinanceReportsLayout() {
   return (
     <Stack screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }}>

@@ -2,7 +2,7 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { describeError } from '@/lib/errors';
 import { hrCodeTaken } from '@/lib/hr/hr-code';
-import { describeDoor, doorNews, readHrAccess, setDoor, type HrAccess, type HrCodeChannel, type HrCodeMethod } from '@/lib/hr/hr-door';
+import { describeDoor, doorNews, readHrAccess, setDoor, useHrDoor, type HrAccess, type HrCodeChannel, type HrCodeMethod } from '@/lib/hr/hr-door';
 import { hrIdentity } from '@/lib/hr/who';
 import { useAuthStore } from '@/store/authStore';
 
@@ -31,6 +31,11 @@ export async function askHrAccess(): Promise<HrAccess> {
   if (doorNews() === before) setDoor(answer);
   else describeDoor(answer);
   return answer;
+}
+
+/** After a step that changes how somebody confirms a sign-in: HR can be open behind the page, or closed until this very step. Nothing is asked where HR never was. */
+export function askHrAnew(): void {
+  if (useHrDoor.getState().access) void askHrAccess().catch(() => undefined);
 }
 
 export type HrCodeSent = { phone: string; channel: HrCodeChannel; testCode: string | null };

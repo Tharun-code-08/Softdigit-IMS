@@ -1,56 +1,38 @@
-import { FlatList, RefreshControl, View, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { ListPage } from '@/components/kit/ListPage';
+import { Section, Statuses, Words } from '@/components/kit/Parts';
 import { PermissionGate } from '@/components/PermissionGate';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { Screen } from '@/components/ui';
 import { useFastMovingReport } from '@/hooks/use-reports';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId } from '@/lib/shop-scope';
-import { extractApiError } from '@/lib/envelope';
-import { Badge, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
-import { spacing } from '@/theme';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { shopsShown } from '@/lib/stock-reports';
 
+/** Reports › Stock movement: what left the shelf most in the last 90 days. */
 export default function StockMovementReportScreen() {
-  const user = useAuthStore((s) => s.user);
-  const shopId = defaultShopId(user);
-  const query = useFastMovingReport(shopId || undefined);
+  const { shops, listShopId } = useShopScope();
+  const list = useFastMovingReport(listShopId);
 
   return (
     <PermissionGate permission="report:view">
       <Screen style={styles.screen}>
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message={extractApiError(query.error) ?? 'Could not load stock movement.'} onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={query.data ?? []}
-            keyExtractor={(item, i) => `${item.productCode}-${i}`}
-            refreshControl={
-              <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
-            }
-            ListEmptyComponent={<EmptyState message="No movement in this period." icon="swap-horizontal-outline" />}
-            renderItem={({ item }) => (
-              <Card>
-                <View style={styles.row}>
-                  <Subtitle>{item.productCode}</Subtitle>
-                  {item.isTopVelocity ? <Badge label="FAST" tone="success" /> : null}
-                </View>
-                <Muted>{item.description}</Muted>
-                <View style={styles.metaRow}>
-                  <Muted>{item.totalIssuedQty} issued in the last 90 days</Muted>
-                  <Muted>{item.velocity.toFixed(2)}/day</Muted>
-                </View>
-              </Card>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the stock movement report"
+          part={listShopId}
+          shown={shopsShown(shops, listShopId)}
+          empty={{ icon: 'swap-horizontal-outline', title: 'No movement yet', message: 'Nothing was issued in the last 90 days.' }}
+          renderItem={({ productCode, name, issued, perDay, isFast }) => (
+            <Section>
+              <Words tone="strong">{name || productCode}</Words>
+              <Words tone="muted">{productCode}</Words>
+              <Words>{`${issued} issued in the last 90 days, ${perDay.toFixed(2)} a day`}</Words>
+              <Statuses statuses={isFast ? [{ label: 'Fast', tone: 'success' }] : []} />
+            </Section>
+          )}
+        />
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.xs, flexWrap: 'wrap' },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

@@ -1,175 +1,141 @@
 import { useState } from 'react';
-import { Alert, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { Screen, Title, Button, Card, Muted, Subtitle, Badge, EmptyState, type Tone } from '@/components/ui';
-import { confirmAlert } from '@/components/ConfirmSheet';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { HeadedList } from '@/components/kit/HeadedList';
+import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
+import { SheetText } from '@/components/kit/Sheet';
 import { showToast } from '@/components/Toast';
+import { Button, Muted, Screen } from '@/components/ui';
 import { useQueuedDocuments } from '@/hooks/use-queued-documents';
-import { discardQueued, sendQueuedAgain, settleStuck, syncWarehouseQueue } from '@/lib/warehouse-queue';
-import { useIsOnline } from '@/lib/network';
-import type { OfflineOperation } from '@/lib/offline-queue';
-import { formatDate } from '@/lib/format';
-import { colors, spacing } from '@/theme';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useShops } from '@/hooks/use-shops';
+import { useWholeList } from '@/hooks/use-whole-list';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { useIsOnline } from '@/lib/network';
+import { isUnsent, type OfflineOperation } from '@/lib/offline-queue';
+import { correctionRoute, elsewhereText, inOrder, isReceipt, queuedAbout, queuedAs, queuedProblems, QUEUED_STATUS, queuedTitle, waitingText } from '@/lib/queue-words';
+import { discardQueued, sendQueuedAgain, settleStuck, syncWarehouseQueue } from '@/lib/warehouse-queue';
 
-type Shown = 'fix' | 'waiting' | 'draft' | 'sent' | 'deleted';
+const OFFLINE = 'You are offline. Queued documents will be sent when the connection is back.';
+const CONNECT_FIRST = 'An earlier send got no answer, so this may already be on the server. Connect, then try again.';
+const NO_COMPANY = 'Saved by an earlier version for a shop that is not in this company. Open the company it was made in.';
 
-const LABEL: Record<Shown, { label: string; tone: Tone }> = {
-  fix: { label: 'Needs fixing', tone: 'danger' },
-  waiting: { label: 'Waiting to send', tone: 'warning' },
-  draft: { label: 'Saved as draft', tone: 'warning' },
-  sent: { label: 'Sent', tone: 'success' },
-  deleted: { label: 'Deleted', tone: 'default' },
-};
-// Unfinished work first, in the order it was entered.
-const ORDER: Shown[] = ['fix', 'waiting', 'draft', 'sent', 'deleted'];
+const documentPage = (row: OfflineOperation, id: string) => `${row.path}/${id}` as Href;
 
-function shownAs(row: OfflineOperation): Shown {
-  if (row.discardedAt) return 'deleted';
-  if (row.state === 'conflict') return 'fix';
-  if (row.state === 'pending') return 'waiting';
-  return row.postError ? 'draft' : 'sent';
-}
-
-const isReceipt = (row: OfflineOperation) => row.path === '/goods-receipts';
-
-function describe(row: OfflineOperation): { title: string; detail: string } {
-  const kind = isReceipt(row) ? 'Goods receipt' : 'Goods issue';
-  const payload = row.payload as { items?: unknown[]; supplierName?: string; issueType?: string; issueReason?: string };
-  const lines = Array.isArray(payload.items) ? payload.items.length : 0;
-  const who = payload.supplierName ?? payload.issueType ?? payload.issueReason ?? '';
-  const result = row.result as { data?: { grNumber?: string; giNumber?: string }; grNumber?: string; giNumber?: string } | undefined;
-  const number = row.documentNumber ?? result?.data?.grNumber ?? result?.data?.giNumber ?? result?.grNumber ?? result?.giNumber;
-  return {
-    title: number ? `${kind} ${number}` : kind,
-    detail: [who, `${lines} line${lines === 1 ? '' : 's'}`, row.savedAt ? formatDate(row.savedAt) : ''].filter(Boolean).join(' · '),
-  };
-}
-
-/** The form that corrects a refused document. */
-function correctionPage(row: OfflineOperation): Href {
-  if (!isReceipt(row)) return `/goods-issues/new?queued=${encodeURIComponent(row.id)}` as Href;
-  const order = (row.payload as { purchaseOrderId?: string }).purchaseOrderId;
-  return `/goods-receipts/new?queued=${encodeURIComponent(row.id)}${order ? `&poId=${encodeURIComponent(order)}` : ''}` as Href;
-}
-
-const documentPage = (row: OfflineOperation, id: string): Href => `${row.path}/${id}` as Href;
-
-export default function SyncStatus() {
+/** The receipts and issues that were entered on this phone: what waits, what was refused, and what has been sent. */
+export default function SyncStatusScreen() {
   const online = useIsOnline();
-  const [error, setError] = useState('');
+  const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const query = useQueuedDocuments();
+  const rows = inOrder(query.data?.rows ?? []);
+  const { shops } = useShopScope();
+  // A shop that the person may not act in any more is named too. The server is asked only for that.
+  const { data: listed } = useShops({ enabled: online && rows.some(({ shopId }) => !shops.some(({ id }) => id === shopId)) });
+  const list = useWholeList(query, rows, ({ id }) => id);
+
+  /** The words for a failure stand on top, and the row that was tapped can be far below them. */
+  function fail(text: string) {
+    setProblem(text);
+    showToast(text, 'error', 4000);
+  }
 
   /** Runs one action on the queue, with its words for a failure. */
   async function run(what: string, action: () => Promise<unknown>) {
     setBusy(what);
+    setProblem('');
     try {
-      setError('');
       await action();
-    } catch (err) {
-      setError(online ? getApiErrorMessage(err, 'Sync failed.') : 'You are offline. Queued documents will be sent when the connection is back.');
+    } catch (error) {
+      fail(online ? getApiErrorMessage(error, 'Sync failed.') : OFFLINE);
     } finally {
       await query.refetch();
       setBusy(null);
     }
   }
+  const sync = () => run('sync', syncWarehouseQueue);
 
   /**
    * Before a refused document is changed or deleted: whether the server holds it after all. True when
    * it may be touched.
    */
-  async function free(row: OfflineOperation): Promise<boolean> {
+  async function isFree(row: OfflineOperation): Promise<boolean> {
     try {
       const saved = await settleStuck(row);
       if (!saved) return true;
       showToast('It had been saved after all.');
       router.push(documentPage(row, saved));
     } catch {
-      Alert.alert('Connect first', 'An earlier send got no answer, so this may already be on the server. Connect, then try again.');
+      fail(CONNECT_FIRST);
     }
     return false;
   }
 
   const correct = (row: OfflineOperation) =>
     run(row.id, async () => {
-      if (await free(row)) router.push(correctionPage(row));
+      if (await isFree(row)) router.push(correctionRoute(row) as Href);
     });
 
-  const remove = (row: OfflineOperation) =>
-    confirmAlert('Delete this document?', 'It was not accepted, so nothing was saved. It will not be sent.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () =>
-          void run(row.id, async () => {
-            if (await free(row)) await discardQueued(row.id);
-          }),
-      },
-    ]);
+  async function remove(row: OfflineOperation) {
+    const isSure = await confirmAction({ title: `Delete this ${isReceipt(row) ? 'goods receipt' : 'goods issue'}?`, message: 'It was not accepted, so nothing was saved. It will not be sent.', confirmLabel: 'Delete', tone: 'danger', icon: 'trash-outline' });
+    if (!isSure) return;
+    await run(row.id, async () => {
+      if (await isFree(row)) await discardQueued(row.id);
+    });
+  }
 
-  const rows = [...(query.data?.rows ?? [])].sort((a, b) => ORDER.indexOf(shownAs(a)) - ORDER.indexOf(shownAs(b)));
-  const waiting = rows.filter((row) => row.state !== 'done').length;
-  const elsewhere = query.data?.elsewhere ?? 0;
+  function renderRow(row: OfflineOperation) {
+    const as = queuedAs(row);
+    const { id, documentId, refusal } = row;
+    const isBusy = busy !== null;
+    // An earlier version did not note the company: until the shop is found here, it is left alone.
+    const isKnown = Boolean(row.companyId);
+    return (
+      <Section>
+        <Words tone="strong">{queuedTitle(row)}</Words>
+        <Words tone="muted">{queuedAbout(row, shops, listed)}</Words>
+        <Statuses statuses={[QUEUED_STATUS[as]]} />
+        {queuedProblems(row).map((text) => <SheetText key={text} tone="problem">{text}</SheetText>)}
+        {refusal?.reference ? <Muted>{`Reference: ${refusal.reference}`}</Muted> : null}
+        {!isKnown && isUnsent(row) ? <Muted>{NO_COMPANY}</Muted> : null}
+        {as === 'fix' && isKnown ? (
+          <Buttons>
+            <Button label="Open and correct" size="sm" fullWidth={false} onPress={() => void correct(row)} disabled={isBusy} />
+            <Button label="Send again" variant="secondary" size="sm" fullWidth={false} onPress={() => void run(id, () => sendQueuedAgain(row))} loading={busy === id} disabled={isBusy} />
+            <Button label="Delete" variant="ghost" size="sm" fullWidth={false} onPress={() => void remove(row)} disabled={isBusy} />
+          </Buttons>
+        ) : null}
+        {documentId && as !== 'deleted' ? (
+          <Buttons>
+            <Button label={as === 'draft' ? 'Open the draft' : 'Open'} variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Open ${queuedTitle(row)}`} onPress={() => router.push(documentPage(row, documentId))} />
+          </Buttons>
+        ) : null}
+      </Section>
+    );
+  }
 
+  const elsewhere = elsewhereText(query.data?.elsewhere ?? 0);
   return (
     <Screen style={styles.screen}>
-      <Title>Warehouse sync</Title>
-      <Muted style={styles.summary}>
-        {waiting === 0 ? 'Everything entered on this device for this company has been sent.' : `${waiting} document${waiting === 1 ? '' : 's'} not sent yet.`}
-      </Muted>
-      {elsewhere ? <Muted style={styles.summary}>{`${elsewhere} more ${elsewhere === 1 ? 'is' : 'are'} waiting in another company. Switch to it to send ${elsewhere === 1 ? 'it' : 'them'}.`}</Muted> : null}
-      {error ? <Muted style={styles.error}>{error}</Muted> : null}
-      <Button label="Sync now" onPress={() => void run('sync', syncWarehouseQueue)} loading={busy === 'sync'} disabled={busy !== null} />
-      <FlatList
-        data={rows}
-        keyExtractor={(row) => row.id}
-        refreshControl={<RefreshControl refreshing={busy === 'sync'} onRefresh={() => void run('sync', syncWarehouseQueue)} />}
-        ListEmptyComponent={<EmptyState icon="cloud-done-outline" message="No receipts or issues have been queued on this device." />}
-        renderItem={({ item }) => {
-          const { title, detail } = describe(item);
-          const as = shownAs(item);
-          const reason = as === 'draft' ? item.postError : item.state !== 'done' ? item.error : undefined;
-          const fields = as === 'fix' ? Object.values(item.refusal?.fields ?? {}).filter((message) => message !== reason).slice(0, 5) : [];
-          // An earlier version did not note the company: until the shop is found here, it is left alone.
-          const known = !!item.companyId;
-          return (
-            <Card>
-              <View style={styles.rowHeader}>
-                <Subtitle style={styles.rowTitle}>{title}</Subtitle>
-                <Badge label={LABEL[as].label} tone={LABEL[as].tone} />
-              </View>
-              {detail ? <Muted>{detail}</Muted> : null}
-              {reason ? <Muted style={styles.error}>{reason}</Muted> : null}
-              {fields.map((message) => (
-                <Muted key={message} style={styles.error}>{`• ${message}`}</Muted>
-              ))}
-              {item.refusal?.reference ? <Muted>{`Reference: ${item.refusal.reference}`}</Muted> : null}
-              {!known && item.state !== 'done' ? <Muted>Saved by an earlier version for a shop that is not in this company. Open the company it was made in.</Muted> : null}
-              {as === 'fix' && known ? (
-                <View style={styles.actions}>
-                  <Button label="Open and correct" size="sm" onPress={() => void correct(item)} disabled={busy !== null} />
-                  <Button label="Send again" variant="secondary" size="sm" onPress={() => void run(item.id, () => sendQueuedAgain(item))} loading={busy === item.id} disabled={busy !== null} />
-                  <Button label="Delete" variant="ghost" size="sm" onPress={() => remove(item)} disabled={busy !== null} />
-                </View>
-              ) : null}
-              {item.documentId && as !== 'deleted' ? (
-                <Button label={as === 'draft' ? 'Open the draft' : 'Open'} variant="ghost" size="sm" onPress={() => router.push(documentPage(item, item.documentId!))} />
-              ) : null}
-            </Card>
-          );
-        }}
+      <HeadedList
+        list={list}
+        about="what waits on this phone"
+        readAgain={['warehouse-sync']}
+        onPull={sync}
+        empty={{ icon: 'cloud-done-outline', message: 'No receipts or issues have been queued on this device.' }}
+        renderItem={renderRow}
+        head={
+          <>
+            <Words>{waitingText(rows.filter(isUnsent).length)}</Words>
+            {elsewhere ? <Muted>{elsewhere}</Muted> : null}
+            {problem ? <SheetText tone="problem">{problem}</SheetText> : null}
+            <Button label="Sync now" icon="sync" onPress={() => void sync()} loading={busy === 'sync'} disabled={busy !== null} />
+          </>
+        }
       />
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  summary: { marginBottom: spacing.sm },
-  error: { color: colors.danger, marginVertical: spacing.xs },
-  rowHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-  rowTitle: { flex: 1 },
-  actions: { gap: spacing.xs, marginTop: spacing.sm },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

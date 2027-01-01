@@ -1,80 +1,68 @@
-import { Alert, FlatList, RefreshControl } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { router, Stack, type Href } from 'expo-router';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Section, Statuses, Words } from '@/components/kit/Parts';
+import { TopButton } from '@/components/kit/TopButton';
 import { PermissionGate } from '@/components/PermissionGate';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { useAlerts, useMarkAlertRead, useRunAlertChecks } from '@/hooks/use-alerts';
-import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
 import { showToast } from '@/components/Toast';
+import { Screen } from '@/components/ui';
+import { useAlerts, useMarkAlertRead, useRunAlertChecks } from '@/hooks/use-alerts';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useWholeList } from '@/hooks/use-whole-list';
+import { alertRows, alertStatus, checkedText, type AlertEvent } from '@/lib/alerts';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { stampText } from '@/lib/kit/clock';
+import { recordRoute } from '@/lib/notification-rules';
 
+/** What the server's checks have found: low stock, late purchase orders and the like. Opening one marks it as read. */
 export default function AlertsScreen() {
-  const user = useAuthStore((s) => s.user);
+  const isReadOnly = useReadOnlyPlan();
+  const { shops, listShopId, across } = useShopScope();
   const query = useAlerts();
   const markRead = useMarkAlertRead();
-  const runChecks = useRunAlertChecks();
-  const canRun = hasPermission(user, 'report:view');
+  const checks = useRunAlertChecks();
+  const list = useWholeList(query, alertRows(query.data ?? [], listShopId), ({ id }) => id);
 
-  const sorted = [...(query.data ?? [])].sort((a, b) => {
-    if (a.isRead !== b.isRead) return a.isRead ? 1 : -1;
-    return new Date(b.triggeredAt).getTime() - new Date(a.triggeredAt).getTime();
-  });
+  const check = () =>
+    checks.mutate(undefined, {
+      onSuccess: (generated) => showToast(checkedText(generated), generated > 0 ? 'success' : 'info'),
+      onError: (error) => showToast(getApiErrorMessage(error, 'The checks could not be run. Try again.'), 'error', 4000),
+    });
 
-  async function onRunChecks() {
-    try {
-      const result = await runChecks.mutateAsync();
-      showToast(result.generated ? `${result.generated} new alert${result.generated === 1 ? '' : 's'}` : 'Checks complete. No new alerts.', result.generated ? 'success' : 'info');
-    } catch (err) {
-      Alert.alert('Checks not run', getApiErrorMessage(err));
-    }
+  function open(alert: AlertEvent, route: string | null) {
+    if (!alert.isRead && !isReadOnly) markRead.mutate(alert.id, { onError: (error) => (route ? undefined : showToast(getApiErrorMessage(error), 'error')) });
+    if (route) router.push(route as Href);
   }
 
   return (
     <PermissionGate permission="report:view">
-      <Screen style={{ paddingBottom: 0 }}>
-        {canRun ? (
-          <Button
-            label="Run low-stock checks"
-            variant="secondary"
-            onPress={onRunChecks}
-            loading={runChecks.isPending}
-          />
-        ) : null}
-        <FlatList
-          data={sorted}
-          keyExtractor={(item) => item.id}
-          refreshControl={
-            <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
-          }
-          ListEmptyComponent={
-            query.isLoading ? (
-              <ListSkeleton />
-            ) : query.isError ? (
-              <ErrorState message="Could not load alerts." onRetry={() => query.refetch()} />
-            ) : (
-              <EmptyState message="No alerts." />
-            )
-          }
-          renderItem={({ item }) => (
-            <ListRow
-              title={item.title}
-              subtitle={item.message}
-              right={
-                <Badge
-                  label={item.isRead ? 'Read' : item.severity}
-                  tone={item.isRead ? 'default' : 'warning'}
-                />
-              }
-              onPress={
-                item.isRead
-                  ? undefined
-                  : () => markRead.mutate(item.id)
-              }
-            />
-          )}
+      <Screen style={styles.screen}>
+        <Stack.Screen options={{ headerRight: isReadOnly ? undefined : () => <TopButton label={checks.isPending ? 'Checking…' : 'Check now'} icon="refresh" onPress={() => (checks.isPending ? undefined : check())} /> }} />
+        <ListPage
+          list={list}
+          about="the alerts"
+          part={listShopId}
+          empty={{ icon: 'checkmark-circle-outline', title: 'No alerts', message: 'Products below their minimum stock show up here, and purchase orders that are late.' }}
+          renderItem={(alert) => {
+            const { title, message, triggeredAt, shopId, referenceType, referenceId, isRead } = alert;
+            const shop = across && shops.length > 1 ? shops.find(({ id }) => id === shopId)?.shopName : undefined;
+            const about = [message, [stampText(triggeredAt), shop].filter(Boolean).join(' · ')].join('\n');
+            const route = recordRoute(referenceType, referenceId);
+            if (route !== null || (!isRead && !isReadOnly)) return <OpenCard title={title} about={about} statuses={[alertStatus(alert)]} hint={route ? 'Opens what it is about' : 'Marks it as read'} onPress={() => open(alert, route)} />;
+            return (
+              <Section>
+                <Words tone="strong">{title}</Words>
+                <Words tone="muted">{about}</Words>
+                <Statuses statuses={[alertStatus(alert)]} />
+              </Section>
+            );
+          }}
         />
       </Screen>
     </PermissionGate>
   );
 }
+
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

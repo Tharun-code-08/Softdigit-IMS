@@ -1,86 +1,83 @@
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { Button, Card, Input, Muted, Screen, Subtitle, colors, KeyboardAvoider } from '@/components/ui';
-import { confirmAlert } from '@/components/ConfirmSheet';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { FormSection } from '@/components/FormSection';
+import { TextField } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
+import { RefusalText } from '@/components/RefusalText';
+import { Button, Muted } from '@/components/ui';
+import { askToLeave, useLeaveGuard } from '@/hooks/use-leave-guard';
+import { useTyped } from '@/hooks/use-typed';
+import { passwordChangeProblems, PASSWORD_HELP } from '@/lib/auth/invite-rules';
+import { describeError, type Refusal } from '@/lib/errors';
+import { leaveQuestion } from '@/lib/kit/leave-rules';
+import { marksOf } from '@/lib/kit/marks';
 import { changePassword } from '@/lib/session';
-import { newPasswordProblem, PASSWORD_HELP } from '@/lib/auth/invite-rules';
-import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
-import { spacing } from '@/theme';
+
+const EMPTY = { current: '', next: '', again: '' };
+const NAMES = { currentPassword: 'current', newPassword: 'next' };
 
 /**
- * Settings › Security › Password (mobile roadmap P11). Changing it asks "Confirm it's you" first
- * and then signs every device out, this phone too. An account made with Google has no password it
- * knows: it sets one with the emailed-code reset.
+ * Settings › Security › Password. Changing it asks "Confirm it's you" first and then signs every device out, this phone too. An account
+ * made with Google has no password: it sets one with a code by email. Nothing that is typed here is ever kept on the phone, so this is
+ * no form of hooks/use-create-form.
  */
 export default function PasswordScreen() {
   const email = useAuthStore((s) => s.user?.email ?? '');
-  const [current, setCurrent] = useState('');
-  const [next, setNext] = useState('');
-  const [again, setAgain] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const form = useTyped(() => EMPTY);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [isSending, setSending] = useState(false);
+  const question = leaveQuestion({ isTyped: form.isChanged, stage: isSending ? 'sending' : 'open', keepsDraft: false, keepsSent: false });
+  const letGo = useLeaveGuard(question, () => askToLeave(question, () => undefined));
 
-  function submit() {
-    const problem = current ? newPasswordProblem(next, again) : 'Enter your current password.';
-    if (problem) {
-      setError(problem);
-      return;
+  async function submit() {
+    setRefusal(null);
+    const wrong = passwordChangeProblems(form.values);
+    if (Object.keys(wrong).length > 0) return form.mark(wrong);
+    const isSure = await confirmAction({
+      title: 'Change your password?',
+      message: 'Every device is signed out, this phone too. Then you sign in with the new password.',
+      confirmLabel: 'Change password',
+      icon: 'key-outline',
+    });
+    if (!isSure) return;
+    setSending(true);
+    try {
+      const { current, next } = form.values;
+      await changePassword(current, next);
+      letGo();
+      router.replace('/' as Href);
+    } catch (error) {
+      const why = describeError(error, 'That did not work. Check your current password.');
+      setRefusal(why);
+      form.mark(marksOf(why.fields, { names: NAMES, fields: Object.keys(EMPTY) }).marks);
+    } finally {
+      setSending(false);
     }
-    confirmAlert('Change your password?', 'Every device is signed out, this phone too. Then you sign in with the new password.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Change password',
-        onPress: async () => {
-          setError(null);
-          setBusy(true);
-          try {
-            await changePassword(current, next);
-            router.replace('/' as Href);
-          } catch (err) {
-            setError(getApiErrorMessage(err, 'That did not work. Check your current password.'));
-          } finally {
-            setBusy(false);
-          }
-        },
-      },
-    ]);
   }
 
+  const field = (name: keyof typeof EMPTY) => ({ ...form.field(name), disabled: isSending, secureToggle: true });
   return (
-    <Screen>
-      <KeyboardAvoider>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <Subtitle>Change password</Subtitle>
-          <Card style={styles.card}>
-            <Input testID="password-current" label="Current password" placeholder="Current password" secureToggle autoComplete="password" textContentType="password" value={current} onChangeText={setCurrent} />
-            <Input testID="password-new" label="New password" placeholder="New password" secureToggle autoComplete="new-password" textContentType="newPassword" value={next} onChangeText={setNext} />
-            <Input testID="password-again" label="New password again" placeholder="New password again" secureToggle autoComplete="new-password" textContentType="newPassword" value={again} onChangeText={setAgain} />
-            <Muted style={styles.help}>{PASSWORD_HELP}</Muted>
-            {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-            <Button label="Change password" size="lg" loading={busy} onPress={submit} />
-          </Card>
-
-          {/* The code goes by email: an account made with a number has none to send it to. */}
-          {email ? (
-            <>
-              <Subtitle>No password yet?</Subtitle>
-              <Card style={styles.card}>
-                <Muted>If you made your account with Google or your number, set a password with a code sent to {email}.</Muted>
-                <Button label="Set a password by email" variant="secondary" onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email } } as never)} />
-              </Card>
-            </>
-          ) : null}
-        </ScrollView>
-      </KeyboardAvoider>
-    </Screen>
+    <FormPage
+      form={form}
+      foot={
+        <>
+          <RefusalText refusal={refusal} />
+          <Button label="Change password" loading={isSending} onPress={() => void submit()} />
+        </>
+      }
+    >
+      <TextField testID="password-current" label="Current password" {...field('current')} autoComplete="password" textContentType="password" />
+      <TextField testID="password-new" label="New password" hint={PASSWORD_HELP} {...field('next')} autoComplete="new-password" textContentType="newPassword" />
+      <TextField testID="password-again" label="New password again" {...field('again')} autoComplete="new-password" textContentType="newPassword" />
+      {/* The code goes by email: an account made with a number has none to send it to. */}
+      {email ? (
+        <FormSection title="No password yet?">
+          <Muted>{`If you made your account with Google or your number, set a password with a code sent to ${email}.`}</Muted>
+          <Button label="Set a password by email" variant="secondary" disabled={isSending} onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email } } as never)} />
+        </FormSection>
+      ) : null}
+    </FormPage>
   );
 }
-
-const styles = StyleSheet.create({
-  body: { gap: spacing.md, paddingBottom: spacing.xl },
-  card: { gap: spacing.sm },
-  help: { fontSize: 13 },
-  error: { color: colors.dangerSolid, fontSize: 14 },
-});

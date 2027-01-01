@@ -1,188 +1,99 @@
-import { useState, useEffect } from 'react';
-import { ScrollView, View, Alert, RefreshControl, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { Screen, Card, Muted, Button, Badge } from '@/components/ui';
-import { DetailField } from '@/components/DetailField';
-import { ErrorState } from '@/components/ErrorState';
-import { colors, spacing } from '@/theme';
-import { getActiveDevices, revokeDevice, logoutAllDevices, type RegisteredDevice } from '@/lib/device-info';
+import { useState } from 'react';
+import { StyleSheet } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { HeadedList } from '@/components/kit/HeadedList';
+import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
 import { showToast } from '@/components/Toast';
-import { confirmAlert } from '@/components/ConfirmSheet';
+import { Button, Muted, Screen } from '@/components/ui';
+import { useWholeList } from '@/hooks/use-whole-list';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { getActiveDevices, logoutAllDevices, revokeDevice, type RegisteredDevice } from '@/lib/device-info';
+import { humanizeCode } from '@/lib/format';
+import { stampText } from '@/lib/kit/clock';
+import { useAuthStore } from '@/store/authStore';
 
-export default function ActiveDevicesScreen() {
-  const [devices, setDevices] = useState<RegisteredDevice[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadFailed, setLoadFailed] = useState(false);
+const idOf = ({ id }: RegisteredDevice) => id;
+const aboutOf = ({ platform, osVersion }: RegisteredDevice) => [humanizeCode(platform), osVersion].filter(Boolean).join(' ');
+/** An older server can leave out when a phone was last used. */
+const usedText = ({ lastLoginAt }: RegisteredDevice) => (Number.isNaN(Date.parse(lastLoginAt)) ? null : `Last used ${stampText(lastLoginAt)}`);
 
-  useEffect(() => {
-    loadDevices();
-  }, []);
+/** Settings › Security › Notification devices: the phones that get notifications for this account. */
+export default function NotificationDevicesScreen() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const devicesKey = ['notification-devices', userId];
+  const query = useQuery({ queryKey: devicesKey, queryFn: getActiveDevices, staleTime: 0 });
+  const list = useWholeList(query, query.data ?? [], idOf);
+  /** The phone, or 'all', that something is done with. */
+  const [busy, setBusy] = useState<string | null>(null);
 
-  async function loadDevices() {
+  async function run(what: string, action: () => Promise<void>, done: string, failed: string) {
+    setBusy(what);
     try {
-      const devs = await getActiveDevices();
-      setDevices(devs);
-      setLoadFailed(false);
-    } catch {
-      setLoadFailed(true);
+      await action();
+      showToast(done);
+    } catch (error) {
+      showToast(getApiErrorMessage(error, failed), 'error', 4000);
     } finally {
-      setLoading(false);
+      // Also after a failure: a part of the phones can be signed out already.
+      await query.refetch();
+      setBusy(null);
     }
   }
 
-  async function onRefresh() {
-    setRefreshing(true);
-    await loadDevices();
-    setRefreshing(false);
+  async function stop({ id, deviceId, deviceName }: RegisteredDevice) {
+    const isSure = await confirmAction({
+      title: `Stop notifications on ${deviceName}?`,
+      message: 'It stays signed in. To sign it out, use Settings › Security.',
+      confirmLabel: 'Stop notifications',
+      tone: 'danger',
+      icon: 'notifications-off-outline',
+    });
+    if (isSure) await run(id, () => revokeDevice(deviceId), 'Notifications stopped for that phone', 'Could not stop notifications for that phone. Try again.');
   }
 
-  async function onRevokeDevice(device: RegisteredDevice) {
-    if (device.isCurrent) {
-      Alert.alert('This phone', 'To stop notifications on this phone, turn them off in Settings › Notifications.');
-      return;
-    }
-
-    confirmAlert(
-      'Stop notifications',
-      `${device.deviceName} stops getting notifications for this account. It stays signed in: to sign it out, use Settings › Security.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Stop',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await revokeDevice(device.deviceId);
-              await loadDevices();
-              showToast('Notifications stopped for that phone');
-            } catch {
-              Alert.alert('Not stopped', 'Could not stop notifications for that phone. Try again.');
-            }
-          },
-        },
-      ]
-    );
-  }
-
-  async function onLogoutAll() {
-    confirmAlert(
-      'Logout from all devices',
-      'You will be logged out from all devices except this one. Continue?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Logout all',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await logoutAllDevices();
-              await loadDevices();
-              showToast('Signed out of all other devices');
-            } catch {
-              Alert.alert('Not signed out', 'Could not sign out the other devices. Try again.');
-            }
-          },
-        },
-      ]
-    );
+  async function signOutOthers() {
+    const isSure = await confirmAction({
+      title: 'Sign out everywhere else?',
+      message: 'Every other phone, browser and computer is signed out. This phone stays signed in.',
+      confirmLabel: 'Sign out',
+      tone: 'danger',
+      icon: 'log-out-outline',
+    });
+    if (isSure) await run('all', logoutAllDevices, 'Signed out everywhere else', 'Could not sign out the other devices. Try again.');
   }
 
   return (
-    <Screen>
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
-        <Muted style={{ marginBottom: spacing.lg }}>
-          Phones that get notifications for your account. To sign a phone out, use Settings › Security.
-        </Muted>
-
-        {loading ? (
-          <Card>
-            <Muted>Loading devices…</Muted>
-          </Card>
-        ) : loadFailed ? (
-          <ErrorState message="Could not load active devices." onRetry={loadDevices} />
-        ) : devices.length === 0 ? (
-          <Card>
-            <Muted>
-              No devices are registered yet. A phone appears here after it has been signed in
-              to the app.
-            </Muted>
-          </Card>
-        ) : (
-          <>
-            {devices.map((device) => (
-              <Card key={device.id} style={device.isCurrent ? styles.currentDevice : undefined}>
-                <View style={styles.deviceHeader}>
-                  <View style={styles.deviceInfo}>
-                    <Ionicons
-                      name={
-                        device.platform.toLowerCase().includes('ios')
-                          ? 'phone-portrait-outline'
-                          : 'phone-portrait-outline'
-                      }
-                      size={24}
-                      color={colors.primary}
-                    />
-                    <View style={styles.deviceText}>
-                      <DetailField label="Device" value={device.deviceName} />
-                      {device.isCurrent ? (
-                        <Badge label="Current device" tone="primary" />
-                      ) : (
-                        <Muted style={{ fontSize: 12 }}>
-                          Last login: {new Date(device.lastLoginAt).toLocaleDateString()}
-                        </Muted>
-                      )}
-                    </View>
-                  </View>
-                </View>
-                <DetailField label="Platform" value={device.platform} />
-                <DetailField label="OS Version" value={device.osVersion} />
-                {!device.isCurrent && (
-                  <Button
-                    label="Stop notifications"
-                    variant="secondary"
-                    onPress={() => onRevokeDevice(device)}
-                  />
-                )}
-              </Card>
-            ))}
-
-            {devices.length > 1 && (
-              <View style={styles.actions}>
-                <Button
-                  label="Logout from all other devices"
-                  variant="secondary"
-                  onPress={onLogoutAll}
-                />
-              </View>
-            )}
-          </>
-        )}
-      </ScrollView>
+    <Screen style={styles.screen}>
+      <HeadedList
+        list={list}
+        about="the phones"
+        readAgain={devicesKey}
+        empty={{ icon: 'phone-portrait-outline', message: 'No phones are registered yet. A phone appears here after it has been signed in to the app.' }}
+        head={<Muted>Phones that get notifications for your account. To sign a phone out, use Settings › Security.</Muted>}
+        foot={list.rows.length > 1 ? <Button label="Sign out everywhere else" variant="secondary" onPress={() => void signOutOthers()} loading={busy === 'all'} disabled={busy !== null} /> : null}
+        renderItem={(device) => {
+          const used = usedText(device);
+          return (
+            <Section>
+              <Words tone="strong">{device.deviceName}</Words>
+              <Words tone="muted">{[aboutOf(device), used].filter(Boolean).join(' · ')}</Words>
+              {device.isCurrent ? (
+                <>
+                  <Statuses statuses={[{ label: 'This phone', tone: 'primary' }]} />
+                  <Muted>To get fewer notifications here, use Settings › Notifications.</Muted>
+                </>
+              ) : (
+                <Buttons>
+                  <Button label="Stop notifications" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Stop notifications on ${device.deviceName}`} onPress={() => void stop(device)} loading={busy === device.id} disabled={busy !== null} />
+                </Buttons>
+              )}
+            </Section>
+          );
+        }}
+      />
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  currentDevice: {
-    borderColor: colors.primary,
-    borderWidth: 1.5,
-  },
-  deviceHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: spacing.md,
-  },
-  deviceInfo: {
-    flexDirection: 'row',
-    gap: spacing.md,
-    flex: 1,
-  },
-  deviceText: {
-    flex: 1,
-  },
-  actions: {
-    marginTop: spacing.lg,
-  },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

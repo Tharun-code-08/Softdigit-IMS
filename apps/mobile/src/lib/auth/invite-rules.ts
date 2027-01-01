@@ -1,5 +1,5 @@
 /**
- * Invitation rules in the phone app (mobile roadmap P8), with no React Native imports so they run
+ * Invitation rules in the phone app, with no React Native imports so they run
  * in Node tests. The server decides everything (valid, once, for that email, seats); these only
  * pick the screen and keep obviously wrong input off the network.
  */
@@ -39,12 +39,23 @@ export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 72;
 export const PASSWORD_HELP = `At least ${PASSWORD_MIN_LENGTH} characters, with a letter, a number and a symbol.`;
 
+const NOT_THE_SAME = 'The two passwords are not the same.';
 export function newPasswordProblem(password: string, confirm: string): string | null {
   if (password.length < PASSWORD_MIN_LENGTH) return `Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`;
   if (password.length > PASSWORD_MAX_LENGTH) return `Password must be at most ${PASSWORD_MAX_LENGTH} characters long.`;
   if (!/[A-Za-z]/.test(password) || !/\d/.test(password) || !/[^A-Za-z0-9]/.test(password)) {
     return 'Password must include at least one letter, one number, and one symbol.';
   }
-  if (password !== confirm) return 'The two passwords are not the same.';
+  if (password !== confirm) return NOT_THE_SAME;
   return null;
+}
+
+/** What is wrong on the page that changes the password, by its fields. */
+export function passwordChangeProblems({ current, next, again }: { current: string; next: string; again: string }): Record<string, string> {
+  const wrong = newPasswordProblem(next, next);
+  return {
+    ...(current ? {} : { current: 'Enter your current password.' }),
+    ...(wrong ? { next: wrong } : {}),
+    ...(next === again ? {} : { again: NOT_THE_SAME }),
+  };
 }

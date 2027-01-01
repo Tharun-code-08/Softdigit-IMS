@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  afterSending,
   latestTime,
   mobileProblem,
   onItsWay,
@@ -53,6 +54,13 @@ describe('a document on WhatsApp', () => {
     expect(reasonOf(row({ status: 'FAILED', lastError: 'No such number' }))).toBe('No such number');
     expect(statusWords('DELIVERED')).toBe('Delivered');
     expect(statusWords('SOMETHING')).toBe('Not known');
+  });
+
+  it('says that a send was left out, and else which one is on its way', () => {
+    expect(afterSending(row({ id: 'w1', status: 'QUEUED' }))).toEqual({ text: 'Sending on WhatsApp', isProblem: false, sent: 'w1' });
+    expect(afterSending(row({ status: 'SKIPPED', lastError: 'The customer said no' }))).toEqual({ text: 'The customer said no', isProblem: true });
+    expect(afterSending(row({ status: 'SKIPPED' })).text).toBe('Not sent');
+    expect(afterSending(null)).toMatchObject({ isProblem: false, sent: undefined });
   });
 
   it('takes a typed number only for a walk-in buyer’s bill', () => {

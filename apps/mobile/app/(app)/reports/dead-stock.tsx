@@ -1,71 +1,50 @@
-import { FlatList, RefreshControl, View, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { FoldedRow, ListPage } from '@/components/kit/ListPage';
 import { PermissionGate } from '@/components/PermissionGate';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { useDeadStockReport, type DeadStockItem } from '@/hooks/use-reports';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId } from '@/lib/shop-scope';
-import { extractApiError } from '@/lib/envelope';
-import { Badge, Card, EmptyState, KpiTile, Muted, Screen, Subtitle } from '@/components/ui';
+import { ReportTiles } from '@/components/ReportTiles';
+import { Screen } from '@/components/ui';
+import { useOpenProduct } from '@/hooks/use-open-product';
+import { useDeadStockReport } from '@/hooks/use-reports';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { formatCurrency } from '@/lib/format';
-import { spacing } from '@/theme';
+import { deadStockAdvice, severityOf, shopsShown } from '@/lib/stock-reports';
 
-function severityTone(s: DeadStockItem['severity']) {
-  return s === 'CRITICAL' ? 'danger' : s === 'HIGH' ? 'warning' : 'default';
-}
-
+/** Reports › Dead stock: products that have not moved for 90 days, and the money tied up in them. */
 export default function DeadStockReportScreen() {
-  const user = useAuthStore((s) => s.user);
-  const shopId = defaultShopId(user);
-  const query = useDeadStockReport(shopId || undefined);
-  const summary = query.data?.summary;
+  const { shops, listShopId } = useShopScope();
+  const openProduct = useOpenProduct();
+  const list = useDeadStockReport(listShopId);
+  const sums = list.first?.summary;
 
   return (
     <PermissionGate permission="report:view">
       <Screen style={styles.screen}>
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message={extractApiError(query.error) ?? 'Could not load dead stock.'} onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={query.data?.items ?? []}
-            keyExtractor={(item) => item.productId}
-            refreshControl={
-              <RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />
-            }
-            ListHeaderComponent={
-              summary ? (
-                <View style={styles.kpis}>
-                  <KpiTile label="Dead items" value={summary.totalDeadItems} />
-                  <KpiTile label="Value stuck" value={formatCurrency(summary.totalDeadValue)} />
-                </View>
-              ) : undefined
-            }
-            ListEmptyComponent={<EmptyState message="No dead stock 🎉" icon="checkmark-circle-outline" />}
-            renderItem={({ item }) => (
-              <Card>
-                <View style={styles.row}>
-                  <Subtitle>{item.productCode}</Subtitle>
-                  <Badge label={item.severity} tone={severityTone(item.severity)} />
-                </View>
-                <Muted>{item.name}</Muted>
-                <View style={styles.metaRow}>
-                  <Muted>{formatCurrency(item.stockValue)} stuck</Muted>
-                  <Muted>{item.daysUnsold}d unsold · {item.currentStock} in stock</Muted>
-                </View>
-              </Card>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the dead stock report"
+          part={listShopId}
+          shown={shopsShown(shops, listShopId)}
+          empty={{ icon: 'checkmark-circle-outline', title: 'No dead stock', message: 'Nothing has gone unsold for 90 days.' }}
+          header={sums ? <ReportTiles tiles={[{ label: 'Items', value: sums.items }, { label: 'Money tied up', value: formatCurrency(sums.value) }]} /> : undefined}
+          renderItem={({ productId, productCode, name, category, supplier, currentStock, stockValue, daysUnsold, severity, recommendation }) => (
+            <FoldedRow
+              title={name || productCode}
+              text={`${formatCurrency(stockValue)} tied up, ${daysUnsold} days unsold`}
+              statuses={[severityOf(severity)]}
+              facts={[
+                { label: 'Code', value: productCode },
+                { label: 'Category', value: category },
+                { label: 'Supplier', value: supplier },
+                { label: 'Stock qty', value: currentStock },
+                { label: 'Recommendation', value: deadStockAdvice(recommendation) },
+              ]}
+              open={openProduct(productId)}
+            />
+          )}
+        />
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  kpis: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  metaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.xs, flexWrap: 'wrap' },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

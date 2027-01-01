@@ -7,6 +7,7 @@ import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { describeError } from '@/lib/errors';
 import { hasPermission } from '@/lib/permissions';
 import {
+  afterSending,
   latestTime,
   mobileProblem,
   onItsWay,
@@ -17,6 +18,7 @@ import {
   takesMobile,
   tickOf,
   WHATSAPP_WORDS,
+  type SendOutcome,
   type Tick,
   type WhatsAppKind,
 } from '@/lib/whatsapp-send';
@@ -33,9 +35,6 @@ const TICKS: Record<Tick, { name: keyof typeof Ionicons.glyphMap; color: string 
 };
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-
-/** What the last tap came to. `sent`: the send it is about, whose own line says how it goes on once it has left. */
-type Said = { text: string; isProblem: boolean; sent?: string };
 
 /**
  * A document's sends on WhatsApp: each with its ticks or why it did not go, a button to send it now or again, and the
@@ -73,7 +72,7 @@ export function WhatsAppSend({
   const send = useSendWhatsApp(kind, documentId);
   const [mobile, setMobile] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
-  const [said, setSaid] = useState<Said | null>(null);
+  const [said, setSaid] = useState<SendOutcome | null>(null);
 
   const data = query.data;
   if (panelHidden(data) || !data) return null;
@@ -100,10 +99,7 @@ export function WhatsAppSend({
     if (before && !(await before())) return;
     setSaid(null);
     send.mutate(typed && mobile.trim() ? mobile.trim() : undefined, {
-      onSuccess: (row) => {
-        const isSkipped = row?.status === 'SKIPPED';
-        setSaid(isSkipped ? { text: row.lastError ?? statusWords(row.status), isProblem: true } : { text: WHATSAPP_WORDS.queued, isProblem: false, sent: row?.id });
-      },
+      onSuccess: (row) => setSaid(afterSending(row)),
       onError: (err) => {
         const refusal = describeError(err);
         const isUnknown = refusal.noAnswer || (refusal.status ?? 0) >= 500;
@@ -120,7 +116,8 @@ export function WhatsAppSend({
         <Muted>{WHATSAPP_WORDS.notYet}</Muted>
       ) : (
         data.history.map((row) => {
-          const tick = TICKS[tickOf(row.status)];
+          const reached = tickOf(row.status);
+          const tick = TICKS[reached];
           const reason = reasonOf(row);
           return (
             <View key={row.id} style={styles.row}>
@@ -128,7 +125,7 @@ export function WhatsAppSend({
               <View style={styles.rowText}>
                 <Text style={styles.line}>{`${statusWords(row.status)} · ${when(latestTime(row))}`}</Text>
                 <Muted>{row.recipient ?? WHATSAPP_WORDS.noNumber}</Muted>
-                {reason ? <Muted style={row.status === 'FAILED' ? styles.failed : undefined}>{reason}</Muted> : null}
+                {reason ? <Muted style={reached === 'failed' ? styles.failed : undefined}>{reason}</Muted> : null}
               </View>
             </View>
           );

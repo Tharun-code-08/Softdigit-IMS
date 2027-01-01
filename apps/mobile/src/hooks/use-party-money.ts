@@ -15,7 +15,7 @@ export function useMoney(): (value: string | number | null | undefined) => strin
   return (value) => formatMoney(value ?? 0, currency);
 }
 
-/** A customer's or supplier's money panel from the server (mobile 2.2, N1). */
+/** A customer's or supplier's money panel from the server. */
 export function usePartyFinance(type: PartyType, id: string) {
   const mayRead = useAuthStore((state) => hasPermission(state.user, 'shop:read'));
   return useQuery({

@@ -5,8 +5,8 @@ import type { TreeNode } from '@/lib/report-rules';
 import { colors, spacing, typography } from '@/theme';
 
 /**
- * A report section's account groups (mobile 2.2, N2): each group opens to show what is inside it,
- * down to the accounts. The account's own ledger stays on the website (approved choice 2).
+ * A report section's account groups: each group opens to show what is inside it,
+ * down to the accounts. The account's own ledger stays on the website.
  */
 export function AccountTree({ nodes, money }: { nodes: TreeNode[]; money: (v: string) => string }) {
   return (

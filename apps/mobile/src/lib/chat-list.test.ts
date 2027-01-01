@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatMessage, ChatSummary } from './assistant';
-import { addOlder, chatListRows, dayHeading, withOlder } from './chat-list';
+import { addOlder, chatListRows, dayHeading, readChatPage, withOlder } from './chat-list';
 
 // 2 January 2027, 09:00 in India.
 const NOW = Date.parse('2027-01-02T03:30:00.000Z');
@@ -19,6 +19,19 @@ describe('saved chats by day', () => {
   it('puts a heading where the day changes and lists a chat once', () => {
     const rows = chatListRows([chat('a', '2027-01-02T02:00:00.000Z'), chat('b', '2027-01-01T02:00:00.000Z'), chat('b', '2027-01-01T02:00:00.000Z'), chat('c', '2027-01-01T01:00:00.000Z')], NOW);
     expect(rows.map((row) => (row.kind === 'day' ? row.label : row.chat.id))).toEqual(['Today', 'a', 'Yesterday', 'b', 'c']);
+  });
+});
+
+describe('a page of saved chats', () => {
+  const chats = [chat('a', '2027-01-02T02:00:00.000Z')];
+
+  it('is followed by its cursor until there is none', () => {
+    expect(readChatPage({ success: true, data: { chats, nextCursor: 'c1', waitingDraft: null } })).toEqual({ items: chats, next: 'c1', total: null });
+    expect(readChatPage({ success: true, data: { chats, nextCursor: null } }).next).toBeNull();
+  });
+
+  it('is empty for an answer that is none', () => {
+    for (const nothing of [null, undefined, { data: null }, { data: {} }]) expect(readChatPage(nothing)).toEqual({ items: [], next: null, total: null });
   });
 });
 

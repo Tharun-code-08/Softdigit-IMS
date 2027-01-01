@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { usePagedList } from '@/hooks/use-paged-list';
 import type { StoredFields } from '@/lib/company-fields';
@@ -6,7 +6,7 @@ import { QUERY_STALE_TIME } from '@/lib/constants';
 import { toInvoicePayments, type InvoicePayment } from '@/lib/documents/invoice-payments';
 import { toEinvoice, type EinvoiceSummary } from '@/lib/einvoice';
 import { unwrapData } from '@/lib/envelope';
-import { fetchPage, num } from '@/lib/fetch-page';
+import { num } from '@/lib/fetch-page';
 import { documentStatus } from '@/lib/kit/document-status';
 import type { Status } from '@/lib/kit/status';
 import { invoiceKeys } from '@/lib/query-keys';
@@ -42,7 +42,7 @@ export type Invoice = {
   updatedAt?: string;
   /** Detail only: its receipts, also the reversed ones. */
   payments: InvoicePayment[];
-  /** Detail only (mobile 2.4): the lines as saved, and credit notes against the invoice. */
+  /** Detail only: the lines as saved, and credit notes against the invoice. */
   items?: InvoiceLine[];
   /** Detail only: the lines of a till bill that keeps none of its own (its order's). */
   billLines?: InvoiceLine[];
@@ -138,21 +138,11 @@ export function invoiceBalance(invoice: Pick<Invoice, 'totalValue' | 'paidValue'
   return Math.max(0, invoice.totalValue - invoice.paidValue - (invoice.creditedValue ?? 0));
 }
 
-export function useInvoicesInfinite(filters: { status?: InvoiceStatus; customerId?: string; search?: string } = {}) {
-  return useInfiniteQuery({
-    queryKey: [...invoiceKeys.list(filters), 'infinite'],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      fetchPage('/invoices', { status: filters.status, customer_id: filters.customerId, search: filters.search }, pageParam, toInvoice),
-    getNextPageParam: (last) => last.nextCursor,
-  });
-}
-
-export type InvoiceFilters = { shopId?: string; status?: InvoiceStatus; search?: string; from?: string; to?: string };
+export type InvoiceFilters = { shopId?: string; customerId?: string; status?: InvoiceStatus; search?: string; from?: string; to?: string };
 
 /** The list of customer bills, page by page. Every server knows these filters. A mobile number is found by a newer one only. */
-export function useInvoiceList({ shopId, status, search, from, to }: InvoiceFilters) {
-  const params = { shop_id: shopId, status, search, date_from: from, date_to: to };
+export function useInvoiceList({ shopId, customerId, status, search, from, to }: InvoiceFilters) {
+  const params = { shop_id: shopId, customer_id: customerId, status, search, date_from: from, date_to: to };
   return usePagedList<Invoice>({
     queryKey: [...invoiceKeys.list(params), 'pages'],
     path: '/invoices',

@@ -2051,7 +2051,9 @@ COALESCE(
           LIMIT 1
         ) s ON TRUE
         WHERE ${whereClause}
-        ORDER BY ${sortBy === 'daysUnsold' ? Prisma.sql`days_unsold DESC` : Prisma.sql`stock_value DESC`}
+        ORDER BY ${sortBy === 'daysUnsold' ? Prisma.sql`days_unsold DESC` : Prisma.sql`stock_value DESC`},
+        -- Rows tied on the sort value keep a fixed order, so a page boundary never splits or repeats them.
+        p.product_code ASC, p.id ASC, pp.shop_id ASC
         OFFSET ${(page - 1) * limit}
         LIMIT ${limit}
       `),
@@ -2593,7 +2595,9 @@ COALESCE(
             : sortBy === 'revenue'
               ? Prisma.sql`revenue DESC`
               : Prisma.sql`profit DESC`
-        }
+        },
+        -- Products tied on the sort value keep a fixed order, so a page boundary never splits or repeats them.
+        p.product_code ASC, p.id ASC
         OFFSET ${(page - 1) * limit}
         LIMIT ${limit}
       `),

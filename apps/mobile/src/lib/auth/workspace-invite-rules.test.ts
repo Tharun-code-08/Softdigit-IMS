@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseRemembered, roleLabel, waitingByCompany, workspaceAfterSignIn, type ChoiceWorkspace } from './workspace-rules';
-import { inviteView, newPasswordProblem, parsePendingInvite, PENDING_INVITE_MS, validInviteToken } from './invite-rules';
+import { inviteView, newPasswordProblem, parsePendingInvite, passwordChangeProblems, PENDING_INVITE_MS, validInviteToken } from './invite-rules';
 
 const ws = (id: string, active = false): ChoiceWorkspace => ({ companyId: id, companyName: `Co ${id}`, role: 'SALES', active });
 const TOKEN = 'T'.repeat(43);
 
-describe('Which workspace a fresh sign-in opens on this phone (mobile P7)', () => {
+describe('Which workspace a fresh sign-in opens on this phone', () => {
   it('one workspace: open it and remember it, no question', () => {
     expect(workspaceAfterSignIn([ws('A', true)], null)).toEqual({ action: 'stay', remember: 'A' });
     expect(workspaceAfterSignIn([], null)).toEqual({ action: 'stay', remember: null });
@@ -33,7 +33,17 @@ describe('Which workspace a fresh sign-in opens on this phone (mobile P7)', () =
   });
 });
 
-describe('Invitations in the phone app (mobile P8)', () => {
+describe('a change of the password', () => {
+  const typed = { current: 'Old-pass12', next: 'New-pass12!', again: 'New-pass12!' };
+
+  it('marks each field that is wrong, all at once', () => {
+    expect(passwordChangeProblems(typed)).toEqual({});
+    expect(Object.keys(passwordChangeProblems({ current: '', next: 'short', again: 'other' }))).toEqual(['current', 'next', 'again']);
+    expect(passwordChangeProblems({ ...typed, again: 'New-pass12' })).toEqual({ again: 'The two passwords are not the same.' });
+  });
+});
+
+describe('Invitations in the phone app', () => {
   it('picks the screen from who is signed in and whether the email has an account', () => {
     expect(inviteView('Asha@Example.com', true, 'asha@example.com ')).toBe('join');
     expect(inviteView('asha@example.com', true, 'ravi@example.com')).toBe('other-account');

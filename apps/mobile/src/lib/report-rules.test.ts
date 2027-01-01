@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { agingPartyRoute, bucketLabel, buildTree, combine, isBalanced, reportUrl, toAging, toBalanceSheet, toProfitAndLoss, type StatementRow } from './report-rules';
+import { agingPartyRoute, bucketLabel, buildTree, combine, isBalanced, oldestBucket, reportUrl, toAging, toBalanceSheet, toProfitAndLoss, type StatementRow } from './report-rules';
 
 const row = (code: string, depth: number, isGroup: boolean, amount: string | string[]): StatementRow => ({ accountId: code, code, name: code, depth, isGroup, amounts: Array.isArray(amount) ? amount : [amount] });
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
-describe('Accounting reports on the phone (mobile 2.2, N2)', () => {
+describe('Accounting reports on the phone', () => {
   it('rebuilds groups and accounts from the server’s ordered list, leaving out zeros', () => {
     const tree = buildTree([
       row('Indirect expenses', 0, true, '7000'),
@@ -48,6 +48,13 @@ describe('Accounting reports on the phone (mobile 2.2, N2)', () => {
     expect(agingPartyRoute('RECEIVABLE', ID)).toBe(`/customers/${ID}`);
     expect(agingPartyRoute('PAYABLE', ID)).toBe(`/suppliers/${ID}`);
     expect(agingPartyRoute('PAYABLE', 'x y')).toBeNull();
+  });
+
+  it('finds the oldest money of one customer', () => {
+    const columns = ['Not due', '1–30', '31–60', 'Over 60'];
+    expect(oldestBucket(columns, ['10.00', '5.00', '20.00', '0.00'])).toBe('31–60');
+    expect(oldestBucket(columns, ['10.00', '0.00', '0.00', '0.00'])).toBeNull();
+    expect(oldestBucket([], [])).toBeNull();
   });
 
   it('asks for one column for the chosen range', () => {

@@ -5,6 +5,9 @@ import {
   draftProblem,
   humanMinutes,
   isActive,
+  isResolved,
+  isWithBot,
+  mayAskForPerson,
   markPending,
   mergeMessages,
   messageToMarkRead,
@@ -54,6 +57,12 @@ describe('support chat on the phone: the same words as the web', () => {
     expect(isActive(conv({ status: 'PENDING_CUSTOMER' }))).toBe(true);
     expect(isActive(conv({ status: 'RESOLVED' }))).toBe(false);
     expect(isActive(null)).toBe(false);
+  });
+
+  it('offers a person while the assistant answers, and for a new conversation', () => {
+    const offered = ([null, 'BOT', 'WAITING_HUMAN', 'HUMAN', 'PENDING_CUSTOMER', 'RESOLVED', 'CLOSED'] as const).filter((status) => mayAskForPerson(status && conv({ status })));
+    expect(offered).toEqual([null, 'BOT', 'RESOLVED']);
+    expect([isWithBot(conv({ status: 'BOT' })), isWithBot(null), isResolved(conv({ status: 'RESOLVED' })), isResolved(conv({ status: 'CLOSED' }))]).toEqual([true, false, true, false]);
   });
 });
 

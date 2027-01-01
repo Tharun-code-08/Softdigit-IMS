@@ -58,6 +58,14 @@ export function tickOf(status: string): Tick {
   return 'waiting';
 }
 
+/** What a tap on "Send" came to. `sent`: the send it is about, whose own line says how it goes on once it has left. */
+export type SendOutcome = { text: string; isProblem: boolean; sent?: string };
+/** The server can take a send and still leave it out, such as for a customer who asked not to get messages. */
+export function afterSending(row: Pick<WhatsAppRow, 'id' | 'status' | 'lastError'> | null | undefined): SendOutcome {
+  if (row?.status === 'SKIPPED') return { text: row.lastError ?? statusWords(row.status), isProblem: true };
+  return { text: WHATSAPP_WORDS.queued, isProblem: false, sent: row?.id };
+}
+
 /** The time of the latest step a send reached. */
 export const latestTime = (row: WhatsAppRow): string => row.readAt ?? row.deliveredAt ?? row.sentAt ?? row.createdAt;
 
