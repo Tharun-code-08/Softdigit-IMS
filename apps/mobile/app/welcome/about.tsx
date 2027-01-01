@@ -74,6 +74,7 @@ export default function AboutYouScreen() {
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
         <Button label="Continue" size="lg" onPress={() => void save(answers)} loading={busy} />
         <Button label="Skip" variant="ghost" onPress={() => void save({})} disabled={busy} />
+        <Button label="Delete my account" variant="ghost" onPress={() => router.push('/welcome/delete-account' as Href)} />
       </ScrollView>
     </Screen>
   );

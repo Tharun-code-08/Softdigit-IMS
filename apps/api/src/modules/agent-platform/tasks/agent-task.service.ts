@@ -11,6 +11,9 @@ export function notExpired(now = new Date()): Prisma.AgentTaskWhereInput {
 
 const EXPIRY_SWEEP_MS = 10 * 60_000;
 
+/** What a draft cancelled by a newer one says about itself, followed by the newer one's number. */
+const SUPERSEDED_BY = 'Superseded by task #';
+
 export type AgentTaskWithSteps = AgentTask & { steps: AgentTaskStep[] };
 
 export type CreateDraftInput = {
@@ -149,7 +152,32 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
         id: { not: task.id },
         ...(conversation ? { conversation: { userChannelLinkId: conversation.userChannelLinkId } } : { conversationId }),
       },
-      data: { status: AgentTaskStatus.CANCELLED, failureReason: `Superseded by task #${task.taskNumber}` },
+      data: { status: AgentTaskStatus.CANCELLED, failureReason: `${SUPERSEDED_BY}${task.taskNumber}` },
+    });
+  }
+
+  /** The draft still waiting on a channel link, whichever of its conversations holds it. */
+  async findWaitingOnLink(userChannelLinkId: string) {
+    return this.prisma.agentTask.findFirst({
+      where: { status: AgentTaskStatus.WAITING_APPROVAL, ...notExpired(), conversation: { userChannelLinkId, deletedAt: null } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, type: true, taskNumber: true, conversationId: true, conversation: { select: { title: true } } },
+    });
+  }
+
+  /** This task, when a newer draft has replaced it. */
+  async findSuperseded(taskId: string) {
+    return this.prisma.agentTask.findFirst({
+      where: { id: taskId, status: AgentTaskStatus.CANCELLED, failureReason: { startsWith: SUPERSEDED_BY } },
+      select: { taskNumber: true, type: true },
+    });
+  }
+
+  /** The draft that task number `taskNumber` replaced when it was made; one waits per link, so there is at most one. */
+  async findReplacedBy(userChannelLinkId: string, taskNumber: number) {
+    return this.prisma.agentTask.findFirst({
+      where: { status: AgentTaskStatus.CANCELLED, failureReason: `${SUPERSEDED_BY}${taskNumber}`, conversation: { userChannelLinkId } },
+      select: { taskNumber: true, type: true },
     });
   }
 
@@ -190,6 +218,15 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
         approvedAt: new Date(),
         outcomeUnknown: false,
       },
+    });
+    return count === 1;
+  }
+
+  /** Puts what an approval filled in on a draft still waiting, if nothing changed it since it was read. */
+  async replacePayload(taskId: string, expectedPayload: Prisma.InputJsonValue, payload: Prisma.InputJsonValue): Promise<boolean> {
+    const { count } = await this.prisma.agentTask.updateMany({
+      where: { id: taskId, status: AgentTaskStatus.WAITING_APPROVAL, payload: { equals: expectedPayload }, ...notExpired() },
+      data: { payload },
     });
     return count === 1;
   }

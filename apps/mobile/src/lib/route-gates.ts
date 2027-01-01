@@ -14,6 +14,8 @@ export type RouteRule = {
   module?: string;
   /** The office can switch the page off for phones. */
   phoneSwitch?: PhoneSwitch;
+  /** The page says itself why it cannot show its module's figures: it opens whatever the module's state. */
+  screenDecides?: boolean;
 };
 
 /** By the first part of the route (the folder or file under app/(app); `products` sits in the tabs). */
@@ -26,11 +28,13 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   customers: { module: 'customers' },
   'delivery-notes': { module: 'dispatch' },
   'eway-bills': { module: 'eway-bills', phoneSwitch: 'eway-bills' },
-  'finance-reports': { module: 'accounting' },
+  'finance-reports': { module: 'accounting', screenDecides: true },
   'goods-issues': { module: 'goods-issues' },
   'goods-receipts': { module: 'goods-receipts' },
   invoices: { module: 'invoices' },
+  'journal-entries': { module: 'accounting' },
   'material-requests': { module: 'purchase-orders' },
+  'payment-entries': { module: 'accounting' },
   pos: { module: 'invoices', phoneSwitch: 'pos' },
   products: { module: 'products' },
   'purchase-orders': { module: 'purchase-orders' },
@@ -80,7 +84,7 @@ export function gateFor(routeName: string, input: GateInput): GateState {
   const rule = Object.prototype.hasOwnProperty.call(ROUTE_RULES, key) ? ROUTE_RULES[key] : undefined;
   if (!rule) return { kind: 'open' };
   if (rule.phoneSwitch && isSwitchedOff(input.phoneOff, rule.phoneSwitch)) return { kind: 'switched-off' };
-  if (!rule.module) return { kind: 'open' };
+  if (!rule.module || rule.screenDecides) return { kind: 'open' };
   if (input.refused) return { kind: 'blocked' };
   const { config } = input;
   if (!config) {

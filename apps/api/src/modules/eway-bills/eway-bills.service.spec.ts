@@ -66,3 +66,13 @@ describe('EwayBillsService.generate (record portal EWB number)', () => {
     );
   });
 });
+
+describe('what an e-way bill still lacks', () => {
+  it('is said in the message, with where to set a missing dispatch PIN code', async () => {
+    const service = new EwayBillsService({} as any);
+    jest.spyOn(service, 'get').mockResolvedValue({ id: 'b1', status: EwayBillStatus.DRAFT, items: [], transportMode: 'ROAD', taxableValue: 0 } as any);
+    const refused = await service.generate({ id: 'u1' } as any, 'b1', { ewayBillNumber: '331009876543' }).catch((error: BadRequestException) => error.getResponse() as { message: string; details: string[] });
+    expect(refused).toMatchObject({ message: expect.stringContaining('set it on the shop') });
+    expect((refused as { details: string[] }).details).toContain('Vehicle number is required for road transport');
+  });
+});

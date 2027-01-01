@@ -32,7 +32,8 @@ export default function CreditNoteScreen() {
             <Card>
               <DetailField label="Date" value={formatDate(note.creditDate)} />
               <DetailField label="Reason" value={note.reason} />
-              <DetailField label="Settled on invoices" value={formatMoney(note.appliedAmt)} />
+              <DetailField label="Settled on invoices" value={formatMoney(Math.max(0, note.appliedAmt - note.handedBack))} />
+              {note.handedBack > 0 ? <DetailField label="Handed back" value={formatMoney(note.handedBack)} /> : null}
               <DetailField label="Still to use" value={formatMoney(Math.max(0, note.amount - note.appliedAmt))} />
             </Card>
 

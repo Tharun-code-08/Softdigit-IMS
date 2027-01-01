@@ -9,6 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
 import { verifyTurnstile } from '../../common/security/turnstile';
+import { isPhoneAppRequest } from '../../common/context/phone-app-request';
 import { OtpService } from '../../common/otp/otp.service';
 import { maskPhone, toE164 } from '../../common/otp/phone';
 import { sanitizeAttribution } from '../../common/onboarding/attribution';
@@ -26,6 +27,11 @@ const CHECKOUT_WINDOW_MS = 24 * 3600_000;
 const OPEN_CHECKOUT = ['CHECKOUT_PENDING', 'PAYMENT_PENDING'] as const;
 const token = () => randomBytes(32).toString('base64url');
 type Tx = Prisma.TransactionClient;
+/**
+ * The words of a trial refusal. The phone app sells nothing and may only say where plans are bought, so it gets its own
+ * sentence; the website keeps its words.
+ */
+const refusalWords = (website: string, phoneApp: string) => (isPhoneAppRequest() ? phoneApp : website);
 
 /**
  * After Google sign-up: optional "about you" (PROFILE), then a plan (PLAN), then DONE.
@@ -163,10 +169,21 @@ export class WelcomeService {
     return phone;
   }
 
-  /** Trial, step 1: captcha, eligibility, then a code to the phone. */
-  async startTrial(actor: RequestUser, dto: TrialStartDto) {
-    if (!this.otp.available()) throw new ServiceUnavailableException('The free trial is not available yet. Choose Pro or Plus, or try again later.');
-    await verifyTurnstile(this.config, dto.turnstileToken);
+  /**
+   * Trial, step 1: captcha, eligibility, then a code to the phone. `withoutCaptchaFrom`: the network address of a
+   * request that cannot show the captcha; the code is then limited by that address too.
+   */
+  async startTrial(actor: RequestUser, dto: TrialStartDto, opts: { withoutCaptchaFrom?: string } = {}) {
+    const from = opts.withoutCaptchaFrom;
+    if (!this.otp.available()) {
+      throw new ServiceUnavailableException(
+        refusalWords(
+          'The free trial is not available yet. Choose Pro or Plus, or try again later.',
+          'The free trial is not available yet. Try again later. Plans are bought on our website.',
+        ),
+      );
+    }
+    if (from === undefined) await verifyTurnstile(this.config, dto.turnstileToken);
     const phone = this.trialPhone(dto.mobile);
     return this.system(async () => {
       const user = await this.loadUser(actor.id);
@@ -174,8 +191,15 @@ export class WelcomeService {
       this.assertStage(user, OnboardingStage.PROFILE, OnboardingStage.PLAN);
       // Friendly early answer; the unique indexes on trial_claims are the real guard.
       const used = await this.prisma.trialClaim.findFirst({ where: { OR: [{ userId: user.id }, { phoneE164: phone }] } });
-      if (used || user.workspace?.company.trialStartsAt) throw new ConflictException(used?.userId === user.id || !used ? 'You have already used your free trial. Choose Pro or Plus to continue.' : 'This phone number has already been used for a free trial.');
-      const sent = await this.otp.sendVerification(user.id, phone, 'TRIAL');
+      if (used || user.workspace?.company.trialStartsAt) {
+        const own = used?.userId === user.id || !used;
+        throw new ConflictException(
+          own
+            ? refusalWords('You have already used your free trial. Choose Pro or Plus to continue.', 'You have already used your free trial. Plans are bought on our website.')
+            : 'This phone number has already been used for a free trial.',
+        );
+      }
+      const sent = await (from === undefined ? this.otp.sendVerification(user.id, phone, 'TRIAL') : this.otp.sendVerification(user.id, phone, 'TRIAL', 'sms', from));
       return { phoneMasked: maskPhone(phone), expiresAt: sent.expiresAt.toISOString(), testMode: this.otp.isTestMode() };
     });
   }
@@ -226,7 +250,11 @@ export class WelcomeService {
     if (done) return { stage: OnboardingStage.DONE, companyId: done.companyId };
     if (this.otp.available()) throw new BadRequestException('Verify your mobile number to start the free trial.');
     if (!opts.skipCaptcha) await verifyTurnstile(this.config, dto.turnstileToken);
-    if (!google) throw new ForbiddenException('Sign in with Google to start the free trial, or choose Pro or Plus.');
+    if (!google) {
+      throw new ForbiddenException(
+        refusalWords('Sign in with Google to start the free trial, or choose Pro or Plus.', 'Sign in with Google to start the free trial. Plans are bought on our website.'),
+      );
+    }
     return this.claimTrial(actor, { googleSubject: google.providerSubject }, dto.marketingOptIn === true, ctx);
   }
 
@@ -260,7 +288,14 @@ export class WelcomeService {
         });
       } catch (error) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          throw new ConflictException(phone ? 'This phone number has already been used for a free trial.' : 'This Google account has already been used for a free trial. Choose Pro or Plus to continue.');
+          throw new ConflictException(
+            phone
+              ? 'This phone number has already been used for a free trial.'
+              : refusalWords(
+                  'This Google account has already been used for a free trial. Choose Pro or Plus to continue.',
+                  'This Google account has already been used for a free trial. Plans are bought on our website.',
+                ),
+          );
         }
         throw error;
       }

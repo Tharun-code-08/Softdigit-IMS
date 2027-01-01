@@ -14,6 +14,7 @@ export default function ReturnsLayout() {
     >
       <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Customer returns' }} />
       <Stack.Screen name="new" options={{ title: 'New return' }} />
+      <Stack.Screen name="without-bill" options={{ title: 'Return without a bill' }} />
       <Stack.Screen name="[id]" options={{ title: 'Customer return' }} />
     </Stack>
   );

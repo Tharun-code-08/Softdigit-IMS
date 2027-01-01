@@ -16,10 +16,11 @@ import type { RequestUser } from '@/common/types/request-user';
 import type { AiHistoryTurn } from '../ai/provider/ai-provider.interface';
 import { IN_APP_HISTORY_LIMIT } from '../ai/ai-orchestrator.service';
 import { AssistantFilesService } from './assistant-files.service';
-import { InAppDraftsService } from './in-app-drafts.service';
+import { InAppDraftsService, type WaitingDraftRef } from './in-app-drafts.service';
 import { toFeedbackView, type FeedbackView } from './assistant-feedback.service';
 import { readingsIn } from '../reading/reading-render';
 import { ReadingStoreService } from '../reading/reading-store.service';
+import { savedRecord, type TaskRecord } from '../tasks/task-records';
 
 export const CHAT_TITLE_LENGTH = 60;
 export const CHAT_PAGE_SIZE = 30;
@@ -33,7 +34,7 @@ export const REMOVED_WITH_CHAT = 'Removed with the chat';
 /** `whatsapp`: a chat held on WhatsApp, listed here to read (and continue in a new chat), never written to. */
 export type ChatSource = 'app' | 'whatsapp';
 export type ChatSummary = { id: string; title: string; updatedAt: string; source?: ChatSource };
-export type ChatPage = { chats: ChatSummary[]; nextCursor: string | null };
+export type ChatPage = { chats: ChatSummary[]; nextCursor: string | null; /** The draft waiting in any of the chats. */ waitingDraft: WaitingDraftRef | null };
 /** Which chats a list shows: all of them, the ones made here, or the ones held on WhatsApp. */
 export type ChatFilter = 'all' | 'app' | 'whatsapp';
 
@@ -54,6 +55,8 @@ export type ChatMessageView = {
   askedAt?: string;
   /** The person's thumbs up or down on an assistant reply. */
   feedback?: FeedbackView | null;
+  /** On the line an approval left: what was made, so its Done link is still there after a reload. */
+  record?: TaskRecord;
   /** Photos the reply read: the reading number and how many photos are still kept (30 days). */
   photos?: Array<{ reading: number; count: number }>;
   /** A photo or file the person sent on WhatsApp (only its place in the chat is kept in the message). */
@@ -116,6 +119,7 @@ function askedAtOf(payload: unknown): Date | null {
 
 export function toMessageView(row: MessageRow): ChatMessageView {
   const askedAt = row.direction === MessageDirection.IN ? askedAtOf(row.payload) : null;
+  const record = row.kind === AssistantMessageKind.DECISION ? savedRecord((row.payload as { record?: unknown } | null)?.record) : null;
   return {
     id: row.id,
     role: row.direction === MessageDirection.IN ? 'user' : 'assistant',
@@ -126,6 +130,7 @@ export function toMessageView(row: MessageRow): ChatMessageView {
     createdAt: row.createdAt.toISOString(),
     ...(askedAt ? { askedAt: askedAt.toISOString() } : {}),
     ...(row.direction === MessageDirection.OUT ? { feedback: toFeedbackView(row.feedback) } : {}),
+    ...(record ? { record } : {}),
   };
 }
 
@@ -163,11 +168,11 @@ function encodeCursor(at: Date, id: string): string {
   return Buffer.from(`${at.toISOString()}|${id}`, 'utf8').toString('base64url');
 }
 
-function decodeCursor(cursor: string): { at: Date; id: string } {
+function decodeCursor(cursor: string, message = 'That page of chats could not be found. Reload the list.'): { at: Date; id: string } {
   const [iso, id] = Buffer.from(cursor, 'base64url').toString('utf8').split('|');
   const at = new Date(iso ?? '');
   if (!id || Number.isNaN(at.getTime()) || !/^[0-9a-f-]{36}$/i.test(id)) {
-    throw new BadRequestException({ code: 'INVALID_CURSOR', message: 'That page of chats could not be found. Reload the list.' });
+    throw new BadRequestException({ code: 'INVALID_CURSOR', message });
   }
   return { at, id };
 }
@@ -230,6 +235,7 @@ export class AssistantChatsService {
           : { id: row.id, title: names.get(row.id) ?? 'WhatsApp chat', updatedAt: row.lastMessageAt!.toISOString(), source: 'whatsapp' as const },
       ),
       nextCursor: rows.length > CHAT_PAGE_SIZE && last ? encodeCursor(last.lastMessageAt!, last.id) : null,
+      waitingDraft: await this.drafts.waiting(user),
     };
   }
 
@@ -261,15 +267,23 @@ export class AssistantChatsService {
     return [...rows.map((r) => r.id), ...spoken.map((m) => m.conversationId)];
   }
 
-  /** A chat with its newest messages and the draft waiting in it, if any. A WhatsApp chat comes back read-only. */
-  async get(user: RequestUser, chatId: string) {
+  /**
+   * A chat with its newest messages and the draft waiting in it, if any. A WhatsApp chat comes back read-only.
+   * `before` (the `olderCursor` of an earlier answer) gives the messages older than that one instead.
+   */
+  async get(user: RequestUser, chatId: string, options: { before?: string } = {}) {
     const chat = await this.readableChat(user, chatId);
-    const rows = await this.prisma.message.findMany({
-      where: { conversationId: chat.id },
+    const before = options.before ? decodeCursor(options.before, 'Those older messages could not be found. Reload the chat.') : null;
+    // One more than a page is read, to know whether there is anything older.
+    const found = await this.prisma.message.findMany({
+      where: { conversationId: chat.id, ...(before ? { OR: [{ createdAt: { lt: before.at } }, { createdAt: before.at, id: { lt: before.id } }] } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: CHAT_MESSAGES_LIMIT,
+      take: CHAT_MESSAGES_LIMIT + 1,
       select: { ...MESSAGE_SELECT, type: true, status: true, waMessageId: true },
     });
+    const rows = found.slice(0, CHAT_MESSAGES_LIMIT);
+    const oldest = found.length > CHAT_MESSAGES_LIMIT ? rows[rows.length - 1] : undefined;
+    const olderCursor = oldest ? encodeCursor(oldest.createdAt, oldest.id) : null;
     const kept = await this.keptPhotos(user, rows.map((r) => r.payload));
     const wa = chat.source === 'whatsapp';
     const messages = rows.reverse().map((row) => {
@@ -290,8 +304,11 @@ export class AssistantChatsService {
     return {
       chat: { id: chat.id, title: chat.title, source: chat.source, readOnly: chat.source === 'whatsapp' },
       messages,
+      hasMore: olderCursor !== null,
+      olderCursor,
       ...(wa ? { whatsapp: { replyUntil: (await this.whatsAppReplyUntil(chat.id))?.toISOString() ?? null } } : {}),
       draft: await this.drafts.pending(user, chat.id),
+      waitingDraft: await this.drafts.waiting(user),
     };
   }
 
@@ -625,9 +642,9 @@ export class AssistantChatsService {
 
   /**
    * What became of a draft the user approved or cancelled, in the chat that made it, when that is one of their saved
-   * chats (the phone app's conversation has no saved history).
+   * chats (the phone app's conversation has no saved history). `record`, what an approval made, is kept with the line.
    */
-  async recordDecision(conversationId: string, text: string): Promise<ChatMessageView | null> {
+  async recordDecision(conversationId: string, text: string, record?: TaskRecord): Promise<ChatMessageView | null> {
     const chat = await this.prisma.conversation.findFirst({
       where: { id: conversationId, deletedAt: null, title: { not: null } },
       select: { id: true },
@@ -645,6 +662,7 @@ export class AssistantChatsService {
           kind: AssistantMessageKind.DECISION,
           outcome: AssistantOutcome.COMPLETE,
           createdAt: now,
+          ...(record ? { payload: { record } as Prisma.InputJsonValue } : {}),
         },
         select: MESSAGE_SELECT,
       }),

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
+  type EwayAbility,
   type EinvoicePayload,
   type EwayBillPayload,
   type EwayBillResult,
@@ -78,6 +79,8 @@ function irnFrom(result: unknown): IrnResult {
 @Injectable()
 export class AdaequareProvider implements GstPortalProvider {
   readonly name = ADAEQUARE;
+  /** None yet: see the e-way bill methods below. */
+  readonly ewayAbilities: readonly EwayAbility[] = [];
 
   /** Plain fields, not constructor arguments, so Nest can build it; tests replace them. */
   env: Environment = process.env.ADAEQUARE_ENV === 'production' ? 'production' : 'sandbox';

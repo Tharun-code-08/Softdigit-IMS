@@ -59,6 +59,7 @@ const STATUS_LABEL: Record<BankLineStatus, string> = { UNRECONCILED: 'To reconci
 const METHOD_LABEL: Record<BankMatchMethod, string> = { AUTO: 'matched automatically', MANUAL: 'matched by hand', RULE: 'matched by a rule', CLEARED: 'cleared by hand' };
 const SOURCE_LABEL: Record<string, string> = {
   PAYMENT_RECEIPT: 'Customer receipt',
+  CUSTOMER_REFUND: 'Money back to customer',
   SUPPLIER_PAYMENT: 'Supplier payment',
   JOURNAL_ENTRY: 'Journal',
   PAYMENT_ENTRY: 'Payment entry',

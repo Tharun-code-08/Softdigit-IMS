@@ -1,5 +1,6 @@
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { isPhoneAppRequest } from '../../common/context/phone-app-request';
 import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import { exactUnitRate, toStockLines, type PendingEntry } from '../units/unit-conversion';
 import { requireCompanyId } from '../../common/utils/shop-scope';
@@ -137,13 +138,21 @@ export class SalesQuotationsService {
   }
 
   /**
+   * The customer's number when a quotation can reach them on the shop's WhatsApp. In the phone app a connected
+   * number is enough, as the person is sending this one by hand; elsewhere the shop must send quotations there.
+   */
+  private async whatsAppNumber(quotationId: string): Promise<string | null> {
+    return (await this.documentWhatsApp?.deliverableTo('sales-quotation', quotationId, { anyKind: isPhoneAppRequest() })) ?? null;
+  }
+
+  /**
    * How a sent quotation reaches the customer: by email when they have an address, and on the
-   * shop's WhatsApp when the shop sends quotations there. A customer with only a mobile number
-   * can be sent a quotation that way; with neither, sending is refused.
+   * shop's WhatsApp (see `whatsAppNumber`). A customer with only a mobile number can be sent a
+   * quotation that way; with neither, sending is refused.
    */
   private async whatsAppOnly(row: Awaited<ReturnType<typeof this.get>>): Promise<string | null> {
     if (row.customer.email?.trim()) return null;
-    const to = (await this.documentWhatsApp?.deliverableTo('sales-quotation', row.id)) ?? null;
+    const to = await this.whatsAppNumber(row.id);
     if (!to) {
       throw new BadRequestException(
         'Customer has no email address. Add an email on the customer profile, or send quotations on WhatsApp (Settings → WhatsApp) to a customer with a mobile number.',
@@ -198,6 +207,13 @@ export class SalesQuotationsService {
     assertShopScope(user, row.shopId);
     await this.subscriptions.assertFeatureForShop(row.shopId, 'sales_quotations');
     return row;
+  }
+
+  /** A quotation with how it can reach its customer, so a screen offers only what will work. */
+  async view(user: RequestUser, id: string) {
+    const row = await this.get(user, id);
+    const sendBy = row.customer.email?.trim() ? ('email' as const) : (await this.whatsAppNumber(row.id)) ? ('whatsapp' as const) : ('none' as const);
+    return { ...row, sendBy };
   }
 
   /**
@@ -260,6 +276,7 @@ export class SalesQuotationsService {
           assertShopScope(user, existing.shopId);
           return existing;
         }
+        throw new ConflictException('This quotation was saved and then deleted. Start a new one.');
       }
       const quoteNumber = await this.numbers.nextConfiguredShopScopedNumber(tx, {
         shopId,
@@ -374,26 +391,37 @@ export class SalesQuotationsService {
     const portalToken = row.portalToken ?? this.newPortalToken();
     const whatsAppTo = await this.whatsAppOnly(row);
     const delivery = whatsAppTo ? null : await this.emailQuotation(user, row, { portalToken }, DocumentEmailTrigger.MANUAL);
+    const byHand = Boolean(whatsAppTo) && isPhoneAppRequest();
 
-    const updated = await withCrmNews(this.prisma, this.outbox, row, (db) =>
-      db.salesQuotationHeader.update({
-        where: { id },
-        data: {
-          status: SalesQuotationStatus.SENT,
-          portalToken,
-          customerRequestedTotal: null,
-          customerRequestNote: null,
-          customerRespondedAt: null,
-          updatedById: user.id,
-        },
-        include: {
-          customer: true,
-          shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
-          items: { include: { product: true } },
-        },
-      }),
-    );
+    const updated = await withCrmNews(this.prisma, this.outbox, row, async (db) => {
+      const data = {
+        status: SalesQuotationStatus.SENT,
+        portalToken,
+        customerRequestedTotal: null,
+        customerRequestNote: null,
+        customerRespondedAt: null,
+        updatedById: user.id,
+      };
+      const include = {
+        customer: true,
+        shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
+        items: { include: { product: true } },
+      } as const;
+      if (!byHand) return db.salesQuotationHeader.update({ where: { id }, data, include });
+      // A send by hand has no one-per-document guard of its own: only the request that takes it out of draft sends.
+      const claimed = await db.salesQuotationHeader.updateMany({ where: { id, status: SalesQuotationStatus.DRAFT }, data });
+      if (!claimed.count) throw new BadRequestException('Only draft quotations can be sent');
+      return db.salesQuotationHeader.findUniqueOrThrow({ where: { id }, include });
+    });
 
+    // The phone app's WhatsApp-only send goes by hand, whether or not the shop sends quotations by itself.
+    if (whatsAppTo && isPhoneAppRequest()) {
+      const taken = await this.documentWhatsApp!.sendNow(user.id, 'sales-quotation', id).then(
+        () => true,
+        () => false,
+      );
+      return this.withEmailDelivery(updated, delivery, taken ? whatsAppTo : null);
+    }
     await this.documentWhatsApp?.queueAuto(user.id, 'sales-quotation', id);
     return this.withEmailDelivery(updated, delivery, whatsAppTo);
   }
@@ -439,9 +467,10 @@ export class SalesQuotationsService {
       ? null
       : await this.emailQuotation(user, row, { portalToken, isRevision: true }, DocumentEmailTrigger.RESEND);
 
-    const updated = await withCrmNews(this.prisma, this.outbox, row, (db) =>
-      db.salesQuotationHeader.update({
-        where: { id },
+    const updated = await withCrmNews(this.prisma, this.outbox, row, async (db) => {
+      // WhatsApp has no one-per-document guard: only the request that answers the customer's request sends it.
+      const claimed = await db.salesQuotationHeader.updateMany({
+        where: { id, status: SalesQuotationStatus.USER_REQUESTED },
         data: {
           status: SalesQuotationStatus.SENT,
           portalToken,
@@ -450,13 +479,17 @@ export class SalesQuotationsService {
           customerRespondedAt: null,
           updatedById: user.id,
         },
+      });
+      if (!claimed.count) throw new BadRequestException('Only quotations with a customer pricing request can be resent');
+      return db.salesQuotationHeader.findUniqueOrThrow({
+        where: { id },
         include: {
           customer: true,
           shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
           items: { include: { product: true } },
         },
-      }),
-    );
+      });
+    });
 
     // The revised quotation goes on WhatsApp too when the shop sends quotations there.
     const revisedTo = whatsAppTo ?? (await this.documentWhatsApp?.deliverableTo('sales-quotation', id)) ?? null;
@@ -487,8 +520,58 @@ export class SalesQuotationsService {
     );
   }
 
-  async accept(user: RequestUser, id: string) {
+  /** A draft that was never sent, thrown away. A CRM deal or lead it was made for is told it is cancelled. */
+  async remove(user: RequestUser, id: string) {
     const row = await this.get(user, id);
+    if (row.status !== SalesQuotationStatus.DRAFT) {
+      throw new BadRequestException('Only a draft quotation can be deleted. Cancel one that was sent.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const gone = await tx.salesQuotationHeader.deleteMany({ where: { id, status: SalesQuotationStatus.DRAFT } });
+      if (gone.count !== 1) throw new ConflictException('The quotation was changed in the meantime');
+      await tellCrm(this.outbox, tx, { ...row, status: SalesQuotationStatus.CANCELLED, refusedAt: null }, { deleted: true });
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.DELETE,
+          entityType: 'SALES_QUOTATION',
+          entityId: id,
+          oldValues: { quoteNumber: row.quoteNumber, customerId: row.customerId, totalValue: row.totalValue?.toString() ?? '0' },
+        },
+        tx,
+      );
+    });
+    return { id, deleted: true };
+  }
+
+  /** The customer agreed to a draft face to face: accepted without being sent, and written down as such. */
+  private async acceptInPerson(user: RequestUser, row: Awaited<ReturnType<typeof this.get>>) {
+    return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.salesQuotationHeader.updateMany({
+        where: { id: row.id, status: SalesQuotationStatus.DRAFT },
+        data: { status: SalesQuotationStatus.ACCEPTED, updatedById: user.id },
+      });
+      if (claimed.count !== 1) throw new ConflictException('The quotation was changed in the meantime');
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'SALES_QUOTATION',
+          entityId: row.id,
+          oldValues: { status: SalesQuotationStatus.DRAFT },
+          newValues: { status: SalesQuotationStatus.ACCEPTED, agreedInPerson: true },
+        },
+        tx,
+      );
+      const accepted = await tx.salesQuotationHeader.findUniqueOrThrow({ where: { id: row.id }, include: { customer: true, items: { include: { product: true } } } });
+      await tellCrm(this.outbox, tx, accepted);
+      return accepted;
+    });
+  }
+
+  async accept(user: RequestUser, id: string, options: { agreedInPerson?: boolean } = {}) {
+    const row = await this.get(user, id);
+    if (options.agreedInPerson && row.status === SalesQuotationStatus.DRAFT) return this.acceptInPerson(user, row);
     if (row.status !== SalesQuotationStatus.SENT) {
       throw new BadRequestException('Only sent quotations can be accepted');
     }

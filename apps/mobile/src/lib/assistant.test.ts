@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { boldSegments, canRate, draftGate, indiaDay, limitReachedWords, phoneText, plainText, replyBlocks, replyLabel, REPORT_REASONS, shownDraft, usageWords, websitePage, type AssistantDraft } from './assistant';
+import type { DraftView } from './list-draft';
+import { boldSegments, canRate, draftGate, draftState, indiaDay, limitReachedWords, phoneText, plainText, replyBlocks, replyLabel, REPORT_REASONS, shownDraft, usageWords, websitePage, type AssistantDraft } from './assistant';
 
 const draft = (over: Partial<AssistantDraft> = {}): AssistantDraft => ({ id: 'd1', taskNumber: 4, type: 'purchases.create_po', summary: 'PO', status: 'WAITING_APPROVAL', createdAt: '2027-01-01T00:00:00.000Z', ...over });
 
@@ -67,38 +68,67 @@ describe('Ask AI: the page a question is asked from', () => {
 });
 
 describe('Ask AI: what a draft card allows', () => {
+  const list = (over: Partial<DraftView> = {}): DraftView => ({
+    version: 1, action: 'purchase_order', readingNumber: null, supplier: null, customer: null, warehouse: null, date: null, remarks: null, total: null, lines: [], blockers: [], ...over,
+  });
+
   it('approves an ordinary draft, and says when money is recorded', () => {
-    expect(draftGate(draft())).toMatchObject({ approve: true, cancel: true });
+    expect(draftGate(draft())).toMatchObject({ approve: true, cancel: true, review: false });
     expect(draftGate(draft({ type: 'payments.record_customer_payment', stepUp: true })).note).toContain('confirm it’s you');
   });
 
-  it('keeps invoices, write-offs, removals, lists and file imports for the website', () => {
-    for (const type of ['sales.create_invoice', 'inventory.write_off', 'catalog.remove_product', 'data_import.confirm', 'reading.po']) {
-      const gate = draftGate(draft({ type }));
-      expect(gate).toMatchObject({ approve: false, cancel: true });
-      expect(gate.note).toContain('website');
+  it('approves invoices, write-offs and removals here, with the confirmation the server asks for', () => {
+    for (const type of ['sales.create_invoice', 'inventory.write_off', 'catalog.remove_product']) {
+      const gate = draftGate(draft({ type, stepUp: true }));
+      expect(gate).toMatchObject({ approve: true, cancel: true });
+      expect(gate.note).toContain('confirm it’s you');
     }
-    expect(draftGate(draft({ list: { lines: [] } })).approve).toBe(false);
   });
 
-  it('keeps a change that switches a product off for the website too, and no other product change', () => {
-    const change = (...lines: string[]) => draft({ type: 'catalog.update_product', summary: ['✏️ *Product update draft*', 'Product: LED Panel 20W (ELEC0501)', ...lines].join('\n') });
-    for (const off of [change('- Deactivate the product'), change('- Sell price: ₹450 → ₹899', '- Deactivate the product')]) {
-      const gate = draftGate(off);
-      expect(gate).toMatchObject({ approve: false, cancel: true });
-      expect(gate.note).toContain('website');
-    }
-    expect(draftGate(change('- Activate the product')).approve).toBe(true);
-    expect(draftGate(change('- description: "Old" → "Deactivate the product"')).approve).toBe(true);
+  it('asks for a press and hold on a draft that moves stock at once', () => {
+    expect(draftGate(draft({ type: 'purchase.post_gr' })).note).toContain('hold');
+    expect(draftGate(draft({ type: 'purchase.create_gr' })).note).not.toContain('hold');
   });
 
-  it('offers no button on a list that stopped part way', () => {
-    const stopped = draft({ type: 'reading.po', status: 'FAILED', list: {} });
+  it('offers nothing once the plan has ended, as the server takes no decision then', () => {
+    expect(draftGate(draft(), { planEnded: true })).toMatchObject({ approve: false, cancel: false, review: false });
+  });
+
+  it('says when it is not known what a stopped list saved', () => {
+    expect(draftGate(draft({ type: 'reading.po', status: 'FAILED', outcomeUnknown: true })).note).toContain('not known');
+    expect(draftGate(draft({ type: 'reading.po', status: 'FAILED' })).note).toContain('stays saved');
+  });
+
+  it('keeps a file import for the website', () => {
+    const gate = draftGate(draft({ type: 'data_import.confirm' }));
+    expect(gate).toMatchObject({ approve: false, cancel: true });
+    expect(gate.note).toContain('website');
+  });
+
+  it('approves a list only when nothing blocks it, and offers the line check', () => {
+    const blocked = draftGate(draft({ type: 'reading.po', list: list({ blockers: [{ line: 1, text: 'Line 1 (Sugar): the rate is missing' }] }) }));
+    expect(blocked).toMatchObject({ approve: false, cancel: true, review: true });
+    expect(draftGate(draft({ type: 'reading.po', list: list() }))).toMatchObject({ approve: true, review: true });
+  });
+
+  it('leaves lists to the website while they are switched off on phones', () => {
+    const gate = draftGate(draft({ type: 'reading.po', list: list() }), { listsOff: true });
+    expect(gate).toMatchObject({ approve: false, cancel: true, review: false });
+    expect(gate.note).toContain('website');
+    expect(draftGate(draft(), { listsOff: true }).approve).toBe(true);
+  });
+
+  it('offers no decision while it is being saved or after it stopped', () => {
+    const stopped = draft({ type: 'reading.po', status: 'FAILED', list: list() });
     expect(draftGate(stopped)).toMatchObject({ approve: false, cancel: false });
+    expect(draftGate(draft({ status: 'RUNNING' }))).toMatchObject({ approve: false, cancel: false, note: 'Saving…' });
     expect(shownDraft(stopped)).toBe(stopped);
+    expect(shownDraft(draft({ status: 'RUNNING' }))).not.toBeNull();
     expect(shownDraft(draft({ status: 'COMPLETED' }))).toBeNull();
     expect(shownDraft(draft({ status: 'FAILED' }))).toBeNull();
     expect(shownDraft(null)).toBeNull();
+    expect(draftState(stopped)).toBe('stopped part way');
+    expect(draftState(draft({ list: list({ blockers: [{ line: null, text: 'x' }] }) }))).toBe('needs fixing');
   });
 });
 

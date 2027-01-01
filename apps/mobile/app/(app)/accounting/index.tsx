@@ -5,6 +5,7 @@ import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
 import { ErrorState } from '@/components/ErrorState';
 import { JobButtons } from '@/components/JobButtons';
+import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
 import { StaleNotice } from '@/components/StaleNotice';
 import { useLinkFilter } from '@/hooks/use-apps';
 import { ACCOUNTING_JOBS } from '@/lib/home-jobs';
@@ -24,6 +25,7 @@ import { colors, spacing, typography } from '@/theme';
  */
 export default function AccountingHome() {
   const query = useFinanceOverview();
+  const refreshApprovals = useRefreshApprovalsWaiting();
   const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
   const role = user?.role;
@@ -37,8 +39,9 @@ export default function AccountingHome() {
   return (
     <Screen style={styles.screen}>
       <AppBar title="Accounting" subtitle={o?.asOf ? `As of ${formatDate(o.asOf)}` : undefined} app="accounting" />
-      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
+      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.refetch(); }} />}>
         <JobButtons jobs={jobs} />
+        <ApprovalsWaiting />
         {query.isPending ? (
           <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
         ) : !o ? (

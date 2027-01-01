@@ -126,6 +126,7 @@ export class InvoiceWriteToolsService implements OnModuleInit {
       confirmationRequired: true,
       costLevel: 'low',
       auditRequired: true,
+      phoneConfirm: true,
       handler: (ctx, input) => this.draftInvoice(ctx, input),
     });
 

@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
-import { DocumentStatus, ReturnStatus, SalesOrderStatus, SupplierBillStatus, SupplierReturnReasonCode } from '@prisma/client';
+import { DocumentStatus, InvoiceKind, InvoiceStatus, ReturnStatus, SalesOrderStatus, SupplierBillStatus, SupplierReturnReasonCode } from '@prisma/client';
 import { ModuleAccessService } from '@/common/config/module-access.service';
 import type { RequestUser } from '@/common/types/request-user';
 import { DeliveryNotesService } from '@/modules/dispatch/delivery-notes.service';
@@ -7,9 +7,11 @@ import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.se
 import { ReturnsService } from '@/modules/returns/returns.service';
 import { SupplierBillsService } from '@/modules/supplier-bills/supplier-bills.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { activeLines, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
+import { activeLines, isSale, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
 import { perUnitMoney } from '@/modules/units/stock-unit';
 import { stockQuantity, stockRate } from './draft-units';
+import { withRecordFields } from './record-fields';
+import { PreCommitTaskStepError } from '../tasks/task-executor.service';
 
 const REASONS: DraftChoice[] = [
   { id: SupplierReturnReasonCode.DAMAGED, label: 'Damaged' },
@@ -25,6 +27,18 @@ const only = (options: DraftChoice[]) => (options.length === 1 ? options[0]! : n
 
 /** The supplier bill's receipt when there is none yet: approving receives the goods first. */
 export const NEW_RECEIPT = 'new';
+
+/** A customer return that names no bill: offered only to those allowed to take one. No GST is reversed. */
+export const NO_BILL = 'none';
+const NO_BILL_CHOICE: DraftChoice = { id: NO_BILL, label: 'No bill (no GST is reversed)' };
+/** How many of a customer's bills are offered, how many are read at a time, and the most one return looks through. */
+const BILLS_OFFERED = 8;
+const BILLS_PAGE = 50;
+const BILLS_LOOKED_AT = 500;
+
+/** A bill as a return sees it: its lines and what of each can still come back. */
+type Bill = Awaited<ReturnType<ReturnsService['returnableBill']>>;
+type ReturnedItem = { productId: string; uom?: string; billLineNo?: number; quantity: number; unitPrice?: number };
 
 const day = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -48,9 +62,9 @@ const same = (have: Map<string, number>, want: Map<string, number>) => have.size
 
 /**
  * The notes that are made against something already recorded: a delivery note against a confirmed order, a supplier
- * return and a supplier bill against a posted goods receipt. This finds the records a note can be made against (the
- * person sees and picks; one possibility is filled in for them), and runs the approved draft through the same services
- * the pages use. A customer return needs no record and is made here too.
+ * return and a supplier bill against a posted goods receipt, a customer return against the bill the goods were sold on
+ * (or, for those allowed, against none). This finds the records a note can be made against (the person sees and picks;
+ * one possibility is filled in for them), and runs the approved draft through the same services the pages use.
  */
 @Injectable()
 export class NoteDocumentsService {
@@ -68,15 +82,14 @@ export class NoteDocumentsService {
     const companyId = user.companyId!;
     const customerNote = draft.action === 'customer_return' || draft.action === 'delivery_note';
     const supplierNote = draft.action === 'supplier_return' || draft.action === 'supplier_bill';
-    if (!ownProductsOnly(draft.action)) return this.newProductLocation(draft);
-    if (!customerNote && !supplierNote) return;
-    if (customerNote && draft.customer?.name && !draft.customer.id) {
-      const found = await this.prisma.customer.findFirst({
-        where: { shopId: draft.shop.id, isActive: true, customerName: { equals: draft.customer.name.trim(), mode: 'insensitive' } },
-        select: { id: true, customerName: true },
-      });
-      if (found) draft.customer = { ...draft.customer, id: found.id, name: found.customerName };
+    if (!ownProductsOnly(draft.action)) {
+      await this.newProductLocation(draft);
+      // Said to be on file or new as approving would find it: by name, in the shop the order or quotation is for.
+      if (isSale(draft.action)) await this.customerOnFile(draft);
+      return;
     }
+    if (!customerNote && !supplierNote) return;
+    if (customerNote) await this.customerOnFile(draft);
     if (supplierNote && draft.supplier.name && !draft.supplier.id) {
       const found = await this.prisma.supplier.findFirst({
         where: { companyId, isActive: true, supplierName: { equals: draft.supplier.name.trim(), mode: 'insensitive' } },
@@ -91,6 +104,8 @@ export class NoteDocumentsService {
       const chosen = ask.options.find((o) => o.id === before.get(ask.field)?.id) ?? fallback;
       asks.push({ ...ask, chosen });
     };
+    const bills = draft.action === 'customer_return' ? await this.billsHolding(user, draft) : [];
+    if (draft.action === 'customer_return') this.billAsk(user, draft, bills, keep);
     if (draft.action === 'delivery_note') {
       const orders = await this.ordersToDeliver(draft);
       keep(
@@ -126,6 +141,157 @@ export class NoteDocumentsService {
     // Why goods go back is never guessed.
     if (draft.action === 'supplier_return') keep({ field: 'reason', label: 'Reason', question: 'Why are they going back?', none: '', options: REASONS }, null);
     if (asks.length) draft.asks = asks;
+    if (draft.action === 'customer_return') await this.priceReturnDraft(user, draft, bills);
+  }
+
+  /**
+   * The draft's customer by name, among those of its shop. A draft keeps a customer it already has only while that is
+   * one of them: a photo is matched against the whole company's customers.
+   */
+  private async customerOnFile(draft: ReadingDraft): Promise<void> {
+    const party = draft.customer;
+    if (party?.id) {
+      const own = await this.prisma.customer.findFirst({ where: { id: party.id, shopId: draft.shop.id, isActive: true }, select: { id: true } });
+      if (!own) {
+        // Back to what was written: the other shop's spelling of the name is not this one's.
+        const { said, ...rest } = party;
+        draft.customer = { ...rest, id: null, name: said ?? party.name };
+      }
+    }
+    if (!draft.customer?.name || draft.customer.id) return;
+    const found = await this.prisma.customer.findFirst({
+      where: { shopId: draft.shop.id, isActive: true, customerName: { equals: draft.customer.name.trim(), mode: 'insensitive' } },
+      select: { id: true, customerName: true },
+    });
+    if (found) draft.customer = { ...draft.customer, id: found.id, name: found.customerName };
+  }
+
+  /** This customer's latest bills that still have all of these to give back. */
+  private async billsHolding(user: RequestUser, draft: ReadingDraft): Promise<Bill[]> {
+    const want = wanted(draft);
+    if (!draft.customer?.id || !want.size) return [];
+    const ids = [...want.keys()];
+    const lineFields = { select: { productId: true, quantity: true } } as const;
+    const byProduct = (items: Array<{ productId: string | null; quantity: unknown }> = []) =>
+      totals(
+        items.filter((i) => i.productId),
+        (i) => i.productId!,
+        (i) => Number(i.quantity),
+      );
+    const out: Bill[] = [];
+    // Newest first, until the list is full: how many bills lie between now and the right one is not known.
+    for (let skip = 0; skip < BILLS_LOOKED_AT; skip += BILLS_PAGE) {
+      const invoices = await this.prisma.invoiceHeader.findMany({
+        where: {
+          customerId: draft.customer.id,
+          shopId: draft.shop.id,
+          kind: InvoiceKind.INVOICE,
+          status: { notIn: [InvoiceStatus.DRAFT, InvoiceStatus.VOID] },
+          // Every product, on the bill's own lines or on its order's (a till bill keeps no lines of its own).
+          AND: ids.map((productId) => ({ OR: [{ items: { some: { productId } } }, { salesOrder: { items: { some: { productId } } } }] })),
+        },
+        select: { id: true, items: lineFields, salesOrder: { select: { items: lineFields } } },
+        orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: BILLS_PAGE,
+      });
+      for (const invoice of invoices) {
+        // Not worth reading in full when it never held this many.
+        const own = byProduct(invoice.items);
+        const ordered = byProduct(invoice.salesOrder?.items);
+        if (![...want].every(([id, qty]) => Math.max(own.get(id) ?? 0, ordered.get(id) ?? 0) >= qty)) continue;
+        const bill = await this.returns.returnableBill(user, invoice.id);
+        const left = totals(
+          bill.lines.filter((l) => l.productId),
+          (l) => l.productId!,
+          (l) => Number(l.remaining),
+        );
+        if (!bill.refusal && covers(left, want)) out.push(bill);
+        if (out.length === BILLS_OFFERED) return out;
+      }
+      if (invoices.length < BILLS_PAGE) break;
+    }
+    return out;
+  }
+
+  /** Which bill the goods were sold on. Taking them back without one is never filled in by itself. */
+  private billAsk(user: RequestUser, draft: ReadingDraft, bills: Bill[], keep: Keep): void {
+    const options = bills.map((b) => ({ id: b.invoiceId, label: `${b.invoiceNumber} (${day(b.invoiceDate)})` }));
+    const mayTakeWithoutBill = Boolean(draft.customer?.id) && user.permissions.includes('returns:no_bill');
+    const nothing = 'No bill of this customer was found with all of these left to return.';
+    keep(
+      {
+        field: 'document',
+        label: 'Invoice',
+        question: options.length || !mayTakeWithoutBill ? 'Which invoice were these sold on?' : `${nothing} Take them back without a bill?`,
+        none: `${nothing} Check the items and quantities: only an owner or a manager can take a return without a bill.`,
+        options: mayTakeWithoutBill ? [...options, NO_BILL_CHOICE] : options,
+      },
+      only(options),
+    );
+  }
+
+  /**
+   * With a bill chosen (or none, on purpose), the lines take the bill's prices where the paper and the person gave none,
+   * and the draft shows the credit as the server would work it out, or why it would be refused.
+   */
+  private async priceReturnDraft(user: RequestUser, draft: ReadingDraft, bills: Bill[]): Promise<void> {
+    draft.problem = null;
+    delete draft.credit;
+    const chosen = draft.asks?.find((a) => a.field === 'document')?.chosen?.id;
+    if (!chosen) return;
+    const bill = bills.find((b) => b.invoiceId === chosen);
+    const lines = activeLines(draft);
+    for (const line of lines) {
+      const sold = bill?.lines.find((l) => l.productId === line.productId && Number(l.remaining) > 0);
+      if (!sold || !(line.rate === null || line.rateFromCatalog || line.rateFromBill)) continue;
+      line.rate = perUnitMoney(Number(sold.netUnitPrice) * (line.rateFactor ?? 1));
+      line.rateFromCatalog = false;
+      line.rateFromBill = true;
+    }
+    if (!lines.length || lines.some((l) => !l.productId || !l.quantity || l.unitAsk || (!bill && l.rate === null))) return;
+    try {
+      const preview = await this.returns.previewCustomerReturn(user, this.returnOf(draft, bill));
+      if (preview.refusal !== null) {
+        draft.problem = preview.refusal;
+        return;
+      }
+      const total = Number(preview.totalValue);
+      draft.credit = { total, tax: Math.round((total - Number(preview.taxableValue)) * 100) / 100, noBill: !bill };
+    } catch (err) {
+      draft.problem = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  /**
+   * The return the draft asks for. Against a bill, a product's quantity is shared over the bill's lines of it, each up
+   * to what it has left, and a price that came from the bill is left to the server, which takes the line's own.
+   */
+  private returnOf(draft: ReadingDraft, bill: Bill | undefined) {
+    const items = activeLines(draft).flatMap((line): ReturnedItem[] => {
+      const unit = line.stock?.unit ?? line.unit;
+      const item = { productId: line.productId!, ...(unit ? { uom: unit } : {}) };
+      if (!bill) return [{ ...item, quantity: stockQuantity(line), unitPrice: stockRate(line) }];
+      let need = stockQuantity(line);
+      const parts: ReturnedItem[] = [];
+      for (const sold of bill.lines) {
+        if (sold.productId !== line.productId) continue;
+        const take = Math.min(need, Number(sold.remaining));
+        if (take <= 0) continue;
+        need = Math.round((need - take) * 1000) / 1000;
+        parts.push({ ...item, billLineNo: sold.billLineNo, quantity: take, ...(line.rateFromBill ? {} : { unitPrice: stockRate(line) }) });
+      }
+      if (need > 0) throw new Error(`The invoice no longer has enough of ${line.name} left to return`);
+      return parts;
+    });
+    return {
+      shopId: draft.shop.id,
+      customerId: draft.customer!.id!,
+      ...(bill ? { invoiceId: bill.invoiceId } : {}),
+      returnDate: draft.poDate,
+      reason: `From photo reading #${draft.readingNumber}`,
+      items,
+    };
   }
 
   /**
@@ -321,14 +487,11 @@ export class NoteDocumentsService {
     // Customer returns take no idempotency key: a re-run finds the one it made by this note of it.
     const made = await this.prisma.customerReturn.findFirst({ where: { shopId: draft.shop.id, remarks: mark }, select: { id: true, returnNumber: true } });
     if (made) return made;
-    return this.returns.createCustomerReturn(user, {
-      remarks: mark,
-      shopId: draft.shop.id,
-      customerId: draft.customer!.id!,
-      returnDate: draft.poDate,
-      reason: `From photo reading #${draft.readingNumber}`,
-      items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: stockQuantity(l), unitPrice: stockRate(l), ...(l.stock?.unit || l.unit ? { uom: l.stock?.unit ?? l.unit } : {}) })),
-    } as never);
+    const document = draft.asks?.find((a) => a.field === 'document')?.chosen?.id;
+    // A draft made before a return had to name its bill. Nothing was made, and the task must say so, not "outcome unknown".
+    if (!document) throw new PreCommitTaskStepError('This return does not name an invoice. Discard it and make it again.');
+    const bill = document === NO_BILL ? undefined : await this.returns.returnableBill(user, document);
+    return this.returns.createCustomerReturn(user, { remarks: mark, ...this.returnOf(draft, bill) } as never);
   }
 
   async deliveryNote(user: RequestUser, draft: ReadingDraft, key: string) {
@@ -372,14 +535,14 @@ export class NoteDocumentsService {
     const storageLocationId = this.chosen(draft, 'location');
     const lines = activeLines(draft);
     const uoms = new Map((await this.prisma.product.findMany({ where: { id: { in: lines.map((l) => l.productId!) } }, select: { id: true, uom: true } })).map((p) => [p.id, p.uom]));
-    const receipt = (await this.goodsReceipts.create(user, {
+    const receipt = (await this.goodsReceipts.create(user, withRecordFields(draft.recordFields, 'goods-receipts', {
       shopId: draft.shop.id,
       grDate: draft.poDate,
       supplierName: draft.supplier.name!,
       remarks: `From photo reading #${draft.readingNumber}`,
       items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.stock ? l.unit! : uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId })),
       idempotencyKey: key,
-    } as never)) as { id: string; grNumber: string };
+    }) as never)) as { id: string; grNumber: string };
     return { id: receipt.id, grNumber: receipt.grNumber };
   }
 
@@ -391,14 +554,14 @@ export class NoteDocumentsService {
     if (!location) throw new ConflictException('That storage location is not active any more. Choose another.');
     const lines = activeLines(draft).map((l) => ({ ...l, productId: l.productId ?? made.find((m) => m.index === l.index)?.productId ?? null }));
     const uoms = new Map((await this.prisma.product.findMany({ where: { id: { in: lines.flatMap((l) => (l.productId ? [l.productId] : [])) } }, select: { id: true, uom: true } })).map((p) => [p.id, p.uom]));
-    return (await this.goodsReceipts.create(user, {
+    return (await this.goodsReceipts.create(user, withRecordFields(draft.recordFields, 'goods-receipts', {
       shopId: draft.shop.id,
       grDate: draft.poDate,
       supplierName: draft.supplier.name!,
       ...(draft.remarks ? { remarks: draft.remarks } : {}),
       items: lines.map((l) => ({ productId: l.productId!, quantity: l.quantity!, uom: l.stock ? l.unit! : uoms.get(l.productId!) || 'NOS', purchaseRate: l.rate!, storageLocationId: location.id, ...(l.batch ? { batchNumber: l.batch } : {}), ...(l.expiry ? { expiryDate: l.expiry } : {}) })),
       idempotencyKey: key,
-    } as never)) as { id: string; grNumber: string };
+    }) as never)) as { id: string; grNumber: string };
   }
 
   /** Step 2: a receipt made above is posted, which puts the goods into stock. */

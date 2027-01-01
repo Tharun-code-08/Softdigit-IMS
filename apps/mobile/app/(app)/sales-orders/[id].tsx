@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Alert, ScrollView, RefreshControl, View, StyleSheet } from 'react-native';
 import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
 import { PermissionGate } from '@/components/PermissionGate';
@@ -23,6 +24,13 @@ import { Button, Card, ListRow, Muted, Screen, Title } from '@/components/ui';
 import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
 import { confirmAlert } from '@/components/ConfirmSheet';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { PdfDownloadButton } from '@/components/PdfDownloadButton';
+import { WhatsAppSend } from '@/components/WhatsAppSend';
+import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
+import { serialProblem } from '@/lib/serials';
 
 export default function SalesOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -30,7 +38,8 @@ export default function SalesOrderDetailScreen() {
   const query = useSalesOrder(id ?? '');
   const confirmSO = useConfirmSalesOrder();
   const fulfillSO = useFulfillSalesOrder();
-  const canWrite = hasPermission(user, 'shop:write');
+  const readOnly = useReadOnlyPlan();
+  const canWrite = !readOnly && hasPermission(user, 'shop:write');
   const so = query.data;
   // Mobile 3.2: end, deliver and invoice the order where the modules are on and the role may.
   const modules = useMobileConfig().data?.modules;
@@ -41,7 +50,14 @@ export default function SalesOrderDetailScreen() {
   const postedNotes = (so?.deliveryNotes ?? []).filter((n) => n.status === 'POSTED');
   const canDeliver = canWrite && usable('dispatch') && so?.status === 'CONFIRMED';
   const canInvoice =
-    canMakeBills(user) && usable('invoices') && !!so?.customerId && (so.status === 'CONFIRMED' || so.status === 'FULFILLED') && liveInvoices.length === 0 && postedNotes.length === 0;
+    !readOnly && canMakeBills(user) && usable('invoices') && !!so?.customerId && (so.status === 'CONFIRMED' || so.status === 'FULFILLED') && liveInvoices.length === 0 && postedNotes.length === 0;
+
+  // Goods issued from the order (no Dispatch): serial-numbered ones are named as they leave.
+  const serialsOn = useSerialsOn();
+  const [serials, setSerials] = useState<Record<string, string[]>>({});
+  const canFulfill = canWrite && so?.status === 'CONFIRMED' && !usable('dispatch');
+  const toShip = (item: { quantity: number; shippedQty?: number }) => Math.round((item.quantity - (item.shippedQty ?? 0)) * 1000) / 1000;
+  const needsSerials = (so?.items ?? []).filter((item) => canFulfill && serialsOn && item.product?.isSerialised && toShip(item) > 0);
 
   function onEnd() {
     if (!so) return;
@@ -106,13 +122,18 @@ export default function SalesOrderDetailScreen() {
 
   function onFulfill() {
     if (!id) return;
+    // Every line is checked first: the server ships them one at a time.
+    const problem = needsSerials.map((item) => serialProblem(item.product?.description ?? 'Item', toShip(item), serials[item.id] ?? [])).find(Boolean);
+    if (problem) return Alert.alert('Serial numbers', problem);
+    const lines = needsSerials.map((item) => ({ itemId: item.id, serialNumbers: serials[item.id] ?? [] }));
     confirmAlert('Fulfill order', 'This issues stock for all lines. Continue?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Fulfill',
         onPress: async () => {
           try {
-            await fulfillSO.mutateAsync(id);
+            await fulfillSO.mutateAsync({ id, lines });
+            setSerials({});
             showToast('Sales order fulfilled');
           } catch (err) {
             Alert.alert('Not fulfilled', getApiErrorMessage(err));
@@ -165,6 +186,18 @@ export default function SalesOrderDetailScreen() {
                   <DetailField label="Quantity" value={`${item.quantity}`} />
                   <DetailField label="Unit price" value={formatCurrency(item.unitPrice)} />
                   <DetailField label="Value" value={formatCurrency(item.lineValue)} />
+                  {needsSerials.includes(item) ? (
+                    <SerialLineButton
+                      label={item.product?.description ?? 'Item'}
+                      quantity={toShip(item)}
+                      mode="out"
+                      productId={item.productId}
+                      shopId={so.shopId}
+                      value={serials[item.id] ?? []}
+                      disabled={fulfillSO.isPending}
+                      onChange={(value) => setSerials((all) => ({ ...all, [item.id]: value }))}
+                    />
+                  ) : null}
                 </Card>
               ))}
 
@@ -173,7 +206,7 @@ export default function SalesOrderDetailScreen() {
                   {so.status === 'DRAFT' ? (
                     <Button label="Confirm" onPress={onConfirm} loading={confirmSO.isPending} />
                   ) : null}
-                  {so.status === 'CONFIRMED' && !usable('dispatch') ? (
+                  {canFulfill ? (
                     <Button label="Fulfill (issue stock)" onPress={onFulfill} loading={fulfillSO.isPending} />
                   ) : null}
                   {canDeliver ? <Button label="Deliver" icon="cube-outline" onPress={() => router.push(`/delivery-notes/new?orderId=${so.id}` as Href)} /> : null}
@@ -183,6 +216,15 @@ export default function SalesOrderDetailScreen() {
                   ) : null}
                 </View>
               ) : null}
+
+              <PdfDownloadButton url={`/documents/sales-order/${so.id}/pdf`} filename={`${so.soNumber}.pdf`} label="Share as PDF" />
+              {/* The shared walk-in customer has no number of the buyer's to send to, and a cancelled order is not sent. */}
+              <WhatsAppSend
+                kind="sales-order"
+                documentId={so.id}
+                customerId={so.customer?.customerCode === WALK_IN_CUSTOMER_CODE ? null : (so.customerId ?? null)}
+                sendable={so.status !== 'CANCELLED' && !!so.customerId && so.customer?.customerCode !== WALK_IN_CUSTOMER_CODE}
+              />
 
               {so.deliveryNotes?.length ? <SectionHeader title="Deliveries" count={so.deliveryNotes.length} icon="cube-outline" /> : null}
               {(so.deliveryNotes ?? []).map((note) => (

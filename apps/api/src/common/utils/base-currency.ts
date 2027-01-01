@@ -39,3 +39,23 @@ export async function baseCurrencyForShop(db: Db, shopId: string): Promise<strin
   const shop = await db.shop.findUnique({ where: { id: shopId }, select: { companyId: true } });
   return baseCurrencyFor(db, shop?.companyId);
 }
+
+/**
+ * The currency a document's amounts are in: its own only where it keeps a rate, else its company's. A row from before
+ * rates were kept can say USD only because the column defaulted to it.
+ */
+export async function documentCurrency(db: Db, doc: { shopId: string; currency?: string | null; fxRateUsed?: unknown }): Promise<string> {
+  return doc.currency && doc.fxRateUsed != null ? doc.currency : baseCurrencyForShop(db, doc.shopId);
+}
+
+/**
+ * Why a bill gets no till receipt for its currency, or null. The 80 mm roll prints every figure in the company's own
+ * currency, so a bill in another one would read wrong.
+ */
+export async function receiptCurrencyRefusal(
+  db: Db,
+  bill: { shopId: string; currency?: string | null; fxRateUsed?: unknown },
+): Promise<string | null> {
+  if (!bill.currency || bill.fxRateUsed == null || bill.currency === (await baseCurrencyForShop(db, bill.shopId))) return null;
+  return `This bill is in ${bill.currency}: a receipt is printed only for a bill in your own currency. Use the invoice PDF.`;
+}

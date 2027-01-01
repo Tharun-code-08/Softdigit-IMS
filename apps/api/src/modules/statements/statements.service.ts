@@ -61,7 +61,7 @@ export class StatementsService {
     // Receipts written by a payment entry's allocations are counted through the entry itself (whole amount, on its date).
     const ownReceipts = { invoice: { customerId }, shopId, paymentEntryId: null };
     const entries = { paymentType: PaymentEntryType.RECEIVE, partyId: customerId, shopId, status: PaymentEntryStatus.SUBMITTED };
-    const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, credits, beforeEntries, entryRows] = await Promise.all([
+    const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, credits, beforeEntries, entryRows, beforeRefunds, refunds] = await Promise.all([
       this.prisma.invoiceHeader.aggregate({ where: { customerId, shopId, invoiceDate: { lt: start }, status: billed }, _sum: { totalValue: true } }),
       this.prisma.paymentReceipt.aggregate({ where: { ...ownReceipts, receiptDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.creditNote.aggregate({ where: { customerId, shopId, creditDate: { lt: start }, status: issuedCredits }, _sum: { amount: true } }),
@@ -70,17 +70,21 @@ export class StatementsService {
       this.prisma.creditNote.findMany({ where: { customerId, shopId, creditDate: { gte: start, lte: end }, status: issuedCredits }, select: { id: true, creditNumber: true, creditDate: true, amount: true } }),
       this.prisma.paymentEntry.aggregate({ where: { ...entries, postingDate: { lt: start } }, _sum: { amount: true } }),
       this.prisma.paymentEntry.findMany({ where: { ...entries, postingDate: { gte: start, lte: end } }, select: { id: true, entryNumber: true, postingDate: true, amount: true, method: true } }),
+      // Money handed back for a return takes the credit the customer held.
+      this.prisma.customerRefund.aggregate({ where: { customerId, shopId, refundDate: { lt: start } }, _sum: { amount: true } }),
+      this.prisma.customerRefund.findMany({ where: { customerId, shopId, refundDate: { gte: start, lte: end } }, select: { id: true, refundDate: true, amount: true, method: true, return: { select: { returnNumber: true } } } }),
     ]);
     // Imported opening balances (E21) and their reversals: debit raises what the customer owes.
     const ob = await this.openingBalanceRows({ customerId, shopId }, start, end, 'customer');
     const opening =
-      Number(beforeInvoices._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeEntries._sum.amount ?? 0) - Number(beforeCredits._sum?.amount ?? 0) + ob.before;
+      Number(beforeInvoices._sum.totalValue ?? 0) - Number(beforePayments._sum.amount ?? 0) - Number(beforeEntries._sum.amount ?? 0) - Number(beforeCredits._sum?.amount ?? 0) + Number(beforeRefunds._sum.amount ?? 0) + ob.before;
     const rows: StatementRow[] = [
       ...ob.rows,
       ...invoices.map((row) => ({ date: row.invoiceDate, type: 'INVOICE', reference: row.invoiceNumber, description: 'Sales invoice', debit: Number(row.totalValue), credit: 0, sourceId: row.id })),
       ...payments.map((row) => ({ date: row.receiptDate, type: 'PAYMENT', reference: row.receiptNumber, description: `Payment received${row.method ? ` · ${row.method}` : ''}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...entryRows.map((row) => ({ date: row.postingDate, type: 'PAYMENT', reference: row.entryNumber, description: `Payment received · ${row.method}`, debit: 0, credit: Number(row.amount), sourceId: row.id })),
       ...credits.map((row) => ({ date: row.creditDate, type: 'CREDIT_NOTE', reference: row.creditNumber, description: 'Credit note', debit: 0, credit: Number(row.amount), sourceId: row.id })),
+      ...refunds.map((row) => ({ date: row.refundDate, type: 'REFUND', reference: row.return.returnNumber, description: `Money handed back · ${row.method}`, debit: Number(row.amount), credit: 0, sourceId: row.id })),
     ];
     return { party: customer, period: { from: start, to: end }, openingBalance: opening, closingBalance: sortAndBalance(rows, opening).at(-1)?.balance ?? opening, entries: sortAndBalance(rows, opening) };
   }

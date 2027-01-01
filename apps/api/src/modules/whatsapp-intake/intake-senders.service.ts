@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ChannelLinkStatus, ChatChannel, WhatsAppIntakeSenderKind } from '@prisma/client';
+import { isCompanySuspended } from '../../common/auth/company-suspension';
 import { resolveRequestUser } from '../../common/auth/membership-resolver';
 import { TenantContext } from '../../common/tenant/tenant-context';
 import type { RequestUser } from '../../common/types/request-user';
@@ -26,8 +27,14 @@ export class IntakeSendersService {
   /**
    * Finds the sender. `companyId` is known for a workspace's own number; on the platform number the sender's own
    * link or mapping says which workspace they belong to (and a number mapped in two workspaces is not guessed).
+   * A closed workspace takes nothing in: nobody is its sender, so no file is kept and nothing is read.
    */
   async identify(channelKey: string, phone: string, companyId: string | null): Promise<IntakeSender | null> {
+    const sender = await this.lookUp(channelKey, phone, companyId);
+    return sender && !(await isCompanySuspended(this.prisma, sender.companyId)) ? sender : null;
+  }
+
+  private lookUp(channelKey: string, phone: string, companyId: string | null): Promise<IntakeSender | null> {
     return TenantContext.runWithSystemAccess(async () => {
       const link = await this.prisma.userChannelLink.findUnique({
         where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: phone } },
@@ -77,6 +84,7 @@ export class IntakeSendersService {
 
   /** The staff member's signed-in identity in this workspace, as a request would have it; null if they can no longer act. */
   async requestUser(userId: string, companyId: string): Promise<RequestUser | null> {
+    if (await isCompanySuspended(this.prisma, companyId)) return null;
     const user = await this.prisma.user.findUnique({ where: { id: userId }, include: { role: true } });
     if (!user || !user.isActive || user.deletedAt) return null;
     return resolveRequestUser(this.prisma, user, companyId);

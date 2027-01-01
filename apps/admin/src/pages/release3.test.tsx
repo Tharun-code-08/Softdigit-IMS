@@ -77,6 +77,7 @@ const today = {
   failedPayments: [{ id: 'p1', companyId: CO, companyName: 'Acme Traders', plan: 'PRO', amountPaise: 354000, reason: 'Card declined', at: '2026-12-03T00:00:00.000Z' }],
   leadFollowUps: [],
   numberRequests: [],
+  accountDeletions: [],
   overdueSupport: [],
   newlyAtRisk: [],
 };

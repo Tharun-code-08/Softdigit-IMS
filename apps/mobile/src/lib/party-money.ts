@@ -102,8 +102,19 @@ export function statementPdfUrl(partyType: PartyType, partyId: string, range: Da
   return `${base}?from=${range.from}&to=${range.to}`;
 }
 
-export function statementUrl(partyType: PartyType, partyId: string, range: DateRange): string {
-  return `/statements/${partyType === 'CUSTOMER' ? 'customers' : 'suppliers'}/${partyId}?date_from=${range.from}&date_to=${range.to}`;
+export function statementUrl(partyType: PartyType, partyId: string, range: DateRange, shopId?: string): string {
+  const shop = shopId && ID.test(shopId) ? `&shop_id=${shopId}` : '';
+  return `/statements/${partyType === 'CUSTOMER' ? 'customers' : 'suppliers'}/${partyId}?date_from=${range.from}&date_to=${range.to}${shop}`;
+}
+
+/**
+ * Which shop a statement is for. A supplier's is worked out for one shop: the person's own, else
+ * the one picked. Its PDF is made for the person's own shop only, so without one it is not offered.
+ */
+export function statementShop(partyType: PartyType, ownShopId: string | null | undefined, picked: string): { mustPick: boolean; shopId: string | undefined; ready: boolean; pdf: boolean } {
+  if (partyType === 'CUSTOMER') return { mustPick: false, shopId: undefined, ready: true, pdf: true };
+  if (ownShopId) return { mustPick: false, shopId: undefined, ready: true, pdf: true };
+  return { mustPick: true, shopId: picked || undefined, ready: !!picked, pdf: false };
 }
 
 /** The PDF's file name on the phone: plain and safe. */

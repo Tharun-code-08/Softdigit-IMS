@@ -66,6 +66,7 @@ export const SOURCE_LABEL: Record<string, string> = {
   INVOICE: 'Invoice',
   PAYMENT_RECEIPT: 'Receipt',
   CREDIT_NOTE: 'Credit note',
+  CUSTOMER_REFUND: 'Money back to customer',
   POS_SALE: 'POS sale',
   SUPPLIER_BILL: 'Supplier bill',
   SUPPLIER_PAYMENT: 'Supplier payment',

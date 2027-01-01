@@ -114,11 +114,11 @@ const config: ExpoConfig = {
       },
     ],
     [
-      // Mobile 3.4: photos of goods returned to a supplier.
+      // Photos of goods returned to a supplier, and of papers sent to the assistant.
       'expo-image-picker',
       {
-        photosPermission: 'Allow SoftdigitIMS to attach photos of returned goods.',
-        cameraPermission: 'Allow SoftdigitIMS to take photos of returned goods.',
+        photosPermission: 'Allow SoftdigitIMS to attach photos of returned goods and of papers you send to the assistant.',
+        cameraPermission: 'Allow SoftdigitIMS to take photos of returned goods and of papers you send to the assistant.',
         microphonePermission: false,
       },
     ],
@@ -128,7 +128,7 @@ const config: ExpoConfig = {
     [
       'expo-camera',
       {
-        cameraPermission: 'Allow SoftdigitIMS to use the camera to scan product barcodes.',
+        cameraPermission: 'Allow SoftdigitIMS to use the camera to scan barcodes and take photos.',
         // The camera only scans barcodes; do not ask for the microphone.
         recordAudioAndroid: false,
       },
@@ -138,6 +138,8 @@ const config: ExpoConfig = {
       {
         icon: './assets/notification-icon.png',
         color: '#2D2BB8',
+        // The channel the app creates at start-up (src/lib/notifications.ts).
+        defaultChannel: 'default',
       },
     ],
     // Continue with Google opens in the phone's secure browser tab (mobile P5).

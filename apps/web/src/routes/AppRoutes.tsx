@@ -18,6 +18,7 @@ const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const HrApp = lazyPage(() => import('@/features/hr/HrApp'), 'HrApp');
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
 const PrivacyPolicyPage = lazyPage(() => import('@/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
+const DeleteAccountPage = lazyPage(() => import('@/pages/DeleteAccountPage'), 'DeleteAccountPage');
 const TermsOfServicePage = lazyPage(() => import('@/pages/TermsOfServicePage'), 'TermsOfServicePage');
 const CancellationPolicyPage = lazyPage(() => import('@/pages/CancellationPolicyPage'), 'CancellationPolicyPage');
 const ContactPage = lazyPage(() => import('@/pages/ContactPage'), 'ContactPage');
@@ -366,6 +367,7 @@ export function AppRoutes() {
           <Routes>
             <Route path="/" element={<LandingRoute />} />
             <Route path="/privacy" element={<PrivacyPolicyPage />} />
+            <Route path="/delete-account" element={<DeleteAccountPage />} />
             <Route path="/terms" element={<TermsOfServicePage />} />
             <Route path="/cancellation" element={<CancellationPolicyPage />} />
             <Route path="/contact" element={<ContactPage />} />
@@ -406,6 +408,7 @@ export function AppRoutes() {
           <Route path="/security-setup"          element={<AuthRoute><SecuritySetupPage /></AuthRoute>} />
           {/* Legal pages are linked from signup, so they must exist on the app host too. */}
           <Route path="/privacy"      element={<AuthRoute><PrivacyPolicyPage /></AuthRoute>} />
+          <Route path="/delete-account" element={<AuthRoute><DeleteAccountPage /></AuthRoute>} />
           <Route path="/terms"        element={<AuthRoute><TermsOfServicePage /></AuthRoute>} />
           <Route path="/cancellation" element={<AuthRoute><CancellationPolicyPage /></AuthRoute>} />
           <Route path="/contact" element={<AuthRoute><ContactPage /></AuthRoute>} />

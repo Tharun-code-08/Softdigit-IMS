@@ -635,8 +635,11 @@ export class PaymentEntryService {
     const ids = (pick: (e: EntryWithAllocations) => string[]) => [...new Set(entries.flatMap(pick))];
     const customerIds = ids((e) => (e.paymentType === PaymentEntryType.RECEIVE ? [e.partyId] : []));
     const supplierIds = ids((e) => (e.paymentType === PaymentEntryType.PAY ? [e.partyId] : []));
-    const invoiceIds = ids((e) => e.allocations.filter((a) => a.documentType === PaymentAllocationDocType.INVOICE).map((a) => a.documentId));
-    const billIds = ids((e) => e.allocations.filter((a) => a.documentType === PaymentAllocationDocType.SUPPLIER_BILL).map((a) => a.documentId));
+    // A waiting entry has nothing allocated yet: what it asks to be set against is what an approval would do.
+    const asked = (e: Pick<PaymentEntryRow, 'status' | 'requestedAllocations'>) => (e.status === PaymentEntryStatus.PENDING_APPROVAL ? ((e.requestedAllocations as AllocationRequest[] | null) ?? []) : []);
+    const documentIds = (type: PaymentAllocationDocType) => ids((e) => [...e.allocations, ...asked(e)].filter((a) => a.documentType === type).map((a) => a.documentId));
+    const invoiceIds = documentIds(PaymentAllocationDocType.INVOICE);
+    const billIds = documentIds(PaymentAllocationDocType.SUPPLIER_BILL);
     const sectionIds = ids((e) => (e.tdsSectionId ? [e.tdsSectionId] : []));
     const [customers, suppliers, accounts, invoices, bills, sections] = await Promise.all([
       customerIds.length ? db.customer.findMany({ where: { id: { in: customerIds } }, select: { id: true, customerName: true } }) : [],
@@ -656,6 +659,11 @@ export class PaymentEntryService {
       const allocated = allocations.reduce((s, a) => s.add(a.amount), ZERO);
       return {
         ...entry,
+        // With each document's number, so that the approver can be shown what the money is for.
+        requestedAllocations:
+          entry.status === PaymentEntryStatus.PENDING_APPROVAL
+            ? asked(entry).map((r) => ({ documentType: r.documentType, documentId: r.documentId, amount: String(r.amount), documentNumber: numbers.get(r.documentId) ?? '' }))
+            : entry.requestedAllocations,
         amount: amount.toFixed(2),
         paidOut: amount.sub(entry.tdsAmount).toFixed(2),
         tdsSectionCode: entry.tdsSectionId ? (sectionCodes.get(entry.tdsSectionId) ?? null) : null,

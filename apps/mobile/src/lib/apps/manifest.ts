@@ -24,6 +24,8 @@ export type PhoneLink = {
   /** The module whose `/me/config` usable flag decides whether the link shows. */
   module?: string;
   permission?: string;
+  /** The page still has something to show through this when the module or permission above does not allow it. */
+  fallback?: { module?: string; permission?: string };
   /** The office can switch this page off for phones (`phoneOff`). */
   phoneSwitch?: PhoneSwitch;
   /** Route to create a new document, shown as a "New" action where it exists. */
@@ -136,7 +138,7 @@ export const PHONE_APPS: PhoneApp[] = [
         id: 'acc-reports',
         title: 'Reports',
         links: [
-          { id: 'aging', webId: 'aging', label: 'Ageing', description: 'Who owes what, by how late', icon: 'time-outline', route: r('/finance-reports/aging'), module: 'accounting', permission: 'accounting:report' },
+          { id: 'aging', webId: 'aging', label: 'Ageing', description: 'Who owes what, by how late', icon: 'time-outline', route: r('/finance-reports/aging'), module: 'accounting', permission: 'accounting:report', fallback: { module: 'reports', permission: 'report:view' } },
           { id: 'profit-and-loss', webId: 'profit-and-loss', label: 'Profit and loss', description: 'Income, expenses and profit for a period', icon: 'trending-up-outline', route: r('/finance-reports/profit-and-loss'), module: 'accounting', permission: 'accounting:report' },
           { id: 'balance-sheet', webId: 'balance-sheet', label: 'Balance sheet', description: 'Assets, liabilities and equity', icon: 'scale-outline', route: r('/finance-reports/balance-sheet'), module: 'accounting', permission: 'accounting:report' },
         ],

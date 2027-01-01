@@ -61,6 +61,7 @@ import { PricingSwitchoverPage } from './pages/billing/PricingSwitchoverPage';
 import { TenantEnterprisePage } from './pages/billing/TenantEnterprisePage';
 import { LeadsPage } from './pages/leads/LeadsPage';
 import { NumberRequestsPage } from './pages/number-requests/NumberRequestsPage';
+import { AccountDeletionsPage } from './pages/account-deletions/AccountDeletionsPage';
 import { CrmSetupPage } from './pages/crm/CrmSetupPage';
 
 export function App() {
@@ -115,6 +116,7 @@ export function App() {
           <Route path="/pricing-switchover" element={<PricingSwitchoverPage />} />
           <Route path="/leads" element={<LeadsPage />} />
           <Route path="/number-requests" element={<NumberRequestsPage />} />
+          <Route path="/account-deletions" element={<AccountDeletionsPage />} />
           <Route path="/tenants/:companyId" element={<TenantLayout />}>
             <Route index element={<TenantDetailPage />} />
             <Route path="modules" element={<ModulesPage />} />

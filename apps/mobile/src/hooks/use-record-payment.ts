@@ -9,6 +9,7 @@ import { supplierBillKeys } from '@/hooks/use-supplier-bills';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useAuthStore } from '@/store/authStore';
 
 export type PaymentMode = { id: string; name: string; type: string; account?: { code: string; name: string } };
@@ -75,7 +76,8 @@ export function useEmailReceipt() {
 export function useCanRecordPayment(side: PaymentSide): boolean {
   const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
-  return canRecord(side, config.data?.modules, (p) => hasPermission(user, p));
+  const readOnly = useReadOnlyPlan();
+  return !readOnly && canRecord(side, config.data?.modules, (p) => hasPermission(user, p));
 }
 
 /** Opens the payment screen for one invoice or bill. The screen reads the rest from the server. */

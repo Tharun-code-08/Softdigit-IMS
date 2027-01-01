@@ -3,28 +3,30 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { approvalKeys, notificationKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
-import type { ApprovalComment, ApprovalRequest } from '@/lib/approval-rules';
+import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
+import { boxParams, type ApprovalBox, type ApprovalComment, type ApprovalRequest, type DecidedStatus } from '@/lib/approval-rules';
 
 export type { ApprovalRequest, ApprovalType } from '@/lib/approval-rules';
 
-/** GET /approvals answers `{ data: [...], total, ... }`, optionally inside the API's own envelope. */
-function toApprovalList(payload: unknown): ApprovalRequest[] {
-  const first = unwrapData<unknown>(payload);
-  if (Array.isArray(first)) return first as ApprovalRequest[];
-  const second = unwrapData<unknown>(first);
-  return Array.isArray(second) ? (second as ApprovalRequest[]) : [];
+/** One of the three lists, page by page to the end. */
+export function useApprovalList(box: ApprovalBox, decided: DecidedStatus, enabled = true): PagedList<ApprovalRequest> {
+  return usePagedList<ApprovalRequest>({
+    enabled,
+    queryKey: approvalKeys.list(box, box === 'decided' ? decided : ''),
+    path: '/approvals',
+    params: boxParams(box, decided),
+    map: (raw) => raw as ApprovalRequest,
+    rowId: (approval) => approval.id,
+  });
 }
 
-/** Requests waiting on the signed-in user, oldest first. */
-export function usePendingApprovals() {
+/** How many requests wait on the signed-in person. Refreshed when the app comes to the front and every 60 s. */
+export function useApprovalCount(enabled = true) {
   return useQuery({
-    queryKey: approvalKeys.pending(),
-    queryFn: async () => {
-      const res = await api.get('/approvals', {
-        params: { status: 'PENDING', limit: 50, sortBy: 'createdAt', sortOrder: 'asc' },
-      });
-      return toApprovalList(res.data);
-    },
+    queryKey: approvalKeys.count(),
+    enabled,
+    refetchInterval: 60_000,
+    queryFn: async () => Number(unwrapData<{ count?: number }>((await api.get('/approvals/count/pending')).data)?.count ?? 0),
   });
 }
 

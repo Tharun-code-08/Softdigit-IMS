@@ -63,14 +63,23 @@ export function parseWelcomePlan(raw: unknown): WelcomePlan {
 }
 
 /**
- * Which free-trial path the plan screen offers: the number proved at sign-up (no second code),
- * the linked Google account, or none in the app (the website handles a fresh text-message code
- * and paid plans until those come to the phone).
+ * Which free-trial path the plan screen offers: the number proved at sign-up (no second code), a
+ * number proved now with a text-message code (after a Google sign-up), the linked Google account,
+ * or none in the app when neither can be offered.
  */
-export type TrialPath = 'verified-number' | 'google' | 'website' | 'used';
+export type TrialPath = 'verified-number' | 'number' | 'google' | 'website' | 'used';
 export function trialPath(plan: WelcomePlan): TrialPath {
   if (!plan.trial.eligible) return 'used';
   if (plan.trial.phoneVerified) return 'verified-number';
+  if (plan.trial.method === 'phone') return 'number';
   if (plan.trial.method === 'google') return 'google';
   return 'website';
+}
+
+/** What to say when the code could not be sent or was refused; a daily or network limit names its wait. */
+export function trialCodeProblem(error: { message: string; code?: string }, retryAfterSeconds?: unknown): string {
+  const seconds = typeof retryAfterSeconds === 'number' && retryAfterSeconds > 0 ? retryAfterSeconds : null;
+  if (error.code !== 'CODE_LIMIT' || !seconds || /try again in /i.test(error.message)) return error.message;
+  const wait = seconds < 90 ? 'a minute' : seconds < 5400 ? `${Math.ceil(seconds / 60)} minutes` : `${Math.ceil(seconds / 3600)} hours`;
+  return `${error.message.replace(/\s*try again later\.?\s*$/i, '')} Try again in ${wait}.`;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAuthRefusal, needsFreshToken, tokenExpiry } from './pdf-rules';
+import { isAuthRefusal, needsFreshToken, safeFileName, tokenExpiry } from './pdf-rules';
 
 const jwt = (payload: object) => `h.${btoa(JSON.stringify(payload)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s`;
 
@@ -25,5 +25,14 @@ describe('PDF downloads keep the sign-in fresh (mobile P15)', () => {
     expect(isAuthRefusal(new Error('Unauthorized'))).toBe(true);
     expect(isAuthRefusal(new Error('Unable to download file: 404'))).toBe(false);
     expect(isAuthRefusal(new Error('Network request failed'))).toBe(false);
+  });
+});
+
+describe('PDF file names', () => {
+  it('keeps a slash in a document number out of the file name', () => {
+    expect(safeFileName('PO/26/001.pdf')).toBe('PO-26-001.pdf');
+    expect(safeFileName('invoice-INV\\7.pdf')).toBe('invoice-INV-7.pdf');
+    expect(safeFileName('../x.pdf')).toBe('x.pdf');
+    expect(safeFileName('///')).toBe('document.pdf');
   });
 });

@@ -3,7 +3,7 @@ import { BRAND } from '@/lib/brand';
 import { MarketingHeader } from '@/components/marketing/MarketingHeader';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 
-const EFFECTIVE_DATE = '13 December 2026';
+const EFFECTIVE_DATE = '1 February 2027';
 const CONTACT_EMAIL = 'office@softdigitconsulting.com';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -38,8 +38,13 @@ export function TermsOfServicePage() {
           <Section title="2. Service description">
             <p>
               {BRAND.productName} is a cloud-based inventory and procurement ERP platform provided
-              by {BRAND.companyName}. Features available to you depend on your subscription plan
-              and are subject to change with reasonable notice.
+              by {BRAND.companyName}. You can use it on the web, in the desktop app and in the phone
+              app, and these Terms apply to all of them. Features available to you depend on your
+              subscription plan and are subject to change with reasonable notice.
+            </p>
+            <p>
+              Answers and readings from the AI features can be wrong. Check them before you act on
+              them; what you record in your books stays your responsibility.
             </p>
           </Section>
 
@@ -98,7 +103,25 @@ export function TermsOfServicePage() {
             </p>
           </Section>
 
-          <Section title="7. Acceptable use">
+          <Section title="7. Deleting your account and keeping data">
+            <p>
+              You can ask for your account to be deleted in the phone app or on our{' '}
+              <Link to="/delete-account" className="text-primary underline">
+                delete your account
+              </Link>{' '}
+              page. If you are the only owner of a business, its workspace closes too: at once when you
+              ask in the phone app, or when we handle the request you made on the website. Only our
+              support team can open it again.
+            </p>
+            <p>
+              GST records are kept for 72 months and company books for 8 years, as the law requires.
+              If a paid plan is not renewed for 12 months, we may delete the workspace and its data after
+              two email warnings, except the records the law requires us to keep.
+              Export a copy of anything you want to have before then.
+            </p>
+          </Section>
+
+          <Section title="8. Acceptable use">
             <p>You agree not to:</p>
             <ul className="ml-4 list-disc space-y-1">
               <li>Use the Service for any unlawful purpose.</li>
@@ -109,7 +132,7 @@ export function TermsOfServicePage() {
             </ul>
           </Section>
 
-          <Section title="8. Service availability">
+          <Section title="9. Service availability">
             <p>
               We target high availability but do not guarantee uninterrupted service. Planned
               maintenance will be communicated in advance where possible. We are not liable for
@@ -117,7 +140,7 @@ export function TermsOfServicePage() {
             </p>
           </Section>
 
-          <Section title="9. Limitation of liability">
+          <Section title="10. Limitation of liability">
             <p>
               To the maximum extent permitted by Indian law, {BRAND.companyName}'s aggregate
               liability for any claim arising from use of the Service is limited to the fees paid
@@ -126,14 +149,14 @@ export function TermsOfServicePage() {
             </p>
           </Section>
 
-          <Section title="10. Governing law">
+          <Section title="11. Governing law">
             <p>
               These Terms are governed by the laws of India. Disputes shall be subject to the
               exclusive jurisdiction of the courts located in Chennai, Tamil Nadu.
             </p>
           </Section>
 
-          <Section title="11. Changes to these Terms">
+          <Section title="12. Changes to these Terms">
             <p>
               We may update these Terms and will notify registered users by email at least 14 days
               before material changes take effect. Continued use of the Service after the effective
@@ -141,7 +164,7 @@ export function TermsOfServicePage() {
             </p>
           </Section>
 
-          <Section title="12. Contact">
+          <Section title="13. Contact">
             <p>
               For questions about these Terms, contact{' '}
               <a href={`mailto:${CONTACT_EMAIL}`} className="text-primary underline">

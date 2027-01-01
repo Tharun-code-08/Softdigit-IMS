@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceText, creditState, documentRoute, kindLabel, lateness, statementFileName, statementPdfUrl, statementUrl, toPartyFinance, toStatement } from './party-money';
+import { balanceText, creditState, documentRoute, kindLabel, lateness, statementFileName, statementPdfUrl, statementShop, statementUrl, toPartyFinance, toStatement } from './party-money';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 const range = { from: '2026-04-01', to: '2026-11-29' };
@@ -40,6 +40,14 @@ describe('Customer and supplier money on the phone (mobile 2.2, N1)', () => {
     expect(statementPdfUrl('SUPPLIER', ID, range)).toBe(`/accounting/statements/suppliers/${ID}/pdf?from=2026-04-01&to=2026-11-29`);
     expect(statementPdfUrl('SUPPLIER', 'bad id', range)).toBeNull();
     expect(statementFileName('Asha Stores & Co.', range)).toBe('Statement-Asha-Stores-Co-2026-11-29.pdf');
+  });
+
+  it('asks a supplier statement for its shop, and offers its PDF only for the person’s own', () => {
+    expect(statementUrl('SUPPLIER', ID, range, ID)).toBe(`/statements/suppliers/${ID}?date_from=2026-04-01&date_to=2026-11-29&shop_id=${ID}`);
+    expect(statementShop('SUPPLIER', null, '')).toEqual({ mustPick: true, shopId: undefined, ready: false, pdf: false });
+    expect(statementShop('SUPPLIER', null, ID)).toMatchObject({ shopId: ID, ready: true, pdf: false });
+    expect(statementShop('SUPPLIER', ID, '')).toMatchObject({ mustPick: false, ready: true, pdf: true });
+    expect(statementShop('CUSTOMER', null, '')).toMatchObject({ mustPick: false, ready: true, pdf: true });
   });
 
   it('reads the statement numbers as numbers and the balance in words', () => {

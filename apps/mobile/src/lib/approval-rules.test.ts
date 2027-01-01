@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { APPROVAL_TYPES, approvalLabel, approvalTitle, approveHint, canApproveFromList, commentProblem, documentRoute, isMoneyApproval, needsCountReview, isOverdue, pendingFor, rejectionReasonProblem } from './approval-rules';
+import { APPROVAL_TYPES, approvalLabel, approvalTitle, approveHint, boxParams, canApproveFromList, commentProblem, decisionFor, documentNote, documentRoute, isMoneyApproval, needsCountReview, isOverdue, pendingFor, rejectionReasonProblem, waitingLabel, waitingLabelWithoutMoney } from './approval-rules';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -36,8 +36,37 @@ describe('Approvals on the phone (mobile P14)', () => {
     expect(documentRoute({ approvalType: 'GOODS_RECEIPT', referenceId: ID })).toBe(`/goods-receipts/${ID}`);
     expect(documentRoute({ approvalType: 'INVENTORY_ADJUSTMENT', referenceId: ID })).toBe(`/stock-count/${ID}/review`);
     expect(documentRoute({ approvalType: 'INVOICE_DUNNING', referenceId: ID })).toBe(`/invoices/${ID}`);
-    expect(documentRoute({ approvalType: 'JOURNAL_ENTRY', referenceId: ID })).toBeNull();
+    expect(documentRoute({ approvalType: 'JOURNAL_ENTRY', referenceId: ID })).toBe(`/journal-entries/${ID}`);
+    expect(documentRoute({ approvalType: 'PAYMENT_ENTRY', referenceId: ID })).toBe(`/payment-entries/${ID}`);
+    expect(documentRoute({ approvalType: 'MATERIAL_REQUEST', referenceId: ID })).toBe(`/material-requests/${ID}`);
+    expect(documentRoute({ approvalType: 'SALES_QUOTATION', referenceId: ID })).toBe(`/quotations/${ID}`);
+    expect(documentRoute({ approvalType: 'RFQ', referenceId: ID })).toBeNull();
+    expect(documentNote({ approvalType: 'RFQ' })).toMatch(/website/);
+    expect(documentNote({ approvalType: 'PURCHASE_ORDER' })).toBeNull();
     expect(documentRoute({ approvalType: 'GOODS_RECEIPT', referenceId: '../x' })).toBeNull();
+  });
+
+  it('offers a decision only to the person asked, and none while the workspace is read-only', () => {
+    const asked = { status: 'PENDING' as const, assignedTo: 'me', approver: { id: 'me', name: 'Asha' } };
+    expect(decisionFor(asked, 'me', false)).toEqual({ kind: 'decide' });
+    expect(decisionFor(asked, 'me', true).kind).toBe('read-only');
+    expect(decisionFor(asked, 'someone', false)).toEqual({ kind: 'waiting', note: 'Waiting for Asha.' });
+    expect(decisionFor({ status: 'PENDING', assignedTo: 'x' }, 'me', false)).toEqual({ kind: 'waiting', note: 'Waiting for somebody else to decide.' });
+    expect(decisionFor({ ...asked, status: 'APPROVED' }, 'me', false)).toEqual({ kind: 'decided' });
+  });
+
+  it('asks the server for each list', () => {
+    expect(boxParams('waiting', 'APPROVED')).toMatchObject({ box: 'mine', status: 'PENDING', sortOrder: 'asc' });
+    expect(boxParams('sent', 'APPROVED')).toMatchObject({ box: 'sent' });
+    expect(boxParams('sent', 'APPROVED')).not.toHaveProperty('status');
+    expect(boxParams('decided', 'REJECTED')).toMatchObject({ box: 'mine', status: 'REJECTED' });
+  });
+
+  it('counts what waits in words', () => {
+    expect(waitingLabel(0)).toBeNull();
+    expect(waitingLabel(undefined)).toBeNull();
+    expect(waitingLabel(1)).toBe('1 approval waiting');
+    expect(waitingLabel(4)).toBe('4 approvals waiting');
   });
 
   it('titles a request by its number, else its kind', () => {
@@ -63,5 +92,14 @@ describe('Approvals on the phone (mobile P14)', () => {
     expect(rejectionReasonProblem('x'.repeat(501))).toMatch(/500/);
     expect(commentProblem('')).toMatch(/comment/);
     expect(commentProblem('Please attach the bill')).toBeNull();
+  });
+});
+
+describe('the approvals line with money approvals kept off phones', () => {
+  it('counts only what the list shows, and does not count what it cannot see', () => {
+    expect(waitingLabelWithoutMoney(['JOURNAL_ENTRY', 'PAYMENT_ENTRY'], 2)).toBeNull();
+    expect(waitingLabelWithoutMoney(['JOURNAL_ENTRY', 'PURCHASE_ORDER'], 2)).toBe('1 approval waiting');
+    expect(waitingLabelWithoutMoney(['JOURNAL_ENTRY'], 40)).toBe('Approvals waiting');
+    expect(waitingLabelWithoutMoney([], null)).toBeNull();
   });
 });

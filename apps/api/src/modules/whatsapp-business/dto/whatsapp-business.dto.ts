@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsString, Length, Matches } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator';
 import { WHATSAPP_DOCUMENT_KIND_KEYS, WHATSAPP_ONBOARDING_MODES } from '../whatsapp-business.constants';
 
 /** What Meta's Embedded Signup popup gave the browser. */
@@ -31,4 +31,12 @@ export class UpdateWhatsAppDocumentsDto {
 export class UpdateWhatsAppConsentDto {
   @IsBoolean()
   allowed!: boolean;
+}
+
+export class SendDocumentWhatsAppDto {
+  /** The mobile number a walk-in buyer gave, for their invoice or till bill. Not used for a named customer. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  mobile?: string;
 }

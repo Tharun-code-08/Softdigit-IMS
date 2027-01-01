@@ -730,6 +730,7 @@ model Company {
   posProfiles                 PosProfile[]
   posShifts                   PosShift[]
   posMenus                    PosMenu[]
+  customerRefunds             CustomerRefund[]
   uoms                        Uom[]
   productUoms                 ProductUom[]
   productAttributes           ProductAttribute[]
@@ -1250,6 +1251,7 @@ model Shop {
   posProfiles       PosProfile[]
   posShifts         PosShift[]
   posMenu           PosMenu?
+  customerRefunds   CustomerRefund[]
 
   landedCostVouchers LandedCostVoucher[]
 
@@ -1980,6 +1982,31 @@ model PhoneShareRequest {
   @@unique([userId, phoneE164])
   @@index([status, createdAt])
   @@map("phone_share_requests")
+}
+
+/// A person asking for their account to be deleted, from the phone app or the public web page. The platform handles it.
+/// Deliberately no relation to the user or the workspaces: the row stays after their data is erased. At most one PENDING
+/// row a person (a partial unique index in the migration).
+model AccountDeletionRequest {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// The workspaces it is about: those it closes (WORKSPACE) or the ones the person belongs to (LOGIN).
+  companyIds  String[]  @default([]) @map("company_ids") @db.Uuid
+  /// LOGIN (only this person's login) or WORKSPACE (a workspace with no other owner closes too).
+  scope       String    @db.VarChar(10)
+  /// APP or WEB.
+  source      String    @db.VarChar(5)
+  /// PENDING, CANCELLED, COMPLETED or REJECTED.
+  status      String    @default("PENDING") @db.VarChar(10)
+  requestedAt DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  dueAt       DateTime  @map("due_at") @db.Timestamptz(6)
+  handledAt   DateTime? @map("handled_at") @db.Timestamptz(6)
+  handledBy   String?   @map("handled_by") @db.VarChar(320)
+  handledNote String?   @map("handled_note") @db.VarChar(500)
+
+  @@index([status, dueAt])
+  @@index([userId])
+  @@map("account_deletion_requests")
 }
 
 /// First-run onboarding stages, in order. DONE is normal access.
@@ -5041,6 +5068,7 @@ model CustomerReturn {
   salesOrder SalesOrderHeader?    @relation(fields: [salesOrderId], references: [id])
   items      CustomerReturnItem[]
   creditNote CreditNote?
+  refunds    CustomerRefund[]
 
   @@unique([shopId, returnNumber])
   @@index([shopId, returnDate])
@@ -5074,12 +5102,49 @@ model CustomerReturnItem {
   lineValue     Decimal         @map("line_value") @db.Decimal(14, 2)
   /// SELLABLE goes back into stock; DAMAGED is received and written off to the damaged register (RET-06).
   condition     ReturnCondition @default(SELLABLE)
+  /// The line of the bill it returns, from 1; empty without a bill, and on older returns.
+  billLineNo      Int?           @map("bill_line_no")
+  /// How much went back into stock when it was posted; empty on older returns, which put back all of it.
+  stockedQuantity Decimal?       @map("stocked_quantity") @db.Decimal(12, 3)
 
   header  CustomerReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
   product Product        @relation(fields: [productId], references: [id])
 
   @@index([returnId])
   @@map("customer_return_items")
+}
+
+/// Money handed back to a customer for a return, out of the credit of its credit note.
+model CustomerRefund {
+  id           String   @id @default(uuid()) @db.Uuid
+  companyId    String   @map("company_id") @db.Uuid
+  shopId       String   @map("shop_id") @db.Uuid
+  returnId     String   @map("return_id") @db.Uuid
+  creditNoteId String   @map("credit_note_id") @db.Uuid
+  customerId   String   @map("customer_id") @db.Uuid
+  invoiceId    String   @map("invoice_id") @db.Uuid
+  amount       Decimal  @db.Decimal(14, 2)
+  method       String
+  /// The shop's calendar day the money left: the day closing that counts it.
+  refundDate   DateTime @map("refund_date") @db.Date
+  /// The till shift open when it was handed back, if one was.
+  posShiftId   String?  @map("pos_shift_id") @db.Uuid
+  createdById  String?  @map("created_by") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop       Shop           @relation(fields: [shopId], references: [id], onDelete: NoAction)
+  return     CustomerReturn @relation(fields: [returnId], references: [id])
+  creditNote CreditNote     @relation(fields: [creditNoteId], references: [id])
+  posShift   PosShift?      @relation(fields: [posShiftId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+  @@index([shopId, refundDate])
+  @@index([returnId])
+  @@index([creditNoteId])
+  @@index([invoiceId])
+  @@index([posShiftId])
+  @@map("customer_refunds")
 }
 
 model SupplierReturn {
@@ -5236,6 +5301,7 @@ model CreditNote {
   invoice  InvoiceHeader?   @relation(fields: [invoiceId], references: [id])
   return   CustomerReturn?  @relation(fields: [returnId], references: [id])
   items    CreditNoteItem[]
+  refunds  CustomerRefund[]
 
   taxTemplate TaxTemplate? @relation(fields: [taxTemplateId], references: [id], onDelete: SetNull)
 
@@ -15569,6 +15635,8 @@ model PosShift {
   salesTotal     Decimal         @default(0) @map("sales_total") @db.Decimal(14, 2)
   paymentTotals  Json?           @map("payment_totals")
   cashSales      Decimal         @default(0) @map("cash_sales") @db.Decimal(14, 2)
+  /// Cash handed back for returns while the shift was open.
+  cashRefunds    Decimal         @default(0) @map("cash_refunds") @db.Decimal(14, 2)
   expectedCash   Decimal         @default(0) @map("expected_cash") @db.Decimal(14, 2)
   actualCash     Decimal?        @map("actual_cash") @db.Decimal(14, 2)
   variance       Decimal         @default(0) @db.Decimal(14, 2)
@@ -15581,6 +15649,7 @@ model PosShift {
   shop           Shop            @relation(fields: [shopId], references: [id], onDelete: NoAction)
   posProfile     PosProfile?     @relation(fields: [posProfileId], references: [id], onDelete: SetNull)
   invoices       InvoiceHeader[]
+  refunds        CustomerRefund[]
 
   @@unique([shopId, openTill])
   @@index([companyId, shopId, businessDate])

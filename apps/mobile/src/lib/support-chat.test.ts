@@ -8,6 +8,8 @@ import {
   markPending,
   mergeMessages,
   messageToMarkRead,
+  replyToSay,
+  requestLine,
   settlePending,
   statusLine,
   SUPPORT_DISCLOSURE,
@@ -123,5 +125,23 @@ describe('errors in plain words', () => {
     expect(supportErrorMessage(409, 'SUPPORT_REOPEN_CLOSED', 'x')).toMatch(/can no longer be reopened/);
     expect(supportErrorMessage(429, undefined, 'x')).toMatch(/Too many messages/);
     expect(supportErrorMessage(500, undefined, 'fallback')).toBe('fallback');
+  });
+});
+
+describe('request number and new replies', () => {
+  it('quotes the request once the chat is with the team', () => {
+    expect(requestLine(null)).toBeNull();
+    expect(requestLine(conv())).toBeNull();
+    expect(requestLine(conv({ ticketRef: 'SUP-12' }))).toBe('Your request is SUP-12');
+    expect(requestLine(conv({ ticketRef: 'SUP-12', teamName: 'Billing' }))).toBe('Your request is SUP-12 · Billing');
+  });
+
+  it('reads a new reply once, never the person\'s own line', () => {
+    const mine = msg('1', 'USER', '2026-12-05T10:00:00Z');
+    const reply = msg('2', 'BOT', '2026-12-05T10:00:05Z');
+    expect(replyToSay([], null)).toBeNull();
+    expect(replyToSay([mine], null)).toBeNull();
+    expect(replyToSay([mine, reply], '1')).toBe(reply);
+    expect(replyToSay([mine, reply], '2')).toBeNull();
   });
 });

@@ -47,6 +47,12 @@ const kindOf = (value: unknown): string => words(value, 'request').replace(/^crm
 const uuid = (value: unknown): string | undefined =>
   typeof value === 'string' && value.length > 0 ? value : undefined;
 
+/** A notice about a lot opens its product. One queued without the product refers to nothing. */
+const lotProduct = (p: Record<string, unknown>): Pick<RenderedNotification, 'referenceType' | 'referenceId'> => {
+  const productId = uuid(p.productId);
+  return productId ? { referenceType: 'product', referenceId: productId } : {};
+};
+
 export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> = {
   'crm.leads-assigned': {
     module: NotificationModule.CRM,
@@ -217,8 +223,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
         p.daysLeft,
         'a few',
       )} day(s).`,
-      referenceType: 'inventory_lot',
-      referenceId: uuid(p.lotId),
+      ...lotProduct(p),
     }),
   },
   'inventory-lot.expiring-critical': {
@@ -229,8 +234,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       priority: NotificationPriority.HIGH,
       title: 'Lot expiring tomorrow',
       message: `Lot ${str(p.lotNumber)} of ${str(p.productName, 'a product')} expires within 1 day.`,
-      referenceType: 'inventory_lot',
-      referenceId: uuid(p.lotId),
+      ...lotProduct(p),
     }),
   },
   'inventory-lot.expired': {
@@ -240,9 +244,10 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       alertType: AlertType.STOCK_EXPIRED,
       priority: NotificationPriority.HIGH,
       title: 'Lot expired',
-      message: 'An inventory lot has expired and was auto-blocked.',
-      referenceType: 'inventory_lot',
-      referenceId: uuid(p.lotId),
+      message: str(p.productName)
+        ? `A lot of ${str(p.productName)} has expired and was auto-blocked.`
+        : 'An inventory lot has expired and was auto-blocked.',
+      ...lotProduct(p),
     }),
   },
 };

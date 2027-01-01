@@ -7,19 +7,24 @@ import { RejectApprovalSheet } from '@/components/RejectApprovalSheet';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { NotOnThisPhone } from '@/components/Unavailable';
+import { EntryLines } from '@/components/EntryLines';
+import { useEntry } from '@/hooks/use-entries';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useAuthStore } from '@/store/authStore';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { sendApprovalComment, useApproval, useApprovalComments, useApproveApproval } from '@/hooks/use-approvals';
 import { useSaveOnce } from '@/hooks/use-save-once';
 import { UnknownSavePanel } from '@/components/UnknownSavePanel';
 import { approvalKeys } from '@/lib/query-keys';
-import { approvalLabel, approvalTitle, approveHint, commentProblem, documentRoute, isMoneyApproval, isOverdue, needsCountReview, pendingFor } from '@/lib/approval-rules';
+import { approvalLabel, approvalTitle, approveHint, commentProblem, decisionFor, documentNote, documentRoute, isMoneyApproval, isOverdue, needsCountReview, pendingFor } from '@/lib/approval-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
 
 /**
  * One approval (mobile roadmap P14): what it is, who asked and when, the amount and description,
- * the comment thread, and Approve / Reject. A journal or payment entry asks "Confirm it's you"
+ * the comment thread, and Approve / Reject. A journal or payment entry shows every line above
+ * Approve, and asks "Confirm it's you"
  * when approved (the server requires it from the phone; the API client handles the prompt).
  */
 export default function ApprovalScreen() {
@@ -35,6 +40,11 @@ export default function ApprovalScreen() {
     quiet: true,
   });
   const moneyOff = usePhoneSwitchedOff('money-approvals');
+  const userId = useAuthStore((s) => s.user?.id);
+  const readOnly = useReadOnlyPlan();
+  const type = approval.data?.approvalType;
+  const entryKind = type === 'JOURNAL_ENTRY' || type === 'PAYMENT_ENTRY' ? type : null;
+  const entry = useEntry(entryKind ?? 'JOURNAL_ENTRY', approval.data?.referenceId, !!entryKind && !moneyOff);
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
@@ -64,7 +74,12 @@ export default function ApprovalScreen() {
   const money = isMoneyApproval(a.approvalType);
   // Reached from a notification or a link too, so the entry is checked here, not only in the list.
   if (money && moneyOff) return <NotOnThisPhone />;
-  const route = documentRoute(a);
+  // An entry is shown here, line by line, so it has no button of its own.
+  const route = entryKind ? null : documentRoute(a);
+  const note = documentNote(a);
+  const decision = decisionFor(a, userId, readOnly);
+  // Money is not approved unseen. A role without the ledger is told so, and the server decides.
+  const unseen = !!entryKind && (entry.view ? entry.view.unresolved : !entry.forbidden);
   const hint = approveHint(a.approvalType);
   // A stock count is approved on its own review screen, with a reason for each difference.
   const countReview = needsCountReview(a.approvalType) && route;
@@ -126,6 +141,8 @@ export default function ApprovalScreen() {
           ) : null}
 
           {route && !(pending && countReview) ? <Button label="Open the document" icon="document-text-outline" variant="secondary" onPress={() => router.push(route as Href)} /> : null}
+          {note ? <Muted>{note}</Muted> : null}
+          {entryKind ? <EntryLines entry={entry} /> : null}
 
           <Card style={styles.card}>
             <Subtitle>Comments</Subtitle>
@@ -141,30 +158,34 @@ export default function ApprovalScreen() {
                 </View>
               ))
             )}
-            <Input
-              placeholder="Add a comment"
-              value={shownComment}
-              onChangeText={(v) => { setComment(v); setCommentError(null); commentSave.clearRefusal(); }}
-              editable={!commentSave.locked}
-              multiline
-              accessibilityLabel="Add a comment"
-            />
-            {shownCommentError ? <Text style={styles.error} accessibilityRole="alert">{shownCommentError}</Text> : null}
-            {commentSave.unknown ? (
-              <UnknownSavePanel
-                save={commentSave}
-                what="comment"
-                onStartOver={() => {
-                  setComment('');
-                  setCommentError(null);
-                }}
-              />
-            ) : (
-              <Button label="Add comment" variant="secondary" size="sm" loading={commentSave.busy} disabled={!commentSave.ready} onPress={() => void onComment()} />
+            {readOnly ? null : (
+              <>
+                <Input
+                  placeholder="Add a comment"
+                  value={shownComment}
+                  onChangeText={(v) => { setComment(v); setCommentError(null); commentSave.clearRefusal(); }}
+                  editable={!commentSave.locked}
+                  multiline
+                  accessibilityLabel="Add a comment"
+                />
+                {shownCommentError ? <Text style={styles.error} accessibilityRole="alert">{shownCommentError}</Text> : null}
+                {commentSave.unknown ? (
+                  <UnknownSavePanel
+                    save={commentSave}
+                    what="comment"
+                    onStartOver={() => {
+                      setComment('');
+                      setCommentError(null);
+                    }}
+                  />
+                ) : (
+                  <Button label="Add comment" variant="secondary" size="sm" loading={commentSave.busy} disabled={!commentSave.ready} onPress={() => void onComment()} />
+                )}
+              </>
             )}
           </Card>
 
-          {pending ? (
+          {decision.kind === 'decide' ? (
             <>
               {hint ? <Muted style={styles.hint}>{hint}</Muted> : null}
               <View style={styles.actions}>
@@ -173,11 +194,13 @@ export default function ApprovalScreen() {
                   {countReview ? (
                     <Button label="Review and approve" fullWidth onPress={() => router.push(route as Href)} />
                   ) : (
-                    <Button label="Approve" fullWidth loading={approve.isPending} onPress={onApprove} />
+                    <Button label="Approve" fullWidth loading={approve.isPending} disabled={unseen} onPress={onApprove} />
                   )}
                 </View>
               </View>
             </>
+          ) : decision.kind !== 'decided' ? (
+            <Muted style={styles.hint}>{decision.note}</Muted>
           ) : null}
         </ScrollView>
       </KeyboardAvoider>

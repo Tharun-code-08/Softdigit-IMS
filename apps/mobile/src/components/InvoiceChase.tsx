@@ -6,9 +6,12 @@ import { AppModal } from '@/components/AppModal';
 import { SaveFooter } from '@/components/SaveFooter';
 import { Button, Input, Muted, Subtitle } from '@/components/ui';
 import { PdfDownloadButton } from '@/components/PdfDownloadButton';
+import { confirmWithoutEinvoice } from '@/components/EinvoiceNotice';
+import type { EinvoiceSummary } from '@/lib/einvoice';
 import { showToast } from '@/components/Toast';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useSaveOnce } from '@/hooks/use-save-once';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { canAskForPayment, canEmailInvoice, chaseAccess, invoicePdfUrl, requestBody, requestProblem, type RequestForm } from '@/lib/invoice-chase';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { isOnline } from '@/lib/network';
@@ -23,9 +26,16 @@ const OFFLINE = 'You’re offline. Nothing was sent.';
  * Chasing an invoice's payment (mobile roadmap 2.3, O3): the server emails the invoice with its PDF,
  * or a payment request; the phone shares the invoice PDF (WhatsApp is how most shops chase).
  */
-export function InvoiceChase({ invoice, balance }: { invoice: { id: string; invoiceNumber: string; status: string }; balance: number }) {
+export function InvoiceChase({
+  invoice,
+  balance,
+}: {
+  invoice: { id: string; invoiceNumber: string; status: string; customer?: { email?: string | null } | null; einvoice?: EinvoiceSummary | null };
+  balance: number;
+}) {
   const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
+  const readOnly = useReadOnlyPlan();
   const access = chaseAccess(config.data?.modules, (p) => hasPermission(user, p));
   const [asking, setAsking] = useState(false);
   const email = useMutation({
@@ -35,25 +45,23 @@ export function InvoiceChase({ invoice, balance }: { invoice: { id: string; invo
     },
   });
   const pdf = invoicePdfUrl(invoice.id);
+  const checkEinvoice = () => confirmWithoutEinvoice(invoice.einvoice);
+  const sendEmail = async () => {
+    if (!(await checkEinvoice())) return;
+    email.mutate(undefined, {
+      onSuccess: () => showToast('Invoice emailed to the customer'),
+      onError: (err) => showToast(getApiErrorMessage(err, 'The invoice was not emailed.'), 'error'),
+    });
+  };
 
   return (
     <View style={styles.actions}>
-      {access.email && canEmailInvoice(invoice.status) ? (
-        <Button
-          label="Email invoice"
-          icon="mail-outline"
-          variant="secondary"
-          loading={email.isPending}
-          onPress={() =>
-            email.mutate(undefined, {
-              onSuccess: () => showToast('Invoice emailed to the customer'),
-              onError: (err) => showToast(getApiErrorMessage(err, 'The invoice was not emailed.'), 'error'),
-            })
-          }
-        />
+      {/* The server sends it to the customer's own address: with none there is nothing to press. */}
+      {access.email && !readOnly && canEmailInvoice(invoice.status) && invoice.customer?.email?.trim() ? (
+        <Button label="Email invoice" icon="mail-outline" variant="secondary" loading={email.isPending} onPress={() => void sendEmail()} />
       ) : null}
-      {access.request && canAskForPayment(invoice.status, balance) ? <Button label="Ask for payment" icon="notifications-outline" variant="secondary" onPress={() => setAsking(true)} /> : null}
-      {pdf && canEmailInvoice(invoice.status) ? <PdfDownloadButton url={pdf} filename={`${invoice.invoiceNumber}.pdf`} label="Share invoice PDF" /> : null}
+      {access.request && !readOnly && canAskForPayment(invoice.status, balance) ? <Button label="Ask for payment" icon="notifications-outline" variant="secondary" onPress={() => setAsking(true)} /> : null}
+      {pdf && canEmailInvoice(invoice.status) ? <PdfDownloadButton url={pdf} filename={`${invoice.invoiceNumber}.pdf`} label="Share invoice PDF" before={checkEinvoice} /> : null}
       <AskForPaymentSheet open={asking} invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} balance={balance} onClose={() => setAsking(false)} />
     </View>
   );

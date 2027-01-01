@@ -110,7 +110,7 @@ export function CreditNotesPage() {
                         {note.invoice ? <span className="ml-1 text-xs text-muted-foreground">({note.invoice.invoiceNumber})</span> : null}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{money(note.amount)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{money(note.appliedAmt)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{money(Number(note.appliedAmt) - Number(note.handedBack ?? 0))}</TableCell>
                       <TableCell className="whitespace-nowrap">
                         <StatusBadge status={note.status} />
                       </TableCell>

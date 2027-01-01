@@ -17,7 +17,7 @@ import { moveIn, skipped } from './deal-move';
 
 type Tx = Prisma.TransactionClient;
 /** News of a quotation as it arrives from the event platform. */
-export type QuotationNews = { companyId: string; eventId: string; dealId: string | null; leadId?: string | null; quotationId: string; number: string; status: string; total: string };
+export type QuotationNews = { companyId: string; eventId: string; dealId: string | null; leadId?: string | null; quotationId: string; number: string; status: string; total: string; /** A draft that was deleted: there is no quotation left to read. */ deleted?: boolean };
 
 const DAY = 86_400_000;
 /** States in which the quotation's total is what the deal is worth. */
@@ -111,14 +111,14 @@ export class DealQuotationsService {
       const deal = await this.lock(tx, dealId);
       if (!deal || deal.companyId !== news.companyId) return;
       const quotation = await tx.salesQuotationHeader.findFirst({ where: { id: news.quotationId, crmDealId: deal.id }, include: { salesOrder: { select: { soNumber: true } } } });
-      if (!quotation) return;
+      if (!quotation && !news.deleted) return;
       // The total of the newest quotation that is still alive is what the deal is worth.
       const newest = await tx.salesQuotationHeader.findFirst({ where: { crmDealId: deal.id, status: { not: SalesQuotationStatus.CANCELLED } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } });
-      const worth = deal.stageKind === CrmStageKind.OPEN && newest?.id === quotation.id && COUNTS.includes(news.status) && quotation.totalValue !== null;
+      const worth = quotation && deal.stageKind === CrmStageKind.OPEN && newest?.id === quotation.id && COUNTS.includes(news.status) && quotation.totalValue !== null;
       const changed = worth ? await tx.crmDeal.update({ where: { id: deal.id }, data: { value: quotation.totalValue } }) : deal;
       // Written once: news that comes twice must not move a deal that somebody has moved back.
       const first = await addDealEvent(tx, setup, changed, 'QUOTATION', null, { sourceKey: news.eventId, data: { quotationId: news.quotationId, number: news.number, state: news.status, total: news.total } });
-      if (!first || news.status !== SalesQuotationStatus.CONVERTED || !quotation.salesOrder || changed.stageKind !== CrmStageKind.OPEN) return;
+      if (!first || news.status !== SalesQuotationStatus.CONVERTED || !quotation?.salesOrder || changed.stageKind !== CrmStageKind.OPEN) return;
       const won = setup.pipelines.find((one) => one.key === changed.pipelineKey)?.stages.find((one) => one.active && one.kind === CrmStageKind.WON);
       if (!won) return;
       // The order is a fact, so the deal is won; what the stage asks for and was not there is written down.
@@ -132,7 +132,7 @@ export class DealQuotationsService {
     const leadId = news.leadId;
     if (!leadId) return;
     await this.prisma.$transaction(async (tx) => {
-      if ((await tx.salesQuotationHeader.count({ where: { id: news.quotationId, crmLeadId: leadId } })) === 0) return;
+      if (!news.deleted && (await tx.salesQuotationHeader.count({ where: { id: news.quotationId, crmLeadId: leadId } })) === 0) return;
       await this.tellLead(tx, news.companyId, leadId, news.eventId, { quotationId: news.quotationId, number: news.number, state: news.status, total: news.total });
     });
   }

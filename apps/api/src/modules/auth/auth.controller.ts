@@ -592,7 +592,7 @@ export class AuthController {
 
   @Public()
   @SystemAccess('Sends a phone app sign-up text-message code before any account or tenant context exists')
-  @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @Throttle(signInStep(5))
   @Post('mobile/signup/phone/start')
   @ApiOperation({ summary: 'Phone app sign-up, step 3: a text-message code to the number (after the email is proved)' })
   async mobileSignupPhoneStart(@Req() req: Request, @Body() dto: MobileSignupPhoneStartDto) {

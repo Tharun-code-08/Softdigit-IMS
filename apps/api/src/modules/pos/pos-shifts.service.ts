@@ -7,7 +7,7 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
 import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
-import { tally } from '../../common/finance/takings';
+import { methodKey, tally } from '../../common/finance/takings';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import type { ClosePosShiftDto, OpenPosShiftDto } from './dto/pos-shift.dto';
@@ -128,12 +128,14 @@ export class PosShiftsService {
     return db.posShift.findUnique({ where: { shopId_openTill: { shopId, openTill: tillSlot(posProfileId) } }, select: { id: true } });
   }
 
-  /** The shift's sales and the money taken, and the cash the drawer should hold. */
+  /** The shift's sales, the money taken and handed back, and the cash the drawer should hold. */
   async totals(db: Db, shift: { id: string; companyId: string; openingCash: Prisma.Decimal }) {
     const sales = await db.invoiceHeader.aggregate({ where: { posShiftId: shift.id }, _count: { _all: true }, _sum: { totalValue: true } });
     const receipts = await db.paymentReceipt.findMany({ where: { invoice: { posShiftId: shift.id } }, select: { method: true, amount: true } });
+    // Money handed back for returns while this shift was open.
+    const refunds = await db.customerRefund.findMany({ where: { posShiftId: shift.id }, select: { method: true, amount: true } });
     // Cash: CASH, or a mode of payment of the cash type (the method names once the books are active).
-    return this.totalsOf(shift, { count: sales._count._all, value: sales._sum.totalValue }, receipts, await this.billing.cashPaymentMethods(db, shift.companyId));
+    return this.totalsOf(shift, { count: sales._count._all, value: sales._sum.totalValue }, receipts, await this.billing.cashPaymentMethods(db, shift.companyId), refunds);
   }
 
   private totalsOf(
@@ -141,31 +143,35 @@ export class PosShiftsService {
     sales: { count: number; value: Prisma.Decimal | null },
     receipts: { method: string | null; amount: Prisma.Decimal }[],
     cashMethods: Awaited<ReturnType<BillingPort['cashPaymentMethods']>>,
+    refunds: { method: string; amount: Prisma.Decimal }[],
   ) {
     const takings = tally(receipts, cashMethods);
+    const cashRefunds = tally(refunds.filter((refund) => cashMethods.has(methodKey(refund.method))), cashMethods).total;
     return {
       salesCount: sales.count,
       salesTotal: roundMoney(asMoney(sales.value ?? 0)),
       paymentTotals: takings.byMethod,
       cashSales: takings.cash,
-      expectedCash: roundMoney(asMoney(shift.openingCash).add(takings.cash)),
+      cashRefunds,
+      expectedCash: roundMoney(asMoney(shift.openingCash).add(takings.cash).sub(cashRefunds)),
     };
   }
 
-  /** The running totals of several open shifts of one company, in three queries however many there are. */
+  /** The running totals of several open shifts of one company, in four queries however many there are. */
   private async totalsByShift(shifts: ShiftRow[]) {
     const out = new Map<string, Awaited<ReturnType<PosShiftsService['totals']>>>();
     if (!shifts.length) return out;
     const ids = shifts.map((shift) => shift.id);
-    const [sales, receipts, cashMethods] = await Promise.all([
+    const [sales, receipts, cashMethods, refunds] = await Promise.all([
       this.prisma.invoiceHeader.groupBy({ by: ['posShiftId'], where: { posShiftId: { in: ids } }, _count: { _all: true }, _sum: { totalValue: true } }),
       this.prisma.paymentReceipt.findMany({ where: { invoice: { posShiftId: { in: ids } } }, select: { method: true, amount: true, invoice: { select: { posShiftId: true } } } }),
       this.billing.cashPaymentMethods(this.prisma, shifts[0].companyId),
+      this.prisma.customerRefund.findMany({ where: { posShiftId: { in: ids } }, select: { method: true, amount: true, posShiftId: true } }),
     ]);
     const salesOf = new Map(sales.map((row) => [row.posShiftId, row]));
     for (const shift of shifts) {
       const row = salesOf.get(shift.id);
-      out.set(shift.id, this.totalsOf(shift, { count: row?._count._all ?? 0, value: row?._sum.totalValue ?? null }, receipts.filter((receipt) => receipt.invoice?.posShiftId === shift.id), cashMethods));
+      out.set(shift.id, this.totalsOf(shift, { count: row?._count._all ?? 0, value: row?._sum.totalValue ?? null }, receipts.filter((receipt) => receipt.invoice?.posShiftId === shift.id), cashMethods, refunds.filter((refund) => refund.posShiftId === shift.id)));
     }
     return out;
   }

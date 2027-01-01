@@ -1,6 +1,7 @@
 import { BadRequestException, HttpException } from '@nestjs/common';
 import { ChannelLinkStatus, LinkTokenStatus, Prisma, WhatsAppDeviceStatus } from '@prisma/client';
 import { createHash } from 'crypto';
+import { clearSuspensionCache } from '@/common/auth/company-suspension';
 import type { RequestUser } from '@/common/types/request-user';
 import { LinkService } from './link.service';
 
@@ -18,6 +19,7 @@ const PHONE = '919876543210';
 
 function buildPrismaMock() {
   const prisma: Record<string, any> = {
+    company: { findUnique: jest.fn().mockResolvedValue({ suspendedAt: null, isActive: true }) },
     whatsAppLinkToken: {
       count: jest.fn().mockResolvedValue(0),
       create: jest.fn(),
@@ -406,6 +408,17 @@ describe('LinkService.buildRequestUser', () => {
       'EX',
       300,
     );
+  });
+
+  it('refuses a number whose workspace is closed, even with the person still cached', async () => {
+    const { service, prisma, redis } = buildService();
+    redis.get.mockResolvedValue(JSON.stringify({ id: user.id, email: user.email }));
+    prisma.company.findUnique.mockResolvedValue({ suspendedAt: new Date(), isActive: true });
+    // The answer is cached per company id: one of its own, cleared either side.
+    clearSuspensionCache('company-closed');
+    await expect(service.buildRequestUser({ ...(link as object), companyId: 'company-closed' } as never)).resolves.toBeNull();
+    clearSuspensionCache('company-closed');
+    expect(redis.get).not.toHaveBeenCalled();
   });
 
   it('returns null for a deactivated account', async () => {

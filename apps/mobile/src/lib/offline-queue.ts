@@ -67,10 +67,10 @@ export const DISCARDED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The whole settings as an earlier build stamped a queued document. The phone's switched-off sections
- * are left out, so turning one on or off does not send receipts and issues back for review.
+ * and the plan are left out, so neither sends receipts and issues back for review.
  */
 export function configFingerprint(config: object): string {
-  const { phoneOff: _switches, ...rules } = config as Record<string, unknown>;
+  const { phoneOff: _switches, plan: _plan, ...rules } = config as Record<string, unknown>;
   return JSON.stringify(rules);
 }
 

@@ -31,6 +31,8 @@ type GoodsIssuePayload = {
   otherReason?: string;
   remarks?: string;
   items: GoodsIssueLine[];
+  /** The company's own fields, filled in at approval in the phone app. */
+  customFields?: Record<string, unknown>;
 };
 
 type GoodsIssueRow = { id?: string; giNumber?: string; status?: string };
@@ -115,6 +117,7 @@ export class GoodsIssueWriteToolsService implements OnModuleInit {
             issueType: data.issueType,
             ...(data.otherReason ? { otherReason: data.otherReason } : {}),
             ...(data.remarks ? { remarks: data.remarks } : {}),
+            ...(data.customFields ? { customFields: data.customFields } : {}),
             items: data.items.map((line) => ({ productId: line.productId, quantity: line.quantity, uom: line.uom })),
           },
           key,

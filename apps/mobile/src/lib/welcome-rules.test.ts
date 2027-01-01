@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailProblem, nameProblem, parseWelcomePlan, trialPath } from './welcome-rules';
+import { emailProblem, nameProblem, parseWelcomePlan, trialCodeProblem, trialPath } from './welcome-rules';
 
 describe('create-account input', () => {
   it('needs a name and a valid email', () => {
@@ -22,10 +22,22 @@ describe('plan step', () => {
     expect(parseWelcomePlan({ termsAccepted: true }).termsAccepted).toBe(true);
   });
 
-  it('uses the number proved at sign-up first, then Google, else the website; a used trial is said plainly', () => {
+  it('uses the number proved at sign-up first, then a code to a number, then Google; a used trial is said plainly', () => {
     expect(trialPath(plan({ phoneVerified: true, phoneMasked: '+91••••••3210' }))).toBe('verified-number');
     expect(trialPath(plan({ method: 'google' }))).toBe('google');
-    expect(trialPath(plan({ method: 'phone' }))).toBe('website');
+    expect(trialPath(plan({ method: 'phone' }))).toBe('number');
+    expect(trialPath(plan({ method: null }))).toBe('website');
     expect(trialPath(plan({ eligible: false, phoneVerified: true }))).toBe('used');
+  });
+
+  it('says how long to wait when a limit on codes is reached', () => {
+    const limit = { message: 'Too many codes.', code: 'CODE_LIMIT' };
+    expect(trialCodeProblem(limit, 30)).toBe('Too many codes. Try again in a minute.');
+    expect(trialCodeProblem(limit, 600)).toBe('Too many codes. Try again in 10 minutes.');
+    expect(trialCodeProblem(limit, 86_400)).toBe('Too many codes. Try again in 24 hours.');
+    expect(trialCodeProblem(limit, undefined)).toBe('Too many codes.');
+    expect(trialCodeProblem({ ...limit, message: 'Too many codes. Try again later.' }, 600)).toBe('Too many codes. Try again in 10 minutes.');
+    expect(trialCodeProblem({ ...limit, message: 'Try again in an hour.' }, 3600)).toBe('Try again in an hour.');
+    expect(trialCodeProblem({ message: 'Wrong code.' }, 600)).toBe('Wrong code.');
   });
 });

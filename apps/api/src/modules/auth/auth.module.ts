@@ -36,11 +36,13 @@ import { PlatformAdminGuard } from '../platform/platform-admin.guard';
 import { PlatformNotificationsModule } from '../platform-notifications/platform-notifications.module';
 import { PhoneShareService } from './phone-share.service';
 import { PlatformPhoneRequestsController } from './platform-phone-requests.controller';
+import { AccountDeletionController, PlatformAccountDeletionsController, PublicAccountDeletionController } from './account-deletion.controller';
+import { AccountDeletionService } from './account-deletion.service';
 
 @Module({
   imports: [PassportModule, BillingModule, SubscriptionLifecycleModule, CacheModule, OtpModule, PlatformNotificationsModule, HrOfficeModule],
-  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, HrAccessController, EmailChangeController, PlatformPhoneRequestsController],
-  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, StaffJoinService, DeviceTrustService, MobileSignupService, StepUpService, HrAccessService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard],
+  controllers: [AuthController, GoogleOnboardingController, PhoneNumberController, StepUpController, HrAccessController, EmailChangeController, PlatformPhoneRequestsController, AccountDeletionController, PublicAccountDeletionController, PlatformAccountDeletionsController],
+  providers: [AuthService, InviteService, MfaService, PasswordResetService, JwtStrategy, LoginLockoutService, WhatsAppAdapter, GoogleIdentityService, GoogleOnboardingService, PhoneNumberService, PhoneSignInService, StaffJoinService, DeviceTrustService, MobileSignupService, StepUpService, HrAccessService, PlatformStepUpService, SecurityAlertsService, AccountEmailsService, EmailChangeService, PlatformAuditService, PhoneShareService, PlatformAdminGuard, AccountDeletionService],
   exports: [AuthService, InviteService, MfaService, PasswordResetService, SecurityAlertsService, AccountEmailsService, PlatformStepUpService, StaffJoinService],
 })
 export class AuthModule {}

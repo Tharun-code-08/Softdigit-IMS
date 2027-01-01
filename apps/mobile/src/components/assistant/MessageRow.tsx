@@ -1,7 +1,11 @@
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { DraftDone } from './DraftDone';
+import { PageThumbs } from './ReadingPhotos';
 import { ReplyText } from './ReplyText';
 import { canRate, phoneText, plainText, replyLabel, type ChatMessage } from '@/lib/assistant';
+import { PHOTO_WORDS } from '@/lib/assistant-words';
+import { readingPages, whatsAppText, type ReadingPage } from '@/lib/chat-photos';
 import { colors, radius, spacing, typography } from '@/theme';
 
 /** A small text button under an answer, or beside a question that needs another go. */
@@ -33,27 +37,50 @@ export function UserBubble({ text, attachment, faded }: { text: string; attachme
   );
 }
 
+type Props = {
+  message: ChatMessage;
+  onRate: (value: 'up' | 'down') => void;
+  onReport: () => void;
+  onOpenPhotos: (pages: ReadingPage[], at: number) => void;
+  /** A WhatsApp chat: its answers are not rated from here (the server does not take it). */
+  readOnly?: boolean;
+};
+
 /** One saved message: the question, the answer with its actions, or what became of a draft. */
-export function MessageRow({ message, onRate, onReport }: { message: ChatMessage; onRate: (value: 'up' | 'down') => void; onReport: () => void }) {
-  if (message.role === 'user') return <UserBubble text={message.text} attachment={message.kind === 'attachment'} />;
+export function MessageRow({ message, onRate, onReport, onOpenPhotos, readOnly }: Props) {
+  const pages = message.photos ? readingPages(message.photos) : [];
+  const thumbs = pages.length ? <PageThumbs pages={pages} onOpen={(at) => onOpenPhotos(pages, at)} /> : null;
+  if (message.role === 'user') {
+    const note = message.attachment ? PHOTO_WORDS.fromWhatsApp[message.attachment] : message.fromWeb ? PHOTO_WORDS.fromWeb : null;
+    return (
+      <View style={styles.turn}>
+        <UserBubble text={message.attachment ? whatsAppText(message.text) : message.text} attachment={message.kind === 'attachment' || !!message.attachment} />
+        {note ? <Text style={styles.under}>{note}</Text> : null}
+        {thumbs ? <View style={styles.thumbsEnd}>{thumbs}</View> : null}
+      </View>
+    );
+  }
   if (message.kind === 'decision') {
     return (
       <View style={[styles.answer, styles.decision]}>
         <Ionicons name="checkmark-done" size={16} color={colors.primaryText} />
         <View style={styles.flex}>
           <ReplyText text={message.text} />
+          {message.record ? <DraftDone record={message.record} /> : null}
         </View>
       </View>
     );
   }
   const label = replyLabel(message);
-  const rateable = canRate(message);
+  const rateable = !readOnly && canRate(message);
   const value = message.feedback?.value;
   const text = phoneText(message.text);
   return (
     <View style={styles.answer}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       <ReplyText text={text} />
+      {thumbs}
+      {message.delivery === 'failed' ? <Text style={styles.failed}>{PHOTO_WORDS.notDelivered}</Text> : null}
       <View style={styles.actions}>
         {rateable ? (
           <>
@@ -72,6 +99,10 @@ export function MessageRow({ message, onRate, onReport }: { message: ChatMessage
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  turn: { gap: spacing.xs },
+  under: { color: colors.muted, fontSize: typography.size.xs, textAlign: 'right' },
+  thumbsEnd: { alignItems: 'flex-end' },
+  failed: { color: colors.danger, fontSize: typography.size.xs },
   rowUser: { flexDirection: 'row', justifyContent: 'flex-end' },
   bubble: { maxWidth: '86%', borderRadius: radius.xl, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, backgroundColor: colors.primary },
   faded: { opacity: 0.7 },

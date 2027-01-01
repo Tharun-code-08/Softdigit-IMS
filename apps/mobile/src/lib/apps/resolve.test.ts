@@ -21,6 +21,14 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect(linkVisible(link({ phoneSwitch: 'pos' }), ctx())).toBe(true);
   });
 
+  it('shows a link that has something else to show', () => {
+    const ageing = link({ module: 'accounting', permission: 'accounting:report', fallback: { module: 'reports', permission: 'report:view' } });
+    const trial = { modules: { accounting: { usable: false }, reports: { usable: true } } };
+    expect(linkVisible(ageing, ctx({ config: trial }))).toBe(true);
+    expect(linkVisible(ageing, ctx({ config: trial, can: (p) => p !== 'report:view' }))).toBe(false);
+    expect(linkVisible(ageing, ctx({ config: { modules: { accounting: { usable: false }, reports: { usable: false } } } }))).toBe(false);
+  });
+
   it('has no till for a guest house, which sells from its canteen menu', () => {
     const pos = link({ id: 'pos' });
     expect(linkVisible(pos, ctx({ config: { businessTemplate: 'guest-house' } }))).toBe(false);

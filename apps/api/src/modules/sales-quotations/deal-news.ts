@@ -7,7 +7,7 @@ type CrmLink = { crmDealId: string | null; crmLeadId: string | null };
 type Told = CrmLink & { id: string; quoteNumber: string; status: string; totalValue: Prisma.Decimal | null; refusedAt: Date | null; shopId: string };
 
 /** Says where a quotation of a CRM deal or lead stands. One from outside the CRM says nothing. */
-export async function tellCrm(outbox: OutboxService | undefined, tx: Prisma.TransactionClient, row: Told): Promise<void> {
+export async function tellCrm(outbox: OutboxService | undefined, tx: Prisma.TransactionClient, row: Told, how: { deleted?: boolean } = {}): Promise<void> {
   if (!outbox || (!row.crmDealId && !row.crmLeadId)) return;
   const shop = await tx.shop.findUnique({ where: { id: row.shopId }, select: { companyId: true } });
   if (!shop?.companyId) return;
@@ -17,7 +17,7 @@ export async function tellCrm(outbox: OutboxService | undefined, tx: Prisma.Tran
     aggregateType: 'sales_quotation',
     aggregateId: row.id,
     companyId: shop.companyId,
-    payload: { dealId: row.crmDealId, leadId: row.crmLeadId, quotationId: row.id, number: row.quoteNumber, status: row.refusedAt ? 'REFUSED' : row.status, total: row.totalValue?.toString() ?? '0' },
+    payload: { dealId: row.crmDealId, leadId: row.crmLeadId, quotationId: row.id, number: row.quoteNumber, status: row.refusedAt ? 'REFUSED' : row.status, total: row.totalValue?.toString() ?? '0', ...(how.deleted ? { deleted: true } : {}) },
   });
 }
 

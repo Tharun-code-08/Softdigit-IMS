@@ -76,6 +76,8 @@ export const SYSTEM_PERMISSIONS = [
   'billing:write',
   'eway_bill:write',
   'pricing:override',
+  // A customer return that names no bill and no order: no GST is reversed and nothing is checked against a sale.
+  'returns:no_bill',
   // CRM (#1091): own leads and unassigned ones of the shop; the whole shop, giving leads away and merging; every
   // shop and the leads without one; making a customer and a quotation from a lead, which needs no shop:write; the setup.
   'crm_lead:read',

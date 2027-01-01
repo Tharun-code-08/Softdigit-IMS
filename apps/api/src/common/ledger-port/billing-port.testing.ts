@@ -10,6 +10,8 @@ export function billingPortStub(): { [K in keyof BillingPort]: jest.Mock<ReturnT
     issuePosSale: jest.fn(),
     issueCreditNoteForReturn: jest.fn().mockResolvedValue(undefined),
     applyCreditNoteToInvoice: jest.fn().mockResolvedValue(new Prisma.Decimal(0)),
+    billForReturn: jest.fn().mockResolvedValue(null),
+    recordCustomerRefund: jest.fn(),
     applyDebitToSupplierBill: jest.fn().mockResolvedValue({ applied: new Prisma.Decimal(0), supplierBillId: null }),
     supplierReturnAmounts: jest.fn(),
     cashPaymentMethods: jest.fn().mockResolvedValue(new Set(['CASH'])),

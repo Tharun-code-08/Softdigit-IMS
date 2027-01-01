@@ -50,6 +50,9 @@ export const TASK_REPLIES = {
   notFailed: (n: number) => `Task #${n} did not fail, so there is nothing to retry.`,
 } as const;
 
+/** A last look before a draft runs: refuse it, so that it stays waiting, or give back what it should run with. */
+export type BeforeRun = (task: AgentTaskWithSteps) => Promise<{ refused: string } | { payload?: Record<string, unknown> }>;
+
 /**
  * Guard stack for the approve verb, in order: account still active →
  * permission re-check at decision time (not draft time) → atomic
@@ -122,7 +125,7 @@ export class TaskFlowService {
    * Approve as this user (WhatsApp: the linked user; the app panel: the signed-in user), with the same guards:
    * permission re-checked now, the task moved to RUNNING exactly once, executed, then completed or failed.
    */
-  async approveAs(user: RequestUser, task: AgentTaskWithSteps): Promise<{ ok: boolean; reply: string; result?: unknown }> {
+  async approveAs(user: RequestUser, task: AgentTaskWithSteps, beforeRun?: BeforeRun): Promise<{ ok: boolean; reply: string; result?: unknown }> {
     if (!this.ownsTask(user, task)) return { ok: false, reply: TASK_REPLIES.notAvailable(task.taskNumber) };
     // Permissions and tenant switches may have changed between draft and decision.
     const tool = this.registry.get(task.type);
@@ -145,9 +148,21 @@ export class TaskFlowService {
     const blockers = this.executor.blockersFor(task);
     if (blockers.length) return { ok: false, reply: TASK_REPLIES.needsFixing(task.taskNumber, blockers) };
 
-    const transitioned = await this.tasks.approveTransition(task.id, user.id, task.payload as Prisma.InputJsonValue);
-    if (!transitioned) return { ok: false, reply: TASK_REPLIES.alreadyDecided(task.taskNumber) };
-    return this.run(this.executionUser(user, tool, task), task);
+    let ready = task;
+    if (beforeRun) {
+      const checked = await beforeRun(task);
+      if ('refused' in checked) return { ok: false, reply: checked.refused };
+      if (checked.payload) {
+        // Saved first: the transition below only runs the payload that is on the task.
+        const saved = await this.tasks.replacePayload(task.id, task.payload as Prisma.InputJsonValue, checked.payload as Prisma.InputJsonValue);
+        if (!saved) return { ok: false, reply: TASK_REPLIES.alreadyDecided(task.taskNumber) };
+        ready = { ...task, payload: checked.payload as Prisma.JsonObject };
+      }
+    }
+
+    const transitioned = await this.tasks.approveTransition(ready.id, user.id, ready.payload as Prisma.InputJsonValue);
+    if (!transitioned) return { ok: false, reply: TASK_REPLIES.alreadyDecided(ready.taskNumber) };
+    return this.run(this.executionUser(user, tool, ready), ready);
   }
 
   /** Carries on a task that stopped partway: the steps already done are kept, the rest run again (same guards). */

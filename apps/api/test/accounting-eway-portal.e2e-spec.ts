@@ -98,7 +98,7 @@ describe('E-way bills through the GST portal (e2e)', () => {
     const draft = ok<EwayBill>(await api.post('/api/v1/eway-bills/from-invoice').send({ invoiceId: invoice.id, vehicleNumber: 'ka 01 ab-1234', distanceKm: 840 }));
     expect(draft).toMatchObject({ status: 'DRAFT', fromGstin: ownGstin, fromPlace: 'Bengaluru', fromPincode: '560001', toPincode: '411004', toStateCode: '27' });
     const listed = ok<EwayBill[]>(await api.get('/api/v1/eway-bills'));
-    expect(listed.find((b) => b.id === draft.id)?.portal).toEqual({ enabled: true, gstin: ownGstin, provider: 'MOCK', testOnly: true });
+    expect(listed.find((b) => b.id === draft.id)?.portal).toEqual({ enabled: true, gstin: ownGstin, provider: 'MOCK', testOnly: true, abilities: ['generate', 'cancel', 'vehicle', 'extend', 'transporter'] });
 
     // Generated on the portal: its number, validity and the provider.
     const generated = ok<EwayBill>(await api.post(`/api/v1/eway-bills/${draft.id}/portal/generate`));

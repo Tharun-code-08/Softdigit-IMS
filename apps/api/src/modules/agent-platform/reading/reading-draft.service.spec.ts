@@ -323,6 +323,36 @@ describe('ReadingDraftService: approval runs the steps', () => {
     expect(h.runners.get('reading.create_products')!.describe(made)).toBe('');
   });
 
+  it('writes the company\u2019s own fields held on the draft into every record it makes', async () => {
+    const h = build();
+    const seller = { ...user, permissions: [...user.permissions, 'supplier:write'] } as RequestUser;
+    const d = {
+      ...draft(),
+      supplier: { id: null, name: 'New Traders', create: true },
+      recordFields: {
+        suppliers: { values: {}, customFields: { region: 'South' }, hidden: [] },
+        products: { values: { brand: 'Own' }, customFields: { shelf: 'A1' }, hidden: [] },
+        'purchase-orders': { values: {}, customFields: { project: 'P-1' }, hidden: [] },
+      },
+    };
+    const task = { id: 'task-9' } as never;
+    const supplier = await h.runners.get('reading.create_supplier')!.run(seller, d as never, task, { order: 1 } as never, {});
+    expect(h.suppliers.create).toHaveBeenCalledWith(seller, expect.objectContaining({ supplierName: 'New Traders', customFields: { region: 'South' } }));
+
+    const made = await h.runners.get('reading.create_products')!.run(seller, d as never, task, { order: 2 } as never, { 'reading.create_supplier': supplier });
+    expect(h.products.bulkUpsert).toHaveBeenCalledWith(seller, { rows: [expect.objectContaining({ description: 'Tea', brand: 'Own' })] }, { atomic: true, newCustomFields: { shelf: 'A1' } });
+
+    await h.runners.get('reading.create_po')!.run(seller, d as never, task, { order: 3 } as never, { 'reading.create_supplier': supplier, 'reading.create_products': made });
+    expect(h.purchaseOrders.create).toHaveBeenCalledWith(seller, expect.objectContaining({ supplierId: 'sup-new', customFields: { project: 'P-1' } }));
+  });
+
+  it('gives each new product the values held for its own line', async () => {
+    const h = build();
+    const held = { products: { values: { brand: 'Own' }, lines: { 2: { hsnCode: '0902' }, 9: { hsnCode: '1701' } }, hidden: [] } };
+    await h.runners.get('reading.create_products')!.run(user, { ...draft(), recordFields: held } as never, { id: 't' } as never, { order: 1 } as never, {});
+    expect(h.products.bulkUpsert).toHaveBeenCalledWith(user, { rows: [expect.objectContaining({ description: 'Tea', brand: 'Own', hsnCode: '0902' })] }, { atomic: true });
+  });
+
   it('refuses a line with no product rather than guessing one', async () => {
     const h = build();
     const d = draft();
@@ -519,11 +549,50 @@ describe('ReadingDraftService: unused stock returned from a slip', () => {
     expect(() => runner.verify!({ id: 'gir1', status: 'DRAFT' })).toThrow('POSTED');
   });
 
+  it('posts the quantity as corrected on the draft, not the one first read', async () => {
+    const h = setup([rice({ quantity: 5, unit: 'KG' })], [issue({ issued: 5, outstanding: 5 })]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    const out = await h.service.edit(giUser, { ...task, id: 't1', status: 'WAITING_APPROVAL' } as never, [{ op: 'set', line: 1, field: 'quantity', value: 3 }]);
+    expect(out.draft.lines[0]!.back).toMatchObject({ quantity: 3, unit: 'KG' });
+    await h.runners.get('reading.create_gi_return')!.run(giUser, out.draft as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
+    expect(h.goodsIssueReturns.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ items: [expect.objectContaining({ quantity: 3, uom: 'KG' })] }), 'agent-task:t1:0');
+  });
+
+  it('drops what a wrong goods issue number raised once the number is cleared', async () => {
+    const h = setup([rice({ note: 'G | GI-9' })], [issue()]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    expect((task.payload as unknown as ReadingDraft).lines[0]!.problem).toContain('GI-9');
+    const out = await h.service.edit(giUser, { ...task, id: 't1', status: 'WAITING_APPROVAL' } as never, [{ op: 'set', line: 1, field: 'giRef', value: '' }]);
+    expect(out.draft.lines[0]!.problem).toBeNull();
+    expect(out.blockers).toEqual([]);
+  });
+
   it('a draft whose condition is missing cannot be approved', async () => {
     const h = setup([rice({ note: null })], [issue()]);
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
     expect(task.summary).toContain('Fix these before approving');
     const blockers = (h.runners.get('reading.create_gi_return')!.blockers as (p: unknown) => unknown[])(task.payload);
     expect(blockers.length).toBeGreaterThan(0);
+  });
+});
+
+describe('ReadingDraftService: the phone app\u2019s fingerprint', () => {
+  it('asks for it for opening stock, a price change and a supplier bill only', () => {
+    const h = build();
+    const marked = ['reading.po', 'reading.gr', 'reading.add_products', 'reading.so', 'reading.quotation', 'reading.stocktake', 'reading.opening_stock', 'reading.price_change', 'reading.customer_return', 'reading.delivery_note', 'reading.supplier_return', 'reading.supplier_bill', 'reading.goods_issue', 'reading.gi_return']
+      .filter((id) => h.registry.get(id)?.phoneConfirm === true);
+    expect(marked).toEqual(['reading.opening_stock', 'reading.price_change', 'reading.supplier_bill']);
+  });
+});
+
+describe('the supplier on file a name means', () => {
+  it('is the one written exactly so, though another is spelt much like it', async () => {
+    const rows = [
+      { id: 'a', supplierName: 'Kumar Agency', taxId: null, phone: null },
+      { id: 'b', supplierName: 'Kumar Agencies', taxId: null, phone: null },
+    ];
+    const { supplierNamed } = ReadingDraftService.prototype as unknown as { supplierNamed: (companyId: string, name: string) => Promise<unknown> };
+
+    await expect(supplierNamed.call({ prisma: { supplier: { findMany: jest.fn().mockResolvedValue(rows) } } }, 'c', 'kumar agencies')).resolves.toEqual({ id: 'b', name: 'Kumar Agencies' });
   });
 });

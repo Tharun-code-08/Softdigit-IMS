@@ -16,6 +16,7 @@ import { Button, Card, EmptyState, Input, Muted, Screen } from '@/components/ui'
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { useSupplier } from '@/hooks/use-master-data';
 import { useConfirmPO, useCreatePO, useSendPO, type PurchaseOrder, type PurchaseOrderBody } from '@/hooks/use-purchase-orders';
+import { emailedWords } from '@/lib/purchase-order-actions';
 import { useSaveOnce } from '@/hooks/use-save-once';
 import { useShops } from '@/hooks/use-shops';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
@@ -104,13 +105,17 @@ export default function NewPurchaseOrderScreen() {
       const id = saved.via === 'send' ? saved.result.id : saved.id;
       const number = saved.via === 'send' ? saved.result.poNumber : 'The purchase order';
       if (sendNow && saved.via === 'send') {
+        let confirmed = false;
         try {
           // Confirm the draft first, then email it with its PDF.
           await confirmPO.mutateAsync(id);
-          await sendPO.mutateAsync(id);
-          showToast(`Purchase order ${number} confirmed and emailed`);
+          confirmed = true;
+          showToast(`${number} confirmed. ${emailedWords(await sendPO.mutateAsync(id))}`);
         } catch (error) {
-          Alert.alert('Saved, not sent', `${number} is saved as a draft. ${getApiErrorMessage(error, 'It could not be confirmed and sent.')} Send it from the order.`);
+          Alert.alert(
+            'Saved, not sent',
+            `${number} is ${confirmed ? 'confirmed' : 'saved as a draft'}. ${getApiErrorMessage(error, confirmed ? 'It could not be emailed.' : 'It could not be confirmed and sent.')} Send it from the order.`,
+          );
         }
       } else {
         showToast(sendNow ? `${number} is saved as a draft. Send it from the order.` : `${number} is saved as a draft`);

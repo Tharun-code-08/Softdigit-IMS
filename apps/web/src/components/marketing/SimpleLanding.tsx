@@ -491,6 +491,7 @@ export function SimpleLanding() {
                 { label: 'Privacy Policy', href: '/privacy' },
                 { label: 'Terms of Service', href: '/terms' },
                 { label: 'Cancellation Policy', href: '/cancellation' },
+                { label: 'Delete your account', href: '/delete-account' },
               ],
             },
           ].map((col) => (

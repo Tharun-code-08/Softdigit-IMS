@@ -18,6 +18,8 @@ export type CreditNote = {
   status: CreditNoteStatus;
   amount: string;
   appliedAmt: string;
+  /** What of the used credit was handed back in money (a customer return's note); the rest is set against invoices. */
+  handedBack?: string;
   reason: string | null;
   remarks: string | null;
   customer?: { id: string; customerName: string; customerCode?: string };

@@ -38,7 +38,11 @@ const detail = {
   invoice: { select: { id: true, invoiceNumber: true } },
   return: { select: { id: true, returnNumber: true } },
   items: { orderBy: { lineNo: 'asc' } },
+  refunds: { select: { amount: true, method: true, refundDate: true }, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.CreditNoteInclude;
+
+/** What of a note was handed back in money: part of its used credit, the rest being set against invoices. */
+const handedBackOf = (note: { refunds?: { amount: Prisma.Decimal }[] }) => (note.refunds ?? []).reduce((sum, refund) => sum.add(refund.amount), new Prisma.Decimal(0));
 
 /**
  * Credit notes. Those from customer returns are made by the return; these are
@@ -67,11 +71,11 @@ export class CreditNotesService {
       where: { shop: shopListWhere(user), customerId: query.customer_id, shopId: query.shop_id },
       orderBy: [{ creditDate: 'desc' }, { createdAt: 'desc' }],
       take: 200,
-      include: { customer: detail.customer, invoice: detail.invoice, return: detail.return },
+      include: { customer: detail.customer, invoice: detail.invoice, return: detail.return, refunds: detail.refunds },
     });
     // Each one's e-invoice status (IRN), where it has one.
     const einvoices = await einvoiceStatuses(this.prisma, notes.map((n) => n.id));
-    return notes.map((n) => ({ ...n, einvoice: einvoices.get(n.id) ?? null }));
+    return notes.map((n) => ({ ...n, handedBack: handedBackOf(n), einvoice: einvoices.get(n.id) ?? null }));
   }
 
   async get(user: RequestUser, id: string) {
@@ -83,7 +87,7 @@ export class CreditNotesService {
       where: { documentType_documentId: { documentType: EinvoiceDocumentType.CREDIT_NOTE, documentId: note.id } },
       select: EINVOICE_SUMMARY_SELECT,
     });
-    return { ...note, einvoice };
+    return { ...note, handedBack: handedBackOf(note), einvoice };
   }
 
   /**
@@ -187,6 +191,8 @@ export class CreditNotesService {
           return existing;
         }
       }
+      // Held as a return holds it, so a return of this invoice checked meanwhile counts this note.
+      if (dto.invoiceId) await tx.$queryRaw`SELECT id FROM invoice_header WHERE id = ${dto.invoiceId}::uuid FOR UPDATE`;
       const { shopId, rows, totals, tax, dimensions } = await this.draft(tx, user, dto);
       // Undated: today in the shop's own calendar, numbered by the moment itself.
       const now = new Date();

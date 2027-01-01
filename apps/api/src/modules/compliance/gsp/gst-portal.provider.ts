@@ -218,9 +218,13 @@ export class GspError extends Error {
   }
 }
 
+/** What a provider can do with e-way bills. A screen offers only these; the methods for the rest refuse. */
+export type EwayAbility = 'generate' | 'cancel' | 'vehicle' | 'extend' | 'transporter';
+
 export interface GstPortalProvider {
   /** The provider's key, as stored on the registration (gsp_provider). */
   readonly name: string;
+  readonly ewayAbilities: readonly EwayAbility[];
   /** Signs in; refuses wrong credentials with a GspError. */
   authenticate(credentials: GspCredentials): Promise<GspSession>;
   /** Registers an e-invoice; a document already registered returns its existing IRN. */

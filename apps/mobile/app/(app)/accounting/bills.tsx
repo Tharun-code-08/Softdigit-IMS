@@ -7,6 +7,7 @@ import { ChoiceChips } from '@/components/ShopChips';
 import { SupplierBillList } from '@/components/SupplierBillList';
 import { EmptyState, IconButton, Screen } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { canMakeBills } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
@@ -31,7 +32,8 @@ export default function BillsTab() {
   // The side asked for when it is available, else the one that is.
   const side: Side = chosen === 'supplier' ? (supplierOn ? 'supplier' : 'customer') : customerOn ? 'customer' : 'supplier';
   const allowed = side === 'customer' ? customerOn : supplierOn;
-  const canCreate = allowed && canMakeBills(user);
+  const readOnly = useReadOnlyPlan();
+  const canCreate = !readOnly && allowed && canMakeBills(user);
 
   return (
     <Screen style={styles.screen}>

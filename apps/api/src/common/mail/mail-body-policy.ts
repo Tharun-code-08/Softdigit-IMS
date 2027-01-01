@@ -22,6 +22,8 @@ export const MAIL_BODY_POLICY = {
   email_change_code: 'never',
   email_change_link: 'never',
   phone_change_code: 'never',
+  account_deletion_link: 'never',
+  account_deletion_notice: 'never',
   phone_share_request: 'never',
   phone_sign_in_code: 'never',
   phone_sign_in_notice: 'never',

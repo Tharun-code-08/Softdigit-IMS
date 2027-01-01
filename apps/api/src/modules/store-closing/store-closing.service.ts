@@ -9,7 +9,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import type { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
-import { shopTakings, shopTakingsByDay, type Takings } from './day-takings';
+import { cashRefundsByDay, shopTakings, shopTakingsByDay, type Takings } from './day-takings';
 import { holdSave, rememberSave, replayOr, savedId, saveSlot } from '../../common/utils/saves';
 
 function day(value: string) { const date = new Date(value); date.setUTCHours(0, 0, 0, 0); return date; }
@@ -76,22 +76,26 @@ export class StoreClosingService {
     // A day not yet submitted shows what the drawer should hold so far (mobile 3.1): worked out as submit does.
     const counting = sessions.filter((session) => session.status === StoreClosingStatus.DRAFT || session.status === StoreClosingStatus.REJECTED);
     const takings = counting.length ? await shopTakingsByDay(this.prisma, counting[0].companyId, target, counting.map((session) => session.closingDate)) : new Map<number, Takings>();
-    const live = new Map(counting.map((session) => [session.id, this.expectedOf(session, takings.get(session.closingDate.getTime())!)]));
+    const refunds = counting.length ? await cashRefundsByDay(this.prisma, counting[0].companyId, target, counting.map((session) => session.closingDate)) : new Map<number, Prisma.Decimal>();
+    const live = new Map(counting.map((session) => [session.id, this.expectedOf(session, takings.get(session.closingDate.getTime())!, refunds.get(session.closingDate.getTime()))]));
     return sessions.map((session) => ({ ...session, ...(live.get(session.id) ?? {}), shifts: shifts.filter((shift) => shift.businessDate.getTime() === session.closingDate.getTime()) }));
   }
 
   /** The day's takings by method, its cash sales and the cash the drawer should hold (opening cash, cash in and out). */
-  private async expectedFor(session: { companyId: string; shopId: string; closingDate: Date; openingCash: Prisma.Decimal; cashRefunds: Prisma.Decimal; cashExpenses: Prisma.Decimal; cashDeposits: Prisma.Decimal; cashWithdrawals: Prisma.Decimal }) {
+  private async expectedFor(session: { companyId: string; shopId: string; closingDate: Date; openingCash: Prisma.Decimal; cashExpenses: Prisma.Decimal; cashDeposits: Prisma.Decimal; cashWithdrawals: Prisma.Decimal }) {
     const from = session.closingDate; const to = nextDay(from);
     // Money taken that day: receipts, and payment entries received at this shop. Cash is CASH and, once the books
     // are active, the cash-type modes of payment (B4c).
-    return this.expectedOf(session, await shopTakings(this.prisma, session.companyId, session.shopId, from, to));
+    const refunds = await cashRefundsByDay(this.prisma, session.companyId, session.shopId, [from]);
+    return this.expectedOf(session, await shopTakings(this.prisma, session.companyId, session.shopId, from, to), refunds.get(from.getTime()));
   }
 
-  private expectedOf(session: { openingCash: Prisma.Decimal; cashRefunds: Prisma.Decimal; cashExpenses: Prisma.Decimal; cashDeposits: Prisma.Decimal; cashWithdrawals: Prisma.Decimal }, takings: Takings) {
+  private expectedOf(session: { openingCash: Prisma.Decimal; cashExpenses: Prisma.Decimal; cashDeposits: Prisma.Decimal; cashWithdrawals: Prisma.Decimal }, takings: Takings, refunded?: Prisma.Decimal) {
     const cashSales = takings.cash;
-    const expectedCash = roundMoney(asMoney(session.openingCash).add(cashSales).sub(session.cashRefunds).sub(session.cashExpenses).add(session.cashDeposits).sub(session.cashWithdrawals));
-    return { paymentTotals: takings.byMethod, cashSales, expectedCash };
+    // Cash handed back for returns that day.
+    const cashRefunds = roundMoney(asMoney(refunded ?? 0));
+    const expectedCash = roundMoney(asMoney(session.openingCash).add(cashSales).sub(cashRefunds).sub(session.cashExpenses).add(session.cashDeposits).sub(session.cashWithdrawals));
+    return { paymentTotals: takings.byMethod, cashSales, cashRefunds, expectedCash };
   }
 
   async submit(user: RequestUser, id: string, dto: SubmitClosingDto) {
@@ -100,10 +104,10 @@ export class StoreClosingService {
     // B4b: the day is counted once its till shifts are closed (an older shift left open counts too).
     const openShifts = await this.prisma.posShift.findMany({ where: { shopId: session.shopId, status: PosShiftStatus.OPEN, businessDate: { lte: session.closingDate } }, select: { posProfile: { select: { name: true } } } });
     if (openShifts.length) throw new BadRequestException(`Close the open till shifts first: ${openShifts.map((shift) => shift.posProfile?.name ?? 'the shop till').join(', ')}`);
-    const { paymentTotals: totals, cashSales, expectedCash } = await this.expectedFor(session);
+    const { paymentTotals: totals, cashSales, cashRefunds, expectedCash } = await this.expectedFor(session);
     const actualCash = roundMoney(asMoney(dto.actualCash)); const variance = roundMoney(actualCash.sub(expectedCash));
     if (!variance.eq(0) && !dto.varianceReason?.trim()) throw new BadRequestException('A discrepancy reason is required when cash variance exists');
-    return this.prisma.$transaction(async (tx) => tx.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.PENDING_APPROVAL, submittedById: user.id, paymentTotals: totals, cashSales, expectedCash, actualCash, variance, varianceReason: dto.varianceReason?.trim() || null } }));
+    return this.prisma.$transaction(async (tx) => tx.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.PENDING_APPROVAL, submittedById: user.id, paymentTotals: totals, cashSales, cashRefunds, expectedCash, actualCash, variance, varianceReason: dto.varianceReason?.trim() || null } }));
   }
 
   async approve(user: RequestUser, id: string) { if (!['OWNER', 'ADMIN'].includes(String(user.role))) throw new ForbiddenException('Only an owner or admin may approve a closing'); const session = await this.get(user, id); if (session.status !== StoreClosingStatus.PENDING_APPROVAL) throw new BadRequestException('Closing is not awaiting approval'); if (session.submittedById === user.id) throw new BadRequestException('Self-approval is not allowed'); return this.prisma.storeClosingSession.update({ where: { id }, data: { status: StoreClosingStatus.APPROVED, approvedById: user.id, approvedAt: new Date() } }); }

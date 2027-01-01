@@ -58,6 +58,21 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
 };
 
 /**
+ * Notices about HR and about leads belong to the HR app and the website. The phone app gets no push for them and does
+ * not list them (notification.service.ts), also when one asks for an approval.
+ */
+export const NOT_IN_PHONE_APP: readonly AlertType[] = [
+  AlertType.HR_BANK_CHANGED,
+  AlertType.HR_PAY_CHANGED,
+  AlertType.HR_STAFF_CHANGED,
+  AlertType.HR_WAITING,
+  AlertType.LEAD_ASSIGNED,
+  AlertType.LEAD_FOLLOW_UP_DUE,
+  AlertType.LEAD_CHAT_WAITING,
+  AlertType.LEAD_AUTOMATION,
+];
+
+/**
  * Approval notifications reuse the purchase-order types: created = waiting on you, approved and
  * rejected = the answer to your request. For HR the types of a change are reused: nothing has changed before the yes.
  */
@@ -95,14 +110,17 @@ const PREFERENCE: Partial<Record<AlertType, PreferenceKey>> = {
 };
 
 /**
- * Whether the person's settings allow a push for this notification. "Push" off stops all of them.
- * Approvals are always pushed (someone is waiting on the answer); other kinds follow their switch;
- * kinds with no switch are pushed. No saved settings means the defaults (everything on).
+ * Whether this notification is pushed to the phone app. The kinds that do not belong to it never are. Otherwise the
+ * person's settings decide: "Push" off stops all of them. Approvals are always pushed (someone is waiting on the
+ * answer); other kinds follow their switch; kinds with no switch are pushed. No saved settings means the defaults
+ * (everything on).
  */
 export function pushAllowed(
   prefs: Pick<NotificationPreference, 'pushEnabled' | PreferenceKey> | null,
   n: { module: NotificationModule; type: AlertType },
 ): boolean {
+  // First: also without saved settings, and for an approval.
+  if (NOT_IN_PHONE_APP.includes(n.type)) return false;
   if (!prefs) return true;
   if (!prefs.pushEnabled) return false;
   if (n.module === NotificationModule.APPROVAL) return true;

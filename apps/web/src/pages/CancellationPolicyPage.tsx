@@ -3,7 +3,7 @@ import { BRAND } from '@/lib/brand';
 import { MarketingHeader } from '@/components/marketing/MarketingHeader';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 
-const EFFECTIVE_DATE = '13 December 2026';
+const EFFECTIVE_DATE = '1 February 2027';
 const CONTACT_EMAIL = 'office@softdigitconsulting.com';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -48,13 +48,15 @@ export function CancellationPolicyPage() {
               further charges will be made after cancellation is confirmed.
             </p>
             <p>
-              After the access period ends, your account is moved to a read-only state for 30 days
-              so you can export your data. After 30 days active access is suspended. Your data is
-              not deleted: under the CGST Act (Section 36) GST-related records must be retained for
-              72 months from the due date of the relevant annual return, and under the Companies Act
-              2013 financial records must be retained for eight years. We retain your business data
-              for the duration of these statutory obligations. You may reactivate at any time by
+              After the access period ends, your account is moved to a read-only state, so you can
+              still sign in, view your records and export them. You may reactivate at any time by
               subscribing again.
+              If a paid plan is not renewed for 12 months, we may delete the workspace and its data after
+              two email warnings, except the records the law requires us to keep.
+              Under the CGST Act (Section 36) GST-related records must be kept for 72 months from the
+              due date of the relevant annual return, and under the Companies Act 2013 financial records
+              for eight years. The warnings go about a month and about two weeks before; export a copy
+              of anything you want to have before then.
             </p>
           </Section>
 

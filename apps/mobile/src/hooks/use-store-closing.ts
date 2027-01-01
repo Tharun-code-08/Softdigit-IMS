@@ -13,6 +13,8 @@ export type Closing = {
   status: ClosingStatus;
   openingCash: string;
   cashSales: string;
+  /** Cash handed back for returns that day; already taken off `expectedCash`. */
+  cashRefunds?: string;
   expectedCash: string;
   actualCash: string | null;
   variance: string;
@@ -27,6 +29,8 @@ export type DaySummary = {
   date: string;
   sales: { invoices: number; total: string; tax: string; creditNotes: number; credited: string; net: string };
   takings: { byMethod: Record<string, number>; cash: string; total: string };
+  /** Money given back for returns that day, by method. */
+  handedBack?: { byMethod: Record<string, number>; cash: string; total: string };
 };
 
 export const closingKeys = {

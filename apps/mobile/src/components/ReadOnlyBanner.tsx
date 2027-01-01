@@ -2,22 +2,31 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAccessStore } from '@/store/accessStore';
+import { usePlan } from '@/hooks/use-plan';
 import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
+import { isReadOnlyPlan, readOnlyWords } from '@/lib/plan-facts';
 import { spacing } from '@/theme';
 
 /** How long the banner stays after the server last refused a change because the plan ended. */
 const SHOW_FOR_MS = 10 * 60_000;
 
-/** Shown after a change was refused because the workspace's plan has ended (read-only). */
+/**
+ * Stands while the workspace's plan says read-only (until closed), and shows after a change was
+ * refused for that reason.
+ */
 export function ReadOnlyBanner() {
   const since = useAccessStore((s) => s.readOnlySince);
-  const dismiss = useAccessStore((s) => s.dismissReadOnly);
+  const hidden = useAccessStore((s) => s.readOnlyHidden);
+  const dismiss = useAccessStore((s) => s.hideReadOnly);
+  const plan = usePlan();
   const insets = useSafeAreaInsets();
-  if (!since || Date.now() - since > SHOW_FOR_MS) return null;
+  const refused = !!since && Date.now() - since <= SHOW_FOR_MS;
+  const standing = isReadOnlyPlan(plan) && !hidden;
+  if (!refused && !standing) return null;
   return (
     <View style={[styles.bar, { bottom: insets.bottom + 72 }]} accessibilityRole="alert">
       <Ionicons name="lock-closed-outline" size={16} color="#fff" />
-      <Text style={styles.text}>{READ_ONLY_MESSAGE}</Text>
+      <Text style={styles.text}>{isReadOnlyPlan(plan) ? readOnlyWords(plan!.reason) : READ_ONLY_MESSAGE}</Text>
       <Pressable onPress={dismiss} accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={12}>
         <Ionicons name="close" size={18} color="#fff" />
       </Pressable>

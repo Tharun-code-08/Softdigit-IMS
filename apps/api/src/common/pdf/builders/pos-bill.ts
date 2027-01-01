@@ -1,7 +1,9 @@
 import { NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { SO_LINE_ORDER } from '../../../modules/sales-orders/line-order';
+import { businessDate, DEFAULT_TIME_ZONE } from '../../utils/business-date';
 import { isWalkInCustomer } from '../../utils/casual-parties';
+import { invoiceOpenBalance } from '../../utils/invoice-balance';
 
 /**
  * The till's bill, built from the saved sale: the same details as the bill the till prints
@@ -23,6 +25,8 @@ export type PosBill = {
   invoiceNumber: string;
   date: string;
   orderNumber: string | null;
+  /** The order's own date, when it is not the bill's. */
+  orderDate?: string;
   seller: PosSeller;
   buyer: { name: string | null; phone: string | null; address: string | null; gstin: string | null };
   lines: PosBillLine[];
@@ -35,6 +39,13 @@ export type PosBill = {
   amountReceived: number;
   change: number;
   footer: string | null;
+  /** What is still owed, when the receipt is asked to say so and something is: printed in place of how it was paid. */
+  due?: number;
+  /**
+   * Nothing is owed, but not all of it was money handed over at the till (credit notes settled some or all): what was
+   * paid and what was credited, printed in place of the amount received.
+   */
+  settled?: { paid: number; credited: number };
 };
 
 export type PosSeller = { name: string; tradeName: string | null; shopName: string | null; address: string; gstin: string | null; pan: string | null };
@@ -87,14 +98,21 @@ function methodLabel(method: string | null): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export async function loadPosBill(prisma: PrismaService, invoiceId: string): Promise<PosBill> {
+/** A `@db.Date` column: midnight UTC, so it is read in UTC. */
+const dayOnly = (date: Date) => date.toLocaleDateString('en-IN', { timeZone: 'UTC' });
+
+/** The bill's own date. The time it was typed in is the time of the sale only when that was on the same day. */
+const billDate = (invoiceDate: Date, createdAt: Date) =>
+  businessDate(createdAt).getTime() === invoiceDate.getTime() ? createdAt.toLocaleString('en-IN', { timeZone: DEFAULT_TIME_ZONE }) : dayOnly(invoiceDate);
+
+export async function loadPosBill(prisma: PrismaService, invoiceId: string, options: { showDue?: boolean } = {}): Promise<PosBill> {
   const invoice = await prisma.invoiceHeader.findUnique({
     where: { id: invoiceId },
     include: {
       customer: true,
       items: { orderBy: { lineNo: 'asc' } },
       payments: { where: { reversedAt: null }, orderBy: { createdAt: 'asc' } },
-      salesOrder: { select: { soNumber: true, items: { orderBy: SO_LINE_ORDER, include: { product: { select: { description: true, hsnCode: true } } } } } },
+      salesOrder: { select: { soNumber: true, orderDate: true, items: { orderBy: SO_LINE_ORDER, include: { product: { select: { description: true, hsnCode: true } } } } } },
     },
   });
   if (!invoice) throw new NotFoundException('Invoice not found');
@@ -134,12 +152,19 @@ export async function loadPosBill(prisma: PrismaService, invoiceId: string): Pro
         total: Number(item.lineValue),
       }));
 
+  const due = options.showDue ? Number(invoiceOpenBalance(invoice)) : 0;
+  // A receipt that tells what is owed must not claim money it never got, on a bill that a credit settled.
+  const paid = Number(invoice.paidValue);
+  const credited = Number(invoice.creditedValue ?? 0);
+  const settled = options.showDue && due <= 0 && (credited > 0 || (!invoice.posAmountReceived && paid < Number(invoice.totalValue))) ? { paid, credited } : null;
   const walkIn = isWalkInCustomer(invoice.customer);
   const customer = invoice.customer;
+  const orderDate = invoice.salesOrder?.orderDate;
   return {
     invoiceNumber: invoice.invoiceNumber,
-    date: invoice.createdAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+    date: billDate(invoice.invoiceDate, invoice.createdAt),
     orderNumber: invoice.salesOrder?.soNumber ?? null,
+    ...(orderDate && orderDate.getTime() !== invoice.invoiceDate.getTime() ? { orderDate: dayOnly(orderDate) } : {}),
     seller,
     buyer: walkIn
       ? { name: invoice.walkInName, phone: invoice.walkInPhone, address: null, gstin: null }
@@ -158,6 +183,8 @@ export async function loadPosBill(prisma: PrismaService, invoiceId: string): Pro
     amountReceived: Number(invoice.posAmountReceived ?? invoice.totalValue),
     change: Math.max(0, Number(invoice.posAmountReceived ?? invoice.totalValue) - Number(invoice.totalValue)),
     footer: profile?.receiptFooter ?? null,
+    ...(due > 0 ? { due } : {}),
+    ...(settled ? { settled } : {}),
   };
 }
 
@@ -230,7 +257,7 @@ export function posBillHtml(bill: PosBill): string {
     : `<div class="label">Billing Address :</div><div>Walk-in customer</div>`;
   const orderBlock = [
     bill.orderNumber ? `<div><span class="strong">Order Number:</span> ${esc(bill.orderNumber)}</div>` : '',
-    `<div><span class="strong">Order Date:</span> ${esc(bill.date)}</div>`,
+    `<div><span class="strong">Order Date:</span> ${esc(bill.orderDate ?? bill.date)}</div>`,
   ].join('');
   const invoiceBlock = [
     `<div><span class="strong">Invoice Number :</span> ${esc(bill.invoiceNumber)}</div>`,
@@ -245,11 +272,25 @@ export function posBillHtml(bill: PosBill): string {
     })
     .join('');
   const method = bill.payments.length ? [...new Set(bill.payments.map((p) => p.method))].join(' + ') : 'Other';
-  const paidRows = [
-    `<tr><td>Paid by</td><td class="r">${esc(method)}</td></tr>`,
-    `<tr><td>Amount received</td><td class="r">${rupees(bill.amountReceived)}</td></tr>`,
-    `<tr class="strong"><td>Change returned</td><td class="r">${rupees(bill.change)}</td></tr>`,
-  ].join('');
+  const paidBy = `<tr><td>Paid by</td><td class="r">${esc(method)}</td></tr>`;
+  const paidRows = (
+    bill.due
+      ? [
+          `<tr><td>Paid or credited</td><td class="r">${rupees(bill.total - bill.due)}</td></tr>`,
+          `<tr class="strong"><td>Balance to pay</td><td class="r">${rupees(bill.due)}</td></tr>`,
+        ]
+      : bill.settled
+        ? [
+            bill.settled.paid > 0 && bill.payments.length ? paidBy : '',
+            `<tr><td>Paid</td><td class="r">${rupees(bill.settled.paid)}</td></tr>`,
+            bill.settled.credited > 0 ? `<tr><td>Credited</td><td class="r">${rupees(bill.settled.credited)}</td></tr>` : '',
+          ]
+        : [
+            paidBy,
+            `<tr><td>Amount received</td><td class="r">${rupees(bill.amountReceived)}</td></tr>`,
+            `<tr class="strong"><td>Change returned</td><td class="r">${rupees(bill.change)}</td></tr>`,
+          ]
+  ).join('');
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(bill.invoiceNumber)}</title><style>
 html, body { margin: 0; padding: 0; }

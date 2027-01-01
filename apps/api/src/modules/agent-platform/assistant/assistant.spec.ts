@@ -407,7 +407,7 @@ describe('AssistantController', () => {
     const out = await c.attach(user, photo, { message: ' receive this ' }, 'key-12345678');
     expect(out).toMatchObject({ kind: 'document', status: 'ok', draft: card, sig: expect.any(String) });
     expect(files.receive).not.toHaveBeenCalled();
-    expect(orchestrator.respondInApp).toHaveBeenCalledWith(user, [], 'receive this', 'conv-1', [expect.objectContaining({ kind: 'image', mediaType: 'image/jpeg', name: 'bill.jpg' })], { caption: 'receive this' });
+    expect(orchestrator.respondInApp).toHaveBeenCalledWith(user, [], 'receive this', 'conv-1', [expect.objectContaining({ kind: 'image', mediaType: 'image/jpeg', name: 'bill.jpg' })], { caption: 'receive this', turnId: expect.any(String) });
 
     // No words: the reader is asked to read it; a note that tries to override the rules never reaches the model.
     orchestrator.respondInApp.mockClear();
@@ -488,7 +488,8 @@ describe('AssistantController: photos of one paper and the list of a draft', () 
   it('carries on a draft that stopped partway and leaves the outcome in the chat', async () => {
     const { c, drafts, chats } = build();
     chats.recordDecision.mockResolvedValue({ id: 'm9', text: 'Done' });
-    expect(await c.retry(user, 'task-1')).toEqual({ status: 'COMPLETED', reply: 'Done', message: { id: 'm9', text: 'Done' } });
-    expect(drafts.retry).toHaveBeenCalledWith(user, 'task-1');
+    expect(await c.retry(user, 'task-1', { 'x-step-up': 'pass' })).toEqual({ status: 'COMPLETED', reply: 'Done', message: { id: 'm9', text: 'Done' } });
+    // The headers go along, as on approve.
+    expect(drafts.retry).toHaveBeenCalledWith(user, 'task-1', { 'x-step-up': 'pass' });
   });
 });

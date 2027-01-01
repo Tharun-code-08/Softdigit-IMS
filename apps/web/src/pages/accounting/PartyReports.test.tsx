@@ -65,6 +65,7 @@ vi.mock('@/hooks/accounting/use-party-reports', async (importActual) => ({
       lines: [
         { entryId: 'e1', sourceId: 'i-1', postingDate: '2026-11-10', reference: 'INV-1', sourceType: 'INVOICE', description: null, debit: '400.00', credit: '0.00', balance: '400.00' },
         { entryId: 'e2', sourceId: 'cn-1', postingDate: '2026-11-12', reference: 'CN-1', sourceType: 'CREDIT_NOTE', description: null, debit: '0.00', credit: '50.00', balance: '350.00' },
+        { entryId: 'e3', sourceId: 'rf-1', postingDate: '2026-11-13', reference: 'CRT-1', sourceType: 'CUSTOMER_REFUND', description: null, debit: '0.00', credit: '0.00', balance: '350.00' },
       ],
       totals: { debit: '400.00', credit: '50.00' },
       closingBalance: '350.00',
@@ -120,6 +121,7 @@ describe('PartyLedgerPage', () => {
     renderAt(<PartyLedgerPage />, '/accounting/reports/party-ledger?partyType=CUSTOMER&partyId=c-1');
     const table = screen.getByTestId('party-ledger');
     expect(within(table).getByText('Credit note')).toBeInTheDocument();
+    expect(within(table).getByText('Money back to customer')).toBeInTheDocument();
     expect(within(table).getByRole('link', { name: 'INV-1' })).toHaveAttribute('href', '/invoices/i-1');
     expect(within(table).getByRole('link', { name: 'CN-1' })).toHaveAttribute('href', '/credit-notes/cn-1');
     expect(screen.getByTestId('party-ledger-totals')).toHaveTextContent('350.00 Dr');

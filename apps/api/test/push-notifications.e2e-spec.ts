@@ -136,5 +136,30 @@ describe('Phone app: pushes (e2e)', () => {
     const grPush = await waitFor(() => received.find((m) => m.data.notificationId === gr.id), 'the goods receipt push');
     expect(grPush).toMatchObject({ to: LIVE, title: 'Goods received' });
     expect(received.some((m) => m.data.notificationId === quiet.id)).toBe(false);
+
+    // An HR notice does not belong to this app: no push, and the phone neither lists, counts nor marks it. The website does.
+    const hr = data<{ id: string }>(await notify(live.auth, user.id, 'HR_PAY_CHANGED', 'APPROVAL', 'Pay was changed'));
+    const invoiceId = '0f4b8a52-6d1e-4c3a-9b57-2e8f1c6a4d90';
+    const named = data<{ id: string }>(
+      await http().post('/api/v1/notifications').set(live.auth)
+        .send({ userId: user.id, title: 'Invoice overdue', message: 'late', type: 'INVOICE_OVERDUE', module: 'SYSTEM', referenceType: 'invoice', referenceId: invoiceId })
+        .expect(201),
+    );
+    const namedPush = await waitFor(() => received.find((m) => m.data.notificationId === named.id), 'the push that names its record');
+    expect(namedPush.data).toMatchObject({ referenceType: 'invoice', referenceId: invoiceId });
+    expect(received.some((m) => m.data.notificationId === hr.id)).toBe(false);
+
+    type Inbox = { data: Array<{ id: string }>; total: number; unreadCount: number };
+    const inbox = async (auth: Record<string, string>) => data<Inbox>(await http().get('/api/v1/notifications?limit=50').set(auth).expect(200));
+    const onPhone = await inbox(live.auth);
+    expect(onPhone.data.map((row) => row.id)).not.toContain(hr.id);
+    const signedIn = data<SignedIn>(await http().post('/api/v1/auth/login').send({ email: user.email, password: PASSWORD }).expect(201));
+    const website = { Authorization: `Bearer ${signedIn.accessToken}` };
+    const onWebsite = await inbox(website);
+    expect(onWebsite.data.map((row) => row.id)).toContain(hr.id);
+    expect(onWebsite.total).toBe(onPhone.total + 1);
+
+    await http().patch('/api/v1/notifications/read-all').set(live.auth).expect(200);
+    expect(await prisma.notification.findUniqueOrThrow({ where: { id: hr.id } })).toMatchObject({ isRead: false });
   });
 });

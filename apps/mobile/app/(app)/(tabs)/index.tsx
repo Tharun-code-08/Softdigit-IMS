@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getWebOrigin } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { useDashboard } from '@/hooks/use-dashboard';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useUnsentCount } from '@/hooks/use-queued-documents';
 import { useShops } from '@/hooks/use-shops';
 import { hasPermission } from '@/lib/permissions';
@@ -14,6 +15,7 @@ import { SelectSheet } from '@/components/SelectSheet';
 import { Badge, Button, IconCircle, ListRow, Screen, type Tone } from '@/components/ui';
 import { ErrorState } from '@/components/ErrorState';
 import { JobButtons } from '@/components/JobButtons';
+import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
 import { useLinkFilter } from '@/hooks/use-apps';
 import { INVENTORY_JOBS } from '@/lib/home-jobs';
 import { ColumnChart, DonutChart, HBarChart } from '@/components/charts';
@@ -34,6 +36,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export default function HomeScreen() {
   const user = useAuthStore((s) => s.user);
+  const readOnly = useReadOnlyPlan();
   const [shopId, setShopId] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const shops = useShops();
@@ -43,6 +46,7 @@ export default function HomeScreen() {
   const visibleLink = useLinkFilter();
   const jobs = INVENTORY_JOBS.filter(visibleLink);
   const unsent = useUnsentCount();
+  const refreshApprovals = useRefreshApprovalsWaiting();
   const activity = useMemo(() => recentActivity(data, 5), [data]);
   const activeShops = (shops.data ?? []).filter((s) => s.isActive);
   const shopLabel = shopId ? activeShops.find((s) => s.id === shopId)?.shopName ?? 'Warehouse' : 'All warehouses';
@@ -98,7 +102,7 @@ export default function HomeScreen() {
       <AppBar title={greeting()} shopChoice={{ id: shopId, onPress: () => setPickerOpen(true) }} />
       <ScrollView
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.onRefresh()} tintColor={colors.primary} />}
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.onRefresh(); }} tintColor={colors.primary} />}
       >
         <Pressable
           onPress={() => router.push('/search' as Href)}
@@ -111,6 +115,8 @@ export default function HomeScreen() {
         </Pressable>
 
         <JobButtons jobs={jobs} />
+
+        <ApprovalsWaiting />
 
         {unsent > 0 ? (
           <ListGroup>
@@ -142,7 +148,7 @@ export default function HomeScreen() {
           )
         ) : null}
 
-        {data && data.totalProducts === 0 ? (
+        {!readOnly && data && data.totalProducts === 0 ? (
           // A new workspace: what to do first, instead of an "all clear" that says nothing.
           <ListGroup title="Get started">
             <ListRow

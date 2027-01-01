@@ -1404,8 +1404,9 @@ export class ProductsService {
    * `atomic`: all or nothing. One row failing rolls the whole call back and the error lists every row that failed,
    * so a list of products added from a chat approval is never half added. Without it, rows that pass are kept and
    * rows that fail are reported (the import screens).
+   * `newCustomFields`: values of the company's own fields, already checked, for every product this creates.
    */
-  async bulkUpsert(user: RequestUser, dto: BulkProductUpsertDto, options: { atomic?: boolean } = {}) {
+  async bulkUpsert(user: RequestUser, dto: BulkProductUpsertDto, options: { atomic?: boolean; newCustomFields?: Record<string, unknown> } = {}) {
     const validateOnly = dto.validateOnly ?? false;
     // Blank cells are kept blank only on the Guest house template; everyone else must fill in every row as before.
     // The Guest house template sells without GST: its new products start at 0% instead of the suggested rate.
@@ -1488,6 +1489,7 @@ export class ProductsService {
             locationsByShop,
             stockBalances,
             guestHouse,
+            options.newCustomFields,
           );
           results.push(result);
           if (result.status === 'created') created += 1;
@@ -1549,6 +1551,7 @@ export class ProductsService {
     stockBalances: Map<string, number>,
     /** The Guest house template: a new product starts at 0% GST. */
     guestHouse = false,
+    newCustomFields?: Record<string, unknown>,
   ): Promise<BulkUpsertRowResult> {
     const shop = this.resolveShopForImportRow(user, row, shops);
     const warnings: string[] = [];
@@ -1626,6 +1629,7 @@ export class ProductsService {
             materialGroup: row.materialGroup ?? null,
             drawingReference: row.drawingReference ?? null,
             brand: row.brand ?? null,
+            customFields: customFieldsInput(newCustomFields),
             taxPreference: row.taxPreference ?? TaxPreference.TAXABLE,
             gstRate: new Prisma.Decimal(guestHouse ? 0 : suggestGstRate(row).rate),
             purchasePrice: new Prisma.Decimal(row.purchasePrice ?? 0),

@@ -1,11 +1,19 @@
-import { useCallback } from 'react';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useCallback, useRef, useState } from 'react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { api } from '@/api/client';
+import { showToast } from '@/components/Toast';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { afterListEdit, fieldValuesBody, mergeMissing, stillAsked } from '@/lib/assistant-fields';
+import { CARD_WORDS, REVIEW_WORDS } from '@/lib/assistant-words';
+import type { ChatFilter } from '@/lib/chat-list';
+import { pageName, PHOTO_TIMEOUT_MS, photoTurnText, type LocalPhoto, type PhotoStage } from '@/lib/chat-photos';
 import { unwrapData } from '@/lib/envelope';
+import type { ListEdit } from '@/lib/list-draft';
 import { isOnline } from '@/lib/network';
 import {
   type AssistantDecision,
+  type AssistantDraft,
   type AssistantUsage,
   type ChatDetail,
   type ChatPage,
@@ -43,7 +51,12 @@ const currentCompanyId = () => useAuthStore.getState().user?.companyId ?? null;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const fetchChat = async (chatId: string) => unwrapData<ChatDetail>((await api.get(`/assistant/chats/${chatId}`)).data);
+/** The person's app chats: where a new question goes, and where a lost one is looked for. */
 const fetchChats = async () => unwrapData<ChatPage>((await api.get('/assistant/chats', { params: { source: 'app' } })).data);
+
+/** The messages before the oldest one on screen. */
+export const fetchOlderMessages = async (chatId: string, before: string) =>
+  unwrapData<ChatDetail>((await api.get(`/assistant/chats/${chatId}`, { params: { before } })).data);
 
 /** Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes. */
 export function useAssistantStatus() {
@@ -53,7 +66,7 @@ export function useAssistantStatus() {
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
     retry: false,
-    queryFn: async () => unwrapData<{ available: boolean; switchedOff?: boolean }>((await api.get('/assistant/status')).data),
+    queryFn: async () => unwrapData<{ available: boolean; switchedOff?: boolean; readsDocuments?: boolean }>((await api.get('/assistant/status')).data),
   });
 }
 
@@ -74,7 +87,64 @@ export function useAssistantChats(enabled: boolean) {
   return useQuery({ queryKey: assistantKeys.chats(companyId), enabled, staleTime: 30_000, queryFn: fetchChats });
 }
 
-/** One saved chat; looked at again every few seconds while a question in it is still being answered. */
+/** Every saved chat, 30 at a time, with the search and the filter done by the server. */
+export function useChatList(source: ChatFilter, search: string, enabled: boolean) {
+  const companyId = useCompanyId();
+  const q = search.trim().slice(0, 100);
+  return useInfiniteQuery({
+    queryKey: [...assistantKeys.chats(companyId), 'list', source, q] as const,
+    enabled,
+    staleTime: 0,
+    initialPageParam: null as string | null,
+    queryFn: async ({ pageParam }) => {
+      const params = { source, ...(q ? { q } : {}), ...(pageParam ? { cursor: pageParam } : {}) };
+      return unwrapData<ChatPage>((await api.get('/assistant/chats', { params })).data);
+    },
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
+}
+
+export function useRenameChat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ chatId, title }: { chatId: string; title: string }) => {
+      await api.patch(`/assistant/chats/${chatId}`, { title });
+    },
+    onSuccess: (_data, { chatId, title }) => {
+      const companyId = currentCompanyId();
+      qc.setQueryData<ChatDetail>(assistantKeys.chat(companyId, chatId), (old) => (old ? { ...old, chat: { ...old.chat, title } } : old));
+      void qc.invalidateQueries({ queryKey: assistantKeys.chats(companyId) });
+    },
+  });
+}
+
+export function useDeleteChat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (chatId: string) => {
+      await api.delete(`/assistant/chats/${chatId}`);
+    },
+    onSuccess: (_data, chatId) => {
+      if (useAssistantStore.getState().activeId === chatId) useAssistantStore.getState().openChat(null);
+      const companyId = currentCompanyId();
+      qc.removeQueries({ queryKey: assistantKeys.chat(companyId, chatId) });
+      // The waiting draft may have gone with the chat.
+      void qc.invalidateQueries({ queryKey: ['assistant', 'chat', companyId] });
+      void qc.invalidateQueries({ queryKey: assistantKeys.chats(companyId) });
+    },
+  });
+}
+
+/** Starts an app chat from a WhatsApp chat; the WhatsApp chat is not changed. */
+export function useContinueChat() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (chatId: string) => unwrapData<{ id: string; title: string }>((await api.post(`/assistant/chats/${chatId}/continue`)).data),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: assistantKeys.chats(currentCompanyId()) }),
+  });
+}
+
+/** One saved chat; looked at again every few seconds while a question is being answered or a draft is being saved. */
 export function useAssistantChat(chatId: string | null, enabled: boolean) {
   const companyId = useCompanyId();
   return useQuery({
@@ -84,8 +154,19 @@ export function useAssistantChat(chatId: string | null, enabled: boolean) {
     // A chat deleted elsewhere is not asked for again.
     retry: (count, err: unknown) => (err as { response?: { status?: number } } | null)?.response?.status !== 404 && count < 2,
     queryFn: () => fetchChat(chatId!),
-    refetchInterval: (query) => (hasLivePending(query.state.data?.messages, Date.now()) ? POLL_MS : false),
+    refetchInterval: (query) => (hasLivePending(query.state.data?.messages, Date.now()) || query.state.data?.draft?.status === 'RUNNING' ? POLL_MS : false),
   });
+}
+
+/** The pages of one paper. The same key read again is the same reading, so nothing is read or charged twice. */
+async function postPhotos({ clientKey, chatId, photos, note }: { clientKey: string; chatId: string | null; photos: LocalPhoto[]; note?: string }): Promise<ChatTurnReply> {
+  const form = new FormData();
+  photos.forEach((photo, i) => form.append('files', { uri: photo.uri, name: pageName(photo, i, photos.length), type: photo.type } as unknown as Blob));
+  form.append('clientKey', clientKey);
+  if (note) form.append('message', note);
+  if (chatId) form.append('chatId', chatId);
+  const res = await api.post('/assistant/photos', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: PHOTO_TIMEOUT_MS });
+  return unwrapData<ChatTurnReply>(res.data);
 }
 
 /** Sends the question and follows it to a saved answer. Runs on if the screen is closed. */
@@ -98,7 +179,8 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
 
   const end = await runTurn(
     {
-      post: async ({ text, clientKey, chatId, page }) => {
+      post: async ({ text, clientKey, chatId, page, photos, note }) => {
+        if (photos) return postPhotos({ clientKey, chatId, photos, note });
         const body = { message: text, clientKey, ...(chatId ? { chatId } : {}), ...(page ? { page } : {}) };
         return unwrapData<ChatTurnReply>((await api.post('/assistant/chats/messages', body, { timeout: SEND_TIMEOUT_MS })).data);
       },
@@ -138,9 +220,12 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
     end.kind === 'answered' ? mergeTurn(old, end.reply.chat, [end.reply.userMessage, end.reply.message], end.reply.draft) : end.detail,
   );
   if (end.kind === 'answered' && end.reply.usage) qc.setQueryData(assistantKeys.usage(companyId), end.reply.usage);
+  // The reply does not say which photos are kept: only the chat read again does.
+  if (turn.photos) void qc.invalidateQueries({ queryKey: key });
 
   const store = useAssistantStore.getState();
   if (turnId) store.rememberKey(turnId, turn.clientKey);
+  if (turnId && turn.photos) store.rememberPhotos(turnId, turn.photos);
   // A new chat becomes the open one, unless the person has opened another meanwhile.
   if (store.activeId === turn.chatId) store.openChat(chatId);
   if (useAssistantStore.getState().outgoing?.clientKey === turn.clientKey) store.setOutgoing(null);
@@ -156,27 +241,48 @@ export type Question = {
 
 export function useSendQuestion() {
   const qc = useQueryClient();
-  /** Asks in the open chat. One question at a time. */
-  const send = useCallback(
-    ({ text, page, retry }: Question) => {
+
+  /** A turn in the open chat, or null while another is on its way or the chat cannot be written to. */
+  const newTurn = useCallback(
+    (text: string, retry?: Question['retry']): Outgoing | null => {
       const { outgoing, activeId } = useAssistantStore.getState();
-      if (outgoing && outgoing.phase !== 'failed') return;
+      if (outgoing && outgoing.phase !== 'failed') return null;
       const companyId = currentCompanyId();
       const detail = activeId ? qc.getQueryData<ChatDetail>(assistantKeys.chat(companyId, activeId)) : undefined;
+      if (detail?.chat.readOnly) return null;
       const list = qc.getQueryData<ChatPage>(assistantKeys.chats(companyId));
-      void follow(qc, {
+      return {
         clientKey: retry?.clientKey ?? Crypto.randomUUID(),
         chatId: activeId,
         text,
-        ...(page ? { page } : {}),
         startedAt: Date.now(),
         knownIds: detail?.messages.map((m) => m.id) ?? [],
         knownChatIds: list?.chats.map((c) => c.id) ?? [],
         ...(retry ? { turnId: retry.turnId } : {}),
         phase: 'sending',
-      });
+      };
     },
     [qc],
+  );
+
+  /** Asks in the open chat. One question at a time. */
+  const send = useCallback(
+    ({ text, page, retry }: Question) => {
+      const turn = newTurn(text, retry);
+      if (turn) void follow(qc, { ...turn, ...(page ? { page } : {}) });
+    },
+    [qc, newTurn],
+  );
+  /** Sends the pages of a paper to be read. False when it could not start. */
+  const sendPhotos = useCallback(
+    ({ photos, note, retry }: { photos: LocalPhoto[]; note: string; retry?: Question['retry'] }) => {
+      const typed = note.trim();
+      const turn = newTurn(photoTurnText(typed, photos), retry);
+      if (!turn) return false;
+      void follow(qc, { ...turn, photos, ...(typed ? { note: typed } : {}) });
+      return true;
+    },
+    [qc, newTurn],
   );
   /** Try again on a question that did not get through: the same key. */
   const resend = useCallback(() => {
@@ -184,16 +290,56 @@ export function useSendQuestion() {
     if (outgoing?.phase !== 'failed') return;
     void follow(qc, { ...outgoing, phase: 'sending', error: undefined, retryAt: undefined, startedAt: Date.now() });
   }, [qc]);
-  return { send, resend };
+  return { send, sendPhotos, resend };
 }
 
-export type DecisionInput = { chatId: string; draftId: string; how: 'approve' | 'cancel' };
+/** How far the reading of the pages on their way has got. */
+export function usePhotoStage(clientKey: string | null) {
+  return useQuery({
+    queryKey: ['assistant', 'photo-stage', clientKey],
+    enabled: !!clientKey,
+    refetchInterval: 2_500,
+    retry: false,
+    gcTime: 0,
+    queryFn: async () => unwrapData<{ stage: PhotoStage }>((await api.get(`/assistant/photos/progress/${clientKey}`)).data).stage ?? null,
+  });
+}
+
+/** The address of one page the assistant read, by the reading's number. */
+export const readingPhotoPath = (reading: number, index: number) => `/assistant/chats/readings/${reading}/photos/${index}`;
+
+/** One page of a paper that was read, as a picture to show. Held in memory only. */
+export function useReadingPhoto(reading: number, index: number) {
+  const companyId = useCompanyId();
+  return useQuery({
+    queryKey: ['assistant', 'photo', companyId, reading, index],
+    staleTime: Infinity,
+    gcTime: 5 * 60_000,
+    retry: false,
+    queryFn: async () => {
+      const res = await api.get<Blob>(readingPhotoPath(reading, index), { responseType: 'blob' });
+      const blob = res.data;
+      // A downloaded blob on the phone may not know its own type, so the answer's header is read.
+      const type = String(res.headers['content-type'] ?? blob.type ?? '').split(';')[0].trim().toLowerCase();
+      if (type === 'application/pdf') return { uri: null };
+      const read = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('The photo could not be opened.'));
+        reader.readAsDataURL(blob);
+      });
+      return { uri: type.startsWith('image/') ? read.replace(/^data:[^;,]*/, `data:${type}`) : read };
+    },
+  });
+}
+
+export type DecisionInput = { chatId: string; draftId: string; how: 'approve' | 'cancel' | 'retry' };
 export type DecisionResult = { kind: 'replied'; decision: AssistantDecision } | { kind: 'lost'; lost: LostDecision };
 
 /**
- * Approve or cancel a draft. A draft that moves money needs "Confirm it's you": the server answers STEP_UP_REQUIRED
- * and the API client asks for the fingerprint and retries once, as on the payment screen. If the reply is lost, the
- * chat is asked what happened before anything is said.
+ * Approve, cancel or carry on a draft. Where the server asks for "Confirm it's you" it answers STEP_UP_REQUIRED and the
+ * API client asks for the fingerprint and retries once, as on the payment screen. If the reply is lost, the server is
+ * asked what happened before anything is said.
  */
 export function useDecideDraft() {
   const qc = useQueryClient();
@@ -201,27 +347,120 @@ export function useDecideDraft() {
     mutationFn: async ({ chatId, draftId, how }: DecisionInput): Promise<DecisionResult> => {
       const generation = assistantGeneration();
       const key = assistantKeys.chat(currentCompanyId(), chatId);
-      const knownIds = qc.getQueryData<ChatDetail>(key)?.messages.map((m) => m.id) ?? [];
+      const detail = qc.getQueryData<ChatDetail>(key);
+      const knownIds = detail?.messages.map((m) => m.id) ?? [];
+      // An answer typed for a line that was left out since is not sent.
+      const list = detail?.draft?.id === draftId ? detail.draft.list : undefined;
+      const held = useAssistantStore.getState().fields[draftId] ?? [];
+      const body = how === 'approve' ? fieldValuesBody(list ? stillAsked(held, list) : held) : undefined;
+      const call = async () =>
+        unwrapData<AssistantDecision>((await api.post(`/assistant/drafts/${draftId}/${how}`, body, { timeout: SEND_TIMEOUT_MS })).data);
       try {
-        const res = await api.post(`/assistant/drafts/${draftId}/${how}`, undefined, { timeout: SEND_TIMEOUT_MS });
-        return { kind: 'replied', decision: unwrapData<AssistantDecision>(res.data) };
+        return { kind: 'replied', decision: await call() };
       } catch (err) {
         if (classifySendError(err).kind !== 'lost') throw err;
         const lost = await checkDecision({ getChat: () => fetchChat(chatId), sleep, alive: () => assistantGeneration() === generation }, draftId, knownIds);
+        // A stopped list would run again, so a retry is never repeated here.
+        if (how === 'retry') return { kind: 'lost', lost: lost === 'decided' ? 'decided' : 'unknown' };
+        // No longer waiting, with no line in the chat to say why: sent once more, which the server answers with what
+        // became of the draft without doing anything again.
+        if (lost === 'running' && assistantGeneration() === generation) {
+          try {
+            return { kind: 'replied', decision: await call() };
+          } catch {
+            return { kind: 'lost', lost: 'unknown' };
+          }
+        }
         return { kind: 'lost', lost };
       }
     },
-    onSuccess: (result, { chatId }) => {
-      if (result.kind !== 'replied' || !result.decision.message) return;
+    onMutate: ({ draftId }) => useAssistantStore.getState().setNote(draftId, null),
+    onSuccess: (result, { chatId, draftId, how }) => {
+      const store = useAssistantStore.getState();
+      if (result.kind === 'lost') {
+        const note =
+          how === 'retry' ? (result.lost === 'decided' ? null : CARD_WORDS.retryNotKnown) : result.lost === 'waiting' ? CARD_WORDS.notConfirmed : result.lost === 'decided' ? null : CARD_WORDS.notKnown;
+        store.setNote(draftId, note);
+        // It may have gone through: the screens that list what a draft makes are fetched afresh.
+        void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
+        return;
+      }
       const { decision } = result;
-      qc.setQueryData<ChatDetail>(assistantKeys.chat(currentCompanyId(), chatId), (old) =>
-        // A refused approval leaves the draft waiting: its card stays.
-        old ? mergeTurn(old, old.chat, [decision.message], decision.status === 'WAITING_APPROVAL' ? undefined : null) : old,
-      );
+      const waiting = decision.status === 'WAITING_APPROVAL';
+      if (decision.missingFields?.length) {
+        const missing = decision.missingFields;
+        store.setFields(draftId, (held) => mergeMissing(held, missing));
+      }
+      // A refused approval leaves the draft waiting: its card stays and says why. So does a failure with no line in the
+      // chat to tell of it.
+      const untold = decision.status === 'FAILED' && !decision.message;
+      // A draft still being saved says so on its card for as long as it is.
+      store.setNote(draftId, waiting || untold ? decision.reply : null);
+
+      const key = assistantKeys.chat(currentCompanyId(), chatId);
+      const over = decision.status === 'COMPLETED' || decision.status === 'CANCELLED';
+      qc.setQueryData<ChatDetail>(key, (old) => {
+        if (!old) return old;
+        // With no line in the chat (a WhatsApp chat), the answer itself is shown.
+        const said = decision.message ? mergeTurn(old, old.chat, [decision.message]) : old;
+        return over ? { ...said, draft: null, waitingDraft: said.waitingDraft?.id === draftId ? null : said.waitingDraft } : said;
+      });
+      if ((over && !decision.message) || untold) store.setFinished(chatId, { reply: decision.reply, record: decision.record ?? null });
+      // What the draft made is fetched afresh by the screens that list it.
+      if (decision.status === 'COMPLETED') void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
     },
-    // The server's state decides what stays on screen.
-    onSettled: (_result, _err, { chatId }) => void qc.invalidateQueries({ queryKey: assistantKeys.chat(currentCompanyId(), chatId) }),
+    // The server's state decides what stays on screen, here and in every other chat's "Draft waiting".
+    onSettled: () => {
+      const companyId = currentCompanyId();
+      void qc.invalidateQueries({ queryKey: ['assistant', 'chat', companyId] });
+      void qc.invalidateQueries({ queryKey: assistantKeys.chats(companyId) });
+    },
   });
+}
+
+/**
+ * Changes to the lines of a list draft, one at a time, each on the version the one before it returned. When a change is
+ * refused the draft is fetched again and what was queued behind it is dropped.
+ */
+export function useEditList(chatId: string, draftId: string) {
+  const qc = useQueryClient();
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const round = useRef(0);
+  const [pending, setPending] = useState(0);
+
+  const edit = useCallback(
+    (edits: ListEdit[]) => {
+      const startedIn = round.current;
+      setPending((n) => n + 1);
+      queue.current = queue.current
+        .then(async () => {
+          if (round.current !== startedIn) return;
+          const key = assistantKeys.chat(currentCompanyId(), chatId);
+          const draft = qc.getQueryData<ChatDetail>(key)?.draft;
+          if (draft?.id !== draftId || !draft.list) return;
+          try {
+            const res = await api.patch(`/assistant/drafts/${draftId}/list`, { version: draft.list.version, edits });
+            const next = unwrapData<{ draft: AssistantDraft }>(res.data).draft;
+            await qc.cancelQueries({ queryKey: key });
+            qc.setQueryData<ChatDetail>(key, (old) => (old ? { ...old, draft: next } : old));
+            // The list changed, so what was refused before may no longer hold.
+            useAssistantStore.getState().setNote(draftId, null);
+            const before = draft.list;
+            const after = next.list;
+            if (before && after) useAssistantStore.getState().setFields(draftId, (held) => afterListEdit(held, before, after));
+          } catch (err) {
+            round.current += 1;
+            const status = (err as { response?: { status?: number } } | null)?.response?.status;
+            showToast(status === 409 ? REVIEW_WORDS.changedElsewhere : getApiErrorMessage(err, REVIEW_WORDS.editFailed), 'error', 4000);
+            await qc.invalidateQueries({ queryKey: key });
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => setPending((n) => n - 1));
+    },
+    [qc, chatId, draftId],
+  );
+  return { edit, saving: pending > 0 };
 }
 
 /** Yes or No on an answer, or a report with its reason; null takes it back. */

@@ -5,8 +5,11 @@ import { Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
 import { ErrorState } from '@/components/ErrorState';
 import { PdfDownloadButton } from '@/components/PdfDownloadButton';
 import { PeriodPicker } from '@/components/PeriodPicker';
+import { ShopChips } from '@/components/ShopChips';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
+import { useAuthStore } from '@/store/authStore';
 import { useAccountingAccess, useFiscalYearStart, useMoney, useStatement } from '@/hooks/use-party-money';
-import { balanceText, kindLabel, statementFileName, statementPdfUrl, type PartyType } from '@/lib/party-money';
+import { balanceText, kindLabel, statementFileName, statementPdfUrl, statementShop, type PartyType } from '@/lib/party-money';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
 import type { DateRange } from '@/lib/periods';
@@ -15,7 +18,8 @@ import { colors, spacing, typography } from '@/theme';
 /**
  * A customer's or supplier's statement (mobile roadmap 2.2, N1): opening balance, every entry with
  * its running balance, and the closing balance, for a period. "Share as PDF" opens the phone's
- * share sheet (approved choice 3) with the website's statement template.
+ * share sheet (approved choice 3) with the website's statement template. A supplier's statement is
+ * for one shop, which is asked for when the person is not tied to one.
  */
 export default function StatementScreen() {
   const params = useLocalSearchParams<{ type?: string; id?: string; name?: string }>();
@@ -26,7 +30,13 @@ export default function StatementScreen() {
   const access = useAccountingAccess();
   const money = useMoney();
   const [range, setRange] = useState<DateRange | null>(null);
-  const query = useStatement(type, id, range);
+  const ownShopId = useAuthStore((s) => s.user?.shopId);
+  const [picked, setPicked] = useState('');
+  const shop = statementShop(type, ownShopId, picked);
+  const shopList = useShops();
+  const shops = (shopList.data ?? []).filter((s) => s.isActive);
+  useSoleShop(shops, picked, setPicked);
+  const query = useStatement(type, id, range, { id: shop.shopId, ready: shop.ready });
   const pdfUrl = range ? statementPdfUrl(type, id, range) : null;
 
   return (
@@ -39,6 +49,17 @@ export default function StatementScreen() {
           <View style={styles.header}>
             <Text style={styles.title} accessibilityRole="header">{name}</Text>
             <PeriodPicker kinds={['this-month', 'last-month', 'this-fy', 'custom']} initial="this-fy" fyStartMonth={fyStart} onChange={(r) => setRange(r)} />
+            {shop.mustPick && shops.length > 1 ? <ShopChips shops={shops} value={picked} onChange={setPicked} /> : null}
+            {shop.mustPick && !picked && shops.length > 1 ? <Muted>Choose the shop this statement is for.</Muted> : null}
+            {shop.mustPick && shops.length === 0 ? (
+              shopList.isPending ? (
+                <ActivityIndicator color={colors.primary} />
+              ) : shopList.isError ? (
+                <ErrorState message={getApiErrorMessage(shopList.error, 'Could not load your shops.')} onRetry={() => void shopList.refetch()} />
+              ) : (
+                <Muted>No shop to show this statement for.</Muted>
+              )
+            ) : null}
             {range ? <Muted>{`${formatDate(range.from)} – ${formatDate(range.to)}`}</Muted> : null}
             {query.data ? (
               <Card style={styles.card}>
@@ -47,7 +68,7 @@ export default function StatementScreen() {
                 <Muted style={styles.balanceText}>{balanceText(type, query.data.closingBalance)}</Muted>
               </Card>
             ) : null}
-            {access.statementPdf && pdfUrl && query.data ? <PdfDownloadButton url={pdfUrl} filename={statementFileName(name, range!)} label="Share as PDF" /> : null}
+            {access.statementPdf && shop.pdf && pdfUrl && query.data ? <PdfDownloadButton url={pdfUrl} filename={statementFileName(name, range!)} label="Share as PDF" /> : null}
             {query.data?.entries.length ? <Subtitle>Entries</Subtitle> : null}
           </View>
         }

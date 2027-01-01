@@ -23,11 +23,14 @@ export type LinkContext = {
  */
 export function linkVisible(link: PhoneLink, ctx: LinkContext): boolean {
   if (link.id === 'pos' && isGuestHouse(ctx.config)) return false;
-  const mod = link.module ? ctx.config?.modules?.[link.module] : undefined;
-  if (mod && !mod.usable) return false;
   if (link.phoneSwitch && isSwitchedOff(ctx.phoneOff ?? [], link.phoneSwitch)) return false;
-  if (link.permission && !ctx.can(link.permission)) return false;
-  return true;
+  return allowed(link, ctx) || (!!link.fallback && allowed(link.fallback, ctx));
+}
+
+function allowed(need: { module?: string; permission?: string }, ctx: LinkContext): boolean {
+  const mod = need.module ? ctx.config?.modules?.[need.module] : undefined;
+  if (mod && !mod.usable) return false;
+  return !need.permission || ctx.can(need.permission);
 }
 
 /**

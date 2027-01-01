@@ -4,6 +4,7 @@
  * server does not have it. Everything that touches the phone or the network is passed in, so this can be tested.
  */
 import type { AssistantDraft, ChatDetail, ChatMessage, ChatSummary, ChatTurnReply } from '@/lib/assistant';
+import type { LocalPhoto } from '@/lib/chat-photos';
 
 /** How long the app waits for one reply (and for an approval). */
 export const SEND_TIMEOUT_MS = 150_000;
@@ -25,6 +26,9 @@ export type Outgoing = {
   chatId: string | null;
   text: string;
   page?: string;
+  /** Pages of a paper sent with this turn (kept in memory only), and what was typed with them. */
+  photos?: LocalPhoto[];
+  note?: string;
   startedAt: number;
   /** Messages the chat already had, so this question is found again after a lost request. */
   knownIds: string[];
@@ -149,11 +153,16 @@ export function mergeTurn(
   // Nothing before the first replaced message was replaced, so it keeps its place.
   const first = old.findIndex(replaced);
   const at = first < 0 ? kept.length : first;
-  return {
+  const merged: ChatDetail = {
+    // What else the chat held (older pages, the draft that waits) is kept.
+    ...detail,
     chat: { ...detail?.chat, ...chat },
     messages: [...kept.slice(0, at), ...fresh, ...kept.slice(at)],
     draft: draft === undefined ? (detail?.draft ?? null) : draft,
   };
+  // A new draft is the one that waits now.
+  if (draft?.status === 'WAITING_APPROVAL') merged.waitingDraft = { id: draft.id, type: draft.type, taskNumber: draft.taskNumber, chatId: chat.id };
+  return merged;
 }
 
 export type ChatRow =

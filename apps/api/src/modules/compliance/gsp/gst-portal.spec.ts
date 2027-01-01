@@ -52,6 +52,11 @@ describe('GST portal providers', () => {
       { name: 'MASTERS_INDIA', label: 'Masters India', testOnly: false },
     ]);
     expect(registry.isTestOnly('MASTERS_INDIA')).toBe(false);
+    // What a screen may offer for e-way bills.
+    expect(registry.ewayAbilities('MOCK')).toEqual(['generate', 'cancel', 'vehicle', 'extend', 'transporter']);
+    expect(registry.ewayAbilities('MASTERS_INDIA')).toEqual(['generate', 'cancel']);
+    expect(registry.ewayAbilities('ADAEQUARE')).toEqual([]);
+    expect(registry.ewayAbilities(null)).toEqual([]);
     expect(registry.get('MOCK').name).toBe('MOCK');
     expect(registry.isTestOnly('MOCK')).toBe(true);
     expect(() => registry.get('NIC')).toThrow(BadRequestException);

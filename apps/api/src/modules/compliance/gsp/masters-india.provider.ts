@@ -186,6 +186,7 @@ export function toMastersIndiaEwayBill(userGstin: string, p: EwayBillPayload): R
 @Injectable()
 export class MastersIndiaProvider implements GstPortalProvider {
   readonly name = MASTERS_INDIA;
+  readonly ewayAbilities = ['generate', 'cancel'] as const;
 
   /** Sandbox unless MASTERSINDIA_ENV=production. Plain fields, not constructor arguments, so Nest can build it; tests replace them. */
   env: Environment = process.env.MASTERSINDIA_ENV === 'production' ? 'production' : 'sandbox';

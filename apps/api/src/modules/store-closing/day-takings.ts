@@ -45,3 +45,26 @@ export async function shopTakingsByDay(db: Db, companyId: string, shopId: string
     return [gte.getTime(), tally([...receipts.filter((r) => on(r.receiptDate)), ...entries.filter((e) => on(e.postingDate))], cash)];
   }));
 }
+
+/**
+ * Cash handed back for customer returns on each of the days given (UTC midnights), by the day's time: money that left
+ * the drawer. Money handed back another way is not in it.
+ */
+export async function cashRefundsByDay(
+  db: Pick<Prisma.TransactionClient, 'modeOfPayment' | 'customerRefund'>,
+  companyId: string,
+  shopId: string,
+  days: Date[],
+): Promise<Map<number, Prisma.Decimal>> {
+  const out = new Map<number, Prisma.Decimal>();
+  if (!days.length) return out;
+  const refunds = await db.customerRefund.findMany({ where: { shopId, refundDate: { in: days } }, select: { amount: true, method: true, refundDate: true } });
+  if (!refunds.length) return out;
+  const cash = await cashMethods(db, companyId);
+  for (const refund of refunds) {
+    if (!cash.has(methodKey(refund.method))) continue;
+    const day = refund.refundDate.getTime();
+    out.set(day, (out.get(day) ?? new Prisma.Decimal(0)).add(refund.amount));
+  }
+  return out;
+}

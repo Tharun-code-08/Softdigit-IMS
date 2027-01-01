@@ -33,6 +33,9 @@ export type ApprovalRequest = {
   createdAt: string;
   requestedBy?: string;
   requester?: { id: string; name: string } | null;
+  /** The one person who may approve or reject. */
+  assignedTo?: string;
+  approver?: { id: string; name: string } | null;
 };
 
 export type ApprovalComment = { id: string; comment: string; createdAt: string; user?: { id: string; name: string } | null };
@@ -105,9 +108,75 @@ export function documentRoute(approval: Pick<ApprovalRequest, 'approvalType' | '
       return `/stock-count/${approval.referenceId}/review`;
     case 'INVOICE_DUNNING':
       return `/invoices/${approval.referenceId}`;
+    case 'MATERIAL_REQUEST':
+      return `/material-requests/${approval.referenceId}`;
+    case 'SALES_QUOTATION':
+      return `/quotations/${approval.referenceId}`;
+    case 'JOURNAL_ENTRY':
+      return `/journal-entries/${approval.referenceId}`;
+    case 'PAYMENT_ENTRY':
+      return `/payment-entries/${approval.referenceId}`;
     default:
       return null;
   }
+}
+
+/** Said in place of "Open the document" when the phone has no screen for it. */
+export function documentNote(approval: Pick<ApprovalRequest, 'approvalType'>): string | null {
+  return ['RFQ', 'CRM_DEAL', 'CRM_AUTOMATION'].includes(approval.approvalType) ? 'This document opens on the website.' : null;
+}
+
+export type Decision =
+  /** Approve and Reject are offered. */
+  | { kind: 'decide' }
+  /** Already approved or rejected. */
+  | { kind: 'decided' }
+  /** Nothing can be saved while the workspace is read-only. */
+  | { kind: 'read-only'; note: string }
+  /** Somebody else's to decide. */
+  | { kind: 'waiting'; note: string };
+
+/** The server takes a decision only from the person asked, and none while the workspace is read-only. */
+export function decisionFor(
+  approval: Pick<ApprovalRequest, 'status' | 'assignedTo' | 'approver'>,
+  userId: string | null | undefined,
+  readOnly: boolean,
+): Decision {
+  if (approval.status !== 'PENDING') return { kind: 'decided' };
+  if (approval.assignedTo && approval.assignedTo !== userId) {
+    const name = approval.approver?.name?.trim();
+    return { kind: 'waiting', note: name ? `Waiting for ${name}.` : 'Waiting for somebody else to decide.' };
+  }
+  if (readOnly) return { kind: 'read-only', note: 'Your workspace is read-only, so this cannot be approved or rejected.' };
+  return { kind: 'decide' };
+}
+
+/** The three lists: asked of me and waiting, asked by me, and decided by me. */
+export type ApprovalBox = 'waiting' | 'sent' | 'decided';
+export type DecidedStatus = 'APPROVED' | 'REJECTED';
+
+/** The query for one of the lists. Waiting is oldest first; the others newest first. */
+export function boxParams(box: ApprovalBox, decided: DecidedStatus): Record<string, string> {
+  if (box === 'sent') return { box: 'sent', sortBy: 'createdAt', sortOrder: 'desc' };
+  if (box === 'decided') return { box: 'mine', status: decided, sortBy: 'createdAt', sortOrder: 'desc' };
+  return { box: 'mine', status: 'PENDING', sortBy: 'createdAt', sortOrder: 'asc' };
+}
+
+/** "3 approvals waiting", or null when there is nothing to say. */
+export function waitingLabel(count: number | null | undefined): string | null {
+  if (!count || count < 1) return null;
+  return count === 1 ? '1 approval waiting' : `${count} approvals waiting`;
+}
+
+/**
+ * The same line where money approvals are kept off phones: the server's count would include entries
+ * the list does not show, so what the list holds is counted. `total` is all that wait, when it says.
+ */
+export function waitingLabelWithoutMoney(types: string[], total: number | null): string | null {
+  const shown = types.filter((type) => !isMoneyApproval(type)).length;
+  // With more than one page there is no telling how many of the rest are money.
+  if (total !== null && total > types.length) return 'Approvals waiting';
+  return waitingLabel(shown);
 }
 
 export function isOverdue(approval: Pick<ApprovalRequest, 'requiredAt'>, now = Date.now()): boolean {

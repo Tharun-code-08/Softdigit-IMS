@@ -3,9 +3,13 @@ import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } f
 import { router, type Href } from 'expo-router';
 import { FilterChips } from '@/components/FilterChips';
 import { ErrorState } from '@/components/ErrorState';
+import { BillAgeing } from '@/components/BillAgeing';
+import { BooksGate } from '@/components/BooksGate';
 import { Card, EmptyState, ListRow, Muted, Screen } from '@/components/ui';
+import { useBooks } from '@/hooks/use-books';
 import { useAging } from '@/hooks/use-finance-reports';
-import { useMoney } from '@/hooks/use-party-money';
+import { useAccountingAccess, useMoney } from '@/hooks/use-party-money';
+import { usesBillAgeing } from '@/lib/books-state';
 import { agingPartyRoute, bucketLabel, isZero, type AgingSide } from '@/lib/report-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
@@ -13,9 +17,21 @@ import { colors, spacing, typography } from '@/theme';
 
 /**
  * Ageing (mobile roadmap 2.2, N2): what customers owe or what you owe, by how late it is, from the
- * server's ageing report. Each party's row opens their page.
+ * server's ageing report. Each party's row opens their page. While the books cannot give it (a
+ * trial, books not set up), what customers owe is shown from their unpaid bills.
  */
 export default function AgingScreen() {
+  const { state } = useBooks();
+  const canSeeReports = useAccountingAccess().statements;
+  if (usesBillAgeing(state, canSeeReports)) return <BillAgeing why={'title' in state ? state.title : undefined} />;
+  return (
+    <BooksGate>
+      <BooksAgeing />
+    </BooksGate>
+  );
+}
+
+function BooksAgeing() {
   const [side, setSide] = useState<AgingSide>('RECEIVABLE');
   const query = useAging(side);
   const money = useMoney();

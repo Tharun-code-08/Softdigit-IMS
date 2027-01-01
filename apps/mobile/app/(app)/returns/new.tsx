@@ -1,276 +1,324 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { ListFooterLoader } from '@/components/ListFooterLoader';
+import { ListSkeleton } from '@/components/ListSkeleton';
 import { PermissionGate } from '@/components/PermissionGate';
-import { ProductPicker } from '@/components/ProductPicker';
-import { SerialLineButton } from '@/components/SerialLineButton';
-import { useSerialsOn } from '@/hooks/use-serials';
-import { serialProblem } from '@/lib/serials';
-import { CustomerPicker } from '@/components/CustomerPicker';
-import { LineHeader } from '@/components/LineHeader';
 import { SaveFooter } from '@/components/SaveFooter';
-import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, Input, Muted, Screen, Subtitle } from '@/components/ui';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
-import { useCreateCustomerReturn, type CreateCustomerReturnPayload, type CustomerReturn, type ReturnCondition } from '@/hooks/use-customer-returns';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import type { Customer } from '@/hooks/use-master-data';
-import type { Product } from '@/hooks/use-products';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
-import { formatCurrency } from '@/lib/format';
-import { localDateString } from '@/lib/local-date';
-import { parseQuantity } from '@/lib/quantity';
-import { colors, spacing, typography } from '@/theme';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { ChoiceChips } from '@/components/ShopChips';
 import { showToast } from '@/components/Toast';
+import { Button, Card, EmptyState, Input, ListRow, Muted, Screen, Subtitle } from '@/components/ui';
+import { useCreateCustomerReturn, useReturnableBill, type CreateCustomerReturnPayload, type CustomerReturn } from '@/hooks/use-customer-returns';
+import { useDebounce } from '@/hooks/use-debounce';
+import { useDocumentPreview } from '@/hooks/use-document-preview';
+import { useFormDraft } from '@/hooks/use-form-draft';
+import { useInvoice, useInvoicesInfinite } from '@/hooks/use-master-data';
+import { fetchProduct, productKeys } from '@/hooks/use-products';
+import { useSaveOnce } from '@/hooks/use-save-once';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { getApiErrorMessage } from '@/lib/api-error';
+import {
+  creditRows,
+  emptyEntry,
+  mayReturnWithoutBill,
+  RETURN_CONDITIONS,
+  returnableStatus,
+  returnItems,
+  type ReturnableLine,
+  type ReturnEntries,
+  type ReturnEntry,
+  type ReturnPreview,
+} from '@/lib/bill-return';
+import { draftKey } from '@/lib/form-draft';
+import { formatDate, formatMoney } from '@/lib/format';
+import { localDateString } from '@/lib/local-date';
+import { useIsOnline } from '@/lib/network';
+import { parseQuantity } from '@/lib/quantity';
+import { useAuthStore } from '@/store/authStore';
+import { colors, spacing, typography } from '@/theme';
 
-type Line = {
-  productId: string;
-  label: string;
-  uom: string;
-  quantity: string;
-  unitPrice: string;
-  condition: ReturnCondition;
-  /** Mobile 3.4: the serials coming back (a serial-numbered product). */
-  serialised?: boolean;
-  serials?: string[];
-};
+const WORDS = {
+  chooseBill: 'Which bill were the goods sold on?',
+  search: 'Bill number, customer or mobile',
+  noBills: 'No bills found.',
+  noBill: 'Take a return without a bill',
+  reason: 'Why they come back (optional)',
+  items: 'What comes back',
+  nothingLeft: 'Nothing left to return on this line.',
+  credit: 'Credit',
+  noGst: 'No GST is reversed on this return.',
+  save: 'Save draft',
+  saved: 'Return saved as a draft. Post it to give the credit.',
+  offline: 'You’re offline. What you typed is kept on this phone until you’re connected.',
+  working: 'Working out the credit…',
+  serialsChecking: 'Checking which items have serial numbers…',
+  serialsFailed: 'Could not check which items have serial numbers.',
+  again: 'Check again',
+} as const;
 
-type Shown = { shopId: string; customer: Customer | null; reason: string; lines: Line[] };
-
-const CONDITIONS: { key: ReturnCondition; label: string }[] = [
-  { key: 'SELLABLE', label: 'Back to stock' },
-  { key: 'DAMAGED', label: 'Damaged' },
-];
-
+/** A customer return starts from the bill the goods were sold on. */
 export default function NewCustomerReturnScreen() {
+  const { invoiceId = '' } = useLocalSearchParams<{ invoiceId?: string }>();
+  return <PermissionGate permission="shop:write">{invoiceId ? <BillReturnForm key={invoiceId} invoiceId={invoiceId} /> : <ChooseBill />}</PermissionGate>;
+}
+
+function ChooseBill() {
   const user = useAuthStore((s) => s.user);
-  const lockedShopId = defaultShopId(user);
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [shopId, setShopId] = useState(lockedShopId);
-  const [customer, setCustomer] = useState<Customer | null>(null);
-  const [reason, setReason] = useState('');
-  const [lines, setLines] = useState<Line[]>([]);
+  const [search, setSearch] = useState('');
+  const term = useDebounce(search, 350).trim();
+  const query = useInvoicesInfinite({ search: term || undefined });
+  const bills = useMemo(() => (query.data?.pages.flatMap((p) => p.items) ?? []).filter((b) => returnableStatus(b.status)), [query.data]);
+
+  return (
+    <Screen>
+      <Subtitle>{WORDS.chooseBill}</Subtitle>
+      <Input placeholder={WORDS.search} value={search} onChangeText={setSearch} autoCorrect={false} accessibilityLabel={WORDS.search} />
+      {query.isLoading ? (
+        <ListSkeleton />
+      ) : query.isError && !query.data ? (
+        <ErrorState message={getApiErrorMessage(query.error, 'Could not load the bills.')} onRetry={() => query.refetch()} />
+      ) : (
+        <FlatList
+          data={bills}
+          keyExtractor={(bill) => bill.id}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<RefreshControl refreshing={query.isRefetching && !query.isFetchingNextPage} onRefresh={() => void query.refetch()} />}
+          onEndReached={() => {
+            if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          }}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={<ListFooterLoader loading={query.isFetchingNextPage} />}
+          ListEmptyComponent={<EmptyState icon="receipt-outline" message={WORDS.noBills} />}
+          renderItem={({ item }) => (
+            <ListRow
+              title={`${item.invoiceNumber} · ${item.walkInName ?? item.customer?.customerName ?? 'Customer'}`}
+              subtitle={`${formatDate(item.invoiceDate)} · ${formatMoney(item.totalValue, item.currency)}`}
+              onPress={() => router.replace(`/returns/new?invoiceId=${item.id}` as Href)}
+            />
+          )}
+        />
+      )}
+      {mayReturnWithoutBill(user) ? <Button label={WORDS.noBill} variant="ghost" onPress={() => router.push('/returns/without-bill' as Href)} /> : null}
+    </Screen>
+  );
+}
+
+type Shown = { entries: ReturnEntries; reason: string };
+const freshForm = (): Shown => ({ entries: {}, reason: '' });
+
+function BillReturnForm({ invoiceId }: { invoiceId: string }) {
+  const user = useAuthStore((s) => s.user);
+  const online = useIsOnline();
+  const query = useReturnableBill(invoiceId);
+  const bill = query.data;
+  const currency = useInvoice(invoiceId).data?.currency;
+  const [form, setForm] = useState<Shown>(freshForm);
   const create = useCreateCustomerReturn();
-  const serialsOn = useSerialsOn();
   const queryClient = useQueryClient();
+  const serialsOn = useSerialsOn();
+
+  // Which of the goods carry serial numbers: a draft can't be edited, so they are asked now.
+  const goods = serialsOn && bill ? [...new Set(bill.lines.filter((l) => !l.isService && l.remaining > 0).map((l) => l.productId))] : [];
+  const facts = useQueries({
+    queries: goods.map((productId) => ({ queryKey: productKeys.detail(productId), queryFn: () => fetchProduct(productId), staleTime: 5 * 60_000 })),
+  });
+  const serialised = new Set(facts.flatMap((f) => (f.data?.isSerialised ? [f.data.id] : [])));
+  const factsPending = facts.some((f) => f.isPending);
+  const factsFailed = facts.some((f) => f.isError);
+
   const save = useSaveOnce<{ request: CreateCustomerReturnPayload; shown: Shown }, CustomerReturn>({
-    form: 'customer-return-new',
+    form: `customer-return:${invoiceId}`,
     send: (body, key) => create.mutateAsync({ key, payload: body.request }),
-    onSaved: (saved, screenOpen) => {
+    onSaved: async (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
-      showToast('Return saved as draft');
+      await drafts.clear();
+      setForm(freshForm());
+      showToast(WORDS.saved);
       if (screenOpen()) router.replace(`/returns/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
-  const locked = save.locked;
-  useSoleShop(shops, shopId, setShopId);
+
+  const drafts = useFormDraft<Shown>({
+    key: draftKey(`customer-return:${invoiceId}`, user),
+    value: form,
+    isEmpty: (f) => !f.reason.trim() && !Object.values(f.entries).some((e) => e.quantity.trim()),
+    restore: setForm,
+  });
 
   // A save from an earlier visit that got no answer: the form shows what was sent.
   useEffect(() => {
-    if (!save.unknown) return;
-    const sent = save.unknown.body.shown;
-    setShopId(sent.shopId);
-    setCustomer(sent.customer);
-    setReason(sent.reason);
-    setLines(sent.lines);
+    if (save.unknown) setForm(save.unknown.body.shown);
     // Once for each held save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [save.unknown?.firstSentAt]);
 
-  const update = (productId: string, patch: Partial<Line>) =>
-    setLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
+  const chosen = bill ? returnItems(bill.lines, form.entries, serialised) : null;
+  const request: CreateCustomerReturnPayload | null =
+    bill && !bill.refusal && chosen?.items && !factsPending && !factsFailed
+      ? {
+          shopId: bill.shopId,
+          customerId: bill.customerId,
+          invoiceId,
+          returnDate: localDateString(),
+          reason: form.reason.trim() || undefined,
+          items: chosen.items,
+        }
+      : null;
+  const preview = useDocumentPreview<ReturnPreview>('/returns/customer/preview', request);
+  const current = request !== null && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
+  const editable = !save.locked;
 
-  function addProduct(product: Product) {
-    setLines((prev) =>
-      prev.some((l) => l.productId === product.id)
-        ? prev.map((l) =>
-            l.productId === product.id ? { ...l, quantity: String((parseQuantity(l.quantity) || 0) + 1) } : l,
-          )
-        : [
-            ...prev,
-            {
-              productId: product.id,
-              label: `${product.productCode} — ${product.description}`,
-              uom: product.uom,
-              quantity: '1',
-              unitPrice: String(product.sellingPrice ?? 0),
-              condition: 'SELLABLE',
-              serialised: serialsOn && Boolean(product.isSerialised),
-              serials: [],
-            },
-          ],
-    );
-  }
-
-  const total = lines.reduce((sum, l) => sum + (parseQuantity(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
-
-  function onSave() {
-    if (!shopId) {
-      Alert.alert('Shop required', 'Choose the shop receiving the return.');
-      return;
-    }
-    if (!customer) {
-      Alert.alert('Customer required', 'Search for the customer and select them.');
-      return;
-    }
-    if (lines.length === 0) {
-      Alert.alert('Lines required', 'Add at least one returned product.');
-      return;
-    }
-    const badQty = lines.find((l) => !(parseQuantity(l.quantity) > 0));
-    if (badQty) {
-      Alert.alert('Check quantity', `${badQty.label}: enter a quantity greater than 0.`);
-      return;
-    }
-    const badPrice = lines.find((l) => !Number.isFinite(Number(l.unitPrice)) || Number(l.unitPrice) < 0 || l.unitPrice.trim() === '');
-    if (badPrice) {
-      Alert.alert('Check price', `${badPrice.label}: enter the unit price being refunded.`);
-      return;
-    }
-    const serialIssue = lines.map((l) => (l.serialised ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean);
-    if (serialIssue) {
-      Alert.alert('Serial numbers', serialIssue);
-      return;
-    }
-    void save.submit({
-      request: {
-        customerId: customer.id,
-        shopId,
-        returnDate: localDateString(),
-        reason: reason.trim() || undefined,
-        items: lines.map((l) => ({
-          productId: l.productId,
-          quantity: parseQuantity(l.quantity),
-          unitPrice: Number(l.unitPrice),
-          uom: l.uom,
-          condition: l.condition,
-          ...(l.serialised ? { serialNumbers: l.serials ?? [] } : {}),
-        })),
-      },
-      shown: { shopId, customer, reason, lines },
+  const setEntry = (line: ReturnableLine, patch: Partial<ReturnEntry>) => {
+    save.clearRefusal();
+    setForm((f) => {
+      const key = String(line.billLineNo);
+      return { ...f, entries: { ...f.entries, [key]: { ...(f.entries[key] ?? emptyEntry()), ...patch } } };
     });
-  }
-
-  const startOver = () => {
-    setCustomer(null);
-    setReason('');
-    setLines([]);
   };
 
+  const problem = !online
+    ? WORDS.offline
+    : factsFailed
+      ? WORDS.serialsFailed
+      : factsPending
+        ? WORDS.serialsChecking
+        : chosen?.problem
+          ? chosen.problem
+          : preview.isError
+            ? getApiErrorMessage(preview.error)
+            : current && preview.data?.refusal
+              ? preview.data.refusal
+              : !current
+                ? WORDS.working
+                : null;
+
+  if (query.isLoading) return <Screen><DetailSkeleton /></Screen>;
+  if (!bill) return <Screen><ErrorState message={getApiErrorMessage(query.error, 'Could not load the bill.')} onRetry={() => query.refetch()} /></Screen>;
+  // A held save is still settled on a bill that has since run out: its own draft counts as returned.
+  if (bill.refusal && !save.unknown) return <Screen><EmptyState icon="return-down-back-outline" title={bill.invoiceNumber} message={bill.refusal} /></Screen>;
+
+  const money = (value: number) => formatMoney(value, currency);
+  const nameOf = (billLineNo: number | null, productId: string) =>
+    (bill.lines.find((l) => l.billLineNo === billLineNo) ?? bill.lines.find((l) => l.productId === productId))?.description ?? 'Item';
+
   return (
-    <PermissionGate permission="shop:write">
-      <Screen footer={<SaveFooter save={save} what="return" label="Save draft" onSave={onSave} onStartOver={startOver} />}>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+    <Screen
+      footer={
+        <SaveFooter
+          save={save}
+          what="return"
+          label={WORDS.save}
+          onSave={() => request && void save.submit({ request, shown: form })}
+          reason={problem}
+          wrong={Boolean(preview.isError || (current && preview.data?.refusal))}
+          disabled={!drafts.ready || !request}
+          onStartOver={async () => {
+            await drafts.clear();
+            setForm(freshForm());
+          }}
+        />
+      }
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        <Card>
+          <Text style={styles.name}>{bill.invoiceNumber}</Text>
+          <Muted>{formatDate(bill.invoiceDate)}</Muted>
+        </Card>
+        {factsFailed ? <Button label={WORDS.again} variant="secondary" onPress={() => facts.forEach((f) => void (f.isError && f.refetch()))} /> : null}
 
-          <Subtitle>Shop</Subtitle>
-          <ShopChips shops={shops} value={shopId} onChange={setShopId} disabled={isShopOnlyUser(user) || locked} />
-
-          <Subtitle>Customer</Subtitle>
-          {customer ? (
-            <Card>
-              <Text style={styles.name}>{customer.customerName}</Text>
-              <Muted>{[customer.customerCode, customer.phone].filter(Boolean).join(' · ')}</Muted>
-              {locked ? null : <Button label="Change customer" variant="secondary" size="sm" onPress={() => setCustomer(null)} />}
-            </Card>
-          ) : locked ? null : (
-            <CustomerPicker onPick={setCustomer} />
-          )}
-
-          <Input placeholder="Reason for return (optional)" value={reason} editable={!locked} onChangeText={setReason} />
-
-          <Subtitle>{`Returned items (${lines.length})`}</Subtitle>
-          {lines.map((line) => (
-            <Card key={line.productId}>
-              <LineHeader
-                title={line.label}
-                onRemove={locked ? undefined : () => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
-              />
-              <View style={styles.row}>
-                <View style={styles.field}>
-                  <Input
-                    label={`Quantity (${line.uom})`}
-                    keyboardType="decimal-pad"
-                    value={line.quantity}
-                    editable={!locked}
-                    onChangeText={(quantity) => update(line.productId, { quantity })}
-                    accessibilityLabel={`Quantity for ${line.label}`}
-                  />
+        <Subtitle>{WORDS.items}</Subtitle>
+        {bill.lines.map((line) => {
+          const entry = form.entries[String(line.billLineNo)] ?? emptyEntry();
+          const quantity = parseQuantity(entry.quantity);
+          const coming = quantity > 0;
+          return (
+            <Card key={line.billLineNo}>
+              <Text style={styles.name}>{line.productCode ? `${line.productCode} — ${line.description}` : line.description}</Text>
+              <Muted>{`Sold ${line.sold} ${line.uom} · returned ${line.returned} · billed at ${money(line.netUnitPrice)} ${bill.pricesIncludeTax ? 'with GST' : 'before GST'}`}</Muted>
+              {line.remaining <= 0 ? (
+                <Muted>{WORDS.nothingLeft}</Muted>
+              ) : (
+                <View style={styles.row}>
+                  <View style={styles.field}>
+                    <Input
+                      label={`Quantity (up to ${line.remaining})`}
+                      keyboardType="decimal-pad"
+                      value={entry.quantity}
+                      editable={editable}
+                      onChangeText={(value) => setEntry(line, { quantity: value })}
+                      accessibilityLabel={`Quantity of ${line.description} coming back, up to ${line.remaining}`}
+                    />
+                  </View>
+                  <View style={styles.field}>
+                    <Input
+                      label="Price each"
+                      keyboardType="decimal-pad"
+                      value={entry.price}
+                      placeholder={line.netUnitPrice.toFixed(2)}
+                      editable={editable}
+                      onChangeText={(price) => setEntry(line, { price })}
+                      accessibilityLabel={`Price each for ${line.description}; leave empty for what was billed`}
+                    />
+                  </View>
                 </View>
-                <View style={styles.field}>
-                  <Input
-                    label="Unit price"
-                    keyboardType="decimal-pad"
-                    value={line.unitPrice}
-                    editable={!locked}
-                    onChangeText={(unitPrice) => update(line.productId, { unitPrice })}
-                    accessibilityLabel={`Unit price for ${line.label}`}
-                  />
-                </View>
-              </View>
-              {line.serialised ? (
+              )}
+              {coming && serialised.has(line.productId) && !line.isService ? (
                 <SerialLineButton
-                  label={line.label}
-                  quantity={line.quantity}
+                  label={line.description}
+                  quantity={quantity}
                   mode="in"
                   productId={line.productId}
-                  shopId={shopId || undefined}
-                  value={line.serials ?? []}
-                  disabled={locked}
-                  onChange={(serials) => update(line.productId, { serials })}
+                  shopId={bill.shopId || undefined}
+                  value={entry.serials}
+                  disabled={!editable}
+                  onChange={(serials) => setEntry(line, { serials })}
                 />
               ) : null}
-              <View style={styles.conditions} accessibilityRole="radiogroup">
-                {CONDITIONS.map((c) => {
-                  const selected = line.condition === c.key;
-                  return (
-                    <Pressable
-                      key={c.key}
-                      onPress={() => !locked && update(line.productId, { condition: c.key })}
-                      style={[styles.chip, selected && styles.chipSelected]}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                    >
-                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              {coming && !line.isService ? (
+                <ChoiceChips options={RETURN_CONDITIONS} value={entry.condition} disabled={!editable} onChange={(condition) => setEntry(line, { condition })} />
+              ) : null}
             </Card>
-          ))}
-          {lines.length > 0 ? <Muted style={styles.total}>{`Refund value: ${formatCurrency(total)}`}</Muted> : null}
+          );
+        })}
 
-          {locked ? null : (
-            <>
-              <Subtitle>Add product</Subtitle>
-              <ProductPicker shopId={shopId || undefined} onPick={addProduct} />
-            </>
-          )}
-        </ScrollView>
-      </Screen>
-    </PermissionGate>
+        <Input label={WORDS.reason} value={form.reason} editable={editable} maxLength={300} onChangeText={(reason) => setForm((f) => ({ ...f, reason }))} />
+
+        {preview.data && request && !preview.data.refusal ? (
+          <>
+            <Subtitle>{WORDS.credit}</Subtitle>
+            <Card style={current ? undefined : styles.stale}>
+              {preview.data.lines.map((line, index) => (
+                <View key={`${line.billLineNo ?? 'x'}-${line.productId}-${index}`} style={styles.total}>
+                  <Text style={styles.lineName}>{`${nameOf(line.billLineNo, line.productId)} · ${Number(line.quantity)} × ${money(Number(line.unitPrice))}`}</Text>
+                  <Text style={styles.amount}>{money(Number(line.lineValue))}</Text>
+                </View>
+              ))}
+              {creditRows(preview.data).map((row) => (
+                <View key={row.label} style={styles.total}>
+                  <Text style={row.strong ? styles.name : styles.lineName}>{row.label}</Text>
+                  <Text style={row.strong ? styles.name : styles.amount}>{money(row.value)}</Text>
+                </View>
+              ))}
+              {preview.data.noGstReversed ? <Muted>{WORDS.noGst}</Muted> : null}
+            </Card>
+          </>
+        ) : null}
+      </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   name: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  row: { flexDirection: 'row', gap: spacing.md },
+  row: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
   field: { flex: 1 },
-  conditions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: spacing.base,
-    justifyContent: 'center',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  chipSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  chipText: { fontSize: typography.size.base, color: colors.text },
-  chipTextSelected: { color: colors.primary, fontWeight: typography.weight.semibold as '600' },
-  total: { marginBottom: spacing.md, textAlign: 'right' },
+  total: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, paddingVertical: 2 },
+  lineName: { flex: 1, fontSize: typography.size.base, color: colors.text },
+  amount: { fontSize: typography.size.base, color: colors.text },
+  stale: { opacity: 0.5 },
 });

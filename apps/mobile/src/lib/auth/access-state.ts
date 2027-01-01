@@ -6,6 +6,7 @@
  * - ONBOARDING_INCOMPLETE: a set-up step is pending → the "finish setting up" screen.
  * - SUBSCRIPTION_READ_ONLY: the plan has ended → a banner; reading still works.
  * - WORKSPACE_SUSPENDED: SoftDigit suspended the workspace (Control Center) → signed out, told why, as on the web.
+ * - STAFF_NOT_ALLOWED: a login kept to HR → a screen saying to use the HR app.
  */
 import { planDisplayName, type PricingVersion } from '@/lib/plan-names';
 import { PLANS_ON_WEBSITE, READ_ONLY_MESSAGE } from '@/lib/plan-wording';
@@ -16,7 +17,8 @@ export type AccessState =
   | { kind: 'no-workspace'; message: string }
   | { kind: 'suspended'; message: string }
   | { kind: 'onboarding'; stage: string }
-  | { kind: 'read-only'; message: string };
+  | { kind: 'read-only'; message: string }
+  | { kind: 'staff-only' };
 
 type ErrorBody = {
   code?: unknown;
@@ -45,6 +47,8 @@ export function accessStateFromError(status: number | undefined, body: unknown):
     }
     case 'SUBSCRIPTION_READ_ONLY':
       return { kind: 'read-only', message: READ_ONLY_MESSAGE };
+    case 'STAFF_NOT_ALLOWED':
+      return { kind: 'staff-only' };
     case 'WORKSPACE_SUSPENDED':
       return { kind: 'suspended', message: SUSPENDED_MESSAGE };
     default:

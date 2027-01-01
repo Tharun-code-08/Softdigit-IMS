@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from 'react';
-import { router } from 'expo-router';
+import { useCallback, useMemo } from 'react';
+import { router, useFocusEffect } from 'expo-router';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
@@ -37,17 +37,20 @@ export function switchApp(app: PhoneAppId): void {
 
 /**
  * For each app shell: remembers it as the app in use, and sends someone who can't use it to one
- * they can (for example a person with Accounting only, the first time).
+ * they can (for example a person with Accounting only, the first time). Only while the shell is in
+ * front: a page opened over it (a tapped notification's record) is not swept away.
  */
 export function useAppShell(app: PhoneAppId): void {
   const user = useAuthStore((s) => s.user);
   const config = useMobileConfig();
-  useEffect(() => {
-    if (!config.data) return;
-    const to = redirectFrom(app, usableApps(config.data));
-    if (to) router.replace(phoneApp(to).homeRoute);
-    else if (user) void setLastApp(user.id, app);
-  }, [app, config.data, user]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!config.data) return;
+      const to = redirectFrom(app, usableApps(config.data));
+      if (to) router.replace(phoneApp(to).homeRoute);
+      else if (user) void setLastApp(user.id, app);
+    }, [app, config.data, user]),
+  );
 }
 
 export function useOtherApps(current: PhoneAppId): PhoneAppId[] {

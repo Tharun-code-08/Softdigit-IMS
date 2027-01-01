@@ -5,7 +5,7 @@ import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { AuthenticatedOnly } from '@/common/decorators/authenticated-only.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import type { RequestUser } from '@/common/types/request-user';
@@ -19,10 +19,11 @@ import {
 } from './assistant-guard';
 import { AssistantFilesService, type FileReply } from './assistant-files.service';
 import { MAX_UPLOAD_PHOTOS, READ_DOCUMENT, assistantAttachmentMulterOptions, assistantPhotosMulterOptions, inspectDocument, inspectPhotos, isSpreadsheet } from './attachment-inspection';
-import { InAppDraftsService, type DraftCard, type DraftDecision } from './in-app-drafts.service';
+import { InAppDraftsService, type DraftCard, type DraftDecision, type ReplacedDraft, type WaitingDraftRef } from './in-app-drafts.service';
+import { DocumentAnswersService, documentUpload, type DocumentAnswer } from './document-answers.service';
 import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
-import { AssistantTurnService, type ChatTurnReply } from './assistant-turn.service';
+import { AssistantTurnService, savedReply, type ChatTurnReply } from './assistant-turn.service';
 import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
 
 export class AssistantTurnDto {
@@ -40,6 +41,13 @@ export class AssistantTurnDto {
   @IsString()
   @MaxLength(128)
   sig?: string;
+}
+
+export class ApproveDraftDto {
+  @ApiPropertyOptional({ type: 'object', additionalProperties: true, description: 'Phone app: values for the fields an approve named as missing, by kind of record and then by field' })
+  @IsOptional()
+  @IsObject()
+  fieldValues?: Record<string, unknown>;
 }
 
 export class AssistantChatDto {
@@ -97,7 +105,7 @@ export class FileProgressQueryDto {
 }
 
 /** A file attached in a saved chat: the file's own answer plus where it was saved. */
-export type ChatFileReply = (FileReply | AssistantDocumentReply) & Partial<Pick<ChatTurnReply, 'chat' | 'turnId' | 'userMessage'>> & { message?: ChatMessageView | null };
+export type ChatFileReply = (FileReply | AssistantDocumentReply) & Partial<Pick<ChatTurnReply, 'chat' | 'turnId' | 'userMessage' | 'replacedDraft'>> & { message?: ChatMessageView | null };
 
 /** A decision on a draft, and the line it left in the chat that made it (when that is a saved chat). */
 export type ChatDraftDecision = DraftDecision & { message?: ChatMessageView | null };
@@ -106,7 +114,7 @@ export type ChatDraftDecision = DraftDecision & { message?: ChatMessageView | nu
 export type AssistantChatReply = InAppReply & { sig?: string; draft?: DraftCard | null };
 
 /** What the AI made of an attached photo or PDF (AI-3): a chat reply, and the draft it prepared, if any. */
-export type AssistantDocumentReply = AssistantChatReply & { kind: 'document' };
+export type AssistantDocumentReply = AssistantChatReply & { kind: 'document'; replacedDraft?: ReplacedDraft };
 
 
 /**
@@ -131,6 +139,7 @@ export class AssistantController {
     private readonly allowance: UserAllowanceService,
     private readonly scanner: ClamavScannerService,
     @Optional() private readonly progress?: ReadingProgressService,
+    @Optional() private readonly answers?: DocumentAnswersService,
   ) {}
 
   @Get('status')
@@ -195,12 +204,15 @@ export class AssistantController {
     @CurrentUser() user: RequestUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Headers() headers: Record<string, unknown>,
+    @Body() body?: ApproveDraftDto,
   ): Promise<ChatDraftDecision> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
     const task = await this.drafts.ownTask(user, id);
     // Headers carry the phone's step-up pass, needed to approve a draft that moves money.
-    const decision = await this.drafts.approve(user, id, headers);
-    const message = await this.chats.recordDecision(task.conversationId, decision.reply);
+    const decision = body?.fieldValues ? await this.drafts.approve(user, id, headers, body.fieldValues) : await this.drafts.approve(user, id, headers);
+    // Nothing was decided: the draft still waits, and the chat gets no line for it.
+    if (decision.missingFields) return decision;
+    const message = await this.chats.recordDecision(task.conversationId, decision.reply, decision.record);
     // The phone app's conversation is not a saved chat: its answer stays exactly as before.
     return message ? { ...decision, message } : decision;
   }
@@ -218,11 +230,12 @@ export class AssistantController {
   @HttpCode(200)
   @Throttle({ global: { ttl: 60_000, limit: 20 } })
   @ApiOperation({ summary: 'Carry on a draft that stopped partway: what was done stays done, the rest runs again, once' })
-  async retry(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string): Promise<ChatDraftDecision> {
+  async retry(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Headers() headers: Record<string, unknown>): Promise<ChatDraftDecision> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
     const task = await this.drafts.ownTask(user, id);
-    const decision = await this.drafts.retry(user, id);
-    const message = await this.chats.recordDecision(task.conversationId, decision.reply);
+    // Headers carry the phone's step-up pass, asked for again where approving the draft asked for it.
+    const decision = await this.drafts.retry(user, id, headers);
+    const message = await this.chats.recordDecision(task.conversationId, decision.reply, decision.record);
     return message ? { ...decision, message } : decision;
   }
 
@@ -269,8 +282,8 @@ export class AssistantController {
   private async legalAttachment(user: RequestUser, file: Express.Multer.File, note: string, key: string, dto: AssistantFileDto): Promise<FileReply | AssistantDocumentReply | ChatFileReply> {
     await this.scanner.scan(file.buffer, `Assistant file ${file.originalname ?? ''}`);
     if (dto.clientKey) return this.attachInChat(user, file, note, key, dto.clientKey, dto.chatId);
-    if (isSpreadsheet(file.originalname ?? '')) return this.files.receive(user, file, note || undefined, key);
-    return this.readDocument(user, file, note);
+    if (isSpreadsheet(file.originalname ?? '')) return this.withReplaced(user, await this.files.receive(user, file, note || undefined, key));
+    return this.readDocument(user, file, note, key);
   }
 
   @Get('photos/progress/:clientKey')
@@ -305,7 +318,7 @@ export class AssistantController {
   }
 
   /** A photo or PDF (AI-3): checked, screened like a chat message, then read by the provider that reads documents. */
-  private async readDocument(user: RequestUser, file: Express.Multer.File, note: string): Promise<AssistantDocumentReply> {
+  private async readDocument(user: RequestUser, file: Express.Multer.File, note: string, key: string): Promise<AssistantDocumentReply> {
     const attachment = inspectDocument(file);
     if (await this.guard.inCooldown(user.id)) return { kind: 'document', status: 'blocked', reply: GUARD_COOLDOWN_REPLY };
     const rule = note ? detectInjection(note) : null;
@@ -313,11 +326,53 @@ export class AssistantController {
       const paused = await this.guard.strike(user.id, user.companyId!, rule);
       return { kind: 'document', status: 'blocked', reply: paused ? GUARD_COOLDOWN_REPLY : GUARD_REFUSAL };
     }
-    const conversationId = await this.drafts.conversationFor(user);
-    const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment], { caption: note });
-    if (result.status === 'blocked') await this.guard.strike(user.id, user.companyId!, 'model-declined');
+    // A resend of the same file and note under the same key is the same paper: read once, answered once.
+    const upload = documentUpload(user, key, file.buffer, note);
+    const answer = (await this.answers?.find(upload)) ?? (await this.firstAnswer(user, upload, note, attachment));
     const draft = await this.drafts.pending(user);
-    return result.status === 'ok' ? { kind: 'document', ...result, sig: this.guard.sign(user.id, result.reply), draft } : { kind: 'document', ...result, draft };
+    return answer.status === 'ok' ? { kind: 'document', ...answer, sig: this.guard.sign(user.id, answer.reply), draft } : { kind: 'document', ...answer, draft };
+  }
+
+  private async firstAnswer(user: RequestUser, upload: ReturnType<typeof documentUpload>, note: string, attachment: ReturnType<typeof inspectDocument>): Promise<DocumentAnswer> {
+    const conversationId = await this.drafts.conversationFor(user);
+    const before = await this.waitingDraft(user);
+    const result = await this.orchestrator.respondInApp(user, [], note || READ_DOCUMENT, conversationId, [attachment], { caption: note, turnId: upload.turnId });
+    if (result.status === 'blocked') await this.guard.strike(user.id, user.companyId!, 'model-declined');
+    const replaced = await this.replacedSince(before);
+    const answer: DocumentAnswer = { ...result, reply: savedReply(result.reply, replaced), ...(replaced ? { replacedDraft: replaced } : {}) };
+    // Only an answer is kept: a turn that failed, or is still running, is asked again by a resend.
+    if (answer.status === 'ok') await this.answers?.keep(user, upload, answer);
+    return answer;
+  }
+
+  /** The draft waiting before a paper is read. Not knowing it must not stop the answer. */
+  private async waitingDraft(user: RequestUser): Promise<WaitingDraftRef | null> {
+    try {
+      return await this.drafts.waiting(user);
+    } catch {
+      return null;
+    }
+  }
+
+  private async replacedSince(before: WaitingDraftRef | null): Promise<ReplacedDraft | null> {
+    if (!before) return null;
+    try {
+      return await this.drafts.replacedSince(before);
+    } catch {
+      return null;
+    }
+  }
+
+  /** A spreadsheet's answer, saying which waiting draft its new card dropped (in the phone app, in words too). */
+  private async withReplaced(user: RequestUser, reply: FileReply): Promise<FileReply & { replacedDraft?: ReplacedDraft }> {
+    if (reply.status !== 'draft' || !reply.draft) return reply;
+    let replaced: ReplacedDraft | null = null;
+    try {
+      replaced = await this.drafts.replacedBy(user, reply.draft.taskNumber);
+    } catch {
+      // The card stands without the note.
+    }
+    return replaced ? { ...reply, reply: savedReply(reply.reply, replaced), replacedDraft: replaced } : reply;
   }
 
   /** A file attached in a saved chat: the user's turn (by file name) and the answer are kept in the chat. */
@@ -341,7 +396,7 @@ export class AssistantController {
     }
     const chat = { id: turn.chat.id, title: turn.chat.title };
     // Data import keys the upload: a retry carries on with the same import.
-    const reply = await this.files.receive(user, file, note || undefined, idempotencyKey, chat.id);
+    const reply = await this.withReplaced(user, await this.files.receive(user, file, note || undefined, idempotencyKey, chat.id));
     if (turn.state === 'done') return { ...reply, chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply };
     const message = await this.chats.finishTurn(user, {
       chatId: chat.id,
@@ -361,9 +416,9 @@ export class AssistantController {
     @Query() query: FileProgressQueryDto,
   ): Promise<FileReply> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
-    if (!query.chatId) return this.files.progress(user, importId);
+    if (!query.chatId) return this.withReplaced(user, await this.files.progress(user, importId));
     const chat = await this.chats.ownChat(user, query.chatId);
-    const reply = await this.files.progress(user, importId, chat.id);
+    const reply = await this.withReplaced(user, await this.files.progress(user, importId, chat.id));
     // The chat's "Checking…" line becomes the outcome once the check is done; the same text each time it is asked.
     if (reply.status !== 'checking') {
       const turnId = await this.chats.turnForImport(chat.id, importId);

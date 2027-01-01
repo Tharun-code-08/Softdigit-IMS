@@ -631,7 +631,7 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
     const h = withReading();
     const out = await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment], { caption: 'make a PO' });
     expect(out).toEqual({ status: 'ok', reply: 'There are 42 pens in stock.', readings: [{ number: 7, rendering }] });
-    expect(h.readingTurn.read).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', userId: 'u1', conversationId: 'conv-app-1', source: 'WEB', note: 'make a PO', attachments: [attachment] }));
+    expect(h.readingTurn.read).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', userId: 'u1', conversationId: 'conv-app-1', source: 'WEB', note: 'make a PO', attachments: [attachment], reuseTurn: true }));
     const req = h.provider.runConversation.mock.calls[0][0] as AiConversationRequest;
     expect(req.attachments).toBeUndefined();
     expect(req.userMessage).toContain('make a PO');

@@ -58,6 +58,8 @@ export type AgentTool = {
    * and a text "approve" never runs it.
    */
   stepUp?: boolean;
+  /** Hard to undo: approving this tool's draft in the phone app asks for the fingerprint (`true`, or by what the draft holds). */
+  phoneConfirm?: boolean | ((payload: unknown) => boolean);
   /**
    * Whether the company has what the tool reads, when that is not decided by a permission: a module that can be off.
    * Checked by `offeredTo`; the handler refuses by itself too.
@@ -65,6 +67,12 @@ export type AgentTool = {
   available?: (user: RequestUser) => Promise<boolean>;
   handler: (ctx: AgentToolContext, input: Record<string, unknown>) => Promise<unknown>;
 };
+
+/** Whether the phone app asks for the fingerprint before a draft of this tool, holding `payload`, is approved. */
+export function asksPhoneConfirm(tool: Pick<AgentTool, 'phoneConfirm'> | undefined, payload: unknown): boolean {
+  const mark = tool?.phoneConfirm;
+  return typeof mark === 'function' ? mark(payload) : mark === true;
+}
 
 const NO_STORE = /^\s*(?:default|(?:my|own|home|this|current)(?:\s+(?:store|shop|warehouse))?|unknown|null|none|n\/a)?\s*$/i;
 

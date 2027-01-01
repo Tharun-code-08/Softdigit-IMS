@@ -1,4 +1,6 @@
 import { SalesQuotationStatus } from '@prisma/client';
+import { MOBILE_APP_CLIENT } from '../../common/auth/app-session';
+import { RequestContextStore } from '../../common/context/request-context';
 import { SalesQuotationsService } from './sales-quotations.service';
 
 const user = { id: 'user-1', companyId: 'c-1', role: 'ADMIN', shopIds: [] } as never;
@@ -18,6 +20,8 @@ function setup(customer: { email: string | null }, status: SalesQuotationStatus 
     salesQuotationHeader: {
       findUnique: jest.fn().mockResolvedValue(row),
       update: jest.fn(({ data }) => Promise.resolve({ ...row, ...data })),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ ...row, status: SalesQuotationStatus.SENT }),
     },
   };
   const subscriptions = { assertFeatureForShop: jest.fn().mockResolvedValue(undefined) };
@@ -69,10 +73,24 @@ describe('sending a quotation to a customer without an email', () => {
     expect(result.emailDelivery).toEqual({ to: 'ravi@example.com', sentVia: 'relay' });
   });
 
-  it('sends a revised quotation on WhatsApp too', async () => {
-    const { service, whatsapp, email } = setup({ email: null }, SalesQuotationStatus.USER_REQUESTED);
+  it('sends a draft by hand from the phone app once, however many requests ask', async () => {
+    const { service, whatsapp, prisma } = setup({ email: null });
+    const fromPhone = () => RequestContextStore.run({ requestId: 'r1', client: MOBILE_APP_CLIENT }, () => service.send(user, 'q-1'));
+    await fromPhone();
+    // A second request that read the same draft finds it already taken.
+    prisma.salesQuotationHeader.updateMany.mockResolvedValue({ count: 0 });
+    await expect(fromPhone()).rejects.toThrow('Only draft quotations can be sent');
+    expect(whatsapp.sendNow).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a revised quotation on WhatsApp too, once', async () => {
+    const { service, whatsapp, email, prisma } = setup({ email: null }, SalesQuotationStatus.USER_REQUESTED);
     await service.resend(user, 'q-1');
     expect(email).not.toHaveBeenCalled();
     expect(whatsapp.sendNow).toHaveBeenCalledWith('user-1', 'sales-quotation', 'q-1');
+    // A second request that read the same pricing request finds it already answered.
+    prisma.salesQuotationHeader.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.resend(user, 'q-1')).rejects.toThrow('can be resent');
+    expect(whatsapp.sendNow).toHaveBeenCalledTimes(1);
   });
 });

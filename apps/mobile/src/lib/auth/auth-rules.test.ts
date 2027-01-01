@@ -42,6 +42,7 @@ describe('access state from server errors', () => {
   });
   it('read-only plan', () => {
     expect(accessStateFromError(403, { error: { code: 'SUBSCRIPTION_READ_ONLY' } })?.kind).toBe('read-only');
+    expect(accessStateFromError(403, { error: { code: 'STAFF_NOT_ALLOWED' } })).toEqual({ kind: 'staff-only' });
   });
   it('ignores everything else', () => {
     expect(accessStateFromError(401, { error: { code: 'NO_WORKSPACE' } })).toBeNull();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countLabel, needsWorkspaceSwitch, phoneRouteFor, priorityLabel, priorityTone, pushTarget, toPreferences } from './notification-rules';
+import { afterTapWords, countLabel, needsWorkspaceSwitch, notificationRoute, phoneRouteFor, PREFERENCE_GROUPS, priorityLabel, priorityTone, PUSH_ASK_AGAIN_MS, pushFromElsewhere, pushTarget, recordRoute, shouldExplainPush, toPreferences } from './notification-rules';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -43,6 +43,56 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(needsWorkspaceSwitch(t, 'co-1')).toBe(true);
     expect(needsWorkspaceSwitch(t, 'co-2')).toBe(false);
     expect(needsWorkspaceSwitch(pushTarget({ notificationId: ID }), 'co-1')).toBe(false);
+  });
+
+  it('opens the record a notification is about when the link names none', () => {
+    expect(recordRoute('product', ID)).toBe(`/products/${ID}`);
+    expect(recordRoute('PRODUCT', ID)).toBe(`/products/${ID}`);
+    expect(recordRoute('invoice', ID)).toBe(`/invoices/${ID}`);
+    expect(recordRoute('purchase_order', ID)).toBe(`/purchase-orders/${ID}`);
+    expect(recordRoute('goods_receipt', ID)).toBe(`/goods-receipts/${ID}`);
+    expect(recordRoute('approval', ID)).toBe(`/approvals/${ID}`);
+    expect(recordRoute('WhatsAppDevice', ID)).toBe('/settings/security');
+    expect(recordRoute('rfq', ID)).toBeNull();
+    expect(recordRoute('toString', ID)).toBeNull();
+    expect(recordRoute('product', '../settings')).toBeNull();
+    expect(recordRoute(undefined, ID)).toBeNull();
+    expect(pushTarget({ notificationId: ID, referenceType: 'purchase_order', referenceId: ID }).route).toBe(`/purchase-orders/${ID}`);
+    // A link to a list gives way to the record; a link to a record wins over the record named.
+    expect(notificationRoute({ deepLink: '/invoices', referenceType: 'invoice', referenceId: ID })).toBe(`/invoices/${ID}`);
+    expect(notificationRoute({ deepLink: '/invoices' })).toBe('/invoices');
+    expect(notificationRoute({ deepLink: `/approvals/${ID}`, referenceType: 'PURCHASE_ORDER', referenceId: ID })).toBe(`/approvals/${ID}`);
+    expect(notificationRoute({ deepLink: '/rfqs', referenceType: 'rfq', referenceId: ID })).toBeNull();
+    expect(notificationRoute(null)).toBeNull();
+  });
+
+  it('says what a tap did, and never just clears the dot', () => {
+    expect(afterTapWords(`/invoices/${ID}`, null)).toBeNull();
+    expect(afterTapWords(null, null)).toBe('Opens on the website.');
+    expect(afterTapWords(`/invoices/${ID}`, 'North Traders')).toBe('Now in North Traders.');
+    expect(afterTapWords(null, 'North Traders')).toBe('Now in North Traders. Opens on the website.');
+  });
+
+  it('does not look for another workspace’s record in the open one', () => {
+    const t = pushTarget({ notificationId: ID, companyId: 'co-2' });
+    expect(pushFromElsewhere(t, 'co-1', [{ companyId: 'co-1' }])).toBe(true);
+    expect(pushFromElsewhere(t, 'co-1', [{ companyId: 'co-1' }, { companyId: 'co-2' }])).toBe(false);
+    expect(pushFromElsewhere(t, 'co-2', [{ companyId: 'co-2' }])).toBe(false);
+    expect(pushFromElsewhere(t, 'co-1', undefined)).toBe(false);
+  });
+
+  it('says why before the permission question, and waits after "Not now"', () => {
+    const now = 1_000_000_000_000;
+    expect(shouldExplainPush({ granted: false, canAskAgain: true }, null, now)).toBe(true);
+    expect(shouldExplainPush({ granted: true, canAskAgain: true }, null, now)).toBe(false);
+    expect(shouldExplainPush({ granted: false, canAskAgain: false }, null, now)).toBe(false);
+    expect(shouldExplainPush({ granted: false, canAskAgain: true }, now - 1000, now)).toBe(false);
+    expect(shouldExplainPush({ granted: false, canAskAgain: true }, now - PUSH_ASK_AGAIN_MS, now)).toBe(true);
+    expect(shouldExplainPush({ granted: false, canAskAgain: true }, Number.NaN, now)).toBe(true);
+  });
+
+  it('shows only the switches that decide a push', () => {
+    expect(PREFERENCE_GROUPS.flatMap((g) => g.items.map((i) => i.key)).sort()).toEqual(['deviceAlert', 'grCreated', 'lowStockAlert', 'poApprovalRequired']);
   });
 
   it('labels priority in plain words', () => {

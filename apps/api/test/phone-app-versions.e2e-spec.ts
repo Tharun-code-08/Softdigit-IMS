@@ -149,6 +149,13 @@ describe('Phone app: minimum version, switched-off sections, registration (e2e)'
     const unversioned = await config(phone()).expect(200);
     expect(unwrap<object>(unversioned.body)).not.toHaveProperty('phoneOff');
     expect(unversioned.headers.etag).toBe(web.headers.etag);
+    // The plan in words goes the same way: to a build that names its version, and to nobody else.
+    expect(unwrap<object>(web.body)).not.toHaveProperty('plan');
+    expect(unwrap<object>(unversioned.body)).not.toHaveProperty('plan');
+    const planned = unwrap<{ plan?: Record<string, unknown> }>((await config(phone('2.4.0')).expect(200)).body).plan;
+    expect(planned).toMatchObject({ state: 'active', reason: null, limits: expect.any(Object), usage: { branches: 1 } });
+    expect(typeof planned?.name).toBe('string');
+    expect(planned?.validUntil).toEqual(expect.any(String));
     const publicOff = async (query: string, headers: Record<string, string> = {}) => offIn(await http().get(`/api/v1/app/minimum-version${query}`).set(headers).expect(200));
     expect(await publicOff('?version=2.4.0')).toEqual(['pos', 'sign-up']);
     expect(await publicOff('?version=2.5.0%2B7')).toEqual(['sign-up']);

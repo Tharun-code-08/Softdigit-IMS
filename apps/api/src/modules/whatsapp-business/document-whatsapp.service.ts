@@ -4,6 +4,7 @@ import { InvoiceStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
 import { toE164 } from '../../common/otp/phone';
+import { documentCurrency, receiptCurrencyRefusal } from '../../common/utils/base-currency';
 import { isWalkInCustomer } from '../../common/utils/casual-parties';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -103,10 +104,16 @@ export class DocumentWhatsAppService {
   /**
    * Sends a document now, from its page: the first time (MANUAL) or again (RESEND). Unlike automatic
    * sends it works for any document kind, and it says why when it cannot send.
+   *
+   * `mobile` is the number a walk-in buyer gave for this bill. It is used for an invoice or a till bill of the shared
+   * walk-in customer only, and kept on the send itself; a named customer's bill goes to the number saved for them.
    */
-  async sendNow(actorId: string, kind: WhatsAppDocumentKind, entityId: string) {
-    const facts = await this.loadFacts(kind, entityId);
-    if (!facts) throw new NotFoundException('Document not found');
+  async sendNow(actorId: string, kind: WhatsAppDocumentKind, entityId: string, mobile?: string) {
+    const saved = await this.loadFacts(kind, entityId);
+    if (!saved) throw new NotFoundException('Document not found');
+    const typed = !saved.customerId && (kind === 'invoice' || kind === 'pos-bill') ? mobile?.trim() : undefined;
+    if (typed && !whatsAppRecipient(typed)) throw new BadRequestException('Enter a valid mobile number.');
+    const facts = typed ? { ...saved, phone: typed } : saved;
     if (facts.blocked) throw new BadRequestException(facts.blocked);
     if (!(await this.business.credentialsFor(facts.companyId, kind, { anyKind: true }))) {
       throw new BadRequestException('Connect your WhatsApp Business number in Settings → WhatsApp first.');
@@ -180,7 +187,10 @@ export class DocumentWhatsAppService {
     const facts = await this.loadFacts(kind, row.entityId);
     if (!facts) return void (await finish('SKIPPED', 'The document no longer exists.'));
     if (facts.blocked) return void (await finish('SKIPPED', facts.blocked));
-    if (await this.optedOut(facts)) return void (await finish('SKIPPED', 'The customer asked not to get WhatsApp messages.'));
+    // A walk-in buyer's number is on the send itself: the bill may name another one, or none.
+    if (await this.optedOut(facts.customerId ? facts : { ...facts, phone: `+${row.recipient}` })) {
+      return void (await finish('SKIPPED', 'The customer asked not to get WhatsApp messages.'));
+    }
 
     const template = await this.templates.ensure(creds, kind);
     if (WhatsAppTemplatesService.isRefused(template)) {
@@ -331,6 +341,11 @@ export class DocumentWhatsAppService {
     }
   }
 
+  /** The amount as the message says it, in the money the document is in. */
+  private async amountOf(value: Prisma.Decimal | number, document: Parameters<typeof documentCurrency>[1]): Promise<string> {
+    return formatEmailMoney(value, await documentCurrency(this.prisma, document));
+  }
+
   /** The facts a message about this document needs; null when the document does not exist. */
   async loadFacts(kind: WhatsAppDocumentKind, entityId: string): Promise<DocumentFacts | null> {
     const customer = { select: { id: true, customerCode: true, customerName: true, phone: true } } as const;
@@ -356,38 +371,48 @@ export class DocumentWhatsAppService {
     switch (kind) {
       case 'invoice':
       case 'pos-bill': {
-        const row = await this.prisma.invoiceHeader.findUnique({ where: { id: entityId }, select: { invoiceNumber: true, totalValue: true, status: true, customer, shop, ...walkInBuyer } });
+        const row = await this.prisma.invoiceHeader.findUnique({
+          where: { id: entityId },
+          select: { invoiceNumber: true, totalValue: true, status: true, shopId: true, currency: true, fxRateUsed: true, customer, shop, ...walkInBuyer },
+        });
         const common = row && base({ ...row, walkIn: row });
         if (!row || !common) return null;
-        const blocked = row.status === InvoiceStatus.VOID ? 'The invoice was voided.' : row.status === InvoiceStatus.DRAFT ? 'The invoice is still a draft.' : null;
-        return { ...common, documentNumber: row.invoiceNumber, amount: formatEmailMoney(row.totalValue), blocked };
+        const blocked =
+          row.status === InvoiceStatus.VOID
+            ? 'The invoice was voided.'
+            : row.status === InvoiceStatus.DRAFT
+              ? 'The invoice is still a draft.'
+              : kind === 'pos-bill'
+                ? await receiptCurrencyRefusal(this.prisma, row)
+                : null;
+        return { ...common, documentNumber: row.invoiceNumber, amount: await this.amountOf(row.totalValue, row), blocked };
       }
       case 'payment': {
         const row = await this.prisma.paymentReceipt.findUnique({
           where: { id: entityId },
-          select: { receiptNumber: true, amount: true, reversedAt: true, shop, invoice: { select: { invoiceNumber: true, customer, ...walkInBuyer } } },
+          select: { receiptNumber: true, amount: true, reversedAt: true, shopId: true, currency: true, fxRateUsed: true, shop, invoice: { select: { invoiceNumber: true, customer, ...walkInBuyer } } },
         });
         const common = row && base({ customer: row.invoice.customer, shop: row.shop, walkIn: row.invoice });
         if (!row || !common) return null;
         return {
           ...common,
           documentNumber: row.receiptNumber,
-          amount: formatEmailMoney(row.amount),
+          amount: await this.amountOf(row.amount, row),
           invoiceNumber: row.invoice.invoiceNumber,
           blocked: row.reversedAt ? 'The payment was reversed.' : null,
         };
       }
       case 'sales-order': {
-        const row = await this.prisma.salesOrderHeader.findUnique({ where: { id: entityId }, select: { soNumber: true, totalValue: true, customer, shop } });
+        const row = await this.prisma.salesOrderHeader.findUnique({ where: { id: entityId }, select: { soNumber: true, totalValue: true, shopId: true, currency: true, fxRateUsed: true, customer, shop } });
         const common = row && base(row);
         if (!row || !common) return null;
-        return { ...common, documentNumber: row.soNumber, amount: formatEmailMoney(row.totalValue ?? 0), blocked: null };
+        return { ...common, documentNumber: row.soNumber, amount: await this.amountOf(row.totalValue ?? 0, row), blocked: null };
       }
       case 'sales-quotation': {
-        const row = await this.prisma.salesQuotationHeader.findUnique({ where: { id: entityId }, select: { quoteNumber: true, totalValue: true, customer, shop } });
+        const row = await this.prisma.salesQuotationHeader.findUnique({ where: { id: entityId }, select: { quoteNumber: true, totalValue: true, shopId: true, customer, shop } });
         const common = row && base(row);
         if (!row || !common) return null;
-        return { ...common, documentNumber: row.quoteNumber, amount: formatEmailMoney(row.totalValue ?? 0), blocked: null };
+        return { ...common, documentNumber: row.quoteNumber, amount: await this.amountOf(row.totalValue ?? 0, row), blocked: null };
       }
     }
   }

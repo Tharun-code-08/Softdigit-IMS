@@ -75,6 +75,13 @@ describe('Ask AI: the saved chat', () => {
     expect(mergeTurn(undefined, before.chat, [message({ id: 'z' }), null], null).messages.map((m) => m.id)).toEqual(['z']);
   });
 
+  it('keeps what else the chat held, and takes a new draft as the waiting one', () => {
+    const held: ChatDetail = { ...detail([]), hasMore: true, olderCursor: 'x' };
+    const draft = { id: 'd1', taskNumber: 4, type: 'purchase.create_po', summary: 'PO', status: 'WAITING_APPROVAL' as const, createdAt: new Date(NOW).toISOString() };
+    const after = mergeTurn(held, held.chat, [message()], draft);
+    expect(after).toMatchObject({ hasMore: true, olderCursor: 'x', waitingDraft: { id: 'd1', taskNumber: 4, chatId: 'c1' } });
+  });
+
   it('shows a pending question as waiting, and as stale after ten minutes', () => {
     const pending = [message({ outcome: 'pending' })];
     expect(chatRows(pending, null, 'c1', NOW + 1000).map((r) => r.kind)).toEqual(['message', 'waiting']);

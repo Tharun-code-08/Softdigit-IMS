@@ -10,6 +10,7 @@ import {
   EWB_CANCEL_REASONS,
   EWB_EXTENSION_REASONS,
   EWB_VEHICLE_REASONS,
+  type EwayAbility,
   type EwayBillResult,
   type EwbCancelReason,
   type EwbExtensionReason,
@@ -26,7 +27,7 @@ export type EwbTransitType = keyof typeof TRANSIT_TYPE;
 const CANCEL_LABEL: Record<EwbCancelReason, string> = { DUPLICATE: 'Duplicate', ORDER_CANCELLED: 'Order cancelled', DATA_ENTRY_MISTAKE: 'Data entry mistake', OTHERS: 'Other' };
 const p2002 = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 
-export type EwayPortalStatus = { enabled: boolean; gstin: string | null; provider: string | null; testOnly: boolean };
+export type EwayPortalStatus = { enabled: boolean; gstin: string | null; provider: string | null; testOnly: boolean; abilities: EwayAbility[] };
 
 /**
  * E-way bills through the GST portal provider (accounting roadmap slice 4.5b), for shops whose GSTIN has them switched
@@ -46,7 +47,7 @@ export class EwayBillPortalService {
     private readonly audit: AuditService,
   ) {}
 
-  /** For each shop: whether its e-way bills go through the provider, under which GSTIN, and whether they are tests. */
+  /** For each shop: whether its e-way bills go through the provider, under which GSTIN, whether they are tests, and what the provider can do. */
   async statusForShops(shopIds: string[]): Promise<Map<string, EwayPortalStatus>> {
     const unique = [...new Set(shopIds)];
     if (!unique.length) return new Map();
@@ -58,7 +59,7 @@ export class EwayBillPortalService {
       shops.map((s) => {
         const r = s.gstRegistration;
         const enabled = Boolean(r?.isActive && r.ewaybillEnabled && r.gspVerifiedAt && r.gspProvider && this.providers.available().some((p) => p.name === r.gspProvider));
-        return [s.id, { enabled, gstin: r?.gstin ?? null, provider: enabled ? r!.gspProvider : null, testOnly: enabled && this.providers.isTestOnly(r!.gspProvider) }];
+        return [s.id, { enabled, gstin: r?.gstin ?? null, provider: enabled ? r!.gspProvider : null, testOnly: enabled && this.providers.isTestOnly(r!.gspProvider), abilities: enabled ? this.providers.ewayAbilities(r!.gspProvider) : [] }];
       }),
     );
   }

@@ -32,6 +32,14 @@ export class ChatListQueryDto {
   source?: ChatFilter;
 }
 
+export class ChatDetailQueryDto {
+  @ApiPropertyOptional({ description: 'olderCursor of the previous answer: gives the messages older than those' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  before?: string;
+}
+
 export class WhatsAppWebMessageDto {
   @ApiProperty({ description: 'What to send into the WhatsApp chat' })
   @IsString()
@@ -99,10 +107,10 @@ export class AssistantChatsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'A chat with its messages and the draft waiting in it, if any' })
-  get(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
+  @ApiOperation({ summary: 'A chat with its newest messages (before: the ones older than a page) and the draft waiting in it, if any' })
+  get(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Query() query?: ChatDetailQueryDto) {
     requireCompany(user);
-    return this.chats.get(user, id);
+    return this.chats.get(user, id, { before: query?.before });
   }
 
   @Get('readings/:number/photos/:index')

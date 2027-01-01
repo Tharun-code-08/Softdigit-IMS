@@ -63,7 +63,7 @@ export class ExpiryScanProcessor extends WorkerHost {
         qtyOnHand: { gt: 0 },
         expiryDate: { lt: today },
       },
-      select: { id: true },
+      select: { id: true, productId: true, product: { select: { description: true } } },
     });
 
     for (const lot of expiredLots) {
@@ -84,7 +84,7 @@ export class ExpiryScanProcessor extends WorkerHost {
           aggregateType: 'InventoryLot',
           aggregateId: lot.id,
           companyId,
-          payload: { lotId: lot.id, threshold: 0 },
+          payload: { lotId: lot.id, productId: lot.productId, productName: lot.product.description, threshold: 0 },
         });
 
         // Record alert to prevent re-emission

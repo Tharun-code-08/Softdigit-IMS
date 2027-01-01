@@ -2,6 +2,8 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { LEGACY_PRICING_VERSION } from '../../common/plans/billing-quote';
 import { orderAmountPaise, toBillingCycle, toSubscriptionPlan } from '../../common/plans/plan-config';
+import { RequestContextStore } from '../../common/context/request-context';
+import { WelcomeController } from './welcome.controller';
 import { WelcomeService } from './welcome.service';
 
 const actor = { id: 'u1' } as never;
@@ -374,5 +376,55 @@ describe('Welcome: free trial with a number the account already verified (mobile
     used.prisma.trialClaim.findUnique.mockImplementation(async (args: { where: { phoneE164?: string } }) => (args.where.phoneE164 ? { userId: 'other' } : null));
     await expect(used.service.verifiedPhoneTrial(actor, dto, ctx)).rejects.toThrow('already been used for a free trial');
     expect(used.prisma.company.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Welcome: the trial from the phone app', () => {
+  const fromPhone = <T>(fn: () => T) => RequestContextStore.run({ requestId: 'r', client: 'mobile-app' }, fn);
+  const withCaptcha = () => {
+    const built = setup();
+    const service = new WelcomeService(built.prisma as never, new ConfigService({ TURNSTILE_SECRET_KEY: 'x' }), built.otp as never, built.billing as never, built.lifecycle as never, {} as never, built.quotes as never);
+    return { ...built, service };
+  };
+
+  it('asks a browser for the captcha and not the phone app, whose code is limited by its network', async () => {
+    const { service, otp } = withCaptcha();
+    await expect(service.startTrial(actor, { mobile: '9876543210' })).rejects.toThrow('Captcha');
+    await expect(service.startTrial(actor, { mobile: '9876543210' }, { withoutCaptchaFrom: '10.0.0.9' })).resolves.toMatchObject({ testMode: true });
+    expect(otp.sendVerification).toHaveBeenCalledTimes(1);
+    expect(otp.sendVerification).toHaveBeenCalledWith('u1', '+919876543210', 'TRIAL', 'sms', '10.0.0.9');
+  });
+
+  it('skips it only for the phone app’s own signed request', () => {
+    const welcome = { startTrial: jest.fn() };
+    const controller = new WelcomeController(welcome as never, new ConfigService({}));
+    const request = (headers: Record<string, string>) => ({ headers, cookies: {}, ip: '10.0.0.9' }) as never;
+    const bearer = { authorization: 'Bearer token' };
+    const dto = { mobile: '9876543210' };
+    const cases: Array<[boolean, Record<string, string>, boolean]> = [
+      [true, bearer, true],
+      [false, bearer, false],
+      [true, {}, false],
+      [true, { ...bearer, origin: 'https://app.example.com' }, false],
+    ];
+    for (const [phone, headers, skip] of cases) {
+      welcome.startTrial.mockClear();
+      const call = () => controller.startTrial(actor, dto, request(headers));
+      if (phone) fromPhone(call);
+      else call();
+      expect(welcome.startTrial).toHaveBeenCalledWith(actor, dto, skip ? { withoutCaptchaFrom: '10.0.0.9' } : {});
+    }
+  });
+
+  it('refuses without naming a plan that is no longer sold; the website keeps its words', async () => {
+    const used = () => {
+      const built = setup();
+      built.prisma.trialClaim.findFirst.mockResolvedValue({ userId: 'u1' });
+      return built.service.startTrial(actor, { mobile: '9876543210' });
+    };
+    await expect(fromPhone(used)).rejects.toThrow('You have already used your free trial. Plans are bought on our website.');
+    await expect(used()).rejects.toThrow('Choose Pro or Plus to continue.');
+    await expect(fromPhone(() => setup(userRow(), false).service.startTrial(actor, { mobile: '9876543210' }))).rejects.toThrow('Plans are bought on our website.');
+    await expect(fromPhone(() => setup(userRow(), false).service.googleTrial(actor, { agreedToTerms: true }, ctx))).rejects.toThrow('Sign in with Google to start the free trial. Plans are bought on our website.');
   });
 });

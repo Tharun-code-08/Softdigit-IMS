@@ -10,6 +10,7 @@ import { PAYMENT_FOLLOW_UP_DAYS } from './lifecycle-rules.constants';
 import { PlatformLifecycleMailService } from './platform-lifecycle-mail.service';
 import { SubscriptionInvoiceService } from './subscription-invoice.service';
 import { memberOf } from '../../common/auth/company-members';
+import { isClosedOnRequest } from '../../common/auth/account-deletion';
 const DAY = 86_400_000;
 
 // GST is charged only under the 2027 prices, so a payment with tax on it names the plan Starter or Growth.
@@ -335,9 +336,9 @@ export class LifecycleOrchestratorService {
         if (paidSince) continue;
         const company = await this.prisma.company.findUnique({
           where: { id: companyId },
-          select: { isActive: true, subscriptionPlan: true, subscriptionEndsAt: true },
+          select: { isActive: true, subscriptionPlan: true, subscriptionEndsAt: true, suspendedAt: true, suspendedReason: true },
         });
-        if (!company?.isActive) continue;
+        if (!company?.isActive || isClosedOnRequest(company)) continue;
         if (company.subscriptionPlan !== SubscriptionPlan.TRIAL && company.subscriptionEndsAt && company.subscriptionEndsAt.getTime() > dayStart + 7 * DAY) continue;
         const owner = await this.resolveOwnerEmail(companyId);
         if (!owner) continue;

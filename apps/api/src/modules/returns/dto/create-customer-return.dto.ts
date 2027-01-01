@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ReturnCondition } from '@prisma/client';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 
 export class CreateCustomerReturnItemDto {
   @ApiProperty()
@@ -18,10 +18,23 @@ export class CreateCustomerReturnItemDto {
   @IsString()
   uom?: string;
 
-  @ApiProperty()
+  /** May be left out when the return names its invoice: the price the line was billed at is used. */
+  @ApiPropertyOptional()
+  @IsOptional()
   @Type(() => Number)
   @Min(0)
-  unitPrice!: number;
+  unitPrice?: number;
+
+  /**
+   * The invoice line it comes back from (GET returns/customer/returnable). When the product is on several and none is
+   * named, a price is needed (and a service still needs the line): lines at different prices share the quantity.
+   */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  billLineNo?: number;
 
   @ApiPropertyOptional({ enum: ReturnCondition, default: ReturnCondition.SELLABLE, description: 'DAMAGED goods are written off to the damaged register instead of restocked' })
   @IsOptional()

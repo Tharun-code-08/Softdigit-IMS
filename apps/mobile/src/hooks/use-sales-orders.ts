@@ -148,14 +148,16 @@ export function useConfirmSalesOrder() {
   });
 }
 
+/** Ships what is left of every line. `lines` carries the serial numbers of serial-numbered goods. */
 export function useFulfillSalesOrder() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/sales-orders/${id}/fulfill`);
+    mutationFn: async ({ id, lines }: { id: string; lines: { itemId: string; serialNumbers: string[] }[] }) => {
+      const res = await api.post(`/sales-orders/${id}/fulfill`, lines.length ? { lines } : undefined);
       return normalizeSalesOrder(unwrapData(res.data));
     },
-    onSuccess: (_data, id) => {
+    // Also after a refusal: lines are shipped one by one, so some may have gone.
+    onSettled: (_data, _error, { id }) => {
       qc.invalidateQueries({ queryKey: soKeys.lists() });
       qc.invalidateQueries({ queryKey: soKeys.detail(id) });
       qc.invalidateQueries({ queryKey: dashboardKeys.all });

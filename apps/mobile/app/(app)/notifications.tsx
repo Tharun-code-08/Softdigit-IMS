@@ -7,7 +7,7 @@ import { Badge, Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/comp
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { useDeleteNotification, useMarkAllRead, useMarkRead, useNotificationList, useUnreadCount } from '@/hooks/use-notifications';
-import { countLabel, phoneRouteFor, priorityLabel, priorityTone, type ServerNotification } from '@/lib/notification-rules';
+import { countLabel, notificationRoute, OPENS_ON_WEBSITE, priorityLabel, priorityTone, type ServerNotification } from '@/lib/notification-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate, plainCodes } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
@@ -28,8 +28,9 @@ export default function NotificationsScreen() {
 
   function open(item: ServerNotification) {
     if (!item.isRead) markRead.mutate(item.id);
-    const route = phoneRouteFor(item.deepLink);
+    const route = notificationRoute(item);
     if (route) router.push(route as Href);
+    else showToast(OPENS_ON_WEBSITE, 'info');
   }
 
   function onDelete(item: ServerNotification) {

@@ -9,6 +9,7 @@ export const KEYED_KINDS = [
   'customer',
   'product',
   'customer-return',
+  'customer-refund',
   'damage-report',
   'stock-count',
   'payment-request',

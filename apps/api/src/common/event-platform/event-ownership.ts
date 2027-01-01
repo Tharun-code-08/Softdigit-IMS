@@ -101,9 +101,9 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     producer: 'SalesQuotationsService, QuotationPortalService',
     consumers: ['crm-deal-quotations'],
     classification: EventClassification.OPERATIONAL,
-    payloadSchema: { dealId: { type: 'uuid', optional: true }, leadId: { type: 'uuid', optional: true }, quotationId: UUID, number: { type: 'string' }, status: { type: 'string' }, total: { type: 'string' } },
+    payloadSchema: { dealId: { type: 'uuid', optional: true }, leadId: { type: 'uuid', optional: true }, quotationId: UUID, number: { type: 'string' }, status: { type: 'string' }, total: { type: 'string' }, deleted: { type: 'boolean', optional: true } },
     retention: 'standard',
-    description: 'A quotation made for a CRM deal, or for a lead with no deal, was sent, answered, cancelled or turned into an order.',
+    description: 'A quotation made for a CRM deal, or for a lead with no deal, was sent, answered, cancelled, deleted as a draft or turned into an order.',
   },
   {
     eventType: 'purchase-order.created',
@@ -297,6 +297,9 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
       lotId: UUID,
+      // Optional: events queued before they were sent carry the lot alone.
+      productId: { ...UUID, optional: true },
+      productName: { type: 'string', optional: true },
       threshold: { type: 'number' },
     },
     retention: 'standard',

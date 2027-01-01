@@ -8,6 +8,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { ListFooterLoader } from '@/components/ListFooterLoader';
 import { StatusBadge } from '@/components/StatusBadge';
 import { useSalesOrdersInfinite, type SOFilters, type SalesOrderStatus } from '@/hooks/use-sales-orders';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId } from '@/lib/shop-scope';
 import { Button, EmptyState, ListRow, Screen, IconCircle } from '@/components/ui';
@@ -33,7 +34,8 @@ export default function SalesOrdersScreen() {
     [shopId, statusFilter],
   );
   const query = useSalesOrdersInfinite(filters);
-  const canCreate = hasPermission(user, 'shop:write');
+  const readOnly = useReadOnlyPlan();
+  const canCreate = !readOnly && hasPermission(user, 'shop:write');
 
   const items = useMemo(() => {
     const rows = query.data?.pages.flatMap((p) => p.items) ?? [];

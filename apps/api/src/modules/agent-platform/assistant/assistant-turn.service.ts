@@ -6,7 +6,8 @@ import { AiOrchestratorService, REPLIES, type InAppReply, type InAppStream } fro
 import type { AiAttachment } from '../ai/provider/ai-provider.interface';
 import { AssistantGuardService, GUARD_COOLDOWN_REPLY, GUARD_REFUSAL, detectInjection, normalizeUserText } from './assistant-guard';
 import { AssistantChatsService, type BegunTurn, type ChatMessageView } from './assistant-chats.service';
-import { InAppDraftsService, appSummary, type DraftCard } from './in-app-drafts.service';
+import { InAppDraftsService, appSummary, replacedNote, type DraftCard, type ReplacedDraft, type WaitingDraftRef } from './in-app-drafts.service';
+import { isPhoneAppRequest } from '@/common/context/phone-app-request';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 
 export type TurnStatus = InAppReply['status'];
@@ -20,6 +21,8 @@ export type ChatTurnReply = {
   /** The reply as saved; null when the chat was deleted while it was being answered. */
   message: ChatMessageView | null;
   draft: DraftCard | null;
+  /** The waiting draft this question's new draft dropped, if it did. */
+  replacedDraft?: ReplacedDraft;
   /** The person's monthly AI allowance after this question. */
   usage: AllowanceView;
 };
@@ -54,6 +57,11 @@ function statusOf(outcome: ChatMessageView['outcome'] | undefined): TurnStatus {
   if (outcome === 'blocked') return 'blocked';
   if (outcome === 'stopped') return 'stopped';
   return 'failure';
+}
+
+/** The reply as the chat keeps it: in the phone app it also says that an earlier draft was dropped. */
+export function savedReply(reply: string, replaced: ReplacedDraft | null): string {
+  return replaced && isPhoneAppRequest() ? [reply, replacedNote(replaced)].filter(Boolean).join('\n\n') : reply;
 }
 
 /** A question saved and ready to answer (or already answered, for a retry of a finished one). */
@@ -113,8 +121,10 @@ export class AssistantTurnService {
       };
     }
 
+    const before = await this.waitingDraft(user);
     const result = await this.answer(user, chat.id, turn.turnId, text, new Date(turn.userMessage.createdAt), [], text, stream, undefined, page);
-    const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: result.reply, outcome: outcomeOf(result.status), ...(result.instant ? { payload: { instant: true, ...(result.cacheEntryId ? { cacheEntryId: result.cacheEntryId } : {}) } } : {}) });
+    const replaced = await this.replacedDraft(before);
+    const message = await this.chats.finishTurn(user, { chatId: chat.id, turnId: turn.turnId, text: savedReply(result.reply, replaced), outcome: outcomeOf(result.status), ...(result.instant ? { payload: { instant: true, ...(result.cacheEntryId ? { cacheEntryId: result.cacheEntryId } : {}) } } : {}) });
     return {
       status: result.status,
       chat,
@@ -122,6 +132,7 @@ export class AssistantTurnService {
       userMessage: { ...turn.userMessage, outcome: outcomeOf(result.status).toLowerCase() as ChatMessageView['outcome'] },
       message,
       draft: message ? await this.drafts.pending(user, chat.id) : null,
+      ...(replaced ? { replacedDraft: replaced } : {}),
       usage: await this.allowance.view(user.id),
     };
   }
@@ -149,16 +160,36 @@ export class AssistantTurnService {
     if (turn.state === 'done') {
       return { status: statusOf(turn.reply?.outcome), chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.reply, draft: await this.drafts.pending(user, chat.id), usage: await this.allowance.view(user.id) };
     }
+    const before = await this.waitingDraft(user);
     const result = await this.answer(user, chat.id, turn.turnId, input.prompt, new Date(turn.userMessage.createdAt), input.attachments, input.note, undefined, input.note);
+    const replaced = await this.replacedDraft(before);
     const message = await this.chats.finishTurn(user, {
       chatId: chat.id,
       turnId: turn.turnId,
-      text: result.reply,
+      text: savedReply(result.reply, replaced),
       outcome: outcomeOf(result.status),
       // What was read stays with the reply, so later turns of the chat know what the photo said.
       ...(result.readings?.length ? { payload: { readings: result.readings } } : result.instant ? { payload: { instant: true, ...(result.cacheEntryId ? { cacheEntryId: result.cacheEntryId } : {}) } } : {}),
     });
-    return { status: result.status, chat, turnId: turn.turnId, userMessage: turn.userMessage, message, draft: message ? await this.drafts.pending(user, chat.id) : null, usage: await this.allowance.view(user.id) };
+    return { status: result.status, chat, turnId: turn.turnId, userMessage: turn.userMessage, message, draft: message ? await this.drafts.pending(user, chat.id) : null, ...(replaced ? { replacedDraft: replaced } : {}), usage: await this.allowance.view(user.id) };
+  }
+
+  /** The draft waiting before a question is answered. Not knowing it must not stop the answer. */
+  private async waitingDraft(user: RequestUser): Promise<WaitingDraftRef | null> {
+    try {
+      return await this.drafts.waiting(user);
+    } catch {
+      return null;
+    }
+  }
+
+  private async replacedDraft(before: WaitingDraftRef | null): Promise<ReplacedDraft | null> {
+    if (!before) return null;
+    try {
+      return await this.drafts.replacedSince(before);
+    } catch {
+      return null;
+    }
   }
 
   /** Screens the question, then asks the model with the chat's saved history. Never throws for a model failure. */

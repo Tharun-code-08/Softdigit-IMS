@@ -457,7 +457,7 @@ export class CustomerDispatchService {
           module: NotificationModule.SYSTEM,
           referenceType: 'invoice',
           referenceId: payload.invoiceId,
-          deepLink: '/invoices',
+          deepLink: `/invoices/${payload.invoiceId}`,
         },
         null,
         envelope.companyId,

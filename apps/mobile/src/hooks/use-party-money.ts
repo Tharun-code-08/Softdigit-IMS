@@ -25,11 +25,11 @@ export function usePartyFinance(type: PartyType, id: string) {
 }
 
 /** A statement for a period: opening balance, entries with a running balance, closing balance. */
-export function useStatement(type: PartyType, id: string, range: DateRange | null) {
+export function useStatement(type: PartyType, id: string, range: DateRange | null, shop: { id?: string; ready: boolean } = { ready: true }) {
   return useQuery({
-    queryKey: ['statement', type, id, range?.from, range?.to],
-    enabled: !!id && !!range,
-    queryFn: async () => toStatement(unwrapData((await api.get(statementUrl(type, id, range!))).data)),
+    queryKey: ['statement', type, id, range?.from, range?.to, shop.id],
+    enabled: !!id && !!range && shop.ready,
+    queryFn: async () => toStatement(unwrapData((await api.get(statementUrl(type, id, range!, shop.id))).data)),
   });
 }
 

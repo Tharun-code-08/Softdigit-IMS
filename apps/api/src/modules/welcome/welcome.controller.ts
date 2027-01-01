@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { OnboardingStage } from '@prisma/client';
 import type { Request } from 'express';
+import { isPhoneAppRequest } from '../../common/context/phone-app-request';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
 import { isNativeBearerRequest, NativeOrCsrfGuard } from '../../common/guards/csrf.guard';
@@ -41,7 +42,15 @@ export class WelcomeController {
   @Post('trial/start') @UseGuards(NativeOrCsrfGuard)
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
   @ApiOperation({ summary: 'Free trial: captcha and eligibility, then a code to the mobile number' })
-  startTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialStartDto) { return this.welcome.startTrial(user, dto); }
+  startTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialStartDto, @Req() req: Request) {
+    // The phone app cannot show the browser captcha (also after a Google sign-up). The signed-in token and the limits
+    // on codes (wait, per person, per number, per network, per day) are what guard the text message; browsers keep the
+    // captcha.
+    const fromPhoneApp = isPhoneAppRequest() && this.nativeBearer(req);
+    return this.welcome.startTrial(user, dto, fromPhoneApp ? { withoutCaptchaFrom: req.ip ?? 'unknown' } : {});
+  }
+
+  private nativeBearer(req: Request) { return isNativeBearerRequest(req, this.config.get<string>('REFRESH_COOKIE_NAME', 'session_id')); }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)
   @Post('trial/verify') @UseGuards(NativeOrCsrfGuard)
@@ -63,8 +72,7 @@ export class WelcomeController {
   googleTrial(@CurrentUser() user: RequestUser, @Body() dto: TrialGoogleDto, @Req() req: Request) {
     // The phone app cannot show the browser captcha. It sends no SMS here and is bounded by one
     // trial per Google account, so a native bearer request skips it; browsers keep it.
-    const native = isNativeBearerRequest(req, this.config.get<string>('REFRESH_COOKIE_NAME', 'session_id'));
-    return this.welcome.googleTrial(user, dto, this.ctx(req), { skipCaptcha: native });
+    return this.welcome.googleTrial(user, dto, this.ctx(req), { skipCaptcha: this.nativeBearer(req) });
   }
 
   @AllowDuringOnboarding(...WELCOME_STAGES)

@@ -11,6 +11,9 @@ type SupportState = {
   pending: PendingMessage[];
   /** "Talk to a person" chosen before the conversation exists: the first message then goes to a person. */
   wantPerson: boolean;
+  /** What is being written about a reply marked "Not helpful". */
+  note: { messageId: string; text: string } | null;
+  setNote: (note: { messageId: string; text: string } | null) => void;
   setDraft: (draft: string) => void;
   setPending: (update: (pending: PendingMessage[]) => PendingMessage[]) => void;
   setWantPerson: (want: boolean) => void;
@@ -21,8 +24,10 @@ export const useSupportStore = create<SupportState>((set) => ({
   draft: '',
   pending: [],
   wantPerson: false,
+  note: null,
+  setNote: (note) => set({ note }),
   setDraft: (draft) => set({ draft }),
   setPending: (update) => set((s) => ({ pending: update(s.pending) })),
   setWantPerson: (wantPerson) => set({ wantPerson }),
-  clear: () => set({ draft: '', pending: [], wantPerson: false }),
+  clear: () => set({ draft: '', pending: [], wantPerson: false, note: null }),
 }));

@@ -8,6 +8,8 @@ import { FilterChips } from '@/components/FilterChips';
 import { PdfDownloadButton } from '@/components/PdfDownloadButton';
 import { showToast } from '@/components/Toast';
 import { UnknownSavePanel } from '@/components/UnknownSavePanel';
+import { WhatsAppSend } from '@/components/WhatsAppSend';
+import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
 import { fetchPayment, postPayment, useEmailReceipt, usePaymentModes, useRefreshMoney } from '@/hooks/use-record-payment';
@@ -174,6 +176,7 @@ export default function RecordPaymentScreen() {
   if (saved) {
     const id = typeof saved.id === 'string' ? saved.id : '';
     const pdf = paymentPdfUrl(side, id);
+    const walkIn = invoice?.customer?.customerCode === WALK_IN_CUSTOMER_CODE;
     return (
       <Screen
         footer={
@@ -207,6 +210,10 @@ export default function RecordPaymentScreen() {
             />
           ) : null}
           {pdf ? <PdfDownloadButton url={pdf} filename={`${paymentNumber(saved)}.pdf`} label={side === 'customer' ? 'Share receipt PDF' : 'Share payment PDF'} /> : null}
+          {/* The customer's receipt only. A walk-in buyer with no number on the bill cannot be reached. */}
+          {side === 'customer' && id && invoice ? (
+            <WhatsAppSend kind="payment" documentId={id} customerId={walkIn ? null : (invoice.customer?.id ?? null)} walkIn={walkIn} sendable={!walkIn || !!invoice.walkInPhone} />
+          ) : null}
         </ScrollView>
       </Screen>
     );

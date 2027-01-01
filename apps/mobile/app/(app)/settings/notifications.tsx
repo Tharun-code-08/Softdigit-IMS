@@ -1,16 +1,21 @@
-import { ActivityIndicator, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, AppState, Linking, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import * as Device from 'expo-device';
+import { Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
 import { showToast } from '@/components/Toast';
 import { useNotificationPreferences, useSaveNotificationPreferences } from '@/hooks/use-notifications';
+import { registerPushToken } from '@/lib/notifications';
 import { PREFERENCE_GROUPS, type PreferenceKey } from '@/lib/notification-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing } from '@/theme';
 
 /**
- * Settings › Notifications (mobile roadmap P13): the person's settings on the server, the same ones
- * the website shows. Each switch saves at once. Approvals always notify (someone is waiting).
+ * Settings › Notifications (mobile roadmap P13): the person's settings on the server. They decide
+ * which pushes are sent; each switch saves at once. Approvals always notify (someone is waiting).
  */
 export default function NotificationPreferencesScreen() {
+  const blocked = useBlockedByPhone();
   const prefs = useNotificationPreferences();
   const save = useSaveNotificationPreferences();
 
@@ -29,10 +34,16 @@ export default function NotificationPreferencesScreen() {
   return (
     <Screen>
       <ScrollView contentContainerStyle={styles.body}>
+        {blocked ? (
+          <Card style={styles.card}>
+            <Muted>Notifications are turned off for this app in your phone’s settings.</Muted>
+            <Button label="Open phone settings" variant="secondary" size="sm" onPress={() => void Linking.openSettings()} />
+          </Card>
+        ) : null}
         <Card>
           <Row label="Push notifications on this account" hint="Alerts on your phone’s lock screen. They never show amounts or names." value={value('pushEnabled')} onChange={(v) => toggle('pushEnabled', v)} />
         </Card>
-        <Muted>Which notifications you get, in the app, on the website and as pushes. Approvals waiting for you always notify.</Muted>
+        <Muted>Which pushes you get. The list of notifications in the app still shows everything. Approvals waiting for you always notify.</Muted>
         {PREFERENCE_GROUPS.map((group) => (
           <View key={group.title} style={styles.group}>
             <Subtitle>{group.title}</Subtitle>
@@ -46,6 +57,31 @@ export default function NotificationPreferencesScreen() {
       </ScrollView>
     </Screen>
   );
+}
+
+/** Whether the phone itself keeps notifications back; looked at again on coming back to the app. */
+function useBlockedByPhone(): boolean {
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    if (!Device.isDevice) return;
+    let was = false;
+    const look = () =>
+      void Notifications.getPermissionsAsync()
+        .then((permission) => {
+          const now = permission.status !== 'granted';
+          // Allowed just now, in the phone's settings: this phone is registered for pushes.
+          if (was && !now) void registerPushToken();
+          was = now;
+          setBlocked(now);
+        })
+        .catch(() => undefined);
+    look();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') look();
+    });
+    return () => subscription.remove();
+  }, []);
+  return blocked;
 }
 
 function Row({ label, hint, value, onChange }: { label: string; hint?: string; value: boolean; onChange: (v: boolean) => void }) {

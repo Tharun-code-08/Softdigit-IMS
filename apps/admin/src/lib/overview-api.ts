@@ -69,6 +69,7 @@ export type TodayList = {
   failedPayments: { id: string; companyId: string | null; companyName: string; plan: string; amountPaise: number; reason: string; at: string }[];
   leadFollowUps: { id: string; businessName: string; name: string; status: string; followUpOn: string }[];
   numberRequests: { id: string; phone: string; at: string }[];
+  accountDeletions: { id: string; scope: string; at: string; dueAt: string }[];
   overdueSupport: { id: string; subject: string | null; dueAt: string | null; companyId: string | null }[];
   newlyAtRisk: { companyId: string; companyName: string; since: string; reason: string }[];
 };

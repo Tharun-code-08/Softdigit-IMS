@@ -1,6 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bullmq';
+import { isClosedOnRequest } from '../../common/auth/account-deletion';
 import { MailService } from '../../common/mail/mail.service';
 import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-flags.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -86,6 +87,8 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
         paidActivatedAt: true,
         createdAt: true,
         platformMarketingOptOut: true,
+        suspendedAt: true,
+        suspendedReason: true,
       },
     });
 
@@ -97,7 +100,8 @@ export class SubscriptionLifecycleProcessor extends WorkerHost {
     });
     const snapshotOf = new Map(snapshots.map((snapshot) => [snapshot.companyId, snapshot]));
 
-    for (const company of companies) {
+    // A workspace its owner closed (account deletion) is not written to about its plan.
+    for (const company of companies.filter((c) => !isClosedOnRequest(c))) {
       let keys: string[];
       let owner: { email: string; companyName: string } | null;
       try {

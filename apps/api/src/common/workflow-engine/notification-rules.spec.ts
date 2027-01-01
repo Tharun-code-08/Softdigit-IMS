@@ -20,3 +20,27 @@ describe('notification rules: approval titles', () => {
     expect(NOTIFICATION_RULES['approval.approved'].build({}).title).toBe('Approved: request');
   });
 });
+
+describe('notification rules: lot notices', () => {
+  const lot = { lotId: '11111111-1111-4111-8111-111111111111', lotNumber: 'L-7', productName: 'Coconut oil', daysLeft: 3 };
+  const productId = '22222222-2222-4222-8222-222222222222';
+  const RULES = ['inventory-lot.expiring', 'inventory-lot.expiring-critical', 'inventory-lot.expired'];
+
+  it('refer to the product, so a tap can open it', () => {
+    for (const event of RULES) {
+      const built = NOTIFICATION_RULES[event].build({ ...lot, productId });
+      expect(built).toMatchObject({ referenceType: 'product', referenceId: productId });
+      expect(built.message).toContain('Coconut oil');
+      expect(built.deepLink).toBeUndefined();
+    }
+  });
+
+  it('refer to nothing when an event was queued without the product', () => {
+    for (const event of RULES) {
+      const built = NOTIFICATION_RULES[event].build(lot);
+      expect(built.referenceType).toBeUndefined();
+      expect(built.referenceId).toBeUndefined();
+    }
+    expect(NOTIFICATION_RULES['inventory-lot.expired'].build({ lotId: lot.lotId }).message).toBe('An inventory lot has expired and was auto-blocked.');
+  });
+});

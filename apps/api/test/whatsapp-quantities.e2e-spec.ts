@@ -115,7 +115,10 @@ describeDb('WhatsApp: what is saved (e2e)', () => {
   }
 
   it('a customer return of 2 boxes is 24 pieces, at the price of a piece', async () => {
-    await shop.call('draft_sales_document_from_message', { action: 'customer_return', customer: 'Asha Stores', lines: [{ name: 'Biscuit', quantity: 2, unit: 'Box', rate: 180 }] });
+    const { task } = await shop.call('draft_sales_document_from_message', { action: 'customer_return', customer: 'Asha Stores', lines: [{ name: 'Biscuit', quantity: 2, unit: 'Box', rate: 180 }] });
+    // Nothing of theirs is billed, so the owner says it comes back without a bill.
+    expect(task?.summary).toContain('without a bill');
+    await shop.call('edit_draft', { edits: [{ op: 'header', field: 'document', value: 'No bill' }] });
     await approve(undefined, '');
     const row = (await asSystem(() => shop.prisma.customerReturnItem.findFirstOrThrow({ where: { productId: shop.id('BIS01') } })));
     expect([Number(row.quantity), Number(row.unitPrice)]).toEqual([24, 15]);

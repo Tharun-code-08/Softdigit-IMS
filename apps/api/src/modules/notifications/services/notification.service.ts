@@ -3,9 +3,14 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { CreateNotificationDto, NotificationFilterDto } from '../dto';
 import { MembershipStatus, Notification, NotificationStatus, RoleName } from '@prisma/client';
 import { memberOf } from '../../../common/auth/company-members';
+import { isPhoneAppRequest } from '../../../common/context/phone-app-request';
 import { PushService } from '../push/push.service';
+import { NOT_IN_PHONE_APP } from '../push/push-text';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** What the phone app is not shown, counted or asked to mark read. Nothing is left out for anybody else. */
+const forThisApp = () => (isPhoneAppRequest() ? { AND: [{ type: { notIn: [...NOT_IN_PHONE_APP] } }] } : {});
 
 @Injectable()
 export class NotificationService {
@@ -98,6 +103,8 @@ export class NotificationService {
       companyId,
       // delete() soft-deletes by status; deleted rows must not be listed.
       status: { not: NotificationStatus.DELETED },
+      // Beside the type filter and the expiry rule below, not in their place.
+      ...forThisApp(),
     };
 
     if (filter.isRead !== undefined) {
@@ -169,6 +176,8 @@ export class NotificationService {
         userId,
         companyId,
         isRead: false,
+        // What the phone does not show stays unread for the website and the HR app.
+        ...forThisApp(),
       },
       data: {
         isRead: true,
@@ -236,6 +245,7 @@ export class NotificationService {
         isRead: false,
         status: { not: NotificationStatus.DELETED },
         OR: [{ expiresAt: { gt: new Date() } }, { expiresAt: null }],
+        ...forThisApp(),
       },
     });
   }

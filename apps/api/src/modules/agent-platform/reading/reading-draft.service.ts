@@ -55,6 +55,7 @@ import { ReadingStoreService } from './reading-store.service';
 import { matchParty, normalizeName } from '@/common/matching/name-matching';
 import { ToolRefusal } from '../ai/tools/tool-refusal';
 import { stockUnitWord } from '@/modules/units/unit-words';
+import { withRecordFields } from './record-fields';
 import { UNIT_FACTS } from '@/modules/units/stock-unit';
 import { settleUnits, settlesUnits, stockQuantity } from './draft-units';
 
@@ -340,6 +341,8 @@ export class ReadingDraftService implements OnModuleInit {
         requiredModule: MODULE_OF[action],
         version: 1,
         confirmationRequired: true,
+        // Both replace figures across many products at once.
+        phoneConfirm: true,
         costLevel: 'low',
         auditRequired: true,
         handler: (ctx, input) => this.draftFromTool(ctx, input, action),
@@ -368,6 +371,8 @@ export class ReadingDraftService implements OnModuleInit {
         requiredModule: MODULE_OF[kind.action],
         version: 1,
         confirmationRequired: true,
+        // A supplier bill receives the goods and records money owed in one approval.
+        phoneConfirm: kind.action === 'supplier_bill',
         costLevel: 'low',
         auditRequired: true,
         handler: (ctx, input) => this.draftFromTool(ctx, input, kind.action),
@@ -609,7 +614,7 @@ export class ReadingDraftService implements OnModuleInit {
       run: async (user, payload, task, step, earlier) => {
         const draft = payload as unknown as ReadingDraft;
         await this.subscriptions.assertTrialDocumentCap(user.companyId, 'sales_orders');
-        return this.salesOrders.create(user, {
+        return this.salesOrders.create(user, withRecordFields(draft.recordFields, 'sales', {
           shopId: draft.shop.id,
           orderDate: draft.poDate,
           customerId: (earlier[STEP_CUSTOMER] as CreatedCustomer).customerId,
@@ -617,7 +622,7 @@ export class ReadingDraftService implements OnModuleInit {
           ...(draft.remarks ? { remarks: draft.remarks } : {}),
           items: saleItems(draft, earlier[STEP_PRODUCTS] as CreatedProducts | undefined),
           idempotencyKey: `agent-task:${task.id}:${step.order}`,
-        } as never);
+        }) as never);
       },
       verify: (result) => {
         const so = result as { id?: string; soNumber?: string };
@@ -690,14 +695,14 @@ export class ReadingDraftService implements OnModuleInit {
         if (!issueType) throw new Error('The purpose of the goods issue was not chosen');
         const created = (await this.goodsIssues.create(
           user,
-          {
+          withRecordFields(draft.recordFields, 'goods-issues', {
             giDate: draft.poDate,
             shopId: draft.shop.id,
             issueType,
             ...(issueType === 'Others' || issueType === 'Usage' ? { otherReason: draft.remarks ?? `From photo reading #${draft.readingNumber}` } : {}),
             remarks: draft.remarks ?? `From photo reading #${draft.readingNumber}`,
             items: activeLines(draft).map((l) => ({ productId: l.productId!, quantity: l.issue?.quantity ?? l.quantity!, uom: l.issue?.unit ?? l.unit ?? '' })),
-          },
+          }),
           key,
         )) as { id?: string; status?: string };
         if (!created?.id) throw new Error('Goods issue creation returned an unexpected result shape');
@@ -950,8 +955,10 @@ export class ReadingDraftService implements OnModuleInit {
   /** The supplier on file a name means, however it is written ("Kumar Agency", "kumar", with an address behind it); null when none or several fit. */
   private async supplierNamed(companyId: string, name: string): Promise<{ id: string; name: string } | null> {
     const rows = await this.prisma.supplier.findMany({ where: { companyId, isActive: true }, select: { id: true, supplierName: true, taxId: true, phone: true }, take: 20_000 });
-    const match = matchParty({ name, gstin: null, phone: null }, rows.map((r) => ({ id: r.id, name: r.supplierName, gstin: r.taxId, phone: r.phone })));
-    const row = rows.find((r) => r.id === (match.id ?? match.onlyFit));
+    // The one written exactly so comes first: two spellings close to each other would otherwise tie and neither be taken.
+    const exact = rows.filter((r) => r.supplierName.trim().toLowerCase() === name.trim().toLowerCase());
+    const match = exact.length === 1 ? null : matchParty({ name, gstin: null, phone: null }, rows.map((r) => ({ id: r.id, name: r.supplierName, gstin: r.taxId, phone: r.phone })));
+    const row = match ? rows.find((r) => r.id === (match.id ?? match.onlyFit)) : exact[0];
     return row ? { id: row.id, name: row.supplierName } : null;
   }
 
@@ -971,12 +978,12 @@ export class ReadingDraftService implements OnModuleInit {
     if (!(await this.mayAddSuppliers(user, draft.shop.id))) throw new ForbiddenException('You may not add suppliers.');
     const existing = await this.prisma.supplier.findFirst({ where: { companyId: user.companyId!, isActive: true, supplierName: { equals: name, mode: 'insensitive' } }, select: { id: true } });
     if (existing) return { supplierId: existing.id, name, created: false };
-    const made = (await this.suppliers.create(user, {
+    const made = (await this.suppliers.create(user, withRecordFields(draft.recordFields, 'suppliers', {
       supplierName: name.slice(0, 150),
       ...(draft.supplier.gstin ? { taxId: draft.supplier.gstin } : {}),
       ...(draft.supplier.phone ? { phone: draft.supplier.phone } : {}),
       idempotencyKey: key,
-    } as never)) as { id: string };
+    }) as never)) as { id: string };
     return { supplierId: made.id, name, created: true };
   }
 
@@ -988,12 +995,12 @@ export class ReadingDraftService implements OnModuleInit {
     // Someone may have added them since the draft was made (or an earlier attempt did).
     const existing = await this.prisma.customer.findFirst({ where: { shopId: draft.shop.id, isActive: true, customerName: { equals: name, mode: 'insensitive' } }, select: { id: true } });
     if (existing) return { customerId: existing.id, name, created: false };
-    const made = (await this.customers.create(user, {
+    const made = (await this.customers.create(user, withRecordFields(draft.recordFields, 'customers', {
       shopId: draft.shop.id,
       customerName: name,
       ...(party!.phone ? { phone: party!.phone } : {}),
       ...(party!.gstin ? { taxId: party!.gstin } : {}),
-    } as never)) as { id: string };
+    }) as never)) as { id: string };
     return { customerId: made.id, name, created: true };
   }
 
@@ -1144,7 +1151,8 @@ export class ReadingDraftService implements OnModuleInit {
     }
     const next = applyDraftEdits(draft, edits, businessToday());
     await this.settle(next);
-    if (edits.some((e) => e.op === 'use_product') || next.action === 'goods_issue') await this.annotate(next);
+    // A goods issue and a stock return are checked again after every change: what is posted is worked out from these.
+    if (edits.some((e) => e.op === 'use_product') || next.action === 'goods_issue' || next.action === 'gi_return') await this.annotate(next);
     await this.annotateSupplier(user, next);
     // What can be chosen depends on the party and the lines, which may just have changed.
     await this.documents.annotate(user, next);
@@ -1175,9 +1183,12 @@ export class ReadingDraftService implements OnModuleInit {
       openingStock: draft.action === 'add_products' && draft.openingStock ? (l.quantity ?? 0) : 0,
       minStockLevel: 0,
       shopNumber: draft.shop.number,
+      ...draft.recordFields?.products?.values,
+      ...draft.recordFields?.products?.lines?.[l.index],
     }));
     // All or nothing: a list of products is never half added.
-    const result = await this.products.bulkUpsert(user, { rows } as unknown as BulkProductUpsertDto, { atomic: true });
+    const own = draft.recordFields?.products?.customFields;
+    const result = await this.products.bulkUpsert(user, { rows } as unknown as BulkProductUpsertDto, { atomic: true, ...(own ? { newCustomFields: own } : {}) });
     const created = result.results.map((r, i) => ({ index: lines[i]!.index, productId: r.productId ?? '', productCode: r.productCode }));
     return { created };
   }
@@ -1194,7 +1205,7 @@ export class ReadingDraftService implements OnModuleInit {
     if (!items.length) throw new NotFoundException('There are no lines to order');
     const supplierId = supplier?.supplierId ?? draft.supplier.id ?? undefined;
     const { remarks, descriptions } = await this.purchaseOrderDocument(user, draft, items, supplierId);
-    return this.purchaseOrders.create(user, {
+    return this.purchaseOrders.create(user, withRecordFields(draft.recordFields, 'purchase-orders', {
       shopId: draft.shop.id,
       poDate: draft.poDate,
       supplier: draft.supplier.name ?? '',
@@ -1204,7 +1215,7 @@ export class ReadingDraftService implements OnModuleInit {
       items: items.map((item) => ({ ...item, ...(descriptions.get(item.productId) ?? {}) })),
       // Deterministic per step: a retry after a failure returns the order already made instead of a second one.
       idempotencyKey: `agent-task:${task.id}:${order}`,
-    } as never);
+    }) as never);
   }
 
   /**

@@ -1,4 +1,6 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api, refreshSessionOnce } from '@/api/client';
+import { BUSINESS_PENDING_KEY } from '@/lib/business-details';
 import { unwrapData } from '@/lib/envelope';
 import { useAuthStore } from '@/store/authStore';
 import type { WelcomeAnswers, WelcomePlan } from '@/lib/welcome-rules';
@@ -30,6 +32,34 @@ export async function startTrialWithVerifiedNumber(marketingOptIn: boolean, agre
 export async function startTrialWithGoogle(marketingOptIn: boolean): Promise<void> {
   await api.post('/welcome/trial/google', { agreedToTerms: true, marketingOptIn });
   await refreshStage();
+}
+
+/** Sends a text-message code to the number that will prove the free trial. */
+export async function sendTrialCode(mobile: string): Promise<{ phoneMasked: string; testMode: boolean }> {
+  const data = unwrapData<{ phoneMasked?: string; testMode?: boolean }>((await api.post('/welcome/trial/start', { mobile })).data);
+  return { phoneMasked: data?.phoneMasked ?? '', testMode: data?.testMode === true };
+}
+
+/** Starts the free trial with that code. */
+export async function verifyTrialCode(mobile: string, code: string): Promise<void> {
+  await api.post('/welcome/trial/verify', { mobile, code, agreedToTerms: true, marketingOptIn: false });
+  await refreshStage();
+}
+
+/** A trial just started: the business details are asked for once the sign-up is done. */
+export async function markBusinessPending(): Promise<void> {
+  const companyId = useAuthStore.getState().user?.companyId;
+  if (companyId) await AsyncStorage.setItem(BUSINESS_PENDING_KEY, companyId).catch(() => undefined);
+}
+
+/** The workspace whose business details are still to be asked for, or null. */
+export async function businessPending(): Promise<string | null> {
+  return AsyncStorage.getItem(BUSINESS_PENDING_KEY).catch(() => null);
+}
+
+/** Asked and answered, or skipped. */
+export async function clearBusinessPending(): Promise<void> {
+  await AsyncStorage.removeItem(BUSINESS_PENDING_KEY).catch(() => undefined);
 }
 
 /** Picks up the stage the server now holds (a refresh returns the person's current stage). */

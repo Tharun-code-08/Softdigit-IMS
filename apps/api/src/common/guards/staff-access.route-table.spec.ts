@@ -11,6 +11,10 @@ import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
  * Opening another route to them is a security decision: add it here on purpose.
  */
 const OPEN_TO_STAFF = [
+  // Their own account: asking for it to be deleted, and taking that back.
+  'AccountDeletionController.cancel',
+  'AccountDeletionController.describe',
+  'AccountDeletionController.request',
   'AuthController.logout',
   'AuthController.me',
   'AuthController.mobileLogout',
