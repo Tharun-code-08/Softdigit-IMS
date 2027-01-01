@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { router, type Href } from 'expo-router';
 import { ScrollView, StyleSheet, Text } from 'react-native';
+import { refreshSessionOnce } from '@/api/client';
 import { Button, EmptyState, Screen, colors } from '@/components/ui';
 import { describeError } from '@/lib/errors';
 import { logoutSession, switchWorkspace } from '@/lib/session';
@@ -16,12 +17,17 @@ const TEXT = {
   failed: 'Could not switch workspace.',
 };
 
-/** Shown instead of the app to a login the server keeps to HR. */
+/** Shown instead of the app to a staff login, which belongs in the separate HR app. */
 export function HrOnlyScreen() {
   const user = useAuthStore((s) => s.user);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const others = (user?.workspaces ?? []).filter((w) => w.companyId !== user?.companyId);
+  // The role changed while the person was signed in: ask who they are now, as they may work for HR.
+  const outdated = user?.role !== 'STAFF';
+  useEffect(() => {
+    if (outdated) void refreshSessionOnce().catch(() => undefined);
+  }, [outdated]);
 
   async function open(companyId: string) {
     setBusy(true);

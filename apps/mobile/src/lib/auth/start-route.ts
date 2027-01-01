@@ -4,11 +4,14 @@
  * must set up two-step first) and refuses everything else until then. "About you" and the plan
  * (with the free trial) are in the app (P6); any other stage (two-step set-up until P12) opens
  * a "finish setting up" screen.
+ * Somebody who works only for HR goes straight to HR.
  */
-export type SetupRoute = '/welcome/about' | '/welcome/plan' | '/security-setup' | '/finish-setup';
-export type StartRoute = '/(auth)/sign-in' | '/(app)/(tabs)' | SetupRoute;
+import { worksOnlyForHr } from '@/lib/hr/who';
 
-export type StartUser = { onboardingStage?: string | null } | null | undefined;
+export type SetupRoute = '/welcome/about' | '/welcome/plan' | '/security-setup' | '/finish-setup';
+export type StartRoute = '/(auth)/sign-in' | '/(app)/(tabs)' | '/(app)/hr' | SetupRoute;
+
+export type StartUser = { onboardingStage?: string | null; role?: string; isHr?: boolean } | null | undefined;
 
 /** True when the person still has a set-up step before they can use the workspace. */
 export function needsSetup(user: StartUser): boolean {
@@ -27,7 +30,8 @@ export function setupRoute(stage: string | null | undefined): SetupRoute {
 
 export function startRoute(accessToken: string | null | undefined, user: StartUser): StartRoute {
   if (!accessToken || !user) return '/(auth)/sign-in';
-  return needsSetup(user) ? setupRoute(user.onboardingStage) : '/(app)/(tabs)';
+  if (needsSetup(user)) return setupRoute(user.onboardingStage);
+  return worksOnlyForHr(user) ? '/(app)/hr' : '/(app)/(tabs)';
 }
 
 export type SetupCopy = { title: string; message: string };

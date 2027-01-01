@@ -3,6 +3,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { bootstrapSession } from '@/lib/session';
+import { isKeptOnPhone } from '@/lib/persisted-keys';
 import { asyncStoragePersister, OFFLINE_KEPT_MS, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
 // expo-router 56 has its own copy of the navigation theme (it no longer works with @react-navigation).
@@ -41,10 +42,6 @@ const navigationTheme: Theme = {
   },
 };
 
-// mobile-config is saved too, so module access is known when the app starts offline; storage locations, because a
-// goods receipt made offline needs one on every line.
-const PERSISTED_KEYS = ['dashboard', 'products', 'alerts', 'shops', 'storage-locations', 'mobile-config'];
-
 export default function RootLayout() {
   const [booting, setBooting] = useState(true);
   const initialized = useAuthStore((s) => s.initialized);
@@ -79,12 +76,11 @@ export default function RootLayout() {
         // Without this the saved copy is thrown away after a day.
         maxAge: OFFLINE_KEPT_MS,
         dehydrateOptions: {
-          shouldDehydrateQuery: (query) => {
-            const key = query.queryKey[0];
-            // Keep data from an earlier success even if the latest refetch failed
-            // (offline), or one failed refetch would wipe the saved copy.
-            return query.state.data !== undefined && PERSISTED_KEYS.includes(key as string);
-          },
+          // Keep data from an earlier success even if the latest refetch failed
+          // (offline), or one failed refetch would wipe the saved copy.
+          shouldDehydrateQuery: (query) => query.state.data !== undefined && isKeptOnPhone(query.queryKey),
+          // No change is kept to be sent later: lib/warehouse-queue is the only queue.
+          shouldDehydrateMutation: () => false,
         },
       }}
     >

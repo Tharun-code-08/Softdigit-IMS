@@ -8,6 +8,7 @@ import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle, colors }
 import { confirmTyped, requestedWords, toDeletionStatus, type DeletionStatus } from '@/lib/account-deletion';
 import { unwrapData } from '@/lib/envelope';
 import { describeError } from '@/lib/errors';
+import { keptToHrApp } from '@/lib/hr/who';
 import { spacing, typography } from '@/theme';
 import { useAuthStore } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
@@ -42,7 +43,7 @@ export function AccountDeletion() {
   const query = useQuery({ queryKey: KEY, queryFn: fetchStatus, staleTime: 0, gcTime: 0 });
   const user = useAuthStore((s) => s.user);
   const staffCompanyId = useAccessStore((s) => s.staffCompanyId);
-  const keptToHr = user?.role === 'STAFF' || (!!user?.companyId && staffCompanyId === user.companyId);
+  const keptToHr = keptToHrApp(user, staffCompanyId);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +63,7 @@ export function AccountDeletion() {
     );
   }
   const status = query.data;
-  // Closing a workspace asks "Confirm it's you", which a login kept to HR cannot do.
+  // Closing a workspace asks "Confirm it's you", which a login kept to the HR app cannot do.
   const fromOwn = keptToHr && status.stepUpRequired;
 
   /** Sends, then reads what now stands: an answer that did not come back may still have counted. */

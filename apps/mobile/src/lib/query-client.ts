@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QUERY_STALE_TIME } from '@/lib/constants';
+import { hrKeys } from '@/lib/hr/hr-keys';
 
 /**
  * How long the copy kept on the phone lasts, so that receiving still works after days with no signal. The same
@@ -18,6 +19,10 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+/** HR is not kept for days: what no page shows any more leaves the memory after a few minutes. */
+const HR_KEPT_MS = 5 * 60_000;
+queryClient.setQueryDefaults(hrKeys.all, { gcTime: HR_KEPT_MS });
 
 export const asyncStoragePersister = createAsyncStoragePersister({
   storage: AsyncStorage,

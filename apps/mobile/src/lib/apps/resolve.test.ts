@@ -43,6 +43,24 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect(usableApps({ apps: [] })).toEqual(['inventory']);
   });
 
+  it('offers HR to who finds a page of it here', () => {
+    const config = { apps: [{ id: 'inventory', usable: true }, { id: 'hr', usable: true }], modules: { employees: { usable: true } } };
+    const person = (can: string[], phoneOff: string[] = []) => ({ visible: (l: PhoneLink) => linkVisible(l, { config, can: (p) => can.includes(p), phoneOff }) });
+    expect(usableApps(config, person(['employee:read', 'employee:write']))).toEqual(['inventory', 'hr']);
+    // Somebody who only reads staff records has those on the website.
+    expect(usableApps(config, person(['employee:read', 'payroll:read']))).toEqual(['inventory']);
+    expect(usableApps(config, person(['employee:write'], ['hr']))).toEqual(['inventory']);
+    expect(usableApps({ ...config, apps: [{ id: 'hr', usable: false }, { id: 'inventory', usable: true }] }, person(['employee:write']))).toEqual(['inventory']);
+  });
+
+  it('gives somebody who works only for HR that and nothing else, whatever the server counts as usable', () => {
+    const config = { apps: [{ id: 'inventory', usable: true }, { id: 'hr', usable: true }] };
+    for (const answer of [config, null, { apps: [] }]) expect(usableApps(answer, { hrAlone: true })).toEqual(['hr']);
+    expect(redirectFrom('inventory', ['hr'])).toBe('hr');
+    expect(otherApps('hr', ['hr'])).toEqual([]);
+    expect(startApp('inventory', ['hr'])).toBe('hr');
+  });
+
   it('opens the app last used on this phone, else Inventory, else the only one', () => {
     expect(startApp('accounting', ['inventory', 'accounting'])).toBe('accounting');
     expect(startApp(null, ['inventory', 'accounting'])).toBe('inventory');
@@ -61,6 +79,9 @@ describe('App switcher on the phone (mobile 2.1)', () => {
   it('shows the switcher only when there is another app', () => {
     expect(otherApps('inventory', ['inventory', 'accounting'])).toEqual(['accounting']);
     expect(otherApps('inventory', ['inventory'])).toEqual([]);
+    // No settings yet, and none saved: nobody is left in HR or Accounting without a way out.
+    expect(otherApps('hr', usableApps(null))).toEqual(['inventory']);
+    expect(otherApps('inventory', usableApps(null))).toEqual([]);
   });
 
   it('keeps customer bills in Accounting only, as on the website', () => {

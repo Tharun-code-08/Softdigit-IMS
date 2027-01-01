@@ -18,6 +18,7 @@ import { sectionRootOptions } from '@/components/HeaderButtons';
 import { needsSetup, setupRoute } from '@/lib/auth/start-route';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
+import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
 
 /** What runs while someone is signed in, outside the page gates. */
 function SignedInJobs() {
@@ -26,6 +27,14 @@ function SignedInJobs() {
   useAppLockNotices();
   useAddNumberPrompt();
   useQueuedDocumentSync();
+  return null;
+}
+
+/** The same for somebody who works only for HR: no stock, no documents to send later, and no number to sign in with. */
+function HrAloneJobs() {
+  useNotificationSetup();
+  useNotificationListener();
+  useAppLockNotices();
   return null;
 }
 
@@ -66,18 +75,20 @@ export default function AppLayout() {
   if (needsSetup(user)) {
     return <Redirect href={setupRoute(user?.onboardingStage) as Href} />;
   }
-  // A login kept to HR: the server refuses everything here, so no page is shown.
-  if (user?.role === 'STAFF' || (!!user?.companyId && staffCompanyId === user.companyId)) {
+  // A staff login: the server refuses everything here, so no page is shown.
+  if (keptToHrApp(user, staffCompanyId)) {
     return <HrOnlyScreen />;
   }
+  const hrAlone = worksOnlyForHr(user);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ErrorBoundary>
         <>
-          <SignedInJobs />
+          {hrAlone ? <HrAloneJobs /> : <SignedInJobs />}
           {/* Navigation lives in the bottom tabs and the More tab; sections push onto this stack. Every
-              page is checked as it opens (module, phone switches), however the person got there. */}
+              page is checked as it opens (who works only for HR, module, phone switches), however the
+              person got there. */}
           {/* Keyed by the company: after a switch no screen keeps what was typed in the other one. */}
           <Stack key={user?.companyId ?? 'none'} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} screenLayout={gateScreenLayout}>
             <Stack.Screen name="(tabs)" options={{ title: 'Home' }} />
@@ -91,7 +102,7 @@ export default function AppLayout() {
             <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
           </Stack>
           <OfflineBanner />
-          <ServiceNoticeBanner />
+          {hrAlone ? null : <ServiceNoticeBanner />}
           <ReadOnlyBanner />
         </>
       </ErrorBoundary>

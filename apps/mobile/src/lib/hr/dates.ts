@@ -1,0 +1,38 @@
+/** Dates travel as `YYYY-MM-DD`. They are calendar days, so no time zone is involved. The website's features/hr/data/dates. */
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const parse = (iso: string) => new Date(`${iso}T00:00:00Z`);
+
+export const monthName = (month: number) => MONTHS[month - 1];
+
+/** 23 Dec 2026 */
+export function formatDate(iso: string): string {
+  const date = parse(iso);
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()].slice(0, 3)} ${date.getUTCFullYear()}`;
+}
+/** Wed 23 Dec 2026 */
+export const formatDay = (iso: string) => `${DAYS[parse(iso).getUTCDay()].slice(0, 3)} ${formatDate(iso)}`;
+/** Wed 23 Dec */
+export const formatDayShort = (iso: string) => formatDay(iso).slice(0, -5);
+
+export function addDays(iso: string, days: number): string {
+  const date = parse(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+export const weekdayOf = (iso: string) => parse(iso).getUTCDay();
+
+/** 24 to 26 Dec, or 31 Dec for one day. */
+export function formatRange(from: string, to: string): string {
+  const end = formatDate(to).slice(0, -5);
+  if (from === to) return end;
+  return from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8))} to ${end}` : `${formatDate(from).slice(0, -5)} to ${end}`;
+}
+
+/** 1 h 30 min */
+export function formatLength(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours} h` : '', rest ? `${rest} min` : ''].filter(Boolean).join(' ') || '0 min';
+}

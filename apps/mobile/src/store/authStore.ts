@@ -22,6 +22,8 @@ export type AuthUser = {
   role: string;
   shopId: string | null;
   permissions: string[];
+  /** Works for HR in this workspace, beside the role; with the role STAFF for HR alone (lib/hr/who). Absent for everybody else. */
+  isHr?: boolean;
   shop?: AuthShop | null;
   avatarUrl?: string | null;
   companyId?: string | null;

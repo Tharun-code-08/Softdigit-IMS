@@ -1,5 +1,6 @@
 import { AuditAction, ChannelLinkStatus, ChatChannel, MembershipStatus, type Prisma, type Role, RoleName, type Shop } from '@prisma/client';
 import { NO_HR_MARKS, NOT_FOR_HR } from '../../common/auth/hr-marks';
+import { HrDoor } from '../../common/auth/hr-door.service';
 import { HrOffice, worksForHr } from '../../common/auth/hr-office.service';
 import { assertNotHiddenLogin } from '../../common/auth/hidden-pay';
 import { assertMayTouchLogin, lockPlace, payLoginRefusal, placeIn, seesPayIn } from '../../common/auth/pay-logins';
@@ -74,6 +75,7 @@ export class UsersService {
     private readonly hrOffice: HrOffice,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly accountEmails?: AccountEmailsService,
+    private readonly hrDoor?: HrDoor,
   ) {}
 
   /**
@@ -261,6 +263,7 @@ export class UsersService {
    * company's override and never touch the shared row.
    */
   async updateRolePermissions(actor: RequestUser, roleName: string, permissions: string[]) {
+    await this.hrDoor?.assertMayAddWayIn(actor);
     // roles:manage is checked by the controller. Someone who is not an org admin may
     // only grant permissions they hold themselves, so the permission cannot escalate (S8b).
     if (!this.isOrgAdmin(actor)) {
@@ -334,6 +337,7 @@ export class UsersService {
   }
 
   async create(actor: RequestUser, dto: CreateUserDto) {
+    await this.hrDoor?.assertMayAddWayIn(actor);
     const resolvedShopId = this.resolveShopForActor(actor, dto.shopId);
     dto = { ...dto, shopId: resolvedShopId };
 
@@ -402,6 +406,7 @@ export class UsersService {
   }
 
   async invite(actor: RequestUser, dto: InviteUserDto) {
+    await this.hrDoor?.assertMayAddWayIn(actor);
     const email = dto.email.toLowerCase().trim();
     assertNotPlatformAdminEmail(email, this.config);
     const inviter = await this.prisma.user.findUnique({ where: { id: actor.id }, select: { name: true, email: true } });
@@ -648,7 +653,10 @@ export class UsersService {
     if (reopens) await assertMayTouchLogin(this.prisma, actor, id);
     const changesRole = !!resolvedRoleId && resolvedRoleId !== existing.roleId;
     const changesEmail = !!dto.email && dto.email.toLowerCase().trim() !== existing.email.toLowerCase().trim();
-    if (changesRole || changesEmail || dto.password || reopens) await this.assertNotOwnOtherLogin(actor, id);
+    if (changesRole || changesEmail || dto.password || reopens) {
+      await this.hrDoor?.assertMayAddWayIn(actor);
+      await this.assertNotOwnOtherLogin(actor, id);
+    }
     if (changesRole || dto.isActive === false) {
       await this.assertNotLastOwner(actor.companyId, existing);
     }
@@ -705,6 +713,11 @@ export class UsersService {
         if (newRole && existing.role.name === RoleName.STAFF) {
           await this.subscriptions.assertUserLimit(actor.companyId, tx, newRole);
           await endHrCodeSessions(tx, id);
+          // Without an email, two-step was set up from the number alone: an Owner sets it up anew.
+          if (newRole === RoleName.OWNER && !hasRealEmail(existing.email)) {
+            await tx.user.update({ where: { id }, data: { mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaOwnSince: null, mfaSecretEncrypted: null } });
+            await tx.userBackupCode.deleteMany({ where: { userId: id } });
+          }
         }
         // Role and home shop are per company: write this company's membership.
         if (resolvedRoleId || dto.shopId !== undefined) {

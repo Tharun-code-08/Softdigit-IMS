@@ -262,6 +262,18 @@ describe('HR pages: two-step and fresh code (e2e)', () => {
     await call(samePhone, 'get', '/products', 200);
     // Nor does that sign-in set up the stronger way by itself.
     expect(await call(samePhone, 'post', '/auth/mfa/settings/enroll/start', 403, {})).toMatchObject({ code: 'SIGN_IN_OTHER_WAY' });
+    // Nor does it give a login a password, an email or a role, its own or a new one. Other changes go through.
+    const other = { code: 'SIGN_IN_OTHER_WAY' };
+    const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } });
+    const email = `door-${randomUUID().slice(0, 8)}@e2e.local`;
+    expect(await call(samePhone, 'patch', `/users/${owner.user.id}`, 403, { password: 'Another-pass-2027!' })).toMatchObject(other);
+    expect(await call(samePhone, 'patch', `/users/${owner.user.id}`, 403, { email })).toMatchObject(other);
+    expect(await call(samePhone, 'post', '/users', 403, { name: 'New login', email, password: 'Another-pass-2027!', roleId, shopId: owner.shopId })).toMatchObject(other);
+    expect(await call(samePhone, 'post', '/users/invite', 403, { email, roleId, shopId: owner.shopId })).toMatchObject(other);
+    const seller = await colleague(RoleName.SALES, {});
+    expect(await call(samePhone, 'patch', `/users/${seller.id}`, 403, { roleId })).toMatchObject(other);
+    expect(await call(samePhone, 'patch', '/users/roles/SALES/permissions', 403, { permissions: ['product:read'] })).toMatchObject(other);
+    await call(samePhone, 'patch', `/users/${seller.id}`, 200, { name: 'Same seller' });
     await call(open, 'post', '/auth/mfa/settings/enroll/start', 400, {});
     // The same when the last step leaves out which app it is.
     await prisma.phoneVerification.updateMany({ data: { sentAt: minutesAgo(2) }, where: { userId: owner.user.id } });
@@ -273,6 +285,7 @@ describe('HR pages: two-step and fresh code (e2e)', () => {
     // A sign-in from before, which names no second step, and the HR app.
     const older = await signInQuietly(owner.user.id, { client: 'mobile-app', deviceId: 'device-door-older' });
     expect(await call(older, 'get', '/employees', 403)).toMatchObject({ code: 'HR_SIGN_IN_AGAIN' });
+    expect(await call(older, 'patch', `/users/${owner.user.id}`, 403, { password: 'Another-pass-2027!' })).toMatchObject({ code: 'SIGN_IN_AGAIN' });
     const hrApp = await signInQuietly(owner.user.id, { client: 'hr-app', deviceId: 'device-door-hr-app', secondStep: 'app' });
     expect(await call(hrApp, 'get', '/employees', 403)).toMatchObject({ code: 'HR_WEBSITE_ONLY' });
   });

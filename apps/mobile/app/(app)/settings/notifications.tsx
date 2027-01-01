@@ -6,7 +6,9 @@ import { Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/
 import { showToast } from '@/components/Toast';
 import { useNotificationPreferences, useSaveNotificationPreferences } from '@/hooks/use-notifications';
 import { registerPushToken } from '@/lib/notifications';
+import { worksOnlyForHr } from '@/lib/hr/who';
 import { PREFERENCE_GROUPS, type PreferenceKey } from '@/lib/notification-rules';
+import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { colors, spacing } from '@/theme';
 
@@ -16,6 +18,7 @@ import { colors, spacing } from '@/theme';
  */
 export default function NotificationPreferencesScreen() {
   const blocked = useBlockedByPhone();
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
   const prefs = useNotificationPreferences();
   const save = useSaveNotificationPreferences();
 
@@ -44,7 +47,7 @@ export default function NotificationPreferencesScreen() {
           <Row label="Push notifications on this account" hint="Alerts on your phone’s lock screen. They never show amounts or names." value={value('pushEnabled')} onChange={(v) => toggle('pushEnabled', v)} />
         </Card>
         <Muted>Which pushes you get. The list of notifications in the app still shows everything. Approvals waiting for you always notify.</Muted>
-        {PREFERENCE_GROUPS.map((group) => (
+        {PREFERENCE_GROUPS.filter((group) => !(hrAlone && group.stock)).map((group) => (
           <View key={group.title} style={styles.group}>
             <Subtitle>{group.title}</Subtitle>
             <Card style={styles.card}>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PHONE_APPS } from '@/lib/apps/manifest';
 import { PHONE_SWITCHES } from '@/lib/phone-switches';
-import { configRefused, gateFor, ROUTE_RULES, type GateInput } from './route-gates';
+import { configRefused, gateFor, givesWay, ROUTE_RULES, type GateInput } from './route-gates';
 
 const input = (over: Partial<GateInput> = {}): GateInput => ({ config: { modules: {} }, phoneOff: [], loading: false, refused: false, ...over });
 const firstPart = (route: string) => route.split('?')[0].split('/').filter(Boolean)[0] ?? '';
@@ -54,6 +54,15 @@ describe('gateFor', () => {
     expect(gateFor('hr', input({ config: { modules: { employees: module } } }))).toEqual({ kind: 'blocked', module });
     expect(gateFor('hr', input({ phoneOff: ['hr'] }))).toEqual({ kind: 'switched-off' });
     expect(gateFor('hr', input())).toEqual({ kind: 'open' });
+  });
+
+  it('leads from a closed HR to another app, but only while the settings say that it is closed', () => {
+    const blocked = { config: { modules: { employees: { usable: false }, products: { usable: false } } } };
+    expect(givesWay('hr', gateFor('hr', input(blocked)))).toBe(true);
+    expect(givesWay('hr', gateFor('hr', input({ phoneOff: ['hr'] })))).toBe(true);
+    for (const over of [{}, { refused: true }, { config: undefined }, { config: undefined, loading: true }]) expect(givesWay('hr', gateFor('hr', input(over)))).toBe(false);
+    // A page of an app says why it is closed.
+    expect(givesWay('products', gateFor('products', input(blocked)))).toBe(false);
   });
 
   it('waits for the first answer, and lets the page open when there is none to be had', () => {

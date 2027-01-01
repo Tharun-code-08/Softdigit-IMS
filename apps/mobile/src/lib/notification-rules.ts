@@ -183,8 +183,9 @@ export type PreferenceKey = 'pushEnabled' | 'lowStockAlert' | 'grCreated' | 'poA
 
 export type NotificationPreferences = Record<PreferenceKey, boolean>;
 
-export const PREFERENCE_GROUPS: Array<{ title: string; items: Array<{ key: PreferenceKey; label: string }> }> = [
-  { title: 'Stock and buying', items: [
+/** `stock`: nothing for somebody who works only for HR. */
+export const PREFERENCE_GROUPS: Array<{ title: string; stock?: true; items: Array<{ key: PreferenceKey; label: string }> }> = [
+  { title: 'Stock and buying', stock: true, items: [
     { key: 'lowStockAlert', label: 'Low stock' },
     { key: 'grCreated', label: 'Goods received' },
     { key: 'poApprovalRequired', label: 'New purchase orders' },

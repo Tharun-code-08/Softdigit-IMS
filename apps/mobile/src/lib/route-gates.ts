@@ -97,3 +97,12 @@ export function gateFor(routeName: string, input: GateInput): GateState {
   if (key === 'pos' && isGuestHouse(config)) return { kind: 'no-till' };
   return { kind: 'open' };
 }
+
+/**
+ * HR is an app of its own, and the app used last opens by itself. Where HR is closed for this person, this company or on
+ * phones, it gives way to another app, as Accounting does (useAppShell). Not when the settings themselves were refused:
+ * then nothing says which app is open.
+ */
+export function givesWay(routeName: string, state: GateState): boolean {
+  return routeName.split('/')[0] === 'hr' && (state.kind === 'switched-off' || (state.kind === 'blocked' && state.module !== undefined));
+}

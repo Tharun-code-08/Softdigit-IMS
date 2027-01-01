@@ -33,14 +33,26 @@ function allowed(need: { module?: string; permission?: string }, ctx: LinkContex
   return !need.permission || ctx.can(need.permission);
 }
 
+export type AppsPerson = {
+  /** Works only for HR (lib/hr/who). */
+  hrAlone?: boolean;
+  /** Whether a link shows to this person (`linkVisible`). */
+  visible?: (link: PhoneLink) => boolean;
+};
+
 /**
  * The phone apps this person can open, in order. The server decides (`/me/config` apps[]); before
  * the config has loaded, Inventory only (the app every earlier version opened).
+ *
+ * Somebody who works only for HR has HR and nothing else: the server counts an app as usable when
+ * one of its modules asks for no right. HR is offered to others only when this phone has a page of
+ * it for them: the website has more of HR than the phone.
  */
-export function usableApps(config: AppsConfig): PhoneAppId[] {
+export function usableApps(config: AppsConfig, { hrAlone = false, visible = () => true }: AppsPerson = {}): PhoneAppId[] {
+  if (hrAlone) return ['hr'];
   if (!config?.apps) return ['inventory'];
   const usable = new Set(config.apps.filter((a) => a.usable).map((a) => a.id));
-  const apps = PHONE_APPS.map((a) => a.id).filter((id) => usable.has(id));
+  const apps = PHONE_APPS.filter((app) => usable.has(app.id) && (app.id !== 'hr' || app.sections.some((s) => s.links.some(visible)))).map((app) => app.id);
   return apps.length ? apps : ['inventory'];
 }
 

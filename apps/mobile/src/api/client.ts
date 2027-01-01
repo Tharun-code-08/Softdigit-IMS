@@ -8,6 +8,7 @@ import { clientIdentityHeaders } from '@/lib/auth/client-identity';
 import { accessStateFromError, signOutReason } from '@/lib/auth/access-state';
 import { tooOldRefusal } from '@/lib/app-version';
 import { useAppGateStore } from '@/store/appGateStore';
+import { closeDoorBy, doorCodeOf, HR_CODE_REQUIRED, timesOpened } from '@/lib/hr/hr-door';
 import { useAccessStore } from '@/store/accessStore';
 import { currentAppLockHeader } from '@/store/lockStore';
 
@@ -179,6 +180,15 @@ export function refreshSessionOnce(): Promise<string | null> {
   return refreshPromise;
 }
 
+/** What the app notes on a request for when it is refused. */
+type NotedRequest = InternalAxiosRequestConfig & {
+  __isRetry?: boolean;
+  __stepUpRetry?: boolean;
+  __hrCodeRetry?: boolean;
+  /** How often HR had opened when it was sent (lib/hr/hr-door). */
+  __hrSentAt?: number;
+};
+
 api.interceptors.request.use(async (config) => {
   const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   config.headers = config.headers ?? {};
@@ -192,6 +202,7 @@ api.interceptors.request.use(async (config) => {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  (config as NotedRequest).__hrSentAt = timesOpened();
   return config;
 });
 
@@ -205,8 +216,20 @@ export function setStepUpHandler(handler: () => Promise<string | null>): void {
   stepUpHandler = handler;
 }
 
-/** Account-level refusals (no workspace, set-up pending, plan ended) handled app-wide. */
-async function applyAccessState(status: number | undefined, body: unknown): Promise<void> {
+/**
+ * Steps of HR that need a code typed in the last minutes (HR_CODE_REQUIRED). The handler asks for it and answers true
+ * once the server has taken it; the request is then sent again, one time. Without a handler the page gets the refusal.
+ */
+let hrCodeHandler: (() => Promise<boolean>) | null = null;
+export function setHrCodeHandler(handler: (() => Promise<boolean>) | null): void {
+  hrCodeHandler = handler;
+}
+
+/** Open to everybody who works for HR: who is refused here no longer does. */
+const OPEN_TO_HR: ReadonlySet<string | undefined> = new Set(['/me/config', '/auth/hr-access']);
+
+/** Account-level refusals (no workspace, set-up pending, plan ended) handled app-wide. `path`: what was asked for. */
+async function applyAccessState(status: number | undefined, body: unknown, path: string | undefined): Promise<void> {
   const state = accessStateFromError(status, body);
   if (!state) return;
   if (state.kind === 'read-only') {
@@ -214,8 +237,13 @@ async function applyAccessState(status: number | undefined, body: unknown): Prom
     return;
   }
   if (state.kind === 'staff-only') {
-    const companyId = useAuthStore.getState().user?.companyId;
-    if (companyId) useAccessStore.getState().markStaffOnly(companyId);
+    const user = useAuthStore.getState().user;
+    if (!user?.companyId) return;
+    // Somebody who works for HR is refused outside HR in the same words: one page, never the whole app.
+    if (!user.isHr) useAccessStore.getState().markStaffOnly(user.companyId);
+    // Their role or the HR mark has changed since this phone last heard: a renewed sign-in says who they are now. Not waited
+    // for, as its own request comes through here too.
+    else if (user.role !== 'STAFF' || OPEN_TO_HR.has(path)) void refreshSessionOnce().catch(() => undefined);
     return;
   }
   if (state.kind === 'onboarding') {
@@ -239,11 +267,11 @@ api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const status = error.response?.status;
-    const original = error.config as InternalAxiosRequestConfig & { __isRetry?: boolean; __stepUpRetry?: boolean };
+    const original = error.config as NotedRequest;
     // This build is too old: the update screen covers the app. The sign-in stays.
     const tooOld = tooOldRefusal(status, error.response?.data);
     if (tooOld) useAppGateStore.getState().refuse(tooOld.minimumVersion);
-    await applyAccessState(status, error.response?.data).catch(() => undefined);
+    await applyAccessState(status, error.response?.data, original?.url).catch(() => undefined);
 
     if (original && !original.__stepUpRetry && stepUpHandler && isStepUpRequired(status, error.response?.data)) {
       original.__stepUpRetry = true;
@@ -254,6 +282,17 @@ api.interceptors.response.use(
         return api.request(original);
       }
     }
+
+    const doorCode = doorCodeOf(error);
+    if (doorCode === HR_CODE_REQUIRED) {
+      if (original && !original.__hrCodeRetry && hrCodeHandler && (await hrCodeHandler().catch(() => false))) {
+        original.__hrCodeRetry = true;
+        // Typing the code can take longer than the step-up pass or the sign-in's token lasts.
+        original.__stepUpRetry = false;
+        original.__isRetry = false;
+        return api.request(original);
+      }
+    } else if (doorCode) closeDoorBy(doorCode, original?.__hrSentAt);
 
     if (
       status === 401 &&

@@ -7,11 +7,15 @@ import { usePhoneOff } from '@/hooks/use-phone-switches';
 import { phoneApp, section, type PhoneAppId, type PhoneLink } from '@/lib/apps/manifest';
 import { linkVisible, otherApps, redirectFrom, usableApps } from '@/lib/apps/resolve';
 import { setLastApp } from '@/lib/apps/last-app';
+import { holdsHrRight, isHrRight } from '@/lib/hr/hr-rights';
+import { worksOnlyForHr } from '@/lib/hr/who';
 
 /** The apps this person can open on the phone (mobile 2.1), from `/me/config`. */
 export function useUsableApps(): PhoneAppId[] {
-  const config = useMobileConfig();
-  return useMemo(() => usableApps(config.data), [config.data]);
+  const config = useMobileConfig({ passive: true });
+  const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
+  const visible = useLinkFilter();
+  return useMemo(() => usableApps(config.data, { hrAlone, visible }), [config.data, hrAlone, visible]);
 }
 
 /** A link filter: module usable, not switched off for phones, permission held. */
@@ -19,7 +23,10 @@ export function useLinkFilter(): (link: PhoneLink) => boolean {
   const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
   const phoneOff = usePhoneOff();
-  return (link) => linkVisible(link, { config: config.data, can: (p) => hasPermission(user, p), phoneOff });
+  return useCallback(
+    (link: PhoneLink) => linkVisible(link, { config: config.data, can: (p) => (isHrRight(p) ? holdsHrRight(user, p) : hasPermission(user, p)), phoneOff }),
+    [config.data, user, phoneOff],
+  );
 }
 
 /** The visible links of one section of an app. */
@@ -42,14 +49,15 @@ export function switchApp(app: PhoneAppId): void {
  */
 export function useAppShell(app: PhoneAppId): void {
   const user = useAuthStore((s) => s.user);
-  const config = useMobileConfig();
+  const loaded = !!useMobileConfig({ passive: true }).data;
+  const usable = useUsableApps();
   useFocusEffect(
     useCallback(() => {
-      if (!config.data) return;
-      const to = redirectFrom(app, usableApps(config.data));
+      if (!loaded) return;
+      const to = redirectFrom(app, usable);
       if (to) router.replace(phoneApp(to).homeRoute);
       else if (user) void setLastApp(user.id, app);
-    }, [app, config.data, user]),
+    }, [app, loaded, usable, user]),
   );
 }
 

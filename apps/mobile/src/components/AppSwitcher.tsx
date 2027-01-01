@@ -6,11 +6,13 @@ import { AppModal } from '@/components/AppModal';
 import { IconCircle } from '@/components/ui';
 import { switchApp, useUsableApps } from '@/hooks/use-apps';
 import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
+import { otherApps } from '@/lib/apps/resolve';
 import { colors, spacing, typography } from '@/theme';
 
 const DESCRIPTIONS: Record<PhoneAppId, string> = {
   inventory: 'Products, stock, buying and selling',
   accounting: 'What customers owe, what you owe, cash and profit',
+  hr: 'What waits for an answer about your staff',
 };
 
 /**
@@ -21,7 +23,8 @@ export function AppSwitcher({ current }: { current: PhoneAppId }) {
   const usable = useUsableApps();
   const [open, setOpen] = useState(false);
   const insets = useSafeAreaInsets();
-  if (usable.length < 2) return null;
+  // Counted without this app: while the settings are not known only Inventory is, and that is the way out of the others.
+  if (otherApps(current, usable).length === 0) return null;
 
   return (
     <>

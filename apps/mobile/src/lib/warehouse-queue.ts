@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/authStore';
 import { fetchMobileConfig, type MobileConfig } from '@/hooks/use-mobile-config';
 import { describeError } from '@/lib/errors';
 import { unwrapData } from '@/lib/envelope';
+import { worksOnlyForHr } from '@/lib/hr/who';
 import { readCheck } from '@/lib/save-once';
 import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys } from '@/lib/query-keys';
 import {
@@ -118,8 +119,10 @@ async function adoptEarlierRows(userId: string, companyId: string): Promise<void
 const progress = (rows: OfflineOperation[]) => rows.map((row) => `${row.id}:${row.documentId ?? ''}:${row.posted ? 'p' : ''}`).join('|');
 
 export async function syncWarehouseQueue(): Promise<OfflineOperation[]> {
-  const { userId, companyId } = signedIn();
+  const { user, userId, companyId } = signedIn();
   const before = await warehouseQueue.list();
+  // Somebody who works only for HR now has no stock pages: what they made before stays here, unsent.
+  if (worksOnlyForHr(user)) return before;
   const own = visibleRows(before, userId, companyId);
   const earlier = adoptedFor !== `${userId}:${companyId}` && own.some((row) => !row.companyId && isUnsent(row));
   // Nothing to send: the server is not asked for anything.
