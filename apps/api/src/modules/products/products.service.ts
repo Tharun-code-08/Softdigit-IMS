@@ -24,6 +24,7 @@ import { BulkInventoryDto, BulkInventoryRowDto } from './dto/bulk-inventory.dto'
 import { BulkProductUpsertDto, BulkProductUpsertRowDto } from './dto/bulk-product-upsert.dto';
 import { ProductImageStorageService } from '../../common/upload/product-image-storage.service';
 import { CreateProductDto } from './dto/create-product.dto';
+import { ProductLevelsDto } from './dto/product-levels.dto';
 import { ProductPlantDto } from './dto/product-plant.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import {
@@ -241,18 +242,38 @@ export class ProductsService {
     };
   }
 
-  private skuPrefixForCategory(category: string) {
-    const letters = category.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  /** How a made code begins: the category's own prefix, as in the website's form, else the category's first three letters. */
+  private async skuPrefixForCategory(tx: Prisma.TransactionClient, companyId: string, category: string): Promise<string> {
+    const name = category.trim();
+    const own = name
+      ? await tx.productCategory.findFirst({ where: { companyId, deletedAt: null, name: { equals: name, mode: 'insensitive' } }, select: { skuPrefix: true } })
+      : null;
+    if (own?.skuPrefix.trim()) return own.skuPrefix.trim().toUpperCase();
+    const letters = name.toUpperCase().replace(/[^A-Z0-9]/g, '');
     return (letters.slice(0, 3) || 'PRD').padEnd(3, 'X');
   }
 
+  /**
+   * Codes are made by one request at a time in a company, until its products are saved: two people adding at once would
+   * get the same code. Always before `assertSkuLimit`, which has a lock of its own, so that no two requests wait for each other.
+   */
+  private async lockProductCodes(tx: Prisma.TransactionClient, companyId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`product-code:${companyId}`}, 0))`;
+  }
+
+  /** The caller holds `lockProductCodes`, unless it only previews. */
   private async nextGeneratedProductCode(
-    tx: Prisma.TransactionClient | PrismaService,
+    tx: Prisma.TransactionClient,
     companyId: string,
     category: string,
     reservedCodes: Set<string>,
+    knownPrefixes: Map<string, string>,
   ) {
-    const prefix = this.skuPrefixForCategory(category);
+    let prefix = knownPrefixes.get(category);
+    if (!prefix) {
+      prefix = await this.skuPrefixForCategory(tx, companyId, category);
+      knownPrefixes.set(category, prefix);
+    }
     // Highest numeric suffix in SQL: sorting codes as text puts PRE1000 below
     // PRE999, so a "top N by code" scan would restart the sequence.
     const [{ max }] = await tx.$queryRaw<Array<{ max: bigint | null }>>`
@@ -292,10 +313,12 @@ export class ProductsService {
     shopId: string,
     category: string,
     reservedCodes: Set<string>,
+    /** The prefixes found so far, by category: an import asks for the same few again and again. */
+    knownPrefixes: Map<string, string>,
   ) {
     const config = await this.series.resolveEffectiveConfigInTx(tx, companyId, shopId, 'PRD');
     if (config.useCategoryPrefix) {
-      return this.nextGeneratedProductCode(tx, companyId, category, reservedCodes);
+      return this.nextGeneratedProductCode(tx, companyId, category, reservedCodes, knownPrefixes);
     }
     return this.numbers.nextConfiguredShopScopedNumber(tx, {
       shopId,
@@ -485,6 +508,9 @@ export class ProductsService {
             OR: [
               { productCode: { contains: query.search.trim(), mode: 'insensitive' } },
               { description: { contains: query.search.trim(), mode: 'insensitive' } },
+              { brand: { contains: query.search.trim(), mode: 'insensitive' } },
+              // By its beginning only: most barcodes have a short number such as 100 somewhere inside.
+              { barcodes: { some: { barcode: { startsWith: query.search.trim(), mode: 'insensitive' } } } },
             ],
           }
         : {}),
@@ -572,7 +598,7 @@ export class ProductsService {
   }
 
   /**
-   * `generateCode`: give the product the next code of the company's series (the code in `dto` is ignored).
+   * Without a code in `dto` the product gets the next one of the company's series; `generateCode` does so whatever it holds.
    * With an `idempotencyKey`, a send again gives back the product the first one made.
    */
   async create(user: RequestUser, dto: CreateProductDto, options: { generateCode?: boolean; idempotencyKey?: string } = {}) {
@@ -604,11 +630,12 @@ export class ProductsService {
     return this.prisma.$transaction(async (tx) => {
       const held = await holdSave(tx, slot);
       if (held) return this.serializeProduct(await tx.product.findUniqueOrThrow({ where: { id: held }, include: PRODUCT_INCLUDE }));
+      const sentCode = options.generateCode ? undefined : dto.productCode;
+      if (!sentCode) await this.lockProductCodes(tx, companyId);
       // In the creating transaction, so concurrent creates can't both pass the limit.
       await this.subscriptions.assertSkuLimit(companyId, tx);
-      const productCode = options.generateCode
-        ? await this.resolveGeneratedProductCode(tx, companyId, dto.plants[0]?.shopId ?? user.shopId ?? '', dto.category, new Set())
-        : dto.productCode;
+      const productCode =
+        sentCode || (await this.resolveGeneratedProductCode(tx, companyId, dto.plants[0]?.shopId ?? user.shopId ?? '', dto.category, new Set(), new Map()));
       const product = await tx.product.create({
         data: {
           customFields: customFieldsInput(dto.customFields),
@@ -1105,6 +1132,56 @@ export class ProductsService {
     });
   }
 
+  /**
+   * The stock levels of a product in one shop. Every other shop stays as it is, where `plants` of an update replaces them all.
+   */
+  async setShopLevels(user: RequestUser, id: string, shopId: string, dto: ProductLevelsDto) {
+    assertShopScope(user, shopId);
+    const companyId = requireCompanyId(user);
+    // Serializable: of two people who change the minimum and the maximum at once, the second is checked against the first.
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const plant = await tx.productPlant.findFirst({
+        where: { productId: id, shopId, isActive: true, product: { companyId } },
+        include: { ...PRODUCT_INCLUDE.plants.include, product: { select: { productCode: true } } },
+      });
+      if (!plant) throw new NotFoundException('This product is not kept in this shop');
+      const { product, ...row } = plant;
+      const before = this.decoratePlant(row);
+      const levels = {
+        minStockLevel: dto.minStockLevel ?? before.minStockLevel,
+        maxStockLevel: dto.maxStockLevel === undefined ? before.maxStockLevel : dto.maxStockLevel,
+        reorderQty: dto.reorderQty === undefined ? before.reorderQty : dto.reorderQty,
+      };
+      if (levels.maxStockLevel !== null && levels.maxStockLevel < levels.minStockLevel) {
+        const message = 'Max stock level must be greater than or equal to min stock level';
+        throw new BadRequestException({ message, details: [{ path: 'maxStockLevel', message }] });
+      }
+
+      const changedFields: ProductChangedFields = {
+        ...(levels.minStockLevel !== before.minStockLevel ? { minStockLevel: { old: before.minStockLevel, new: levels.minStockLevel } } : {}),
+        ...(levels.maxStockLevel !== before.maxStockLevel ? { maxStockLevel: { old: before.maxStockLevel, new: levels.maxStockLevel } } : {}),
+        ...(levels.reorderQty !== before.reorderQty ? { reorderQty: { old: before.reorderQty, new: levels.reorderQty } } : {}),
+      };
+      if (Object.keys(changedFields).length === 0) return before;
+
+      const saved = await tx.productPlant.update({
+        where: { id: plant.id },
+        data: {
+          minStockLevel: new Prisma.Decimal(levels.minStockLevel),
+          maxStockLevel: levels.maxStockLevel === null ? null : new Prisma.Decimal(levels.maxStockLevel),
+          reorderQty: levels.reorderQty === null ? null : new Prisma.Decimal(levels.reorderQty),
+          updatedById: user.id,
+        },
+        include: PRODUCT_INCLUDE.plants.include,
+      });
+      await this.audit.log(
+        buildUpdateProductAudit({ companyId, userId: user.id, productId: id, productCode: product.productCode, changedFields, shopId }),
+        tx,
+      );
+      return this.decoratePlant(saved);
+    });
+  }
+
   /** The GST-by-category rule tables and disclaimer, for display and the form's matcher. */
   gstCategoryRules() {
     return gstCategoryRulesPayload();
@@ -1421,6 +1498,7 @@ export class ProductsService {
     ];
 
     return this.prisma.$transaction(async (tx) => {
+      if (!validateOnly && dto.rows.some((row) => !row.productCode?.trim())) await this.lockProductCodes(tx, requireCompanyId(user));
       const [existingProducts, locations] = await Promise.all([
         explicitCodes.length
           ? tx.product.findMany({
@@ -1471,6 +1549,7 @@ export class ProductsService {
       let validated = 0;
       let failed = 0;
       const results: BulkUpsertRowResult[] = [];
+      const knownPrefixes = new Map<string, string>();
 
       for (let index = 0; index < dto.rows.length; index += 1) {
         const row = dto.rows[index];
@@ -1484,6 +1563,7 @@ export class ProductsService {
             validateOnly,
             productByCode,
             reservedCodes,
+            knownPrefixes,
             accessibleShops,
             locationByKey,
             locationsByShop,
@@ -1542,6 +1622,7 @@ export class ProductsService {
     validateOnly: boolean,
     productByCode: Map<string, ProductRow>,
     reservedCodes: Set<string>,
+    knownPrefixes: Map<string, string>,
     shops: Array<{ id: string; shopNumber: string; shopName: string }>,
     locationByKey: Map<string, { id: string; shopId: string; code: string; name: string; isActive: boolean }>,
     locationsByShop: Map<
@@ -1563,7 +1644,7 @@ export class ProductsService {
     const companyId = requireCompanyId(user);
     const productCode =
       incomingCode ??
-      (await this.resolveGeneratedProductCode(tx, companyId, shop.id, row.category, reservedCodes));
+      (await this.resolveGeneratedProductCode(tx, companyId, shop.id, row.category, reservedCodes, knownPrefixes));
     const existing = incomingCode ? productByCode.get(incomingCode) : undefined;
     // Codes are unique per company (#241), so `existing` is the caller's company's
     // product. Only one already stocked in a shop the caller can access is updated.

@@ -19,8 +19,13 @@ export const FRESH_SIGN_IN_MS = 10 * 60_000;
 export const CHALLENGE_TTL_MS = 60_000;
 export const EMAIL_CODE_TTL_MS = 10 * 60_000;
 export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+/** So many wrong codes of one person within this time, on all their phones and of every kind; then no code is taken until it is over. */
+export const MAX_WRONG_CODES = 5;
+export const WRONG_CODES_MS = 30 * 60_000;
 /** Ed25519 public keys in SPKI DER: this prefix + the 32 raw bytes. */
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
+
+const EMAIL_CODE_ENDED = 'This code has expired. Ask for a new one.';
 
 /** An authenticator app is set up. Two-step on mobile codes alone has none: it confirms by email. */
 const hasAuthenticator = (account: { mfaEnabled: boolean; mfaSecretEncrypted: string | null }) => account.mfaEnabled && Boolean(account.mfaSecretEncrypted);
@@ -194,24 +199,94 @@ export class StepUpService {
     if (ticket) {
       // Also for a code sent before the authenticator was set up.
       await this.assertMailedCodeAllowed(user, await this.account(user.id));
-      await this.verifyEmailCode(user.id, deviceId, ticket, code);
+      const mailed = await this.openEmailCode(user.id, deviceId, ticket);
+      await this.tryCode(user.id, deviceId, () => this.useEmailCode(mailed, ticket, code));
     } else {
       const account = await this.account(user.id);
       if (!hasAuthenticator(account)) throw new BadRequestException('Ask for a code by email.');
-      if (!(await this.mfa.verifyAuthenticatorCode(user.id, code))) throw new BadRequestException('That code is not correct.');
+      await this.tryCode(user.id, deviceId, () => this.mfa.verifyAuthenticatorCode(user.id, code));
     }
     return signStepUpPass(this.config, user.id, deviceId);
   }
 
-  private async verifyEmailCode(userId: string, deviceId: string, ticket: string, code: string) {
-    const expired = 'This code has expired. Ask for a new one.';
+  private async openEmailCode(userId: string, deviceId: string, ticket: string) {
     const challenge = await this.system(() => this.prisma.authChallenge.findFirst({ where: { tokenHash: sha256(ticket), purpose: AuthChallengePurpose.STEP_UP_EMAIL, userId } }));
-    if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() <= Date.now() || challenge.deviceId !== deviceId) throw new BadRequestException(expired);
+    if (!challenge || challenge.consumedAt || challenge.expiresAt.getTime() <= Date.now() || challenge.deviceId !== deviceId) throw new BadRequestException(EMAIL_CODE_ENDED);
+    return challenge;
+  }
+
+  /** Whether the emailed code is right; a right one is used up. */
+  private async useEmailCode(challenge: { id: string; codeHash: string | null }, ticket: string, code: string): Promise<boolean> {
     // Count the try before checking, so parallel guesses cannot exceed the limit.
     const reserved = await this.system(() => this.prisma.authChallenge.updateMany({ where: { id: challenge.id, consumedAt: null, attemptCount: { lt: EMAIL_CODE_MAX_ATTEMPTS } }, data: { attemptCount: { increment: 1 } } }));
     if (!reserved.count) throw new BadRequestException('Too many attempts. Ask for a new code.');
-    if (challenge.codeHash !== sha256(`${ticket}:${code}`)) throw new BadRequestException('That code is not correct.');
+    if (challenge.codeHash !== sha256(`${ticket}:${code}`)) return false;
     const consumed = await this.system(() => this.prisma.authChallenge.updateMany({ where: { id: challenge.id, consumedAt: null }, data: { consumedAt: new Date() } }));
-    if (!consumed.count) throw new BadRequestException(expired);
+    if (!consumed.count) throw new BadRequestException(EMAIL_CODE_ENDED);
+    return true;
+  }
+
+  /**
+   * Every check of a typed code goes through here. Wrong ones add up for the person, and a right one clears them. Too many
+   * close this way for a while, not the login; the fingerprint does not count and goes on working.
+   */
+  private async tryCode(userId: string, deviceId: string, isRight: () => Promise<boolean>): Promise<void> {
+    // Counted before the code is looked at, so that guesses sent at the same moment do not get around the limit.
+    const { tries, until } = await this.countTry(userId);
+    if (tries > MAX_WRONG_CODES) throw await this.tooManyCodes(userId, deviceId, until);
+    let right: boolean;
+    try {
+      right = await isRight();
+    } catch (error) {
+      // Not a wrong code: one that has ended meanwhile, or a fault of the server.
+      await this.takeTryBack(userId);
+      throw error;
+    }
+    if (right) return this.forgetTries(userId);
+    throw tries === MAX_WRONG_CODES ? await this.tooManyCodes(userId, deviceId, until) : new BadRequestException('That code is not correct.');
+  }
+
+  /** The row that counts. Challenges to sign have a hash in its place, so the two never meet. */
+  private triesOf(userId: string) {
+    return { userId, purpose: AuthChallengePurpose.STEP_UP, tokenHash: `step-up-tries:${userId}`, consumedAt: null };
+  }
+
+  /** How many tries were made, this one included: one more than the limit when there was none left. */
+  private countTry(userId: string): Promise<{ tries: number; until: Date }> {
+    return this.system(() =>
+      this.prisma.$transaction(async (tx) => {
+        // One at a time for each person: two requests with the last try take turns.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`step-up-tries:${userId}`}::text))`;
+        const open = await tx.authChallenge.findFirst({ where: { ...this.triesOf(userId), expiresAt: { gt: new Date() } }, select: { id: true, attemptCount: true, expiresAt: true } });
+        if (!open) {
+          const until = new Date(Date.now() + WRONG_CODES_MS);
+          await tx.authChallenge.create({ data: { ...this.triesOf(userId), attemptCount: 1, expiresAt: until } });
+          return { tries: 1, until };
+        }
+        if (open.attemptCount < MAX_WRONG_CODES) await tx.authChallenge.update({ where: { id: open.id }, data: { attemptCount: { increment: 1 } } });
+        return { tries: open.attemptCount + 1, until: open.expiresAt };
+      }),
+    );
+  }
+
+  private async takeTryBack(userId: string): Promise<void> {
+    await this.system(() => this.prisma.authChallenge.updateMany({ where: { ...this.triesOf(userId), attemptCount: { gt: 0 } }, data: { attemptCount: { decrement: 1 } } }));
+  }
+
+  private async forgetTries(userId: string): Promise<void> {
+    await this.system(() => this.prisma.authChallenge.updateMany({ where: this.triesOf(userId), data: { consumedAt: new Date() } }));
+  }
+
+  private async tooManyCodes(userId: string, deviceId: string, until: Date) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((until.getTime() - Date.now()) / 1000));
+    const minutes = Math.ceil(retryAfterSeconds / 60);
+    const key = await this.system(() => this.prisma.stepUpDevice.findUnique({ where: { userId_deviceId: { userId, deviceId } }, select: { id: true } }));
+    this.logger.warn(JSON.stringify({ event: 'STEP_UP_TOO_MANY_CODES', userId }));
+    return new BadRequestException({
+      statusCode: 400,
+      code: 'TOO_MANY_CODES',
+      message: `Too many wrong codes. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}${key ? ', or use your fingerprint' : ''}.`,
+      details: { retryAfterSeconds },
+    });
   }
 }

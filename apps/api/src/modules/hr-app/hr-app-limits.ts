@@ -3,8 +3,8 @@ import { createHash } from 'crypto';
 import { HR_APP_CLIENT, MOBILE_APP_CLIENT, readNativeClient } from '../../common/auth/app-session';
 
 /**
- * For each address the HR app calls. A whole shop shares one internet address, and the limits count by that address, before
- * anybody is signed in: 100 people who check in at once must pass.
+ * For each route the HR app calls. A whole shop shares one internet address, which is counted where no sign-in is needed:
+ * 100 people who open the app at once must pass. Whoever is signed in is counted alone (SecurityThrottlerGuard).
  */
 export const HR_APP_LIMIT = { global: { ttl: 60_000, limit: 600 } };
 
