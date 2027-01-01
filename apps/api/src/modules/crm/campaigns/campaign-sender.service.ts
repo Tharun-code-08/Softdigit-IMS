@@ -128,6 +128,8 @@ export class CampaignSender {
     if (!personId) return missing;
     const [answering, asked] = await this.permissions.mayContact(companyId, shopId, personId, [{ channel: 'WHATSAPP', purpose: 'ENQUIRY' }, { channel: 'WHATSAPP', purpose }], null);
     if (answering!.state === 'NO' || asked!.state === 'NO') return 'Asked for no more messages';
+    // An offer goes to nobody who said stop here, whatever that stop was for.
+    if (purpose === 'PROMOTION' && (await this.permissions.saidStop(companyId, personId, 'WHATSAPP'))) return 'Asked for no more messages';
     return asked!.state === 'YES' ? null : missing;
   }
 

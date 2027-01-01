@@ -87,7 +87,7 @@ describe('lead forms', () => {
     answerGet(api.get, { '/crm/setup': setup({ features: { ...setup().document.features, forms: false, hooks: false, googleLeads: false, inbox: true, siteChat: true } }), '/crm/site-chats': chats });
     open();
     expect(await screen.findByLabelText('To put it on your website')).toHaveValue('<script src="https://api.shop.test/api/v1/public/crm/chat/abc/box.js" async></script>');
-    expect(api.get).not.toHaveBeenCalledWith('/crm/forms');
+    expect(screen.queryByRole('button', { name: 'New form' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Change Main site' }));
     fireEvent.change(screen.getByLabelText('Addresses of your website, one on each line'), { target: { value: 'https://shop.test\nhttps://www.shop.test\n' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
