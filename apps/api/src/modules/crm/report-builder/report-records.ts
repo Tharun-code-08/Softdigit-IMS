@@ -113,4 +113,8 @@ async function complaints(of: Reading): Promise<ReportRecord[]> {
 }
 
 const READERS: Record<Dataset, (of: Reading) => Promise<ReportRecord[]>> = { leads, deals, leads_deals: leadsWithDeals, calls, tasks, campaigns, complaints };
-export const recordsOf = (dataset: Dataset, of: Reading): Promise<ReportRecord[]> => READERS[dataset](of);
+export function recordsOf(dataset: Dataset, of: Reading): Promise<ReportRecord[]> {
+  const reader = Object.hasOwn(READERS, dataset) ? READERS[dataset] : undefined;
+  if (typeof reader !== 'function') throw new BadRequestException('There is no such report');
+  return reader(of);
+}
