@@ -94,6 +94,11 @@ const config: ExpoConfig = {
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.ACCESS_BACKGROUND_LOCATION',
+      // From expo-screen-capture, to tell of a screenshot on Android 13; the app does not ask to be told.
+      'android.permission.READ_MEDIA_IMAGES',
+      // Drawing over other apps is for the development client's tools. 'development' is the one named: an update is
+      // published without APP_VARIANT, and has to come to the same runtime version as the builds it is for.
+      ...(variant === 'development' ? [] : ['android.permission.SYSTEM_ALERT_WINDOW']),
     ],
     ...(googleServicesFile ? { googleServicesFile } : {}),
   },

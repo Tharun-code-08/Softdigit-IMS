@@ -85,7 +85,7 @@ export default function SupplierReturnScreen() {
     const type = asset.mimeType ?? 'image/jpeg';
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(type)) return void Alert.alert('Not a supported photo', 'Use a JPEG, PNG or WebP photo.');
     try {
-      await addPhoto.mutateAsync({ id, uri: asset.uri, name: asset.fileName ?? `return-photo.${type.split('/')[1]}`, type });
+      await addPhoto.mutateAsync({ id, uri: asset.uri, name: asset.fileName ?? 'return-photo' });
       showToast('Photo added');
     } catch (error) {
       Alert.alert('Photo not added', getApiErrorMessage(error));

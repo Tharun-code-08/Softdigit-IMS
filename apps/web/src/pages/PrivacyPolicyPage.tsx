@@ -35,6 +35,10 @@ export function PrivacyPolicyPage() {
               we collect, how we use it, and your rights in relation to it.
             </p>
             <p>
+              {BRAND.productName} is a tool for businesses. It is meant for people aged 18 or over,
+              and is not made for or aimed at children.
+            </p>
+            <p>
               For questions, contact us at{' '}
               <a href={`mailto:${CONTACT_EMAIL}`} className="text-primary underline">
                 {CONTACT_EMAIL}
@@ -47,7 +51,9 @@ export function PrivacyPolicyPage() {
             <p>
               <strong>Account data:</strong> name, email address, business name, GST number, phone
               number, and billing address provided during signup or settings updates. If you sign in
-              with Google, we receive your name, email address and profile picture from Google.
+              with Google, we receive your name, email address and profile picture from Google. We
+              also keep your answers to the questions at sign-up, such as your job role, the size of
+              your business and how you heard about us.
             </p>
             <p>
               <strong>Business data:</strong> inventory records, purchase orders, sales orders,
@@ -55,8 +61,10 @@ export function PrivacyPolicyPage() {
               platform.
             </p>
             <p>
-              <strong>Usage data:</strong> log data including IP address, browser or app type, pages
-              visited, and actions performed, used for security and product improvement.
+              <strong>Usage data:</strong> log data including IP address, browser or app type, the
+              pages you visit on our website, the requests our apps make to our servers, and actions
+              performed, used for security and product improvement. The addresses we log can include
+              words you search for.
             </p>
             <p>
               <strong>Payment data:</strong> we do not store the card or bank details you use to pay
@@ -76,26 +84,36 @@ export function PrivacyPolicyPage() {
             <ul className="ml-4 list-disc space-y-1">
               <li>
                 <strong>Device details:</strong> an ID the app creates for your phone, the phone's
-                name and model, and the app version. We use them to keep you signed in, to show you
-                where you are signed in and to protect your account.
+                name, its Android version and the app version. We use them to keep you signed in, to
+                show you where you are signed in and to protect your account.
               </li>
               <li>
                 <strong>Notifications:</strong> if you allow them, a push token for your phone.
                 Notifications reach you through Expo's and Google's push services.
               </li>
               <li>
-                <strong>Camera, photos and files:</strong> used only when you choose to, to scan a
-                barcode or to attach a photo or file such as a bill or a picture of returned goods.
-                Barcodes are read on your phone. What you attach is uploaded to your workspace.
+                <strong>Camera and photos:</strong> used only when you choose to, to scan a barcode or
+                to attach a photo, such as of a bill or of returned goods. Barcodes are read on your
+                phone. What you attach is uploaded to your workspace.
               </li>
               <li>
                 <strong>Fingerprint, face or screen lock:</strong> your phone checks these itself. We
                 never receive them.
               </li>
               <li>
+                <strong>Parts made by Google and Expo:</strong> the app's barcode scanner and
+                notifications use Google's components, and its updates use Expo's. These send their
+                makers an ID for your installation of the app. Google also receives details such as
+                the phone's make, model and Android version, the app version, measures of speed and
+                use, and error codes. When the app checks for an update, Expo also receives update
+                IDs, the last error met on starting and your IP address.
+              </li>
+              <li>
                 <strong>Crash reports:</strong> when the app or our servers fail, a report of what
-                failed, with the phone model and app version, may be sent to our error reporting
-                service (Sentry). We remove what you typed from it.
+                failed may be sent to our error reporting service (Sentry). It can carry the phone
+                model and app version, your account ID, your phone's name, your IP address and the
+                address asked for, which can include words you searched for. Reports are set up to
+                leave out what you type into forms, but can hold technical details from that moment.
               </li>
               <li>The SoftdigitIMS phone app does not read your contacts, messages or location, and does not record sound.</li>
             </ul>
@@ -124,9 +142,10 @@ export function PrivacyPolicyPage() {
             <p>
               What you type or say to the assistant or to support chat, the records needed to answer
               you, and photos or bills you give it to read are sent to the AI model providers we use
-              for this. Photos and bills are read by models run inside Amazon Web Services. A provider
-              that answers chat may process the text outside India. If you do not want your workspace
-              to use the assistant, ask us and we will switch it off.
+              for this. Photos and bills are read by models run inside Amazon Web Services. The text
+              read from them can then be sent to the provider that answers chat. A provider that
+              answers chat may process the text outside India. If you do not want your workspace to
+              use the assistant, ask us and we will switch it off.
             </p>
           </Section>
 
@@ -136,14 +155,15 @@ export function PrivacyPolicyPage() {
               <li>Amazon Web Services: hosting and files in India (Mumbai), email, text message codes and AI models.</li>
               <li>Razorpay: subscription payments.</li>
               <li>Meta: WhatsApp messages, if you use WhatsApp with {BRAND.productName}.</li>
-              <li>Google: sign-in with Google, phone notifications, and website analytics if you allow it.</li>
+              <li>Google: sign-in with Google, phone notifications, the phone app's barcode scanner, and website analytics if you allow it.</li>
               <li>Expo: phone notifications and app updates.</li>
               <li>Cloudflare: checking that a person, not a robot, sends a public form.</li>
               <li>Sentry: error and crash reports.</li>
               <li>AI model providers: the assistant, as described above.</li>
               <li>
-                Government e-invoicing services through our GST Suvidha Provider, and any other
-                service you connect yourself, when you use them.
+                Government e-invoicing and e-way bill services through our GST Suvidha Provider (an
+                e-way bill includes details such as the vehicle number and transporter), and any
+                other service you connect yourself, when you use them.
               </li>
             </ul>
             <p>We require these providers to protect the data they handle for us.</p>
@@ -162,6 +182,15 @@ export function PrivacyPolicyPage() {
               two email warnings, except the records the law requires us to keep.
               The warnings go about a month and about two weeks before. Export a copy of anything you
               want to have before then; you can sign in and export while the workspace is read-only.
+            </p>
+            <p>
+              Photos you give the assistant to read on our website or in our apps are kept privately,
+              normally for 30 days, and then deleted; the text read from them is kept. Photos and files
+              sent on WhatsApp are also kept in the business&rsquo;s WhatsApp inbox, as part of its
+              records, without that time limit. Chats with the assistant are kept until you delete them
+              or your account is deleted. You can delete a chat held on our website or in our apps
+              yourself, which also deletes the photos sent in it and what was read from them. The
+              messages of a closed support chat are deleted, normally 365 days after the last one.
             </p>
           </Section>
 
@@ -183,6 +212,15 @@ export function PrivacyPolicyPage() {
               employer. If you used a free trial, we remember the number or Google account it was given
               to, so it is not given twice.
             </p>
+            <p>
+              Your messages in chats with the assistant are erased with your account. Photos you gave
+              it on our website or in our apps are deleted when their time above ends, and the text
+              read from them stays; to remove both sooner, delete the chat there before you ask for
+              your account to be deleted. Photos and files sent on WhatsApp stay in the
+              business&rsquo;s WhatsApp inbox. Support chats are kept as described above. The record
+              that you accepted our terms, with the IP address and the browser or app used, is also
+              kept.
+            </p>
           </Section>
 
           <Section title="9. Security">
@@ -191,13 +229,18 @@ export function PrivacyPolicyPage() {
               multi-factor authentication is available for all accounts. We maintain daily database
               backups with verified restore capability.
             </p>
+            <p>
+              Data travels between our website or apps and our servers over encrypted (HTTPS)
+              connections.
+            </p>
           </Section>
 
           <Section title="10. Cookies">
             <p>
               We use session cookies required for authentication and, with your consent, analytics
-              cookies (Google Analytics) to understand product usage. You can manage cookie
-              preferences at any time via the Cookie Preferences link in the footer.
+              cookies (Google Analytics) to understand product usage on our website. The desktop app
+              and phone app do not use Google Analytics. You can manage cookie preferences at any time
+              via the Cookie Preferences link in the footer.
             </p>
           </Section>
 

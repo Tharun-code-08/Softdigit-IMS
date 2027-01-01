@@ -9,6 +9,7 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as bcrypt from 'bcrypt';
+import sharp from 'sharp';
 import cookieParser = require('cookie-parser');
 import request = require('supertest');
 import { AppModule } from '../src/app.module';
@@ -74,7 +75,7 @@ describe('E20 actual authenticated HTTP and Redis integration', () => {
   it('enforces actual storage quota before a multipart upload changes files or the user record', async () => {
     const actor = await fixture();
     await db.companySetting.create({ data: { companyId: actor.companyId, key: 'tenant-quota-overrides-v1', value: JSON.stringify({ storage_bytes: { limit: 1, mode: 'hard', period: 'lifetime' } }) } });
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nCEAAAAASUVORK5CYII=', 'base64');
+    const png = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#ffffff' } }).png().toBuffer();
     const response = await authed(app, actor.token).patch('/api/v1/auth/profile').attach('avatar', png, { filename: 'one-pixel.png', contentType: 'image/png' }).expect(429);
     expect(response.body.error.code).toBe('TENANT_QUOTA_EXCEEDED');
     expect((await db.user.findUniqueOrThrow({ where: { id: actor.userId } })).avatarUrl).toBeNull();

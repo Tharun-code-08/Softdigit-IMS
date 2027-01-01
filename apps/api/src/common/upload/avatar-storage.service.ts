@@ -6,6 +6,7 @@ import { AVATAR_ALLOWED_MIME, AVATAR_MAX_BYTES } from './avatar-multer.options';
 import { TenantStorageService } from '../observability/tenant-storage.service';
 import { TenantContext } from '../tenant/tenant-context';
 import { randomUUID } from 'node:crypto';
+import { stripImageMetadata } from './strip-image-metadata';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_SIG = Buffer.from([0xff, 0xd8, 0xff]);
@@ -36,7 +37,7 @@ export class AvatarStorageService {
   constructor(private readonly config: ConfigService, @Optional() private readonly accounting?: TenantStorageService) {}
 
   /**
-   * Validate magic bytes, write the avatar to disk under `UPLOAD_STORAGE_DIR`,
+   * Validate the image, write it without its camera metadata under `UPLOAD_STORAGE_DIR`,
    * and return the public URL the SPA should embed in the user record.
    */
   async store(userId: string, file: Express.Multer.File, companyId?: string | null): Promise<string> {
@@ -58,6 +59,7 @@ export class AvatarStorageService {
     if (declared === 'jpg' ? detected !== 'jpeg' : declared !== detected) {
       throw new BadRequestException('Avatar declared MIME does not match its bytes');
     }
+    const image = await stripImageMetadata(file.buffer, detected, 'Avatar could not be decoded as an image');
 
     const baseDir = this.config.get<string>('UPLOAD_STORAGE_DIR', './storage/uploads');
     const avatarsDir = path.join(baseDir, 'avatars');
@@ -70,9 +72,9 @@ export class AvatarStorageService {
     const fileName = `${userId}-${Date.now()}-${randomUUID()}.${ext}`;
     const fullPath = path.join(avatarsDir, fileName);
     const tenant = companyId ?? TenantContext.get()?.companyId;
-    const write = () => fs.writeFile(fullPath, file.buffer, { mode: 0o644 });
+    const write = () => fs.writeFile(fullPath, image, { mode: 0o644 });
     const cleanup = async () => { try { await fs.unlink(fullPath); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } };
-    if (this.accounting && tenant) await this.accounting.store(tenant, TenantStorageService.localKind('uploads', baseDir), `avatars/${fileName}`, file.buffer, write, cleanup);
+    if (this.accounting && tenant) await this.accounting.store(tenant, TenantStorageService.localKind('uploads', baseDir), `avatars/${fileName}`, image, write, cleanup);
     else await write(); // Platform-only profiles have no tenant allocation.
 
     return `/uploads/avatars/${fileName}`;

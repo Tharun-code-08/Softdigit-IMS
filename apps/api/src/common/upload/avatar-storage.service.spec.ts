@@ -3,15 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
+import sharp from 'sharp';
 import { AvatarStorageService } from './avatar-storage.service';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const JPEG_SIG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
-const WEBP_BUF = Buffer.concat([
-  Buffer.from('RIFF'),
-  Buffer.from([0x00, 0x00, 0x00, 0x00]),
-  Buffer.from('WEBP'),
-]);
+
+const picture = (format: 'png' | 'jpeg' | 'webp') =>
+  sharp({ create: { width: 4, height: 4, channels: 3, background: '#204080' } }).toFormat(format);
 
 function configWith(dir: string): ConfigService {
   return {
@@ -48,15 +46,30 @@ describe('AvatarStorageService', () => {
   });
 
   it('writes a PNG file under <dir>/avatars and returns a public URL', async () => {
-    const url = await svc.store('user-1', file(Buffer.concat([PNG_SIG, Buffer.from('rest')]), 'image/png'));
+    const url = await svc.store('user-1', file(await picture('png').toBuffer(), 'image/png'));
     expect(url).toMatch(/^\/uploads\/avatars\/user-1-\d+-[0-9a-f-]{36}\.png$/);
     const written = await fs.readdir(path.join(dir, 'avatars'));
     expect(written).toHaveLength(1);
   });
 
   it('accepts JPEG with image/jpeg mime', async () => {
-    const url = await svc.store('user-1', file(Buffer.concat([JPEG_SIG, Buffer.from('x')]), 'image/jpeg'));
+    const url = await svc.store('user-1', file(await picture('jpeg').toBuffer(), 'image/jpeg'));
     expect(url).toMatch(/\.jpg$/);
+  });
+
+  it('stores a photo without its EXIF', async () => {
+    const taken = await picture('jpeg').withExif({ IFD0: { Make: 'TestCamera' } }).toBuffer();
+    expect((await sharp(taken).metadata()).exif).toBeDefined();
+    const url = await svc.store('user-1', file(taken, 'image/jpeg'));
+    const kept = await sharp(await fs.readFile(path.join(dir, 'avatars', path.basename(url)))).metadata();
+    expect(kept.format).toBe('jpeg');
+    expect(kept.exif).toBeUndefined();
+  });
+
+  it('rejects a file that starts like a picture and cannot be decoded', async () => {
+    const broken = Buffer.concat([PNG_SIG, Buffer.from('rest')]);
+    await expect(svc.store('user-1', file(broken, 'image/png'))).rejects.toThrow('Avatar could not be decoded as an image');
+    expect(await fs.readdir(dir)).toHaveLength(0);
   });
 
   it('rejects empty buffer', async () => {
@@ -74,12 +87,12 @@ describe('AvatarStorageService', () => {
 
   it('rejects unsupported MIME', async () => {
     await expect(
-      svc.store('user-1', file(Buffer.concat([PNG_SIG, Buffer.from('!')]), 'image/gif')),
+      svc.store('user-1', file(await picture('png').toBuffer(), 'image/gif')),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('accepts WebP', async () => {
-    const url = await svc.store('user-1', file(WEBP_BUF, 'image/webp'));
+    const url = await svc.store('user-1', file(await picture('webp').toBuffer(), 'image/webp'));
     expect(url).toMatch(/\.webp$/);
   });
 });

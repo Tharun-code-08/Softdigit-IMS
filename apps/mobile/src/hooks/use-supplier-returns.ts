@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
+import { NotSentError } from '@/lib/errors';
+import { clearPhotoTags, PHOTO_NOT_CLEARED } from '@/lib/photo-tags';
 import { grKeys, productKeys } from '@/lib/query-keys';
 import { supplierBillKeys } from '@/hooks/use-supplier-bills';
 
@@ -83,9 +85,11 @@ export function useSupplierReturnAction() {
 export function useAddReturnPhoto() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, uri, name, type }: { id: string; uri: string; name: string; type: string }) => {
+    mutationFn: async ({ id, uri, name }: { id: string; uri: string; name: string }) => {
+      const cleared = await clearPhotoTags(uri, name);
+      if (!cleared) throw new NotSentError(PHOTO_NOT_CLEARED);
       const form = new FormData();
-      form.append('file', { uri, name, type } as unknown as Blob);
+      form.append('file', { uri, ...cleared } as unknown as Blob);
       return (await api.post(`/returns/supplier/${id}/images`, form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
     },
     onSuccess: (_d, v) => void qc.invalidateQueries({ queryKey: srKeys.detail(v.id) }),
