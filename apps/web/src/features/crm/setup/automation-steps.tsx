@@ -66,6 +66,13 @@ function Action({ step, name, setup, choices, onChange }: Context & { step: Acti
   if (step.action === 'points') return <Input type="number" min={-100} max={100} aria-label={`${name}, points`} className="w-20" value={Number.isNaN(step.points) ? '' : step.points} onChange={(e) => onChange({ ...step, points: e.target.value.trim() === '' ? Number.NaN : Number(e.target.value) })} />;
   if (step.action === 'label') return text('label', step.label, 40, (label) => ({ ...step, label }));
   if (step.action === 'message') return pick('message', step.templateId, choices.templates.map((one) => ({ value: one.id, label: one.title })), (templateId) => ({ ...step, templateId }), 'Choose an approved message');
+  if (step.action === 'email')
+    return (
+      <>
+        {pick('email', step.templateId, (choices.emailTemplates ?? []).map((one) => ({ value: one.id, label: one.name })), (templateId) => ({ ...step, templateId }), 'Choose an email text')}
+        <ChoiceSelect aria-label={`${name}, what it is`} className="w-full sm:w-64" value={step.purpose} onValueChange={(purpose) => onChange({ ...step, purpose: purpose as 'PROMOTION' | 'SERVICE' })} options={[{ value: 'PROMOTION', label: 'An offer' }, { value: 'SERVICE', label: 'About their enquiry or order' }]} />
+      </>
+    );
   return null;
 }
 
@@ -83,7 +90,7 @@ function Waiting({ step, name, onChange }: { step: Extract<AutomationStep, { kin
 
 /** The steps, one under the other. A choice holds two such lists, as deep as the server takes them. */
 export function Steps({ steps, name, depth = 1, onChange, ...context }: Context & { steps: AutomationStep[]; name: string; depth?: number; onChange: (steps: AutomationStep[]) => void }) {
-  const kinds = (Object.keys(STEPS) as StepChoice[]).filter((one) => one !== 'if' || depth < MOST.depth);
+  const kinds = (Object.keys(STEPS) as StepChoice[]).filter((one) => (one === 'if' ? depth < MOST.depth : one !== 'email' || context.setup.features.automationEmails));
   return (
     <>
       <ol className="space-y-2">

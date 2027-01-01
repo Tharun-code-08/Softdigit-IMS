@@ -9,6 +9,9 @@ export const CAMPAIGN_LIMITS = {
   perRound: 20,
   /** A send that has not come back after this long stopped half way. */
   hungMs: 10 * 60_000,
+  /** How far ahead a start can be chosen: what people agreed to, and the group, should still be about the same. */
+  daysAhead: 90,
 };
+export type CampaignChannel = 'WHATSAPP' | 'EMAIL';
 /** How long after a message an answer belongs to it. */
 export const ANSWER_DAYS = 14;

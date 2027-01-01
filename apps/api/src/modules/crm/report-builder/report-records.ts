@@ -4,7 +4,7 @@ import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { startOfDayIn } from '../../../common/utils/business-date';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { type CrmScope, visibleDeals, visibleLeads, visibleTasks } from '../access/crm-access';
+import { type CrmScope, visibleDeals, visibleLeads, visibleTasks, visibleTickets } from '../access/crm-access';
 import type { Hidden } from '../access/hidden-fields';
 import { refNames } from '../leads/field-refs';
 import { LEAD_ROW, leadJson } from '../leads/leads.service';
@@ -103,8 +103,8 @@ async function campaigns(of: Reading): Promise<ReportRecord[]> {
 
 async function complaints(of: Reading): Promise<ReportRecord[]> {
   const { scope } = of;
-  const where: Prisma.CrmComplaintWhereInput = { companyId: scope.companyId, ...(scope.company ? {} : { shopId: { in: scope.shopIds } }), ...during<Prisma.CrmComplaintWhereInput>(of, { added: 'createdAt', solved: 'solvedAt' }) };
-  const rows = await read(of, (tx, take) => tx.crmComplaint.findMany({ where, include: { customer: { select: { customerName: true } }, feedback: { select: { rating: true } } }, orderBy: NEWEST, take }));
+  const where: Prisma.CrmComplaintWhereInput = { AND: [visibleTickets(scope), during<Prisma.CrmComplaintWhereInput>(of, { added: 'createdAt', solved: 'solvedAt' })] };
+  const rows = await read(of, (tx, take) => tx.crmComplaint.findMany({ where, include: { customer: { select: { customerName: true } }, contact: { select: { name: true } }, feedback: { select: { rating: true } } }, orderBy: NEWEST, take }));
   const [owners, shops] = await Promise.all([
     of.prisma.user.findMany({ where: { id: { in: [...new Set(rows.flatMap((row) => row.ownerId ?? []))] } }, select: { id: true, name: true, email: true } }),
     of.prisma.shop.findMany({ where: { companyId: scope.companyId }, select: { id: true, shopName: true } }),

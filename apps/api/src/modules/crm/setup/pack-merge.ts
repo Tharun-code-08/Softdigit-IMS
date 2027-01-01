@@ -7,8 +7,8 @@ import { FACT_STATUS, type CrmSetup } from './crm-setup.schema';
  * pack gave it is changed. Nothing is ever removed, because leads may use it: it is switched off. The shop's order
  * stays, and what is new goes in beside its neighbours.
  *
- * Never touched: which features are on, who gets leads, who approves deals, the customer group, the WhatsApp choice
- * and the first message of the AI. Those are about this company, not its kind of business.
+ * Never touched: which features are on, who gets leads, who approves deals, the customer group, the WhatsApp choice,
+ * how many emails may go in a day and the first message of the AI. Those are about this company, not its kind of business.
  */
 export type Merged = { document: CrmSetup; kept: string[] };
 
@@ -129,6 +129,7 @@ export function mergePack(current: CrmSetup, base: CrmSetup, next: CrmSetup): Me
       shopSeesAll: value(current.shopSeesAll, base.shopSeesAll, next.shopSeesAll),
       customerMoney: value(current.customerMoney, base.customerMoney, next.customerMoney),
       cleanup: value(current.cleanup, base.cleanup, next.cleanup),
+      service: value(current.service, base.service, next.service),
       ownerMay: value(current.ownerMay, base.ownerMay, next.ownerMay),
       staffReports: value(current.staffReports, base.staffReports, next.staffReports),
       dashboardBoxes: value(current.dashboardBoxes, base.dashboardBoxes, next.dashboardBoxes),

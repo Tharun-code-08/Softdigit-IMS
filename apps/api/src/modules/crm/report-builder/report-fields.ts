@@ -153,10 +153,10 @@ export function campaignRecord(row: { name: string; state: string; people: numbe
 }
 
 const COMPLAINT_STATE: Readonly<Record<string, string>> = { OPEN: 'Open', WORKING: 'Being worked on', SOLVED: 'Solved' };
-export function complaintRecord(row: { text: string; state: string; solution: string | null; createdAt: Date; solvedAt: Date | null; customer: { customerName: string }; feedback: { rating: number | null } | null }, { owner, shop }: { owner: Who; shop: { shopName: string } | null }, timeZone: string): ReportRecord {
+export function complaintRecord(row: { text: string; state: string; solution: string | null; createdAt: Date; solvedAt: Date | null; customer: { customerName: string } | null; contact: { name: string } | null; feedback: { rating: number | null } | null }, { owner, shop }: { owner: Who; shop: { shopName: string } | null }, timeZone: string): ReportRecord {
   const [added, solved] = [dayIn(row.createdAt, timeZone)!, dayIn(row.solvedAt, timeZone)];
   return {
-    customer: row.customer.customerName, text: row.text, state: COMPLAINT_STATE[row.state] ?? row.state, owner: who(owner), shop: shop?.shopName ?? null, rating: row.feedback?.rating ?? null,
+    customer: row.customer?.customerName ?? row.contact?.name ?? null, text: row.text, state: COMPLAINT_STATE[row.state] ?? row.state, owner: who(owner), shop: shop?.shopName ?? null, rating: row.feedback?.rating ?? null,
     days: solved ? Math.round((Date.parse(solved) - Date.parse(added)) / 86_400_000) : null, solution: row.solution, added, solved,
   };
 }

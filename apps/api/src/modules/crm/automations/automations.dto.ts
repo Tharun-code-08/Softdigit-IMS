@@ -1,9 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsObject, IsOptional, IsUUID } from 'class-validator';
+import { IsBoolean, IsIn, IsObject, IsOptional, IsUUID, Matches } from 'class-validator';
 
 export class RunListDto {
   @ApiPropertyOptional() @IsOptional() @IsIn(['RUNNING', 'WAITING', 'APPROVAL', 'DONE', 'STOPPED', 'FAILED']) state?: string;
+}
+
+export class PutInSeriesDto {
+  @ApiProperty() @Matches(/^[a-z][a-z0-9_]{0,39}$/) key!: string;
 }
 
 export class TestAutomationDto {

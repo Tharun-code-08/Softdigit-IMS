@@ -15,9 +15,10 @@ import { ChatList } from '@/features/crm/inbox/ChatList';
 import { ChatSide } from '@/features/crm/inbox/ChatSide';
 import { ChatThread } from '@/features/crm/inbox/ChatThread';
 import { useChat, useChatState, useChatSummary, useChats } from '@/features/crm/inbox/hooks';
+import { ArticlesDialog } from '@/features/crm/inbox/Articles';
 import { QuickRepliesDialog } from '@/features/crm/inbox/QuickReplies';
 import type { Chat, ChatFilters, ChatState } from '@/features/crm/types';
-import { count } from '@/features/crm/words';
+import { CHANNEL_NAME, count } from '@/features/crm/words';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { cn } from '@/lib/cn';
 
@@ -36,6 +37,8 @@ function Inbox() {
   const [filters, setFilters] = useState<ChatFilters>({ view: 'all', state: 'OPEN', q: '' });
   const [page, setPage] = useState(1);
   const [replies, setReplies] = useState(false);
+  const withArticles = useSetup().data?.document.features.articles === true;
+  const [articles, setArticles] = useState(false);
   const chats = useChats(filters, page);
   const summary = useChatSummary();
   const change = (patch: Partial<ChatFilters>) => { setFilters((now) => ({ ...now, ...patch })); setPage(1); };
@@ -43,6 +46,7 @@ function Inbox() {
   return (
     <AppLayout>
       <PageHeader title="Inbox" description={counts ? `${count(counts.waiting, 'chat')} waiting, ${count(counts.sentThisMonth, 'message')} sent this month` : 'Your WhatsApp messages and mail'}>
+        {withArticles ? <Button type="button" variant="outline" onClick={() => setArticles(true)}>Help articles</Button> : null}
         {access.manage || access.company ? <Button type="button" variant="outline" onClick={() => setReplies(true)}>Quick replies</Button> : null}
       </PageHeader>
       <div className="grid items-start gap-3 lg:grid-cols-3">
@@ -69,6 +73,7 @@ function Inbox() {
         </Card>
         {id ? <OpenChat key={id} id={id} /> : <Card className="hidden p-6 text-sm text-muted-foreground lg:col-span-2 lg:block">Choose a chat on the left.</Card>}
       </div>
+      {articles ? <ArticlesDialog onClose={() => setArticles(false)} /> : null}
       {replies ? <QuickRepliesDialog onClose={() => setReplies(false)} /> : null}
     </AppLayout>
   );
@@ -101,7 +106,7 @@ function ChatHead({ chat }: { chat: Chat }) {
       <Avatar name={chat.name} />
       <div className="min-w-40 flex-1">
         <h2 className="truncate text-sm font-semibold">{chat.name}</h2>
-        <p className="truncate text-xs text-muted-foreground">{[chat.phone, chat.channel === 'EMAIL' ? 'Email' : 'WhatsApp', chat.shop?.name ?? 'No shop yet'].join(' · ')}</p>
+        <p className="truncate text-xs text-muted-foreground">{[chat.phone, CHANNEL_NAME[chat.channel], chat.shop?.name ?? 'No shop yet'].filter(Boolean).join(' · ')}</p>
       </div>
       {access.write && !chat.handedOver ? (
         <div className="flex flex-wrap gap-2">

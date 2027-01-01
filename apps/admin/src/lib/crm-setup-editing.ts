@@ -22,6 +22,7 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'automations', label: 'Automations' },
   { part: 'customerMoney', label: 'Money from Accounting on customer pages' },
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
+  { part: 'service', label: 'By when a ticket is solved' },
   { part: 'moreFields', label: 'Fields of deals, people and companies' },
   { part: 'checks', label: 'Rules for what may be saved' },
   { part: 'pipelines', label: 'Sales stages and their chances' },
@@ -43,6 +44,8 @@ export const REPORTS: { key: CrmReportKey; name: string }[] = [
   { key: 'first_answer', name: 'First answer' },
   { key: 'lead_age', name: 'How old the open leads are' },
   { key: 'followups', name: 'Follow-ups' },
+  { key: 'tickets', name: 'Service tickets now' },
+  { key: 'ticket_kinds', name: 'Service by kind' },
   { key: 'forecast', name: 'Forecast against target' },
   { key: 'revenue_source', name: 'Revenue by source' },
 ];
@@ -79,6 +82,13 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'reportBuilder', label: 'Report builder', note: 'Managers build their own reports, put them on the dashboard and have them emailed. Off until you switch it on' },
   { key: 'campaigns', label: 'WhatsApp campaigns', note: 'Groups of customers, and one approved message to those of them who agreed to offers. Needs the inbox and the price of a message. Off until you switch it on' },
   { key: 'care', label: 'After the sale', note: 'Reminders of warranty, service, renewal and buying again, feedback, complaints and referrals. Off until you switch it on' },
+  { key: 'serviceDesk', label: 'Service desk', note: 'Complaints get a number, a kind, a priority and a deadline, a late one is told to the manager, and a ticket can be made from a chat or an email. Needs After the sale. Off until you switch it on' },
+  { key: 'articles', label: 'Help articles for staff', note: 'Texts that staff look up and put into an answer. Needs the inbox. Off until you switch it on' },
+  { key: 'leadCampaigns', label: 'Campaigns to open leads', note: 'Campaigns also go to open leads who agreed to offers, not only to customers. Needs campaigns. Off until you switch it on' },
+  { key: 'emailCampaigns', label: 'Offers by email', note: 'Campaigns can go by email, from the company’s own mail server or domain, to people who agreed to offers by email. SoftDigit’s owner has to allow this for a company first. Needs campaigns and Email in the inbox. Off until you switch it on' },
+  { key: 'automationEmails', label: 'Emails in automations and series', note: 'An automation or a series can send one of the company’s email texts. An offer needs Offers by email too. Off until you switch it on' },
+  { key: 'series', label: 'Series that staff start', note: 'Staff put a lead into a few steps by hand: messages, waits and tasks. It ends when the person answers. Needs Automations. Off until you switch it on' },
+  { key: 'siteChat', label: 'Chat box for the website', note: 'Visitors of the company’s website write in a small chat box, and staff answer in the inbox. Needs the inbox. Off until you switch it on' },
   { key: 'insights', label: 'Estimates from past sales', note: 'Sales of the month, customers who may be leaving and what a new one is worth, each beside how good the estimate was. Off until you switch it on' },
 ];
 
@@ -98,6 +108,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   shopSeesAll: 'Who sees the leads of a shop',
   customerMoney: 'Money from Accounting on customer pages',
   cleanup: 'Cleaning up old closed leads',
+  service: 'By when a ticket is solved',
+  emailOffers: 'Offers by email in a day',
   ownerMay: 'What the shop owner may change',
   features: 'Which features are on',
   whatsapp: 'New WhatsApp chats',
@@ -377,6 +389,8 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (!whole(setup.ai.monthlyRuns, 0, 100_000)) add('ai', 'Type the AI checks a month as a whole number up to 100000.');
   if (!whole(setup.ai.askLimit, 1, 20)) add('ai', 'Type the questions before a person takes over as a number from 1 to 20.');
   if (!whole(setup.ai.quietHours, 1, 22)) add('ai', 'Type the hours without an answer as a number from 1 to 22.');
+  if (!Object.values(setup.service.hours).every((one) => whole(one, 1, 720))) add('service', 'Type the hours until a ticket is solved as whole numbers from 1 to 720.');
+  if (!whole(setup.emailOffers.aDay, 1, 5_000)) add('emailOffers', 'Type the offers by email in a day as a whole number up to 5000.');
   for (const problem of automationProblems(setup.automations)) add('automations', problem);
   const { days, from, to } = setup.workingHours;
   if (days.length === 0) add('workingHours', 'Tick at least one working day.');

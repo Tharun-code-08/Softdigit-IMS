@@ -11,13 +11,14 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), message: v
 
 const asha = { id: 'k1', name: 'Asha', phone: '9000012345' };
 const task: CareItem = { id: 'i1', kind: 'WARRANTY', state: 'TASK', about: 'Pump (SN-1)', aboutDate: '2027-01-20', note: 'No mobile number', doneAt: null, customer: asha, message: null };
-const complaint: Complaint = { id: 'x1', shopId: SHOP.id, customer: asha, text: 'It broke', state: 'OPEN', rating: 1, solution: null, createdAt: '2026-12-30T06:00:00.000Z', solvedAt: null, owner: null };
+const complaint: Complaint = { id: 'x1', shopId: SHOP.id, customer: asha, text: 'It broke', state: 'OPEN', rating: 1, solution: null, createdAt: '2026-12-30T06:00:00.000Z', solvedAt: null, owner: null, number: 12, kind: 'COMPLAINT', priority: 'NORMAL', dueAt: '2026-12-31T06:00:00.000Z', late: true, customerNote: null, chatId: 'p1' };
 const rule: CareRule = { id: 'r1', name: 'Warranty ends', shopId: SHOP.id, kind: 'WARRANTY', category: '', days: 30, active: false, stopReason: 'WhatsApp: Payment is missing', template: { id: 't1', title: 'Reminder' } };
 const base = setup();
 const on = setup({ features: { ...base.document.features, care: true } });
-const open = () => {
-  answerGet(api.get, { '/crm/setup': on, '/crm/people': page([]), '/crm/care/items': [task], '/crm/complaints': [complaint], '/crm/care/people': [{ id: 'u1', name: 'Priya' }], '/crm/care/rules': [rule], '/crm/templates': [], '/crm/care/feedback': { asked: 0, answered: 0, average: null, answers: [] }, '/crm/referrals': [{ customer: { id: 'c9', name: 'Vimala Devi', phone: '9000100045' }, sent: 12, became: 1, leads: [{ id: 'l9', name: 'Anand Mahal' }] }] });
-  return show('/crm/people?view=care', { '/crm/people': <PeoplePage /> });
+const withDesk = setup({ features: { ...base.document.features, care: true, serviceDesk: true } });
+const open = (now = on, at = '/crm/people?view=care') => {
+  answerGet(api.get, { '/crm/setup': now, '/crm/complaints/x1/comments': [], '/crm/people': page([]), '/crm/care/items': [task], '/crm/complaints': [complaint], '/crm/care/people': [{ id: 'u1', name: 'Priya' }], '/crm/care/rules': [rule], '/crm/templates': [], '/crm/care/feedback': { asked: 0, answered: 0, average: null, answers: [] }, '/crm/referrals': [{ customer: { id: 'c9', name: 'Vimala Devi', phone: '9000100045' }, sent: 12, became: 1, leads: [{ id: 'l9', name: 'Anand Mahal' }] }] });
+  return show(at, { '/crm/people': <PeoplePage /> });
 };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,6 +48,25 @@ describe('after the sale', () => {
     fireEvent.change(screen.getByLabelText('What was done about it'), { target: { value: 'New one sent' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/crm/complaints/x1', { state: 'SOLVED', solution: 'New one sent' }));
+  });
+
+  it('shows nothing of the service desk while it is off', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Complaints' }));
+    expect(await screen.findByText('It broke')).toBeInTheDocument();
+    expect(screen.queryByText('Ticket 12')).toBeNull();
+    expect(screen.queryByLabelText('Priority, Asha')).toBeNull();
+  });
+
+  it('opens the ticket of a notice, with its deadline, its chat and its priority', async () => {
+    open(withDesk, '/crm/people?view=care&part=complaints&ticket=x1');
+    expect(await screen.findByText('Ticket 12')).toBeInTheDocument();
+    expect(screen.getByText(/Late since/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the chat' })).toHaveAttribute('href', '/crm/inbox/p1');
+    fireEvent.click(screen.getByRole('button', { name: 'Mine' }));
+    expect(screen.getByText('No tickets here.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Late' }));
+    expect(await screen.findByText('It broke')).toBeInTheDocument();
   });
 
   it('says to a manager why a reminder was switched off', async () => {

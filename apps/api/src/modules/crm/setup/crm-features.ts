@@ -24,6 +24,13 @@ export const FEATURE_NAME = {
   campaigns: 'WhatsApp campaigns',
   care: 'After the sale',
   insights: 'Estimates from past sales',
+  serviceDesk: 'The service desk',
+  articles: 'Help articles for staff',
+  leadCampaigns: 'Campaigns to open leads',
+  emailCampaigns: 'Offers by email',
+  automationEmails: 'Emails in automations and series',
+  series: 'Series that staff start',
+  siteChat: 'The chat box for your website',
 } as const;
 export type CrmFeatureKey = keyof typeof FEATURE_NAME;
 

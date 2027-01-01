@@ -11,7 +11,7 @@ const plus = (date: Date, days: number) => day(new Date(date.getTime() + days * 
  * Who a rule has something for today, and has not found before. A rule that looks back starts with the sales whose
  * day comes after it was switched on: nobody is written to about an old sale because a rule is new.
  */
-export function dueFor(tx: Prisma.TransactionClient, rule: CrmCareRule, today: Date, since: Date, most: number): Promise<Due[]> {
+export function dueFor(tx: Prisma.TransactionClient, rule: CrmCareRule, today: Date, since: Date, most: number, timeZone: string): Promise<Due[]> {
   const fresh = (key: Prisma.Sql) => Prisma.sql`NOT EXISTS (SELECT 1 FROM crm_care_items had WHERE had.rule_id = ${rule.id}::uuid AND had.source_key = ${key})`;
   const customer = Prisma.sql`JOIN customers c ON c.id = found.customer_id AND c.shop_id = ${rule.shopId}::uuid AND c.is_active AND c.customer_code <> 'WALK-IN'`;
   const take = (found: Prisma.Sql) => tx.$queryRaw<Due[]>`
@@ -51,6 +51,14 @@ export function dueFor(tx: Prisma.TransactionClient, rule: CrmCareRule, today: D
         FROM invoice_header i WHERE ${sale} AND i.invoice_date >= ${from}::date AND i.invoice_date <= ${to}::date ${ofCategory}
           AND NOT EXISTS (SELECT 1 FROM crm_care_items had WHERE had.rule_id = ${rule.id}::uuid AND had.customer_id = i.customer_id AND had.created_at >= ${plus(today, -ASK_AGAIN_DAYS)}::date)
         ORDER BY i.customer_id, i.invoice_date DESC, i.id`);
+    case 'SOLVED': {
+      // Each time a ticket is solved is asked about once. One that was opened again meanwhile is not.
+      const solved = Prisma.sql`(t.solved_at AT TIME ZONE ${timeZone})::date`;
+      return take(Prisma.sql`
+        SELECT t.id::text || ':' || floor(extract(epoch FROM t.solved_at) * 1000)::bigint::text AS key, t.customer_id, 'ticket ' || coalesce(t.number::text, '') AS about, ${solved} AS about_date
+        FROM crm_complaints t
+        WHERE t.shop_id = ${rule.shopId}::uuid AND t.state = 'SOLVED' AND t.customer_id IS NOT NULL AND ${solved} >= ${from}::date AND ${solved} <= ${to}::date`);
+    }
     default:
       return take(Prisma.sql`
         SELECT i.customer_id::text || ':' || i.invoice_date::text AS key, i.customer_id, min(i.invoice_number) || ${more} AS about, i.invoice_date AS about_date

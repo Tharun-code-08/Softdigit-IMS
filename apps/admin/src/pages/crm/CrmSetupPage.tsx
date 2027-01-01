@@ -44,7 +44,7 @@ function CrmSetupEditor({ companyId }: { companyId: string }) {
     );
   }
 
-  const { live, draft, shops, customerGroups, templates, connections, aiUse } = data;
+  const { live, draft, shops, customerGroups, templates, connections, emailTemplates, aiUse } = data;
   const { setup, stale } = view;
   const problems = setupProblems(setup, shops, customerGroups);
   const question = SETUP_QUESTIONS.find((one) => one.id === current)!;
@@ -79,7 +79,7 @@ function CrmSetupEditor({ companyId }: { companyId: string }) {
               {question.title}
             </h2>
             <p className="mb-3 mt-0.5 text-sm text-slate-500">{question.text}</p>
-            <question.Editor companyId={companyId} setup={setup} live={live.document} shops={shops} customerGroups={customerGroups} templates={templates} connections={connections} aiUse={aiUse} change={crm.change} />
+            <question.Editor companyId={companyId} setup={setup} live={live.document} shops={shops} customerGroups={customerGroups} templates={templates} connections={connections} emailTemplates={emailTemplates} aiUse={aiUse} change={crm.change} />
           </section>
 
           {/* Hidden, not taken away: closing one keeps what was typed in it. */}

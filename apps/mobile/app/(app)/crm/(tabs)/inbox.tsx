@@ -59,7 +59,7 @@ function ChatLine({ chat }: { chat: ChatRow }) {
         {chat.waitingSince ? <Badge label="Waiting" tone="warning" /> : null}
       </View>
       <Words>{last.length > 120 ? `${last.slice(0, 120)}…` : last}</Words>
-      <Muted>{[agoText(chat.lastMessageAt), chat.channel === 'EMAIL' ? 'Email' : '', chat.owner?.name ?? 'Nobody yet'].filter(Boolean).join(' · ')}</Muted>
+      <Muted>{[agoText(chat.lastMessageAt), chat.channel === 'EMAIL' ? 'Email' : chat.channel === 'WEBSITE' ? 'Website' : '', chat.owner?.name ?? 'Nobody yet'].filter(Boolean).join(' · ')}</Muted>
     </Pressable>
   );
 }

@@ -14,6 +14,7 @@ export const TRIGGERS: Record<TriggerType, string> = {
   quotation_accepted: 'A quotation is accepted',
   quotation_expired: 'A quotation runs out',
   order_created: 'An order is made',
+  by_hand: 'Staff put a lead into it (a series)',
 };
 export const DATES = { needed_by: 'The date the customer needs it', expected_on: 'The date a deal is expected' } as const;
 
@@ -26,7 +27,7 @@ export const MOST = { conditions: 5, depth: 3, steps: 30 } as const;
 
 export const STEPS = {
   wait: 'Wait', wait_reply: 'Wait for their answer', if: 'Only if, otherwise', stop: 'Stop here',
-  assign: 'Give the lead to somebody', status: 'Change the status', task: 'Plan a follow-up', notify: 'Tell a person', label: 'Add a label', points: 'Add points', approval: 'Ask somebody for a yes', message: 'Send a WhatsApp message',
+  assign: 'Give the lead to somebody', status: 'Change the status', task: 'Plan a follow-up', notify: 'Tell a person', label: 'Add a label', points: 'Add points', approval: 'Ask somebody for a yes', message: 'Send a WhatsApp message', email: 'Send an email',
 } as const;
 export type StepChoice = keyof typeof STEPS;
 
@@ -48,6 +49,7 @@ export function newStep(choice: StepChoice): AutomationStep {
   if (choice === 'label') return { kind: 'do', action: 'label', label: '' };
   if (choice === 'points') return { kind: 'do', action: 'points', points: 10 };
   if (choice === 'approval') return { kind: 'do', action: 'approval', approverId: '', text: '' };
+  if (choice === 'email') return { kind: 'do', action: 'email', templateId: '', purpose: 'PROMOTION' };
   return { kind: 'do', action: 'message', templateId: '' };
 }
 
@@ -58,7 +60,7 @@ const filled = (step: ActionStep): boolean => {
   if (step.action === 'label') return Boolean(step.label.trim());
   if (step.action === 'points') return Number.isInteger(step.points) && Math.abs(step.points) <= 100;
   if (step.action === 'approval') return Boolean(step.approverId && step.text.trim());
-  if (step.action === 'message') return Boolean(step.templateId);
+  if (step.action === 'message' || step.action === 'email') return Boolean(step.templateId);
   return true;
 };
 

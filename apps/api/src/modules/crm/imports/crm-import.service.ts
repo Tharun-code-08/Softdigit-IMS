@@ -187,7 +187,7 @@ export class CrmImportService {
       const leads = quiet.filter((one) => !commented.has(one.id) && !one.deals.some((deal) => talked.has(deal.id)));
       await tx.crmDeal.deleteMany({ where: { leadId: { in: leads.map((one) => one.id) } } });
       await tx.crmLead.deleteMany({ where: { id: { in: leads.map((one) => one.id) } } });
-      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, tasks: { none: {} }, periods: { none: {} } };
+      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, tasks: { none: {} }, periods: { none: {} }, complaints: { none: {} } };
       await tx.crmContact.deleteMany({ where: alone });
       await this.removePersons(tx, leads.map((one) => one.personId), id);
       await tx.crmImport.update({ where: { id }, data: { takenBackAt: new Date() } });
@@ -290,7 +290,7 @@ export class CrmImportService {
     const same = { importId: id, updatedAt: createdAt, tasks: { none: {} } };
     if (what === 'companies') return (await tx.crmOrganisation.deleteMany({ where: { ...same, contacts: { none: {} }, parts: { none: {} } } })).count;
     await tx.$queryRaw`SELECT 1 FROM crm_people WHERE id IN (SELECT person_id FROM crm_contacts WHERE import_id = ${id}::uuid) ORDER BY id FOR UPDATE`;
-    const alone = { ...same, customerId: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, periods: { none: {} } };
+    const alone = { ...same, customerId: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, periods: { none: {} }, complaints: { none: {} } };
     const persons = (await tx.crmContact.findMany({ where: alone, select: { personId: true } })).map((one) => one.personId);
     const { count } = await tx.crmContact.deleteMany({ where: alone });
     await this.removePersons(tx, persons, id);

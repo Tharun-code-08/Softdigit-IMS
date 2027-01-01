@@ -180,11 +180,15 @@ describe('saved reports (e2e)', () => {
       await crm.prisma.crmCampaignRecipient.createMany({ data: [{ state: 'SENT', address: '+919811100001', readAt: new Date() }, { state: 'FAILED', address: '+919811100002' }].map((one) => ({ ...one, companyId, campaignId: first.id, shopId: crm.shopA, name: 'Somebody' })) });
       await crm.prisma.crmComplaint.create({ data: { companyId, shopId: crm.shopA, customerId: crm.owner.customerId, text: 'The chair is broken' } });
     });
+    // From a chat of somebody who is no customer yet, and whom only the owner knows.
+    const stranger = await leadFor(crm, { ...crm.owner.user, name: 'Owner', token: crm.owner.token }, 'Stranger');
+    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await crm.prisma.crmComplaint.create({ data: { companyId, shopId: crm.shopA, contactId: stranger.contactId, text: 'A private matter' } }));
     const save2 = (dataset: string, columns: string[]) => save(crm, { name: dataset, definition: list({ dataset, columns }), sharedRoles: ['SALES'] });
     const campaigns = await save2('campaigns', ['name', 'sent', 'read', 'failed']);
     const complaints = await save2('complaints', ['text', 'state']);
     expect((await run(crm, crm.owner.token, campaigns.id)).rows.sort()).toEqual([['Diwali here', 1, 1, 1], ['Diwali there', 0, 0, 0]]);
-    expect((await run(crm, crm.owner.token, complaints.id)).rows).toEqual([['The chair is broken', 'Open']]);
+    expect((await run(crm, crm.owner.token, complaints.id)).rows).toHaveLength(2);
+    expect((await run(crm, priya.token, complaints.id)).rows).toEqual([['The chair is broken', 'Open']]);
     // A salesperson does not even find the campaigns in her list; the complaints of another shop are not there.
     await run(crm, priya.token, campaigns.id, 403);
     expect((await crm.call(priya.token, 'get', '/crm/saved-reports', 200)).map((one: Json) => one.name)).not.toContain('campaigns');

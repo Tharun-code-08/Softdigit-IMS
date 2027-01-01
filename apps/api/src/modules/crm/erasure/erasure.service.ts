@@ -112,22 +112,25 @@ export class ErasureService {
     const conversations = (await db.crmConversation.findMany({ where: { companyId, OR: [{ personId: { in: personIds } }, { address: { in: values } }] }, select: { id: true } })).map((one) => one.id);
     const periods = (await db.crmPeriod.findMany({ where: { companyId, conversationId: { in: conversations } }, select: { id: true } })).map((one) => one.id);
     const chatFiles = (await db.crmMessage.findMany({ where: { companyId, conversationId: { in: conversations }, storageKey: { not: null } }, select: { storageKey: true } })).map((one) => one.storageKey!);
-    const comments = (await db.recordComment.findMany({ where: { companyId, OR: [{ recordType: 'LEAD', recordId: { in: leadIds } }, { recordType: 'DEAL', recordId: { in: dealIds } }] }, select: { id: true } })).map((one) => one.id);
+    const customerIds = [...new Set(contacts.flatMap((one) => one.customerId ?? []))];
+    // A customer that other people stand for too keeps its after-sale records.
+    const shared = new Set((await db.crmContact.findMany({ where: { companyId, customerId: { in: customerIds }, personId: { notIn: personIds } }, select: { customerId: true } })).map((one) => one.customerId));
+    const aloneCustomers = customerIds.filter((one) => !shared.has(one));
+
+    // Tickets about them: as the only one behind a customer, as somebody who is no customer, or from their chat.
+    const tickets = (await db.crmComplaint.findMany({ where: { companyId, OR: [{ customerId: { in: aloneCustomers } }, { contactId: { in: contactIds } }, { periodId: { in: periods } }] }, select: { id: true } })).map((one) => one.id);
+    const comments = (await db.recordComment.findMany({ where: { companyId, OR: [{ recordType: 'LEAD', recordId: { in: leadIds } }, { recordType: 'DEAL', recordId: { in: dealIds } }, { recordType: 'TICKET', recordId: { in: tickets } }] }, select: { id: true } })).map((one) => one.id);
     const commentFiles = (await db.recordAttachment.findMany({ where: { companyId, commentId: { in: comments }, storageKey: { not: null }, fileRemovedAt: null }, select: { storageKey: true } })).map((one) => one.storageKey!);
     const tasks = (await db.crmTask.findMany({ where: { companyId, OR: [{ leadId: { in: leadIds } }, { dealId: { in: dealIds } }, { contactId: { in: contactIds } }] }, select: { id: true } })).map((one) => one.id);
     const submissions = await this.submissions(db, companyId, { personIds, leadIds, emails, phones });
     const formFiles = (await db.crmSubmissionFile.findMany({ where: { companyId, submissionId: { in: submissions } }, select: { storageKey: true } })).map((one) => one.storageKey);
     const mails = await this.mails.of(db, companyId, emails);
-    const recipients = (await db.crmCampaignRecipient.findMany({ where: { companyId, address: { in: phones } }, select: { id: true } })).map((one) => one.id);
+    const recipients = (await db.crmCampaignRecipient.findMany({ where: { companyId, address: { in: values } }, select: { id: true } })).map((one) => one.id);
 
-    const customerIds = [...new Set(contacts.flatMap((one) => one.customerId ?? []))];
-    // A customer that other people stand for too keeps its after-sale records.
-    const shared = new Set((await db.crmContact.findMany({ where: { companyId, customerId: { in: customerIds }, personId: { notIn: personIds } }, select: { customerId: true } })).map((one) => one.customerId));
-    const aloneCustomers = customerIds.filter((one) => !shared.has(one));
-    const afterSale = (await db.crmCareItem.count({ where: { companyId, customerId: { in: aloneCustomers } } })) + (await db.crmComplaint.count({ where: { companyId, customerId: { in: aloneCustomers } } }));
+    const afterSale = (await db.crmCareItem.count({ where: { companyId, customerId: { in: aloneCustomers } } })) + tickets.length;
 
     return {
-      personIds, contacts, contactIds, values, leadIds, openDeals, closedDeals, dealIds, conversations, periods, comments, tasks, submissions, recipients, customerIds, aloneCustomers, afterSale,
+      personIds, contacts, contactIds, values, leadIds, openDeals, closedDeals, dealIds, conversations, periods, tickets, comments, tasks, submissions, recipients, customerIds, aloneCustomers, afterSale,
       messages: await db.crmMessage.count({ where: { companyId, conversationId: { in: conversations } } }),
       mails, mailFiles: mails.flatMap((one) => one.files),
       keptFiles: [...chatFiles, ...commentFiles, ...formFiles],
@@ -156,7 +159,7 @@ export class ErasureService {
   private async remove(tx: Tx, companyId: string, found: Found): Promise<void> {
     const of = { companyId };
     await this.closeApprovals(tx, companyId, found);
-    const toldOf = [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks];
+    const toldOf = [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks, ...found.tickets];
     // The news first, then the notices made of it: in the other order one that is on its way would arrive afterwards.
     await this.outbox.forget(tx, companyId, toldOf);
     await tx.notification.deleteMany({ where: { ...of, referenceId: { in: toldOf } } });
@@ -165,7 +168,7 @@ export class ErasureService {
     await tx.crmSubmission.deleteMany({ where: { ...of, id: { in: found.submissions } } });
     // The figures of a campaign stay, its people do not.
     for (const id of found.recipients) await tx.crmCampaignRecipient.update({ where: { id }, data: { name: DELETED_PERSON, address: `deleted:${id}`, customerId: null, body: null, note: null, externalId: null } });
-    await tx.crmComplaint.deleteMany({ where: { ...of, customerId: { in: found.aloneCustomers } } });
+    await tx.crmComplaint.deleteMany({ where: { ...of, id: { in: found.tickets } } });
     await tx.crmCareItem.deleteMany({ where: { ...of, customerId: { in: found.aloneCustomers } } });
     await this.quotations.forgetCrm(tx, { leadIds: found.leadIds, dealIds: found.openDeals });
 

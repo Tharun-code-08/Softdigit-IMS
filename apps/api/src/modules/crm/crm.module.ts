@@ -88,7 +88,19 @@ import { ReportSendsService } from './report-builder/report-sends.service';
 import { SavedReportsController } from './report-builder/saved-reports.controller';
 import { SavedReportsService } from './report-builder/saved-reports.service';
 import { CAMPAIGN_QUEUE, CampaignProcessor, CampaignScheduler } from './campaigns/campaign.jobs';
+import { BusinessMailModule } from '../business-mail/business-mail.module';
+import { PublicMailStopController } from './email/mail-stop.controller';
+import { MailStopService } from './email/mail-stop.service';
+import { AutoMailService } from './email/auto-mail.service';
+import { ArticlesController } from './articles/articles.controller';
+import { ArticlesService } from './articles/articles.service';
+import { PublicChatController } from './site-chat/public-chat.controller';
+import { PublicChatService } from './site-chat/public-chat.service';
+import { SiteChatsController } from './site-chat/site-chats.controller';
+import { SiteChatsService } from './site-chat/site-chats.service';
+import { OfferMailService } from './email/offer-mail.service';
 import { AudienceService } from './campaigns/audience.service';
+import { CampaignMailer } from './campaigns/campaign-mailer.service';
 import { CampaignSender } from './campaigns/campaign-sender.service';
 import { CampaignsController } from './campaigns/campaigns.controller';
 import { CampaignsService } from './campaigns/campaigns.service';
@@ -98,6 +110,7 @@ import { CareController } from './care/care.controller';
 import { CareService } from './care/care.service';
 import { CareSweep } from './care/care-sweep.service';
 import { FeedbackService } from './care/feedback.service';
+import { TicketDeadlines } from './care/ticket-deadlines.service';
 import { PublicFeedbackController } from './care/public-feedback.controller';
 import { InsightsController } from './insights/insights.controller';
 import { InsightsService } from './insights/insights.service';
@@ -109,9 +122,9 @@ import { PlatformCrmSetupController } from './setup/platform-crm-setup.controlle
 
 /** CRM step 1 (#1091): leads, follow-ups, conversion, import and the setup of a company (module key `crm`, off by default). */
 @Module({
-  imports: [PricingModule, ApprovalsModule, AuditModule, CustomersModule, EmailSendersModule, MailInboxModule, MailModule, PlatformModule, SalesQuotationsModule, StatementsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, WorkflowEngineModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE }, { name: DEAL_QUOTATION_QUEUE }, { name: AUTOMATION_QUEUE }, { name: REPORT_QUEUE }, { name: CAMPAIGN_QUEUE }, { name: CARE_QUEUE }, { name: BIN_QUEUE }, { name: MARKETPLACE_QUEUE })],
-  controllers: [MergeController, TargetsController, MyDashboardController, ListExportsController, ErasureController, BatchController, TasksController, EmailController, PeopleController, CrmController, DealsController, InboxController, TemplatesController, FormsController, PublicFormsController, MetaPagesController, PublicMetaController, MarketplacesController, PublicMarketplacesController, PlatformCrmSetupController, CrmReportsController, SavedReportsController, CampaignsController, CareController, PublicFeedbackController, InsightsController, AutomationsController],
-  providers: [DealPricesService, MergeService, TargetsService, MyDashboardService, ListExportsService, ErasureService, TasksService, StartMailService, CustomerPartsService, DuplicatesService, PeopleService, BatchService, BinService, BinScheduler, BinProcessor, InsightsService, CareService, FeedbackService, CareSweep, CareScheduler, CareProcessor, SegmentsService, AudienceService, CampaignsService, CampaignSender, CampaignScheduler, CampaignProcessor, SavedReportsService, ReportSendsService, ReportSendScheduler, ReportSendProcessor, AutomationRunner, AutomationRunsService, AutomationTriggers, AutomationScheduler, AutomationProcessor, CrmReportsService, DealApprovalService, DealQuotationsService, DealQuotationConsumer, DealQuotationProcessor, ChatDeskService, DealsService, CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService, IntakeService, PublicFormsService, FormsService, MetaLeadReader, MetaPagesService, MetaWebhookService, MarketplacesService, MarketplaceIntake, MarketplaceDoors, MarketplaceWeb, MarketplaceFetcher, MarketplaceScheduler, MarketplaceProcessor],
+  imports: [PricingModule, ApprovalsModule, AuditModule, BusinessMailModule, CustomersModule, EmailSendersModule, MailInboxModule, MailModule, PlatformModule, SalesQuotationsModule, StatementsModule, StorageModule, TenantConfigModule, WhatsAppBusinessModule, WorkflowEngineModule, BullModule.registerQueue({ name: FOLLOW_UP_QUEUE }, { name: INBOX_QUEUE }, { name: DEAL_QUOTATION_QUEUE }, { name: AUTOMATION_QUEUE }, { name: REPORT_QUEUE }, { name: CAMPAIGN_QUEUE }, { name: CARE_QUEUE }, { name: BIN_QUEUE }, { name: MARKETPLACE_QUEUE })],
+  controllers: [ArticlesController, PublicMailStopController, PublicChatController, SiteChatsController, MergeController, TargetsController, MyDashboardController, ListExportsController, ErasureController, BatchController, TasksController, EmailController, PeopleController, CrmController, DealsController, InboxController, TemplatesController, FormsController, PublicFormsController, MetaPagesController, PublicMetaController, MarketplacesController, PublicMarketplacesController, PlatformCrmSetupController, CrmReportsController, SavedReportsController, CampaignsController, CareController, PublicFeedbackController, InsightsController, AutomationsController],
+  providers: [ArticlesService, PublicChatService, SiteChatsService, OfferMailService, AutoMailService, MailStopService, CampaignMailer, DealPricesService, MergeService, TargetsService, MyDashboardService, ListExportsService, ErasureService, TasksService, StartMailService, CustomerPartsService, DuplicatesService, PeopleService, BatchService, BinService, BinScheduler, BinProcessor, InsightsService, CareService, FeedbackService, TicketDeadlines, CareSweep, CareScheduler, CareProcessor, SegmentsService, AudienceService, CampaignsService, CampaignSender, CampaignScheduler, CampaignProcessor, SavedReportsService, ReportSendsService, ReportSendScheduler, ReportSendProcessor, AutomationRunner, AutomationRunsService, AutomationTriggers, AutomationScheduler, AutomationProcessor, CrmReportsService, DealApprovalService, DealQuotationsService, DealQuotationConsumer, DealQuotationProcessor, ChatDeskService, DealsService, CrmFeatureGuard, CrmSetupService, ContactPermissionService, LeadsService, ActivitiesService, ConvertService, CrmImportService, CrmDashboardService, FollowUpReminders, FollowUpScheduler, FollowUpProcessor, ArrivalService, WaCaptureService, InboxService, TemplatesService, EmailCaptureService, EmailSendService, InboxScheduler, InboxProcessor, ClamavScannerService, IntakeService, PublicFormsService, FormsService, MetaLeadReader, MetaPagesService, MetaWebhookService, MarketplacesService, MarketplaceIntake, MarketplaceDoors, MarketplaceWeb, MarketplaceFetcher, MarketplaceScheduler, MarketplaceProcessor],
   // Comments on leads and the AI assistant ask here who may see a lead.
   // The WhatsApp webhook hands the messages of a company's own number to the inbox.
   exports: [LeadsService, CrmReportsService, DealsService, ActivitiesService, TasksService, WaCaptureService, CrmSetupService, ChatDeskService, InboxService, CrmFeatureGuard],

@@ -113,7 +113,7 @@ describe('leads with their deals, and the other lists', () => {
     expect([taskRecord(task, 'Asia/Kolkata', '2026-12-30').state, taskRecord(task, 'Asia/Kolkata', '2026-12-31').state, taskRecord({ ...task, doneAt: at }, 'Asia/Kolkata', '2026-12-31').state]).toEqual(['Open', 'Late', 'Done']);
     const none = { deliveredAt: 0, readAt: 0, answeredAt: 0, stoppedAt: 0 };
     expect(campaignRecord({ name: 'Diwali', state: 'DONE', people: 5, createdAt: at, approvedAt: at, finishedAt: at, shop: { shopName: 'Main' } }, [{ state: 'SENT', _all: 3, deliveredAt: 3, readAt: 2, answeredAt: 1, stoppedAt: 0 }, { state: 'SKIPPED', _all: 2, ...none }], 'Asia/Kolkata')).toMatchObject({ state: 'Finished', sent: 3, read: 2, failed: 2 });
-    expect(complaintRecord({ text: 'Broken', state: 'SOLVED', solution: 'Replaced', createdAt: at, solvedAt: new Date('2027-01-02T05:00:00Z'), customer: { customerName: 'Ravi' }, feedback: null }, { owner: null, shop: null }, 'Asia/Kolkata')).toMatchObject({ state: 'Solved', days: 3 });
+    expect(complaintRecord({ text: 'Broken', state: 'SOLVED', solution: 'Replaced', createdAt: at, solvedAt: new Date('2027-01-02T05:00:00Z'), customer: { customerName: 'Ravi' }, contact: null, feedback: null }, { owner: null, shop: null }, 'Asia/Kolkata')).toMatchObject({ state: 'Solved', days: 3 });
   });
 });
 

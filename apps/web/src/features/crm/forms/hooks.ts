@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useCrmKey } from '../hooks';
-import type { LeadForms, Marketplaces, MetaPages, Submission } from '../types';
+import type { LeadForms, Marketplaces, MetaPages, SiteChat, SiteChats, Submission } from '../types';
 
 const get = async <T,>(url: string) => apiData<T>(await api.get(url));
 const post = async <T,>(url: string, body?: object) => apiData<T>(await api.post(url, body));
@@ -22,6 +22,12 @@ export type FormInput = { name: string; shopId: string; sourceKey: string; campa
 export const useSaveForm = () => useWrite(async ({ id, ...input }: FormInput & { id?: string }) => apiData<{ id: string }>(await (id ? api.put(`/crm/forms/${id}`, input) : api.post('/crm/forms', input))));
 export const useFormSecret = () => useWrite((input: { id: string; kind: 'hook' | 'google' }) => post<{ secret: string; path: string }>(`/crm/forms/${input.id}/secret`, { kind: input.kind }));
 export const useCodeImage = () => useMutation({ mutationFn: (text: string) => post<{ image: string }>('/crm/form-codes', { text }) });
+
+export function useSiteChats() {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('forms', 'chat'), queryFn: () => get<SiteChats>('/crm/site-chats') });
+}
+export const useSaveSiteChat = () => useWrite(async ({ id, ...box }: Omit<SiteChat, 'id' | 'path' | 'chats'> & { id?: string }) => apiData<{ id: string }>(await (id ? api.put(`/crm/site-chats/${id}`, box) : api.post('/crm/site-chats', box))));
 
 export function useMetaPages() {
   const key = useCrmKey();

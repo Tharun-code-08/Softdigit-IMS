@@ -28,7 +28,7 @@ export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date
 export type SampleLead = { shopId?: string | null; source?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
-const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', moreFields: 'moreFields', checks: 'checks', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
+const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', service: 'service', moreFields: 'moreFields', checks: 'checks', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
 
 @Injectable()
 export class CrmSetupService {
@@ -272,6 +272,11 @@ export class CrmSetupService {
       .sort((a, b) => b.checks - a.checks || a.shop.localeCompare(b.shop));
   }
 
+  /** The company's own email texts: an automation or a series can send them. */
+  emailTemplates(companyId: string) {
+    return this.prisma.crmEmailTemplate.findMany({ where: { companyId }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 100 });
+  }
+
   /** The saved connections an automation can call. */
   async connections(companyId: string): Promise<string[]> {
     const rows = await this.prisma.integrationConnection.findMany({ where: { companyId }, select: { name: true }, orderBy: { name: 'asc' } });
@@ -280,17 +285,17 @@ export class CrmSetupService {
 
   /** What an automation shows by name: everybody who can be given leads, the messages and the connections. */
   async automationChoices(companyId: string) {
-    const [shops, templates, connections] = await Promise.all([this.people(companyId), this.templates(companyId), this.connections(companyId)]);
+    const [shops, templates, connections, emailTemplates] = await Promise.all([this.people(companyId), this.templates(companyId), this.connections(companyId), this.emailTemplates(companyId)]);
     const people = [...new Map(shops.flatMap((shop) => shop.people.map((one) => [one.id, { id: one.id, name: one.name }] as const))).values()].sort((a, b) => a.name.localeCompare(b.name));
-    return { people, templates, connections };
+    return { people, templates, connections, emailTemplates };
   }
 
   /** What one automation would do for a lead like this one. Nothing is written or sent. */
   async previewAutomation(companyId: string, setup: CrmSetup, automation: Automation, facts: Facts): Promise<Preview> {
-    const { people, templates } = await this.automationChoices(companyId);
+    const { people, templates, emailTemplates } = await this.automationChoices(companyId);
     return preview(automation, facts, setup, {
       person: (id) => people.find((one) => one.id === id)?.name ?? 'somebody who left',
-      template: (id) => templates.find((one) => one.id === id)?.title ?? 'a message that is gone',
+      template: (id) => templates.find((one) => one.id === id)?.title ?? emailTemplates.find((one) => one.id === id)?.name ?? 'a message that is gone',
     });
   }
 
@@ -313,8 +318,8 @@ export class CrmSetupService {
   }
 
   private async names(companyId: string): Promise<Names> {
-    const [shops, groups, messages] = await Promise.all([this.people(companyId), this.prisma.customerGroup.findMany({ where: { companyId }, select: { id: true, name: true } }), this.prisma.crmWaTemplate.findMany({ where: { companyId }, select: { id: true, title: true } })]);
-    return new Map([...shops.flatMap((shop) => [[shop.id, shop.name] as const, ...shop.people.map((one) => [one.id, one.name] as const)]), ...groups.map((one) => [one.id, one.name] as const), ...messages.map((one) => [one.id, one.title] as const)]);
+    const [shops, groups, messages, emails] = await Promise.all([this.people(companyId), this.prisma.customerGroup.findMany({ where: { companyId }, select: { id: true, name: true } }), this.prisma.crmWaTemplate.findMany({ where: { companyId }, select: { id: true, title: true } }), this.emailTemplates(companyId)]);
+    return new Map([...shops.flatMap((shop) => [[shop.id, shop.name] as const, ...shop.people.map((one) => [one.id, one.name] as const)]), ...groups.map((one) => [one.id, one.name] as const), ...messages.map((one) => [one.id, one.title] as const), ...emails.map((one) => [one.id, one.name] as const)]);
   }
 
   // ── inside ────────────────────────────────────────────────────────────────
@@ -385,6 +390,11 @@ export class CrmSetupService {
           if (!next.features.inbox) refuse(automation, 'switch the WhatsApp inbox on before it sends a message');
           const template = await this.prisma.crmWaTemplate.findFirst({ where: { id: step.templateId, companyId } });
           if (!template || template.status !== 'APPROVED' || template.variables.length > 0) refuse(automation, 'choose an approved message without blanks');
+        }
+        if (step.action === 'email') {
+          if (!next.features.automationEmails || !next.features.email) refuse(automation, 'switch on the email inbox and the emails in automations before it sends one');
+          if (step.purpose === 'PROMOTION' && !next.features.emailCampaigns) refuse(automation, 'offers by email are not allowed for this company');
+          if ((await this.prisma.crmEmailTemplate.count({ where: { id: step.templateId, companyId } })) === 0) refuse(automation, 'choose an email text that is there');
         }
         if (step.action === 'webhook' && (await this.prisma.integrationConnection.count({ where: { companyId, name: step.connection } })) === 0) refuse(automation, `there is no saved connection "${step.connection}"`);
       }

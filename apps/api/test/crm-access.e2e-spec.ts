@@ -17,8 +17,10 @@ import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { MergeController } from '../src/modules/crm/merge/merge.controller';
 import { MarketplacesController } from '../src/modules/crm/marketplaces/marketplaces.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
+import { ArticlesController } from '../src/modules/crm/articles/articles.controller';
+import { SiteChatsController } from '../src/modules/crm/site-chat/site-chats.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
-import { DealCommentsController, LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
+import { DealCommentsController, LeadCommentsController, TicketCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
@@ -92,7 +94,7 @@ const ELSEWHERE: Record<string, string> = {
 };
 
 /** The automations (#1095) have their own controller: whoever may see a run's lead sees the run. Tested in crm-automations. */
-const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GET leads/:id/automation-runs', 'POST automation-runs/:id/retry', 'POST automation-runs/:id/stop', 'POST automations/test'];
+const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GET leads/:id/automation-runs', 'POST automation-runs/:id/retry', 'POST automation-runs/:id/stop', 'POST automations/test', 'POST leads/:id/series'];
 
 /** Saved reports (#1097) are read with the reader's own rights. Tested in crm-saved-reports. */
 const SAVED_REPORT_ROUTES = ['DELETE :id', 'GET /', 'GET :id/export', 'GET :id/run', 'GET fields', 'GET recipients', 'PATCH :id', 'POST /', 'POST preview'];
@@ -162,6 +164,10 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
     expect(routesOf(TasksController).sort()).toEqual(TASK_ROUTES);
     expect(routesOf(EmailController).sort()).toEqual(EMAIL_ROUTES);
+    // Everybody who works with leads reads the articles, managers write them. Tested in crm-articles.
+    expect(routesOf(ArticlesController).sort()).toEqual(['DELETE :id', 'GET /', 'POST /', 'PUT :id']);
+    // The chat boxes of the website: only who may change the setup. Tested in crm-site-chat.
+    expect(routesOf(SiteChatsController).sort()).toEqual(['GET /', 'POST /', 'PUT :id']);
     expect(routesOf(MarketplacesController).sort()).toEqual(MARKETPLACE_ROUTES);
     // Only the Owner. Tested in crm-erasure.
     expect(routesOf(ErasureController).sort()).toEqual(['GET erasures', 'GET people/:id/erase', 'POST people/:id/erase']);
@@ -169,6 +175,8 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(ListExportsController).sort()).toEqual(['GET deals/export', 'GET people/export']);
     // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.
     expect(routesOf(DealCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
+    // And over `visibleTickets`. Tested in crm-service-desk.
+    expect(routesOf(TicketCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
     // Only whoever manages the shop. Tested in crm-merge.
     expect(routesOf(MergeController).sort()).toEqual(['POST deals/merge', 'POST leads/merge']);

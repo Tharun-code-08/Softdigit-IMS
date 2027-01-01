@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { CrmStatusKind, type Prisma } from '@prisma/client';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -8,8 +9,11 @@ import type { Hidden } from '../access/hidden-fields';
 import { LeadsService } from '../leads/leads.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
-import { automationSchema } from './automation.schema';
-import { after, shownNote } from './automation-steps';
+import { lockLead } from '../leads/lead-store';
+import { assertFeature } from '../setup/crm-features';
+import { automationSchema, isSeries } from './automation.schema';
+import { after, holds, shownNote } from './automation-steps';
+import { BY_HAND } from './series';
 import { AutomationRunner, factsOf, LEAD_FOR_RUN } from './automation-runner.service';
 
 const WITH_STEPS = { steps: { orderBy: { seq: 'asc' } }, lead: { select: { contact: { select: { name: true } } } } } satisfies Prisma.CrmAutomationRunInclude;
@@ -30,6 +34,26 @@ export class AutomationRunsService {
     const { setup, row, hidden } = await this.leads.visible(user, leadId);
     const runs = await this.prisma.crmAutomationRun.findMany({ where: { companyId: row.companyId, leadId: row.id }, include: WITH_STEPS, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50 });
     return runs.map((run) => asJson(run, setup, hidden));
+  }
+
+  /** Staff put one lead into a series (#1175). It starts at once, and a lead is in each series only once at a time. */
+  async putIn(user: RequestUser, leadId: string, key: string) {
+    const { setup, row, hidden } = await this.leads.visible(user, leadId);
+    assertFeature(setup, 'series');
+    const { companyId } = row;
+    const { version } = await this.setups.live(companyId);
+    const series = setup.automations.find((one) => one.key === key && one.active && isSeries(one));
+    if (!series) throw new NotFoundException('Series not found');
+    const runId = await this.prisma.$transaction(async (tx) => {
+      await lockLead(tx, row.id);
+      const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: row.id }, include: LEAD_FOR_RUN });
+      if (lead.deletedAt || lead.statusKind === CrmStatusKind.CLOSED || lead.statusKind === CrmStatusKind.CONVERTED) throw new ConflictException({ code: 'LEAD_OVER', message: 'This lead is not open any more' });
+      if (!series.when.every((one) => holds(one, factsOf(lead, false)))) throw new BadRequestException('This series is not meant for a lead like this one');
+      if ((await tx.crmAutomationRun.count({ where: { leadId: row.id, automationKey: key, state: { in: ['RUNNING', 'WAITING', 'APPROVAL'] } } })) > 0) throw new ConflictException({ code: 'IN_SERIES', message: 'This lead is in the series already' });
+      return (await tx.crmAutomationRun.create({ data: { companyId, automationKey: key, setupVersion: version, recordType: 'lead', recordId: row.id, leadId: row.id, sourceKey: `${BY_HAND}${randomUUID()}` }, select: { id: true } })).id;
+    });
+    await this.runner.advance(runId);
+    return this.one(runId, { setup, hidden });
   }
 
   choices(user: RequestUser) {

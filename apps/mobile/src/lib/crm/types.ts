@@ -150,7 +150,7 @@ export type ChatRow = {
   id: string;
   name: string;
   phone: string;
-  channel: 'WHATSAPP' | 'EMAIL';
+  channel: 'WHATSAPP' | 'EMAIL' | 'WEBSITE';
   state: string;
   owner: Named | null;
   shop: Named | null;

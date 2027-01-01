@@ -272,6 +272,21 @@ describe('CRM campaigns (e2e)', () => {
     expect(await result(made.id)).toMatchObject({ campaign: { state: 'DONE' }, people: { sent: 4 } });
   });
 
+  it('leaves out who said stop on WhatsApp for something else while they waited', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const [otto] = await people('Otherstop', ['Otto']);
+    const made = await campaign('Otherstop');
+    await approve(made.id);
+    await db(async () => {
+      const { personId } = await crm.prisma.crmContactPoint.findFirstOrThrow({ where: { companyId: crm.owner.companyId, value: `+91${otto!.phone}` } });
+      await app.get(ContactPermissionService, { strict: false }).record(crm.prisma, { companyId: crm.owner.companyId, shopId: crm.shopA, personId, actorId: null }, [{ channel: 'WHATSAPP', purpose: 'SERVICE' }], { given: false, basis: 'PERMISSION', text: 'Test', source: 'Test' });
+    });
+    await round();
+    await round();
+    expect(sentTo(otto!.phone)).toEqual([]);
+    expect(await result(made.id)).toMatchObject({ campaign: { state: 'DONE' }, reasons: [{ note: 'Asked for no more messages', people: 1 }] });
+  });
+
   it('does not send again what may have gone, keeps to the hours and to the number of a day', async () => {
     if (!E2E_DB_ENABLED) return;
     const all = await people('Hangley', ['Hari', 'Indu', 'Jaya']);

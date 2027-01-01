@@ -76,6 +76,7 @@ function ofEvent(one: LeadEvent, doc: Doc): Said {
     case 'EMAIL': return { icon: 'note', title: 'Email sent', text: text(data.subject) };
     case 'DELETED': return { icon: 'change', title: 'Moved to the Bin', text: one.rule ?? '' };
     case 'RESTORED': return { icon: 'change', title: 'Restored from the Bin', text: one.rule ?? '' };
+    case 'LEADS_MERGED': return { icon: 'change', title: data.kept ? 'Another lead was merged into this one' : 'Merged into another lead', text: text(data.need) && `“${text(data.need)}”` };
     case 'MERGED': return { icon: 'person', title: 'Two people merged', text: `${text(data.from)} into ${text(data.into)}` };
     default: return { icon: 'change', title: 'Changed', text: '' };
   }
@@ -102,6 +103,8 @@ function ofDeal(event: DealEvent, deal: Pick<Deal, 'pipelineKey'>, doc: Doc): Sa
   if (event.type === 'QUOTATION') return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: money(text(data.total)) };
   if (event.type === 'DELETED') return { icon: 'change', title: 'Moved to the Bin', text: '' };
   if (event.type === 'RESTORED') return { icon: 'change', title: 'Restored from the Bin', text: text(data.why) };
+  if (event.type === 'DEALS_MERGED') return { icon: 'change', title: 'Another deal was merged into this one', text: text(data.from) };
+  if (event.type === 'MERGED') return data.back ? { icon: 'change', title: 'The stages were taken apart again', text: `Back in ${text(data.to)}` } : { icon: 'change', title: `${text(data.from)} became part of ${text(data.to)}`, text: 'The deal moved with it' };
   if (event.type === 'APPROVAL') {
     return data.state === 'asked'
       ? { icon: 'status', title: `Asked to move it to ${text(data.to)}`, text: `${text(data.approver)} decides` }

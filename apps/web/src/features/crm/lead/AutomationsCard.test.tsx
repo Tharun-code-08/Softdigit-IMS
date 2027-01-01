@@ -49,6 +49,19 @@ describe('automations on a lead', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
+  it('puts a lead into a series, and not into one it is in already', async () => {
+    signIn({ permissions: ['crm_lead:read', 'crm_lead:write'] });
+    const series = (key: string, name: string): Automation => ({ ...automation, key, name, trigger: { type: 'by_hand', to: '' } });
+    const withSeries = setup({ automations: [automation, series('gentle', 'Gentle reminder'), series('again', 'Once again')], features: { ...setup().document.features, series: true } });
+    answerGet(api.get, { '/crm/leads/l1/automation-runs': [{ ...failed, automationKey: 'again', name: 'Once again', state: 'WAITING', steps: [] }] });
+    api.post.mockResolvedValue(ok(failed));
+    show('/lead', { '/lead': <AutomationsCard leadId="l1" setup={withSeries} mayWrite /> });
+    await screen.findByText('Once again');
+    choose(screen.getByRole('combobox', { name: 'Series' }), 'Gentle reminder');
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/leads/l1/series', { key: 'gentle' }));
+  });
+
   it('shows what an automation would do without doing it', async () => {
     api.post.mockResolvedValue(ok({ starts: true, because: [], steps: ['Would add the label new'] }));
     open();

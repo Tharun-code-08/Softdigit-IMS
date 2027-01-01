@@ -27,7 +27,7 @@ function Form({ automation, onChange, ...context }: Context & { automation: Auto
   const change = (patch: Partial<Automation>) => onChange({ ...automation, ...patch });
   const name = automation.name || 'the automation';
   const which = whichOf(automation.trigger.type, setup);
-  const triggers = (Object.keys(TRIGGERS) as TriggerType[]).filter((one) => one !== 'deal_stage' || setup.features.deals || automation.trigger.type === one);
+  const triggers = (Object.keys(TRIGGERS) as TriggerType[]).filter((one) => automation.trigger.type === one || (one === 'deal_stage' ? setup.features.deals : one !== 'by_hand' || setup.features.series));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">

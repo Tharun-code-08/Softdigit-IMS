@@ -6,7 +6,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { ShopDto } from '../campaigns/campaigns.dto';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
-import { CareItemsDto, CareRuleDto, ComplaintChangeDto, ComplaintDto, CustomerSearchDto, ItemDoneDto, ReferralDto } from './care.dto';
+import { CareItemsDto, CareRuleDto, ComplaintChangeDto, ComplaintDto, ComplaintListDto, CustomerSearchDto, ItemDoneDto, ReferralDto } from './care.dto';
 import { CareService } from './care.service';
 
 const uuid = new ParseUUIDPipe();
@@ -78,8 +78,8 @@ export class CareController {
 
   @RequirePermission('crm_lead:read')
   @Get('complaints')
-  complaints(@CurrentUser() user: RequestUser) {
-    return this.care.complaints(user);
+  complaints(@CurrentUser() user: RequestUser, @Query() { chatId }: ComplaintListDto) {
+    return this.care.complaints(user, chatId);
   }
 
   @RequirePermission('crm_lead:write')

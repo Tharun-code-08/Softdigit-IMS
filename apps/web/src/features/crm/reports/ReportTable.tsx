@@ -75,7 +75,9 @@ function Found({ data, onPage }: { data: ReportRecords; onPage: (page: number) =
   const pages = Math.ceil(data.total / data.limit);
   const rows = data.of === 'leads'
     ? data.items.map((one) => ({ id: one.id, to: `/crm/leads/${one.id}`, name: one.name, about: [one.need, one.owner?.name ?? 'Nobody yet'], end: '' }))
-    : data.items.map((one) => ({ id: one.id, to: `/crm/deals/${one.id}`, name: one.title, about: [one.contact.name, one.owner?.name ?? 'Nobody yet'], end: one.value === null ? '' : formatMoney(Number(one.value)) }));
+    : data.of === 'tickets'
+      ? data.items.map((one) => ({ id: one.id, to: `/crm/people?view=care&part=complaints&ticket=${one.id}`, name: one.number ? `${one.number}: ${one.name}` : one.name, about: [one.text, one.owner ?? 'Nobody yet'], end: '' }))
+      : data.items.map((one) => ({ id: one.id, to: `/crm/deals/${one.id}`, name: one.title, about: [one.contact.name, one.owner?.name ?? 'Nobody yet'], end: one.value === null ? '' : formatMoney(Number(one.value)) }));
   return (
     <>
       <p className="text-sm text-muted-foreground">{data.total} in all</p>

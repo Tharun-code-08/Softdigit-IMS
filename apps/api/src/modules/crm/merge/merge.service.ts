@@ -83,6 +83,8 @@ export class MergeService {
     await tx.crmTask.updateMany({ where: from, data: to });
     await tx.crmDeal.updateMany({ where: from, data: to });
     await tx.crmSubmission.updateMany({ where: from, data: to });
+    // An answer to a campaign goes to the lead it was sent to.
+    await tx.crmCampaignRecipient.updateMany({ where: from, data: to });
     // Two chats of one person: the AI asks in one of them only.
     if ((await tx.crmPeriod.count({ where: { ...to, aiState: CrmAiState.ON } })) > 0) await tx.crmPeriod.updateMany({ where: { ...from, aiState: CrmAiState.ON }, data: { aiState: CrmAiState.OFF, aiDueAt: null } });
     await tx.crmPeriod.updateMany({ where: from, data: to });

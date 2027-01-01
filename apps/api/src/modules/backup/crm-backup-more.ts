@@ -45,13 +45,18 @@ export async function restoreMore({ list, add, to, member, shops, customers, rep
     conversationId: to(talkIds, row.conversationId), periodId: to(partIds, row.periodId), direction: row.direction, kind: row.kind, body: row.body ?? '', externalId: row.externalId ?? null, status: row.status === 'SENDING' ? 'UNKNOWN' : row.status, error: row.error ?? null,
     sentById: member(row.sentById), byAi: row.byAi === true, at: day(row.at) ?? new Date(), mediaType: row.mediaType ?? null, fileName: row.fileName ?? null, sizeBytes: row.sizeBytes ?? null, autoSeenAt: seen, createdAt: made(row),
   })));
+  // A chat box comes back closed, under a new address: the old one still belongs to the workspace this came from.
+  await add('crmSiteChats', list('crmSiteChats').filter(inShop).map((row) => ({ shopId: to(shops, row.shopId), name: row.name, publicKey: randomBytes(24).toString('base64url'), active: false, colour: row.colour, greeting: row.greeting, consent: row.consent, origins: row.origins ?? [], createdById: member(row.createdById), createdAt: made(row) })));
+  await add('crmArticles', list('crmArticles').map((row) => ({ title: row.title, body: row.body, labels: row.labels ?? [], createdById: member(row.createdById), createdAt: made(row) })));
   await add('crmQuickReplies', list('crmQuickReplies').filter((row) => !row.shopId || inShop(row)).map((row) => ({ shopId: to(shops, row.shopId), title: row.title, body: row.body, createdAt: made(row) })));
 
   // ── templates: of WhatsApp they belong to the number that was connected, so they wait for that to be connected again ──
   const templates = list('crmWaTemplates');
   const templateIds = ids(templates);
   await add('crmWaTemplates', templates.map((row) => ({ id: templateIds.get(String(row.id)), wabaId: row.wabaId, title: row.title, name: row.name, language: row.language, category: row.category, body: row.body, variables: row.variables ?? [], status: 'DISABLED', rejectedReason: CAME_BACK, createdById: member(row.createdById), createdAt: made(row) })));
-  await add('crmEmailTemplates', list('crmEmailTemplates').map((row) => ({ name: row.name, subject: row.subject, body: row.body, createdById: member(row.createdById), createdAt: made(row) })));
+  const emails = list('crmEmailTemplates');
+  const emailIds = ids(emails);
+  await add('crmEmailTemplates', emails.map((row) => ({ id: emailIds.get(String(row.id)), name: row.name, subject: row.subject, body: row.body, createdById: member(row.createdById), createdAt: made(row) })));
 
   // ── forms: the old address still belongs to the workspace this came from ──
   const forms = list('crmForms').filter(inShop);
@@ -72,9 +77,11 @@ export async function restoreMore({ list, add, to, member, shops, customers, rep
   const segmentIds = ids(segments);
   await add('crmSegments', segments.map((row) => ({ id: segmentIds.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, definition: row.definition, createdById: member(row.createdById), createdAt: made(row) })));
   const campaigns = list('crmCampaigns').filter(inShop);
+  const started = (state: unknown) => state === 'RUNNING' || state === 'SCHEDULED';
   const campaignIds = ids(campaigns);
   await add('crmCampaigns', campaigns.map((row) => ({
-    id: campaignIds.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, segmentId: to(segmentIds, row.segmentId), templateId: to(templateIds, row.templateId), windowDays: Number(row.windowDays ?? 30), state: row.state === 'RUNNING' ? 'STOPPED' : row.state, stopReason: row.state === 'RUNNING' ? CAME_BACK : (row.stopReason ?? null),
+    id: campaignIds.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, segmentId: to(segmentIds, row.segmentId), templateId: to(templateIds, row.templateId), windowDays: Number(row.windowDays ?? 30), state: started(row.state) ? 'STOPPED' : row.state, stopReason: started(row.state) ? CAME_BACK : (row.stopReason ?? null),
+    channel: row.channel ?? 'WHATSAPP', emailTemplateId: to(emailIds, row.emailTemplateId), subject: row.subject ?? null, body: row.body ?? null, startAt: day(row.startAt),
     ...(row.definition ? { definition: row.definition } : {}), rate: row.rate ?? null, people: row.people ?? null, approvedById: member(row.approvedById), approvedAt: day(row.approvedAt), finishedAt: day(row.finishedAt), createdById: member(row.createdById), createdAt: made(row),
   })));
   const rules = list('crmCareRules').filter(inShop);
@@ -85,14 +92,18 @@ export async function restoreMore({ list, add, to, member, shops, customers, rep
   const unsent = (state: unknown) => state === 'WAITING' || state === 'SENDING' || state === 'QUEUED';
   await add('crmCareItems', items.map((row) => ({ id: itemIds.get(String(row.id)), shopId: to(shops, row.shopId), ruleId: to(ruleIds, row.ruleId), kind: row.kind, customerId: to(customers, row.customerId), about: row.about, aboutDate: day(row.aboutDate), sourceKey: row.sourceKey, state: unsent(row.state) ? 'SKIPPED' : row.state, note: unsent(row.state) ? CAME_BACK : (row.note ?? null), doneById: member(row.doneById), doneAt: day(row.doneAt), createdAt: made(row) })));
   await add('crmCampaignRecipients', list('crmCampaignRecipients').filter((row) => inShop(row) && (campaignIds.has(String(row.campaignId)) || itemIds.has(String(row.careItemId)))).map((row) => ({
-    campaignId: to(campaignIds, row.campaignId), careItemId: to(itemIds, row.careItemId), shopId: to(shops, row.shopId), customerId: to(customers, row.customerId), name: row.name, address: row.address, state: unsent(row.state) ? 'SKIPPED' : row.state, note: unsent(row.state) ? CAME_BACK : (row.note ?? null), body: row.body ?? null,
+    campaignId: to(campaignIds, row.campaignId), careItemId: to(itemIds, row.careItemId), shopId: to(shops, row.shopId), customerId: to(customers, row.customerId), leadId: to(leads, row.leadId), name: row.name, address: row.address, state: unsent(row.state) ? 'SKIPPED' : row.state, note: unsent(row.state) ? CAME_BACK : (row.note ?? null), body: row.body ?? null,
     claimedAt: day(row.claimedAt), sentAt: day(row.sentAt), externalId: row.externalId ?? null, deliveredAt: day(row.deliveredAt), readAt: day(row.readAt), answeredAt: day(row.answeredAt), stoppedAt: day(row.stoppedAt), createdAt: made(row),
   })));
   const answers = list('crmFeedback').filter((row) => inShop(row) && itemIds.has(String(row.itemId)) && customers.has(String(row.customerId)));
   const answerIds = ids(answers);
   // The link that a customer got belongs to the workspace this came from.
   await add('crmFeedback', answers.map((row) => ({ id: answerIds.get(String(row.id)), shopId: to(shops, row.shopId), itemId: to(itemIds, row.itemId), customerId: to(customers, row.customerId), tokenHash: randomBytes(32).toString('hex'), rating: row.rating ?? null, words: row.words ?? null, answeredAt: day(row.answeredAt), expiresAt: day(row.expiresAt) ?? seen, createdAt: made(row) })));
-  await add('crmComplaints', list('crmComplaints').filter((row) => inShop(row) && customers.has(String(row.customerId))).map((row) => ({ shopId: to(shops, row.shopId), customerId: to(customers, row.customerId), feedbackId: to(answerIds, row.feedbackId), text: row.text, state: row.state, ownerId: member(row.ownerId), solution: row.solution ?? null, solvedAt: day(row.solvedAt), createdById: member(row.createdById), createdAt: made(row) })));
+  await add('crmComplaints', list('crmComplaints').filter((row) => inShop(row) && (row.contactId ? contacts.has(String(row.contactId)) : customers.has(String(row.customerId)))).map((row) => ({
+    shopId: to(shops, row.shopId), customerId: to(customers, row.customerId), contactId: to(contacts, row.contactId), periodId: to(partIds, row.periodId), number: row.number ?? null, kind: row.kind ?? 'COMPLAINT', priority: row.priority ?? 'NORMAL',
+    // A late one was raised where the file came from: nobody is told again in the copy.
+    dueAt: day(row.dueAt), raisedAt: day(row.raisedAt) ?? (row.dueAt ? seen : null), openedAt: day(row.openedAt), customerNote: row.customerNote ?? null,
+    feedbackId: to(answerIds, row.feedbackId), text: row.text, state: row.state, ownerId: member(row.ownerId), solution: row.solution ?? null, solvedAt: day(row.solvedAt), createdById: member(row.createdById), createdAt: made(row) })));
   await add('crmReferrals', list('crmReferrals').filter((row) => leads.has(String(row.leadId)) && customers.has(String(row.customerId))).map((row) => ({ leadId: to(leads, row.leadId), customerId: to(customers, row.customerId), createdById: member(row.createdById), createdAt: made(row) })));
 
   // ── tasks, and the people of a deal ───────────────────────────────────────

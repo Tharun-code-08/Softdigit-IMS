@@ -9,7 +9,7 @@ import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
-const on = { ...STARTER_SETUP.features, deals: true };
+const on = { ...STARTER_SETUP.features, deals: true, serviceDesk: true };
 
 /** CRM step 4C (#1094): every figure opens the records behind it, and nobody is shown what they may not see. */
 describe('CRM reports (e2e)', () => {

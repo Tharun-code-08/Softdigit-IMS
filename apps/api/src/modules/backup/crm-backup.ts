@@ -49,6 +49,8 @@ export const CRM_LIMITS = {
   crmDashboards: 5_000,
   crmAutomationRuns: 50_000,
   crmAutomationSteps: 100_000,
+  crmSiteChats: 500,
+  crmArticles: 5_000,
 } as const;
 /**
  * Lists that only grow. Of these the newest rows go into the file, so that a shop with many chats still gets a backup;
@@ -64,7 +66,7 @@ type Table = { count(args: unknown): Promise<number>; findFirst(args: unknown): 
 const table = (db: object, entity: CrmEntity): Table => {
   const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport',
     crmConversations: 'crmConversation', crmPeriods: 'crmPeriod', crmMessages: 'crmMessage', crmQuickReplies: 'crmQuickReply', crmWaTemplates: 'crmWaTemplate', crmEmailTemplates: 'crmEmailTemplate', crmForms: 'crmForm', crmFormVersions: 'crmFormVersion', crmSubmissions: 'crmSubmission', crmSegments: 'crmSegment', crmCampaigns: 'crmCampaign',
-    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmTargets: 'crmTarget', crmDashboards: 'crmDashboard', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep' }[entity];
+    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmTargets: 'crmTarget', crmDashboards: 'crmDashboard', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep', crmSiteChats: 'crmSiteChat', crmArticles: 'crmArticle' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
