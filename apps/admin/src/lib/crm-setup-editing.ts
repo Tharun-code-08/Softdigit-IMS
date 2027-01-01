@@ -1,5 +1,5 @@
 import { automationProblems } from './crm-automation-words';
-import type { AiSignal, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmSource, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+import type { AiSignal, CrmCheckOf, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmSource, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
 /** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
@@ -7,7 +7,7 @@ export type SetupEdits = Partial<CrmSetup>;
 export type SetupProblem = { part: SetupPart; message: string };
 
 /** As in the API's schema. */
-export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, dealRules: 20, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
+export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, moreFields: 20, checks: 30, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, dealRules: 20, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
 export const NAME_LENGTH = 60;
 export const REASON_LENGTH = { min: 3, max: 500 } as const;
 
@@ -22,6 +22,8 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'automations', label: 'Automations' },
   { part: 'customerMoney', label: 'Money from Accounting on customer pages' },
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
+  { part: 'moreFields', label: 'Fields of deals, people and companies' },
+  { part: 'checks', label: 'Rules for what may be saved' },
   { part: 'pipelines', label: 'Sales stages and their chances' },
   { part: 'lostReasons', label: 'Why a sale is lost' },
   { part: 'dealRules', label: 'Which deals need an approval' },
@@ -87,6 +89,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   sources: 'Lead sources',
   questions: 'When a lead is qualified',
   fields: 'Fields',
+  moreFields: 'Fields of deals, people and companies',
+  checks: 'Rules for what may be saved',
   hidden: 'Who must not see a field',
   layouts: 'The lead page of each role',
   assignment: 'Who receives which lead',
@@ -181,6 +185,20 @@ export function keyFromName(name: string, taken: Iterable<string>, fallback: str
 /** Answers to questions and to fields are stored side by side on a lead, so both draw from one set of keys. */
 export const answerKeys = (setup: CrmSetup): string[] => ['need', 'budget', 'needed_by', ...setup.questions.map((one) => one.key), ...setup.fields.map((one) => one.key)];
 
+/** What can be checked besides the shop's own fields, as in the API (crm/setup/checks.ts). */
+export const BUILTIN_FIELDS: Record<CrmCheckOf, { key: string; label: string; number?: true }[]> = {
+  lead: [{ key: 'budget', label: 'Budget', number: true }, { key: 'quantity', label: 'Quantity' }, { key: 'product_group', label: 'Product group' }, { key: 'needed_by', label: 'Needed by' }],
+  deal: [{ key: 'discount', label: 'Discount (%)', number: true }, { key: 'value', label: 'Worth', number: true }, { key: 'expected_on', label: 'Expected by' }],
+  person: [{ key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' }, { key: 'city', label: 'City' }],
+  company: [{ key: 'gstin', label: 'GSTIN' }, { key: 'city', label: 'City' }],
+};
+
+/** Everything a rule can look at. `number`: it can have a limit. */
+export function checkedFields(setup: CrmSetup, of: CrmCheckOf): { key: string; label: string; number?: boolean }[] {
+  const own = of === 'lead' ? setup.fields.filter((one) => one.type !== 'calculated') : setup.moreFields[of];
+  return [...BUILTIN_FIELDS[of], ...own.filter((one) => one.active).map((one) => ({ key: one.key, label: one.label, number: one.type === 'number' || one.type === 'money' }))];
+}
+
 /** Why this name cannot be added, or null. */
 export function nameProblem(name: string, existing: string[]): string | null {
   const wanted = name.trim().toLowerCase();
@@ -228,6 +246,11 @@ export function withLiveEntries(document: CrmSetup, live: CrmSetup): CrmSetup {
     sources: complete(document.sources, live.sources),
     questions: complete(document.questions, live.questions),
     fields: complete(document.fields, live.fields, (row, liveRow) => (row.type === liveRow.type ? row : { ...row, type: liveRow.type, choices: liveRow.choices })),
+    moreFields: {
+      deal: complete(document.moreFields.deal, live.moreFields.deal, (row, liveRow) => ({ ...row, type: liveRow.type })),
+      person: complete(document.moreFields.person, live.moreFields.person, (row, liveRow) => ({ ...row, type: liveRow.type })),
+      company: complete(document.moreFields.company, live.moreFields.company, (row, liveRow) => ({ ...row, type: liveRow.type })),
+    },
     pipelines: complete(document.pipelines, live.pipelines, (row, liveRow) => ({ ...row, stages: complete(row.stages, liveRow.stages, (stage, liveStage) => (stage.kind === liveStage.kind ? stage : { ...stage, kind: liveStage.kind })) })),
     lostReasons: complete(document.lostReasons, live.lostReasons),
   };
@@ -315,6 +338,16 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (blank(setup.fields.map((one) => one.label))) add('fields', 'Give every field a name.');
   for (const field of setup.fields) if (field.type === 'choice' && field.choices.length === 0) add('fields', `Give "${field.label}" at least one choice.`);
   for (const field of setup.fields) if (field.type === 'calculated' && !field.formula?.trim()) add('fields', `Say how "${field.label}" is worked out.`);
+  for (const field of Object.values(setup.moreFields).flat()) {
+    if (field.label.trim() === '') add('moreFields', 'Give every field a name.');
+    if (field.type === 'choice' && field.choices.length === 0) add('moreFields', `Give "${field.label}" at least one choice.`);
+  }
+  setup.checks.forEach((check, i) => {
+    if (!check.active) return;
+    const field = checkedFields(setup, check.of).find((one) => one.key === check.field);
+    if (!field) add('checks', `Rule ${i + 1} is about a field that is not there or switched off.`);
+    else if (check.is !== 'filled' && check.value === null) add('checks', `Rule ${i + 1}: type the limit.`);
+  });
   // The owner added a field that got the key of a question added here meanwhile.
   for (const field of setup.fields) if (setup.questions.some((one) => one.key === field.key)) add('fields', `"${field.label}" is a question and a field at once. Remove the new one and add it under another name.`);
   setup.assignment.forEach((rule, i) => {

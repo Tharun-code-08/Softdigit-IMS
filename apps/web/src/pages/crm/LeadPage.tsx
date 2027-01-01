@@ -18,6 +18,7 @@ import { FromForm } from '@/features/crm/lead/FromForm';
 import { History } from '@/features/crm/lead/History';
 import { Labels } from '@/features/crm/lead/Labels';
 import { DeleteLead } from '@/features/crm/many/DeleteOne';
+import { MergeLead } from '@/features/crm/many/Merge';
 import { NeedCard, QualifyCard } from '@/features/crm/lead/NeedCard';
 import { NextFollowUp } from '@/features/crm/lead/NextFollowUp';
 import { GiveShop } from '@/features/crm/lead/OwnerField';
@@ -127,7 +128,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
       <Panel title="Other leads of this person">
         <ul className="space-y-2 text-sm">
           {lead.otherLeads.map((one) => (
-            <li key={one.id} className="flex flex-wrap items-center gap-2"><Link to={`/crm/leads/${one.id}`} className="font-medium text-primary hover:underline">{one.need || 'Lead without a need'}</Link><StatusPill setup={setup} statusKey={one.statusKey} /><span className="text-xs text-muted-foreground">{dayText(one.createdAt)}</span></li>
+            <li key={one.id} className="flex flex-wrap items-center gap-2"><Link to={`/crm/leads/${one.id}`} className="font-medium text-primary hover:underline">{one.need || 'Lead without a need'}</Link><StatusPill setup={setup} statusKey={one.statusKey} /><span className="text-xs text-muted-foreground">{dayText(one.createdAt)}</span>{lead.manages && access.manage && one.statusKey !== 'converted' ? <MergeLead into={lead.id} other={one} /> : null}</li>
           ))}
         </ul>
       </Panel>

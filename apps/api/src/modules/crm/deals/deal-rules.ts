@@ -6,7 +6,7 @@ type Stage = CrmSetup['pipelines'][number]['stages'][number];
 export type DealRule = CrmSetup['dealRules'][number];
 /** What the rules look at. Null: it cannot be told, for want of a worth or of products with a price. */
 export type Measures = Record<DealRule['by'], number | null>;
-export type PricedLine = { quantity: number; price: number | null; /** The product's selling price. 0 when it has none. */ normal: number };
+export type PricedLine = { quantity: number; price: number | null; /** What the price list asked when the line was written, or else the product's selling price. 0 when it has none. */ normal: number };
 
 /** In hundredths of a percent, so that a price of 90 for 100 is exactly 10 % and not a little less. */
 const percentBelow = (price: number, normal: number) => Math.round((1 - price / normal) * 1_000_000) / 10_000;
@@ -25,9 +25,9 @@ export function discountOf(lines: PricedLine[], worth: number | null): number | 
 }
 
 export async function measure(tx: Tx, deal: Pick<CrmDeal, 'id' | 'value'>): Promise<Measures> {
-  const items = await tx.crmDealItem.findMany({ where: { dealId: deal.id }, select: { quantity: true, price: true, product: { select: { sellingPrice: true } } } });
+  const items = await tx.crmDealItem.findMany({ where: { dealId: deal.id }, select: { quantity: true, price: true, listPrice: true, product: { select: { sellingPrice: true } } } });
   const amount = deal.value?.toNumber() ?? null;
-  return { amount, discount: discountOf(items.map((one) => ({ quantity: one.quantity.toNumber(), price: one.price?.toNumber() ?? null, normal: one.product?.sellingPrice.toNumber() ?? 0 })), amount) };
+  return { amount, discount: discountOf(items.map((one) => ({ quantity: one.quantity.toNumber(), price: one.price?.toNumber() ?? null, normal: one.listPrice?.toNumber() ?? one.product?.sellingPrice.toNumber() ?? 0 })), amount) };
 }
 
 /** The rules that hold before this stage: those that name it, and those that name none, which are about winning. */

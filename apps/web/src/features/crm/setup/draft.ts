@@ -6,6 +6,8 @@ export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'statuses', title: 'Status names and order', hint: 'Use your own words. The program still moves a lead by itself, for example after an answered call.' },
   { part: 'sources', title: 'Lead sources', hint: 'Staff see only the sources that are on.' },
   { part: 'fields', title: 'Simple fields', hint: 'Extra details to keep with a lead, up to 10.' },
+  { part: 'moreFields', title: 'Fields of deals, people and companies', hint: 'Extra details to keep with each of them.' },
+  { part: 'checks', title: 'Rules for what may be saved', hint: 'Staff cannot save something that breaks a rule. Lists, forms and messages that come in are not stopped.' },
   { part: 'questions', title: 'When a lead is qualified', hint: 'A lead becomes qualified when every answer that is on is filled in.' },
   { part: 'assignment', title: 'Who receives which lead', hint: 'The first rule that fits is used. A manager can always give a lead to somebody else.' },
   { part: 'customerMoney', title: 'Money on customer pages', hint: 'Invoices, payments and the balance of a customer, taken from Accounting. Only people who may read Accounting see them.' },
@@ -22,7 +24,7 @@ export const MOST_STAGES = 20;
 
 export type Draft = Required<SetupChanges>;
 /** The parts of the setup that this page can change. */
-export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, pipelines, lostReasons, dealRules }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, pipelines, lostReasons, dealRules });
+export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, moreFields, checks, pipelines, lostReasons, dealRules }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, moreFields, checks, pipelines, lostReasons, dealRules });
 
 /** The parts that differ from what is live, each as a whole, the way the API takes them. */
 export function changedParts(live: SetupDocument, draft: Draft, may: readonly SetupPart[]): SetupChanges {
@@ -38,8 +40,9 @@ export function draftProblem(draft: Draft): string | null {
   if (draft.statuses.some((one) => !one.name.trim())) return 'Give every status a name';
   if (draft.sources.some((one) => !one.name.trim())) return 'Give every source a name';
   if (!draft.sources.some((one) => one.active)) return 'Keep at least one source on';
-  if (draft.fields.some((one) => !one.label.trim())) return 'Give every field a name';
-  const bare = draft.fields.find((one) => one.type === 'choice' && one.choices.length === 0);
+  const fields = [...draft.fields, ...Object.values(draft.moreFields).flat()];
+  if (fields.some((one) => !one.label.trim())) return 'Give every field a name';
+  const bare = fields.find((one) => one.type === 'choice' && one.choices.length === 0);
   if (bare) return `Type the choices of "${bare.label}"`;
   const unfinished = draft.automations.map(automationProblem).find((one) => one !== null);
   if (unfinished) return unfinished;

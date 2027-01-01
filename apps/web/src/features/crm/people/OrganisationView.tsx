@@ -6,6 +6,7 @@ import { Building2 } from '@/components/ui/icons';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { useCrmAccess } from '../access';
 import { Facts, Panel } from '../components/bits';
+import { moreFacts } from '../components/MoreFields';
 import { isNotFound, useOrganisation, useSetup } from '../hooks';
 import type { OrganisationDetail } from '../types';
 import { TasksCard } from '../tasks/Tasks';
@@ -54,6 +55,7 @@ function View({ company }: { company: OrganisationDetail }) {
               { label: 'City', value: city },
               { label: 'Open now', value: inShort(company.parts) },
               { label: 'Shop', value: access.shops.length > 1 || access.company ? (company.shop?.name ?? 'No shop yet') : '' },
+              ...moreFacts(setup?.document, 'company', company.answers),
             ]} />
           </Panel>
           {branches.length > 0 ? (

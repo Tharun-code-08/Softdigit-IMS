@@ -281,4 +281,24 @@ describe('automations', () => {
     await part('Lead sources');
     expect(screen.queryByRole('region', { name: 'Automations' })).not.toBeInTheDocument();
   });
+
+  it('adds a field to a company and a limit for the discount, once the limit is typed', async () => {
+    live = setup({}, ['moreFields', 'checks']);
+    open();
+    const companies = await part('Companies');
+    type(within(companies).getByLabelText('New field'), 'Customer since');
+    fireEvent.click(within(companies).getByRole('button', { name: 'Add field' }));
+    const rules = await part('Rules for what may be saved');
+    fireEvent.click(within(rules).getByRole('button', { name: 'Add a rule' }));
+    save();
+    expect(await screen.findByText(/Finish every rule/)).toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+    type(within(rules).getByLabelText('Limit of rule 1'), '10');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0][1].changes).toEqual({
+      moreFields: { deal: [], person: [], company: [{ key: 'customer_since', label: 'Customer since', type: 'text', choices: [], active: true }] },
+      checks: [{ key: 'rule', of: 'deal', field: 'discount', is: 'at_most', value: 10, message: '', active: true }],
+    });
+  });
 });

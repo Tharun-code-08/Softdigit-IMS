@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditAction, CrmAiState, CrmSetupState, CrmStageKind, CrmStatusKind, Prisma, type CrmAutomationRun } from '@prisma/client';
+import { AuditAction, CrmAiState, CrmSetupState, CrmStageKind, CrmStatusKind, Prisma } from '@prisma/client';
 import { leaveComments } from '../../../common/record-comments/commented';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -10,7 +10,7 @@ import { AutomationRunner, LEAD_DELETED } from '../automations/automation-runner
 import { addEvent, refreshFollowUp } from '../leads/lead-store';
 import { LeadsService, type Opened } from '../leads/leads.service';
 import { lockPerson } from '../people/same-person';
-import { BIN_DAYS, putDealIn, takeDealOut } from './bin-store';
+import { BIN_DAYS, openRunsOf, putDealIn, takeDealOut } from './bin-store';
 
 type Tx = Prisma.TransactionClient;
 export type BinOf = 'leads' | 'deals';
@@ -75,7 +75,7 @@ export class BinService {
   async leadIn({ scope, setup }: Opened, id: string, withDeals: boolean): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       // The runs first, as the automations do it: the other order could make the two wait for each other.
-      const runs = await this.runsOf(tx, { leadId: id });
+      const runs = await openRunsOf(tx, { leadId: id });
       const lead = await this.leads.lockVisible(tx, scope, id);
       if (!managesShop(scope, lead.shopId)) throw new ForbiddenException('Only a manager deletes a lead');
       if (lead.statusKind === CrmStatusKind.CONVERTED) throw new BadRequestException('This lead became a customer. It stays as sales history');
@@ -124,7 +124,7 @@ export class BinService {
 
   async dealIn({ scope, setup }: Opened, id: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
-      const runs = await this.runsOf(tx, { dealId: id });
+      const runs = await openRunsOf(tx, { dealId: id });
       await tx.$queryRaw`SELECT 1 FROM crm_deals WHERE id = ${id}::uuid FOR UPDATE`;
       const deal = await tx.crmDeal.findFirst({ where: { AND: [visibleDeals(scope), { id }] } });
       if (!deal) throw dealNotFound();
@@ -149,13 +149,6 @@ export class BinService {
       if (deal.lead?.deletedAt) throw new ConflictException({ code: 'LEAD_IN_BIN', message: 'Its lead is in the Bin too. Restore the lead first' });
       await takeDealOut(tx, setup, deal, scope.userId);
     });
-  }
-
-  private async runsOf(tx: Tx, of: { leadId: string } | { dealId: string }): Promise<CrmAutomationRun[]> {
-    const open = { ...of, state: { in: ['RUNNING', 'WAITING', 'APPROVAL'] } };
-    const found = await tx.crmAutomationRun.findMany({ where: open, orderBy: { id: 'asc' }, select: { id: true } });
-    for (const { id } of found) await tx.$queryRaw`SELECT 1 FROM crm_automation_runs WHERE id = ${id}::uuid FOR UPDATE`;
-    return tx.crmAutomationRun.findMany({ where: { ...open, id: { in: found.map((one) => one.id) } } });
   }
 
   // ── old closed leads, for a shop that wants it ────────────────────────────

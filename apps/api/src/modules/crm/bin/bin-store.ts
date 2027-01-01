@@ -1,4 +1,4 @@
-import type { CrmDeal, Prisma } from '@prisma/client';
+import type { CrmAutomationRun, CrmDeal, Prisma } from '@prisma/client';
 import { addDealEvent } from '../deals/deal-events';
 import { NOT_WAITING, dropRequest } from '../deals/deal-move';
 import { addEvent } from '../leads/lead-store';
@@ -8,6 +8,14 @@ type Tx = Prisma.TransactionClient;
 
 /** How long a record waits in the Bin. */
 export const BIN_DAYS = 30;
+
+/** The runs that are still going for a lead or a deal, kept from the automations until the transaction ends. */
+export async function openRunsOf(tx: Tx, of: { leadId: string } | { dealId: string }): Promise<CrmAutomationRun[]> {
+  const open = { ...of, state: { in: ['RUNNING', 'WAITING', 'APPROVAL'] } };
+  const found = await tx.crmAutomationRun.findMany({ where: open, orderBy: { id: 'asc' }, select: { id: true } });
+  for (const { id } of found) await tx.$queryRaw`SELECT 1 FROM crm_automation_runs WHERE id = ${id}::uuid FOR UPDATE`;
+  return tx.crmAutomationRun.findMany({ where: { ...open, id: { in: found.map((one) => one.id) } } });
+}
 
 /** Puts one locked deal into the Bin. What it waited for is no question any more. */
 export async function putDealIn(tx: Tx, setup: CrmSetup, deal: CrmDeal, at: Date, actorId: string): Promise<void> {

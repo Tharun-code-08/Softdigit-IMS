@@ -70,6 +70,12 @@ export function useCheckPerson(typed: { phone: string; email: string; shopId: st
   return useQuery({ queryKey: key('check', params), queryFn: () => get<CheckAnswer>('/crm/leads/check', params), enabled, staleTime: 10_000 });
 }
 
+/** What the price lists ask for these products, for this person. Asked by sending a list, but it changes nothing. */
+export function useDealPrices(of: { shopId: string; contactId: string; items: { productId: string; quantity: number }[] }) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('deal-prices', of), queryFn: () => post<{ productId: string; quantity: number; listPrice: number | null }[]>('/crm/deals/prices', of), enabled: of.items.length > 0, staleTime: 60_000, placeholderData: keepPreviousData });
+}
+
 export function useMyDay() {
   const key = useCrmKey();
   return useQuery({ queryKey: key('my-day'), queryFn: () => get<MyDay>('/crm/my-day') });
@@ -250,6 +256,8 @@ export const useAddOrganisation = () => useWrite((company: OrganisationInput & {
 export const useChangeOrganisation = (id: string) => useWrite((changes: OrganisationInput) => patch<{ id: string }>(`/crm/organisations/${id}`, changes));
 export const useMergeOrganisations = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/organisations/merge', two));
 export const useNotSame = () => useWrite((two: { of: DuplicatesOf; aId: string; bId: string }) => post<{ ok: boolean }>('/crm/duplicates/not-same', two));
+export const useMergeLeads = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/leads/merge', two));
+export const useMergeDeals = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/deals/merge', two));
 export const useMergePeople = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/people/merge', two));
 export const useConvertLead = (id: string) => useWrite((customer: { customerId?: string; customerName?: string; gstin?: string }) => post<LeadDetail>(`/crm/leads/${id}/convert`, customer), ['customers']);
 export type QuotationInput = { validUntil?: string; remarks?: string; idempotencyKey: string; items: { productId: string; quantity: number; uom?: string; unitPrice: number }[] };

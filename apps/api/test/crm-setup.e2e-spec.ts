@@ -90,7 +90,7 @@ describe('CRM setup (e2e)', () => {
   it('the owner changes the everyday parts only, and a draft from before must be looked at again', async () => {
     if (!E2E_DB_ENABLED) return;
     const { version, document, mayChange } = await crm.call(crm.owner.token, 'get', '/crm/setup', 200);
-    expect(mayChange).toEqual(['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'pipelines', 'lostReasons', 'dealRules']);
+    expect(mayChange).toEqual(['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'moreFields', 'checks', 'pipelines', 'lostReasons', 'dealRules']);
     expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).mayChange).toEqual([]);
     await platform('put', '/draft', 200, { revision: 0, basedOn: version, document: { ...document, shopSeesAll: true } });
     const change = (token: string, status: number, changes: Json, at = version) => crm.call(token, 'patch', '/crm/setup', status, { version: at, changes });

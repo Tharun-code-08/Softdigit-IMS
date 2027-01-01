@@ -135,6 +135,27 @@ those who may open it (`CommentMentions`, `access/who-can-open.ts`); each gets a
 that person visible to whoever sees the deal. `CHANGED` events carry `data.changes` (`{ field, from, to }`), written by
 `leads/changes.ts` and cut for hidden fields by `shownChanges`; older events only have `data.fields`.
 
+### Own fields, rules and prices
+
+Beside the fields of a lead, the setup has `moreFields` for deals, people and companies; the answers stand in `answers`
+of each. `checks` are the shop's rules for what may be saved (`setup/checks.ts`). They hold for what a person or an API
+key saves, and never for imports, forms and messages, which nobody is there to correct.
+
+A product on a deal keeps what the price list asked when it was written (`list_price`, `deals/deal-prices.service.ts`).
+The discount is always worked out from it, never stored.
+
+`deals/deal-score.ts` scores an open deal by rules. The AI's judgement of a lead also names a next step; both only
+suggest.
+
+Other systems hear of new leads and deals and of their steps through the company's webhooks (`tell-others.ts`): ids and
+states, never who the person is. An import tells nobody.
+
+### Merging
+
+`merge/merge.service.ts` folds a lead into another of the same person, and an open deal into another of the same
+customer. What people did moves; empty places are filled; nothing is overwritten. The other goes to the Bin. Whoever
+adds a table that hangs on a lead or a deal adds it there.
+
 ## Email that staff start, and lists
 
 `email/start-mail.service.ts` (#1171) writes first: it checks the stop list, finds or makes the chat of the address, sends

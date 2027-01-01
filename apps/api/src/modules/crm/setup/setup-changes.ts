@@ -1,5 +1,6 @@
 import { describeAutomation } from '../automations/automation-preview';
 import { REPORTS } from '../reports/report-defs';
+import { checkText } from './checks';
 import { FEATURE_NAME, type CrmFeatureKey } from './crm-features';
 import { PACKS } from './packs';
 import { AI_SIGNALS, type AiSignal, type CrmSetup } from './crm-setup.schema';
@@ -10,7 +11,7 @@ export type Names = ReadonlyMap<string, string>;
 
 const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice', money: 'money', phone: 'phone number', email: 'email address', link: 'web address', calculated: 'worked out', person: 'team member', product: 'product', file: 'file' } as const;
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
-const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', pipelines: 'Sales stages', lostReasons: 'Why a sale is lost', dealRules: 'Which deals need an approval' } as const;
+const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', moreFields: 'Fields of deals, people and companies', checks: 'Rules for what may be saved', pipelines: 'Sales stages', lostReasons: 'Why a sale is lost', dealRules: 'Which deals need an approval' } as const;
 
 function ruleInWords(rule: CrmSetup['assignment'][number], names: Names, sources: CrmSetup['sources']): string {
   const name = (id: string) => names.get(id) ?? 'somebody who left';
@@ -28,6 +29,8 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['What does the lead page show to each role?', (s) => s.layouts.map((one) => `${one.role}: ${one.cards.join(', ')}`)],
   ['Which fields are hidden from some roles?', (s) => s.hidden.map((one) => `${s.fields.find((field) => field.key === one.key)?.label ?? one.key}: ${one.roles.join(', ')}`)],
   ['Which fields does a lead have?', (s) => s.fields.filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : one.type === 'calculated' ? `${FIELD_TYPE[one.type]}: ${one.formula ?? ''}` : FIELD_TYPE[one.type]})`)],
+  ...(['deal', 'person', 'company'] as const).map((of): [string, (setup: CrmSetup) => string[]] => [`Which fields of its own does a ${of} have?`, (s) => s.moreFields[of].filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : FIELD_TYPE[one.type]})`)]),
+  ['What must be right before something is saved?', (s) => s.checks.filter((one) => one.active).map((one) => `A ${one.of}: ${checkText(s, one)}`)],
   ['Who receives which lead?', (s, names) => s.assignment.map((rule, i) => `${i + 1}. ${ruleInWords(rule, names, s.sources)}`)],
   ['What happens when a lead becomes a customer?', ({ conversion: c }, names) => [
     ...(c.keepSalesPerson ? ['Keep the salesperson'] : []),

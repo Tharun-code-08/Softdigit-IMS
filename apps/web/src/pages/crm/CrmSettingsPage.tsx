@@ -11,6 +11,7 @@ import { useCrmAccess } from '@/features/crm/access';
 import { Panel } from '@/features/crm/components/bits';
 import { useChangeSetup, useSetup, useShopPeople } from '@/features/crm/hooks';
 import { AutomationsEditor } from '@/features/crm/setup/automations';
+import { ChecksEditor, MoreFieldsEditor, checksProblem } from '@/features/crm/setup/checks';
 import { PARTS, changedParts, draftOf, draftProblem } from '@/features/crm/setup/draft';
 import { DealRulesEditor } from '@/features/crm/setup/deal-rules';
 import { LostReasonsEditor, PipelinesEditor } from '@/features/crm/setup/pipelines';
@@ -52,7 +53,7 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
   const overtaken = getApiErrorCode(change.error) === 'SETUP_CHANGED';
 
   const save = async () => {
-    const wrong = draftProblem(draft);
+    const wrong = draftProblem(draft) ?? checksProblem(draft.checks, draft);
     setProblem(wrong ?? '');
     if (wrong) return;
     try {
@@ -68,6 +69,8 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
     statuses: <StatusesEditor value={draft.statuses} onChange={(statuses) => setDraft((now) => ({ ...now, statuses }))} />,
     sources: <SourcesEditor value={draft.sources} onChange={(sources) => setDraft((now) => ({ ...now, sources }))} />,
     fields: <FieldsEditor value={draft.fields} live={setup.document.fields.map((one) => one.key)} questionKeys={draft.questions.map((one) => one.key)} onChange={(fields) => setDraft((now) => ({ ...now, fields }))} />,
+    moreFields: <MoreFieldsEditor value={draft.moreFields} live={setup.document.moreFields} onChange={(moreFields) => setDraft((now) => ({ ...now, moreFields }))} />,
+    checks: <ChecksEditor value={draft.checks} fields={draft} onChange={(checks) => setDraft((now) => ({ ...now, checks }))} />,
     questions: <QuestionsEditor value={draft.questions} onChange={(questions) => setDraft((now) => ({ ...now, questions }))} />,
     // Without the right to all shops the list of people is not whole, and a rule would seem to name people who left.
     assignment: !access.company

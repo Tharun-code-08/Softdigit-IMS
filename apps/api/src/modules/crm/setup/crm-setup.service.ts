@@ -28,7 +28,7 @@ export type LiveSetup = { version: number; document: CrmSetup; publishedAt: Date
 export type SampleLead = { shopId?: string | null; source?: string; city?: string; productGroup?: string; need?: string; budget?: string; neededBy?: string; answers?: Record<string, string> };
 
 /** The parts of the document each everyday right covers. */
-const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
+const PART_OF: Readonly<Record<OwnerMay, keyof CrmSetup>> = { statuses: 'statuses', sources: 'sources', fields: 'fields', assignment: 'assignment', questions: 'questions', scoring: 'scoring', dashboardBoxes: 'dashboardBoxes', automations: 'automations', customerMoney: 'customerMoney', cleanup: 'cleanup', moreFields: 'moreFields', checks: 'checks', pipelines: 'pipelines', lostReasons: 'lostReasons', dealRules: 'dealRules' };
 
 @Injectable()
 export class CrmSetupService {
@@ -210,6 +210,7 @@ export class CrmSetupService {
       statuses: kept(old.statuses, live.document.statuses, (one) => ({ ...one, active: false })),
       sources: kept(old.sources, live.document.sources, (one) => ({ ...one, active: false })),
       fields: kept(old.fields, live.document.fields, (one) => ({ ...one, active: false })),
+      moreFields: { deal: kept(old.moreFields.deal, live.document.moreFields.deal, (one) => ({ ...one, active: false })), person: kept(old.moreFields.person, live.document.moreFields.person, (one) => ({ ...one, active: false })), company: kept(old.moreFields.company, live.document.moreFields.company, (one) => ({ ...one, active: false })) },
       questions: kept(old.questions, live.document.questions, (one) => ({ ...one, needed: false })),
       pipelines: kept(old.pipelines, live.document.pipelines, (one) => ({ ...one, active: false })).map((pipeline) => {
         const now = live.document.pipelines.find((one) => one.key === pipeline.key);
