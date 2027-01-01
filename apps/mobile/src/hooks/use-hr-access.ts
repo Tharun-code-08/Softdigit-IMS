@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { setHrAsker } from '@/api/client';
 import { lockActive } from '@/lib/auth/app-lock-rules';
 import { askHrAccess } from '@/lib/hr/hr-access';
 import { giveUpHrCode } from '@/lib/hr/hr-code';
@@ -10,6 +11,9 @@ import { hrRights, type HrRights } from '@/lib/hr/hr-rights';
 import { hrIdentity } from '@/lib/hr/who';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
+
+// Also at once when a refusal says that the person may do less by now (lib/hr/hr-refused).
+setHrAsker(askHrAccess);
 
 /** How often the server is asked again while HR is open. */
 const NOW_AND_THEN = 10 * 60_000;

@@ -1,7 +1,7 @@
 import { toCsv, type CsvColumn } from '@/lib/csv';
 import type { ExportFile } from '@/lib/hr/approvals-export';
 import type { DayRef, MonthDay, MonthRow } from '@/lib/hr/attendance-types';
-import { addDays, addMonths, weekdayOf } from '@/lib/hr/dates';
+import { addDays, addMonths, firstOpenDay, weekdayOf } from '@/lib/hr/dates';
 import { isWithoutResult, monthDayText, resultOf } from '@/lib/hr/day-text';
 import { daysText } from '@/lib/hr/leave-text';
 import type { StatusName } from '@/lib/hr/status-words';
@@ -90,6 +90,9 @@ export type ClosingMonth = { month: string; status: 'OPEN' | 'LOCKED' | 'PAID'; 
 /** The server takes changes back to the first day of last month, and where months are closed in every one that is still open. */
 export const mayChooseDays = ({ month, today, closing }: { month: string; today: string; closing: ClosingMonth | undefined }): boolean =>
   closing?.status === 'OPEN' || ((!closing || Boolean(closing.notClosed)) && month >= addMonths(today.slice(0, 7), -1));
+/** The first of these days: that of last month, or of an older month that still waits to be closed. `months`: none where nobody closes them. */
+export const firstDayToChange = (today: string, months: readonly Pick<ClosingMonth, 'month' | 'status'>[] = []): string =>
+  months.reduce((first, { month, status }) => (status === 'OPEN' && `${month}-01` < first ? `${month}-01` : first), firstOpenDay(today));
 
 const LEAVE_COLUMNS: CsvColumn<MonthRow>[] = [{ header: 'On leave', value: (row) => row.leave }, { header: 'Unpaid leave', value: (row) => row.unpaidLeave }];
 /** `hasLeave`: the company has leave here. */

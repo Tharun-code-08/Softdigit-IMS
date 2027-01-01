@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { HrRequest } from './answer-request';
 import { publishRequest, saveDraftRequest, signedOnPaperRequest, takeBackNoticeRequest } from './notice-requests';
 import {
-  answeredText, answerStatus, answerToDo, bankStatus, bankTextChanged, bankToDo, beforePublishing, blocksOf, contactText, editorStart, formOfNotice, isNothingSigned, isTamilField, languagesText, lastFirstDay, MOST_CHARACTERS,
-  noticeProblems, noticeText, notInForceText, notReady, openPlaces, otherVersionText, paperAnswer, paperStart, partsOf, publishedText, versionsOf, versionStatus,
+  answeredText, answerStatus, answerToDo, bankStatus, bankTextChanged, bankToDo, beforePublishing, blocksOf, contactText, editorStart, formOfNotice, isTamilField, languagesText, lastFirstDay, MOST_CHARACTERS,
+  noticeProblems, noticeText, notInForceText, NOTICE_WORDS, notReady, openPlaces, otherVersionText, paperAnswer, paperProblems, paperStart, partsOf, publishedText, versionsOf, versionStatus,
 } from './notice-text';
 import type { NoticeDraft, NoticeState, PublishedNotice } from './notice-types';
 
@@ -110,9 +110,11 @@ describe('a paper', () => {
     expect(otherVersionText(versions, 'n1', TODAY)).toMatch(/^This is an older version\./);
   });
 
-  it('has to say something', () => {
+  it('has to say something, and was not signed tomorrow', () => {
     const form = { ...paperStart(versions, TODAY), notice: false };
-    expect([isNothingSigned(form), isNothingSigned({ ...form, bank: 'NO' }), isNothingSigned({ ...form, notice: true })]).toEqual([true, false, false]);
+    expect([paperProblems(form, TODAY), paperProblems({ ...form, bank: 'NO' }, TODAY), paperProblems({ ...form, notice: true }, TODAY)]).toEqual([{ notice: NOTICE_WORDS.PAPER.nothing }, {}, {}]);
+    expect(paperProblems({ ...form, notice: true, signedOn: '' }, TODAY)).toEqual({ signedOn: 'Choose the day on the paper.' });
+    expect(paperProblems({ ...form, signedOn: '2026-12-24' }, TODAY)).toEqual({ signedOn: 'Choose today or an earlier day.', notice: NOTICE_WORDS.PAPER.nothing });
     expect(paperAnswer('e1', { ...form, bank: 'YES' })).toEqual({ employeeId: 'e1', noticeId: 'n2', notice: false, bank: 'YES', signedOn: TODAY });
     expect(paperAnswer('e1', paperStart(versions, TODAY)).bank).toBeNull();
   });

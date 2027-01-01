@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,7 +29,14 @@ export function HrHeadedList<T>({ list, about, head, readAgain, renderItem, empt
 }) {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: readAgain });
+  // Not what the list says: that is true too while it is read again by itself.
+  const [pulled, setPulled] = useState(false);
+  async function readAll() {
+    setPulled(true);
+    await queryClient.invalidateQueries({ queryKey: readAgain });
+    setPulled(false);
+  }
+  const refresh = () => void readAll();
   const instead = list.view === 'loading' ? <ListSkeleton /> : list.view === 'error' ? <ErrorState message={`Could not load ${about}. ${list.error ?? ''}`.trim()} onRetry={refresh} /> : <EmptyState {...empty} />;
   return (
     <FlatList
@@ -38,7 +45,7 @@ export function HrHeadedList<T>({ list, about, head, readAgain, renderItem, empt
       renderItem={({ item }) => renderItem(item)}
       onEndReached={list.loadMore}
       onEndReachedThreshold={0.5}
-      refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={refresh} tintColor={colors.primary} />}
+      refreshControl={<RefreshControl refreshing={pulled} onRefresh={refresh} tintColor={colors.primary} />}
       ListHeaderComponent={
         <View style={styles.part}>
           {head}

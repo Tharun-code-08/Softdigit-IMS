@@ -62,7 +62,7 @@ function Import({ start: { from, yearStart } }: { start: LeaveStart }) {
             <Button label="Download the template" icon="download-outline" variant="secondary" size="sm" fullWidth={false} loading={gettingTemplate} onPress={() => void template()} />
           </HrSection>
           <HrSection title="2. Choose the file">
-            <HrFileBox label="Excel file" file={file} hint={IMPORT_WORDS.file} error={problem || undefined} busy={readOnly || busy !== null} sources={[{ label: 'Choose the file', icon: 'document-outline', onPress: () => void choose() }]} />
+            <HrFileBox label="Excel file" file={file} hint={IMPORT_WORDS.file} error={problem || undefined} busy={readOnly || busy !== null} sources={[{ label: file ? 'Choose another file' : 'Choose a file', icon: 'document-outline', onPress: () => void choose() }]} />
           </HrSection>
           {busy === 'checking' ? (
             <>

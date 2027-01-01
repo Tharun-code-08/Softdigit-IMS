@@ -19,13 +19,13 @@ import {
 import type { DayLine, JoinerLeaverLine, PersonLine, ReportAbout } from '@/lib/hr/report-types';
 import type { Sort } from '@/lib/hr/sort-rows';
 
-/** Who was here, who came late and who was absent in a period, and who joined and left. Which report, the period, the shop and the search stand in the address. */
+/** Who was here, who came late and who was absent in a period, and who joined and left. Which report, the period, the shop, the search and one person of those it finds stand in the address. */
 export default function HrReportsScreen() {
   const { answersApprovals } = useHrRights();
   return <Screen style={styles.screen}>{answersApprovals ? <Reports /> : <EmptyState icon="lock-closed-outline" {...REPORT_WORDS.notForYou} />}</Screen>;
 }
 
-const ADDRESS = { report: REPORT_NAMES, from: isRealDay, to: isRealDay, shop: ID, search: 'search' } as const;
+const ADDRESS = { report: REPORT_NAMES, from: isRealDay, to: isRealDay, shop: ID, search: 'search', person: ID } as const;
 const AS_SENT: Sort = { by: '', isTurned: false };
 
 function Reports() {
@@ -35,7 +35,7 @@ function Reports() {
   const settings = useHrSettingKeys();
   const hasJobs = (settings.data?.length ?? 0) > 0;
   const { asked: address, change } = useHrAddress(ADDRESS);
-  const { search = '', shop: shopId } = address;
+  const { search = '', shop: shopId, person: employeeId } = address;
   const report = address.report ?? (attendance.data === false ? 'joiners-and-leavers' : 'attendance');
   const period = periodIn(address, today);
   /** The order belongs to one report: another one has other columns. */
@@ -46,8 +46,9 @@ function Reports() {
     asked: { ...period, shopId },
     problem: periodProblem(period),
     search,
+    employeeId,
     sort: order.of === report ? order.sort : AS_SENT,
-    onSearch: (typed) => change({ search: typed }),
+    onSearch: (typed) => change({ search: typed, person: '' }),
     // Both days, so that the page still means the same tomorrow.
     onShow: ({ from, to, shop, sort }) => {
       setOrder({ of: report, sort });

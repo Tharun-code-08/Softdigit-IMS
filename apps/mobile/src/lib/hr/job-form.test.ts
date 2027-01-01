@@ -3,6 +3,7 @@ import { jobLine, jobOf, leftOn } from './job-fixtures';
 import { jobChanges, jobFormOf, jobProblems, joiningDayProblems, laterChanges, lastDayFormOf, lastDayNeedsReason, lastDayProblems, shownJob } from './job-form';
 
 const today = '2026-12-24';
+const firstDay = '2026-11-01';
 const main = { id: 's1', name: 'Main shop' };
 const meera = { id: 'm1', name: 'Meera', employeeCode: 'EMP-00009' };
 const job = jobOf({ lines: [jobLine('2027-02-01', 'COMING', { designation: 'Lead' }), jobLine('2026-04-01', 'CURRENT', { shop: main, manager: meera, designation: ' Cashier ' }), jobLine(null, 'PAST', { designation: 'Trainee' })] });
@@ -34,8 +35,10 @@ describe('a change of the job', () => {
   });
 
   it('needs a reason and a day that is still open', () => {
-    expect(jobProblems({ from: '2026-10-31', reason: ' ' }, today)).toEqual({ from: 'Choose Sun 1 Nov 2026 or later.', reason: 'Write why. The reason stands in the job history.' });
-    expect(jobProblems({ from: '2026-11-01', reason: 'Promoted' }, today)).toEqual({});
+    expect(jobProblems({ from: '2026-10-31', reason: ' ' }, firstDay)).toEqual({ from: 'Choose Sun 1 Nov 2026 or later.', reason: 'Write why. The reason stands in the job history.' });
+    expect(jobProblems({ from: '2026-11-01', reason: 'Promoted' }, firstDay)).toEqual({});
+    // October still waits to be closed.
+    expect(jobProblems({ from: '2026-10-31', reason: 'Promoted' }, '2026-10-01')).toEqual({});
   });
 });
 
@@ -43,17 +46,18 @@ describe('a last day', () => {
   const empty = lastDayFormOf(jobOf());
 
   it('needs a day and how the job ends, and for some of these a reason', () => {
-    expect(lastDayProblems(empty, today)).toEqual({ day: 'Choose the last working day.', kind: 'Choose how the job ends.' });
-    expect(lastDayProblems({ ...empty, day: '2026-10-01', kind: 'DISMISSED' }, today)).toEqual({ day: 'Choose Sun 1 Nov 2026 or later.', reason: 'Write what happened.' });
-    expect(lastDayProblems({ ...empty, day: today, kind: 'RESIGNED' }, today)).toEqual({});
+    expect(lastDayProblems(empty, firstDay)).toEqual({ day: 'Choose the last working day.', kind: 'Choose how the job ends.' });
+    expect(lastDayProblems({ ...empty, day: '2026-10-01', kind: 'DISMISSED' }, firstDay)).toEqual({ day: 'Choose Sun 1 Nov 2026 or later.', reason: 'Write what happened.' });
+    expect(lastDayProblems({ ...empty, day: today, kind: 'RESIGNED' }, firstDay)).toEqual({});
+    expect(lastDayProblems({ ...empty, day: '2026-10-20', kind: 'RESIGNED' }, '2026-10-01')).toEqual({});
   });
 
   it('that is there already may be confirmed, and every change of it needs a reason', () => {
     const old = lastDayFormOf(jobOf({ lastDay: leftOn('2026-06-30') }));
     expect(old).toMatchObject({ day: '2026-06-30', kind: 'RESIGNED', reason: '' });
     expect(lastDayNeedsReason(old)).toBe(true);
-    expect(lastDayProblems(old, today)).toEqual({ reason: 'Write why it changes.' });
-    expect(lastDayProblems({ ...old, reason: 'A typing mistake' }, today)).toEqual({});
+    expect(lastDayProblems(old, firstDay)).toEqual({ reason: 'Write why it changes.' });
+    expect(lastDayProblems({ ...old, reason: 'A typing mistake' }, firstDay)).toEqual({});
   });
 });
 

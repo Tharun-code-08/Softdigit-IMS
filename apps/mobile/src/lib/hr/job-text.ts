@@ -1,5 +1,5 @@
 import { clockOf } from '@/lib/hr/clock';
-import { addDays, firstOpenDay, formatDay, formatMonth } from '@/lib/hr/dates';
+import { addDays, formatDay, formatMonth } from '@/lib/hr/dates';
 import { EMPLOYMENT_TYPES } from '@/lib/hr/employee-status';
 import type { EmployeeJob, JobFacts, JobField, RunOfMonth } from '@/lib/hr/job-types';
 import type { StaffLoginState } from '@/lib/hr/login-types';
@@ -52,9 +52,9 @@ export function under18Text(dateOfBirth: string | null | undefined, day: string,
   return `This person is under 18 on ${formatDay(day)}.${hrMarks ? ' HR always marks their days until the 18th birthday.' : ''}`;
 }
 
-/** Days HR may choose: from the first day of last month (firstOpenDay) to one year ahead. */
+/** Days HR may choose: from the first one that can still change (hooks/use-hr-attendance, useHrFirstDay) to one year ahead. */
 export const lastOpenDay = (today: string) => `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
-export const isOpenDay = (day: string, today: string) => day >= firstOpenDay(today) && day <= lastOpenDay(today);
+export const isOpenDay = (day: string, { firstDay, today }: { firstDay: string; today: string }) => day >= firstDay && day <= lastOpenDay(today);
 
 /** "October 2026", "October 2026 and November 2026" */
 export const inOneLine = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0]);

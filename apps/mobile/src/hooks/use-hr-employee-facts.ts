@@ -98,24 +98,6 @@ export function usePayInBooks(employeeId: string, enabled: boolean) {
   });
 }
 
-/** `available`: the company has the privacy notice. `bankYesNeeded`: a new bank account needs the yes of the person now. */
-export function useNoticeOn(enabled: boolean) {
-  return useQuery({
-    queryKey: hrKeys.noticeOn,
-    enabled,
-    staleTime: NOW_AND_THEN,
-    queryFn: async () => {
-      try {
-        const { available, bankYesNeeded } = unwrapData<{ available: boolean; bankYesNeeded?: boolean }>((await api.get('/hr-notice/available')).data);
-        return { available, bankYesNeeded: bankYesNeeded === true };
-      } catch (error) {
-        if (isSwitchedOff(error)) return { available: false, bankYesNeeded: false };
-        throw error;
-      }
-    },
-  });
-}
-
 /** Whether somebody has said yes to the bank text of the privacy notice. */
 export function useBankYes(employeeId: string, enabled: boolean) {
   return useQuery({

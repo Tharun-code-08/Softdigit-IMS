@@ -11,6 +11,7 @@ import { useAppGateStore } from '@/store/appGateStore';
 import { readableBody } from '@/lib/errors';
 import { hrCodeMark, NO_CODE_TYPED, type HrCodeMark } from '@/lib/hr/hr-code';
 import { closeDoorBy, doorCodeOf, HR_CODE_REQUIRED, timesOpened } from '@/lib/hr/hr-door';
+import { mayDoLessNow } from '@/lib/hr/hr-refused';
 import { useAccessStore } from '@/store/accessStore';
 import { currentAppLockHeader } from '@/store/lockStore';
 
@@ -202,6 +203,8 @@ api.interceptors.request.use(async (config) => {
   Object.assign(headers, await clientIdentityHeaders());
   // Whether this phone locks itself; when it cannot, the server applies the idle sign-out (P2).
   headers['X-App-Lock'] = currentAppLockHeader();
+  // The network client of the phone keeps no answer by itself. What the app keeps is said in lib/persisted-keys.
+  headers['Cache-Control'] = 'no-store';
   const token = useAuthStore.getState().accessToken;
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -229,6 +232,18 @@ type HrCodeHandler = (mark: HrCodeMark) => Promise<boolean>;
 let hrCodeHandler: HrCodeHandler | null = null;
 export function setHrCodeHandler(handler: HrCodeHandler | null): void {
   hrCodeHandler = handler;
+}
+
+/** Asks anew how HR stands for this sign-in. Set by hooks/use-hr-access (kept out of this file to avoid an import cycle). */
+type HrAsker = () => Promise<unknown>;
+let hrAsker: HrAsker | null = null;
+export function setHrAsker(asker: HrAsker | null): void {
+  hrAsker = asker;
+}
+/** The sign-in names the role and the rights, and the answer about HR what the person can change. */
+async function askWhatTheyMayDo(): Promise<void> {
+  await refreshSessionOnce().catch(() => null);
+  await hrAsker?.().catch(() => undefined);
 }
 
 /** Open to everybody who works for HR: who is refused here no longer does. */
@@ -305,6 +320,8 @@ api.interceptors.response.use(
         error.response.data = { success: false, error: { code: HR_CODE_REQUIRED, message: NO_CODE_TYPED } };
       }
     } else if (doorCode) closeDoorBy(doorCode, original?.__hrSentAt);
+    // Not waited for, as its own requests come through here too.
+    else if (mayDoLessNow(error, original?.url)) void askWhatTheyMayDo();
 
     if (
       status === 401 &&

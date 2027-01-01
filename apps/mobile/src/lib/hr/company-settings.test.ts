@@ -5,7 +5,7 @@ import { COMPANY_ABOUT, COMPANY_FORMS, COMPANY_SETTING_KEYS, COMPANY_TEXT, conta
 import { SETTING_ABOUT, SETTING_FORMS, settingChange, settingStart, type SettingForm } from './setting-forms';
 
 const today = '2026-12-24';
-const now = (value: unknown) => ({ value });
+const now = (value: unknown) => ({ value, from: null });
 const formOf = (key: keyof typeof COMPANY_FORMS): SettingForm => {
   const form = COMPANY_FORMS[key];
   if (!form) throw new Error(`no window for ${key}`);

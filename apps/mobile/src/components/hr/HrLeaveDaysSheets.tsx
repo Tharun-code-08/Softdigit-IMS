@@ -6,6 +6,7 @@ import { HrSheetText } from '@/components/hr/HrSheet';
 import { SelectField } from '@/components/SelectField';
 import { showToast } from '@/components/Toast';
 import type { HrSender } from '@/hooks/use-hr-answers';
+import { useHrFirstDay } from '@/hooks/use-hr-attendance';
 import { useHrForm } from '@/hooks/use-hr-form';
 import { describeError, refusalDetails } from '@/lib/errors';
 import { companyToday } from '@/lib/hr/clock';
@@ -25,6 +26,7 @@ const WAYS = [{ value: 'ADD', title: 'Add days' }, { value: 'TAKE', title: 'Take
 /** One line by hand. `types`: those to choose from. `onSaved`: with the leave year the line is in. */
 export function HrAddDaysSheet({ person, types, start, sendAs, sender, onSaved, onClose }: Props & { types: readonly LeaveType[]; onSaved: (year: number) => void }) {
   const today = companyToday();
+  const firstDay = useHrFirstDay();
   const empty: DaysForm = { typeId: types.length === 1 ? types[0].id : '', way: 'ADD', days: '', day: today, giveBy: '', reason: '' };
   const form = useHrForm<DaysForm>({ start: empty, isTakenOnce: true });
   /** Only in memory: sending the same line twice adds it once. */
@@ -52,7 +54,7 @@ export function HrAddDaysSheet({ person, types, start, sendAs, sender, onSaved, 
       <SelectField label="Leave type" placeholder="Choose one" options={types.map(({ id, name }) => ({ value: id, label: name }))} {...form.field('typeId')} />
       <HrChoiceField choices={WAYS} {...form.field('way')} />
       <HrTextField label="Days" keyboardType="decimal-pad" autoComplete="off" {...form.field('days')} />
-      <HrDateField label="Day" hint="From this day on they count, or are gone." min={firstDayToAdd(today, start.from)} max={today} {...form.field('day')} />
+      <HrDateField label="Day" hint="From this day on they count, or are gone." min={firstDayToAdd(firstDay, start.from)} max={today} {...form.field('day')} />
       {withGiveBy ? <HrDateField label="To be given by" hint="Normally the last day of the second month after it." min={values.day} {...form.field('giveBy')} value={giveByOf(values)} /> : null}
       <HrReasonField hint="It stands beside the line and in the change history." {...form.field('reason')} />
     </HrFormSheet>

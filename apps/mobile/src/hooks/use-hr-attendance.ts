@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useChangingList } from '@/hooks/use-changing-list';
+import { useHrSettingKeys } from '@/hooks/use-hr-setup';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
-import type { ClosingMonth } from '@/lib/hr/attendance-month';
+import { firstDayToChange, type ClosingMonth } from '@/lib/hr/attendance-month';
 import type { MonthRow, PlacedRow } from '@/lib/hr/attendance-types';
+import { companyToday } from '@/lib/hr/clock';
 import { fetchEveryRow } from '@/lib/hr/fetch-file';
 import { hrKeys } from '@/lib/hr/hr-keys';
 
@@ -57,4 +59,10 @@ export function useHrClosingMonths(enabled: boolean) {
     staleTime: FRESH_FOR,
     queryFn: async () => unwrapData<ClosingMonth[]>((await api.get('/hr-months')).data).map(({ month, status, notClosed }): ClosingMonth => ({ month, status, notClosed })),
   });
+}
+
+/** The first day that the Owner and HR can still change, for the calendar of a window. Until the months are known that of last month. */
+export function useHrFirstDay(): string {
+  const closesMonths = useHrSettingKeys().data?.includes('CLOSE_FROM') === true;
+  return firstDayToChange(companyToday(), useHrClosingMonths(closesMonths).data);
 }

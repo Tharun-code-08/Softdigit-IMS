@@ -8,9 +8,8 @@ import { HrShopRulesSheet } from '@/components/hr/HrShopRulesSheet';
 import { Button, Screen } from '@/components/ui';
 import { useHrAddress } from '@/hooks/use-hr-address';
 import { useHrSender } from '@/hooks/use-hr-answers';
-import { SETUP_CHANGES } from '@/hooks/use-hr-roster';
+import { SETUP_CHANGES, useHrMayPlan } from '@/hooks/use-hr-roster';
 import { useHrShops } from '@/hooks/use-hr-setup';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { ID } from '@/lib/hr/address';
 import { SHOP_WORDS } from '@/lib/hr/roster-words';
@@ -21,7 +20,7 @@ import type { HrShop } from '@/lib/hr/shop-types';
 export default function HrShopRulesScreen() {
   return (
     <Screen style={styles.screen}>
-      <HrAttendanceOnly>
+      <HrAttendanceOnly forReaders>
         <ShopRules />
       </HrAttendanceOnly>
     </Screen>
@@ -31,7 +30,7 @@ export default function HrShopRulesScreen() {
 const shopId = ({ id }: HrShop) => id;
 
 function ShopRules() {
-  const readOnly = useReadOnlyPlan();
+  const { mayPlan } = useHrMayPlan();
   const { asked, change } = useHrAddress({ edit: ID }, ['edit']);
   const shops = useHrShops(true, 0);
   const list = useWholeList(shops, shops.data ?? [], shopId);
@@ -40,7 +39,7 @@ function ShopRules() {
   // open it stays, also when a later reading fails.
   const [askedAt, setAskedAt] = useState(() => Date.now());
   const isRead = shops.dataUpdatedAt >= askedAt;
-  const edited = readOnly || !isRead ? undefined : shops.data?.find(({ id }) => id === asked.edit);
+  const edited = mayPlan && isRead ? shops.data?.find(({ id }) => id === asked.edit) : undefined;
   function edit(id: string) {
     setAskedAt(Date.now());
     change({ edit: id });
@@ -58,7 +57,7 @@ function ShopRules() {
         empty={{ icon: 'storefront-outline', ...SHOP_WORDS.none }}
         renderItem={(shop) => (
           <HrFoldedRow title={shop.name} text={shopLines(shop).join('\n')} facts={shopFacts(shop)}>
-            {readOnly ? null : <Button label={SHOP_WORDS.edit} icon="create-outline" variant="secondary" size="sm" fullWidth={false} loading={shop.id === asked.edit && !isRead && shops.isFetching} accessibilityLabel={`${SHOP_WORDS.edit}: ${shop.name}`} onPress={() => edit(shop.id)} />}
+            {mayPlan ? <Button label={SHOP_WORDS.edit} icon="create-outline" variant="secondary" size="sm" fullWidth={false} loading={shop.id === asked.edit && !isRead && shops.isFetching} accessibilityLabel={`${SHOP_WORDS.edit}: ${shop.name}`} onPress={() => edit(shop.id)} /> : null}
           </HrFoldedRow>
         )}
       />

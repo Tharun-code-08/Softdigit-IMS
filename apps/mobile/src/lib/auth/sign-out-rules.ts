@@ -82,7 +82,9 @@ export function heldWords({ unsent, unconfirmed }: HeldWork): string {
 
 /** Where lib/hr/share-file puts a file of HR while it is shared. */
 export const HR_FILES_FOLDER = 'hr-files';
-const PERSONAL_FOLDERS = ['print', 'imagepicker', 'documentpicker', 'camera', HR_FILES_FOLDER];
+/** The folder of the phone's network client. The app keeps nothing in it (api/client). */
+export const NETWORK_FOLDER = 'http-cache';
+const PERSONAL_FOLDERS = ['print', 'imagepicker', 'documentpicker', 'camera', HR_FILES_FOLDER, NETWORK_FOLDER];
 
 /** Whether something in the app's cache folder is a business paper or a photo the app put there. */
 export function isPersonalCacheEntry(name: string, isFolder: boolean): boolean {

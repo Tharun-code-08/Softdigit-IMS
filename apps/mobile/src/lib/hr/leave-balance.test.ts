@@ -51,8 +51,8 @@ describe('who can enter days', () => {
     expect([mayEnterOpening(person()), mayEnterOpening(person({ canChange: false })), mayEnterOpening(person({ opening: null })), mayEnterOpening(person({ opening: { day: '2027-01-01', days: [] } }))]).toEqual([true, false, false, false]);
   });
 
-  it('from the first of last month on, and not before leave', () => {
-    expect([firstDayToAdd('2027-01-15', '2026-04-01'), firstDayToAdd('2027-01-15', '2027-01-01')]).toEqual(['2026-12-01', '2027-01-01']);
+  it('from the first day that can still change, and not before leave', () => {
+    expect([firstDayToAdd('2026-12-01', '2026-04-01'), firstDayToAdd('2026-12-01', '2027-01-01')]).toEqual(['2026-12-01', '2027-01-01']);
   });
 });
 

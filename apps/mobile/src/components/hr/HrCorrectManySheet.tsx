@@ -13,7 +13,7 @@ import type { Change, DayRef, ResultLine, Results } from '@/lib/hr/attendance-ty
 import { changeOf, correctProblems, fieldsOf, startForm } from '@/lib/hr/correct-form';
 import { aboutDays, correctManyRequest, countOk, KINDS, lineTitle, lineWords, MOST_DAYS, previewWords, savedWords, saveLabel, tooManyText } from '@/lib/hr/correct-many';
 import { daysText } from '@/lib/hr/leave-text';
-import { NO_PROBLEM } from '@/lib/hr/save-problem';
+import { mayBeSaved, NO_PROBLEM } from '@/lib/hr/save-problem';
 
 /** With larger text than this the window keeps its foot for the buttons, or nothing would be left for the reason above the keyboard. */
 const LARGE_TEXT = 1.3;
@@ -49,7 +49,11 @@ export function HrCorrectManySheet({ days, sender, onSaved, onClose }: {
     if (answer) setPreview({ of: asked, lines: answer.data.results });
   };
   const save = async () => {
-    const answer = await sender.send<Results>(keys, correctManyRequest(days, change, { lines: shown ?? [], reason: form.reason.trim() }));
+    const answer = await sender.send<Results>(keys, correctManyRequest(days, change, { lines: shown ?? [], reason: form.reason.trim() })).catch((error: unknown) => {
+      // The days can be changed all the same. So the next press asks first what each of them is now.
+      if (mayBeSaved(error)) setPreview(null);
+      throw error;
+    });
     if (!answer) return;
     const { results } = answer.data;
     const done = results.filter(({ ok }) => ok);
