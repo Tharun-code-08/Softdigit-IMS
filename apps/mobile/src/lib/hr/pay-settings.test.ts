@@ -11,7 +11,7 @@ type Key = keyof typeof PAY_FORMS;
 const KEYS = Object.keys(PAY_FORMS) as Key[];
 const start = (key: Key, value: unknown) => settingStart(PAY_FORMS[key], { value }, TODAY);
 /** What a window sends, and what it says instead. */
-const typed = (key: Key, value: unknown, patch: Partial<SettingValues> = {}) => settingChange(PAY_FORMS[key], { value }, { ...start(key, value), reason: 'So it is better', ...patch }, TODAY);
+const typed = (key: Key, value: unknown, patch: Partial<SettingValues> = {}) => settingChange(PAY_FORMS[key], { value, from: null }, { ...start(key, value), reason: 'So it is better', ...patch }, TODAY);
 const line = (value: unknown): HrSettingLine => ({ id: null, value, text: '', from: null, by: null, reason: null });
 
 it('the settings of payroll have the words of the website', () => {

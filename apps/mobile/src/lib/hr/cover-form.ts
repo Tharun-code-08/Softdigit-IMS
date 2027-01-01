@@ -43,7 +43,7 @@ function decided<Line extends Decided, Kind extends string>(covers: readonly Lin
   const month = form.month || start;
   const asking = open?.month === month ? open : null;
   const held = heldIn(covers, month);
-  const cover = (form.cover as Kind | '') || (asking ? asking.cover ?? '' : held ? kindIn(held, month) : '');
+  const cover: Kind | '' = (form.cover as Kind | '') || (asking ? asking.cover ?? '' : held ? kindIn(held, month) : '');
   return { month, asking, held, cover, wrong: { ...(month ? {} : { month: COVER_WORDS.month }), ...(cover ? {} : { cover: COVER_WORDS.cover }) } };
 }
 
