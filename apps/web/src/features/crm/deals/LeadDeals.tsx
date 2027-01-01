@@ -49,7 +49,7 @@ export function LeadDeals({ lead, setup, mayWrite }: { lead: LeadDetail; setup: 
 function NewDeal({ lead, setup, shopId, onClose }: { lead: LeadDetail; setup: Setup | undefined; shopId: string; onClose: () => void }) {
   const create = useCreateDeal(lead.id);
   return (
-    <DealForm shopId={shopId} pipelines={setup?.document.pipelines.filter((one) => one.active)} was={NO_DEAL} start={{ ...NO_DEAL, title: lead.need.slice(0, 120) || lead.name }} saving={create.isPending} onCancel={onClose}
+    <DealForm shopId={shopId} contactId={lead.contactId} setup={setup?.document} pipelines={setup?.document.pipelines.filter((one) => one.active)} was={NO_DEAL} start={{ ...NO_DEAL, title: lead.need.slice(0, 120) || lead.name }} saving={create.isPending} onCancel={onClose}
       onSave={(deal, failed) => create.mutate(deal, {
         onSuccess: () => { toast.success('Deal added'); onClose(); },
         onError: (error) => failed(getApiErrorMessage(error, 'Could not add the deal')),

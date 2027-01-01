@@ -122,6 +122,7 @@ export class CrmSetupService {
       statuses: kept(old.statuses, live.document.statuses, (one) => ({ ...one, active: false })),
       sources: kept(old.sources, live.document.sources, (one) => ({ ...one, active: false })),
       fields: kept(old.fields, live.document.fields, (one) => ({ ...one, active: false })),
+      moreFields: { deal: kept(old.moreFields.deal, live.document.moreFields.deal, (one) => ({ ...one, active: false })), person: kept(old.moreFields.person, live.document.moreFields.person, (one) => ({ ...one, active: false })), company: kept(old.moreFields.company, live.document.moreFields.company, (one) => ({ ...one, active: false })) },
       questions: kept(old.questions, live.document.questions, (one) => ({ ...one, needed: false })),
       pipelines: kept(old.pipelines, live.document.pipelines, (one) => ({ ...one, active: false })).map((pipeline) => {
         const now = live.document.pipelines.find((one) => one.key === pipeline.key);

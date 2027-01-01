@@ -121,6 +121,9 @@ export function mergePack(current: CrmSetup, base: CrmSetup, next: CrmSetup): Me
       automations,
       pipelines: [...pipelines, ...newPipelines],
       layouts,
+      // The shop's own; a pack brings none yet.
+      moreFields: value(current.moreFields, base.moreFields, next.moreFields),
+      checks: value(current.checks, base.checks, next.checks),
       // A pack may hide more, and never shows what the shop hides.
       hidden: [...current.hidden, ...next.hidden.filter((one) => !current.hidden.some((mine) => mine.key === one.key) && !base.hidden.some((was) => was.key === one.key))],
       shopSeesAll: value(current.shopSeesAll, base.shopSeesAll, next.shopSeesAll),

@@ -70,6 +70,12 @@ export function useCheckPerson(typed: { phone: string; email: string; shopId: st
   return useQuery({ queryKey: key('check', params), queryFn: () => get<CheckAnswer>('/crm/leads/check', params), enabled, staleTime: 10_000 });
 }
 
+/** What the price lists ask for these products, for this person. Asked by sending a list, but it changes nothing. */
+export function useDealPrices(of: { shopId: string; contactId: string; items: { productId: string; quantity: number }[] }) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('deal-prices', of), queryFn: () => post<{ productId: string; quantity: number; listPrice: number | null }[]>('/crm/deals/prices', of), enabled: of.items.length > 0, staleTime: 60_000, placeholderData: keepPreviousData });
+}
+
 export function useMyDay() {
   const key = useCrmKey();
   return useQuery({ queryKey: key('my-day'), queryFn: () => get<MyDay>('/crm/my-day') });

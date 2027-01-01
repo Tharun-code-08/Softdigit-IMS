@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 import { AgreedDto } from '../leads/leads.dto';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -14,6 +14,7 @@ export class AddPersonDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(100) city?: string | null;
   @ApiPropertyOptional({ nullable: true, description: 'The company by name; made when the shop has none of this name' }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(150) organisation?: string | null;
   @ApiPropertyOptional({ description: 'The company itself, in place of its name' }) @IsOptional() @IsUUID() organisationId?: string;
+  @ApiPropertyOptional({ description: "Answers to the shop's own fields, by their key; null clears one" }) @IsOptional() @IsObject() answers?: Record<string, unknown>;
   @ApiProperty() @IsUUID() shopId!: string;
   @ApiPropertyOptional({ type: [AgreedDto], description: 'What the person agreed to' }) @IsOptional() @IsArray() @ArrayMaxSize(15) @ValidateNested({ each: true }) @Type(() => AgreedDto) agreed?: AgreedDto[];
 }
@@ -24,6 +25,7 @@ export class AddOrganisationDto {
   @ApiPropertyOptional({ nullable: true, description: 'Saved also when it does not pass the GSTIN check, which marks the company' }) @IsOptional() @Transform(capital) @IsString() @MaxLength(20) gstin?: string | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(100) city?: string | null;
   @ApiPropertyOptional({ nullable: true, description: 'The company it is a part of' }) @IsOptional() @IsUUID() parentId?: string | null;
+  @ApiPropertyOptional({ description: "Answers to the shop's own fields, by their key; null clears one" }) @IsOptional() @IsObject() answers?: Record<string, unknown>;
   @ApiProperty() @IsUUID() shopId!: string;
 }
 export class ChangeOrganisationDto extends PartialType(OmitType(AddOrganisationDto, ['shopId'] as const)) {}

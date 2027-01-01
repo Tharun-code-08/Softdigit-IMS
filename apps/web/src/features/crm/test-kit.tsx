@@ -40,6 +40,8 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     shopSeesAll: false,
     customerMoney: false,
     cleanup: { closedLeadMonths: null },
+    moreFields: { deal: [], person: [], company: [] },
+    checks: [],
     ownerMay: [],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false },

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { formulaRefs, parseFormula } from '../../../common/utils/formula';
 import { STARTING_HOURS, automationSchema, workingHoursSchema } from '../automations/automation.schema';
 import { REPORT_KEYS, STARTING_BOXES } from '../reports/report-keys';
+import { BUILTIN_CHECKS, CHECKED, checkedField } from './checks';
 
 /**
  * The CRM setup of one company: which statuses, sources, questions and fields it has, when a lead is
@@ -29,6 +30,14 @@ export const fieldSchema = z.strictObject({
   formula: z.string().trim().max(200).optional(),
   active: z.boolean(),
 });
+/** A field of a deal, a person or a company. Nothing worked out or pointed to: those belong to an enquiry. */
+export const moreFieldSchema = z.strictObject({ key, label: name, type: z.enum(['text', 'number', 'date', 'yes_no', 'choice', 'money', 'phone', 'email', 'link']), choices: z.array(z.string().trim().min(1).max(60)).max(30).default([]), active: z.boolean() });
+export const MORE_FIELDS_OF = ['deal', 'person', 'company'] as const;
+const moreFields = z.array(moreFieldSchema).max(20);
+export const moreFieldsSchema = z.strictObject({ deal: moreFields, person: moreFields, company: moreFields });
+const NO_MORE_FIELDS: z.infer<typeof moreFieldsSchema> = { deal: [], person: [], company: [] };
+/** A rule of the shop for what may be saved (`checks.ts`). `message` is what the person reads; without one it is made from the rule. */
+export const checkSchema = z.strictObject({ key, of: z.enum(CHECKED), field: key, is: z.enum(['filled', 'at_most', 'at_least']), value: z.number().min(-1e12).max(1e12).nullable().default(null), message: z.string().trim().max(200).default(''), active: z.boolean() });
 export const ruleSchema = z.strictObject({
   /** All that are filled in must fit. */
   shopIds: z.array(uuid).max(50).default([]),
@@ -111,7 +120,7 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'] as const;
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'moreFields', 'checks'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -140,6 +149,8 @@ export const crmSetupSchema = z
     sources: z.array(sourceSchema).min(1).max(40),
     questions: z.array(questionSchema).max(20),
     fields: z.array(fieldSchema).max(50),
+    moreFields: moreFieldsSchema.default(NO_MORE_FIELDS),
+    checks: z.array(checkSchema).max(30).default([]),
     /** `budget`, a field or a question of the shop's own, and the roles that neither see nor change it. */
     hidden: z.array(hiddenSchema).max(70).default([]),
     layouts: z.array(layoutSchema).max(10).default([]),
@@ -170,7 +181,20 @@ export const crmSetupSchema = z
   })
   .superRefine((setup, ctx) => {
     const problem = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
-    for (const list of ['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons', 'automations'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    for (const list of ['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons', 'automations', 'checks'] as const) if (!unique(setup[list])) problem(list, 'Two entries have the same key');
+    for (const of of MORE_FIELDS_OF) {
+      if (!unique(setup.moreFields[of])) problem('moreFields', 'Two entries have the same key');
+      for (const field of setup.moreFields[of]) {
+        if (BUILTIN_CHECKS[of][field.key]) problem('moreFields', `"${field.label}" has the name of something that is there already`);
+        if (field.type === 'choice' && field.choices.length === 0) problem('moreFields', `Give "${field.label}" at least one choice`);
+      }
+    }
+    for (const check of setup.checks.filter((one) => one.active)) {
+      const field = checkedField(setup, check.of, check.field);
+      if (!field) problem('checks', `A rule is about "${check.field}", which is not there or switched off`);
+      else if (check.is !== 'filled' && field.kind !== 'number') problem('checks', `"${field.label}" holds no number, so it has no limit`);
+      if (check.is !== 'filled' && check.value === null) problem('checks', `Give the limit for "${field?.label ?? check.field}"`);
+    }
     for (const pipeline of setup.pipelines) {
       if (!unique(pipeline.stages)) problem('pipelines', `Two stages of "${pipeline.name}" have the same key`);
       for (const kind of ['OPEN', 'WON', 'LOST'] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) problem('pipelines', `"${pipeline.name}" needs a stage that is ${{ OPEN: 'open', WON: 'won', LOST: 'lost' }[kind]}`);
@@ -233,7 +257,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS, moreFields: { ...NO_MORE_FIELDS, ...setup.moreFields }, checks: setup.checks ?? [] };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -241,7 +265,8 @@ export function lostKeys(before: CrmSetup, after: CrmSetup): string[] {
   const lost = (['statuses', 'sources', 'questions', 'fields', 'pipelines', 'lostReasons'] as const).flatMap((list) =>
     before[list].filter((row) => !after[list].some((one) => one.key === row.key)).map((row) => `${list}: ${row.key}`),
   );
-  return [...lost, ...stagesBoth(before, after).flatMap(({ pipeline, was, now }) => (now ? [] : [`stages: ${pipeline}.${was.key}`]))];
+  const more = MORE_FIELDS_OF.flatMap((of) => before.moreFields[of].filter((row) => !after.moreFields[of].some((one) => one.key === row.key)).map((row) => `moreFields: ${of}.${row.key}`));
+  return [...lost, ...more, ...stagesBoth(before, after).flatMap(({ pipeline, was, now }) => (now ? [] : [`stages: ${pipeline}.${was.key}`]))];
 }
 
 type Stage = CrmSetup['pipelines'][number]['stages'][number];
@@ -265,7 +290,8 @@ export function changedKinds(before: CrmSetup, after: CrmSetup): string[] {
 
 /** Fields whose type would change under answers that are stored already. */
 export function changedTypes(before: CrmSetup, after: CrmSetup): string[] {
-  return before.fields.filter((row) => after.fields.some((one) => one.key === row.key && one.type !== row.type)).map((row) => row.label);
+  const changed = (was: { key: string; type: string; label: string }[], now: { key: string; type: string }[]) => was.filter((row) => now.some((one) => one.key === row.key && one.type !== row.type)).map((row) => row.label);
+  return [...changed(before.fields, after.fields), ...MORE_FIELDS_OF.flatMap((of) => changed(before.moreFields[of], after.moreFields[of]))];
 }
 
 const status = (statusKey: string, label: string, kind: CrmStatusKind) => ({ key: statusKey, name: label, kind, active: true });
@@ -296,12 +322,14 @@ export const STARTER_SETUP: CrmSetup = {
   hidden: [],
   layouts: [],
   fields: [],
+  moreFields: NO_MORE_FIELDS,
+  checks: [],
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
   customerMoney: false,
   cleanup: { closedLeadMonths: null },
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'],
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'moreFields', 'checks'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,

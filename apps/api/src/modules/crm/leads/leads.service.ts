@@ -16,6 +16,7 @@ import { assertCrmShop, crmScope, leadNotFound, managesShop, unassigned, visible
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { changePoints, digitsOf, findOrMakeContact, findOrMakePerson, lockPerson, organisationOf, personWith, pointsOf } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
+import { assertChecks } from '../setup/checks';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import { cleanAnswers } from './answers';
 import { calculated } from './calculated';
@@ -237,7 +238,7 @@ export class LeadsService {
       this.permissions.forLead(row),
       this.prisma.crmLead.findMany({ where: { AND: [visibleLeads(scope), { personId: row.personId, shopId: row.shopId, id: { not: id } }] }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, need: true, statusKey: true, createdAt: true } }),
       this.knownElsewhere(scope, row.personId, row.shopId),
-      this.prisma.crmLeadScore.findFirst({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, select: { reason: true, facts: true, signals: true, model: true, createdAt: true } }),
+      this.prisma.crmLeadScore.findFirst({ where: { leadId: id }, orderBy: { createdAt: 'desc' }, select: { reason: true, nextStep: true, facts: true, signals: true, model: true, createdAt: true } }),
     ]);
     const by = (person: { name: string | null; email: string } | null) => person && (person.name ?? person.email);
     // Something else taken back is no status.
@@ -247,7 +248,7 @@ export class LeadsService {
       answers: { ...leadJson(row, hidden).answers, ...calculated(setup, row, hidden) },
       refs: await refsOf(this.prisma, setup, scope.companyId, leadJson(row, hidden).answers),
       // The AI's words may repeat what is hidden.
-      judgement: judgement && hidden.size > 0 ? { ...judgement, reason: '', facts: { ...(judgement.facts as object), ...(hidden.has('budget') ? { budget: null } : {}) } } : judgement,
+      judgement: judgement && hidden.size > 0 ? { ...judgement, reason: '', nextStep: null, facts: { ...(judgement.facts as object), ...(hidden.has('budget') ? { budget: null } : {}) } } : judgement,
       questions: openQuestions(setup, answersOf(row)).filter((one) => !hidden.has(one.key)),
       permissions,
       knownElsewhere,
@@ -295,6 +296,7 @@ export class LeadsService {
     const source = setup.sources.find((one) => one.key === dto.sourceKey && one.active);
     if (!source) throw new BadRequestException('Choose where the lead came from');
     const answers = cleanAnswers(setup, dto.answers ?? {});
+    assertChecks(setup, 'lead', { ...answers, budget: dto.budget, quantity: dto.quantity, product_group: dto.productGroup, needed_by: dto.neededBy }, hidden);
     if (dto.gstin && !dto.organisation) throw new BadRequestException(NO_COMPANY);
     await assertRefs(this.prisma, setup, { companyId: scope.companyId, shopId, id: null }, answers);
     const owner = await this.ownerOnCreate(scope, setup, shopId, dto);
@@ -421,6 +423,7 @@ export class LeadsService {
         await judgeAgain(tx, setup, id);
       }
       const changed = await tx.crmLead.update({ where: { id }, data });
+      assertChecks(setup, 'lead', { ...(changed.answers as object), budget: changed.budget, quantity: changed.quantity, product_group: changed.productGroup, needed_by: changed.neededBy }, hidden);
       const fields = [...Object.keys(own).filter((key) => key !== 'answers' && dto[key as keyof ChangeLeadDto] !== undefined), ...Object.keys(answers ?? {}), ...Object.keys(contact).filter((key) => key !== 'phoneDigits')
         .map((key) => (key === 'organisationId' ? 'organisation' : key)), ...(gstin !== undefined ? ['gstin'] : [])];
       const was = { ...(lead.answers as object), need: lead.need, productGroup: lead.productGroup, quantity: lead.quantity, budget: lead.budget, neededBy: lead.neededBy, name: row.contact.name, phone: row.contact.phone, email: row.contact.email, city: row.contact.city, organisation: row.contact.organisation?.name, gstin: row.contact.organisation?.gstin };
@@ -642,8 +645,9 @@ export class LeadsService {
         }
         const leads = await tx.crmLead.findMany({ where: { contactId: contact.id }, select: { id: true, companyId: true } });
         await tx.crmLead.updateMany({ where: { contactId: contact.id }, data: { personId: keep.personId, contactId: twin.id } });
+        const answers = { ...(contact.answers as object), ...Object.fromEntries(Object.entries(twin.answers as object).filter(([, value]) => value !== null)) };
         const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId', 'ownerId', 'createdById'] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
-        await tx.crmContact.update({ where: { id: twin.id }, data: missing });
+        await tx.crmContact.update({ where: { id: twin.id }, data: { ...missing, answers } });
         await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmDeal.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmTask.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });

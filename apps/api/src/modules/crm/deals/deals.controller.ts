@@ -1,12 +1,13 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
+import { DealPricesService } from './deal-prices.service';
 import { DealQuotationsService } from './deal-quotations.service';
-import { ChangeDealDto, CreateDealDto, DealContactDto, DealFilterDto, DealListDto, GiveDealDto, MoveDealDto, QuoteDealDto } from './deals.dto';
+import { ChangeDealDto, CreateDealDto, DealContactDto, DealFilterDto, DealListDto, DealPricesDto, GiveDealDto, MoveDealDto, QuoteDealDto } from './deals.dto';
 import { DealsService } from './deals.service';
 
 const uuid = new ParseUUIDPipe();
@@ -22,6 +23,7 @@ export class DealsController {
   constructor(
     private readonly deals: DealsService,
     private readonly quotations: DealQuotationsService,
+    private readonly prices: DealPricesService,
   ) {}
 
   /** Needs quotations switched on too, which the service checks: a route has one feature. */
@@ -48,6 +50,14 @@ export class DealsController {
   @Get('deals/board')
   board(@CurrentUser() user: RequestUser, @Query() query: DealFilterDto) {
     return this.deals.board(user, query);
+  }
+
+  @RequirePermission('crm_lead:read')
+  @Post('deals/prices')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'What the price lists ask for these products, for this person' })
+  pricesOf(@CurrentUser() user: RequestUser, @Body() dto: DealPricesDto) {
+    return this.prices.forForm(user, dto);
   }
 
   @RequirePermission('crm_lead:read')

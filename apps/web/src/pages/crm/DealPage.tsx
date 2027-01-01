@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Leads } from '@/components/ui/icons';
 import { useCrmAccess } from '@/features/crm/access';
 import { Due, Facts, Panel } from '@/features/crm/components/bits';
+import { moreFacts } from '@/features/crm/components/MoreFields';
 import { DealForm, type DealValues } from '@/features/crm/deals/DealForm';
 import { money } from '@/features/crm/deals/DealList';
 import { DEAL_ROLE, DealPeople } from '@/features/crm/deals/DealPeople';
@@ -18,7 +19,7 @@ import { DealQuotations } from '@/features/crm/deals/DealQuotations';
 import { TasksCard } from '@/features/crm/tasks/Tasks';
 import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
-import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
+import type { DealDetail, DealEvent, DealItem, DealScore, Setup } from '@/features/crm/types';
 import { plainDayText, whenText } from '@/features/crm/when';
 import { DeleteDeal } from '@/features/crm/many/DeleteOne';
 import { MergeDeal } from '@/features/crm/many/Merge';
@@ -92,6 +93,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
                 { label: 'Person', value: <><Link to={`/crm/people/${deal.contact.id}`} className="text-primary hover:underline">{deal.contact.name}</Link>{deal.contact.phone ? `, ${deal.contact.phone}` : ''}</> },
                 { label: 'Company', value: deal.contact.organisation },
                 { label: 'Shop', value: deal.shop.name },
+                ...moreFacts(setup?.document, 'deal', deal.answers),
               ]} />
               <DealOwner deal={deal} />
             </div>
@@ -102,7 +104,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
                 {deal.items.map((one) => (
                   <li key={one.id} className="flex flex-wrap items-center gap-x-3 py-2 first:pt-0 last:pb-0">
                     <span className="font-medium">{one.name}</span>
-                    <span className="text-muted-foreground">{Number(one.quantity)}{one.price === null ? '' : ` × ${money(one.price)}`}</span>
+                    <span className="text-muted-foreground">{Number(one.quantity)}{one.price === null ? '' : ` × ${money(one.price)}`}{below(one)}</span>
                     {one.stock === null || one.stock === undefined ? null : <span className={Number(one.stock) < Number(one.quantity) ? 'text-destructive' : 'text-muted-foreground'}>{Number(one.stock)} in stock</span>}
                     <span className="ml-auto tabular-nums">{one.price === null ? '' : money(String(Number(one.price) * Number(one.quantity)))}</span>
                   </li>
@@ -114,6 +116,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
           <TasksCard of={{ dealId: deal.id }} shopId={deal.shop.id} />
         </div>
         <div className="min-w-0 space-y-4">
+          {deal.score ? <ScorePanel score={deal.score} /> : null}
           <DealPeople deal={deal} mayWrite={access.write} />
           {setup?.document.features.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/deals" recordId={deal.id} /></Card> : null}
           <Panel title="What happened">
@@ -136,7 +139,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
             <DialogTitle>Change the deal</DialogTitle>
             <DialogDescription>For {who}.</DialogDescription>
           </DialogHeader>
-          {changing ? <ChangeDeal deal={deal} onClose={() => setChanging(false)} /> : null}
+          {changing ? <ChangeDeal deal={deal} setup={setup} onClose={() => setChanging(false)} /> : null}
         </DialogContent>
       </Dialog>
       {move.dialog}
@@ -145,6 +148,26 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
 }
 
 const TYPE: Record<string, string> = { value: 'money', expectedOn: 'date' };
+
+/** How far the price is below the price list. */
+function below({ price, listPrice }: DealItem): string {
+  const off = price === null || !Number(listPrice) ? 0 : Math.round((1 - Number(price) / Number(listPrice)) * 1000) / 10;
+  return off > 0 ? `, ${off}% below the price list` : '';
+}
+
+/** How the deal looks, by rules anybody can follow. It changes nothing. */
+function ScorePanel({ score: { score, reasons } }: { score: DealScore }) {
+  return (
+    <Panel title="Deal score">
+      <div className="space-y-3 text-sm">
+        <p><span className="text-lg font-semibold tabular-nums">{score}</span> <span className="text-muted-foreground">of 100</span></p>
+        <ul className="space-y-1">{reasons.map((one) => <li key={one.text} className="flex gap-2"><span aria-hidden="true" className={one.good ? 'text-muted-foreground' : 'text-destructive'}>{one.good ? '+' : '−'}</span>{one.text}</li>)}</ul>
+        <p className="text-xs text-muted-foreground">Worked out from the stage, the dates and what was done. Not by AI.</p>
+      </div>
+    </Panel>
+  );
+}
+
 const WORDS: Record<string, string> = { title: 'the name', expectedOn: 'the expected date', value: 'the worth', items: 'the products' };
 
 function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): string {
@@ -167,7 +190,7 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   }
   if (event.data.owner !== undefined) return `${event.data.owner ? `${actor} gave it to ${event.data.owner}` : `${actor} left it with nobody`}${event.data.ownerFrom ? `. Before: ${event.data.ownerFrom}` : ''}`;
   if (event.data.person) return event.data.role ? `${actor} noted for ${event.data.person}: ${DEAL_ROLE[event.data.role].toLowerCase()}` : `${actor} took ${event.data.person} off the deal`;
-  return `${actor} changed ${(event.data.fields ?? '').split(', ').map((field) => WORDS[field] ?? field).join(', ')}`;
+  return `${actor} changed ${(event.data.fields ?? '').split(', ').map((field) => WORDS[field] ?? setup?.document.moreFields.deal.find((one) => one.key === field)?.label ?? field).join(', ')}`;
 }
 
 function quoted(event: DealEvent, actor: string): string {
@@ -176,11 +199,11 @@ function quoted(event: DealEvent, actor: string): string {
   return QUOTED[state]?.(number) ?? `Quotation ${number} changed`;
 }
 
-function ChangeDeal({ deal, onClose }: { deal: DealDetail; onClose: () => void }) {
+function ChangeDeal({ deal, setup, onClose }: { deal: DealDetail; setup: Setup | undefined; onClose: () => void }) {
   const change = useChangeDeal(deal.id);
-  const [was] = useState<DealValues>(() => ({ title: deal.title, expectedOn: deal.expectedOn ?? '', value: deal.value === null ? '' : String(Number(deal.value)), items: deal.items }));
+  const [was] = useState<DealValues>(() => ({ title: deal.title, expectedOn: deal.expectedOn ?? '', value: deal.value === null ? '' : String(Number(deal.value)), items: deal.items, answers: deal.answers }));
   return (
-    <DealForm shopId={deal.shop.id} was={was} start={was} saving={change.isPending} onCancel={onClose}
+    <DealForm shopId={deal.shop.id} contactId={deal.contact.id} setup={setup?.document} was={was} start={was} saving={change.isPending} onCancel={onClose}
       onSave={(changes, failed) => {
         if (Object.keys(changes).length === 0) return onClose();
         change.mutate(changes, {

@@ -48,7 +48,7 @@ export type LeadMark = 'COMPANY' | 'MISTAKE' | 'JUNK';
 /** A doubtful lead waits for a call (PENDING), or the call said this. */
 export type VerifyState = 'PENDING' | 'INTERESTED' | 'MISTAKE' | 'NO_ANSWER' | 'TRY_AGAIN';
 export type VerifyResult = Exclude<VerifyState, 'PENDING'>;
-export type Judgement = { reason: string; facts: { need: string | null; budget: string | null; when: string | null }; signals: Record<string, boolean>; model: string; createdAt: string };
+export type Judgement = { reason: string; nextStep?: string | null; facts: { need: string | null; budget: string | null; when: string | null }; signals: Record<string, boolean>; model: string; createdAt: string };
 export type AiSignal = 'saidNeed' | 'saidBudget' | 'saidWhen' | 'soon' | 'business' | 'askedPrice' | 'onlyLooking';
 export type Scoring = { points: Record<AiSignal, number>; hotFrom: number; warmFrom: number };
 
@@ -157,15 +157,15 @@ export type CustomerParts = {
 };
 export type CareKindKey = 'WARRANTY' | 'RENEWAL' | 'SERVICE' | 'REPEAT' | 'FEEDBACK';
 export type PersonDetail = {
-  id: string; name: string; phone: string | null; email: string | null; city: string | null; createdAt: string; organisation: (Named & { mayOpen: boolean }) | null;
+  id: string; name: string; phone: string | null; email: string | null; city: string | null; answers?: Record<string, unknown>; createdAt: string; organisation: (Named & { mayOpen: boolean }) | null;
   customer: { id: string; code: string; name: string } | null; isCustomer: boolean; shop: Named | null; owner: Named | null; permissions: Permission[]; knownElsewhere: boolean; manages: boolean; parts: CustomerParts;
 };
 export type OrganisationDetail = {
-  id: string; name: string; gstin: string | null; gstinWrong: boolean; city: string | null; createdAt: string; shop: Named | null; parent: Named | null; branches: (Named & { city: string | null })[];
+  id: string; name: string; gstin: string | null; gstinWrong: boolean; city: string | null; answers?: Record<string, unknown>; createdAt: string; shop: Named | null; parent: Named | null; branches: (Named & { city: string | null })[];
   people: { id: string; name: string; phone: string | null; email: string | null; isCustomer: boolean }[]; manages: boolean; parts: CustomerParts;
 };
-export type PersonInput = { name?: string; phone?: string | null; email?: string | null; city?: string | null; organisation?: string | null; organisationId?: string };
-export type OrganisationInput = { name?: string; gstin?: string | null; city?: string | null; parentId?: string | null };
+export type PersonInput = { name?: string; phone?: string | null; email?: string | null; city?: string | null; organisation?: string | null; organisationId?: string; answers?: Record<string, Answer> };
+export type OrganisationInput = { name?: string; gstin?: string | null; city?: string | null; parentId?: string | null; answers?: Record<string, Answer> };
 export type DuplicatesOf = 'people' | 'organisations';
 export type DuplicateRow = { id: string; name: string; city: string | null; shop: Named | null; phone?: string | null; email?: string | null; organisation?: string | null; isCustomer?: boolean; leads?: number; gstin?: string | null; people?: number };
 export type Duplicate = { why: 'NUMBER' | 'GSTIN' | 'NAME'; a: DuplicateRow; b: DuplicateRow };
@@ -180,7 +180,11 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'moreFields' | 'checks';
+export type MoreOf = 'deal' | 'person' | 'company';
+export type CheckOf = 'lead' | MoreOf;
+/** A rule for what may be saved. `value` is the limit; none for what only has to be filled in. */
+export type SetupCheck = { key: string; of: CheckOf; field: string; is: 'filled' | 'at_most' | 'at_least'; value: number | null; message: string; active: boolean };
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type ConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -221,6 +225,9 @@ export type SetupDocument = {
   shopSeesAll: boolean;
   customerMoney: boolean;
   cleanup: { closedLeadMonths: number | null };
+  /** The shop's own fields of a deal, a person and a company. */
+  moreFields: Record<MoreOf, SetupField[]>;
+  checks: SetupCheck[];
   ownerMay: SetupPart[];
   /** What of the CRM is on for this company. */
   features: Record<CrmFeature, boolean>;
@@ -250,7 +257,7 @@ export type Deal = {
   lostReason: string | null; lostNote: string | null; stageAt: string; closedAt: string | null; createdAt: string; leadId: string | null; nextFollowUpAt: string | null;
   owner: Named | null; shop: Named; contact: { id: string; name: string; phone: string | null; organisation: string | null };
 };
-export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; stock?: string | null };
+export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; listPrice?: string | null; stock?: string | null };
 export type DealEvent = {
   id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED' | 'MERGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
   data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null; from?: string };
@@ -267,12 +274,14 @@ export type DealRole = 'DECIDES' | 'PAYS' | 'USES' | 'OTHER';
 export type DealPerson = { id: string; name: string; phone: string | null; role: DealRole | null; main: boolean };
 /** A field and its values before and after, as the history tells them. */
 export type FieldChange = { field: string; from: string | number | boolean | null; to: string | number | boolean | null };
-export type DealDetail = Deal & { people: DealPerson[]; items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
+/** From 1 to 99, with the reasons for and against. Only of an open deal. */
+export type DealScore = { score: number; reasons: { good: boolean; text: string }[] };
+export type DealDetail = Deal & { answers?: Record<string, unknown>; score?: DealScore | null; people: DealPerson[]; items: DealItem[]; events: DealEvent[]; quotations: DealQuotation[]; approval: { stageKey: string; approver: string | null; mine: boolean } | null };
 export type DealColumn = { key: string; name: string; kind: StageKind; chance: number; active: boolean; count: number; value: string | null; deals: Deal[] };
 export type DealBoard = { pipeline: { key: string; name: string }; stages: DealColumn[] };
 export type DealFilters = { q?: string; ownerId?: string; shopId?: string; pipeline?: string; stage?: string; closed?: boolean };
 /** What a deal is made with or changed to; only what is named changes. */
-export type DealInput = { pipelineKey?: string; title?: string; expectedOn?: string | null; value?: number | null; items?: { productId: string; quantity: number; price: number | null }[] };
+export type DealInput = { pipelineKey?: string; title?: string; expectedOn?: string | null; value?: number | null; answers?: Record<string, Answer>; items?: { productId: string; quantity: number; price: number | null }[] };
 export type DealMove = { id: string; stageKey: string; lostReason?: string; lostNote?: string };
 
 export type FormContent = {

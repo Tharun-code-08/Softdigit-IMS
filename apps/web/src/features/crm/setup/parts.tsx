@@ -78,7 +78,8 @@ const TYPES: { value: FieldType; label: string }[] = [
 ];
 
 /** `live`: keys that are published. Their type stays, because leads hold answers of it. */
-export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<SetupField[]> & { live: readonly string[]; questionKeys: readonly string[] }) {
+export function FieldsEditor({ value, onChange, live, questionKeys, plain }: Editor<SetupField[]> & { live: readonly string[]; questionKeys: readonly string[]; /** Without the kinds that only a lead has. */ plain?: boolean }) {
+  const types = plain ? TYPES.slice(0, 9) : TYPES;
   return (
     <>
       {value.length === 0 ? <p className="text-sm text-muted-foreground">No fields of your own yet.</p> : null}
@@ -87,7 +88,7 @@ export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<Set
           <li key={one.key} className="space-y-2 rounded-lg border border-border p-3">
             <div className="flex flex-wrap items-center gap-3">
               <Input aria-label={`Name of field ${i + 1}`} className="max-w-xs" value={one.label} maxLength={60} onChange={(e) => onChange(replace(value, i, { label: e.target.value }))} />
-              <ChoiceSelect aria-label={`Kind of ${one.label || `field ${i + 1}`}`} className="w-40" value={one.type} disabled={live.includes(one.key)} onValueChange={(type) => onChange(replace(value, i, { type: type as FieldType }))} options={TYPES} />
+              <ChoiceSelect aria-label={`Kind of ${one.label || `field ${i + 1}`}`} className="w-40" value={one.type} disabled={live.includes(one.key)} onValueChange={(type) => onChange(replace(value, i, { type: type as FieldType }))} options={types} />
               <Switch aria-label={`${one.label} is on`} checked={one.active} onCheckedChange={(active) => onChange(replace(value, i, { active }))} />
               {live.includes(one.key) ? null : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${one.label}`} onClick={() => onChange(value.filter((other) => other.key !== one.key))}><Trash2 aria-hidden="true" /></Button>}
             </div>

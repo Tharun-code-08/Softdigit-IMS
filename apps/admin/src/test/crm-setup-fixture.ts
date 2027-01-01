@@ -29,6 +29,8 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
       { key: 'decision_maker', label: 'Who decides', needed: false },
     ],
     fields: [],
+    moreFields: { deal: [], person: [], company: [] },
+    checks: [],
     hidden: [],
     layouts: [],
     assignment: [],

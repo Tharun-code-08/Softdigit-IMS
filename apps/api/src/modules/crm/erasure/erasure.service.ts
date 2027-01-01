@@ -195,7 +195,7 @@ export class ErasureService {
       const known = await tx.crmContact.findFirst({ where: { companyId, shopId, name: DELETED_PERSON, phone: null, email: null, person: { contactPoints: { none: {} } } }, select: { id: true } });
       const contactId = known?.id ?? (await tx.crmContact.create({ data: { company: { connect: { id: companyId } }, shop: { connect: { id: shopId } }, person: { create: { companyId } }, name: DELETED_PERSON }, select: { id: true } })).id;
       await tx.crmDealContact.deleteMany({ where: { dealId: { in: ids } } });
-      await tx.crmDeal.updateMany({ where: { id: { in: ids } }, data: { contactId, leadId: null, title: DELETED_PERSON, lostNote: null, approvalId: null, pendingStageKey: null } });
+      await tx.crmDeal.updateMany({ where: { id: { in: ids } }, data: { contactId, leadId: null, title: DELETED_PERSON, lostNote: null, answers: {}, approvalId: null, pendingStageKey: null } });
       await tx.crmDealEvent.updateMany({ where: { dealId: { in: ids } }, data: { data: {} } });
     }
   }

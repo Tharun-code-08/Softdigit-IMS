@@ -8,6 +8,12 @@ export type CrmSource = { key: string; name: string; active: boolean };
 export type CrmQuestion = { key: string; label: string; needed: boolean; ask?: string };
 export type CrmFieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type CrmField = { key: string; label: string; type: CrmFieldType; choices: string[]; formula?: string; active: boolean };
+export type CrmMoreOf = 'deal' | 'person' | 'company';
+export type CrmMoreFieldType = Exclude<CrmFieldType, 'calculated' | 'person' | 'product' | 'file'>;
+export type CrmMoreField = { key: string; label: string; type: CrmMoreFieldType; choices: string[]; active: boolean };
+export type CrmCheckOf = 'lead' | CrmMoreOf;
+/** A rule for what may be saved. `value` is the limit; none for what only has to be filled in. */
+export type CrmCheck = { key: string; of: CrmCheckOf; field: string; is: 'filled' | 'at_most' | 'at_least'; value: number | null; message: string; active: boolean };
 /** All conditions that are filled in must fit. The people get the leads in turn. */
 export type CrmStageKind = 'OPEN' | 'WON' | 'LOST';
 /** What a deal must have before it may enter the stage. */
@@ -18,7 +24,7 @@ export type CrmPipeline = { key: string; name: string; active: boolean; stages: 
 export type CrmLostReason = { key: string; name: string; active: boolean };
 export type CrmRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
-export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup';
+export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'moreFields' | 'checks';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type CrmTriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type CrmConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -60,6 +66,8 @@ export type CrmSetup = {
   sources: CrmSource[];
   questions: CrmQuestion[];
   fields: CrmField[];
+  moreFields: Record<CrmMoreOf, CrmMoreField[]>;
+  checks: CrmCheck[];
   /** `budget`, a question or a field, and the roles that neither see nor change it. */
   hidden: { key: string; roles: HiddenRole[] }[];
   layouts: { role: LayoutRole; cards: PageCard[] }[];

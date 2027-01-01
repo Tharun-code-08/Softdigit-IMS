@@ -16865,6 +16865,8 @@ model CrmOrganisation {
   name      String
   gstin     String?
   city      String?
+  /// Answers to the fields the shop added for it (setup `moreFields`), by their key.
+  answers Json @default("{}")
   /// Whoever added it by itself: they see it also while none of their people works there.
   ownerId     String? @map("owner_id") @db.Uuid
   createdById String? @map("created_by_id") @db.Uuid
@@ -16907,6 +16909,8 @@ model CrmContact {
   phoneDigits    String?  @map("phone_digits")
   email          String?
   city           String?
+  /// Answers to the fields the shop added for it (setup `moreFields`), by their key.
+  answers Json @default("{}")
   /// Whoever added the person by themselves: they see them also without a lead of their own.
   ownerId        String?  @map("owner_id") @db.Uuid
   /// Set when the person was added by themselves, not with a lead. Such a person stays when a lead is removed.
@@ -17184,6 +17188,8 @@ model CrmLeadScore {
   temperature   CrmTemperature
   points        Int
   reason        String
+  /// What the AI would do next, in one sentence.
+  nextStep      String?        @map("next_step")
   signals       Json
   facts         Json
   marks         String[]       @default([])
@@ -17707,6 +17713,8 @@ model CrmDeal {
   lostNote    String?      @map("lost_note")
   stageAt     DateTime     @default(now()) @map("stage_at") @db.Timestamptz(6)
   closedAt    DateTime?    @map("closed_at") @db.Timestamptz(6)
+  /// Answers to the fields the shop added for it (setup `moreFields`), by their key.
+  answers     Json         @default("{}")
   createdById String?      @map("created_by_id") @db.Uuid
   /// The request a move is waiting on, and the stage it asks for.
   approvalId      String?  @unique @map("approval_id") @db.Uuid
@@ -17748,6 +17756,8 @@ model CrmDealItem {
   name      String
   quantity  Decimal  @db.Decimal(14, 3)
   price     Decimal? @db.Decimal(14, 2)
+  /// What the price list asked when the line was written. `price` is what was agreed.
+  listPrice Decimal? @map("list_price") @db.Decimal(14, 2)
   position  Int      @default(0)
 
   company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
