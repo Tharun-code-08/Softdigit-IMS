@@ -7,12 +7,17 @@ export type PriceUpdate = {
   changedOn: string;
   oldPrice: number;
   newPrice: number;
+  /** Ordered at the new price, in the product's stock unit; null (with the values) when the order no longer has that line. */
+  quantity: number | null;
+  oldValue: number | null;
+  newValue: number | null;
+  valueChange: number | null;
   product: { id: string; productCode: string; description: string; uom: string };
   shop: { id: string; shopName: string };
   purchaseOrder: { id: string; poNumber: string; supplier: string; status: string };
 };
 
-export type PriceUpdateFilters = { from: string; to: string; direction: '' | 'up' | 'down'; search: string; page: number; limit: number };
+export type PriceUpdateFilters = { from: string; to: string; direction: '' | 'up' | 'down'; sort: 'newest' | 'change'; search: string; page: number; limit: number };
 
 export type PriceUpdateList = { data: PriceUpdate[]; meta: { page: number; limit: number; total: number; totalPages: number; increased: number; decreased: number } };
 
@@ -26,6 +31,7 @@ export function usePriceUpdates(filters: PriceUpdateFilters, enabled = true) {
           from: filters.from || undefined,
           to: filters.to || undefined,
           direction: filters.direction || undefined,
+          sort: filters.sort,
           search: filters.search.trim() || undefined,
           page: filters.page,
           limit: filters.limit,

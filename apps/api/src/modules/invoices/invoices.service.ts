@@ -45,6 +45,7 @@ import { isValidGstin } from '../../common/utils/gstin';
 import { isWalkInCustomer, walkInCustomerFor, walkInDetails } from '../../common/utils/casual-parties';
 import { lutFor } from '../../common/tax/lut';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
+import { assertEntryDecimals } from '../../common/utils/entry-decimals';
 import { buildInvoiceLines, linesFromDeliveryNote, linesFromSalesOrder, totalsOf, type InvoiceLineRow, type InvoiceTotals } from './invoice-lines';
 
 export type InvoiceListQuery = {
@@ -235,6 +236,7 @@ export class InvoicesService {
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
     await this.subscriptions.assertFeatureForShop(shopId, 'invoices');
+    await assertEntryDecimals(this.prisma, user.companyId, (dto.items ?? []).map((i) => ({ quantity: i.quantity, rate: i.unitPrice })));
 
     // A walk-in sale is billed to the plant's walk-in customer (made on first use, as the POS does).
     if (dto.walkIn) {

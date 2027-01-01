@@ -3,6 +3,7 @@ import { convertLine, loadProductUnits } from '../units/unit-conversion';
 import { AuditAction, Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
+import { formatDocumentRate } from '../../common/pdf/document-pdf.formatters';
 import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { DocumentEmailTrigger } from '@prisma/client';
@@ -1148,7 +1149,7 @@ export class PurchaseOrdersService {
         description: line.product?.description ?? '',
         quantity: String(line.entryUom ? line.entryQuantity : line.orderQty),
         uom: line.entryUom ?? (line.product?.description ? 'UNIT' : ''),
-        unitPrice: this.formatMoney(line.entryUom ? (line.entryRate ?? line.rate) : line.rate),
+        unitPrice: formatDocumentRate(line.entryUom ? (line.entryRate ?? line.rate) : line.rate),
         lineValue: this.formatMoney(line.lineValue),
       })) ?? [];
 

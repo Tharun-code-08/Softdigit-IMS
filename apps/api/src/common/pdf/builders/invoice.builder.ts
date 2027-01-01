@@ -6,7 +6,7 @@ import {
   documentPdfFilename,
   formatDocumentCurrency,
   formatDocumentDate,
-  formatDocumentMoney,
+  formatDocumentRate,
 } from '../document-pdf.formatters';
 import { buildCommercialInvoiceHtml } from '../templates/commercial-invoice.template';
 import {
@@ -75,8 +75,8 @@ export async function buildInvoicePdfViewModel(
       code: item.product?.productCode ?? 'SERVICE',
       description: [item.description, item.hsnCode ? `HSN: ${item.hsnCode}` : null].filter(Boolean).join(' | '),
       // B3.1c: a line entered in another unit prints as entered (2 BOX at 600); its amounts are the stored ones.
-      qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
-      unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
+      qty: item.entryUom ? `${formatDocumentRate(Number(item.entryQuantity), null)} ${item.entryUom}` : `${formatDocumentRate(Number(item.quantity), null)} ${item.uom}`,
+      unitPrice: formatDocumentRate(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
       extra: `${formatDocumentCurrency(gst, currency)}${rate}`,
       amount: formatDocumentCurrency(Number(item.lineValue), currency),
     };
@@ -106,8 +106,8 @@ export async function buildInvoicePdfViewModel(
               item.description ?? item.product?.description ?? '—',
               hsn ? `HSN: ${hsn}` : null,
             ].filter(Boolean).join(' | '),
-            qty: item.entryUom ? `${formatDocumentMoney(Number(item.entryQuantity))} ${item.entryUom}` : `${formatDocumentMoney(Number(item.quantity))} ${item.uom}`,
-            unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
+            qty: item.entryUom ? `${formatDocumentRate(Number(item.entryQuantity), null)} ${item.entryUom}` : `${formatDocumentRate(Number(item.quantity), null)} ${item.uom}`,
+            unitPrice: formatDocumentRate(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
             extra: `${formatDocumentCurrency(Number(item.taxAmount), currency)}${taxRatePct}`,
             amount: formatDocumentCurrency(Number(item.lineValue), currency),
           };
@@ -216,7 +216,7 @@ export async function buildInvoicePdfViewModel(
                 qty: item.entryUom ? `${formatQty(Number(item.entryQuantity))} ${item.entryUom}` : `${formatQty(Number(item.quantity))} ${item.uom}`,
                 description: item.description ?? item.product?.productCode ?? '—',
                 hsn: item.hsnCode ?? '',
-                unitPrice: formatDocumentCurrency(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
+                unitPrice: formatDocumentRate(Number(item.entryUom ? item.entryRate : item.unitPrice), currency),
                 total: formatDocumentCurrency(Number(item.taxableValue), currency),
               }))
             : lines.map((line) => ({ qty: line.qty, description: line.description, hsn: 'hsn' in line ? line.hsn : '', unitPrice: line.unitPrice, total: line.amount })),
@@ -299,7 +299,7 @@ function startOfDay(date: Date): number {
 
 /** A quantity as printed on the commercial form: 500, 2.5 (no trailing zeros). */
 function formatQty(value: number): string {
-  return Number.isFinite(value) ? String(Number(value.toFixed(3))) : '0';
+  return Number.isFinite(value) ? String(Number(value.toFixed(4))) : '0';
 }
 
 /** A country's English name from its ISO 3166 code ("US" → "United States"), else the code. */

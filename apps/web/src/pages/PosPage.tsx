@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useCustomers } from '@/hooks/use-customers';
 import { GUEST_HOUSE_SALE_TYPES, guestHouseBuyerName, isWalkInCustomer, phoneProblem, saleTypeOf, saleTypeOption, TOKEN_CUSTOMER, WALK_IN_OPTION, walkInProblem } from '@/lib/casual-parties';
+import { rateText } from '@/lib/format-money';
 import { GUEST_HOUSE_TEMPLATE, useBusinessTemplate } from '@/hooks/use-business-template';
 import { slotSummary, type ParcelSlot } from '@/lib/parcel-timings';
 import { ParcelTimingField } from '@/components/pos/ParcelTimingField';
@@ -186,9 +187,11 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
   const factorOf = (line: CartLine) => (line.uomFactor && line.uomFactor > 0 ? line.uomFactor : 1);
   // MRP pricing: the shelf price includes GST (the company's basis, as the server bills it).
   const pricesIncludeTax = usePricesIncludeTax();
+  // A guest house keeps four decimals of a price, others two.
+  const priceParts = guestHouse ? 10_000 : 100;
   const priceOf = (line: CartLine, index: number) => {
     if (line.isFree) return 0;
-    if (line.service) return Math.round(toNumber(line.service.unitPrice) * 100) / 100;
+    if (line.service) return Math.round(toNumber(line.service.unitPrice) * priceParts) / priceParts;
     const s = suggestions.get(String(index));
     return s ? lineRate(drafts[index], s) : Math.round(Number(line.product!.sellingPrice) * factorOf(line) * 100) / 100;
   };
@@ -240,7 +243,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     const onHand = product.availableStock ?? product.currentStock;
     if (onHand == null || product.isTemplate) return null;
     const inCart = cart.reduce((sum, line) => (line.product?.id === product.id ? sum + line.quantity * factorOf(line) : sum), 0);
-    return Math.round((Number(onHand) - inCart) * 1000) / 1000;
+    return Math.round((Number(onHand) - inCart) * 10_000) / 10_000;
   };
   const minStock = (product: Product) => Number(product.plants?.find((plant) => plant.shopId === shopId)?.minStockLevel ?? 0);
 
@@ -255,7 +258,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
   /** A canteen menu item: a line at its executive price, no GST and no stock; tapping it again adds one more. */
   function addMenuItem(item: MenuItem) {
     const description = menuLineName(item);
-    const unitPrice = item.price.toFixed(2);
+    const unitPrice = rateText(item.price);
     setCart((items) => {
       const same = items.find((line) => line.service && line.service.description === description && line.service.unitPrice === unitPrice && line.service.gstRate === '0');
       if (same?.service) {
@@ -276,7 +279,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
 
   /** One more or one less of a typed or menu line; one less of the last one takes it out of the cart. */
   function stepService(target: CartLine, by: number) {
-    const next = Math.round((toNumber(target.service!.quantity) + by) * 1000) / 1000;
+    const next = Math.round((toNumber(target.service!.quantity) + by) * 10_000) / 10_000;
     if (next <= 0) removeLines(new Set([lineKey(target)]));
     else editService(target, { quantity: String(next) });
   }
@@ -491,12 +494,12 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
         : <Input aria-label="Service description" placeholder="Item name" className="h-9 min-w-0 flex-1 px-2" maxLength={300} value={service.description} autoFocus={!service.description} onChange={(event) => editService(line, { description: event.target.value })} />}
       <div className="flex shrink-0 items-center overflow-hidden rounded-md border">
         <button type="button" className={stepButton} aria-label={`One less ${name}`} onClick={() => stepService(line, -1)}><Minus className="h-3.5 w-3.5" /></button>
-        <input aria-label={`Quantity for ${name}`} className="h-9 w-9 border-x bg-transparent text-center text-sm tabular-nums outline-none [appearance:textfield] focus:bg-accent [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" type="number" min="0" step="any" inputMode="decimal" value={service.quantity} onChange={(event) => editService(line, { quantity: event.target.value })} />
+        <input aria-label={`Quantity for ${name}`} className={cn('h-9 border-x bg-transparent text-center text-sm tabular-nums outline-none [appearance:textfield] focus:bg-accent [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', service.quantity.length > 3 ? 'w-14' : 'w-9')} type="number" min="0" step="any" inputMode="decimal" value={service.quantity} onChange={(event) => editService(line, { quantity: event.target.value })} />
         <button type="button" className={stepButton} aria-label={`One more ${name}`} onClick={() => stepService(line, 1)}><Plus className="h-3.5 w-3.5" /></button>
       </div>
       <div className="relative w-[4.75rem] shrink-0">
         <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">₹</span>
-        <Input aria-label={`Price for ${name}`} className="h-9 pl-5 pr-2 text-right tabular-nums" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0.00" value={service.unitPrice} onChange={(event) => editService(line, { unitPrice: event.target.value })} />
+        <Input aria-label={`Price for ${name}`} className="h-9 pl-5 pr-2 text-right tabular-nums" type="number" min="0" step="any" inputMode="decimal" placeholder="0.00" value={service.unitPrice} onChange={(event) => editService(line, { unitPrice: event.target.value })} />
       </div>
       <Button type="button" variant="ghost" size="icon" className="h-9 w-7 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${name}`} onClick={() => removeLines(new Set([lineKey(line)]))}><Trash2 className="h-4 w-4" /></Button>
     </div>;

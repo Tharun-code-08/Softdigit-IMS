@@ -175,6 +175,8 @@ export function posBillFilename(invoiceNumber: string): string {
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rupees = (n: number) => `₹${money(n)}`;
+/** A price per unit: up to four decimals when it has them. */
+const rate = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const pct = (n: number) => `${Number(n.toFixed(2))}%`;
 
 const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -247,7 +249,7 @@ export function posBillHtml(bill: PosBill): string {
   const items = bill.lines
     .map((l, i) => {
       const free = l.total === 0 && l.amount === 0;
-      const detail = free ? `${l.quantity} × free` : `${l.quantity} × ${money(l.rate)}${l.discount ? ` − ${money(l.discount)}` : ''} = ${money(l.amount)}`;
+      const detail = free ? `${l.quantity} × free` : `${l.quantity} × ${rate(l.rate)}${l.discount ? ` − ${money(l.discount)}` : ''} = ${money(l.amount)}`;
       const tax = free ? '' : `<br><span class="muted">${bill.taxType} ${pct(l.taxRate)}: ${money(l.taxAmount)}</span>`;
       return `<tr><td>${i + 1}. ${esc(l.description)}${l.hsn ? `<br><span class="muted">HSN: ${esc(l.hsn)}</span>` : ''}<br><span class="muted">${detail}</span>${tax}</td><td class="r">${money(l.total)}</td></tr>`;
     })

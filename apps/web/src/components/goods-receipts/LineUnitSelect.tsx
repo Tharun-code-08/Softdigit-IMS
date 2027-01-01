@@ -18,6 +18,7 @@ export function LineUnitSelect({
   rate,
   label,
   defaultFor = 'purchase',
+  fourDecimals = false,
   onChange,
 }: {
   productId: string;
@@ -26,9 +27,12 @@ export function LineUnitSelect({
   rate: number;
   label: string;
   defaultFor?: 'purchase' | 'sales';
+  /** Guest house template: rates and quantities keep four decimals (elsewhere two and three). */
+  fourDecimals?: boolean;
   onChange: (uom: string, rate: number, factor: number) => void;
 }) {
   const query = useProductUnits(productId || null);
+  const rateDecimals = fourDecimals ? 4 : 2;
   const data = query.data && query.data.productId === productId ? query.data : null;
   const stock = data?.stockUnit ?? '';
   // The product's own other units, then the ones it converts to by itself (kg <-> g, l <-> ml).
@@ -44,8 +48,8 @@ export function LineUnitSelect({
     if (!data || considered.current === productId) return;
     considered.current = productId;
     const preferred = data.units.find((u) => (defaultFor === 'sales' ? u.isSalesDefault : u.isPurchaseDefault));
-    if (preferred && code(uom) === stock) onChange(preferred.uom.code, round(rate * Number(preferred.factor), 2), Number(preferred.factor));
-  }, [data, productId, uom, rate, stock, onChange, defaultFor]);
+    if (preferred && code(uom) === stock) onChange(preferred.uom.code, round(rate * Number(preferred.factor), rateDecimals), Number(preferred.factor));
+  }, [data, productId, uom, rate, stock, onChange, defaultFor, rateDecimals]);
 
   if (!data || !options.length) {
     return <Input aria-label={label} className="h-9 min-w-14" readOnly value={uom} />;
@@ -60,7 +64,7 @@ export function LineUnitSelect({
         value={current}
         onChange={(event) => {
           const next = event.target.value;
-          onChange(next, round((rate / factor) * factorOf(next), 2), factorOf(next));
+          onChange(next, round((rate / factor) * factorOf(next), rateDecimals), factorOf(next));
         }}
       >
         <option value={stock}>{stock}</option>
@@ -72,7 +76,7 @@ export function LineUnitSelect({
       </select>
       {current !== stock && quantity > 0 ? (
         <p className="whitespace-nowrap text-[11px] text-muted-foreground tabular-nums" data-testid="line-stock-qty">
-          = {round(quantity * factor, 3).toLocaleString('en-IN')} {stock}
+          = {round(quantity * factor, fourDecimals ? 4 : 3).toLocaleString('en-IN', { maximumFractionDigits: 4 })} {stock}
         </p>
       ) : null}
     </div>

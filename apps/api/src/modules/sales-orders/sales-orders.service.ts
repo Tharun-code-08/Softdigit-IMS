@@ -48,6 +48,7 @@ import { documentRecipient, sendExtras, type DocumentSendOptions } from '../docu
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
+import { assertEntryDecimals } from '../../common/utils/entry-decimals';
 import { NO_PRICING, pricingColumns, storedPricing, type LinePricing } from '../pricing/line-pricing';
 import { LinePricingService } from '../pricing/line-pricing.service';
 
@@ -912,6 +913,7 @@ export class SalesOrdersService {
     if (requestedQty.lte(0)) {
       throw new BadRequestException('Quantity must be positive');
     }
+    await assertEntryDecimals(this.prisma, user.companyId, [{ quantity: requestedQty.toNumber() }]);
 
     const so = await this.get(user, soId);
     if (so.status !== SalesOrderStatus.CONFIRMED) {

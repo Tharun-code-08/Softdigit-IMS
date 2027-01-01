@@ -11,8 +11,9 @@ export class DeliveryNoteLineDto {
   /** In the stock unit; at most what is still to ship on the line. */
   @ApiProperty({ minimum: 0.001 })
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
+  // Three outside the Guest house template (checked by the service).
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0.0001)
   quantity!: number;
 
   /** B3.7b: a serialised product's serials, one per unit delivered (serials module). */
