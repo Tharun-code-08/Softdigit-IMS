@@ -43,6 +43,19 @@ describe('form drafts', () => {
     expect([...data.keys()]).toEqual(['form-draft:a:invoice-new:u1']);
   });
 
+  it('leaves an earlier draft alone when the form was filled in while the shops were read', async () => {
+    const { storage, data } = memoryStorage();
+    await saveDraft(storage, 'form-draft:invoice-new:u1', { shopId: 'shop-a' });
+    const key = draftKey('invoice-new', { id: 'u1', companyId: 'a' })!;
+    let typed = false;
+    const shopIds = async () => {
+      typed = true;
+      return ['shop-a'];
+    };
+    expect(await loadDraft(storage, key, Date.now(), (kept) => takesEarlierDraft(key, kept, { workspaces: 2, shopIds, filled: () => typed }))).toBeNull();
+    expect([...data.keys()]).toEqual(['form-draft:invoice-new:u1']);
+  });
+
   it('takes an earlier draft that can only be the open company’s, without reading the shops', async () => {
     const shopIds = async () => {
       throw new Error('Not asked');

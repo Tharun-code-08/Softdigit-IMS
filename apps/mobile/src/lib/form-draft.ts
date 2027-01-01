@@ -31,19 +31,21 @@ export type TakesDraft = (data: unknown) => boolean | Promise<boolean>;
 /**
  * An earlier version kept one draft for every company, so it is taken only when it can be tied to the open one: the
  * person has just one, the form is about one record (only its company opens that form), or its shop is this company's.
- * `shopIds` gives null when the shops cannot be read: the draft then waits where it is.
+ * `shopIds` gives null when the shops cannot be read: the draft then waits where it is. Reading them can take a while,
+ * so it waits too when `filled` says that the form holds something by then: a restore would write over it.
  */
 export async function takesEarlierDraft(
   key: string,
   data: unknown,
-  person: { workspaces: number; shopIds: () => Promise<readonly string[] | null> },
+  person: { workspaces: number; shopIds: () => Promise<readonly string[] | null>; filled?: () => boolean },
 ): Promise<boolean> {
   // A record's form is named "kind:id", so its key has more than four parts.
   if (person.workspaces <= 1 || key.split(':').length > 4) return true;
   const kept = data as { shopId?: unknown; fromShopId?: unknown } | null | undefined;
   const shop = kept?.shopId || kept?.fromShopId;
   if (typeof shop !== 'string' || !shop) return false;
-  return (await person.shopIds())?.includes(shop) ?? false;
+  const here = (await person.shopIds())?.includes(shop) ?? false;
+  return here && !person.filled?.();
 }
 
 /** A draft an earlier version kept moves under the company's key the first time its form opens there. */

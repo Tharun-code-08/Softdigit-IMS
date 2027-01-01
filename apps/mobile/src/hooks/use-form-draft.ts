@@ -46,6 +46,8 @@ export function useFormDraft<T>(options: {
   const [restored, setRestored] = useState(false);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const isEmptyRef = useRef(isEmpty);
   isEmptyRef.current = isEmpty;
   // After clear()/discard(), ignore state changes until the form is edited again.
@@ -67,7 +69,12 @@ export function useFormDraft<T>(options: {
     setLoaded(null);
     if (!key) return;
     // A session an earlier version kept may not list the companies: not known is not one.
-    const takes = (data: unknown) => takesEarlierDraft(key, data, { workspaces: useAuthStore.getState().user?.workspaces?.length ?? Number.POSITIVE_INFINITY, shopIds: openShopIds });
+    const takes = (data: unknown) =>
+      takesEarlierDraft(key, data, {
+        workspaces: useAuthStore.getState().user?.workspaces?.length ?? Number.POSITIVE_INFINITY,
+        shopIds: openShopIds,
+        filled: () => !isEmptyRef.current(valueRef.current),
+      });
     void loadDraft<T>(AsyncStorage, key, Date.now(), takes).then((draft) => {
       if (cancelled) return;
       if (draft !== null && !isEmptyRef.current(draft)) {

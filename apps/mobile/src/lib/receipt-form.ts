@@ -40,6 +40,8 @@ export type ReceiptForm = {
   supplierRef: string;
   remarks: string;
   lines: ReceiptLine[];
+  /** The order the lines are for: '' once an order is left. Unset where none was ever laid over the form. */
+  orderId?: string;
 };
 
 let made = 0;
@@ -112,10 +114,13 @@ export function splitLine(lines: ReceiptLine[], lineId: string): ReceiptLine[] {
 
 /**
  * When an order is laid over the form, the lines on it stay only if there are some: a restored entry, or a correction
- * unless its lines were for another order or an order was left since. Otherwise the order's open lines are filled in.
+ * whose lines are not for another order. Lines typed since an order was left are for none, so they stay too. Otherwise
+ * the order's open lines are filled in.
  */
-export function keepsEnteredLines(count: number, restored: boolean, correcting: { otherOrder: boolean } | null): boolean {
-  return count > 0 && (correcting ? !correcting.otherOrder : restored);
+export function keepsEnteredLines(count: number, restored: boolean, correcting: { linesOrderId: string | undefined; orderId: string } | null): boolean {
+  if (count === 0) return false;
+  if (!correcting) return restored;
+  return !correcting.linesOrderId || correcting.linesOrderId === correcting.orderId;
 }
 
 export type ReceiptProblem = { message: string; lineId?: string; field?: 'quantity' | 'purchaseRate' | 'expiryDate' | 'serials' };

@@ -37,6 +37,7 @@ import { orderPricesIncludeTax, receiptRate } from '@/lib/po-form';
 import { LineHeader } from '@/components/LineHeader';
 import { SerialLineButton } from '@/components/SerialLineButton';
 import { useSerialsOn } from '@/hooks/use-serials';
+import { useScreenOpen } from '@/hooks/use-screen-open';
 import {
   addToReceipt,
   enteredOf,
@@ -81,6 +82,7 @@ function formFrom(kept: Partial<ReceiptForm>, shopId: string): ReceiptForm {
     supplierRef: kept.supplierRef ?? '',
     remarks: kept.remarks ?? '',
     lines: Array.isArray(kept.lines) ? withLineIds(kept.lines) : [],
+    orderId: kept.orderId,
   };
 }
 
@@ -153,8 +155,7 @@ export default function NewGoodsReceiptScreen() {
   // Raised when a kept entry is thrown away, so that the order's lines are filled in again.
   const [refill, setRefill] = useState(0);
   const prefilled = useRef('');
-  // "Not against a purchase order" was tapped: what a correction brought with it is no longer for its order.
-  const leftOrder = useRef(false);
+  const screenOpen = useScreenOpen();
 
   // What is being entered is kept on the device: one for receipts without an order, one per order, one per correction.
   const draftName = queued ? `goods-receipt:queued:${queued}` : !poId ? 'goods-receipt' : po ? `goods-receipt:order:${poId}` : null;
@@ -192,6 +193,11 @@ export default function NewGoodsReceiptScreen() {
 
   useEffect(() => {
     if (!queued || !stuck || !draft.ready || seeded) return;
+    // A half-typed correction can be for another order than the link names, or for none: the link follows it first.
+    if (draft.restored && form.orderId !== undefined && form.orderId !== (poId ?? '')) {
+      router.setParams({ poId: form.orderId || undefined });
+      return;
+    }
     const kept = (stuck.form as ReceiptForm | undefined) ?? receiptFormFromPayload(stuck.payload);
     const restored = formFrom(kept, lockedShopId);
     if (!draft.restored) setForm(restored);
@@ -199,7 +205,7 @@ export default function NewGoodsReceiptScreen() {
       setServerError({ message: stuck.refusal.message, fields: stuck.refusal.fields, lines: lineErrors(stuck.refusal.fields, restored.lines) });
     }
     setSeeded(true);
-  }, [queued, stuck, draft.ready, draft.restored, seeded, lockedShopId]);
+  }, [queued, stuck, draft.ready, draft.restored, seeded, lockedShopId, form.orderId, poId]);
 
   async function resetForm() {
     await draft.clear();
@@ -223,10 +229,9 @@ export default function NewGoodsReceiptScreen() {
     }
     if (!draft.ready || (queued && !seeded) || prefilled.current === `${po.id}:${refill}`) return;
     prefilled.current = `${po.id}:${refill}`;
-    // A refused receipt that had no order keeps its lines under the one picked now.
-    const itsOrder = (stuck?.payload as { purchaseOrderId?: string } | undefined)?.purchaseOrderId;
-    const otherOrder = leftOrder.current || Boolean(itsOrder && itsOrder !== po.id);
-    const keep = keepsEnteredLines(lines.length, draft.restored, queued ? { otherOrder } : null);
+    // A correction's lines are for the order it was made against, until the form says otherwise.
+    const linesOrderId = form.orderId ?? (stuck?.payload as { purchaseOrderId?: string } | undefined)?.purchaseOrderId;
+    const keep = keepsEnteredLines(lines.length, draft.restored, queued ? { linesOrderId, orderId: po.id } : null);
     // Nothing was kept, so this is a new receipt with a key of its own.
     if (!keep) setIdempotencyKey(newIdempotencyKey());
 
@@ -260,6 +265,7 @@ export default function NewGoodsReceiptScreen() {
       ...f,
       shopId: po.shopId,
       supplierName: po.supplier,
+      orderId: po.id,
       // What was entered stays, held against what the order still waits for now.
       lines: keep ? f.lines.map((line) => ({ ...line, remainingQty: remaining.get(line.productId) ?? 0 })) : open,
     }));
@@ -403,13 +409,14 @@ export default function NewGoodsReceiptScreen() {
       if (mode === 'post' && !saved.posted) Alert.alert('Saved as a draft', `${name} was not posted: ${saved.postError ?? 'open it and post it.'}${dateHint}`);
       // Saved as a draft after "Save & Post" was already on its way: what really became of it is said.
       else showToast(saved.posted ? `${name} saved and posted. Stock updated.` : saved.postError ? `${name} saved. ${saved.postError}` : `${name} saved as draft`);
-      router.replace(`/goods-receipts/${saved.documentId}` as Href);
+      // Nobody who has left this screen meanwhile is moved.
+      if (screenOpen()) router.replace(`/goods-receipts/${saved.documentId}` as Href);
     } catch (err) {
       if (err instanceof QueuedOfflineError) {
         // Stored in the device queue: the form is done, the document is not lost.
         await resetForm();
         showToast(err.message, 'info', 4500);
-        router.replace('/sync-status' as Href);
+        if (screenOpen()) router.replace('/sync-status' as Href);
         return;
       }
       if (err instanceof AlreadyQueuedError) {
@@ -494,10 +501,9 @@ export default function NewGoodsReceiptScreen() {
                   variant="ghost"
                   size="sm"
                   onPress={() => {
-                    // Leaving the order starts a plain receipt again.
-                    leftOrder.current = true;
+                    // Leaving the order starts a plain receipt again: what is typed from here on is for no order.
                     router.setParams({ poId: undefined });
-                    set({ lines: [], supplierName: '' });
+                    set({ lines: [], supplierName: '', orderId: '' });
                   }}
                 />
               </View>

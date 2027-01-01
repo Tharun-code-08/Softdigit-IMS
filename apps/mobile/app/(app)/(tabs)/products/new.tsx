@@ -65,7 +65,11 @@ export default function NewProductScreen() {
       const rate = saved.via === 'send' && saved.result.gstRate !== undefined ? ` · GST ${Number(saved.result.gstRate)}%` : '';
       showToast(saved.via === 'send' ? `${saved.result.productCode} added${rate}` : 'Product added');
       setEntry((e) => ({ form: emptyProduct, shopId: e.shopId }));
-      if (!screenOpen()) return;
+      if (!screenOpen()) {
+        // The tab was left: nobody is moved, and the emptied form takes the next product.
+        save.again();
+        return;
+      }
       // The product opens with the list under it, so its page has a way back.
       router.dismissTo('/products' as Href);
       router.push(`/products/${id}` as Href);

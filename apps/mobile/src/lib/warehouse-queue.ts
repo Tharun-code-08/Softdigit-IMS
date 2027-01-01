@@ -216,7 +216,10 @@ export function createWarehouseIntent(path: QueuePath, payload: Record<string, u
   const sent = JSON.stringify([path, payload, options.post === true]);
   const running = saving.get(id);
   if (running?.sent === sent) return running.answer;
-  const answer = saveIntent(path, payload, id, options).finally(() => saving.delete(id));
+  const answer: Promise<SavedIntent> = saveIntent(path, payload, id, options).finally(() => {
+    // The other button's save may hold the place by now.
+    if (saving.get(id)?.answer === answer) saving.delete(id);
+  });
   saving.set(id, { sent, answer });
   return answer;
 }
@@ -231,32 +234,25 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
   if (!config.modules[path.slice(1)]?.usable) throw new Error('Module unavailable');
   const operationId = id ?? newIdempotencyKey();
   const mine = actionable();
-  // A deleted row is not on its way any more: the document is queued anew.
-  const existing = (await warehouseQueue.list()).find((row) => row.id === operationId && mine(row) && !row.discardedAt);
-  if (existing && (existing.path !== path || JSON.stringify(existing.payload) !== JSON.stringify(payload))) {
-    throw new AlreadyQueuedError();
-  }
-  if (existing) {
-    await warehouseQueue.setPost(operationId, mine, options.post === true);
-  } else {
-    await warehouseQueue.enqueue(
-      {
-        id: operationId,
-        owner,
-        companyId,
-        shopId: String(payload.shopId),
-        config: moduleStamp(config, path),
-        stamp: 'module',
-        path,
-        payload,
-        state: 'pending',
-        post: options.post === true,
-        form: options.form,
-        savedAt: Date.now(),
-      },
-      { replaces: options.replaces },
-    );
-  }
+  const queued = await warehouseQueue.put(
+    {
+      id: operationId,
+      owner,
+      companyId,
+      shopId: String(payload.shopId),
+      config: moduleStamp(config, path),
+      stamp: 'module',
+      path,
+      payload,
+      state: 'pending',
+      post: options.post === true,
+      form: options.form,
+      savedAt: Date.now(),
+    },
+    mine,
+    { replaces: options.replaces },
+  );
+  if (!queued) throw new AlreadyQueuedError();
   let rows: OfflineOperation[];
   try {
     rows = await syncWarehouseQueue();
@@ -272,9 +268,11 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
       postError: row.postError ?? (row.post && !row.posted ? 'It will be posted when the connection is back.' : null),
     };
   }
+  // Gone, where a saved row stays: refused to the other button's save, which took it off again. The form keeps it.
+  if (!row) throw new Error('This was not saved. Try again.');
   // Still pending means the outcome is unknown (timeout, dropped connection): queued, not failed.
   // Done without a document id would be an answer the phone could not read: it is left to Sync status too.
-  if (!row || row.state !== 'conflict') {
+  if (row.state !== 'conflict') {
     throw new QueuedOfflineError('Saved on this device. It will be sent when the connection is stable; track it in Sync status.');
   }
   if (row.unanswered) throw new QueuedOfflineError(row.error ?? 'Could not save. Check it in Sync status.');

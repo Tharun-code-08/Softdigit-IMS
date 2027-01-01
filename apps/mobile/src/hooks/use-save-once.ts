@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
+import { useScreenOpen } from '@/hooks/use-screen-open';
 import { unwrapData } from '@/lib/envelope';
 import { haptics } from '@/lib/haptics';
 import { isOnline } from '@/lib/network';
@@ -48,8 +49,10 @@ export function useSaveOnce<B, R>(options: {
   form: string | null;
   send: (body: B, key: string) => Promise<R>;
   /**
-   * `screenOpen` is false once the screen that asked has been left: a save can be found after that, and must not move
-   * the person then. Ask it right before navigating; everything else is still done, as the save record is gone.
+   * `screenOpen` is false once the person is no longer on the screen that asked (left, or behind another screen or tab):
+   * a save can be found after that, and must not move them then. Ask it right before navigating; everything else is
+   * still done, as the save record is gone. A screen that stays mounted then stays locked; one that has emptied its
+   * form may call `again()` to take the next entry.
    */
   onSaved?: (saved: Saved<R>, screenOpen: () => boolean) => void | Promise<void>;
   /** The screen shows a refusal itself, so no message pops up. */
@@ -62,13 +65,7 @@ export function useSaveOnce<B, R>(options: {
   const recordKey = saveRecordKey(companyId, userId, options.form);
   const latest = useRef(options);
   latest.current = options;
-  const open = useRef(true);
-  useEffect(() => {
-    open.current = true;
-    return () => {
-      open.current = false;
-    };
-  }, []);
+  const screenOpen = useScreenOpen();
 
   const engine = useMemo(
     () =>
@@ -79,10 +76,11 @@ export function useSaveOnce<B, R>(options: {
         check: checkSave,
         makeKey: newSaveKey,
         isOnline,
-        onSaved: (saved) => latest.current.onSaved?.(saved, () => open.current),
+        onSaved: (saved) => latest.current.onSaved?.(saved, screenOpen),
         keepRefused: latest.current.keepRefused,
       }),
-    [recordKey],
+    // `screenOpen` never changes: a new engine would lose a save on its way.
+    [recordKey, screenOpen],
   );
   const state = useSyncExternalStore(engine.subscribe, engine.getState);
   useEffect(() => {

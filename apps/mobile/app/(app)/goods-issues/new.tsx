@@ -19,6 +19,7 @@ import { useCreateGoodsIssue } from '@/hooks/use-goods-issues';
 import { fetchProductFacts } from '@/hooks/use-product-facts';
 import { useProducts } from '@/hooks/use-products';
 import { useSalesOrder, useSalesOrders } from '@/hooks/use-sales-orders';
+import { useScreenOpen } from '@/hooks/use-screen-open';
 import { useSerialsOn } from '@/hooks/use-serials';
 import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
@@ -143,6 +144,7 @@ export default function NewGoodsIssueScreen() {
 
   const createGi = useCreateGoodsIssue();
   const busy = saving !== null;
+  const screenOpen = useScreenOpen();
 
   /** Puts a kept entry back without the effects below replacing its storage place or its order's lines. */
   const putBack = useCallback((values: GiFormValues, currentShop: string) => {
@@ -329,13 +331,14 @@ export default function NewGoodsIssueScreen() {
       if (mode === 'post' && !saved.posted) Alert.alert('Saved as a draft', `${name} was not posted: ${saved.postError ?? 'open it and post it.'}`);
       // Saved as a draft after "Create and post" was already on its way: what really became of it is said.
       else showToast(saved.posted ? `${name} created and posted` : saved.postError ? `${name} saved. ${saved.postError}` : `${name} saved as draft`);
-      router.replace(`/goods-issues/${saved.documentId}` as Href);
+      // Nobody who has left this screen meanwhile is moved.
+      if (screenOpen()) router.replace(`/goods-issues/${saved.documentId}` as Href);
     } catch (err) {
       if (err instanceof QueuedOfflineError) {
         // Stored in the device queue: the form is done, the document is not lost.
         await resetForm();
         showToast(err.message, 'info', 4500);
-        router.replace('/sync-status' as Href);
+        if (screenOpen()) router.replace('/sync-status' as Href);
         return;
       }
       if (err instanceof AlreadyQueuedError) {

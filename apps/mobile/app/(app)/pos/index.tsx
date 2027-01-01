@@ -15,6 +15,7 @@ import { ProductPicker } from '@/components/ProductPicker';
 import { RefusalText } from '@/components/RefusalText';
 import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ChoiceChips, ShopChips } from '@/components/ShopChips';
+import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
 import { scanForDocument } from '@/hooks/use-barcodes';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
@@ -201,6 +202,8 @@ export default function TillScreen() {
     refresh();
     const changeText = change !== null ? String(change) : '';
     if (screenOpen()) router.push({ pathname: '/pos/receipt', params: { invoiceId: saved.via === 'send' ? saved.result.invoice.id : saved.id, change: changeText } } as never);
+    // Gone to another screen meanwhile: the change to give back is still said.
+    else showToast(change ? `Sale saved. Change ${formatMoney(change, sentSale.current?.summary.currency)}` : 'Sale saved', 'success', 6000);
   }
 
   /** A sale an earlier version sent turns out to be saved: the cart is that sale, so it is done with. */
