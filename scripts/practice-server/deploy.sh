@@ -164,7 +164,10 @@ for name in seed seed-hr seed-pay; do
 done
 
 if [ "$MODE" = seed ]; then
-  seed
+  # Once it is there, never again: db:seed would set the owner's password back.
+  if [ ! -f "$STATE/seeded" ]; then
+    seed
+  fi
   seed_hr
   seed_pay
   say 'done'

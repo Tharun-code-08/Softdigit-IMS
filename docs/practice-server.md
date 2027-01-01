@@ -31,7 +31,7 @@ Run from any worktree of this repository. The AWS command line needs the profile
 | `node scripts/practice-server/run.mjs deploy` | Builds the last commit on the server and starts it (about 15 to 30 minutes) |
 | `node scripts/practice-server/run.mjs deploy <branch or commit>` | The same for another commit |
 | `node scripts/practice-server/run.mjs deploy <ref> --reset` | Starts from an empty database with new demo data (use it when going back to older code) |
-| `node scripts/practice-server/run.mjs seed` | Adds demo data and payroll that are missing, and the HR check-ins up to now |
+| `node scripts/practice-server/run.mjs seed` | Adds HR data and payroll that are missing, and check-ins up to now. Shops, products and the owner's login stay as they are |
 | `node scripts/practice-server/run.mjs status` | Address, state and health |
 | `node scripts/practice-server/run.mjs logs` | The end of the API log |
 | `node scripts/practice-server/run.mjs stop` / `start` | Switch the machine off and on |

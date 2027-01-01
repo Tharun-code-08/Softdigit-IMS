@@ -3,7 +3,7 @@
 //   node scripts/practice-server/run.mjs setup           creates what is missing (safe to run again)
 //   node scripts/practice-server/run.mjs deploy [ref]    builds that commit on it and starts it (default: HEAD)
 //   node scripts/practice-server/run.mjs deploy [ref] --reset   the same, on an empty database with new demo data
-//   node scripts/practice-server/run.mjs seed            adds the demo data and payroll that are missing, and HR check-ins up to now
+//   node scripts/practice-server/run.mjs seed            adds the HR data and payroll that are missing, and check-ins up to now
 //   node scripts/practice-server/run.mjs status | logs
 //   node scripts/practice-server/run.mjs stop | start    stopped, only the disk and the address are paid for
 //   node scripts/practice-server/run.mjs remove --yes    deletes everything it made
