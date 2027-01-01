@@ -1,10 +1,17 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { LineHeader } from '@/components/LineHeader';
 import { ProductPicker } from '@/components/ProductPicker';
 import { Button, Card, Input, Muted, Subtitle } from '@/components/ui';
+import { useUndo } from '@/hooks/use-undo';
+import type { FieldErrors } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
+import { putBack, withoutLine } from '@/lib/kit/lines';
 import { lineAmounts, lineFromProduct, orderTotals, serviceLine, type PoLineDraft } from '@/lib/po-form';
 import { colors, spacing, typography } from '@/theme';
+
+/** A field keeps this much room, times the size of the text: with large text they stand below each other. */
+const FIELD_WIDTH = 120;
 
 /**
  * The lines of a purchase order, with the web's columns: Product, Stock, Description, Order Qty, UOM, Rate, GST %,
@@ -17,6 +24,7 @@ export function PoLinesEditor({
   pricesIncludeTax,
   editable = true,
   newKey,
+  errors,
 }: {
   lines: PoLineDraft[];
   onChange: (lines: PoLineDraft[]) => void;
@@ -25,56 +33,71 @@ export function PoLinesEditor({
   pricesIncludeTax: boolean;
   editable?: boolean;
   newKey: () => string;
+  /** What the server said against a line, by its names of the fields (PO_LINE_MARKS). */
+  errors?: (index: number) => FieldErrors;
 }) {
+  const basis = { flexBasis: FIELD_WIDTH * useWindowDimensions().fontScale };
+  const offerUndo = useUndo(editable);
+  const latest = useRef({ lines, onChange });
+  latest.current = { lines, onChange };
   const update = (key: string, patch: Partial<PoLineDraft>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const totals = orderTotals(lines, pricesIncludeTax);
+  function remove(line: PoLineDraft, index: number) {
+    onChange(withoutLine(lines, line.key));
+    offerUndo('Line removed', () => latest.current.onChange(putBack(latest.current.lines, line, index)));
+  }
 
   return (
     <View>
       {lines.map((line, index) => {
         const amounts = lineAmounts(line, pricesIncludeTax);
+        const wrong = errors?.(index) ?? {};
         return (
           <Card key={line.key}>
             <LineHeader
               title={`${index + 1}. ${line.label}`}
               detail={line.productId ? `Stock ${line.currentStock}${line.minStock > 0 ? ` · minimum ${line.minStock}` : ''}` : null}
-              onRemove={editable ? () => onChange(lines.filter((l) => l.key !== line.key)) : undefined}
+              onRemove={editable ? () => remove(line, index) : undefined}
             />
+            {wrong.productId ? <Muted style={styles.wrong}>{wrong.productId}</Muted> : null}
             <Input
               label={line.productId ? 'Description' : 'Description *'}
               value={line.lineDescription}
+              error={wrong.lineDescription}
               editable={editable}
               placeholder={line.productId ? 'Description' : 'What is it for? e.g. Freight'}
               onChangeText={(lineDescription) => update(line.key, { lineDescription })}
               accessibilityLabel={`Description, line ${index + 1}`}
             />
             <View style={styles.row}>
-              <View style={styles.field}>
+              <View style={[styles.field, basis]}>
                 <Input
                   label="Order Qty"
                   keyboardType="decimal-pad"
                   value={line.orderQty}
+                  error={wrong.orderQty}
                   editable={editable}
                   onChangeText={(orderQty) => update(line.key, { orderQty })}
                   accessibilityLabel={`Order quantity, line ${index + 1}`}
                 />
               </View>
-              <View style={styles.field}>
-                <Input label="UOM" value={line.uom} editable={false} placeholder="—" accessibilityLabel={`Unit, line ${index + 1}`} />
+              <View style={[styles.field, basis]}>
+                <Input label="UOM" value={line.uom} error={wrong.uom} editable={false} placeholder="—" accessibilityLabel={`Unit, line ${index + 1}`} />
               </View>
             </View>
             <View style={styles.row}>
-              <View style={styles.field}>
+              <View style={[styles.field, basis]}>
                 <Input
                   label="Rate"
                   keyboardType="decimal-pad"
                   value={line.rate}
+                  error={wrong.rate}
                   editable={editable}
                   onChangeText={(rate) => update(line.key, { rate })}
                   accessibilityLabel={`Rate, line ${index + 1}`}
                 />
               </View>
-              <View style={styles.field}>
+              <View style={[styles.field, basis]}>
                 <Input
                   label="GST %"
                   keyboardType="decimal-pad"
@@ -134,8 +157,9 @@ function TotalRow({ label, value, strong }: { label: string; value: number; stro
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: spacing.sm },
-  field: { flex: 1 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm },
+  field: { flexGrow: 1, flexShrink: 1 },
+  wrong: { color: colors.danger },
   total: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 2 },
   totalLabel: { fontSize: typography.size.base, color: colors.text },
   money: { fontSize: typography.size.base, color: colors.text, fontVariant: ['tabular-nums'] },

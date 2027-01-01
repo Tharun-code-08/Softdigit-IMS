@@ -35,12 +35,14 @@ export type ServerTotals = {
 
 /**
  * The server's working-out of a document before it is saved (mobile 2.4): asked again a moment after the form
- * stops changing, while online. `payload` null means the form is not complete enough to ask.
+ * stops changing, while online. `payload` null means the form is not complete enough to ask. `isOfNow`: it was asked about the
+ * form as it is now, and not as it was a moment ago.
  */
 export function useDocumentPreview<T>(path: string, payload: object | null) {
   const online = useIsOnline();
-  const body = useDebounce(payload ? JSON.stringify(payload) : null, 600);
-  return useQuery({
+  const wanted = payload ? JSON.stringify(payload) : null;
+  const body = useDebounce(wanted, 600);
+  const query = useQuery({
     queryKey: ['document-preview', path, body],
     queryFn: async () => unwrapData<T>((await api.post(path, JSON.parse(body as string))).data),
     enabled: online && body !== null,
@@ -48,4 +50,5 @@ export function useDocumentPreview<T>(path: string, payload: object | null) {
     retry: false,
     staleTime: 30_000,
   });
+  return { ...query, isOfNow: body === wanted };
 }

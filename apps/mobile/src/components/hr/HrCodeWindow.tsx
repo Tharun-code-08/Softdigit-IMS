@@ -7,6 +7,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { HrButtons } from '@/components/hr/HrParts';
 import { HrSheet, HrSheetText } from '@/components/hr/HrSheet';
 import { Button } from '@/components/ui';
+import { useTicks } from '@/hooks/use-ticks';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { codeProblem, codeQuestion, CODE_TEXT, firstChannel, firstMethod, lockedText, mayType, NO_CODE_PROBLEM, secondsLeft, sendAgainText, sentJustNow } from '@/lib/hr/code-form';
 import { askHrAccess, confirmHrCode, sendHrCode, type HrCodeSent } from '@/lib/hr/hr-access';
@@ -70,19 +71,6 @@ function WaysToACode() {
       {error ? <ErrorState message={getApiErrorMessage(error, CODE_TEXT.failed)} onRetry={load} /> : <ActivityIndicator color={colors.primary} style={styles.loading} />}
     </HrSheet>
   );
-}
-
-/** Draws the window again each second until then. */
-function useTicks(until: number | null): void {
-  const [, draw] = useState(0);
-  useEffect(() => {
-    if (until === null || until <= Date.now()) return;
-    const timer = setInterval(() => {
-      draw((count) => count + 1);
-      if (Date.now() >= until) clearInterval(timer);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [until]);
 }
 
 function TypeCode({ twoStep }: { twoStep: HrTwoStep }) {

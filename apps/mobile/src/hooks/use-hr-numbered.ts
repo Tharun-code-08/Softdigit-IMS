@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { PagedList } from '@/hooks/use-paged-list';
+import { usePulled } from '@/hooks/use-pulled';
 import { unwrapData } from '@/lib/envelope';
 import { describeError } from '@/lib/errors';
 import { listView } from '@/lib/paged';
@@ -30,6 +31,7 @@ export function useHrNumbered<Line, Page extends NumberedPage<Line>>({ queryKey,
     // A server that repeats itself would never come to an end.
     getNextPageParam: (last, _pages, at) => (last.nextCursor !== null && last.nextCursor > at ? last.nextCursor : undefined),
   });
+  const { pulled, pull } = usePulled(() => query.refetch());
   const pages = query.data?.pages;
   const rows = useMemo(() => {
     // A line that was added meanwhile can shift one onto two pages.
@@ -51,12 +53,13 @@ export function useHrNumbered<Line, Page extends NumberedPage<Line>>({ queryKey,
     hasMore: query.hasNextPage,
     loadingMore: query.isFetchingNextPage,
     refreshing: query.isRefetching && !query.isFetchingNextPage,
+    pulled,
     loadMore: () => {
       // After a failed page, only the person asks again.
       if (query.hasNextPage && !query.isFetchingNextPage && !query.isFetchNextPageError) void query.fetchNextPage();
     },
     retryMore: () => void query.fetchNextPage(),
-    refresh: () => void query.refetch(),
+    refresh: () => void pull(),
   };
   return { list, pages, first: pages?.[0], isFetching: query.isFetching, isRefetchError: query.isRefetchError, refetch: query.refetch };
 }

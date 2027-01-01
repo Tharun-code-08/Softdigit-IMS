@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addProductLine, freeLine, lineFromInvoice, orderItems, purchaseItems, saleItems, type SaleLineDraft } from './sale-lines';
+import { addProductLine, freeLine, lineFromInvoice, lineProblems, orderItems, purchaseItems, saleItems, type SaleLineDraft } from './sale-lines';
 import { newDocumentKey, saveOutcome } from './save-outcome';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
@@ -33,6 +33,28 @@ describe('sale lines', () => {
     expect(saleItems([{ ...lines[0], quantity: '1.2345' }]).problem).toMatch(/at most 3 decimals/);
     expect(saleItems([{ ...lines[0], unitPrice: '12a' }]).problem).toMatch(/price as a number/);
     expect(saleItems([{ ...lines[0], discount: '-5' }]).problem).toMatch(/discount as a number/);
+  });
+});
+
+describe('the marks of the lines', () => {
+  const [line] = addProductLine([], product);
+
+  it('name everything that is wrong at once, each at its line', () => {
+    expect(lineProblems([line, { ...line, key: 'b', quantity: '0', unitPrice: '12a', discount: 'x' }, { ...freeLine('f'), gstRate: '' }])).toEqual({
+      'lines.1.quantity': 'Enter a quantity greater than 0',
+      'lines.1.unitPrice': 'Enter the price as a number',
+      'lines.1.discountAmount': 'Enter the discount as a number',
+      'lines.2.description': 'Say what it is for',
+      'lines.2.unitPrice': 'Enter the price',
+      'lines.2.gstRate': 'Choose the GST rate',
+    });
+    expect(lineProblems([line], { needsPrice: true })).toEqual({ 'lines.0.unitPrice': 'Enter the price' });
+    expect(lineProblems([{ ...line, defaultPrice: '20' }], { needsPrice: true })).toEqual({});
+  });
+
+  it('are there exactly when the lines cannot be sent', () => {
+    const tries: SaleLineDraft[] = [line, { ...line, quantity: '1.2345' }, { ...line, quantity: '' }, { ...line, unitPrice: '1,200.50' }, { ...line, unitPrice: '-1' }, freeLine('f'), { ...freeLine('f'), label: 'Freight', unitPrice: '10' }];
+    for (const one of tries) expect([one, Object.keys(lineProblems([one])).length > 0]).toEqual([one, saleItems([one]).items === null]);
   });
 });
 

@@ -17,7 +17,7 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 
 export type OverdueItem = { id: string; number: string; partyName: string; dueDate: string; daysOverdue: number; open: string };
 export type SideOverview = OpenSummary & {
-  /** Money received (or paid) this month; null when that module is off. */
+  /** Money received (or paid) this month, without what was reversed; null when that module is off. */
   settledThisMonth: string | null;
   /** The five most overdue documents, oldest first (for the workspace lists). */
   mostOverdue: OverdueItem[];
@@ -87,13 +87,13 @@ export class FinanceOverviewService {
       invoicesOn
         ? Promise.all([
             openReceivables(this.prisma, companyId, { shopIds }),
-            paymentsOn ? this.prisma.paymentReceipt.aggregate({ where: { ...shopWhere, receiptDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
+            paymentsOn ? this.prisma.paymentReceipt.aggregate({ where: { ...shopWhere, reversedAt: null, receiptDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
           ]).then(async ([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null, mostOverdue: await this.overdueList(docs, today, 'customer') }))
         : null,
       billsOn
         ? Promise.all([
             openPayables(this.prisma, companyId, { shopIds }),
-            supplierPaymentsOn ? this.prisma.supplierPayment.aggregate({ where: { ...shopWhere, paymentDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
+            supplierPaymentsOn ? this.prisma.supplierPayment.aggregate({ where: { ...shopWhere, reversedAt: null, paymentDate: { gte: monthStart, lte: today } }, _sum: { amount: true } }) : null,
           ]).then(async ([docs, paid]) => ({ ...summarizeOpen(docs, today), settledThisMonth: paid ? (paid._sum.amount ?? ZERO).toFixed(2) : null, mostOverdue: await this.overdueList(docs, today, 'supplier') }))
         : null,
       accountingOn && holdsPermission(user.permissions ?? [], 'accounting:read') ? this.books(companyId, today, monthStart) : null,

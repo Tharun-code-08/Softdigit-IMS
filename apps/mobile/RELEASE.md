@@ -36,7 +36,7 @@ value in the repository.
 | Name | Needed | What it is |
 |---|---|---|
 | `EXPO_PUBLIC_API_URL` | `preview`: always, the practice server. `production`: only to use another address than the built-in one | Server address |
-| `EXPO_PUBLIC_WEB_URL` | `preview`: always, the practice server (it serves the website too). `production`: only to use another website than the built-in one | Website address for terms, privacy and two-step set-up |
+| `EXPO_PUBLIC_WEB_URL` | `preview`: always, the practice server (it serves the website too). `production`: only to use another website than the built-in one | Website address for terms, privacy and the pages the app opens there |
 | `EXPO_PUBLIC_SENTRY_DSN` | For crash reports; without it none are sent | Crash service address of the phone app |
 | `SENTRY_ORG`, `SENTRY_PROJECT` | To upload source maps during the build | Crash service organisation and project |
 | `SENTRY_AUTH_TOKEN` | Together with the two above | Token that may upload source maps |

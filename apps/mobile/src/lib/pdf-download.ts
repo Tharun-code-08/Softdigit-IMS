@@ -3,7 +3,8 @@ import * as Sharing from 'expo-sharing';
 import { api, refreshSessionOnce } from '@/api/client';
 import { clientIdentityHeaders } from '@/lib/auth/client-identity';
 import { isAuthRefusal, needsFreshToken, safeFileName } from '@/lib/pdf-rules';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { describeError, serverWords } from '@/lib/errors';
+import { PaperError } from '@/lib/kit/hand-over';
 import { useAuthStore } from '@/store/authStore';
 import { currentAppLockHeader } from '@/store/lockStore';
 
@@ -58,7 +59,8 @@ async function explain(url: string, original: unknown): Promise<Error> {
   try {
     await api.get(url, { responseType: 'arraybuffer' });
   } catch (err) {
-    return new Error(getApiErrorMessage(err, 'Could not download the PDF.'));
+    const { message, status } = describeError(err, 'Could not download the PDF.');
+    return new PaperError(message, status, serverWords(err) !== undefined);
   }
   return original instanceof Error ? original : new Error('Could not download the PDF.');
 }

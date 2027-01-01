@@ -13,6 +13,7 @@ import { getIdempotentResult, setIdempotentResult, keyReused } from '../../commo
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import type { ListPaymentsDto } from './dto/list-payments.dto';
+import type { ReversePaymentDto } from './dto/reverse-payment.dto';
 import { searchTerm } from '../../common/utils/list-search';
 import { SubscriptionService } from '../billing/subscription.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
@@ -23,7 +24,8 @@ import { documentRecipient, sendExtras, type DocumentSendOptions } from '../docu
 import { DocumentEmailService } from '../document-email/document-email.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { emitInvoicePaid } from '../invoices/invoice-paid.event';
-import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
+import { settlementStatus } from '../accounting/payment-entries/payment-entry-rules';
+import { DocumentVoucherService, type VoucherLine } from '../accounting/posting/document-voucher.service';
 import { receiptLines } from '../accounting/posting/sales-lines';
 import { documentRate, foreignReceiptLines, isForeignDocument } from '../accounting/posting/document-fx';
 import { booksFxSettings, rateFor } from '../accounting/fx/rate-for';
@@ -266,6 +268,125 @@ export class PaymentsService {
     });
   }
 
+  /**
+   * Takes a receipt back: it is kept with its number and marked reversed, its invoice is owed the money again, and the
+   * books are corrected today. The customer is not told, and reminders that ended when the invoice was paid do not
+   * start again by themselves.
+   */
+  async reverse(user: RequestUser, id: string, dto: ReversePaymentDto) {
+    const reason = dto.reason.trim();
+    if (reason.length < 3) throw new BadRequestException('A reason of at least 3 characters is required');
+
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const payment = await tx.paymentReceipt.findUnique({ where: { id }, include: { invoice: true } });
+      if (!payment) throw new NotFoundException('Payment receipt not found');
+      assertShopScope(user, payment.shopId);
+      await this.subscriptions.assertFeatureForShop(payment.shopId, 'payments');
+
+      const alreadyReversed = () => new ConflictException({ code: 'ALREADY_REVERSED', message: 'This receipt is already reversed.' });
+      if (payment.reversedAt) throw alreadyReversed();
+      // The entry carries the ledger posting, so it is undone there.
+      if (payment.paymentEntryId) {
+        throw new ConflictException({ code: 'MADE_BY_PAYMENT_ENTRY', message: 'This receipt was made by a payment entry. Undo it on the payment entry, on the website.' });
+      }
+      const { invoice } = payment;
+      if (invoice.status === InvoiceStatus.VOID) {
+        throw new BadRequestException({ code: 'INVOICE_VOID', message: 'The invoice of this receipt is void, so the receipt stays as it is.' });
+      }
+      if (invoice.fromTill || invoice.posShiftId) {
+        throw new BadRequestException({ code: 'TILL_BILL', message: 'This is a counter sale. Take the goods back with a return.' });
+      }
+
+      const newPaid = roundMoney(asMoney(invoice.paidValue).sub(payment.amount));
+      if (newPaid.lt(0)) throw new ConflictException('The invoice records less paid than this receipt; refresh and retry');
+      if (await this.handedBackMoreThan(tx, invoice, newPaid)) {
+        throw new BadRequestException({ code: 'MONEY_HANDED_BACK', message: 'Money was already handed back on this sale, so this receipt cannot be reversed.' });
+      }
+
+      const status = settlementStatus(invoice.totalValue, newPaid.add(invoice.creditedValue));
+      // Guarded on what was just read, so a payment or a credit that lands meanwhile is not lost.
+      const updated = await tx.invoiceHeader.updateMany({
+        where: { id: invoice.id, paidValue: invoice.paidValue, creditedValue: invoice.creditedValue },
+        data: { paidValue: newPaid, status, updatedById: user.id },
+      });
+      if (updated.count === 0) throw new ConflictException('The invoice changed meanwhile; refresh and retry');
+      const reversed = await tx.paymentReceipt.updateMany({
+        where: { id, reversedAt: null },
+        data: { reversedAt: new Date(), reversedById: user.id, reversalReason: reason, updatedById: user.id },
+      });
+      if (reversed.count === 0) throw alreadyReversed();
+
+      // Books active: the receipt's voucher is reversed, dated today; a receipt from before the books is undone against
+      // the opening balances instead.
+      await this.vouchers.reverseOrMirror(tx, {
+        shopId: payment.shopId,
+        sourceType: 'PAYMENT_RECEIPT',
+        sourceId: payment.id,
+        originalEvent: 'POST',
+        event: 'REVERSE',
+        reference: payment.receiptNumber,
+        description: `Receipt ${payment.receiptNumber} reversed: ${reason}`.slice(0, 500),
+        createdById: user.id,
+        lines: () => this.linesAsPosted(tx, payment, invoice, newPaid.add(invoice.creditedValue)),
+      });
+
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'PAYMENT_RECEIPT',
+          entityId: payment.id,
+          oldValues: { reversed: false, invoiceStatus: invoice.status, paidValue: invoice.paidValue.toString() },
+          newValues: {
+            reversed: true,
+            reason,
+            receiptNumber: payment.receiptNumber,
+            invoiceId: invoice.id,
+            amount: payment.amount.toString(),
+            invoiceStatus: status,
+            paidValue: newPaid.toString(),
+          },
+        },
+        tx,
+      );
+
+      return { ok: true, reversedPaymentId: payment.id, invoiceId: invoice.id, paidValue: newPaid.toString(), status };
+    });
+  }
+
+  /**
+   * Whether more was handed back for returns than would stay paid. A return that names only its order gives back what
+   * was paid on any bill of it, and is written down on one of them: so the bills of an order are also taken together.
+   */
+  private async handedBackMoreThan(tx: Prisma.TransactionClient, invoice: { id: string; salesOrderId: string | null }, staysPaid: Prisma.Decimal): Promise<boolean> {
+    const handedBackOn = async (ids: string[]) =>
+      asMoney((await tx.customerRefund.aggregate({ where: { invoiceId: { in: ids } }, _sum: { amount: true } }))._sum.amount ?? 0);
+    if ((await handedBackOn([invoice.id])).gt(staysPaid)) return true;
+    if (!invoice.salesOrderId) return false;
+    const others = await tx.invoiceHeader.findMany({
+      where: { salesOrderId: invoice.salesOrderId, id: { not: invoice.id }, status: { not: InvoiceStatus.VOID } },
+      select: { id: true, paidValue: true },
+    });
+    if (!others.length) return false;
+    const staysPaidOnOrder = others.reduce((sum, bill) => sum.add(bill.paidValue), staysPaid);
+    return (await handedBackOn([invoice.id, ...others.map((bill) => bill.id)])).gt(staysPaidOnOrder);
+  }
+
+  /** What a receipt posts: Dr Cash or Bank / Cr Debtors, a foreign-currency one at its own and its invoice's rate. */
+  private async linesAsPosted(
+    tx: Prisma.TransactionClient,
+    payment: { shopId: string; amount: Prisma.Decimal; method: string | null; fxRateUsed: Prisma.Decimal | null },
+    invoice: { customerId: string; currency: string; fxRateUsed: Prisma.Decimal | null },
+    settledBefore: Prisma.Decimal,
+  ): Promise<VoucherLine[]> {
+    const booksCompany = await this.vouchers.activeCompany(tx, payment.shopId);
+    const receivedInto = await this.vouchers.cashOrBankAccount(tx, payment.shopId, payment.method);
+    if (!booksCompany || !receivedInto) return [];
+    return isForeignDocument(invoice, (await booksFxSettings(tx, booksCompany)).baseCurrency)
+      ? foreignReceiptLines(payment, invoice.customerId, receivedInto, { invoice: documentRate(invoice), receipt: documentRate(payment) }, settledBefore)
+      : receiptLines(payment, invoice.customerId, receivedInto);
+  }
+
   async get(user: RequestUser, id: string) {
     const payment = await this.prisma.paymentReceipt.findUnique({
       where: { id },
@@ -279,6 +400,7 @@ export class PaymentsService {
 
   async sendToCustomer(user: RequestUser, id: string, options?: DocumentSendOptions) {
     const payment = await this.get(user, id);
+    if (payment.reversedAt) throw new BadRequestException('A reversed receipt cannot be sent to the customer');
     const recipient = documentRecipient(
       payment.invoice.customer?.email,
       options,

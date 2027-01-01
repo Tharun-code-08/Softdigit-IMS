@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { router, type Href } from 'expo-router';
 import { Badge, Button, Card, IconCircle, Input, KeyboardAvoider, Muted, Screen, colors } from '@/components/ui';
 import { CodeInput } from '@/components/CodeInput';
 import { getPhoneStatus, removePhone, startAddPhone, startChangePhone, verifyAddPhone, verifyChangePhone, type PhoneStatus } from '@/lib/session';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { codeIsSpent, codeProblem, phoneErrorMessage, phoneProblem, resendWait, tenDigits, type CodeSent } from '@/lib/auth/phone-sign-in-rules';
+import { useScreenOpen } from '@/hooks/use-screen-open';
 import { extractApiError } from '@/lib/envelope';
+import { getTwoStepStatus } from '@/lib/two-step';
+import { needsItsNumber } from '@/lib/two-step-rules';
 import { spacing } from '@/theme';
 
 const errorText = (err: unknown) => phoneErrorMessage((err as { response?: { status?: number } }).response?.status, extractApiError(err));
@@ -27,6 +31,9 @@ export default function PhoneNumberScreen() {
   const [now, setNow] = useState(Date.now());
   /** Changing an existing number (P11) uses the same steps as adding one. */
   const [changing, setChanging] = useState(false);
+  /** The server keeps a number that is the only way to confirm a sign-in. */
+  const [isNeeded, setIsNeeded] = useState(false);
+  const screenOpen = useScreenOpen();
 
   useEffect(() => {
     void getPhoneStatus().then(setStatus).catch((err) => setLoadError(errorText(err)));
@@ -81,6 +88,35 @@ export default function PhoneNumberScreen() {
     }
   }
 
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    try {
+      await removePhone();
+      setStatus((st) => ({ phone: null, canAdd: true, testMode: st?.testMode ?? false }));
+      showToast('Number removed');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function askToRemove() {
+    setBusy(true);
+    // Unknown when it cannot be read: the server then says it in its own words.
+    const twoStep = await getTwoStepStatus().catch(() => null);
+    setBusy(false);
+    const needed = twoStep !== null && needsItsNumber(twoStep);
+    setIsNeeded(needed);
+    // Nothing is asked over another page.
+    if (needed || !screenOpen()) return;
+    confirmAlert('Remove your number?', 'It can no longer be used to sign in to your account. Your email is told.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => void remove() },
+    ]);
+  }
+
   if (loadError) {
     return (
       <Screen>
@@ -116,28 +152,14 @@ export default function PhoneNumberScreen() {
               label="Remove number"
               variant="ghost"
               loading={busy}
-              onPress={() =>
-                confirmAlert('Remove your number?', 'It can no longer be used to sign in to your account. Your email is told.', [
-                  { text: 'Cancel', style: 'cancel' },
-                  {
-                    text: 'Remove',
-                    style: 'destructive',
-                    onPress: async () => {
-                      setBusy(true);
-                      try {
-                        await removePhone();
-                        setStatus((st) => ({ phone: null, canAdd: true, testMode: st?.testMode ?? false }));
-                        showToast('Number removed');
-                      } catch (err) {
-                        setError(errorText(err));
-                      } finally {
-                        setBusy(false);
-                      }
-                    },
-                  },
-                ])
-              }
+              onPress={() => void askToRemove()}
             />
+            {isNeeded ? (
+              <>
+                <Muted>Your sign-in codes go to this number, so it cannot be removed. Change how you confirm sign-ins first, or change the number instead.</Muted>
+                <Button label="Two-step verification" variant="secondary" onPress={() => router.push('/settings/security' as Href)} />
+              </>
+            ) : null}
             {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
           </>
         ) : !status.canAdd && !changing ? (

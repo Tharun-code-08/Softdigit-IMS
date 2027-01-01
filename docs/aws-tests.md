@@ -25,6 +25,9 @@ You need the AWS command line with the profile `softdigit` (or `TEST_AWS_PROFILE
   the API e2e suite has its own PostgreSQL and Redis. `check-e2e-groups.mjs` proves that no spec file was left out.
 - `test:cov` stands for both API unit steps of GitHub: it runs the same tests, with coverage.
 - CodeQL runs only on GitHub.
+- `scripts/practice-server/run.mjs deploy` borrows such a machine, only to build (see `docs/practice-server.md`). It runs no
+  check and starts no database. It takes about five minutes and 5 cents, which count against the same monthly limit, and
+  its clock ends it after 20 minutes.
 
 **A new check in a workflow belongs in `machine.sh` too.**
 
