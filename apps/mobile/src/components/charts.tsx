@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
-import { colors, radius, spacing, typography } from '@/theme';
+import { colors, spacing, typography } from '@/theme';
 
 /** Chart series colours, in order. */
 export const chartColors = [colors.chart1, colors.chart2, colors.chart3, colors.chart4, colors.chart5, colors.chart6];
@@ -93,37 +93,6 @@ export function DonutChart({
   );
 }
 
-/** Horizontal bars with the label above and the value at the end. */
-export function HBarChart({
-  items,
-  color = colors.chart1,
-  format = (v: number) => String(v),
-}: {
-  items: { label: string; value: number; sublabel?: string }[];
-  color?: string;
-  format?: (value: number) => string;
-}) {
-  const max = Math.max(1, ...items.map((i) => i.value));
-  return (
-    <View accessible accessibilityLabel={items.map((i) => `${i.label}: ${format(i.value)}`).join('; ')}>
-      {items.map((item, index) => (
-        <View key={`${item.label}-${index}`} style={styles.hbarRow}>
-          <View style={styles.hbarHeader}>
-            <Text style={styles.hbarLabel} numberOfLines={1}>
-              {item.label}
-              {item.sublabel ? <Text style={styles.hbarSublabel}>{`  ${item.sublabel}`}</Text> : null}
-            </Text>
-            <Text style={styles.hbarValue}>{format(item.value)}</Text>
-          </View>
-          <View style={styles.hbarTrack}>
-            <View style={[styles.hbarFill, { width: `${Math.max(3, (item.value / max) * 100)}%`, backgroundColor: color }]} />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
 /** Paired columns per period (for example receipts vs issues by month). */
 export function ColumnChart({
   periods,
@@ -212,13 +181,6 @@ const styles = StyleSheet.create({
   legendLabel: { flex: 1, fontSize: 14, color: colors.text },
   legendValue: { fontSize: 14, fontWeight: '600', color: colors.text, minWidth: 32, textAlign: 'right' },
   legendPct: { fontSize: 13, color: colors.muted, minWidth: 40, textAlign: 'right' },
-  hbarRow: { marginBottom: spacing.md },
-  hbarHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6, gap: spacing.sm },
-  hbarLabel: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.text },
-  hbarSublabel: { fontSize: 12, fontWeight: '400', color: colors.muted },
-  hbarValue: { fontSize: 14, fontWeight: '700', color: colors.text },
-  hbarTrack: { height: 10, borderRadius: radius.full, backgroundColor: colors.borderLight, overflow: 'hidden' },
-  hbarFill: { height: '100%', borderRadius: radius.full },
   colLegend: { flexDirection: 'row', gap: spacing.base, marginBottom: spacing.md },
   colLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   colLegendText: { fontSize: 12, color: colors.muted },

@@ -11,13 +11,12 @@ import { Button, Card, Muted, Subtitle } from '@/components/ui';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { postDamagedStock, useRefreshDamagedStock, type DamagedStock } from '@/hooks/use-damaged-stock';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { resolveProductStock } from '@/hooks/use-products';
 import { useSerialsOn } from '@/hooks/use-serials';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { DAMAGE_REASONS, damageBody, damageProblems, emptyDamage, hasSerialNumbers, isEmptyDamage, isOtherReason, type DamageBody, type DamageForm } from '@/lib/damage-form';
 import { companyToday } from '@/lib/kit/clock';
 import { useIsOnline } from '@/lib/network';
+import { knownStock } from '@/lib/product-record';
 import { READ_ONLY_MESSAGE } from '@/lib/plan-wording';
 import { parseQuantity } from '@/lib/quantity';
 import { typography, colors } from '@/theme';
@@ -45,11 +44,12 @@ export default function NewDamagedStockScreen() {
   });
   const { values, set, locked } = form;
   const { shopId, product, quantity, serials } = values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id }));
 
-  const held = product ? resolveProductStock(product, shopId) : 0;
+  // Null while it is not known, such as for a product that the phone has from the list of another shop.
+  const held = product ? knownStock(product, shopId) : null;
   // The phone's figure may be old, and the server checks the stock.
-  const isShort = product !== null && parseQuantity(quantity) > held;
+  const isShort = held !== null && parseQuantity(quantity) > held;
 
   function save() {
     const body = damageBody(values, { today: companyToday(), serialsOn });
@@ -74,7 +74,7 @@ export default function NewDamagedStockScreen() {
           {product ? (
             <Card>
               <Text style={styles.name}>{product.description}</Text>
-              <Muted>{`${product.productCode} · In stock: ${held} ${product.uom}`}</Muted>
+              <Muted>{held === null ? product.productCode : `${product.productCode} · In stock: ${held} ${product.uom}`}</Muted>
               {locked ? null : <Button label="Change product" variant="secondary" size="sm" onPress={() => set({ product: null, serials: [] })} />}
             </Card>
           ) : locked ? null : <ProductPicker shopId={shopId || undefined} onPick={(picked) => set({ product: picked, serials: [] })} />}

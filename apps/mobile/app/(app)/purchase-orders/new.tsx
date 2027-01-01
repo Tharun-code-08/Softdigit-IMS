@@ -11,8 +11,8 @@ import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { postPurchaseOrder, useRefreshPurchaseOrders, type PurchaseOrder } from '@/hooks/use-purchase-orders';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
+import { useShops } from '@/hooks/use-shops';
 import { useSupplier } from '@/hooks/use-suppliers';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
 import { companyProblems, ownBody, websiteOnly } from '@/lib/company-fields';
@@ -71,7 +71,8 @@ export default function NewPurchaseOrderScreen() {
   });
   const { values, isFresh, fill } = form;
   const { shopId, supplier, deliveryAddress } = values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  // With the shop goes its address, as long as nothing is typed.
+  useShopOfForm(scope, { current: shopId, isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id, ...(isFresh ? { deliveryAddress: addressOf(id) } : {}) }));
 
   // The address of the plant, once it is known, and as long as nobody has written another one.
   const plantAddress = addressOf(shopId);

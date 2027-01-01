@@ -14,8 +14,7 @@ import { useCreateForm } from '@/hooks/use-create-form';
 import { readCustomer, useCustomer, useRefreshCustomers, type Customer } from '@/hooks/use-customers';
 import { useEditForm } from '@/hooks/use-edit-form';
 import { patchCustomer, postCustomer, type SavedCustomer } from '@/hooks/use-save-customer';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { asSent } from '@/lib/as-sent';
 import { companyProblems, ownBody } from '@/lib/company-fields';
 import { customerBody, customerEntry, customerPatch, customerProblems, CUSTOMER_ALIKE, CUSTOMER_LABELS, duplicateCustomerId, emptyCustomer, type CustomerEntry } from '@/lib/customer-form';
@@ -81,7 +80,7 @@ function NewCustomer({ given }: { given: Partial<CustomerEntry> }) {
     company,
     ...OWN,
   });
-  useSoleShop(scope.shops, form.values.shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: form.values.shopId, isFresh: form.isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id }));
 
   const isGiven = useRef(false);
   const { isFresh, set } = form;

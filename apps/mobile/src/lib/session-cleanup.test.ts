@@ -17,6 +17,6 @@ describe('signing out on the phone', () => {
   it('forgets the shop that somebody worked in', async () => {
     useWorkingShopStore.getState().set('A:u1', { shopId: 'town', across: false });
     await clearLocalSession();
-    expect(useWorkingShopStore.getState()).toMatchObject({ owner: null, choice: null });
+    expect(useWorkingShopStore.getState().choices).toEqual({});
   });
 });

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import type { Href } from 'expo-router';
 import { Beside } from '@/components/Beside';
 import { FormSection } from '@/components/FormSection';
@@ -12,19 +13,20 @@ import { SerialLineButton } from '@/components/SerialLineButton';
 import { Button, Card, EmptyState, Muted, Screen } from '@/components/ui';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { resolveProductStock, type Product } from '@/hooks/use-products';
+import type { Product } from '@/hooks/use-products';
 import { useSerialsOn } from '@/hooks/use-serials';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { postStockTransfer, useRefreshStockTransfers, type StockTransfer } from '@/hooks/use-stock-transfers';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useUndo } from '@/hooks/use-undo';
 import { companyToday } from '@/lib/kit/clock';
 import { useIsOnline } from '@/lib/network';
+import { knownStock } from '@/lib/product-record';
 import { READ_ONLY_MESSAGE } from '@/lib/plan-wording';
 import { parseQuantity } from '@/lib/quantity';
 import { backAt, lineName } from '@/lib/queued-form';
 import { emptyTransfer, isEmptyTransfer, sentFrom, swapped, TRANSFER_LINE_MARKS, transferBody, transferProblems, transferWarning, withProduct, type StockTransferBody, type TransferFormValues, type TransferLineDraft } from '@/lib/stock-transfer-form';
+import { isLostShop } from '@/lib/working-shop';
 
 /**
  * Stock › New stock transfer, laid out as on the web: from and to, the day, and the lines. It is saved as a draft, to be posted from
@@ -49,9 +51,13 @@ export default function NewStockTransferScreen() {
     names: { items: 'lines' },
     lines: { lines: TRANSFER_LINE_MARKS },
   });
-  const { values, set, locked } = form;
+  const { values, set, fillOver, locked } = form;
   const { fromShopId, toShopId, lines } = values;
-  useSoleShop(shops, fromShopId, (only) => form.fillOver({ fromShopId: only }));
+  useShopOfForm({ shops, shopId: workingShop }, { current: fromShopId, isFresh: form.isFresh, locked }, (id) => fillOver({ fromShopId: id }));
+  const isToLost = !locked && isLostShop(shops, toShopId);
+  useEffect(() => {
+    if (isToLost) fillOver({ toShopId: '', toStorageLocationId: '' });
+  }, [isToLost, fillOver]);
   const fromPlaces = (useStorageLocations(fromShopId || undefined).data ?? []).filter(({ isActive }) => isActive);
   const toPlaces = (useStorageLocations(toShopId || undefined).data ?? []).filter(({ isActive }) => isActive);
   const offerUndo = useUndo(!locked);
@@ -65,7 +71,7 @@ export default function NewStockTransferScreen() {
     offerUndo('Line removed', () => set((now) => ({ lines: backAt(now.lines, line, at, idOf) })));
   }
   const add = (product: Product) =>
-    set((now) => ({ lines: withProduct(now.lines, { productId: product.id, label: lineName(product), uom: product.uom, available: resolveProductStock(product, now.fromShopId), serialised: hasSerials && Boolean(product.isSerialised) }) }));
+    set((now) => ({ lines: withProduct(now.lines, { productId: product.id, label: lineName(product), uom: product.uom, available: knownStock(product, now.fromShopId), serialised: hasSerials && Boolean(product.isSerialised) }) }));
   const save = () => form.submit(transferBody(values), transferProblems(values, companyToday()));
 
   // While an unfinished save is on the screen it is settled first, also by who has one shop left.
@@ -99,7 +105,7 @@ export default function NewStockTransferScreen() {
               const errors = form.lineErrors('lines')(index);
               return (
                 <Card key={productId}>
-                  <LineHeader title={label} detail={`Available: ${available} ${uom}`} onRemove={locked ? undefined : () => removeLine(line, index)} />
+                  <LineHeader title={label} detail={available === null ? null : `Available: ${available} ${uom}`} onRemove={locked ? undefined : () => removeLine(line, index)} />
                   <Beside>
                     <TextField
                       label={uom ? `Quantity (${uom})` : 'Quantity'}
@@ -107,7 +113,7 @@ export default function NewStockTransferScreen() {
                       value={quantity}
                       onChange={(text) => changeLine(productId, { quantity: text })}
                       error={errors.quantity}
-                      hint={parseQuantity(quantity) > available ? `This phone shows ${available} to send.` : undefined}
+                      hint={available !== null && parseQuantity(quantity) > available ? `This phone shows ${available} to send.` : undefined}
                       disabled={locked}
                       accessibilityLabel={`Quantity of ${label}`}
                     />

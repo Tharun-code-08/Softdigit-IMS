@@ -8,7 +8,7 @@ import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useQuotationList } from '@/hooks/use-quotations';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate, formatMoney } from '@/lib/format';
 import { documentStatus } from '@/lib/kit/document-status';
 import { hasPermission } from '@/lib/permissions';
@@ -20,11 +20,9 @@ export default function QuotationsScreen() {
   const isReadOnly = useReadOnlyPlan();
   const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
   const canSearch = useServerCan('document-search');
-  const { shops, listShopId, across } = useShopScope();
+  const shop = useListShop(canSearch);
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
-  const list = useQuotationList({ shopId: listShopId, search: asked.search });
-  /** The rows of this list do not name their shop. */
-  const shopOf = (shopId: string) => (across && shops.length > 1 ? shops.find(({ id }) => id === shopId)?.shopName : undefined);
+  const list = useQuotationList({ shopId: shop.shopId, search: asked.search });
 
   return (
     <PermissionGate permission="shop:read">
@@ -36,12 +34,13 @@ export default function QuotationsScreen() {
           search={canSearch ? { value: asked.search, placeholder: 'Search by number or customer', onSearch: (search) => change({ search }) } : undefined}
           empty={{ icon: 'pricetag-outline', title: 'No price quotes yet', message: 'A quote tells a customer your prices. Once they agree it becomes a sales order.' }}
           add={canCreate ? { label: 'New quote', onPress: () => router.push('/quotations/new' as Href) } : null}
+          shown={shop.shown}
           isFiltered={canSearch && isFiltered}
           onShowAll={showAll}
           renderItem={(quote) => (
             <OpenCard
               title={`${quote.quoteNumber} · ${quote.customer?.customerName ?? 'Customer'}`}
-              about={[formatDate(quote.quoteDate), formatMoney(quote.totalValue), shopOf(quote.shopId)].filter(Boolean).join(' · ')}
+              about={[formatDate(quote.quoteDate), formatMoney(quote.totalValue), shop.nameOf(quote.shopId)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('sales-quotation', quote.status)]}
               hint="Opens the quote"
               onPress={() => router.push(`/quotations/${quote.id}` as Href)}

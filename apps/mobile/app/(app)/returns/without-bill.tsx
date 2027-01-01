@@ -15,8 +15,7 @@ import { useCreateForm } from '@/hooks/use-create-form';
 import { postCustomerReturnDraft, useRefreshCustomerReturns, type CustomerReturn } from '@/hooks/use-customer-returns';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
 import { useSerialsOn } from '@/hooks/use-serials';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { useUndo } from '@/hooks/use-undo';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { mayReturnWithoutBill, RETURN_CONDITIONS, type CustomerReturnBody, type ReturnPreview } from '@/lib/bill-return';
@@ -64,7 +63,7 @@ function NoBillReturn() {
     lines: { lines: RETURNED_LINE_MARKS },
   });
   const { shopId, customer, lines } = form.values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked, isGiven: Boolean(customer?.shopId) }, (id) => form.fillOver({ shopId: id }));
 
   // The server's own total. Serial numbers that are still missing do not change it.
   const body = noBillBody(form.values, companyToday());

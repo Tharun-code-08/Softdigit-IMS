@@ -8,6 +8,7 @@ import { Screen } from '@/components/ui';
 import { useEwayBillList, useEwayShop } from '@/hooks/use-eway-bills';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useServerCan } from '@/hooks/use-server-can';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { ewayParty, ewayRoute, ewayTitle } from '@/lib/eway-bill';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
@@ -19,6 +20,8 @@ const CHIPS = statusChips('eway-bill', TABS);
 export default function EwayBillsScreen() {
   const canSearch = useServerCan('document-search');
   const shop = useEwayShop();
+  // The list takes no shop: where the server does not narrow it, it holds those of every shop.
+  const { nameOf } = useListShop(false);
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
   const list = useEwayBillList(asked);
 
@@ -37,7 +40,7 @@ export default function EwayBillsScreen() {
           renderItem={(bill) => (
             <OpenCard
               title={`${ewayTitle(bill)} · ${ewayParty(bill)}`}
-              about={[bill.documentNumber, formatDate(bill.documentDate), formatCurrency(bill.totalValue), bill.vehicleNumber].filter(Boolean).join(' · ')}
+              about={[bill.documentNumber, formatDate(bill.documentDate), formatCurrency(bill.totalValue), bill.vehicleNumber, shop ? null : nameOf(bill.shopId)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('eway-bill', bill.status)]}
               hint="Opens the e-way bill"
               onPress={() => router.push(ewayRoute(bill) as Href)}

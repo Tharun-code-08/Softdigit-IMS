@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
@@ -110,38 +110,11 @@ export function useProducts(filters: ProductFilters = {}) {
       } catch (err) {
         // Offline: search the products already on the device instead.
         if (filters.search && isNetworkError(err)) {
-          return savedProductList(queryClient, filters.search, { activeOnly: filters.isActive, limit: filters.limit });
+          return savedProductList(queryClient, filters.search, { activeOnly: filters.isActive, limit: filters.limit, shopId: filters.shopId });
         }
         throw err;
       }
     },
-    staleTime: productListStaleTime,
-  });
-}
-
-/** Paged product list of the search page: each page asks for the next page number until the last one. */
-export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) {
-  return useInfiniteQuery({
-    queryKey: [...productKeys.list(filters), 'infinite'],
-    initialPageParam: 1,
-    queryFn: async ({ pageParam }) => {
-      const params: Record<string, string | number | boolean> = { page: pageParam, limit: filters.limit ?? 30 };
-      if (filters.search) params.search = filters.search;
-      if (filters.shopId) params.shop_id = filters.shopId;
-      if (filters.isActive !== undefined) params.is_active = filters.isActive;
-      if (filters.category) params.category = filters.category;
-      if (filters.stockStatus) params.stock_status = filters.stockStatus;
-      try {
-        const res = await api.get('/products', { params });
-        return normalizeProductList(res.data, { ...filters, page: pageParam });
-      } catch (err) {
-        if (filters.search && pageParam === 1 && isNetworkError(err)) {
-          return savedProductList(queryClient, filters.search, { activeOnly: filters.isActive, limit: 100 });
-        }
-        throw err;
-      }
-    },
-    getNextPageParam: (last) => (last.meta.page < last.meta.totalPages ? last.meta.page + 1 : undefined),
     staleTime: productListStaleTime,
   });
 }
@@ -166,8 +139,8 @@ export function useProductList({ search, shopId, category, stockStatus: level, i
   const isUnanswered = list.view === 'error' && !level && (list.error === NO_SIGNAL_WORDS || list.error === SLOW_WORDS);
   const saved = useMemo(() => {
     if (!isUnanswered || !search) return [];
-    return searchSavedProducts(queryClient, search, { activeOnly: isActive, limit: MOST_SAVED }).filter((product) => product.isActive === isActive && (!category || product.category === category));
-  }, [isUnanswered, search, category, isActive]);
+    return searchSavedProducts(queryClient, search, { activeOnly: isActive, limit: MOST_SAVED, shopId }).filter((product) => product.isActive === isActive && (!category || product.category === category));
+  }, [isUnanswered, search, category, isActive, shopId]);
   return saved.length === 0 ? list : { ...list, rows: saved, total: saved.length, view: 'rows', refreshFailed: true };
 }
 

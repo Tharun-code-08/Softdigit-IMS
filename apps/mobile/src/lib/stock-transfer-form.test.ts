@@ -29,6 +29,8 @@ describe('what must be fixed before saving, in the web’s words', () => {
     expect(transferProblems(over, TODAY)).toEqual({});
     expect(transferWarning(over)).toBe('RICE1 — Basmati: this phone shows 10 KG to send.');
     expect(transferWarning(values())).toBeNull();
+    // What the phone does not know is no shortage.
+    expect(transferWarning(values({ lines: [line({ available: null })] }))).toBeNull();
   });
 });
 

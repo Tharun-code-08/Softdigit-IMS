@@ -110,10 +110,16 @@ export function normalizeOneProduct(raw: unknown): Product {
   return { ...normalizeProduct(raw), customFields: isFilled ? (customFields as Record<string, unknown>) : null };
 }
 
+/** A product out of the copy on the phone can come without its stock (lib/saved-products), which is then unknown and not nothing. */
+export const knowsStock = ({ stockByShop, totalStock, currentStock }: Product): boolean => stockByShop !== undefined || totalStock !== undefined || currentStock !== undefined;
+
 export function resolveProductStock(product: Product, shopId?: string): number {
   if (shopId && product.stockByShop) return product.stockByShop[shopId] ?? 0;
   return product.totalStock ?? product.currentStock ?? 0;
 }
+
+/** What there is of it, or null while that is not known. */
+export const knownStock = (product: Product, shopId?: string): number | null => (knowsStock(product) ? resolveProductStock(product, shopId) : null);
 
 /** Stock status against the minimum level (the shop's, or all shops' together). */
 export function stockStatus(product: Product, shopId?: string): 'in' | 'low' | 'out' {

@@ -7,8 +7,8 @@ import type { AuthUser, ShopRow } from '@/store/authStore';
 
 type Person = Pick<AuthUser, 'shopId' | 'homeShopId' | 'shops'> | null | undefined;
 
-/** What the person has chosen. `across`: their lists show every shop they may see. */
-export type ShopChoice = { shopId: string; across: boolean };
+/** What the person has chosen. `across`: their lists show every shop they may see. `name`: that of the shop, for when it is no longer theirs. */
+export type ShopChoice = { shopId: string; across: boolean; name?: string };
 
 /**
  * The shops this person may act in. `listed`: all shops of the company, for a session of an earlier version of the app, which
@@ -48,8 +48,23 @@ export function narrowedTo(user: (Person & { role?: string }) | null | undefined
   return shops.find(({ id }) => id === now) ?? null;
 }
 
-/** Nobody can choose a shop yet, so the lists show everybody all that they may see. */
-export const looksAcross = (_user: Person, _choice: ShopChoice | null): boolean => true;
+/**
+ * Whether the lists show every shop that the person may see: as they have chosen, or else for whoever belongs to the whole company and not for
+ * somebody who is bound to shops. Always where there is nothing to choose, so that nothing is narrowed then.
+ */
+export function looksAcross(user: (Person & { role?: string }) | null | undefined, choice: ShopChoice | null, shops: readonly ShopRow[]): boolean {
+  if (shops.length < 2 || !workingShop(user, choice, shops)) return true;
+  return choice?.across ?? !isBoundToShops(user?.role ?? '');
+}
+
+/**
+ * The shop that the figures of Home are about, '' for all of them. Somebody who is bound to shops gets those of one shop at a time from the
+ * server, also while their lists show every shop.
+ */
+export function figuresShop(user: (Person & { role?: string }) | null | undefined, choice: ShopChoice | null, shops: readonly ShopRow[]): string {
+  const working = shops.length > 1 ? workingShop(user, choice, shops) : '';
+  return isBoundToShops(user?.role ?? '') || !looksAcross(user, choice, shops) ? working : '';
+}
 
 /**
  * The shop to name to the server, or null when it would take that one anyway. Only a choice that the person has made, and that
@@ -70,11 +85,61 @@ export const shopKey = (user: Person, choice: ShopChoice | null): string | null 
 export function readChoice(raw: string | null): ShopChoice | null {
   try {
     const kept = JSON.parse(raw ?? 'null') as Partial<ShopChoice> | null;
-    return typeof kept?.shopId === 'string' && typeof kept.across === 'boolean' ? { shopId: kept.shopId, across: kept.across } : null;
+    if (typeof kept?.shopId !== 'string' || typeof kept.across !== 'boolean') return null;
+    return { shopId: kept.shopId, across: kept.across, ...(typeof kept.name === 'string' ? { name: kept.name } : {}) };
   } catch {
     return null;
   }
 }
 
-/** The choice after somebody has picked a shop, or 'ALL' to look at every shop: new documents then still go to the same one. */
-export const choiceAfter = (picked: string, now: string): ShopChoice => (picked === 'ALL' ? { shopId: now, across: true } : { shopId: picked, across: false });
+export const EVERY_SHOP = 'ALL';
+const nameIn = (shops: readonly ShopRow[], shopId: string): string | undefined => shops.find(({ id }) => id === shopId)?.shopName;
+const choiceOfShop = (shopId: string, across: boolean, shops: readonly ShopRow[]): ShopChoice => {
+  const name = nameIn(shops, shopId);
+  return { shopId, across, ...(name ? { name } : {}) };
+};
+
+/** The choice after somebody has picked a shop, or every shop to look at: new documents then still go to the same one (`now`). */
+export const choiceAfter = (picked: string, now: string, shops: readonly ShopRow[]): ShopChoice => (picked === EVERY_SHOP ? choiceOfShop(now, true, shops) : choiceOfShop(picked, false, shops));
+
+/** What is said once they have chosen. */
+export const chosenWords = ({ across, name }: ShopChoice): string => (across ? 'Now showing all shops' : `Now in ${name ?? 'another shop'}`);
+
+/**
+ * The chosen shop was taken from them, or it was closed: they are back in their home shop, and are told once. Null while it is still theirs, and while
+ * it is not known which are. The server leaves a shop that is not theirs out of account, so nothing goes to a wrong one meanwhile.
+ */
+export function afterLostShop(user: Person, choice: ShopChoice | null): { choice: ShopChoice; words: string } | null {
+  if (!choice?.shopId || !user?.shops || has(user.shops, choice.shopId)) return null;
+  const now = homeShop(user, user.shops) || soleShop(user.shops);
+  const next = choiceOfShop(now, choice.across || !now, user.shops);
+  const gone = `You can’t work in ${choice.name ?? 'the shop you had chosen'} any more.`;
+  if (!now) return { choice: next, words: `${gone} You see all your shops now.` };
+  return { choice: next, words: `${gone} ${next.across ? `New documents go to ${next.name}` : `Now in ${next.name}`}.` };
+}
+
+/** A shop in a form that they may not act in any more. Not while it is not known which are theirs. */
+export const isLostShop = (shops: readonly ShopRow[], shopId: string): boolean => shopId !== '' && shops.length > 0 && !has(shops, shopId);
+
+/**
+ * Another shop for a form that makes something new, or null while it keeps its own. It keeps that one also when the person works in another shop by now:
+ * a draft is about the shop it was begun in. But the only shop there is always takes its place, a form with nothing in it goes along, and a
+ * shop they may not act in any more is taken out, so that they choose another.
+ */
+export function shopForForm({ shops, working, before, current, isFresh, isFixed }: {
+  shops: readonly ShopRow[];
+  /** The shop that new documents start with, now and when the form was drawn last. */
+  working: string;
+  before: string;
+  current: string;
+  /** Nothing is in the form yet. */
+  isFresh: boolean;
+  /** It cannot be changed now, or the shop is that of something in the form, such as the customer. */
+  isFixed: boolean;
+}): string | null {
+  const only = soleShop(shops);
+  if (only) return current === only ? null : only;
+  if (isFixed || shops.length === 0) return null;
+  if (isFresh && current === before && current !== working) return working;
+  return isLostShop(shops, current) ? '' : null;
+}

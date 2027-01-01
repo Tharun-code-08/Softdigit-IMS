@@ -8,7 +8,7 @@ import { Screen } from '@/components/ui';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { usePurchaseOrderList, type PurchaseOrder } from '@/hooks/use-purchase-orders';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate, formatMoney } from '@/lib/format';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
 import { hasPermission } from '@/lib/permissions';
@@ -28,9 +28,9 @@ export default function PurchaseOrdersScreen() {
   const user = useAuthStore((s) => s.user);
   const isReadOnly = useReadOnlyPlan();
   const canCreate = !isReadOnly && hasPermission(user, 'purchase_order:create');
-  const { listShopId } = useShopScope();
+  const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
-  const list = usePurchaseOrderList({ shopId: listShopId, lifecycle: asked.status, search: asked.search });
+  const list = usePurchaseOrderList({ shopId: shop.shopId, lifecycle: asked.status, search: asked.search });
 
   return (
     <PermissionGate permission="purchase_order:read">
@@ -42,12 +42,13 @@ export default function PurchaseOrdersScreen() {
           search={{ value: asked.search, placeholder: 'Search PO number or supplier', onSearch: (search) => change({ search }) }}
           empty={{ icon: 'document-text-outline', title: 'No purchase orders yet', message: 'An order says what you want from a supplier. Goods are received against it.' }}
           add={canCreate ? { label: 'New PO', onPress: () => router.push('/purchase-orders/new' as Href) } : null}
+          shown={shop.shown}
           isFiltered={isFiltered}
           onShowAll={showAll}
           renderItem={(po) => (
             <OpenCard
               title={`${po.poNumber} · ${po.oneTimeSupplierName ? `${po.oneTimeSupplierName} (one-time)` : po.supplier}`}
-              about={`${formatDate(po.poDate)} · ${formatMoney(grossTotal(po), po.currency)}`}
+              about={[formatDate(po.poDate), formatMoney(grossTotal(po), po.currency), shop.nameOf(po.shopId, po.shop?.shopName)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('purchase-order', po.lifecycleStatus)]}
               hint="Opens the purchase order"
               onPress={() => router.push(`/purchase-orders/${po.id}` as Href)}

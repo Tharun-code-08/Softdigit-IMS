@@ -9,8 +9,7 @@ import { ShopChips } from '@/components/ShopChips';
 import { EmptyState, Screen, Subtitle } from '@/components/ui';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { postMaterialRequest, useRefreshMaterialRequests, type MaterialRequest } from '@/hooks/use-material-requests';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { emptyRequest, isEmptyRequest, PURPOSES, REQUEST_LINE_MARKS, requestBody, requestProblems, type RequestBody, type RequestForm } from '@/lib/material-request';
 import { useIsOnline } from '@/lib/network';
 import { hasAnyPermission } from '@/lib/permissions';
@@ -38,7 +37,7 @@ export default function NewMaterialRequestScreen() {
     lines: { lines: REQUEST_LINE_MARKS },
   });
   const { shopId, lines } = form.values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id }));
 
   if (!hasAnyPermission(user, 'shop:write', 'material_request:write')) {
     return (

@@ -34,7 +34,6 @@ const MOST: Record<string, Count> = {
   'app/notifications': { lists: 1 },
   'app/pos': { alerts: 9, shops: 3 },
   'app/reports': { lists: 4, shops: 4 },
-  'app/search': { lists: 1, shops: 1 },
   'app/settings': { alerts: 3 },
   'app/store-closing': { alerts: 3, states: 3, shops: 2 },
   'app/support': { lists: 2, states: 5 },
@@ -48,10 +47,8 @@ const MOST: Record<string, Count> = {
   'components/assistant/DraftCard': { states: 2 },
   'components/pos/ParkedSaleCard': { alerts: 1 },
   'hooks/use-assistant': { reads: 1 },
-  'hooks/use-customers': { reads: 1 },
   'hooks/use-invoices': { reads: 1 },
   'hooks/use-notifications': { reads: 1 },
-  'hooks/use-products': { reads: 1 },
   'hooks/use-suppliers': { reads: 1 },
 };
 

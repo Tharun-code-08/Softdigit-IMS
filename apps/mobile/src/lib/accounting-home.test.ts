@@ -6,8 +6,9 @@ const books = { cashAndBank: '1000.00', incomeMonthToDate: '500.00', expenseMont
 
 describe('Accounting home on the phone (mobile 2.1, M2)', () => {
   it('reads the overview, with missing parts as empty', () => {
-    expect(toOverview({ asOf: '2026-11-29', books })).toEqual({ asOf: '2026-11-29', receivables: null, payables: null, books });
-    expect(toOverview(null)).toEqual({ asOf: '', receivables: null, payables: null, books: null });
+    expect(toOverview({ asOf: '2026-11-29', books })).toEqual({ asOf: '2026-11-29', receivables: null, payables: null, books, stockValue: null });
+    expect(toOverview(null)).toEqual({ asOf: '', receivables: null, payables: null, books: null, stockValue: null });
+    expect(toOverview({ stockValue: '52000.50' }).stockValue).toBe('52000.50');
   });
 
   it('says counts and lateness in plain words', () => {
@@ -43,5 +44,7 @@ describe('Accounting home on the phone (mobile 2.1, M2)', () => {
   it('knows when there is nothing to show', () => {
     expect(isEmpty(toOverview({}))).toBe(true);
     expect(isEmpty(toOverview({ books }))).toBe(false);
+    // Somebody who sees reports and no money, in a shop without goods yet.
+    expect(isEmpty(toOverview({ stockValue: '0.00' }))).toBe(false);
   });
 });

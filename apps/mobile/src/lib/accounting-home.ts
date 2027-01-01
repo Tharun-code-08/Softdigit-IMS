@@ -15,11 +15,12 @@ export type Side = {
   mostOverdue: OverdueItem[];
 };
 export type Books = { cashAndBank: string; incomeMonthToDate: string; expenseMonthToDate: string; profitMonthToDate: string };
-export type FinanceOverview = { asOf: string; receivables: Side | null; payables: Side | null; books: Books | null };
+/** `stockValue`: what the goods in the shops cost; for who may see reports. Not from an older server. */
+export type FinanceOverview = { asOf: string; receivables: Side | null; payables: Side | null; books: Books | null; stockValue: string | null };
 
 export function toOverview(raw: unknown): FinanceOverview {
   const o = (raw ?? {}) as Partial<FinanceOverview>;
-  return { asOf: typeof o.asOf === 'string' ? o.asOf : '', receivables: o.receivables ?? null, payables: o.payables ?? null, books: o.books ?? null };
+  return { asOf: typeof o.asOf === 'string' ? o.asOf : '', receivables: o.receivables ?? null, payables: o.payables ?? null, books: o.books ?? null, stockValue: typeof o.stockValue === 'string' ? o.stockValue : null };
 }
 
 /** "3 bills" / "1 bill". */
@@ -61,5 +62,5 @@ export function showBooksSetupNote(books: Books | null, accountingUsable: boolea
 
 /** Nothing to show at all: every part is off for this person. */
 export function isEmpty(o: FinanceOverview): boolean {
-  return !o.receivables && !o.payables && !o.books;
+  return !o.receivables && !o.payables && !o.books && o.stockValue === null;
 }
