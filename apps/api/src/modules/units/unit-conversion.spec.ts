@@ -51,6 +51,14 @@ describe('unit conversion (B3.1b)', () => {
     expect([line.quantity, line.rate, line.lineValue].map(String)).toEqual(['0.25', '400', '100']);
   });
 
+  it('keeps four decimals of the quantity and the rate on the Guest house template', () => {
+    const entered = { quantity: 1234.5, uom: 'GMS', rate: 0.0046561 };
+    const four = convertLine({ ...kilos, fourDecimals: true }, entered, 'Line 1');
+    expect([four.quantity, four.rate, four.lineValue].map(String)).toEqual(['1.2345', '4.6578', '5.75']);
+    const standard = convertLine(kilos, entered, 'Line 1');
+    expect([standard.quantity, standard.rate].map(String)).toEqual(['1.235', '4.66']);
+  });
+
   it('gives sales lines the stock terms with an exact rate (B3.1c), so their amounts are as entered', () => {
     const box = stockTerms(pieces, { quantity: 1, uom: 'BOX', rate: 100 }, 'Line 1');
     expect(box.quantity.toString()).toBe('12');
@@ -72,6 +80,7 @@ describe('unit conversion (B3.1b)', () => {
     const db: any = {
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', uom: 'pcs', units: [{ factor: D(12), uom: { code: 'BOX', wholeNumber: true } }] }]) },
       uom: { findMany: jest.fn().mockResolvedValue([{ code: 'PCS' }]) },
+      companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const units = await loadProductUnits(db, 'c1', ['p1', 'p1']);
     expect(db.uom.findMany.mock.calls[0][0].where).toEqual({ companyId: 'c1', code: { in: ['PCS'] }, wholeNumber: true });
@@ -84,6 +93,7 @@ describe('unit conversion (B3.1b)', () => {
     const db: any = {
       product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', uom: 'pcs', units: [{ factor: D(12), uom: { code: 'BOX', wholeNumber: true } }] }]) },
       uom: { findMany: jest.fn().mockResolvedValue([{ code: 'PCS' }]) },
+      companySetting: { findUnique: jest.fn().mockResolvedValue(null) },
     };
     const { items, entries } = await toStockLines(db, 'c1', [
       { productId: 'p1', quantity: 1, uom: 'BOX', unitPrice: 100 },

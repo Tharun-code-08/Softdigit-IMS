@@ -48,8 +48,9 @@ export type ReturnRequest = {
 
 export type Allocation = { requestIndex: number; giItemId: string; giNumber: string; productId: string; quantity: number; issueType: string | null };
 
-const milli = (n: number): number => Math.round(n * 1000);
-const fromMilli = (m: number): number => m / 1000;
+/** Whole ten-thousandths, the smallest part of a quantity that is kept, so sums are exact. */
+const toParts = (n: number): number => Math.round(n * 10_000);
+const fromParts = (m: number): number => m / 10_000;
 
 /** "GI-12", "gi 00012" and "12" are the same issue as GI-00012; a number with a date in it ("GI-202605-00012") matches by its last part too. */
 export function sameIssueNumber(written: string, number: string): boolean {
@@ -69,7 +70,7 @@ export type AllocationResult = { allocations: Allocation[]; problems: Map<number
  */
 export function allocateReturn(requests: ReturnRequest[], outstanding: Map<string, OutstandingIssue[]>, label: (productId: string) => string): AllocationResult {
   const left = new Map<string, number>();
-  for (const issues of outstanding.values()) for (const i of issues) left.set(i.giItemId, milli(i.outstanding));
+  for (const issues of outstanding.values()) for (const i of issues) left.set(i.giItemId, toParts(i.outstanding));
   const allocations: Allocation[] = [];
   const problems = new Map<number, string>();
   requests.forEach((req, index) => {
@@ -86,9 +87,9 @@ export function allocateReturn(requests: ReturnRequest[], outstanding: Map<strin
       return;
     }
     const available = pool.reduce((sum, i) => sum + (left.get(i.giItemId) ?? 0), 0);
-    const wanted = milli(req.quantity);
+    const wanted = toParts(req.quantity);
     if (wanted > available) {
-      problems.set(index, `only ${fromMilli(available)} ${unit} of ${label(req.productId)} is still out${named ? ` on ${named}` : ''} (issued minus already returned), so ${req.quantity} ${unit} cannot come back`.replace(/\s+/g, ' '));
+      problems.set(index, `only ${fromParts(available)} ${unit} of ${label(req.productId)} is still out${named ? ` on ${named}` : ''} (issued minus already returned), so ${req.quantity} ${unit} cannot come back`.replace(/\s+/g, ' '));
       return;
     }
     let remaining = wanted;
@@ -98,7 +99,7 @@ export function allocateReturn(requests: ReturnRequest[], outstanding: Map<strin
       if (take <= 0) continue;
       left.set(issue.giItemId, (left.get(issue.giItemId) ?? 0) - take);
       remaining -= take;
-      allocations.push({ requestIndex: index, giItemId: issue.giItemId, giNumber: issue.giNumber, productId: req.productId, quantity: fromMilli(take), issueType: issue.issueType });
+      allocations.push({ requestIndex: index, giItemId: issue.giItemId, giNumber: issue.giNumber, productId: req.productId, quantity: fromParts(take), issueType: issue.issueType });
     }
   });
   return { allocations, problems };
