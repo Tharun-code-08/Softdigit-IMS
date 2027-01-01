@@ -10,7 +10,7 @@ import type { Typed } from '../forms/form-content';
 import { hashOf } from '../forms/public-forms.service';
 import { LeadsService } from '../leads/leads.service';
 import { inWords, type Connector, type Keys } from './connector';
-import { FIRST_MS, LEAST_GAP_MS, readKeys, storedKeys } from './marketplace-fetcher.service';
+import { LEAST_GAP_MS, readKeys, storedKeys } from './marketplace-fetcher.service';
 import type { ConnectMarketplaceDto } from './marketplaces.dto';
 import { MARKETPLACES, marketplaceOf } from './registry';
 

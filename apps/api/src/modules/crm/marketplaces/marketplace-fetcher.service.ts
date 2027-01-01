@@ -12,14 +12,14 @@ import { marketplaceOf } from './registry';
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 /** How far back a new connection reads: enough to see that it works, and nothing that was dealt with long ago. */
-export const FIRST_MS = DAY;
+const FIRST_MS = DAY;
 /** IndiaMART gives at most 7 days in one call. What is older after a long pause is not fetched. */
 const MOST_BACK_MS = 7 * DAY - 10 * MINUTE;
 /** New leads of one connection in one run. */
 const MOST_ROWS = 500;
 const WAIT_MINUTES = 30;
 const MOST_WAIT_MINUTES = 60;
-const AT_ONCE = 5;
+const AT_ONCE = 10;
 /** No marketplace is asked twice within this, whoever presses what. IndiaMART refuses a second call in 5 minutes. */
 export const LEAST_GAP_MS = 5.5 * MINUTE;
 
