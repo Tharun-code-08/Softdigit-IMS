@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
@@ -6,7 +6,7 @@ import { RequirePermission } from '../../../common/decorators/require-permission
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
 import { DealQuotationsService } from './deal-quotations.service';
-import { ChangeDealDto, CreateDealDto, DealFilterDto, DealListDto, GiveDealDto, MoveDealDto, QuoteDealDto } from './deals.dto';
+import { ChangeDealDto, CreateDealDto, DealContactDto, DealFilterDto, DealListDto, GiveDealDto, MoveDealDto, QuoteDealDto } from './deals.dto';
 import { DealsService } from './deals.service';
 
 const uuid = new ParseUUIDPipe();
@@ -86,5 +86,18 @@ export class DealsController {
   @HttpCode(200)
   give(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { ownerId }: GiveDealDto) {
     return this.deals.give(user, id, ownerId);
+  }
+
+  /** What a person of the customer has to say in the deal. Also for its main contact. */
+  @RequirePermission('crm_lead:write')
+  @Put('deals/:id/contacts/:contactId')
+  setContact(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Param('contactId', uuid) contactId: string, @Body() { role }: DealContactDto) {
+    return this.deals.setContact(user, id, contactId, role);
+  }
+
+  @RequirePermission('crm_lead:write')
+  @Delete('deals/:id/contacts/:contactId')
+  removeContact(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Param('contactId', uuid) contactId: string) {
+    return this.deals.removeContact(user, id, contactId);
   }
 }

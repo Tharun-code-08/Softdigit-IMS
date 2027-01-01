@@ -28,11 +28,14 @@ export function shownSetup(setup: CrmSetup, hidden: Hidden): CrmSetup {
   return { ...setup, fields: setup.fields.filter((one) => !hidden.has(one.key)), questions: setup.questions.filter((one) => !hidden.has(one.key)), automations: [], hidden: [] };
 }
 
-/** A history line's list of changed fields, without the names of the hidden ones. */
+/** A history line's changed fields and their values, without the hidden ones. */
 export function shownChanges<T>(data: T, hidden: Hidden): T {
-  const fields = (data as { fields?: unknown } | null)?.fields;
+  const { fields, changes } = (data ?? {}) as { fields?: unknown; changes?: unknown };
   if (hidden.size === 0 || typeof fields !== 'string') return data;
-  return { ...data, fields: fields.split(', ').filter((key) => !hidden.has(key)).join(', ') };
+  return {
+    ...data, fields: fields.split(', ').filter((key) => !hidden.has(key)).join(', '),
+    ...(Array.isArray(changes) ? { changes: changes.filter((one: { field: string }) => !hidden.has(one.field)) } : {}),
+  };
 }
 
 /** Nobody writes into a field they may not see. */

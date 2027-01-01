@@ -4,7 +4,7 @@ import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Mock } from 'vitest';
 import { useAuthStore } from '@/store/authStore';
-import type { CustomerParts, Deal, DealDetail, Lead, LeadDetail, OrganisationDetail, PersonDetail, Setup } from './types';
+import type { CustomerParts, Deal, DealDetail, Lead, LeadDetail, OrganisationDetail, PersonDetail, Setup, Task } from './types';
 
 /** Made-up answers of the CRM API for the tests of its pages, and the frame they are shown in. */
 
@@ -81,6 +81,7 @@ export const dealDetail = (more: Partial<DealDetail> = {}): DealDetail => ({
   ...deal(),
   items: [{ id: 'i-1', productId: 'p-chair', name: 'Office chair', quantity: '20', price: '1500' }],
   events: [{ id: 'e-1', type: 'CREATED', stageName: 'New', stageKind: 'OPEN', fromStageKey: null, chance: 10, data: {}, actor: 'Priya S', createdAt: '2026-12-29T04:00:00.000Z' }],
+  people: [],
   quotations: [],
   approval: null,
   ...more,
@@ -109,10 +110,20 @@ export function signIn({ role = 'SALES', permissions = SALES_RIGHTS, shops = [SH
   } as never);
 }
 
+export const task = (more: Partial<Task> = {}): Task => ({
+  id: 't-cards', title: 'Collect visiting cards', note: null, dueAt: '2026-12-29T11:30:00.000Z', repeat: 'NONE', doneAt: null, createdAt: '2026-12-28T04:42:00.000Z',
+  assignee: { id: ME, name: 'Priya S' }, createdBy: { id: ME, name: 'Priya S' }, shop: SHOP, about: null, mayDelete: true, ...more,
+});
+
+/** What the cards on a page ask for besides the page itself. A test that is about them answers them itself. */
+const BESIDES: [RegExp, unknown][] = [[/^\/crm\/tasks$/, page([])], [/^\/crm\/shops\/[^/]+\/staff$/, []], [/^\/crm\/deals\/[^/]+\/comments$/, []]];
+
 type Answers = Record<string, unknown>;
 /** Makes a mocked `api.get` answer by address; a function gets the query, an Error is thrown, and an unknown address fails. */
 export function answerGet(get: Mock, answers: Answers) {
   get.mockImplementation(async (url: string, options?: { params?: Record<string, unknown> }) => {
+    const beside = url in answers ? undefined : BESIDES.find(([address]) => address.test(url));
+    if (beside) return { data: { success: true, data: beside[1] } };
     if (!(url in answers)) throw new Error(`no answer for ${url}`);
     const answer = typeof answers[url] === 'function' ? (answers[url] as (params: Record<string, unknown>) => unknown)(options?.params ?? {}) : answers[url];
     if (answer instanceof Error) throw answer;

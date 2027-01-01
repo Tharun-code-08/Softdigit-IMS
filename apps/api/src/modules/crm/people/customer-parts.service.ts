@@ -45,7 +45,7 @@ export class CustomerPartsService {
 
     const [leads, deals, chats, quotations, orders, complaints, care, money] = await Promise.all([
       this.leadsOf({ AND: [visibleLeads(scope), { contactId }] }),
-      setup.features.deals ? this.dealsOf({ AND: [visibleDeals(scope), { contactId }] }) : null,
+      setup.features.deals ? this.dealsOf({ AND: [visibleDeals(scope), { OR: [{ contactId }, { contacts: { some: { contactId } } }] }] }) : null,
       setup.features.inbox && inPerson ? this.chatsOf({ AND: [visiblePeriods(scope), { contactId }] }) : null,
       seesSales && (await on('sales-quotations')) ? this.quotationsOf(customers) : null,
       seesSales && (await on('sales')) ? this.ordersOf(customers) : null,

@@ -8,9 +8,10 @@ import { CareController } from '../src/modules/crm/care/care.controller';
 import { CrmController } from '../src/modules/crm/crm.controller';
 import { SavedReportsController } from '../src/modules/crm/report-builder/saved-reports.controller';
 import { InsightsController } from '../src/modules/crm/insights/insights.controller';
+import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
-import { LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
+import { DealCommentsController, LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
@@ -102,6 +103,9 @@ const BATCH_ROUTES = ['DELETE deals/:id', 'DELETE leads/:id', 'GET bin', 'POST d
 /** People and companies (#1171): seen through their leads and deals, or by whoever added them. Tested in crm-people. */
 const PEOPLE_ROUTES = ['GET duplicates', 'GET organisations/:id', 'GET people/:id', 'PATCH organisations/:id', 'PATCH people/:id', 'POST duplicates/not-same', 'POST organisations', 'POST organisations/merge', 'POST people'];
 
+/** Tasks (#1171): one's own, those one gave, and all of a shop for who sees its leads. Tested in crm-tasks. */
+const TASK_ROUTES = ['DELETE tasks/:id', 'GET shops/:id/staff', 'GET tasks', 'PATCH tasks/:id', 'POST tasks'];
+
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
 
@@ -138,6 +142,9 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(CampaignsController).sort()).toEqual(CAMPAIGN_ROUTES);
     expect(routesOf(CareController).sort()).toEqual(CARE_ROUTES);
     expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
+    expect(routesOf(TasksController).sort()).toEqual(TASK_ROUTES);
+    // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.
+    expect(routesOf(DealCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
     // Figures of one shop, for whoever manages it. Tested in crm-insights.
     expect(routesOf(InsightsController)).toEqual(['GET /']);

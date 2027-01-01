@@ -1,9 +1,10 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { CrmStageKind, CrmStatusKind, MembershipStatus, Prisma, type CrmDeal, type CrmDealItem } from '@prisma/client';
+import { CrmStageKind, CrmStatusKind, MembershipStatus, Prisma, type CrmDeal, type CrmDealItem, type CrmDealRole } from '@prisma/client';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { type CrmScope, managesShop, visibleDeals } from '../access/crm-access';
+import { type CrmScope, managesShop, visibleContacts, visibleDeals } from '../access/crm-access';
+import { changesOf } from '../leads/changes';
 import { LeadsService } from '../leads/leads.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { addDealEvent } from './deal-events';
@@ -19,6 +20,8 @@ type Work = (tx: Tx, deal: CrmDeal, opened: Opened) => Promise<void>;
 
 /** Cards shown in one column; the column's count and sum are of all its deals. */
 const MOST_CARDS = 50;
+/** People with a role in one deal. */
+const MOST_PEOPLE = 20;
 
 export const DEAL_ROW = {
   owner: { select: { id: true, name: true, email: true } },
@@ -101,13 +104,14 @@ export class DealsService {
 
   async get(user: RequestUser, id: string) {
     const { scope } = await this.leads.open(user);
-    const row = await this.prisma.crmDeal.findFirst({ where: { AND: [visibleDeals(scope), { id }] }, include: { ...DEAL_ROW, items: { orderBy: { position: 'asc' } }, events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } });
+    const row = await this.prisma.crmDeal.findFirst({ where: { AND: [visibleDeals(scope), { id }] }, include: { ...DEAL_ROW, items: { orderBy: { position: 'asc' } }, contacts: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], include: { contact: { select: { id: true, name: true, phone: true } } } }, events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } });
     if (!row) throw notFound();
     const actors = await this.prisma.user.findMany({ where: { id: { in: row.events.flatMap((one) => one.actorId ?? []) } }, select: { id: true, name: true, email: true } });
     const who = new Map(actors.map((one) => [one.id, one.name ?? one.email]));
     return {
       ...dealJson(row),
       items: await this.withStock(user, row.shopId, row.items),
+      people: row.contacts.map(({ role, contact }) => ({ ...contact, role, main: contact.id === row.contactId })),
       quotations: await quotationsOfDeal(this.prisma, row),
       approval: await this.approvals.waiting(user, row),
       events: row.events.map((one) => ({ id: one.id, type: one.type, stageName: one.stageName, stageKind: one.stageKind, fromStageKey: one.fromStageKey, chance: one.chance, data: one.data, actor: one.actorId ? (who.get(one.actorId) ?? null) : null, createdAt: one.createdAt })),
@@ -145,12 +149,17 @@ export class DealsService {
   async change(user: RequestUser, id: string, dto: ChangeDealDto) {
     await this.locked(user, id, async (tx, deal, { scope, setup }) => {
       const data: Prisma.CrmDealUncheckedUpdateInput = {};
+      const was: Record<string, unknown> = { title: deal.title, expectedOn: deal.expectedOn, value: deal.value };
+      const now: Record<string, unknown> = {};
       if (dto.title !== undefined) data.title = dto.title;
       if (dto.expectedOn !== undefined) data.expectedOn = dto.expectedOn ? new Date(dto.expectedOn) : null;
       if (dto.value !== undefined) data.value = dto.value;
       if (dto.items) {
         const items = await this.lines(tx, scope.companyId, dto.items);
-        const before = sumOf((await tx.crmDealItem.findMany({ where: { dealId: id } })).map((one) => ({ quantity: Number(one.quantity), price: one.price === null ? null : Number(one.price) })));
+        const old = await tx.crmDealItem.findMany({ where: { dealId: id }, orderBy: { position: 'asc' } });
+        was.items = linesText(old);
+        now.items = linesText(items);
+        const before = sumOf(old.map((one) => ({ quantity: Number(one.quantity), price: one.price === null ? null : Number(one.price) })));
         await tx.crmDealItem.deleteMany({ where: { dealId: id } });
         await tx.crmDealItem.createMany({ data: items.map((one) => ({ ...one, companyId: scope.companyId, dealId: id })) });
         // The products go on saying what it is worth only while the worth was their sum; an agreed figure stays.
@@ -160,7 +169,8 @@ export class DealsService {
       }
       const changed = await tx.crmDeal.update({ where: { id: deal.id }, data });
       const fields = Object.keys(dto).filter((key) => dto[key as keyof ChangeDealDto] !== undefined);
-      if (fields.length > 0) await addDealEvent(tx, setup, changed, 'CHANGED', user.id, { data: { fields: fields.join(', ') } });
+      for (const key of ['title', 'expectedOn', 'value'] as const) if (data[key] !== undefined) now[key] = changed[key];
+      if (fields.length > 0) await addDealEvent(tx, setup, changed, 'CHANGED', user.id, { data: { fields: fields.join(', '), changes: changesOf(was, now) } });
     });
     return this.get(user, id);
   }
@@ -197,9 +207,32 @@ export class DealsService {
       if (colleagues && !managesShop(scope, deal.shopId)) throw new ForbiddenException('Only a manager takes a deal away');
       if (ownerId) await this.leads.assertAssignable(scope, deal.shopId, ownerId);
       const given = await tx.crmDeal.update({ where: { id }, data: { ownerId } });
-      const owner = ownerId ? await tx.user.findUnique({ where: { id: ownerId }, select: { name: true, email: true } }) : null;
-      await addDealEvent(tx, setup, given, 'CHANGED', scope.userId, { data: { owner: owner ? (owner.name ?? owner.email) : null } });
+      const nameOf = async (id: string | null) => { const one = id ? await tx.user.findUnique({ where: { id }, select: { name: true, email: true } }) : null; return one ? (one.name ?? one.email) : null; };
+      await addDealEvent(tx, setup, given, 'CHANGED', scope.userId, { data: { owner: await nameOf(ownerId), ownerFrom: await nameOf(deal.ownerId) } });
     });
+  }
+
+  async setContact(user: RequestUser, id: string, contactId: string, role: CrmDealRole) {
+    await this.locked(user, id, async (tx, deal, { scope, setup }) => {
+      const contact = await tx.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { id: contactId, shopId: deal.shopId }] }, select: { name: true } });
+      if (!contact) throw new NotFoundException('Person not found');
+      const known = await tx.crmDealContact.findUnique({ where: { dealId_contactId: { dealId: id, contactId } } });
+      if (known?.role === role) return;
+      if (!known && (await tx.crmDealContact.count({ where: { dealId: id } })) >= MOST_PEOPLE) throw new BadRequestException(`A deal has at most ${MOST_PEOPLE} people`);
+      await tx.crmDealContact.upsert({ where: { dealId_contactId: { dealId: id, contactId } }, create: { companyId: deal.companyId, dealId: id, contactId, role }, update: { role } });
+      await addDealEvent(tx, setup, deal, 'CHANGED', user.id, { data: { person: contact.name, role } });
+    });
+    return this.get(user, id);
+  }
+
+  async removeContact(user: RequestUser, id: string, contactId: string) {
+    await this.locked(user, id, async (tx, deal, { setup }) => {
+      const known = await tx.crmDealContact.findUnique({ where: { dealId_contactId: { dealId: id, contactId } }, include: { contact: { select: { name: true } } } });
+      if (!known) return;
+      await tx.crmDealContact.delete({ where: { id: known.id } });
+      await addDealEvent(tx, setup, deal, 'CHANGED', user.id, { data: { person: known.contact.name, role: null } });
+    });
+    return this.get(user, id);
   }
 
   // ── inside ────────────────────────────────────────────────────────────────
@@ -258,6 +291,9 @@ export class DealsService {
   }
 
 }
+
+/** The products in one line, for the history. */
+const linesText = (items: { name: string; quantity: unknown }[]): string => items.map((one) => `${one.name} × ${Number(one.quantity)}`).join(', ');
 
 /** What the products come to, when every one has a price. */
 function sumOf(items: { quantity: number; price: number | null }[]): Prisma.Decimal | null {

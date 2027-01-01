@@ -94,11 +94,13 @@ describe('Calendar', () => {
         month: params.month, timeZone: 'Asia/Kolkata',
         followUps: params.month === '2026-12' ? [{ id: 'f-1', leadId: 'l-1', day: '2026-12-30', dueAt: '2026-12-30T05:00:00.000Z', done: false, name: 'Meena', note: 'Send photos', owner: 'Priya' }] : [],
         deals: params.month === '2026-12' ? [{ id: 'd-1', day: '2026-12-31', title: 'Ravi chairs', value: '7000', owner: 'Priya' }] : [],
+        tasks: params.month === '2026-12' ? [{ id: 't-1', day: '2026-12-30', title: 'Print the price list', done: true, owner: 'Priya' }] : [],
       }),
     });
     show('/crm/calendar', { '/crm/calendar': <CrmCalendarPage /> });
     expect(await screen.findByRole('link', { name: 'Call Meena' })).toHaveAttribute('href', '/crm/leads/l-1');
     expect(screen.getByRole('link', { name: /Ravi chairs/ })).toHaveAttribute('href', '/crm/deals/d-1');
+    expect(screen.getByRole('link', { name: 'Print the price list' })).toHaveAttribute('href', '/crm/my-day?view=tasks');
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(await screen.findByText('Nothing is planned in this month.')).toBeInTheDocument();
     expect(screen.getByText('January 2027')).toBeInTheDocument();

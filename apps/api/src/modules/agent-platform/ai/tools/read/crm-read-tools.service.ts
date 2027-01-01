@@ -3,6 +3,7 @@ import { ModuleAccessService } from '@/common/config/module-access.service';
 import type { RequestUser } from '@/common/types/request-user';
 import { requireCompanyId } from '@/common/utils/shop-scope';
 import { ActivitiesService } from '@/modules/crm/activities/activities.service';
+import { TasksService } from '@/modules/crm/tasks/tasks.service';
 import { DealsService } from '@/modules/crm/deals/deals.service';
 import { LeadsService, type leadJson } from '@/modules/crm/leads/leads.service';
 import { REPORT_KEYS } from '@/modules/crm/reports/report-keys';
@@ -33,6 +34,7 @@ export class CrmReadToolsService implements OnModuleInit {
     private readonly activities: ActivitiesService,
     private readonly deals: DealsService,
     private readonly reports: CrmReportsService,
+    private readonly tasks: TasksService,
   ) {}
 
   /** The CRM is on for the company, and leads are not kept from the assistant. */
@@ -167,13 +169,14 @@ export class CrmReadToolsService implements OnModuleInit {
 
     this.register({
       name: 'my_follow_ups',
-      description: 'What the person asking has to do with their own leads: follow-ups that are late, those for today, and new leads nobody has called yet.',
+      description: 'What the person asking has to do: follow-ups of their own leads that are late and those for today, new leads nobody has called yet, and their own tasks that are late or for today.',
       inputSchema: { type: 'object', properties: {} },
       handler: async (ctx) => {
         const { user, setup } = await this.start(ctx.user);
-        const day = await this.activities.myDay(user);
+        const [day, tasks] = await Promise.all([this.activities.myDay(user), this.tasks.ofToday(user)]);
+        const work = (list: typeof tasks.today) => list.map((one) => ({ title: one.title, dueAt: one.dueAt, about: one.about?.name ?? null }));
         const due = (list: typeof day.today) => list.map((one) => ({ ...row(one, setup), followUp: one.followUp?.body ?? null }));
-        return fitForModel({ counts: { late: day.overdue.length, today: day.today.length, notCalledYet: day.fresh.length }, late: due(day.overdue), today: due(day.today), notCalledYet: day.fresh.map((one) => row(one, setup)) });
+        return fitForModel({ counts: { late: day.overdue.length, today: day.today.length, notCalledYet: day.fresh.length, tasksLate: tasks.overdue.length, tasksToday: tasks.today.length }, late: due(day.overdue), today: due(day.today), tasksLate: work(tasks.overdue), tasksToday: work(tasks.today), notCalledYet: day.fresh.map((one) => row(one, setup)) });
       },
     });
   }

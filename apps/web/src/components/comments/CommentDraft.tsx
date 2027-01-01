@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { FilePicker } from '@/components/shared/file-picker';
 import { Button } from '@/components/ui/button';
 import { X } from '@/components/ui/icons';
@@ -13,14 +13,26 @@ export function CommentDraft({
   value,
   onChange,
   disabled,
+  people,
 }: {
   value: CommentDraftValue;
   onChange: (value: CommentDraftValue) => void;
   disabled?: boolean;
+  /** Who can be told with an @. */
+  people?: { id: string; name: string }[];
 }) {
   const [refused, setRefused] = useState<string[]>([]);
+  const field = useRef<HTMLTextAreaElement>(null);
   // A changed draft is a new comment to the server, so an edit is never taken for a repeat of the earlier send.
   const change = (next: Partial<CommentDraftValue>) => onChange({ ...value, ...next, key: newKey() });
+
+  // What follows an @ at the end of the text, while a name is being typed.
+  const asked = people?.length ? /(?:^|\s)@([^@\n]{0,30})$/.exec(value.body)?.[1].toLowerCase() : undefined;
+  const found = asked === undefined ? [] : people!.filter((one) => one.name.toLowerCase().includes(asked)).slice(0, 5);
+  const tell = (one: { id: string; name: string }) => {
+    change({ body: `${value.body.slice(0, value.body.lastIndexOf('@'))}@${one.name} `, mentions: [...(value.mentions ?? []).filter((other) => other.id !== one.id), one] });
+    field.current?.focus();
+  };
 
   const add = (chosen: File[]) => {
     const problems: string[] = [];
@@ -40,12 +52,22 @@ export function CommentDraft({
   return (
     <fieldset disabled={disabled} className="m-0 min-w-0 space-y-2 border-0 p-0">
       <Textarea
+        ref={field}
         aria-label="Comment"
-        placeholder="Write a comment"
+        placeholder={people?.length ? 'Write a comment. Type @ to tell a colleague' : 'Write a comment'}
         maxLength={2000}
         value={value.body}
         onChange={(event) => change({ body: event.target.value })}
       />
+      {found.length > 0 && (
+        <div role="group" aria-label="Tell a colleague" className="flex flex-wrap gap-2">
+          {found.map((one) => (
+            <Button key={one.id} type="button" variant="outline" size="sm" onClick={() => tell(one)}>
+              {one.name}
+            </Button>
+          ))}
+        </div>
+      )}
       {value.files.length > 0 && (
         <ul className="space-y-1">
           {value.files.map(({ key, file }) => (

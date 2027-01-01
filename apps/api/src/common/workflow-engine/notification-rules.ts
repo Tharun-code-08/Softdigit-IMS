@@ -83,6 +83,48 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       deepLink: `/crm/leads/${uuid(p.leadId)}`,
     }),
   },
+  'crm.task-due': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.CRM_TASK,
+      priority: NotificationPriority.HIGH,
+      title: `To do: ${str(p.title, 'a task')}`,
+      message: str(p.note, 'It is due now.'),
+      referenceType: 'crm_task',
+      referenceId: uuid(p.taskId),
+      deepLink: '/crm/my-day?view=tasks',
+    }),
+  },
+  'crm.task-given': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.CRM_TASK,
+      priority: NotificationPriority.NORMAL,
+      title: `${str(p.by, 'A colleague')} gave you a task`,
+      message: str(p.title, 'A new task.'),
+      referenceType: 'crm_task',
+      referenceId: uuid(p.taskId),
+      deepLink: '/crm/my-day?view=tasks',
+    }),
+  },
+  'crm.mentioned': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => {
+      const deal = uuid(p.dealId);
+      return {
+        alertType: AlertType.CRM_MENTION,
+        priority: NotificationPriority.NORMAL,
+        title: `${str(p.by, 'A colleague')} named you: ${str(p.name, deal ? 'a deal' : 'a lead')}`,
+        message: str(p.text, 'Have a look at the comment.'),
+        referenceType: deal ? 'crm_deal' : 'crm_lead',
+        referenceId: deal ?? uuid(p.leadId),
+        deepLink: deal ? `/crm/deals/${deal}` : `/crm/leads/${uuid(p.leadId)}`,
+      };
+    },
+  },
   'crm.automation-notice': {
     module: NotificationModule.CRM,
     recipient: { kind: 'payloadUser', field: 'userId' },

@@ -5,7 +5,7 @@ import { apiData } from '@/lib/api-data';
 import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
-  Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BatchResult, BinOf, BinRow, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Duplicate, DuplicatesOf, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
+  Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BatchResult, BinOf, BinRow, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Duplicate, DuplicatesOf, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, DealRole, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportResult, Lead,
   LeadChanges, LeadDetail, LeadFilters, LeadQuotation, ManyDeals, ManyLeads, MyDay, Named, NewLead, OrganisationDetail, OrganisationInput, OrganisationRow, Page, Permission, PersonDetail, PersonInput, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
 } from './types';
 
@@ -80,10 +80,10 @@ export function useDashboard(enabled = true) {
   return useQuery({ queryKey: key('dashboard'), queryFn: () => get<Dashboard>('/crm/dashboard'), enabled });
 }
 
-export function usePeople(q: string, page: number) {
+export function usePeople(q: string, page: number, enabled = true) {
   const key = useCrmKey();
   const params = { ...(q ? { q } : {}), page, limit: 25 };
-  return useQuery({ queryKey: key('people', params), queryFn: () => get<Page<PersonRow>>('/crm/people', params), placeholderData: keepPreviousData });
+  return useQuery({ queryKey: key('people', params), queryFn: () => get<Page<PersonRow>>('/crm/people', params), placeholderData: keepPreviousData, enabled });
 }
 
 export function useOrganisations(q: string, page: number, enabled = true) {
@@ -188,7 +188,7 @@ export const isGivenAway = (answer: unknown): answer is GivenAway => (answer as 
 const isLead = (answer: unknown): answer is LeadDetail => Array.isArray((answer as LeadDetail | null)?.timeline);
 
 /** What work on leads does not change. */
-const STEADY: ReadonlySet<unknown> = new Set(['setup', 'shop-people', 'products']);
+const STEADY: ReadonlySet<unknown> = new Set(['setup', 'shop-people', 'staff', 'products']);
 
 /** Puts a saved lead in place, and asks again for the lists that count it. A lead given away is not asked for again: it would be refused. */
 function settle(qc: QueryClient, key: (...parts: Key) => Key, answer: unknown) {
@@ -199,7 +199,7 @@ function settle(qc: QueryClient, key: (...parts: Key) => Key, answer: unknown) {
   void qc.invalidateQueries({ queryKey: key(), predicate: ({ queryKey }) => !STEADY.has(queryKey[2]) && !(queryKey[2] === 'lead' && queryKey[3] === known) });
 }
 
-function useWrite<I, O>(send: (input: I) => Promise<O>, alsoStale: string[] = []) {
+export function useWrite<I, O>(send: (input: I) => Promise<O>, alsoStale: string[] = []) {
   const qc = useQueryClient();
   const key = useCrmKey();
   return useMutation({
@@ -219,6 +219,8 @@ export const useCreateDeal = (leadId: string) => useWrite((deal: DealInput) => p
 export const useChangeDeal = (id: string) => useWrite((changes: DealInput) => patch<DealDetail>(`/crm/deals/${id}`, changes));
 export const useMoveDeal = () => useWrite(({ id, ...to }: DealMove) => post<DealDetail>(`/crm/deals/${id}/stage`, to));
 export const useGiveDeal = () => useWrite(({ id, ownerId }: { id: string; ownerId: string | null }) => post<DealDetail | GivenAway>(`/crm/deals/${id}/owner`, { ownerId }));
+/** What a person has to say in a deal; null takes them off it. */
+export const useSetDealPerson = (id: string) => useWrite(async ({ contactId, role }: { contactId: string; role: DealRole | null }) => (role ? apiData<DealDetail>(await api.put(`/crm/deals/${id}/contacts/${contactId}`, { role })) : remove<DealDetail>(`/crm/deals/${id}/contacts/${contactId}`)));
 export const useQuoteDeal = (id: string) => useWrite(() => post<{ id: string; number: string; total: string | null }>(`/crm/deals/${id}/quotations`, {}), ['sales-quotations']);
 export const useSendDealQuotation = (id: string) =>
   useWrite((quotationId: string) => post<{ id: string; status: string; emailDelivery: { to: string } | null; whatsappDelivery?: { to: string } | null }>(`/crm/deals/${id}/quotations/${quotationId}/send`), ['sales-quotations']);

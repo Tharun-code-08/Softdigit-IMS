@@ -28,6 +28,8 @@ import { ScoreCard } from '@/features/crm/lead/ScoreCard';
 import { StatusDialog } from '@/features/crm/lead/StatusDialog';
 import { StatusLine } from '@/features/crm/lead/StatusLine';
 import { WorkCard, type WorkTab } from '@/features/crm/lead/WorkCard';
+import { TasksCard } from '@/features/crm/tasks/Tasks';
+import { useStaff } from '@/features/crm/tasks/hooks';
 import type { LeadDetail, Setup } from '@/features/crm/types';
 import { dayText } from '@/features/crm/when';
 import { companyLine, sourceName, statusName, telLink } from '@/features/crm/words';
@@ -97,6 +99,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
 
   const converted = lead.statusKind === 'CONVERTED';
   const on = setup?.document.features;
+  const staff = useStaff(lead.shop?.id ?? null, on?.comments === true);
   const mayQuote = access.quote && lead.shop !== null && on?.quotations === true;
   const mayConvert = access.convert && lead.shop !== null && !converted;
   const warning = callWarning(lead);
@@ -118,7 +121,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
     deals: on?.deals ? <LeadDeals lead={lead} setup={setup} mayWrite={access.write} /> : null,
     quotations: on?.quotations ? <Quotations leadId={lead.id} mayQuote={access.quote} /> : null,
     automations: on?.automations ? <AutomationsCard leadId={lead.id} setup={setup} mayWrite={access.write} /> : null,
-    comments: on?.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/leads" recordId={lead.id} /></Card> : null,
+    comments: on?.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/leads" recordId={lead.id} people={staff.data} /></Card> : null,
     others: lead.otherLeads.length > 0 ? (
       <Panel title="Other leads of this person">
         <ul className="space-y-2 text-sm">
@@ -163,6 +166,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
           <div className="min-w-0 space-y-4">
             <NextFollowUp lead={lead} mayWrite={access.write} />
             {access.write ? <WorkCard lead={lead} tab={tab} onTab={setTab} /> : null}
+            <TasksCard of={{ leadId: lead.id }} shopId={lead.shop?.id ?? null} />
             <History lead={lead} setup={setup} mayWrite={access.write} />
           </div>
           <div className="min-w-0 space-y-4">

@@ -13,7 +13,8 @@ export type RecordKind =
   | 'sales-quotations'
   | 'sales-orders'
   | 'delivery-notes'
-  | 'crm/leads';
+  | 'crm/leads'
+  | 'crm/deals';
 
 export type CommentFile = {
   id: string;
@@ -36,7 +37,7 @@ export type RecordComment = {
   files: CommentFile[];
 };
 
-export type NewComment = { key: string; body: string; files: { key: string; name: string; size: number }[] };
+export type NewComment = { key: string; body: string; files: { key: string; name: string; size: number }[]; mentions?: string[] };
 
 /** An upload may take far longer than an ordinary request. */
 const UPLOAD_TIMEOUT_MS = 120_000;

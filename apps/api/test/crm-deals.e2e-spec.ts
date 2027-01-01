@@ -17,6 +17,8 @@ const ONE: Record<string, { path: (ids: Json) => string; body?: Json }> = {
   'PATCH deals/:id': { path: (ids) => `/crm/deals/${ids.dealId}`, body: { title: 'Mine now' } },
   'POST deals/:id/stage': { path: (ids) => `/crm/deals/${ids.dealId}/stage`, body: { stageKey: 'won' } },
   'POST deals/:id/owner': { path: (ids) => `/crm/deals/${ids.dealId}/owner`, body: { ownerId: null } },
+  'PUT deals/:id/contacts/:contactId': { path: (ids) => `/crm/deals/${ids.dealId}/contacts/${NEVER}`, body: { role: 'PAYS' } },
+  'DELETE deals/:id/contacts/:contactId': { path: (ids) => `/crm/deals/${ids.dealId}/contacts/${NEVER}` },
   'POST deals/:id/quotations': { path: (ids) => `/crm/deals/${ids.dealId}/quotations`, body: {} },
   'POST deals/:id/quotations/:quotationId/send': { path: (ids) => `/crm/deals/${ids.dealId}/quotations/${NEVER}/send`, body: {} },
 };
@@ -45,7 +47,7 @@ describe('CRM deals (e2e)', () => {
   const column = async (as: string, key: string) => (await crm.call(as, 'get', '/crm/deals/board', 200)).stages.find((one: Json) => one.key === key);
 
   it('knows every route of the deals', () => {
-    const verbs = { [RequestMethod.GET]: 'GET', [RequestMethod.POST]: 'POST', [RequestMethod.PATCH]: 'PATCH' } as Record<number, string>;
+    const verbs = { [RequestMethod.GET]: 'GET', [RequestMethod.POST]: 'POST', [RequestMethod.PATCH]: 'PATCH', [RequestMethod.PUT]: 'PUT', [RequestMethod.DELETE]: 'DELETE' } as Record<number, string>;
     const proto = DealsController.prototype as unknown as Record<string, object>;
     const routes = Object.getOwnPropertyNames(proto).filter((name) => name !== 'constructor' && Reflect.hasMetadata(PATH_METADATA, proto[name])).map((name) => `${verbs[Reflect.getMetadata(METHOD_METADATA, proto[name])]} ${Reflect.getMetadata(PATH_METADATA, proto[name])}`);
     expect(routes.sort()).toEqual([...Object.keys(ONE), ...Object.keys(LISTS)].sort());
