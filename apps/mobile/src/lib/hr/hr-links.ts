@@ -1,7 +1,7 @@
 import { DAY, ID, MONTH, PERSON_AND_DAY } from '@/lib/hr/address';
 import { HR_APPROVAL_KINDS } from '@/lib/hr/approval-counts';
 import { GROUP_NAMES } from '@/lib/hr/attendance-day';
-import { DUE_KINDS } from '@/lib/hr/due-text';
+import { DUE_ID, DUE_KINDS } from '@/lib/hr/due-text';
 import { HR_HISTORY_KINDS } from '@/lib/hr/history-types';
 import { OPEN_KINDS } from '@/lib/hr/month-types';
 import { NOTICE_STATES } from '@/lib/hr/notice-types';
@@ -30,8 +30,6 @@ const typedIn = (ask: Ask, name: string) => {
   const typed = ask(name, TYPED);
   return typed && encodeURIComponent(typed);
 };
-/** What the company owes for a month, a half-year or a year, such as PF-2027-01. */
-const DUE = /^[A-Z]{2,20}-20\d\d-(0[1-9]|1[0-2])$/;
 /** The salary register and the cost by shop are one page here. Their period is in months. */
 const payReportRoute = (report: PayReport) => (ask: Ask) =>
   withQuery('/hr/pay-report', { report, from: ask('from', MONTH), to: ask('to', MONTH), shop: ask('shop', ID), search: typedIn(ask, 'search') });
@@ -113,7 +111,7 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/payroll\/changes$/, route: () => '/hr/pay-changes' },
   { address: /^\/hr\/advances$/, route: (ask) => only('/hr/pay-advance', { id: ask('open', ID) }) ?? withQuery('/hr/pay-advances', { show: ask('show', ['all']) }) },
   // Payroll: the setup, the dues and the reports.
-  { address: /^\/hr\/statutory$/, route: (ask) => only('/hr/pay-due', { id: ask('open', DUE) }) ?? withQuery('/hr/pay-dues', { kind: ask('kind', Object.keys(DUE_KINDS)) }) },
+  { address: /^\/hr\/statutory$/, route: (ask) => only('/hr/pay-due', { id: ask('open', DUE_ID) }) ?? withQuery('/hr/pay-dues', { kind: ask('kind', Object.keys(DUE_KINDS)) }) },
   { address: /^\/hr\/reports\/salary-register$/, route: payReportRoute('salary-register') },
   { address: /^\/hr\/reports\/cost-by-shop$/, route: payReportRoute('cost-by-shop') },
   { address: /^\/hr\/payroll\/components$/, route: () => '/hr/pay-parts' },
@@ -147,13 +145,6 @@ export const NOT_BUILT: ReadonlySet<string> = new Set([
   '/hr/pay-advances',
   '/hr/pay-advance',
   // The setup, the dues and the reports.
-  '/hr/pay-dues',
-  '/hr/pay-due',
-  '/hr/pay-report',
-  '/hr/pay-parts',
-  '/hr/pay-setup',
-  '/hr/pay-opening',
-  '/hr/pay-opening-import',
 ]);
 
 /** The tabs of a record are pages of their own here. Any other tab is the record itself, as on the website. */

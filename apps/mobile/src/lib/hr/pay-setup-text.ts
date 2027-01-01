@@ -2,11 +2,12 @@ import { addMonths, formatMonth, monthsBetween } from '@/lib/hr/dates';
 
 /** What the setup of payroll lets somebody choose, from the website's features/hr/payroll/setup/setup-text. */
 
+export type PlaceKind = 'TOWN' | 'CHENNAI' | 'VILLAGE';
 /** The places for professional tax. */
-export const PLACE_KINDS = [
-  { value: 'TOWN', title: 'Town or city' },
-  { value: 'CHENNAI', title: 'Chennai' },
-  { value: 'VILLAGE', title: 'Village' },
+export const PLACE_KINDS: { value: PlaceKind; title: string; body: string }[] = [
+  { value: 'TOWN', title: 'Town or city', body: 'With a corporation, a municipality or a town panchayat.' },
+  { value: 'CHENNAI', title: 'Chennai', body: 'Greater Chennai Corporation.' },
+  { value: 'VILLAGE', title: 'Village', body: 'With a village panchayat.' },
 ];
 
 /** The new payroll can start with this month at the earliest, and at most 12 months ahead. The server has the same limits. */
