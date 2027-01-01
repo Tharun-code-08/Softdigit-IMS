@@ -30,6 +30,7 @@ import {
   type SessionClient,
 } from '../../common/auth/app-session';
 import { ACCESS_ENDED_NO_HR, signInEnded, type SignInEnd } from '../../common/auth/hr-app-refusals';
+import type { SecondStep } from '../../common/auth/second-step';
 import { DEFAULT_REFRESH_EXPIRES, webSessionTtlMs } from '../../common/auth/session-cookie';
 import {
   idleTimeoutHoursFor,

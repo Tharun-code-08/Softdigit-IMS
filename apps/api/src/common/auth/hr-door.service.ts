@@ -40,7 +40,7 @@ export function hrDoorRefusal(state: Exclude<HrDoorState, 'OPEN'>) {
 
 /** For a step that depends on what is sent, such as changing a bank account. HrDoorGuard has worked out whether a code is needed. */
 export function assertHrCode(user: Pick<RequestUser, 'hrCodeNeeded'>): void {
-  if (user.hrCodeNeeded) throw hrRefusal('HR_CODE_REQUIRED', 'This step needs your code again. Open HR on the website and type it there.');
+  if (user.hrCodeNeeded) throw hrRefusal('HR_CODE_REQUIRED', 'This step needs your code again. Open HR and type it there.');
 }
 
 /**
@@ -50,7 +50,8 @@ export function assertHrCode(user: Pick<RequestUser, 'hrCodeNeeded'>): void {
  * else passes freely. Steps marked @RequireHrCode still ask for a code, and it counts for the sign-in it was typed in.
  *
  * The phone app of the business passes the same door, and its sign-in must also say what its two-step check was passed
- * with: a phone stays signed in for months. The HR app has no HR pages.
+ * with: a phone stays signed in for months. The HR app has no HR pages. A mobile number and a code to the same number
+ * prove one thing, so that sign-in does not open HR, and does not set up another way to sign in (mayAddWayIn).
  */
 @Injectable()
 export class HrDoor {
@@ -112,10 +113,17 @@ export class HrDoor {
       // Two-step set up inside this sign-in proves nothing about who opened it.
       if (session.user.mfaEnrolledAt && session.createdAt < session.user.mfaEnrolledAt) return closed('SIGN_IN_AGAIN');
       if (user.appDeviceId && !session.secondStep) return closed('SIGN_IN_AGAIN');
-      if (user.appDeviceId && session.secondStep === 'same_phone') return closed('OTHER_SIGN_IN_REQUIRED');
+      if (session.secondStep === 'same_phone') return closed('OTHER_SIGN_IN_REQUIRED');
       const codeUntil = session.hrCodeAt ? new Date(session.hrCodeAt.getTime() + CODE_MS) : null;
       return { state: 'OPEN', codeUntil: codeUntil && codeUntil.getTime() > now ? codeUntil : null };
     });
+  }
+
+  /** Whether this sign-in may add another way to prove who the person is, such as an authenticator app, backup codes or Google. */
+  async mayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<boolean> {
+    if (!user.sessionId) return true;
+    const session = await TenantContext.runWithSystemAccess(() => this.prisma.session.findFirst({ where: { id: user.sessionId, userId: user.id }, select: { secondStep: true } }));
+    return session?.secondStep !== 'same_phone' || !(await this.isNeededBy(user.id));
   }
 
   /** A code was typed now: steps that need a fresh one go through. */

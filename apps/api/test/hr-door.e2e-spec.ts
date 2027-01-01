@@ -260,6 +260,15 @@ describe('HR pages: two-step and fresh code (e2e)', () => {
     expect(await call(samePhone, 'get', '/employees', 403)).toMatchObject({ code: 'HR_NEEDS_OTHER_SIGN_IN' });
     expect(await confirm(samePhone, 403, { code: MOBILE_CODE })).toMatchObject({ code: 'HR_NEEDS_OTHER_SIGN_IN' });
     await call(samePhone, 'get', '/products', 200);
+    // Nor does that sign-in set up the stronger way by itself.
+    expect(await call(samePhone, 'post', '/auth/mfa/settings/enroll/start', 403, {})).toMatchObject({ code: 'SIGN_IN_OTHER_WAY' });
+    await call(open, 'post', '/auth/mfa/settings/enroll/start', 400, {});
+    // The same when the last step leaves out which app it is.
+    await prisma.phoneVerification.updateMany({ data: { sentAt: minutesAgo(2) }, where: { userId: owner.user.id } });
+    const again = onPhone();
+    const { ticket: second } = await send('/phone/start', again, { phone: phoneE164 });
+    const unnamed = await secondStep({}, await send('/phone/verify', again, { ticket: second, code: MOBILE_CODE }));
+    expect(await call(unnamed, 'get', '/employees', 403)).toMatchObject({ code: 'HR_NEEDS_OTHER_SIGN_IN' });
 
     // A sign-in from before, which names no second step, and the HR app.
     const older = await signInQuietly(owner.user.id, { client: 'mobile-app', deviceId: 'device-door-older' });

@@ -122,7 +122,7 @@ describe('a step that needs a fresh code', () => {
 });
 
 describe('a request the door refuses', () => {
-  it.each([['HR_SIGN_IN_AGAIN', 'SIGN_IN_AGAIN'], ['HR_TWO_STEP_REQUIRED', 'TWO_STEP_REQUIRED'], ['HR_NEEDS_OWN_PASSWORD', 'OWN_PASSWORD_REQUIRED'], ['HR_NEEDS_NEW_TWO_STEP', 'NEW_TWO_STEP_REQUIRED'], ['HR_NEEDS_EMAIL', 'EMAIL_REQUIRED'], ['HR_WEBSITE_ONLY', 'WEBSITE_ONLY']])('does not wait after %s, which no code can help', async (code, state) => {
+  it.each([['HR_SIGN_IN_AGAIN', 'SIGN_IN_AGAIN'], ['HR_TWO_STEP_REQUIRED', 'TWO_STEP_REQUIRED'], ['HR_NEEDS_OWN_PASSWORD', 'OWN_PASSWORD_REQUIRED'], ['HR_NEEDS_NEW_TWO_STEP', 'NEW_TWO_STEP_REQUIRED'], ['HR_NEEDS_EMAIL', 'EMAIL_REQUIRED'], ['HR_NEEDS_OTHER_SIGN_IN', 'OTHER_SIGN_IN_REQUIRED'], ['HR_WEBSITE_ONLY', 'WEBSITE_ONLY']])('does not wait after %s, which no code can help', async (code, state) => {
     refusal = { status: 403, code };
     await expect(api.get('/employees')).rejects.toMatchObject({ response: { status: 403 } });
     expect(stateOfDoor()).toBe(state);

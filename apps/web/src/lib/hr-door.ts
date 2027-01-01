@@ -5,7 +5,7 @@ import { create } from 'zustand';
  * page: the API client reports refusals here, and the HR pages (features/hr/door) show what to do.
  */
 export type HrClosedState =
-  | 'SIGN_IN_AGAIN' | 'TWO_STEP_REQUIRED' | 'OWN_PASSWORD_REQUIRED' | 'NEW_TWO_STEP_REQUIRED' | 'EMAIL_REQUIRED' | 'WEBSITE_ONLY';
+  | 'SIGN_IN_AGAIN' | 'TWO_STEP_REQUIRED' | 'OWN_PASSWORD_REQUIRED' | 'NEW_TWO_STEP_REQUIRED' | 'EMAIL_REQUIRED' | 'OTHER_SIGN_IN_REQUIRED' | 'WEBSITE_ONLY';
 export type HrCodeMethod = 'totp' | 'sms';
 export type HrCodeChannel = 'sms' | 'whatsapp';
 
@@ -48,6 +48,7 @@ const CLOSED_BY: Record<string, HrClosedState> = {
   HR_NEEDS_OWN_PASSWORD: 'OWN_PASSWORD_REQUIRED',
   HR_NEEDS_NEW_TWO_STEP: 'NEW_TWO_STEP_REQUIRED',
   HR_NEEDS_EMAIL: 'EMAIL_REQUIRED',
+  HR_NEEDS_OTHER_SIGN_IN: 'OTHER_SIGN_IN_REQUIRED',
   HR_WEBSITE_ONLY: 'WEBSITE_ONLY',
 };
 const CODE_REQUIRED = 'HR_CODE_REQUIRED';

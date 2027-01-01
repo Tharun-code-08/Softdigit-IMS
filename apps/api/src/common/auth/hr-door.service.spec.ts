@@ -95,6 +95,10 @@ describe('HrDoor', () => {
         expect(await there.look(onPhone)).toMatchObject({ state: 'OTHER_SIGN_IN_REQUIRED', codeUntil: null });
       });
 
+      it('asks for that on the website too: the sign-in says it, whatever app finished it', async () => {
+        expect(await door({ client: null, secondStep: 'same_phone' }).door.look(user())).toMatchObject({ state: 'OTHER_SIGN_IN_REQUIRED' });
+      });
+
       it('asks for everything the website asks for', async () => {
         const session = (login: object) => ({ client: 'mobile-app', secondStep: 'app', user: { ...OWN_LOGIN, ...login } });
         const hr = user({ appDeviceId: 'phone-1', role: RoleName.STAFF, isHr: true });
@@ -114,6 +118,12 @@ describe('HrDoor', () => {
         await expect(door(session).door.look(person)).rejects.toMatchObject({ status: 401 });
       },
     );
+
+    it.each([['same_phone', true, false], ['same_phone', false, true], ['phone', true, true], [null, true, true]])('adds another way to sign in after %s, with HR %s: %s', async (secondStep, isNeeded, may) => {
+      const { door: there } = door({ secondStep });
+      jest.spyOn(there, 'isNeededBy').mockResolvedValue(isNeeded);
+      expect(await there.mayAddWayIn(user())).toBe(may);
+    });
 
     it('says until when a fresh code counts', async () => {
       expect(await door({ hrCodeAt: minutesAgo(4) }).door.look(user())).toMatchObject({ codeUntil: minutesAgo(-1) });

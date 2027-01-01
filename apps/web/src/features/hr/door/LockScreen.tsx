@@ -58,6 +58,11 @@ const SCREENS: Record<HrClosedState, Screen> = {
     title: 'Your login has no email address',
     text: 'HR needs one. Ask the Owner to add your email address to your login, then open HR again.',
   },
+  OTHER_SIGN_IN_REQUIRED: {
+    title: 'Sign in another way',
+    text: 'To open HR, sign in with your email and password or with Google.',
+    signOut: true,
+  },
   WEBSITE_ONLY: {
     title: 'HR works on the website',
     text: 'This sign-in is one of the phone app. Open the website in the browser and sign in there.',

@@ -100,6 +100,13 @@ export class MfaService {
     if (!account.phoneE164) assertStepUp(this.config, headers, user);
   }
 
+  /** Before an authenticator app, new backup codes or Google are added: see HrDoor.mayAddWayIn. */
+  async assertMayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<void> {
+    if (this.hrDoor && !(await this.hrDoor.mayAddWayIn(user))) {
+      throw new ForbiddenException({ code: 'SIGN_IN_OTHER_WAY', message: 'You signed in with your mobile number. To change this, sign in with your email and password or with Google first.' });
+    }
+  }
+
   /** Some roles keep two-step on, and so does whoever sees salaries. Turning it off to set it up anew may be the way there. */
   async whyItStaysOn(userId: string, roleName: RoleName, sessionId?: string): Promise<string | null> {
     if (await this.hrDoor?.mayRenewTwoStep(userId, sessionId)) return null;
