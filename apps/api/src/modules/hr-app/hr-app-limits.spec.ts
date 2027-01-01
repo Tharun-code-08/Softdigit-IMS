@@ -150,7 +150,8 @@ describe('how often one internet address may call the HR app', () => {
   it('the business app has the same higher limit for these steps, counted apart from the HR app and from the rest', async () => {
     const steps = [['code', 'codeInBusinessApp', 'codeElsewhere', 5], ['signIn', 'signInInBusinessApp', 'signInElsewhere', 10], ['emailCode', 'emailCodeInBusinessApp', 'emailCodeElsewhere', 10]] as const;
     for (const [inHrApp, inBusinessApp, elsewhere, others] of steps) {
-      expect([inBusinessApp, await refused(inBusinessApp, 60), await refused(inBusinessApp, 1), await refused(inHrApp, 60), await refused(elsewhere, others)]).toEqual([inBusinessApp, 0, 1, 0, 0]);
+      // 30 from the HR app: each step also has the general limit of 120 a minute for one address, whoever asks.
+      expect([inBusinessApp, await refused(inBusinessApp, 60), await refused(inBusinessApp, 1), await refused(inHrApp, 30), await refused(elsewhere, others)]).toEqual([inBusinessApp, 0, 1, 0, 0]);
     }
     expect([await refused('signUpCodeInBusinessApp', 60), await refused('signUpCodeInBusinessApp', 1)]).toEqual([0, 1]);
     expect([await refused('signUpCodeElsewhere', 5), await refused('signUpCodeElsewhere', 1)]).toEqual([0, 1]);
