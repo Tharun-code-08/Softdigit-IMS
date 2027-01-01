@@ -2,6 +2,7 @@ import { StyleSheet } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { BillAgeing } from '@/components/BillAgeing';
 import { BooksGate } from '@/components/BooksGate';
+import { OfEveryShop } from '@/components/BooksReport';
 import { FigureRow } from '@/components/FigureRow';
 import { FilterChips } from '@/components/FilterChips';
 import { HeadedList } from '@/components/kit/HeadedList';
@@ -55,6 +56,7 @@ function BooksAgeing() {
         head={
           <>
             <FilterChips options={CHIPS} value={side} onChange={(next) => change({ side: next })} />
+            <OfEveryShop />
             {report ? (
               <Section title={isCustomers ? 'Customers owe you' : 'You owe suppliers'}>
                 <FigureRow label="Total" value={money(report.totals.net)} isMain />

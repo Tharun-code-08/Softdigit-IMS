@@ -33,7 +33,7 @@ export default function EwayBillScreen() {
   const { id = '', shop = '' } = useLocalSearchParams<{ id: string; shop?: string }>();
   const user = useAuthStore((s) => s.user);
   const queryClient = useQueryClient();
-  const named = ID.test(shop) ? shop : undefined;
+  const named = ID.test(shop) ? shop : null;
   const query = useEwayBill(id, named);
   const bill = query.data;
   const refreshBills = useRefreshEwayBills();

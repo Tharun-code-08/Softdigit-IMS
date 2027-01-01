@@ -149,7 +149,7 @@ function StoreDays({ shopId, today, query, day, opening, onShop, onDay, onHold }
           <>
             {day ? <DayFacts day={day} /> : null}
             {mayStart ? <StartToday shopId={shopId} today={today} days={days} form={opening} onStarted={refresh} /> : day ? null : <Section><Words>No store day has been started today.</Words></Section>}
-            {summary.data ? <Sales title={date === today ? 'Today’s sales' : `Sales on ${formatDate(date)}`} {...summary.data} /> : null}
+            {summary.data ? <Sales title={date === today ? 'All bills of today' : `All bills of ${formatDate(date)}`} {...summary.data} /> : null}
             {others.length > 0 ? <SectionHeader title="Other days" /> : null}
             {others.map((other) => (
               <OpenCard
@@ -224,13 +224,17 @@ function DayFacts({ day }: { day: Closing }) {
   );
 }
 
-/** The sales of the day and the money taken, for whoever sees reports. */
+/**
+ * The bills of the shop on that day and the money taken, for whoever sees reports. They are more than the sales of the till, which has a list of its own
+ * by that name: also what was billed in Accounting.
+ */
 function Sales({ title, sales, takings, handedBack }: { title: string } & Pick<DaySummary, 'sales' | 'takings' | 'handedBack'>) {
   return (
     <Section title={title}>
-      <DetailField label="Sales" value={`${sales.invoices} · ${amountText(sales.total)}`} />
+      <Words tone="muted">From the till and from Accounting.</Words>
+      <DetailField label={`Bills (${sales.invoices})`} value={amountText(sales.total)} />
       {sales.creditNotes ? <DetailField label="Credit given" value={amountText(sales.credited)} /> : null}
-      <DetailField label="Net" value={amountText(sales.net)} />
+      <DetailField label="Net sales" value={amountText(sales.net)} />
       {Object.entries(takings.byMethod).map(([method, amount]) => <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={amountText(amount)} />)}
       {Object.entries(handedBack?.byMethod ?? {}).map(([method, amount]) => <DetailField key={method} label={`Handed back by ${methodLabel(method)}`} value={amountText(amount)} />)}
     </Section>

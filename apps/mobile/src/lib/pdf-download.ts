@@ -4,11 +4,10 @@ import { api, refreshSessionOnce } from '@/api/client';
 import { clientIdentityHeaders } from '@/lib/auth/client-identity';
 import { isAuthRefusal, needsFreshToken, safeFileName } from '@/lib/pdf-rules';
 import { describeError, serverWords } from '@/lib/errors';
+import { inShop } from '@/lib/in-shop';
 import { PaperError } from '@/lib/kit/hand-over';
 import { useAuthStore } from '@/store/authStore';
 import { currentAppLockHeader } from '@/store/lockStore';
-
-const inShop = (shopId?: string): Record<string, string> => (shopId ? { 'X-Shop-Id': shopId } : {});
 
 /** Downloads a PDF and opens the share sheet. */
 export async function downloadAndSharePdf(url: string, filename: string): Promise<void> {
@@ -23,9 +22,10 @@ export async function downloadAndSharePdf(url: string, filename: string): Promis
  * Downloads a PDF to the phone and answers where it is. The file goes straight to disk, outside the
  * API client, so this does the client's sign-in work itself (mobile P15): the phone's own headers, a
  * refresh first when the access token has (nearly) run out, and one retry after a refresh when the
- * server still refuses the sign-in. `shopId`: that of the document, where the server looks for it only there.
+ * server still refuses the sign-in. `shopId`: that of the document, where the server looks for it only there. Null: it
+ * hangs on no shop, and is asked for as from the one that the person belongs to.
  */
-export async function downloadPdfFile(url: string, filename: string, shopId?: string): Promise<string> {
+export async function downloadPdfFile(url: string, filename: string, shopId: string | null = null): Promise<string> {
   const baseURL = api.defaults.baseURL ?? '';
   const fullUrl = url.startsWith('http') ? url : `${baseURL}${url}`;
   const destination = new File(Paths.cache, safeFileName(filename));
@@ -55,9 +55,10 @@ export async function downloadPdfFile(url: string, filename: string, shopId?: st
 
 /**
  * A refused download says only its status code. Asking the API client for the same address gets
- * the server's own words (a plan that doesn't include it, a missing permission) to show instead.
+ * the server's own words (a plan that doesn't include it, a missing permission) to show instead. It is asked
+ * about the same shop, or the answer would be about another document.
  */
-async function explain(url: string, original: unknown, shopId?: string): Promise<Error> {
+async function explain(url: string, original: unknown, shopId: string | null): Promise<Error> {
   try {
     await api.get(url, { responseType: 'arraybuffer', headers: inShop(shopId) });
   } catch (err) {

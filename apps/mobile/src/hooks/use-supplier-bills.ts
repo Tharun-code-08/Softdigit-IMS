@@ -8,7 +8,7 @@ import { billToPay } from '@/lib/documents/bill-lines';
 import type { BillOwed, ExpenseBillBody, ReceiptBillBody } from '@/lib/documents/supplier-bill-form';
 import { unwrapData } from '@/lib/envelope';
 import { num } from '@/lib/fetch-page';
-import { grKeys } from '@/lib/query-keys';
+import { grKeys, MONEY_FIGURES } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 export { billSupplierName, billToPay } from '@/lib/documents/bill-lines';
 
@@ -160,6 +160,6 @@ export const voidSupplierBill = (id: string, reason: string, headers: Record<str
 export function useRefreshSupplierBills(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [supplierBillKeys.lists(), grKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [supplierBillKeys.lists(), grKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

@@ -8,6 +8,8 @@ describe('Approvals on the phone', () => {
     for (const type of APPROVAL_TYPES) expect(approvalLabel(type)).not.toMatch(/_/);
     expect(approvalLabel('JOURNAL_ENTRY')).toBe('Journal entry');
     expect(approvalLabel('INVOICE_DUNNING')).toBe('Payment reminder');
+    // As the menus call them: "Price quotes" and "Deals".
+    expect([approvalLabel('SALES_QUOTATION'), approvalLabel('CRM_DEAL')]).toEqual(['Price quote', 'Deal']);
     expect(approvalLabel('SOMETHING_NEW_LATER')).toBe('Something new later');
   });
 

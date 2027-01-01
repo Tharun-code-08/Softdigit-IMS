@@ -55,6 +55,17 @@ export function savedRoute(kind: string, id: string): string | null {
   return base && /^[A-Za-z0-9-]{1,64}$/.test(id) ? `${base}/${id}` : null;
 }
 
+/**
+ * The page of what the server holds under the key of a form. `own`: where the form goes after a save. It can say more about the same page, such as the
+ * shop in which the server looks for an e-way bill. What was saved can be of another kind than the form makes: then it does not count.
+ */
+export function foundRoute(found: { kind: string; id: string } | null, own?: (id: string) => unknown): string | null {
+  const page = found && savedRoute(found.kind, found.id);
+  if (!page) return null;
+  const said = own?.(found.id);
+  return typeof said === 'string' && (said === page || said.startsWith(`${page}?`)) ? said : page;
+}
+
 export type SaveCheck = { saved: true; kind: SaveKind; id: string } | { saved: false };
 
 /** Reads the server's answer to "was this key saved?"; throws when it is not an answer to that. */

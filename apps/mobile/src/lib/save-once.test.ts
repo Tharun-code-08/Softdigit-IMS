@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { NotSentError } from './errors';
+import { ewayRoute } from './eway-bill';
 import {
   classifySaveError,
+  foundRoute,
   idempotencyHeaders,
   readCheck,
   RESEND_FOR_MS,
@@ -362,5 +364,17 @@ describe('keys and answers', () => {
     expect(savedRoute('payment', 'p1')).toBe('/payments/p1');
     expect(savedRoute('customer-refund', 'r1')).toBeNull();
     expect(savedRoute('invoice', '../x')).toBeNull();
+  });
+
+  it('opens what was saved where the form would have gone, such as an e-way bill in its own shop', () => {
+    const own = (id: string) => ewayRoute({ id, shopId: 's-town' });
+    expect(foundRoute({ kind: 'eway-bill', id: 'e1' }, own)).toBe('/eway-bills/e1?shop=s-town');
+    // A window goes nowhere after a save.
+    expect(foundRoute({ kind: 'eway-bill', id: 'e1' })).toBe('/eway-bills/e1');
+    // Under the key stands something of another kind.
+    expect(foundRoute({ kind: 'invoice', id: 'i1' }, own)).toBe('/invoices/i1');
+    expect(foundRoute({ kind: 'eway-bill', id: 'e1' }, () => '/eway-bills/e10')).toBe('/eway-bills/e1');
+    // Nothing, no page of its own on the phone, and no id.
+    expect([foundRoute(null, own), foundRoute({ kind: 'customer-refund', id: 'r1' }, own), foundRoute({ kind: 'eway-bill', id: '../x' }, own)]).toEqual([null, null, null]);
   });
 });

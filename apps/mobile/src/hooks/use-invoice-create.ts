@@ -4,7 +4,7 @@ import { api } from '@/api/client';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import type { BillBody } from '@/lib/documents/bill-form';
 import { unwrapData } from '@/lib/envelope';
-import { dashboardKeys, invoiceKeys, soKeys } from '@/lib/query-keys';
+import { closingKeys, dashboardKeys, invoiceKeys, MONEY_FIGURES, posKeys, searchKeys, soKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 
 /** POST /invoices/preview (mobile 2.4, A14): the invoice as the server would save it. */
@@ -25,10 +25,10 @@ export type SavedInvoice = { id: string; invoiceNumber: string };
 /** Saves the invoice; the key makes a retry return the invoice it already made. */
 export const postInvoice = async (body: BillBody, key: string): Promise<SavedInvoice> => unwrapData<SavedInvoice>((await api.post('/invoices', body, { headers: idempotencyHeaders(key) })).data);
 
-/** After a bill was made or voided: the lists, the figures that count what is owed, and what it was made of. The page of the bill reads itself. */
+/** After a bill was made or voided: the lists, the figures that count what is owed, the bills of the till and of the day, and what it was made of. The page of the bill reads itself. */
 export function useRefreshInvoices(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [invoiceKeys.lists(), ['finance-overview'], ['party-finance'], ['statement'], dashboardKeys.all, soKeys.all, ['delivery-notes']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [invoiceKeys.lists(), posKeys.all, closingKeys.all, ...MONEY_FIGURES, dashboardKeys.all, soKeys.all, ['delivery-notes'], searchKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

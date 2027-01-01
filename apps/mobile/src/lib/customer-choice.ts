@@ -2,7 +2,7 @@
  * A customer in a form's picker. The list answers each row's shop as `shopId` with `shop.shopName`
  * (no id inside `shop`), so both are put together here: choosing a customer then sets the shop.
  */
-import type { Customer } from '@/hooks/use-master-data';
+import type { Customer } from '@/hooks/use-customers';
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 

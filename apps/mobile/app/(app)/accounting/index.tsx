@@ -57,8 +57,8 @@ export default function AccountingHome() {
           <>
             {query.isError ? <StaleNotice onRetry={() => void query.refetch()} /> : null}
             {listed ? <Muted>{`These amounts are of all your shops together. The lists show ${listed} only.`}</Muted> : null}
-            {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} /> : null}
-            {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} /> : null}
+            {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} opens="customer bills" /> : null}
+            {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} opens="supplier bills" /> : null}
 
             {o.books ? (
               <Card style={styles.card}>
@@ -96,7 +96,7 @@ export default function AccountingHome() {
   );
 }
 
-function SideCard({ title, icon, side, money, settledLabel, route }: { title: string; icon: keyof typeof Ionicons.glyphMap; side: Side; money: (v: string | null) => string; settledLabel: string; route: string | null }) {
+function SideCard({ title, icon, side, money, settledLabel, route, opens }: { title: string; icon: keyof typeof Ionicons.glyphMap; side: Side; money: (v: string | null) => string; settledLabel: string; route: string | null; /** The list behind it, as its page is called. */ opens: string }) {
   const body = (
     <Card style={styles.card}>
       <View style={styles.cardHead}>
@@ -112,7 +112,7 @@ function SideCard({ title, icon, side, money, settledLabel, route }: { title: st
     </Card>
   );
   return route ? (
-    <Pressable onPress={() => router.push(route as Href)} accessibilityRole="button" accessibilityLabel={`${title}: ${money(side.open)}. Open customer bills`}>
+    <Pressable onPress={() => router.push(route as Href)} accessibilityRole="button" accessibilityLabel={`${title}: ${money(side.open)}. Open ${opens}`}>
       {body}
     </Pressable>
   ) : (

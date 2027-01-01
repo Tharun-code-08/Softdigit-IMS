@@ -3,8 +3,7 @@ import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { Link, router, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
-import { Button, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
-import { StatusBadge } from '@/components/StatusBadge';
+import { Badge, Button, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
 import { recentActivity } from '@/lib/activity';
 import { useDashboard } from '@/hooks/use-dashboard';
@@ -64,7 +63,7 @@ export default function TransactionsScreen() {
                   left={<IconCircle name={a.icon} tone="default" size={36} />}
                   title={a.title}
                   subtitle={a.subtitle}
-                  right={<StatusBadge status={a.status} />}
+                  right={<Badge {...a.status} />}
                 />
               </Link>
             ))}

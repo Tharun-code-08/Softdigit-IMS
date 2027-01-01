@@ -2,10 +2,12 @@ import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useLinkFilter } from '@/hooks/use-apps';
+import { useInFront } from '@/hooks/use-in-front';
 import { useServerCan } from '@/hooks/use-server-can';
 import type { PhoneAppId } from '@/lib/apps/manifest';
 import { readPage } from '@/lib/paged';
 import { queryClient } from '@/lib/query-client';
+import { searchKeys } from '@/lib/query-keys';
 import { isNetworkError, searchSavedProducts } from '@/lib/saved-products';
 import { FEWEST_LETTERS, kindsFor, mergeResults, productHit, searchParams, SHOWN_OF_EACH, type SearchGroup, type SearchHit, type SearchRules } from '@/lib/search-kinds';
 
@@ -47,12 +49,16 @@ export type GlobalSearch = {
   retry: () => void;
 };
 
-/** Looks through every kind at once, with a request for each. Those for an earlier text are called off. `shopId`: '' for every shop. */
+/**
+ * Looks through every kind at once, with a request for each. Those for an earlier text are called off, and those behind another page too: back in front
+ * it looks again for what is old by then. `shopId`: '' for every shop.
+ */
 export function useGlobalSearch({ kinds, search, shopId }: { kinds: readonly SearchRules[]; search: string; shopId: string }): GlobalSearch {
   const isAsked = search.length >= FEWEST_LETTERS;
   const answers = useQueries({
+    subscribed: useInFront(),
     queries: kinds.map((rules) => ({
-      queryKey: ['search', rules.kind, { search, shopId }],
+      queryKey: searchKeys.of(rules.kind, { search, shopId }),
       enabled: isAsked,
       retry: false,
       staleTime: FRESH_MS,

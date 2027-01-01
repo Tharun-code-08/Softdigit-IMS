@@ -40,18 +40,19 @@ export type ApprovalRequest = {
 
 export type ApprovalComment = { id: string; comment: string; createdAt: string; user?: { id: string; name: string } | null };
 
+/** One of each, as the menus of the phone call them. */
 const LABELS: Record<ApprovalType, string> = {
   INVOICE_DUNNING: 'Payment reminder',
   GOODS_RECEIPT: 'Goods receipt',
   PURCHASE_ORDER: 'Purchase order',
   RFQ: 'Request for quotation',
-  SALES_QUOTATION: 'Sales quotation',
+  SALES_QUOTATION: 'Price quote',
   WAREHOUSE_TRANSFER: 'Stock transfer',
   INVENTORY_ADJUSTMENT: 'Stock count',
   JOURNAL_ENTRY: 'Journal entry',
   PAYMENT_ENTRY: 'Payment entry',
   MATERIAL_REQUEST: 'Material request',
-  CRM_DEAL: 'Sales deal',
+  CRM_DEAL: 'Deal',
   CRM_AUTOMATION: 'Automation',
 };
 

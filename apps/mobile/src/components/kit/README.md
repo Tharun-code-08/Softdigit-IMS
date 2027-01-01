@@ -17,7 +17,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | An answer of another shape, or with sums over all its rows, such as a report | `read` of `usePagedList`, with `readReport` (`lib/report-page`) for the reports: the sums stand in `list.first`. `sizeParam: null` where the route refuses to be asked for a size |
 | A page with a head above its rows, such as a month | `HeadedList` |
 | What was said, drawn from its end, such as a chat of the CRM | `TalkList` |
-| The messages of a conversation | `Thread`, which goes down to the newest |
+| The messages of a conversation | `Thread`, which goes down to the newest, but not while somebody reads further up. `talk` says which conversation it is, and `written` what the person has sent last |
 | Search and filters in the address | `useListAddress` (`hooks/use-list-address`) with the rules of `lib/kit/address`. Give `ListPage` `part={JSON.stringify(asked)}`, and never a `key` of the filters: the keyboard would close at every search |
 | A row that opens its page, a wide table, chosen rows | `OpenCard`, `FoldedRow`, `ListBar` |
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |
@@ -112,7 +112,7 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 ```
 
 - The hook of a record reads it with `subscribed: useInFront(xKeys.detail(id))`, its own key (`hooks/use-in-front`): behind another page it is not asked for again until it is back in front. `usePagedList` does
-  so by itself. Where a form is drawn from a record that was read anew (`isAnew`), it stays subscribed.
+  so by itself, and a hook for anything else that a page reads does the same. Where a form is drawn from a record that was read anew (`isAnew`), it stays subscribed.
 - A step is not queued. Without a signal it is refused, and one is on its way at a time.
 - After a failure the record is read again. `stands` says what became of it: `done` as asked, `other` when it is over but not as asked, `open` when it is as before.
   Where something is typed, such as counted cash or serial numbers, it compares that and who did it (`submittedAs`, `closedAs`, `fulfilledWith`), or else a colleague's
@@ -171,7 +171,7 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
   figure, and never 0.
 - An answer that hangs on nothing but the shop of the request needs `shopKey` in its query key, or it would show under another shop. Where the server narrows such a list to one shop,
   `narrowedTo` names it for the page, and a record of it is read and changed with `X-Shop-Id` of its own shop (`hooks/use-eway-bills`).
-- A request about another shop than the one they work in names it itself (`lib/in-shop`), such as a document out of the queue, or a PDF by the `shopId` of its `Paper`. HR is about the whole
+- A request about another shop than the one they work in names it itself (`inShop` of `lib/in-shop`, with null where nothing says the shop), such as a document out of the queue, or a PDF by the `shopId` of its `Paper`. HR is about the whole
   company, and sends its changes as from the shop that the person belongs to (`hooks/use-hr-answers`).
 - Changing the shop goes only through `choose` of `useShopScope`, as the order of its steps matters (`lib/working-shop-move`): what is on its way is called off, the settings are lent, and
   everything is read anew once the pages are drawn for the new shop.
@@ -185,11 +185,12 @@ search, as at the till.
 
 1. **Layout:** `_layout.tsx` becomes `sectionLayout({ index, new, id })`.
 2. **Hooks of the record:** the list on `usePagedList`, and plain functions beside the query: `readX(id)`, `postX(body, key)` with `idempotencyHeaders`, one for each step that takes the headers, and
-   `useRefreshX` for the lists and figures that change with it. Carry `updatedAt` in the record.
+   `useRefreshX` for the lists and figures that change with it: with `...MONEY_FIGURES` where it changes what is owed or the books, and `reportKeys.all` where it changes the stock. The search is read again by
+   `useStep`, `useCreateForm` and `useEditForm`; what is saved in another way adds `searchKeys.all`. Carry `updatedAt` in the record.
 3. **List:** `ListPage` with `OpenCard`. Search and chips in the address, chips from `statusChips`, the shop from `useListShop`. A route that an older server sends as a whole gets `paged: useServerCan('document-search')`; one
    that always had pages keeps them, and only its search waits for that name.
 4. **Form:** its start, its problems by field and its body as pure functions with a test (`lib/documents/order-form`), then `useCreateForm`. Keep the name of the form, and add a `restore` or `shownFrom`
-   where the draft or the kept save had another shape. Take out `EarlierSavePanel`, the phone's own day (`localDateString`), `defaultShopId` and `isShopOnlyUser`.
+   where the draft or the kept save had another shape. Take out `EarlierSavePanel`, and the day and the shop that are worked out by hand.
 5. **Page:** `RecordPage`, with the rules in the file of its kind. Look at each against the server before it is used: a button is there only when the server would take it. Nothing compares a status in the page.
 6. **Questions and refusals:** no `Alert.alert`. A question names the thing ("Post receipt GR-118? Stock goes up."), and a refusal stands over the button.
 7. **Guards:** lower the line of the folder in `lib/kit/old-style.test.ts`, also for the shop that is read by hand, and take it out at 0.

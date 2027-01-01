@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addProductLine, freeLine, lineFromInvoice, lineProblems, orderItems, purchaseItems, saleItems, type SaleLineDraft } from './sale-lines';
-import { newDocumentKey, saveOutcome } from './save-outcome';
+import { addProductLine, freeLine, lineFromInvoice, lineProblems, orderItems, saleItems, type SaleLineDraft } from './sale-lines';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
 
@@ -75,29 +74,5 @@ describe('order lines', () => {
     expect(orderItems(lines)).toEqual({ items: [{ productId: 'p1', quantity: 1, unitPrice: 19.99, uom: 'PCS' }], problem: null });
     expect(orderItems([{ ...lines[0], unitPrice: '25', discount: '5' }]).items).toEqual([{ productId: 'p1', quantity: 1, unitPrice: 25, uom: 'PCS', discountAmount: 5 }]);
     expect(orderItems(addProductLine([], product)).problem).toBe('SKU-1 — Widget: enter the price.');
-  });
-});
-
-describe('purchase order lines', () => {
-  it('fills the purchase price, sends quantity and rate, and sums them before GST', () => {
-    const lines = addProductLine([], { ...product, sellingPrice: 20, purchasePrice: 12.5 }, 'purchase');
-    expect(lines[0].defaultPrice).toBe('12.5');
-    expect(purchaseItems([{ ...lines[0], quantity: '4' }])).toEqual({ items: [{ productId: 'p1', orderQty: 4, rate: 12.5, uom: 'PCS' }], estimate: 50, problem: null });
-    expect(purchaseItems([]).problem).toBe('Add at least one line.');
-  });
-});
-
-describe('save outcome', () => {
-  it('treats an answer of no as refused, and no answer or a server failure as unknown', () => {
-    expect(saveOutcome({ response: { status: 400 } })).toBe('refused');
-    expect(saveOutcome({ response: { status: 409 } })).toBe('refused');
-    expect(saveOutcome({ response: { status: 503 } })).toBe('unknown');
-    expect(saveOutcome({ code: 'ERR_NETWORK' })).toBe('unknown');
-    expect(saveOutcome(null)).toBe('unknown');
-  });
-
-  it('makes distinct keys', () => {
-    expect(newDocumentKey('inv', () => 0.5, () => 1)).toBe('m-inv-1-i0000000i0000000');
-    expect(newDocumentKey('inv')).not.toBe(newDocumentKey('inv'));
   });
 });

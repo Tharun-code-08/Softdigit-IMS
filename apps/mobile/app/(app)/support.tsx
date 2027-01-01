@@ -73,6 +73,8 @@ export default function SupportScreen() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  /** The key of what was written here last. Not read off `pending`: an older message that was not sent would count for a new one once this one is. */
+  const [written, setWritten] = useState<string>();
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const convRef = useRef<SupportConversation | null>(null);
   const messagesRef = useRef<SupportMessage[]>([]);
@@ -194,6 +196,7 @@ export default function SupportScreen() {
     if (draftProblem(draft)) return;
     const item: PendingMessage = { clientKey: Crypto.randomUUID(), body: draft.trim(), state: 'sending' };
     setPending((prev) => [...prev, item]);
+    setWritten(item.clientKey);
     setDraft('');
     void deliver(item);
   }
@@ -287,7 +290,9 @@ export default function SupportScreen() {
         <Thread
           rows={rows}
           rowId={(row) => (row.kind === 'message' ? row.message.id : row.item.clientKey)}
+          talk={conversation?.id ?? ''}
           newest={`${messages.length}|${pending.length}`}
+          written={written}
           header={header}
           footer={footer}
           renderRow={(row) => {

@@ -7,12 +7,20 @@ import { ErrorState } from '@/components/ErrorState';
 import { NotUpToDate, Section } from '@/components/kit/Parts';
 import { Muted, Screen } from '@/components/ui';
 import { usePulled } from '@/hooks/use-pulled';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { describeError } from '@/lib/errors';
 import { buildTree, type Combine, type StatementRow } from '@/lib/report-rules';
+import { shopsShown } from '@/lib/stock-reports';
 import { colors, spacing } from '@/theme';
 
 /** What a page reads of its report, as React Query answers it. */
 type Reading<T> = { data: T | undefined; error: unknown; isError: boolean; isRefetchError: boolean; dataUpdatedAt: number; refetch: () => Promise<unknown> };
+
+/** The books are those of the whole company. Somebody who works in one of its shops would take their figures for those of that shop, so the page says it. */
+export function OfEveryShop() {
+  const { shops, listShopId } = useShopScope();
+  return listShopId ? <Muted>{shopsShown(shops, '')}</Muted> : null;
+}
 
 /** The page of a report from the books: its period on top, and the figures below. Those stay when a new reading fails. */
 export function BooksReport<T>({ query, about, head, children }: {
@@ -34,6 +42,7 @@ export function BooksReport<T>({ query, about, head, children }: {
         refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void pull()} tintColor={colors.primary} />}
       >
         {head}
+        <OfEveryShop />
         {report === undefined ? instead : (
           <>
             <NotUpToDate query={query} />

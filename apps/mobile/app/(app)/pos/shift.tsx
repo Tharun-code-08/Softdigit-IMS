@@ -62,7 +62,9 @@ export default function ShiftScreen() {
   useLeaveGuard(question, () => askToLeave(question, () => undefined));
 
   const isBusy = opening.busy !== null || closing.busy !== null;
-  const name = till?.name ?? 'Shop counter';
+  // Every shop without tills of its own has a counter by that name.
+  const shop = scope.shops.length > 1 ? scope.shops.find(({ id }) => id === shopId)?.shopName : undefined;
+  const name = [till?.name ?? 'Shop counter', shop].filter(Boolean).join(' · ');
   const mayOpen = now.can('shop:write') && !now.isReadOnly;
 
   async function open() {

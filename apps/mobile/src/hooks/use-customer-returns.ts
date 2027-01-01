@@ -5,16 +5,12 @@ import { useInFront } from '@/hooks/use-in-front';
 import { unwrapData } from '@/lib/envelope';
 import { idempotencyHeaders } from '@/lib/save-once';
 import { returnableStatus, toReturnableBill, type CustomerReturnBody, type HandBackBody, type ReturnCondition } from '@/lib/bill-return';
-import { dashboardKeys, invoiceKeys, productKeys } from '@/lib/query-keys';
+import { dashboardKeys, invoiceKeys, MONEY_FIGURES, productKeys, reportKeys, searchKeys } from '@/lib/query-keys';
 import { creditNoteKeys } from '@/hooks/use-credit-notes';
-import { useSectionLinks } from '@/hooks/use-apps';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { posKeys } from '@/hooks/use-pos';
 import { closingKeys } from '@/hooks/use-store-closing';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 
 export type CustomerReturnItem = {
   id: string;
@@ -170,13 +166,14 @@ export const postCustomerReturn = (id: string, headers: Headers) => api.post(`/r
 export const cancelCustomerReturn = (id: string, headers: Headers) => api.post(`/returns/customer/${id}/cancel`, undefined, { headers });
 
 /**
- * After a return was made or has changed, or money was handed back for one: the lists and what can still come back, the stock, the
- * credit and its bill, the till and the day's count. The page of the return reads itself.
+ * After a return was made or has changed, or money was handed back for one: the lists and what can still come back, the stock with its
+ * reports, the credit and its bill, the till and the day's count, and the search, as money handed back uses up the credit note. The page of the
+ * return reads itself.
  */
 export function useRefreshCustomerReturns(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    const shown = [customerReturnKeys.lists(), [...customerReturnKeys.all, 'returnable'], productKeys.all, dashboardKeys.all, invoiceKeys.all, creditNoteKeys.all, posKeys.all, closingKeys.all, ['finance-overview'], ['party-finance'], ['statement']];
+    const shown = [customerReturnKeys.lists(), [...customerReturnKeys.all, 'returnable'], productKeys.all, dashboardKeys.all, invoiceKeys.all, creditNoteKeys.all, posKeys.all, closingKeys.all, reportKeys.all, ...MONEY_FIGURES, searchKeys.all];
     for (const queryKey of shown) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }
@@ -184,12 +181,4 @@ export function useRefreshCustomerReturns(): () => void {
 /** Records money handed back for a posted return; the key makes a retry answer with the one already recorded. */
 export async function handBack(returnId: string, body: HandBackBody, key: string): Promise<{ id: string }> {
   return unwrapData<{ id: string }>((await api.post(`/returns/customer/${returnId}/refund`, body, { headers: idempotencyHeaders(key) })).data);
-}
-
-/** Whether to offer a return from a bill: the returns page is open to this person and they may save one. */
-export function useCanReturnGoods(): boolean {
-  const user = useAuthStore((s) => s.user);
-  const on = useSectionLinks('inventory', 'sales').some((l) => l.id === 'returns');
-  const readOnly = useReadOnlyPlan();
-  return !readOnly && on && hasPermission(user, 'shop:write');
 }

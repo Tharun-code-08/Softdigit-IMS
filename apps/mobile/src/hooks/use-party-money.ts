@@ -5,6 +5,7 @@ import { formatMoney } from '@/lib/format';
 import { toPartyFinance, toStatement, statementUrl, type PartyType } from '@/lib/party-money';
 import { DEFAULT_FY_START_MONTH, type DateRange } from '@/lib/periods';
 import { hasPermission } from '@/lib/permissions';
+import { useInFront } from '@/hooks/use-in-front';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useAuthStore } from '@/store/authStore';
 
@@ -18,18 +19,22 @@ export function useMoney(): (value: string | number | null | undefined) => strin
 /** A customer's or supplier's money panel from the server. */
 export function usePartyFinance(type: PartyType, id: string) {
   const mayRead = useAuthStore((state) => hasPermission(state.user, 'shop:read'));
+  const queryKey = ['party-finance', type, id];
   return useQuery({
-    queryKey: ['party-finance', type, id],
+    queryKey,
     enabled: !!id && mayRead,
+    subscribed: useInFront(queryKey),
     queryFn: async () => toPartyFinance(unwrapData((await api.get(`/finance/${type === 'CUSTOMER' ? 'customers' : 'suppliers'}/${id}`)).data)),
   });
 }
 
 /** A statement for a period: opening balance, entries with a running balance, closing balance. */
 export function useStatement(type: PartyType, id: string, range: DateRange | null, shop: { id?: string; ready: boolean } = { ready: true }) {
+  const queryKey = ['statement', type, id, range?.from, range?.to, shop.id];
   return useQuery({
-    queryKey: ['statement', type, id, range?.from, range?.to, shop.id],
+    queryKey,
     enabled: !!id && !!range && shop.ready,
+    subscribed: useInFront(queryKey),
     queryFn: async () => toStatement(unwrapData((await api.get(statementUrl(type, id, range!, shop.id))).data)),
   });
 }
@@ -51,6 +56,7 @@ export function useAccountingAccess() {
 export function useFiscalYearStart(): number {
   const { accountingRead } = useAccountingAccess();
   const query = useQuery({
+    // It stays in use behind another page too: once it is forgotten, the periods there would begin in April for everybody.
     queryKey: ['accounting-status'],
     enabled: accountingRead,
     staleTime: 10 * 60_000,

@@ -6,7 +6,7 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import type { CreditBody } from '@/lib/documents/credit-form';
 import { unwrapData } from '@/lib/envelope';
-import { dashboardKeys, invoiceKeys } from '@/lib/query-keys';
+import { closingKeys, dashboardKeys, invoiceKeys, MONEY_FIGURES, posKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 
@@ -109,10 +109,10 @@ export function useCreditNote(id: string) {
 /** Saves the credit note; the key makes a retry return the one it already made. */
 export const postCreditNote = async (body: CreditBody, key: string): Promise<CreditNote> => toCreditNote(unwrapData<Record<string, unknown>>((await api.post('/credit-notes', body, { headers: idempotencyHeaders(key) })).data));
 
-/** After credit was given: the credit notes, the bill it settles, and what is owed. */
+/** After credit was given: the credit notes, the bill it settles, what is owed, the bills of the till and the day's count. */
 export function useRefreshCreditNotes(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [creditNoteKeys.all, invoiceKeys.all, dashboardKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [creditNoteKeys.all, invoiceKeys.all, posKeys.all, closingKeys.all, dashboardKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
-import { dashboardKeys, invoiceKeys, paymentKeys, soKeys } from '@/lib/query-keys';
+import { dashboardKeys, invoiceKeys, MONEY_FIGURES, paymentKeys, soKeys } from '@/lib/query-keys';
 import { canRecord, paymentPath, type PaymentSide } from '@/lib/payment-form';
 import { TO_PAYMENT, type PaymentRecord } from '@/lib/payment-record';
 import { idempotencyHeaders } from '@/lib/save-once';
@@ -38,13 +38,13 @@ export const postPayment = async (side: PaymentSide, body: Record<string, unknow
   TO_PAYMENT[side](unwrapData((await api.post(paymentPath(side), { ...body, idempotencyKey: key }, { headers: idempotencyHeaders(key) })).data));
 
 /**
- * After money was recorded or taken back: the payments, the bills and orders, what is owed, the till, the day's count and the
- * figures of both homes. The page of the payment reads itself.
+ * After money was recorded or taken back: the payments, the bills and orders, what is owed, the till, the day's count, the reports
+ * and the figures of both homes. The page of the payment reads itself.
  */
 export function useRefreshMoney(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    const shown = [paymentKeys.lists(), invoiceKeys.all, supplierBillKeys.all, soKeys.all, posKeys.all, closingKeys.all, dashboardKeys.all, ['customer-returns'], ['party-finance'], ['finance-overview'], ['statement']];
+    const shown = [paymentKeys.lists(), invoiceKeys.all, supplierBillKeys.all, soKeys.all, posKeys.all, closingKeys.all, dashboardKeys.all, ['customer-returns'], ...MONEY_FIGURES];
     for (const queryKey of shown) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }
