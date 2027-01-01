@@ -20,12 +20,12 @@ function Row({ children, end }: { children: ReactNode; end?: ReactNode }) {
 }
 const Small = ({ children }: { children: ReactNode }) => <span className="text-xs text-muted-foreground">{children}</span>;
 
-/** One part: its newest rows, and how many there are. A part this person may not open is not shown at all. */
-function PartPanel<T extends { id: string }>({ title, part, nothing, action, row }: { title: string; part: Part<T> | null; nothing: string; action?: ReactNode; row: (one: T) => ReactNode }) {
-  if (!part) return null;
+/** One part: its newest rows, and how many there are. An empty one, and one this person may not open, is not shown. */
+function PartPanel<T extends { id: string }>({ title, part, action, row }: { title: string; part: Part<T> | null; action?: ReactNode; row: (one: T) => ReactNode }) {
+  if (!part || part.total === 0) return null;
   return (
-    <Panel title={part.total > 0 ? `${title} (${part.total})` : title} action={action}>
-      {part.total === 0 ? <p className="text-sm text-muted-foreground">{nothing}</p> : <ul className="divide-y divide-border text-sm">{part.items.map(row)}</ul>}
+    <Panel title={`${title} (${part.total})`} action={action}>
+      <ul className="divide-y divide-border text-sm">{part.items.map(row)}</ul>
       {part.total > part.items.length ? <p className="mt-2 text-xs text-muted-foreground">The newest {part.items.length} are shown.</p> : null}
     </Panel>
   );
@@ -33,29 +33,32 @@ function PartPanel<T extends { id: string }>({ title, part, nothing, action, row
 const open = (to: string, label: string) => <Button asChild size="sm" variant="ghost"><Link to={to}>{label}</Link></Button>;
 
 /** What is being sold, was sold and is owed: the wide column. `many` names the person of each lead. */
-export function SalesParts({ parts, setup, many, addLead }: { parts: CustomerParts; setup: Setup | undefined; many: boolean; addLead?: ReactNode }) {
+export function SalesParts({ parts, setup, many }: { parts: CustomerParts; setup: Setup | undefined; many: boolean }) {
+  // Named in one line: an empty box for each would push the rest off a phone's screen.
+  const nothing = ([['lead', parts.leads], ['deal', parts.deals], ['quotation', parts.quotations], ['order', parts.orders]] as const).flatMap(([name, part]) => (part?.total === 0 ? [`no ${name}`] : []));
   return (
     <>
-      <PartPanel title="Leads" part={parts.leads} nothing="No lead yet." action={addLead} row={(one) => (
+      <PartPanel title="Leads" part={parts.leads} row={(one) => (
         <Row key={one.id} end={<Small>{[one.owner ?? 'Unassigned', dayText(one.createdAt)].join(', ')}</Small>}>
           <Link to={`/crm/leads/${one.id}`} className="font-medium text-primary hover:underline">{one.need || 'Lead without a need'}</Link>
           <StatusPill setup={setup} statusKey={one.statusKey} kind={one.statusKind} />
           {many ? <Small>{one.person}</Small> : null}
         </Row>
       )} />
-      <PartPanel title="Deals" part={parts.deals} nothing="No deal yet." row={(one) => (
+      <PartPanel title="Deals" part={parts.deals} row={(one) => (
         <Row key={one.id} end={<span className="tabular-nums">{money(one.value)}</span>}>
           <Link to={`/crm/deals/${one.id}`} className="font-medium text-primary hover:underline">{one.title}</Link>
           <span className="text-muted-foreground">{stageName(setup, one)}</span>
         </Row>
       )} />
-      <PartPanel title="Quotations" part={parts.quotations} nothing="No quotation yet." action={open('/quotations', 'Open Price quotes')} row={(one) => (
+      <PartPanel title="Quotations" part={parts.quotations} action={open('/quotations', 'Open Price quotes')} row={(one) => (
         <Row key={one.id} end={<span className="tabular-nums">{money(one.total)}</span>}><span className="font-medium">{one.number}</span><StatusBadge status={one.status} /><Small>{dayText(one.createdAt)}</Small></Row>
       )} />
-      <PartPanel title="Orders" part={parts.orders} nothing="No order yet." action={open('/sales-orders', 'Open Sales orders')} row={(one) => (
+      <PartPanel title="Orders" part={parts.orders} action={open('/sales-orders', 'Open Sales orders')} row={(one) => (
         <Row key={one.id} end={<span className="tabular-nums">{money(one.total)}</span>}><span className="font-medium">{one.number}</span><StatusBadge status={one.status} /><Small>{plainDayText(one.createdAt.slice(0, 10))}</Small></Row>
       )} />
       {parts.money ? <Money parts={parts.money} /> : null}
+      {nothing.length > 0 ? <p className="px-1 text-sm text-muted-foreground">There is {nothing.join(', ')} yet.</p> : null}
     </>
   );
 }
@@ -88,20 +91,18 @@ export function ServiceParts({ parts }: { parts: CustomerParts }) {
   const toCare = open('/crm/people?view=care', 'Open After the sale');
   return (
     <>
-      <PartPanel title="Chats" part={parts.chats} nothing="No chat yet." row={(one) => (
+      <PartPanel title="Chats" part={parts.chats} row={(one) => (
         <Row key={one.id} end={<Small>{dayText(one.lastMessageAt)}</Small>}>
           <Link to={`/crm/inbox/${one.id}`} className="font-medium text-primary hover:underline">{one.channel === 'EMAIL' ? 'Email' : 'WhatsApp'}</Link>
           <Small>{one.handedOver ? 'Handed to another shop' : one.state === 'RESOLVED' ? 'Done' : 'Open'}</Small>
         </Row>
       )} />
-      <PartPanel title="Complaints" part={parts.complaints} nothing="No complaint." action={parts.complaints?.total ? toCare : undefined} row={(one) => (
+      <PartPanel title="Complaints" part={parts.complaints} action={toCare} row={(one) => (
         <Row key={one.id} end={<Small>{dayText(one.createdAt)}</Small>}><span className={one.state === 'SOLVED' ? 'text-muted-foreground' : 'font-medium'}>{COMPLAINT[one.state] ?? one.state}</span><span className="w-full wrap-anywhere">{one.text}</span></Row>
       )} />
-      {parts.care?.total ? (
-        <PartPanel title="To do after a sale" part={parts.care} nothing="" action={toCare} row={(one) => (
-          <Row key={one.id} end={one.aboutDate ? <Small>{plainDayText(one.aboutDate.slice(0, 10))}</Small> : undefined}><span className="font-medium">{KIND[one.kind]?.name ?? one.kind}</span><span className="text-muted-foreground">{one.about}</span></Row>
-        )} />
-      ) : null}
+      <PartPanel title="To do after a sale" part={parts.care} action={toCare} row={(one) => (
+        <Row key={one.id} end={one.aboutDate ? <Small>{plainDayText(one.aboutDate.slice(0, 10))}</Small> : undefined}><span className="font-medium">{KIND[one.kind]?.name ?? one.kind}</span><span className="text-muted-foreground">{one.about}</span></Row>
+      )} />
     </>
   );
 }

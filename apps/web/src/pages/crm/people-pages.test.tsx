@@ -43,6 +43,7 @@ describe('the page of a person', () => {
     expect(await region('Deals (1)')).toHaveTextContent('Quoted');
     expect(screen.queryByRole('region', { name: /^Quotations/ })).toBeNull();
     expect(screen.queryByRole('region', { name: /^Chats/ })).toBeNull();
+    expect(screen.getByText('There is no order yet.')).toBeInTheDocument();
     const money = await region('Money');
     expect(money).toHaveTextContent('They owe ₹4,500');
     expect(money).toHaveTextContent('− ₹500');

@@ -101,6 +101,8 @@ export class CustomerPartsService {
 
   /** The balance and the last lines, as the statement in Accounting has them: nothing is worked out a second way. */
   private async moneyOf(user: RequestUser, customers: string[]) {
+    // Nobody who buys yet: there is no statement, which is not the same as owing nothing.
+    if (customers.length === 0) return null;
     if (customers.length > MOST_STATEMENTS) return { balance: null, entries: [], customerId: null };
     // One after another: each reads a customer's whole history.
     const statements: Awaited<ReturnType<StatementsService['customer']>>[] = [];
