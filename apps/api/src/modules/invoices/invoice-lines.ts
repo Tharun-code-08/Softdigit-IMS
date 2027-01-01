@@ -322,7 +322,7 @@ export async function linesFromDeliveryNote(tx: Prisma.TransactionClient, delive
       isFree: item.isFree,
       // In the unit it was ordered in (2 BOX), when that wasn't the stock unit.
       ...(item.entryUom && item.entryFactor && item.entryRate
-        ? { entryUom: item.entryUom, entryFactor: item.entryFactor, entryQuantity: new Prisma.Decimal(quantity).div(item.entryFactor).toDecimalPlaces(3), entryRate: item.entryRate }
+        ? { entryUom: item.entryUom, entryFactor: item.entryFactor, entryQuantity: new Prisma.Decimal(quantity).div(item.entryFactor).toDecimalPlaces(4), entryRate: item.entryRate }
         : {}),
     };
   });

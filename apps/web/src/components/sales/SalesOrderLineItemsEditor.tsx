@@ -408,6 +408,7 @@ export function SalesOrderLineItemsEditor({
                     <Input
                       aria-label={`Line ${index + 1} quantity`}
                       type="number"
+                      step="any"
                       inputMode="decimal"
                       min="0.0001"
                       className="h-9 w-20"
@@ -436,6 +437,7 @@ export function SalesOrderLineItemsEditor({
                         <Input
                           aria-label={`Line ${index + 1} rate`}
                           type="number"
+                          step="any"
                           inputMode="decimal"
                           min="0"
                           className="h-9 w-24"

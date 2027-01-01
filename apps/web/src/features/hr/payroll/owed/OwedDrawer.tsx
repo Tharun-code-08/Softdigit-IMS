@@ -11,7 +11,7 @@ import { ActionMenu, CancelButton, Drawer, type MenuItem } from '../../ui/dialog
 import { needsLeaverRun } from '../month/input-text';
 import { rupees } from '../payroll-format';
 import { ChangePlanDialog, CloseDialog, PayBackDialog, TakeBackMoveDialog } from './OwedDialogs';
-import { isOpen, isUntouched, moveText, owedName } from './owed-text';
+import { inReviewText, isOpen, isUntouched, moveText, owedName } from './owed-text';
 
 type Asking = 'CUT' | 'SKIP' | 'PAID_BACK' | 'GIVEN_UP' | 'MISTAKE' | { move: OwedMove };
 
@@ -27,6 +27,7 @@ export function OwedDrawer({ owed, isGone, oldBecause, onReload, onClose }: Draw
   const close = () => setAsking(null);
   const isAdvance = kind === 'ADVANCE';
   const onlyLeaverRun = needsLeaverRun(owed);
+  const inReview = mayChange ? inReviewText(owed) : null;
   const items: MenuItem[] = !mayChange || !isOpen(owed) ? [] : [
     ...(isAdvance ? [{ label: 'Change the cut', onSelect: () => setAsking('CUT') }] : []),
     ...(isAdvance && canSkip.length > 0 ? [{ label: 'Skip a month', onSelect: () => setAsking('SKIP') }] : []),
@@ -63,6 +64,7 @@ export function OwedDrawer({ owed, isGone, oldBecause, onReload, onClose }: Draw
         {isOpen(owed) && !isGone && !owed.noRun && onlyLeaverRun && <Banner tone="warning" title={`${employee.name} left on ${longDate(lastDay!)}.`} message="The next leaver run takes what fits into the pay. No monthly run does." />}
         {isOpen(owed) && !isGone && !owed.noRun && !onlyLeaverRun && <p className="hr-sub text-hr-muted">A run takes only what fits into the pay. The rest is still open, and without another pay it stays open.</p>}
         {reason && <p className="hr-sub wrap-anywhere">Reason: {reason}</p>}
+        {inReview && <Banner tone="warning" title={inReview} />}
         <Moves moves={moves} mayChange={mayChange} onTakeBack={(move) => setAsking({ move })} />
       </Drawer>
       {/* Beside the drawer and not in it, so that it stays open behind the window. */}

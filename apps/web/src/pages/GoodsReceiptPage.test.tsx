@@ -6,6 +6,7 @@ import { GoodsReceiptPage } from './GoodsReceiptPage';
 // Query hooks return the same data object on every render, as TanStack Query does.
 const mocks = vi.hoisted(() => ({
 
+  guestHouse: false,
   po: undefined as unknown,
   poList: [] as unknown[],
   products: { items: [{ id: 'p1', productCode: 'OIL-01', description: 'Coconut Oil 1L', uom: 'unit', purchasePrice: 520, isActive: true }] },
@@ -50,6 +51,7 @@ vi.mock('@/components/shared', () => ({
   P2PFlowTimeline: () => null,
   PageHeader: ({ title, description, children }: { title: string; description?: string; children?: React.ReactNode }) => <header><h1>{title}</h1>{description && <p>{description}</p>}{children}</header>,
 }));
+vi.mock('@/hooks/use-business-template', () => ({ useIsGuestHouse: () => mocks.guestHouse }));
 vi.mock('@/hooks/use-barcodes', () => ({ lookupBarcode: vi.fn() }));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => () => true }));
 vi.mock('@/store/authStore', () => ({
@@ -169,6 +171,28 @@ describe('Receive stock: receipt editor', () => {
     expect(within(editor).getByRole('heading', { name: 'Edit goods receipt GR-0001' })).toBeInTheDocument();
     expect(within(editor).getByLabelText('Supplier Name *')).toHaveValue('Acme Foods');
     expect(within(editor).getByLabelText('Purchase rate, line 1')).toHaveValue(520);
+  });
+
+  it.each([true, false])('takes part of a unit at a four-decimal rate on the Guest house template only (%s)', async (guestHouse) => {
+    mocks.guestHouse = guestHouse;
+    try {
+      setReceipts([draft]);
+      mocks.update.mockResolvedValue({ id: 'gr1' });
+      renderAt('/goods-receipts');
+      fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+      fireEvent.change(screen.getByLabelText('Received quantity, line 1'), { target: { value: '0.2512' } });
+      fireEvent.change(screen.getByLabelText('Purchase rate, line 1'), { target: { value: '4.6561' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Update Draft' }));
+      if (guestHouse) {
+        await waitFor(() => expect(mocks.update).toHaveBeenCalled());
+        expect(JSON.stringify(mocks.update.mock.calls.at(-1))).toMatch(/"quantity":0\.2512.*"purchaseRate":4\.6561/);
+      } else {
+        await waitFor(() => expect(screen.getByLabelText('Received quantity, line 1').className).toContain('border-destructive'));
+        expect(mocks.update).not.toHaveBeenCalled();
+      }
+    } finally {
+      mocks.guestHouse = false;
+    }
   });
 
   it('starts from the purchase order when opened with ?fromPo=', async () => {

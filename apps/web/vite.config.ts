@@ -175,6 +175,8 @@ export default defineConfig(({ mode }) => ({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
+    // Vitest reads stylesheets as empty; mobile-css.test.ts needs the real one.
+    css: { include: [/mobile\.css/] },
     exclude: ['**/node_modules/**', '**/dist/**', '**/dist-desktop/**', 'e2e/**'],
   },
 }));

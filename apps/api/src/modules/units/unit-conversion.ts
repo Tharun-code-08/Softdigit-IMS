@@ -15,6 +15,8 @@ export type ProductUnitInfo = {
   stockCode: string;
   stockWhole: boolean;
   units: Map<string, { factor: Prisma.Decimal; wholeNumber: boolean }>;
+  /** Guest house template: converted quantities and rates keep four decimals (elsewhere three and two). */
+  fourDecimals?: boolean;
 };
 
 /** The units of these products, with whether each stock unit is counted in whole numbers. */
@@ -26,8 +28,8 @@ export async function loadProductUnits(db: Db, companyId: string, productIds: st
     select: { id: true, uom: true, units: { select: { factor: true, uom: { select: { code: true, wholeNumber: true } } } } },
   });
   // kg <-> g and l <-> ml convert by themselves on the Guest house template only (asked only when a product is kept in one).
-  const builtIn = products.some((p) => builtInUnits(p.uom).length) && (await companyIsGuestHouse(db, companyId));
-  const ownBuiltIns = (uom: string, except: string[]) => (builtIn ? builtInUnits(uom, except) : []);
+  const guestHouse = products.some((p) => p.units?.length || builtInUnits(p.uom).length) && (await companyIsGuestHouse(db, companyId));
+  const ownBuiltIns = (uom: string, except: string[]) => (guestHouse ? builtInUnits(uom, except) : []);
   // Whether a stock unit is whole matters only when converting, so products without other units ask nothing more.
   const stockCodes = [...new Set(products.filter((p) => p.units?.length || ownBuiltIns(p.uom, []).length).map((p) => unitCode(p.uom)))];
   const wholeStock = new Set(
@@ -42,6 +44,7 @@ export async function loadProductUnits(db: Db, companyId: string, productIds: st
           stockUnit: p.uom,
           stockCode,
           stockWhole: wholeStock.has(stockCode),
+          ...(guestHouse ? { fourDecimals: true } : {}),
           units: new Map([
             // kg <-> g and l <-> ml with no setup (never counted in whole numbers); a unit set up on the product wins.
             ...ownBuiltIns(p.uom, (p.units ?? []).map((u) => u.uom.code)).map((u) => [u.code, { factor: new Prisma.Decimal(u.factor), wholeNumber: false }] as const),
@@ -59,7 +62,7 @@ export type ConvertedLine = {
   /** In the stock unit. */
   quantity: Prisma.Decimal;
   uom: string;
-  /** Per stock unit, to 2 decimals (the line value divided by the stock quantity). */
+  /** Per stock unit, to 2 decimals, or 4 on the Guest house template (the line value divided by the stock quantity). */
   rate: Prisma.Decimal;
   lineValue: Prisma.Decimal;
   /** What was entered, when it was another unit; null for a line entered in the stock unit. */
@@ -93,7 +96,7 @@ export function stockTerms(info: ProductUnitInfo | undefined, line: EnteredLine,
     throw new BadRequestException(`${at}: this product comes in ${allowed}, not ${code || 'no unit'}`);
   }
   if (unit.wholeNumber && !isWhole(quantity)) throw new BadRequestException(`${at}: ${code} is counted in whole numbers`);
-  const stockQty = toStockQuantity(quantity, unit.factor);
+  const stockQty = toStockQuantity(quantity, unit.factor, info.fourDecimals ? 4 : 3);
   if (!stockQty.gt(0)) throw new BadRequestException(`${at}: ${quantity.toString()} ${code} is less than one ${info.stockCode}`);
   if (info.stockWhole && !isWhole(stockQty)) {
     throw new BadRequestException(`${at}: ${quantity.toString()} ${code} is ${stockQty.toString()} ${info.stockCode}, which is counted in whole numbers`);
@@ -121,7 +124,8 @@ export function convertLine(info: ProductUnitInfo | undefined, line: EnteredLine
   const terms = stockTerms(info, line, at);
   if (!terms.entry) return { quantity: terms.quantity, uom: terms.uom, rate: terms.rate, lineValue: terms.quantity.mul(terms.rate), entry: null };
   const lineValue = roundMoney(terms.entry.entryQuantity.mul(terms.entry.entryRate));
-  return { quantity: terms.quantity, uom: terms.uom, rate: roundMoney(lineValue.div(terms.quantity)), lineValue, entry: terms.entry };
+  const rate = lineValue.div(terms.quantity);
+  return { quantity: terms.quantity, uom: terms.uom, rate: info?.fourDecimals ? rate.toDecimalPlaces(4, Prisma.Decimal.ROUND_HALF_UP) : roundMoney(rate), lineValue, entry: terms.entry };
 }
 
 /**

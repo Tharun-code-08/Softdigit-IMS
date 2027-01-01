@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { FullRun } from '@/hooks/use-payroll';
@@ -107,6 +107,20 @@ describe('the payslips of an approved run', () => {
     expect(screen.getByText(/^No PDF: the storage of the company is full/)).toBeTruthy();
     press('Download 1 of 2');
     await waitFor(() => expect(saved).toHaveBeenCalledWith(expect.any(Blob), 'payslips-2027-01.zip'));
+  });
+
+  it('saves all of a run under the name of the server, which says whose pay is in it', async () => {
+    const all = (more: Partial<FullRun> = {}) => showRun([slip('1', 'Asha', OUT)], { actions: [], ...more });
+    api.get.mockImplementation(async () => ({ data: new Blob(['PK']), headers: { 'content-disposition': 'attachment; filename="payslips-2027-01-with-hidden-pay.zip"' } }));
+    all();
+    press('Download all');
+    await waitFor(() => expect(saved).toHaveBeenLastCalledWith(expect.any(Blob), 'payslips-2027-01-with-hidden-pay.zip'));
+    cleanup();
+    // Without it the page says what it knows itself.
+    api.get.mockImplementation(async () => ({ data: new Blob(['PK']) }));
+    all({ ownerOnly: true, type: 'EXTRA' });
+    press('Download all');
+    await waitFor(() => expect(saved).toHaveBeenLastCalledWith(expect.any(Blob), 'payslips-2027-01-extra-run--own.zip'));
   });
 
   it('saves a PDF without the name of the person', async () => {

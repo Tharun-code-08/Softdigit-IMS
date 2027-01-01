@@ -200,6 +200,26 @@ describe('whom the window of a leaver run offers', () => {
     expect(dialog.queryByText('The list could not be loaded.')).not.toBeInTheDocument();
   });
 
+  it('asks before it starts a run for somebody else while nobody knows what became of the last try', async () => {
+    lastPays = [...lastPays!, { id: 'e2', name: 'Bala Kumar', lastDay: '2026-12-31', due: '2027-01-02', payOpen: true }];
+    open('/hr/payroll?leaver=choose');
+    const dialog = await window_('Leaver run');
+    fireEvent.click(await dialog.findByRole('radio', { name: /Asha Rao/ }));
+    api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
+    press(dialog, 'Start the run');
+    await dialog.findByRole('alert');
+    fireEvent.click(dialog.getByRole('radio', { name: /Bala Kumar/ }));
+    press(dialog, 'Start the run');
+    expect(await dialog.findByText('Start this run as well?')).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledTimes(1);
+    // The first one again is the same try, and needs no question.
+    fireEvent.click(dialog.getByRole('radio', { name: /Asha Rao/ }));
+    expect(dialog.queryByText('Start this run as well?')).not.toBeInTheDocument();
+    press(dialog, 'Start the run');
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(api.post.mock.calls[1]).toEqual(api.post.mock.calls[0]);
+  });
+
   it('has no link to a run that this person may not see', async () => {
     open('/hr/payroll?leaver=e1');
     const dialog = await window_('Leaver run');
@@ -212,24 +232,72 @@ describe('whom the window of a leaver run offers', () => {
 });
 
 describe('starting an extra run', () => {
-  it('sends the same key again after a lost answer, and another one for other people', async () => {
+  it('sends the same key again after a lost answer, and asks before it starts a run for other people', async () => {
     open();
     await pickFromMenu('Extra run');
     const dialog = await window_('Extra run');
     const add = async (name: RegExp) => { fireEvent.click(dialog.getByRole('combobox', { name: 'People' })); fireEvent.click(await screen.findByRole('option', { name })); };
     await add(/Asha Rao/);
     for (const count of [1, 2]) {
-      api.post.mockRejectedValueOnce(new Error('Network Error'));
+      api.post.mockRejectedValueOnce(new AxiosError('Network Error', 'ERR_NETWORK'));
       press(dialog, 'Start the run');
       await waitFor(() => expect(api.post).toHaveBeenCalledTimes(count));
       await waitFor(() => expect(dialog.getByRole('button', { name: 'Start the run' })).toBeEnabled());
     }
+    expect(dialog.queryByText('Start this run as well?')).not.toBeInTheDocument();
     await add(/Bala Kumar/);
     press(dialog, 'Start the run');
+    expect(await dialog.findByText('Start this run as well?')).toBeInTheDocument();
+    expect(dialog.getByText('Your last try got no answer, so that run may be there already. Look in the list of runs first, or there can be two.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Start the run' })).toBeDisabled();
+    expect(api.post).toHaveBeenCalledTimes(2);
+    press(dialog, 'Start it as well');
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3));
     const [lost, again, other] = api.post.mock.calls.map(([, body]) => body.key);
     expect(again).toBe(lost);
     expect(other).not.toBe(lost);
+  });
+
+  it('starts no other run before the list was read again', async () => {
+    open();
+    await pickFromMenu('Extra run');
+    const dialog = await window_('Extra run');
+    fireEvent.click(dialog.getByRole('combobox', { name: 'People' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Asha Rao/ }));
+    const answer = api.get.getMockImplementation()!;
+    api.post.mockImplementationOnce(async () => {
+      api.get.mockImplementation(async (url: string, config?: object) => { if (url === '/payroll/runs') throw new AxiosError('Network Error', 'ERR_NETWORK'); return answer(url, config); });
+      throw new AxiosError('Network Error', 'ERR_NETWORK');
+    });
+    press(dialog, 'Start the run');
+    await dialog.findByRole('alert');
+    press(dialog, 'Cancel');
+    expect(await screen.findByText(/^Not up to date since/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start another run' })).toBeDisabled();
+    api.get.mockImplementation(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start another run' })).toBeEnabled());
+  });
+
+  it('opens no window for an amount while what is typed is not the newest', async () => {
+    open('/hr/payroll/runs/l1');
+    press(await card('Last pay'), 'Type an amount for Asha Rao');
+    const dialog = await window_('Add an earning or a deduction');
+    type(dialog, 'Amount', '18000');
+    type(dialog, 'Reason', 'One month');
+    const answer = api.get.getMockImplementation()!;
+    api.post.mockImplementationOnce(async () => {
+      api.get.mockImplementation(async (url: string, config?: object) => { if (url === '/payroll/inputs') throw new AxiosError('Network Error', 'ERR_NETWORK'); return answer(url, config); });
+      throw new AxiosError('Network Error', 'ERR_NETWORK');
+    });
+    press(dialog, 'Save');
+    await dialog.findByRole('alert');
+    press(dialog, 'Cancel');
+    expect(await screen.findByText('The newest version of this list did not load')).toBeInTheDocument();
+    expect((await card('Last pay')).getByRole('button', { name: 'Type an amount for Asha Rao' })).toBeDisabled();
+    api.get.mockImplementation(answer);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(async () => expect((await card('Last pay')).getByRole('button', { name: 'Type an amount for Asha Rao' })).toBeEnabled());
   });
 
   it('keeps the key of a lost start when the window stops the next press', async () => {

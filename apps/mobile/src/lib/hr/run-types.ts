@@ -25,6 +25,8 @@ type Run = Omit<ListedRun, 'method'> & {
   ownerOnlyCount?: number;
   /** Building it now would give other payslips. Only ever true in a draft and in review. */
   outOfDate?: boolean;
+  /** The server asks whoever approves a run that is out of date whether they know it. An older one leaves this out, and refuses the answer. */
+  asksOutOfDate?: boolean;
   /** When it was sent for review. An approval names it, so that another review is never approved by mistake. */
   reviewedAt?: string | null;
   actions?: RunAction[];
@@ -143,9 +145,11 @@ export type RunCheck = {
   upToDate: boolean;
   mustFix: Finding[];
   lookAt: Finding[];
-  /** The review of the payroll before this one, and whose pay was changed after it. */
+  /** The review of the payroll before this one, and whose pay was changed after it. An older server also names whose pay was changed after the review of this run. */
   since: string | null;
   salaryChanged: { id: string; name: string }[];
+  /** Whose pay was changed after the review of this run, so it is not in its numbers. An older server leaves it out. */
+  changedAfterReview?: { id: string; name: string }[];
   /** The month with whose payslips these were compared. Null: it has no finished run. */
   comparedWith: string | null;
   /** How many people have a bank or ID number that could not be read. */

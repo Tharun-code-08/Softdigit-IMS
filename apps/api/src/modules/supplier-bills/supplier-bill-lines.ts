@@ -415,7 +415,7 @@ export async function buildReceiptBillLines(
       hsnCode: tax.hsnCode,
       quantity: item.quantity,
       uom: item.uom,
-      unitCost: roundMoney(unitCost),
+      unitCost: rate && !priced ? roundMoney(unitCost) : unitCost,
       receiptRate: item.purchaseRate,
       gstRate: amounts.gstRate,
       rateSource: tax.source,

@@ -368,7 +368,7 @@ const refusal = (work: Promise<unknown>) => work.then(() => 'done', (error: Http
       }
       // Every key, so that a column that is added to the tables cannot come along unseen.
       expect(Object.keys(simple).sort()).toEqual([
-        'actions', 'approvedAt', 'approvedById', 'companyId', 'createdAt', 'createdById', 'deductionsTotal', 'employeeCount', 'grossTotal', 'id', 'netTotal', 'notCalculated', 'notes', 'outOfDate', 'ownerOnlyCount',
+        'actions', 'approvedAt', 'approvedById', 'asksOutOfDate', 'companyId', 'createdAt', 'createdById', 'deductionsTotal', 'employeeCount', 'grossTotal', 'id', 'netTotal', 'notCalculated', 'notes', 'outOfDate', 'ownerOnlyCount',
         'paidAt', 'paidById', 'payGaps', 'paymentDate', 'paymentReference', 'payslips', 'periodMonth', 'periodYear', 'returnReason', 'returnedAt', 'returnedById', 'reviewedAt', 'reviewedById', 'status', 'updatedAt',
       ]);
       expect(Object.keys(simple.payslips[0]).sort()).toEqual(['companyId', 'deductions', 'employee', 'employeeId', 'gross', 'id', 'lines', 'net', 'runId']);

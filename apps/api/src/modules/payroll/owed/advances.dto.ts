@@ -161,6 +161,9 @@ class OwedRunDto {
   @ApiProperty({ example: '2027-01' })
   month!: string;
 
+  @ApiProperty({ description: 'False while it is in review: what it took is there again when the run is sent back' })
+  isApproved!: boolean;
+
   @ApiPropertyOptional({ description: "Only for the Owner: whether it is one of the Owner's own runs" })
   ownerOnly?: boolean;
 }
@@ -236,7 +239,7 @@ export class OwedDto {
   @ApiProperty({ example: '12000.00' })
   amount!: string;
 
-  @ApiProperty({ description: 'What finished runs have taken' })
+  @ApiProperty({ description: 'What finished runs have taken, also those in review' })
   taken!: string;
 
   @ApiProperty()

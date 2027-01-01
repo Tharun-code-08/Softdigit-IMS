@@ -10,6 +10,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { pageOrWhole } from '../../common/utils/pagination';
 import { searchTerm } from '../../common/utils/list-search';
 import { ModuleAccessService } from '../../common/config/module-access.service';
+import { assertEntryDecimals } from '../../common/utils/entry-decimals';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -96,6 +97,7 @@ export class DeliveryNotesService {
     if (so.status !== SalesOrderStatus.CONFIRMED) throw new BadRequestException(`A delivery note is made from a confirmed order; ${so.soNumber} is ${so.status.toLowerCase()}`);
     const left = new Map(so.items.map((item) => [item.id, { item, left: new Prisma.Decimal(item.quantity).sub(item.shippedQty) }]));
     const wanted: DeliveryNoteLineDto[] = dto.items ?? [...left.values()].filter((l) => l.left.gt(0)).map((l) => ({ salesOrderItemId: l.item.id, quantity: Number(l.left) }));
+    await assertEntryDecimals(this.prisma, companyId, dto.items ?? []);
     const lines = this.checkLines(left, wanted);
     const dnDate = dto.dnDate ? new Date(dto.dnDate) : await shopToday(this.prisma, so.shopId);
     const key = dto.idempotencyKey?.trim() || undefined;
@@ -136,6 +138,7 @@ export class DeliveryNotesService {
     if (note.status !== DeliveryNoteStatus.DRAFT) throw new BadRequestException('Only a draft delivery note can be changed');
     const so = await this.salesOrders.get(user, note.salesOrderId);
     const left = new Map(so.items.map((item) => [item.id, { item, left: new Prisma.Decimal(item.quantity).sub(item.shippedQty) }]));
+    await assertEntryDecimals(this.prisma, companyId, dto.items);
     const lines = this.checkLines(left, dto.items);
     await this.prisma.$transaction(async (tx) => {
       await tx.deliveryNoteItem.deleteMany({ where: { deliveryNoteId: id } });

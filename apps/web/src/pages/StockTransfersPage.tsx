@@ -425,6 +425,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                                   <Input
                                     type="number"
                                     min="0.0001"
+                                    step="any"
                                     inputMode="decimal"
                                     aria-label={`Quantity, line ${index + 1}`}
                                     className="min-w-20 text-right tabular-nums"

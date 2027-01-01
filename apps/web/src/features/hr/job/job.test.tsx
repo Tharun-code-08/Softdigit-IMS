@@ -63,6 +63,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
+/** The company closes its months, and September is the first one that waits for it. */
+function withOldMonth() {
+  const answer = api.get.getMockImplementation()!;
+  api.get.mockImplementation(async (url: string, options?: object) => {
+    if (url === '/hr-settings') return ok([{ key: 'CLOSE_FROM' }]);
+    if (url === '/hr-months') return ok([['2026-08', 'PAID'], ['2026-09', 'OPEN'], ['2026-10', 'OPEN'], ['2026-11', 'OPEN'], ['2026-12', 'OPEN']].map(([month, status]) => ({ month, status })));
+    return answer(url, options);
+  });
+}
 const button = (name: string | RegExp) => screen.findByRole('button', { name });
 const press = async (name: string | RegExp) => fireEvent.click(await button(name));
 const dialog = async () => within(await screen.findByRole('dialog'));
@@ -206,6 +215,25 @@ describe('a change of the job', () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 
+  it('takes a day of an older month that still waits to be closed', async () => {
+    withOldMonth();
+    open();
+    await press('Change the job');
+    const box = await dialog();
+    type(box, 'Designation', 'Senior cashier');
+    type(box, 'Reason', 'Late');
+    type(box, 'From which day', '2026-08-31');
+    // Until the months are known it is the first day of last month.
+    await waitFor(() => {
+      fireEvent.click(box.getByRole('button', { name: 'Save' }));
+      expect(box.getByLabelText('From which day')).toHaveAccessibleDescription('Choose Tue 1 Sep 2026 or later.');
+    });
+    expect(api.post).not.toHaveBeenCalled();
+    type(box, 'From which day', '2026-09-15');
+    fireEvent.click(box.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/employees/e1/job', expect.objectContaining({ from: '2026-09-15', designation: 'Senior cashier' })));
+  });
+
   it('puts a refusal at the field that the server names', async () => {
     api.post.mockRejectedValue(refusal(400, { code: 'MANAGER_LOOP', message: 'Ravi Kumar reports to Priya Raman. Two people cannot report to each other.', details: { field: 'managerId' } }));
     open();
@@ -309,6 +337,18 @@ describe('the last day', () => {
     // Too far back: nothing of it would happen.
     type(box, 'Last working day', '2026-10-20');
     expect(box.queryByRole('region', { name: 'What happens' })).not.toBeInTheDocument();
+  });
+
+  it('may lie in an older month that still waits to be closed', async () => {
+    withOldMonth();
+    open();
+    await press('Enter the last day');
+    const box = await dialog();
+    type(box, 'Last working day', '2026-09-20');
+    expect(await box.findByRole('region', { name: 'What happens' })).toBeInTheDocument();
+    choose(box.getByLabelText('How the job ends'), 'Resigned');
+    fireEvent.click(box.getByRole('button', { name: 'Save last day' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/employees/e1/last-day', { day: '2026-09-20', kind: 'RESIGNED', version: 7 }));
   });
 
   it('reads out what happens: the frame that is announced stands there before the words', async () => {

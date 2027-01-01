@@ -20,6 +20,11 @@ export class ListPriceUpdatesDto {
   @IsIn(['up', 'down'])
   direction?: 'up' | 'down';
 
+  @ApiPropertyOptional({ enum: ['newest', 'change'], description: 'newest (the default), or change: the biggest rise in value first, the biggest fall last' })
+  @IsOptional()
+  @IsIn(['newest', 'change'])
+  sort?: 'newest' | 'change';
+
   @ApiPropertyOptional({ description: 'Product name or code, supplier, or PO number' })
   @IsOptional()
   @IsString()

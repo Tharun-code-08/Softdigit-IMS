@@ -31,6 +31,7 @@ import type {
 import { memberOf, paidMemberships } from '../../common/auth/company-members';
 import { CANCELLABLE, COUNTABLE, flagFor, parseThresholds, THRESHOLDS_KEY, type CountFlag } from './stocktake-rules';
 import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } from '../../common/utils/saves';
+import { assertEntryDecimals } from '../../common/utils/entry-decimals';
 
 type Tx = Prisma.TransactionClient;
 
@@ -304,6 +305,7 @@ export class StocktakeService {
     }
     if (!COUNTABLE.includes(session.status)) throw new BadRequestException('This stocktake is no longer countable');
     this.assertMayCount(user, session);
+    await assertEntryDecimals(this.prisma, user.companyId, [{ quantity: dto.countedQty }]);
     if (dto.countedQty === undefined && dto.serialNumbers === undefined && dto.varianceReason === undefined && dto.notes === undefined) throw new BadRequestException('Nothing to update');
     if (session.items.some((i) => i.recountRequired) && !item.recountRequired) throw new BadRequestException('Only the lines sent back can be changed');
     const saved = await this.prisma.$transaction(async (tx) => {

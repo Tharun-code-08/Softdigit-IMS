@@ -10,13 +10,13 @@ import { addUp, FINISHED, openOf } from '../month/finished';
 import { isOwedIn } from '../month/whose-months';
 import { payMonth } from '../month-pay';
 import { formatDay } from '../pay-lines';
-import { monthsLater, monthText } from '../pay-months';
+import { monthInWords, monthsLater, monthText } from '../pay-months';
 import { heldMonths } from '../run/held';
 import { loadLastPays } from '../run/last-pays.loader';
 import { loadLeavers } from '../run/leavers.loader';
 import { seesOwnersRuns } from '../run/whose-month';
 import { firstPayMonth } from '../setup/setup.loader';
-import { later } from '../statutory/covers';
+import { later, rupees } from '../statutory/covers';
 import { money } from '../statutory/pay-view';
 import { type Limits, planMonths } from './advance-plan';
 import type { OwedDto, OwedMoveDto } from './advances.dto';
@@ -25,7 +25,7 @@ import type { OwedDto, OwedMoveDto } from './advances.dto';
 
 type Db = Prisma.TransactionClient;
 
-/** With what finished runs have taken of it. A draft has taken nothing yet. */
+/** With what finished runs have taken of it. A draft has taken nothing yet, and what one in review has taken comes back when that run does. */
 export const OWED_ROW = {
   employee: { select: { id: true, name: true, employeeCode: true, userId: true, payHiddenAt: true, joiningDate: true, exitDate: true, status: true, isActive: true, createdAt: true } },
   component: { select: { name: true } },
@@ -33,7 +33,7 @@ export const OWED_ROW = {
   payments: { orderBy: [{ enteredAt: 'asc' }, { id: 'asc' }] },
   payslipLines: {
     where: { payslip: { run: FINISHED } },
-    select: { amount: true, owedId: true, detail: true, payslip: { select: { forYear: true, forMonth: true, run: { select: { id: true, periodYear: true, periodMonth: true, ownerOnly: true, reviewedAt: true } } } } },
+    select: { amount: true, owedId: true, detail: true, payslip: { select: { forYear: true, forMonth: true, run: { select: { id: true, status: true, periodYear: true, periodMonth: true, ownerOnly: true, reviewedAt: true } } } } },
   },
 } satisfies Prisma.HrOwedInclude;
 export type OwedRow = Prisma.HrOwedGetPayload<{ include: typeof OWED_ROW }>;
@@ -44,6 +44,15 @@ export const isOwedToldTo = (user: RequestUser, { employee, run }: Pick<OwedRow,
 const isLive = ({ takenBackAt }: { takenBackAt: Date | null }) => takenBackAt === null;
 export const leftOf = ({ id, amount, payments, payslipLines }: Pick<OwedRow, 'id' | 'amount' | 'payments' | 'payslipLines'>): Prisma.Decimal => openOf({ id, amount, payments: payments.filter(isLive) }, [{ lines: payslipLines }]);
 export const isClosing = (how: HrPaidBackHow): how is 'GIVEN_UP' | 'MISTAKE' => how === 'GIVEN_UP' || how === 'MISTAKE';
+
+/** Why an advance cannot be closed as a mistake yet, where only runs in review have taken something of it: it is whole again once they are sent back. Null: something else is gone too, or it is a run that this reader is not told of. */
+export function takenInReview(user: RequestUser, { payments, payslipLines }: Pick<OwedRow, 'payments' | 'payslipLines'>): string | null {
+  const taken = payslipLines.filter(({ amount }) => amount.gt(0));
+  if (!taken.length || payments.some(isLive) || taken.some(({ payslip: { run } }) => run.status !== 'REVIEW' || (run.ownerOnly && !seesOwnersRuns(user)))) return null;
+  const names = [...new Set(taken.map(({ payslip: { run } }) => `${run.ownerOnly ? 'your own run' : 'the run'} for ${monthInWords(payMonth(run.periodYear, run.periodMonth).start)}`))];
+  const isOne = names.length === 1;
+  return `${rupees(addUp(taken.map(({ amount }) => amount)))} of this advance is cut by ${names.join(' and ')}, which ${isOne ? 'is' : 'are'} not approved yet. Send ${isOne ? 'that run' : 'those runs'} back to draft first. Then the advance can be closed as entered by mistake.`;
+}
 
 /** `isHeld`: a finished run holds the month of a person. `isOpen`: it is still to be paid, so none does, and they work here in it and are paid through payroll. */
 export type IsOpenMonth = (employeeId: string, month: Date) => boolean;
@@ -135,7 +144,7 @@ function movesOf(user: RequestUser, payments: OwedRow['payments'], lines: OwedRo
     return {
       at, move: {
         ...nothing, id: null, what: 'TAKEN' as const, amount: money(amount), day: run.reviewedAt && dayOf(run.reviewedAt), month: isTold ? monthText(payMonth(forYear, forMonth).start) : null,
-        run: isTold ? { id: run.id, month: monthText(payMonth(run.periodYear, run.periodMonth).start), ...(seesAll && { ownerOnly: run.ownerOnly }) } : null,
+        run: isTold ? { id: run.id, month: monthText(payMonth(run.periodYear, run.periodMonth).start), isApproved: run.status !== 'REVIEW', ...(seesAll && { ownerOnly: run.ownerOnly }) } : null,
       },
     };
   });

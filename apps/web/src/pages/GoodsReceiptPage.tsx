@@ -96,7 +96,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { formatRegionalDate } from '@/lib/format-money';
+import { formatRegionalDate, rateText } from '@/lib/format-money';
+import { useIsGuestHouse } from '@/hooks/use-business-template';
 import { getRegionalFormat } from '@/lib/regional-format';
 import { AppLayout } from '@/components/AppLayout';
 import { localDateString } from '@/lib/local-date';
@@ -118,7 +119,7 @@ const PAGE_SIZE = 10;
 
 const grItemSchema = z.object({
   productId: z.string().min(1, 'Select a product'),
-  quantity: z.coerce.number().min(1, 'Received quantity must be at least 1'),
+  quantity: z.coerce.number().positive('Received quantity must be more than 0'),
   uom: z.string().min(1, 'UOM is required'),
   purchaseRate: z.coerce.number().min(0, 'Rate must be 0 or more'),
   batchNumber: z.string().optional(),
@@ -140,6 +141,11 @@ const grFormSchema = z.object({
   supplierRef: z.string().optional(),
   remarks: z.string().optional(),
   items: z.array(grItemSchema).min(1, 'At least one item is required'),
+});
+
+/** Outside the Guest house template (which receives part quantities, 0.25 kg) a line is for at least 1. */
+const wholeGrFormSchema = grFormSchema.extend({
+  items: z.array(grItemSchema.extend({ quantity: z.coerce.number().min(1, 'Received quantity must be at least 1') })).min(1, 'At least one item is required'),
 });
 
 type GRFormValues = z.infer<typeof grFormSchema>;
@@ -215,6 +221,7 @@ function poSuggestedItems(po: PurchaseOrder) {
 }
 
 export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean }) {
+  const guestHouse = useIsGuestHouse();
   const user = useAuthStore((s) => s.user);
   const usable = useModuleUsable();
   // B3.7a: serialised products take one serial per unit.
@@ -304,7 +311,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
 
   const customFieldForm = useCustomFieldForm('goods-receipts');
   const form = useForm<GRFormValues>({
-    resolver: formResolver(grFormSchema),
+    resolver: formResolver(guestHouse ? grFormSchema : wholeGrFormSchema),
     defaultValues: {
       supplierName: '',
       grDate: todayISO(),
@@ -528,7 +535,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       { header: 'Description', value: ({ item }) => item.product?.description ?? '' },
       { header: 'Quantity', value: ({ item }) => item.quantity },
       { header: 'UOM', value: ({ item }) => item.uom },
-      { header: 'Purchase Rate', value: ({ item }) => csvMoney(item.purchaseRate) },
+      { header: 'Purchase Rate', value: ({ item }) => guestHouse ? rateText(item.purchaseRate) : csvMoney(item.purchaseRate) },
       { header: 'Line Value', value: ({ item }) => csvMoney(item.lineValue) },
       { header: 'Batch Number', value: ({ item }) => item.batchNumber ?? '' },
       { header: 'Serial Number', value: ({ item }) => item.serialNumber ?? '' },
@@ -604,7 +611,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     }
     const catalog = productMap.get(scanned.id);
     const uom = unit?.code ?? catalog?.uom ?? scanned.uom ?? '';
-    const purchaseRate = Math.round((Number(catalog?.purchasePrice ?? scanned.purchasePrice ?? 0) || 0) * (unit?.factor ?? 1) * 100) / 100;
+    const parts = guestHouse ? 10_000 : 100;
+    const purchaseRate = Math.round((Number(catalog?.purchasePrice ?? scanned.purchasePrice ?? 0) || 0) * (unit?.factor ?? 1) * parts) / parts;
     const blankIndex = current.findIndex((item) => !item.productId);
     if (blankIndex >= 0) {
       form.setValue(`items.${blankIndex}.productId`, scanned.id, { shouldDirty: true });
@@ -1067,7 +1075,8 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                         <TableCell className="p-1.5">
                           <Input
                             type="number"
-                            min="1"
+                            min={guestHouse ? '0' : '1'}
+                            step={guestHouse ? 'any' : undefined}
                             inputMode="decimal"
                             aria-label={`Received quantity, line ${index + 1}`}
                             className={cn(
@@ -1084,6 +1093,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                             uom={watchedItems[index]?.uom ?? ''}
                             quantity={Number(watchedItems[index]?.quantity ?? 0)}
                             rate={Number(watchedItems[index]?.purchaseRate ?? 0)}
+                            fourDecimals={guestHouse}
                             label={`Unit, line ${index + 1}`}
                             onChange={(uom, rate) => {
                               form.setValue(`items.${index}.uom`, uom, { shouldDirty: true });
@@ -1165,7 +1175,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                           <Input
                             type="number"
                             min="0"
-                            step="0.01"
+                            step={guestHouse ? 'any' : '0.01'}
                             aria-label={`Purchase rate, line ${index + 1}`}
                             className={cn(
                               'h-8 text-xs text-right',
