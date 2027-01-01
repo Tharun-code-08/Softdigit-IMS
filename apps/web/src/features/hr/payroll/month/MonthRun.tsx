@@ -240,7 +240,8 @@ function RunState({ run: { status, outOfDate, returnReason, returnedAt, cannotAp
       ? <Banner tone="neutral" title={`Sent back to draft${returnedAt ? ` on ${formatRegionalDate(returnedAt)}` : ''}`} message={<span className="whitespace-pre-wrap break-words">{returnReason}</span>} />
       : null;
   }
-  if (status === 'PAID') return <Banner tone="success" title={`Paid${paymentDate ? `, the last one on ${formatDate(paymentDate)}` : ''}`} message={paymentReference && <span className="break-words">Reference: {paymentReference}</span>} />;
+  // The server sends this day with a time.
+  if (status === 'PAID') return <Banner tone="success" title={`Paid${paymentDate ? `, the last one on ${formatDate(paymentDate.slice(0, 10))}` : ''}`} message={paymentReference && <span className="break-words">Reference: {paymentReference}</span>} />;
   if (status === 'APPROVED') {
     return <Banner tone="success" title="Approved" message={`The payslips are fixed. Only the Owner can send the run back to draft${paid === undefined ? '' : ', and only until somebody is paid'}.`} />;
   }

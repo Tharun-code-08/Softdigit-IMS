@@ -661,6 +661,12 @@ describe('who does what', () => {
     await waitFor(() => expect(saved()).toEqual([name]));
   });
 
+  it('a run that is paid says when, from the day as the server sends it', async () => {
+    run = approved({ status: 'PAID', paid: 'ALL', actions: [], paymentDate: '2027-02-04T00:00:00.000Z' });
+    await open();
+    expect(await screen.findByText('Paid, the last one on 4 Feb 2027')).toBeInTheDocument();
+  });
+
   it('people are paid also while the new payroll is switched off', async () => {
     isOn = false;
     run = approved({ actions: [] });
