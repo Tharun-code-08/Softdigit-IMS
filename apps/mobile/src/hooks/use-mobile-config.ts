@@ -18,6 +18,8 @@ export type MobileConfig = {
   businessTemplate?: string | null;
   /** The workspace's plan, said in words only (lib/plan-facts). Left out of comparisons of the settings. */
   plan?: MePlan | null;
+  /** What this server can do that an older one cannot; asked through useServerCan. None from an older server. */
+  serverCan?: string[];
 };
 export async function fetchMobileConfig(): Promise<MobileConfig> {
   return unwrapData<MobileConfig>((await api.get('/me/config')).data);

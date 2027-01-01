@@ -30,6 +30,7 @@ import { ExtensionRuntimeService } from '../extensions/extension-runtime.service
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { BillingQuoteService } from '../billing/billing-quote.service';
 import { SubscriptionService } from '../billing/subscription.service';
+import { PHONE_ABILITIES } from './phone-abilities';
 
 export type MeSidebarLink = {
   /** A module key, or `ext:<extension>:<menu>` for a tenant extension's entry (#196). */
@@ -93,6 +94,8 @@ export type MeConfigResponse = {
   phoneOff?: PhoneSection[];
   /** Phone app only, like `phoneOff`: the workspace's plan. */
   plan?: MePlan;
+  /** Phone app only, like `phoneOff`: what this server can do that an older one cannot (phone-abilities.ts). */
+  serverCan?: string[];
 };
 
 const ORG_ADMIN_ROLES: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.ADMIN]);
@@ -139,7 +142,7 @@ export class MeConfigService {
     };
   }
 
-  /** Everything the client needs to render for this user, plus a strong ETag over it. `phoneOff` and `plan`: the phone app only. */
+  /** Everything the client needs to render for this user, plus a strong ETag over it. `phoneOff` and `plan`: the phone app only, which also gets `serverCan`. */
   async build(user: RequestUser, phoneOff?: PhoneSection[], plan?: MePlan): Promise<{ body: MeConfigResponse; etag: string }> {
     const companyId = requireTenantCompanyId();
     const company = await cachedReference(this.prisma, ['Company', 'TenantRegionalSettings', 'CompanyFeatureGrant'], `me-config:${companyId}`, () => this.prisma.company.findUnique({
@@ -234,6 +237,8 @@ export class MeConfigService {
       regional: { locale: regionalOverride.locale ?? policy.locale, timeZone: regionalOverride.timeZone ?? policy.timeZone, currency: policy.accountingCurrency, dateStyle: policy.dateStyle, numberStyle: policy.numberStyle },
       ...(phoneOff ? { phoneOff } : {}),
       ...(plan ? { plan } : {}),
+      // Only the phone app is given `phoneOff`; its plan may be unknown.
+      ...(phoneOff ? { serverCan: [...PHONE_ABILITIES] } : {}),
     };
     // Hash the whole payload: plan, role or permission changes alter it without a new version.
     const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;

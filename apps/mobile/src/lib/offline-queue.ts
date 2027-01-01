@@ -66,11 +66,11 @@ export const RULES_CHANGED_WORDS = 'The settings for this changed. Open it, chec
 export const DISCARDED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
- * The whole settings as an earlier build stamped a queued document. The phone's switched-off sections
- * and the plan are left out, so neither sends receipts and issues back for review.
+ * The whole settings as an earlier build stamped a queued document. The phone's switched-off sections,
+ * the plan and what the server can do are left out, so none of them sends receipts and issues back for review.
  */
 export function configFingerprint(config: object): string {
-  const { phoneOff: _switches, plan: _plan, ...rules } = config as Record<string, unknown>;
+  const { phoneOff: _switches, plan: _plan, serverCan: _abilities, ...rules } = config as Record<string, unknown>;
   return JSON.stringify(rules);
 }
 

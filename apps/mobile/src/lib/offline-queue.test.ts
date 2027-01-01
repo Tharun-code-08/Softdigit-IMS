@@ -216,8 +216,14 @@ describe('durable warehouse intent queue', () => {
 
   it('ignores changes that are not this section’s rules', () => {
     const row = intent();
-    expect(sameRules(row, config({ version: 9, phoneOff: ['pos'], regional: { currency: 'INR' } }))).toBe(true);
+    expect(sameRules(row, config({ version: 9, phoneOff: ['pos'], serverCan: ['new-thing'], regional: { currency: 'INR' } }))).toBe(true);
     expect(sameRules(row, config({ modules: { 'goods-issues': { usable: false, config: {} } } }))).toBe(false);
+  });
+
+  it('leaves what is not a rule out of the stamp of an earlier build', () => {
+    const today = configFingerprint(config({ phoneOff: ['pos'], plan: { name: 'Growth' }, serverCan: ['new-thing'] }));
+    expect(today).toBe(configFingerprint(config()));
+    expect(configFingerprint(config({ version: 4 }))).not.toBe(today);
   });
 
   it('reads the stamp of an earlier build by this section’s rules only', () => {
