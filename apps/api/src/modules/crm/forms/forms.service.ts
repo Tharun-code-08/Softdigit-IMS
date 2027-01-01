@@ -9,6 +9,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertCrmShop } from '../access/crm-access';
 import { LeadsService } from '../leads/leads.service';
+import { marketplaceOf } from '../marketplaces/registry';
 import { formContentSchema, type FormContent, type Typed } from './form-content';
 import type { FormDto } from './forms.dto';
 import { hashOf, PublicFormsService } from './public-forms.service';
@@ -143,9 +144,9 @@ export class FormsService {
       const typed = one.data as unknown as Typed;
       return {
         id: one.id,
-        at: one.createdAt,
+        at: typed.askedAt ?? one.createdAt,
         via: one.via,
-        form: forms.find((form) => form.id === one.formId)?.name ?? '',
+        form: forms.find((form) => form.id === one.formId)?.name ?? marketplaceOf(typed.marketplace)?.name ?? '',
         name: typed.name,
         phone: typed.phone,
         email: typed.email,

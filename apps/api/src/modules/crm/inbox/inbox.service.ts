@@ -456,7 +456,7 @@ export class InboxService {
       }
       const ended = await tx.crmPeriod.updateMany({ where: { id, endedAt: null }, data: { endedAt: new Date(), state: 'RESOLVED', waitingSince: null } });
       if (ended.count === 0) throw new ConflictException({ code: 'HANDED_OVER', message: 'This chat was handed to another shop' });
-      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId });
+      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId, sourceKey: row.conversation.channel === 'EMAIL' ? 'email' : 'whatsapp' });
       const at = row.conversation.channel === 'EMAIL' ? { email: row.conversation.address } : { phone: row.conversation.address };
       const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: row.conversation.profileName || row.conversation.address, ...at });
       const next = await tx.crmPeriod.create({ data: { companyId: scope.companyId, conversationId: row.conversationId, shopId, contactId: contact.id, ownerId: owner?.userId ?? null, startedAt: new Date(), lastMessageAt: new Date() } });

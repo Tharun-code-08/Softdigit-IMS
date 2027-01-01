@@ -14,6 +14,10 @@ describe('redactUrl', () => {
     expect(redactUrl('/api/v1/x?token=abc&page=2')).toBe('/api/v1/x?token=[redacted]&page=2');
   });
 
+  it('says nothing of an enquiry that a marketplace puts into the address', () => {
+    expect(redactUrl('/api/v1/public/crm/marketplaces/AbCdEf0123456789xyzQWERTY12/ZbCdEf0123456789xyzQWERTY12?name=Asha&mobile=9811122233')).toBe('/api/v1/public/crm/marketplaces/[redacted]/[redacted]?[redacted]');
+  });
+
   it('never fails on an address that is not well formed: it runs outside any error handler', () => {
     expect(redactUrl('/api/v1/x?%=1&token=abc')).toBe('/api/v1/x?%=1&token=[redacted]');
     expect(redactUrl('/api/v1/x?tok%65n=abc')).toBe('/api/v1/x?tok%65n=[redacted]');

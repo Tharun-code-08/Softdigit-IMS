@@ -106,6 +106,19 @@ describe('CRM settings', () => {
     expect(api.patch.mock.calls[0][1].changes).toEqual({ assignment: [{ shopIds: [OTHER_SHOP.id], cities: ['Madurai', 'Trichy'], productGroups: [], userIds: ['u-karthik'] }] });
   });
 
+  it('makes a rule for a source', async () => {
+    open();
+    const rules = await part('Who receives which lead');
+    fireEvent.click(await within(rules).findByRole('button', { name: 'Add a rule' }));
+    fireEvent.click(within(rules).getByRole('checkbox', { name: 'Walk-in' }));
+    // One that is switched off is not offered.
+    expect(within(rules).queryByRole('checkbox', { name: 'Old fair' })).toBeNull();
+    fireEvent.click(within(rules).getByRole('checkbox', { name: 'Karthik R' }));
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0][1].changes.assignment).toEqual([{ shopIds: [], sources: ['walk_in'], cities: [], productGroups: [], userIds: ['u-karthik'] }]);
+  });
+
   it('names a rule whose person left, and takes them out', async () => {
     live = setup({ assignment: [{ shopIds: [], cities: [], productGroups: [], userIds: ['u-gone', ME] }] }, EVERYDAY);
     open();

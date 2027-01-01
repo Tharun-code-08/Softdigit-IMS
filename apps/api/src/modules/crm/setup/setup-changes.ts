@@ -12,9 +12,9 @@ const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes 
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
 const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads' } as const;
 
-function ruleInWords(rule: CrmSetup['assignment'][number], names: Names): string {
+function ruleInWords(rule: CrmSetup['assignment'][number], names: Names, sources: CrmSetup['sources']): string {
   const name = (id: string) => names.get(id) ?? 'somebody who left';
-  const when = [rule.shopIds.map(name).join(' or '), rule.cities.join(' or '), rule.productGroups.join(' or ')].filter(Boolean).join(', ');
+  const when = [rule.shopIds.map(name).join(' or '), (rule.sources ?? []).map((key) => sources.find((one) => one.key === key)?.name ?? key).join(' or '), rule.cities.join(' or '), rule.productGroups.join(' or ')].filter(Boolean).join(', ');
   return `${when || 'Every lead'} to ${rule.userIds.map(name).join(' and ')}${rule.userIds.length > 1 ? ', in turn' : ''}`;
 }
 
@@ -28,7 +28,7 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['What does the lead page show to each role?', (s) => s.layouts.map((one) => `${one.role}: ${one.cards.join(', ')}`)],
   ['Which fields are hidden from some roles?', (s) => s.hidden.map((one) => `${s.fields.find((field) => field.key === one.key)?.label ?? one.key}: ${one.roles.join(', ')}`)],
   ['Which fields does a lead have?', (s) => s.fields.filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : one.type === 'calculated' ? `${FIELD_TYPE[one.type]}: ${one.formula ?? ''}` : FIELD_TYPE[one.type]})`)],
-  ['Who receives which lead?', (s, names) => s.assignment.map((rule, i) => `${i + 1}. ${ruleInWords(rule, names)}`)],
+  ['Who receives which lead?', (s, names) => s.assignment.map((rule, i) => `${i + 1}. ${ruleInWords(rule, names, s.sources)}`)],
   ['What happens when a lead becomes a customer?', ({ conversion: c }, names) => [
     ...(c.keepSalesPerson ? ['Keep the salesperson'] : []),
     ...(c.askGstin ? ['Ask for the GSTIN of a company'] : []),

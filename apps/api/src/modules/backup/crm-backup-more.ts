@@ -23,7 +23,7 @@ const CAME_BACK = 'It came back from a backup';
 /**
  * The rest of the CRM (#1171): chats, forms and what was sent in, campaigns, the work after a sale, templates, tasks and
  * the history of automations. Nothing of it starts anything: what was running comes back stopped, forms come back closed
- * with a new address, and files are not in a backup. Connections (Meta pages, secrets) have to be made again.
+ * with a new address, and files are not in a backup. Connections (Meta pages, marketplaces, secrets) have to be made again.
  */
 export async function restoreMore({ list, add, to, member, shops, customers, people, contacts, organisations, leads, deals }: Restored): Promise<void> {
   const seen = new Date();
@@ -58,8 +58,10 @@ export async function restoreMore({ list, add, to, member, shops, customers, peo
   const formIds = ids(forms);
   await add('crmForms', forms.map((row) => ({ id: formIds.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, publicKey: randomBytes(24).toString('base64url'), waCode: row.waCode, sourceKey: row.sourceKey, campaign: row.campaign ?? null, active: false, version: Number(row.version ?? 1), createdById: member(row.createdById), createdAt: made(row) })));
   await add('crmFormVersions', list('crmFormVersions').filter((row) => formIds.has(String(row.formId))).map((row) => ({ formId: to(formIds, row.formId), version: Number(row.version), content: row.content, createdById: member(row.createdById), createdAt: made(row) })));
-  await add('crmSubmissions', list('crmSubmissions').filter((row) => formIds.has(String(row.formId)) && inShop(row)).map((row) => ({
-    formId: to(formIds, row.formId), shopId: to(shops, row.shopId), via: row.via, externalId: row.externalId, data: row.data ?? {}, isTest: row.isTest === true,
+  // What came from a marketplace names its connection, which is not in the file: only which ones belong together stays.
+  const doorIds = new Map([...formIds, ...list('crmSubmissions').filter((row) => row.via === 'MARKETPLACE').map((row) => [String(row.formId), randomUUID() as string] as const)]);
+  await add('crmSubmissions', list('crmSubmissions').filter((row) => doorIds.has(String(row.formId)) && inShop(row)).map((row) => ({
+    formId: to(doorIds, row.formId), shopId: to(shops, row.shopId), via: row.via, externalId: row.externalId, data: row.data ?? {}, isTest: row.isTest === true,
     // One that was not worked through yet would make a lead in the copy as well.
     state: row.state === 'NEW' ? 'FAILED' : row.state, attempts: Number(row.attempts ?? 0), personId: to(people, row.personId), leadId: to(leads, row.leadId), createdAt: made(row), processedAt: day(row.processedAt) ?? seen, autoSeenAt: seen,
   })));

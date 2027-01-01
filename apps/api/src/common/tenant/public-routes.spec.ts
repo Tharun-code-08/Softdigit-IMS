@@ -73,6 +73,8 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'PublicFormsController.page': 'system',
   'PublicFormsController.submit': 'system',
   'PublicLeadsController.submit': 'system',
+  'PublicMarketplacesController.get': 'system',
+  'PublicMarketplacesController.post': 'system',
   'PublicAccountDeletionController.start': 'system',
   'PublicAccountDeletionController.confirm': 'system',
   'PublicMetaController.receive': 'system',

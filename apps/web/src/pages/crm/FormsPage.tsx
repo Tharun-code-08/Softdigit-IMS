@@ -8,6 +8,7 @@ import { useCrmAccess } from '@/features/crm/access';
 import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { FormEditor } from '@/features/crm/forms/FormEditor';
 import { useForms } from '@/features/crm/forms/hooks';
+import { Marketplaces } from '@/features/crm/forms/Marketplaces';
 import { MetaPages } from '@/features/crm/forms/MetaPages';
 import { Share } from '@/features/crm/forms/Share';
 import { useSetup } from '@/features/crm/hooks';
@@ -16,6 +17,7 @@ import type { LeadForm } from '@/features/crm/types';
 export function FormsPage() {
   const features = useSetup().data?.document.features;
   if (!features || features.forms || features.hooks || features.googleLeads) return <Forms />;
+  if (features.marketplaces) return <AppLayout><PageHeader title="Lead forms" description="Accounts that send you enquiries" /><Marketplaces /></AppLayout>;
   return <AppLayout><PageHeader title="Lead forms" /><SwitchedOff what="Lead forms" /></AppLayout>;
 }
 
@@ -24,7 +26,7 @@ const counted = (form: LeadForm) => [`${form.received} received`, form.waiting ?
 function Forms() {
   const forms = useForms();
   const { shops, company } = useCrmAccess();
-  const metaLeads = useSetup().data?.document.features.metaLeads;
+  const features = useSetup().data?.document.features;
   /** null: closed. 'new' or the form being changed. */
   const [open, setOpen] = useState<LeadForm | 'new' | null>(null);
   const data = forms.data;
@@ -55,7 +57,8 @@ function Forms() {
           </ul>
         )}
       </QueryState>
-      {metaLeads && company ? <MetaPages /> : null}
+      {features?.metaLeads && company ? <MetaPages /> : null}
+      {features?.marketplaces ? <Marketplaces /> : null}
       {open && data ? <FormEditor data={data} shops={shops} form={open === 'new' ? null : open} onClose={() => setOpen(null)} /> : null}
     </AppLayout>
   );
