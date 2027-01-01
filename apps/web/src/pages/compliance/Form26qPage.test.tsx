@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { changeField } from '@/test/choose';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Form26q } from '@/hooks/compliance/use-tds-challans';
 import { fiscalYearChoices, Form26qPage } from './Form26qPage';
 
@@ -45,7 +45,13 @@ const page = () =>
   );
 
 describe('Form 26Q', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
+    // The page opens on today's quarter, and the report below is the one of October to December 2026.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T06:00:00Z') });
     recordMutate.mockReset();
     settingsMutate.mockReset();
     denied.clear();
