@@ -53,6 +53,13 @@ describe('step-up passes and the guard (mobile A10)', () => {
     expect(guard.canActivate(context('plain', { authorization: phone }))).toBe(true);
   });
 
+  it('reads the sign-in header as the auth guard does', () => {
+    const token = access({ dev: 'phone-1' }).slice('Bearer '.length);
+    for (const authorization of [`bearer ${token}`, `BEARER ${token}`, `Bearer   ${token}`]) {
+      expect(() => guard.canActivate(context('sensitive', { authorization }))).toThrow(StepUpRequiredException);
+    }
+  });
+
   it('the conditional check follows the same rule', () => {
     expect(() => assertStepUp(config, {}, { id: 'u1', appDeviceId: 'phone-1' })).toThrow(StepUpRequiredException);
     expect(() => assertStepUp(config, { 'x-step-up': signStepUpPass(config, 'u1', 'phone-1').token }, { id: 'u1', appDeviceId: 'phone-1' })).not.toThrow();

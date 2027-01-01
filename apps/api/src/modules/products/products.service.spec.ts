@@ -53,6 +53,9 @@ function makeProduct(overrides: Record<string, unknown> = {}) {
 function makePrisma() {
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ max: null }]),
+    $executeRaw: jest.fn(),
+    // The company has no such category of its own; a test gives it one.
+    productCategory: { findFirst: jest.fn().mockResolvedValue(null) },
     product: {
       findMany: jest.fn(),
       create: jest.fn(),
@@ -211,6 +214,64 @@ describe('ProductsService bulk workflow', () => {
     expect(prisma.__tx.product.create).not.toHaveBeenCalled();
     expect(stock.postMovement).not.toHaveBeenCalled();
     expect(valuation.postInflow).not.toHaveBeenCalled();
+  });
+
+  it('begins a made code with the prefix of the category, which is looked up once', async () => {
+    const prisma = makePrisma();
+    prisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', shopNumber: 'S1', shopName: 'Main' }]);
+    prisma.__tx.product.findMany.mockResolvedValue([]);
+    prisma.__tx.storageLocation.findMany.mockResolvedValue([]);
+    prisma.__tx.productCategory.findFirst.mockResolvedValue({ skuPrefix: 'GRC' });
+    const stock = { buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
+    const series = { resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ useCategoryPrefix: true }) };
+    const service = new ProductsService(prisma as never, stock as never, { assertSkuLimit: jest.fn() } as never, {} as never, series as never, {} as never, { log: jest.fn() } as never, {} as never, ledgerPortStub() as never);
+    const row = { description: 'Rice', category: 'Grocery', uom: 'kg', purchasePrice: 1, sellingPrice: 2, openingStock: 0, minStockLevel: 0, shopNumber: 'S1' };
+
+    const { results } = await service.bulkUpsert(makeUser(), { validateOnly: true, rows: [row, { ...row, description: 'Wheat' }] });
+
+    expect(results.map((result) => result.productCode)).toEqual(['GRC001', 'GRC002']);
+    expect(prisma.__tx.productCategory.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.__tx.productCategory.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { companyId: 'company-1', deletedAt: null, name: { equals: 'Grocery', mode: 'insensitive' } } }),
+    );
+  });
+
+  it('gives a product that is sent without a code the next one, and keeps a code that is sent', async () => {
+    const prisma = makePrisma();
+    prisma.__tx.$queryRaw.mockResolvedValue([{ max: 41n }]);
+    prisma.__tx.product.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...makeProduct({ id: 'new-1' }), ...data, plants: [] }));
+    const series = { resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ useCategoryPrefix: true }) };
+    const service = new ProductsService(prisma as never, {} as never, { assertSkuLimit: jest.fn() } as never, {} as never, series as never, {} as never, { log: jest.fn() } as never, {} as never, ledgerPortStub() as never);
+    const body = { description: 'Hand pump', category: 'Pump', uom: 'pcs', purchasePrice: 1, sellingPrice: 2, gstRate: 18, plants: [{ shopId: 'shop-1', openingStock: 0 }] };
+
+    expect(await service.create(makeUser(), body)).toMatchObject({ productCode: 'PUM042' });
+    expect(prisma.__tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(await service.create(makeUser(), { ...body, productCode: 'MY-CODE' })).toMatchObject({ productCode: 'MY-CODE' });
+    expect(prisma.__tx.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the lock for codes before the one of the product limit, alone and in a list, and none for a preview', async () => {
+    const prisma = makePrisma();
+    const order: string[] = [];
+    prisma.__tx.$executeRaw.mockImplementation(async () => order.push('codes'));
+    prisma.shop.findMany.mockResolvedValue([{ id: 'shop-1', shopNumber: 'S1', shopName: 'Main' }]);
+    prisma.__tx.product.findMany.mockResolvedValue([]);
+    prisma.__tx.storageLocation.findMany.mockResolvedValue([]);
+    prisma.__tx.product.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ ...makeProduct({ id: 'new-1' }), ...data, plants: [] }));
+    const stock = { buildStockBalanceMap: jest.fn().mockResolvedValue(new Map()) };
+    const subscriptions = { assertSkuLimit: jest.fn(async () => order.push('limit')) };
+    const series = { resolveEffectiveConfigInTx: jest.fn().mockResolvedValue({ useCategoryPrefix: true }) };
+    const service = new ProductsService(prisma as never, stock as never, subscriptions as never, {} as never, series as never, {} as never, { log: jest.fn() } as never, {} as never, ledgerPortStub() as never);
+    const made = async (work: Promise<unknown>) => {
+      await work;
+      return order.splice(0);
+    };
+    const row = { description: 'Hand pump', category: 'Pump', uom: 'pcs', purchasePrice: 1, sellingPrice: 2, openingStock: 0, minStockLevel: 0, shopNumber: 'S1' };
+    const rows = [{ ...row, productCode: 'MY-CODE' }, row];
+
+    expect(await made(service.create(makeUser(), { description: 'Hand pump', category: 'Pump', uom: 'pcs', purchasePrice: 1, sellingPrice: 2, gstRate: 18, plants: [{ shopId: 'shop-1', openingStock: 0 }] }))).toEqual(['codes', 'limit']);
+    expect(await made(service.bulkUpsert(makeUser(), { validateOnly: false, rows }))).toEqual(['codes', 'limit', 'limit']);
+    expect(await made(service.bulkUpsert(makeUser(), { validateOnly: true, rows }))).toEqual(['limit', 'limit']);
   });
 
   it("refuses to update another tenant's product that shares the SKU", async () => {

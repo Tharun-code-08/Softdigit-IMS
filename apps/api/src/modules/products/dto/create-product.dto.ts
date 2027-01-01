@@ -34,11 +34,12 @@ export class CreateProductDto {
   @CustomFieldsProperty()
   customFields?: Record<string, unknown>;
 
-  @ApiProperty({ example: 'SKU-001' })
+  @ApiPropertyOptional({ example: 'SKU-001', description: 'Left out on create: the product gets the next code of the company’s series.' })
+  @IsOptional()
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
   @IsString()
   @Matches(/^[A-Z0-9_-]{1,40}$/)
-  productCode!: string;
+  productCode?: string;
 
   @ApiProperty()
   @Transform(({ value }) => (typeof value === 'string' ? normalizeSpaces(value) : value))

@@ -20,6 +20,10 @@ export type ProductChangedFields = {
   isSerialised?: { old: boolean; new: boolean };
   expiryTracking?: { old: string; new: string };
   isActive?: { old: boolean; new: boolean };
+  // The stock levels of one shop, which the entry's `shopId` names.
+  minStockLevel?: { old: number; new: number };
+  maxStockLevel?: { old: number | null; new: number | null };
+  reorderQty?: { old: number | null; new: number | null };
 };
 
 export function buildCreateProductAudit(params: {
@@ -54,6 +58,8 @@ export function buildUpdateProductAudit(params: {
   productId: string;
   productCode: string;
   changedFields: ProductChangedFields;
+  /** When the change is about one shop only. */
+  shopId?: string;
 }): AuditLogParams {
   const meta = auditRequestMetadata();
   return {
@@ -90,6 +96,7 @@ export function buildUpdateProductAudit(params: {
     metadata: {
       productId: params.productId,
       productCode: params.productCode,
+      ...(params.shopId ? { shopId: params.shopId } : {}),
       changedFields: Object.keys(params.changedFields),
       timestamp: new Date().toISOString(),
     },

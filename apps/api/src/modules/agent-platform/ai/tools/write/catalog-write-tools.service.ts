@@ -578,7 +578,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
   }
 
   private matchesProduct(existing: ProductRow, approved: CreateProductDto): boolean {
-    if (existing.productCode?.toLowerCase() !== approved.productCode.toLowerCase()) return false;
+    if (existing.productCode?.toLowerCase() !== approved.productCode?.toLowerCase()) return false;
     const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
     for (const field of ['description', 'category', 'brand', 'hsnCode'] as const) {
       if (approved[field] === undefined || existing[field] === undefined) continue;
@@ -608,7 +608,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
 
   private async findByCode(user: RequestUser, code: string): Promise<ProductRow | null> {
     try {
-      const found = await this.products.list(user, { search: code, limit: 5 });
+      // The search also finds names, brands and barcodes with these letters: enough rows that the code itself is among them.
+      const found = await this.products.list(user, { search: code, limit: 50 });
       const rows = found.data as unknown as ProductRow[];
       return rows.find((row) => row.productCode?.toLowerCase() === code.toLowerCase()) ?? null;
     } catch {

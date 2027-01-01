@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { createHmac } from 'crypto';
+import { readAccessToken } from './access-token';
 
 /**
  * Step-up before sensitive actions in the phone app (mobile roadmap A10).
@@ -61,13 +62,8 @@ export function assertStepUp(config: ConfigService, headers: Record<string, unkn
 
 /** The phone-app device behind a bearer token, or null (website, desktop, old app, or no valid token). */
 function phoneSession(config: ConfigService, authorization: unknown): { sub: string; dev: string } | null {
-  if (typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) return null;
-  try {
-    const payload = jwt.verify<{ sub?: string; dev?: string }>(authorization.slice(7), { secret: config.getOrThrow<string>('JWT_SECRET') });
-    return typeof payload.sub === 'string' && typeof payload.dev === 'string' && payload.dev ? { sub: payload.sub, dev: payload.dev } : null;
-  } catch {
-    return null;
-  }
+  const token = readAccessToken(config, authorization);
+  return token?.dev ? { sub: token.sub, dev: token.dev } : null;
 }
 
 /**
