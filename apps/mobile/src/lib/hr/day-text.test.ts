@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Day, HalfResult } from './attendance-types';
-import { at, closed, day, empty, monthDay, night, onLeave, personDay, punch } from './attendance-fixtures';
-import { canKeepDay, canKeepLeave, flagsOf, handText, hasPoint, isPhotoComing, markText, monthDayText, placeText, REASON, reasonsOf, resultText, shiftText, workedText } from './day-text';
+import type { Day, DayPlace, HalfResult } from './attendance-types';
+import { asha, at, closed, day, empty, monthDay, night, onLeave, personDay, placedRow, punch } from './attendance-fixtures';
+import { canKeepDay, canKeepLeave, flagsOf, GROUPS, handText, hasPoint, inGroup, isPhotoComing, markText, monthDayText, placeText, REASON, reasonsOf, resultText, shiftText, workedText } from './day-text';
 
 const halves = (first: HalfResult | null, second = first): Partial<Day> => ({ first, second });
 const told = { id: 'c1', reason: 'Forgot', by: 'Meena', at: at('19:00') };
@@ -52,6 +52,27 @@ describe('the word for a day', () => {
   it('says when a shift ends on the next day', () => {
     expect(shiftText(day())).toBe('General, 09:00 to 18:00');
     expect(shiftText(day({ shift: night }))).toBe('Night, 21:00 to 06:00, next day');
+  });
+});
+
+describe('the groups', () => {
+  const groups = (place: DayPlace | null, patch: Partial<Day> = {}, waiting = false) => GROUPS.filter(({ value }) => inGroup(placedRow(asha, day(patch), place, waiting), value)).map(({ value }) => value);
+
+  it.each<[DayPlace, string]>([
+    ['IN', 'in'], ['NOT_IN', 'out'], ['ON_LEAVE', 'leave'], ['STARTS_LATER', 'later'], ['OFF', 'off'], ['NO_SHIFT', 'no-shift'], ['HR_MARKS', 'hr-marks'],
+  ])('puts %s in one group', (place, expected) => {
+    expect(groups(place)).toEqual([expected]);
+    expect(groups(place, {}, true)).toEqual([expected, 'look']);
+  });
+
+  it('has late people among those who are in, and nobody else', () => {
+    expect(groups('IN', { lateMinutes: 12 })).toEqual(['in', 'late']);
+    expect(groups('NOT_IN', { lateMinutes: 12 })).toEqual(['out']);
+  });
+
+  it('has nobody whose shop has not started, but for what HR has to look at', () => {
+    expect(groups(null)).toEqual([]);
+    expect(groups(null, {}, true)).toEqual(['look']);
   });
 });
 

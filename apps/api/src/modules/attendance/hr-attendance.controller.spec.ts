@@ -129,6 +129,8 @@ describe('the attendance pages over HTTP', () => {
     }
     await call('get', `/month?month=2026-12&shopId=none&cursor=${ID}&take=5`).expect(200);
     expect(attendance.ofMonth).toHaveBeenLastCalledWith(caller, { month: '2026-12', shopId: 'none', cursor: ID, take: 5 });
+    await call('get', `/month?month=2026-12&employeeId=${OTHER}`).expect(200);
+    expect(attendance.ofMonth).toHaveBeenLastCalledWith(caller, { month: '2026-12', employeeId: OTHER });
     await call('get', `/people/${ID}/2026-12-24`).expect(200);
     expect(attendance.ofPerson).toHaveBeenLastCalledWith(caller, ID, '2026-12-24');
   });
@@ -196,7 +198,7 @@ describe('the attendance pages over HTTP', () => {
     for (const reason of [undefined, '', ' ', 5]) expect((await call('post', keep, { ...KEEP_DAY, reason })).body.error.message).toBe('Write why.');
     const badQueries: [string, string][] = [
       ['', 'date'], ['?date=2026-02-30', 'date'], ['?date=0999-12-24', 'date'], ['?date=9999-12-31', 'date'], ['?date=2026-12-24&shopId=x', 'shopId'], ['?date=2026-12-24&search=a', 'search'],
-      ['/month', 'month'], ['/month?month=2026-13', 'month'], ['/month?month=2026-12-01', 'month'], ['/month?month=2026-12&take=101', 'take'], ['/month?month=2026-12&take=0', 'take'], ['/month?month=2026-12&cursor=x', 'cursor'],
+      ['/month', 'month'], ['/month?month=2026-13', 'month'], ['/month?month=2026-12-01', 'month'], ['/month?month=2026-12&take=101', 'take'], ['/month?month=2026-12&take=0', 'take'], ['/month?month=2026-12&cursor=x', 'cursor'], ['/month?month=2026-12&employeeId=x', 'employeeId'], ['/month?month=2026-12&employeeId=', 'employeeId'],
       ['/people/x/2026-12-24', 'employeeId'], [`/people/${ID}/today`, 'date'],
     ];
     for (const [path, field] of badQueries) expect([path, (await call('get', path).expect(400)).body.error.details?.field]).toEqual([path, field]);

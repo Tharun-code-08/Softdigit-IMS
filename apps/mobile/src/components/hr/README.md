@@ -56,6 +56,28 @@ Settings:
 | Who works for HR and who sees salaries | `HrRoles`; what the Owner can do about somebody is worked out in `personView` (`lib/hr/role-text`) |
 | Whether the Owner has the page of the roles | `useNeedsRolesPage()` (`hooks/use-hr-roles`) |
 
+Attendance:
+
+| For | Use |
+|---|---|
+| A page of attendance | `HrAttendanceOnly` around it: the Owner and HR, once the company has attendance |
+| Everybody on one day, or a month | `useHrAttendanceDay`, `useHrAttendanceMonth` (`hooks/use-hr-attendance`). With `employeeId` the month has one person |
+| A list that the server sends all at once | `useWholeList` (`hooks/use-whole-list`), which makes of it what `HrList` shows |
+| A list page by page whose rows are changed on the page itself | `useChangingList` around `usePagedList` (`hooks/use-changing-list`): the next page waits for the refresh after a change |
+| A photo of the staff in a window | `<HrNoScreenshots />` stands on the page or the card that opens it: a window has what the page has at that moment |
+| The day, the month or the week of a person, and a report | `dayPage`, `monthPage`, `rosterPage`, `reportPage` (`lib/hr/hr-pages`) |
+| Times or a result by hand | `HrCorrectSheet` for one day, `HrEnterByHandSheet` with the person and the day to choose, `HrCorrectManySheet` for many days |
+| How a person checks in, on their page | `<HrCheckInWay employeeId name />`. It asks for its own rights and shows nothing without attendance |
+| The face check of a person, on their page | `<HrFaceCheck employeeId name />`. The same, and nothing while the company has no face check |
+| What a new line does to the others, such as of a shift or a way of checking in | `otherLinesText` (`lib/hr/roster-text`) |
+| A page of the roster | `HrRosterTabs` on top of it, and `useHrRosterWeek`, `useHrShifts`, `useHrHolidays` (`hooks/use-hr-roster`). What is read again after a change: `ROSTER_CHANGES`, and `SETUP_CHANGES` for shifts, holidays and shops |
+| Giving shifts to one person or many | `HrAssignSheet` with what it starts from: `startEmpty`, `startUsual`, `startDay` (`lib/hr/assign-form`) |
+| A reason that is asked for only when a day is over | `useHrReasonAsked` (`hooks/use-hr-reason`) around what is sent: the server can have the next day already |
+| A report about a period | `HrReportList`, a line in `REPORTS` (`lib/hr/report-text`) and its columns to sort by. The website has the reports about pay as tabs beside these: their chips belong into `app/(app)/hr/reports` |
+| The shop of a list | `useHrShopText` (`hooks/use-hr-setup`) says which one, in the line above the rows, and `HrShopSheet` changes it. What stands above the rows does not scroll, so a search, one stepper or chips and that line are enough on a small phone |
+| Sorting a list that is there as a whole | `sortRows` (`lib/hr/sort-rows`) |
+| What one does on a page, in the bar on top | `HrTopButton`, which is only an icon with large text |
+
 ### A form
 
 ```tsx

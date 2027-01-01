@@ -163,6 +163,13 @@ export const PHONE_APPS: PhoneApp[] = [
 
           // No webId: the website has this page in the menu of HR, not in its page list.
           { id: 'hr-approvals', label: 'Approvals', description: 'Check-ins, leave, corrections and new phones', icon: 'checkmark-done-outline', route: r('/hr/approvals'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          // Attendance. The website has it in the menu of HR, with a link to the month and to the selfies there.
+          { id: 'hr-attendance', label: 'Attendance', description: 'Who is in, late, off or missing on a day', icon: 'timer-outline', route: r('/hr/attendance'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          { id: 'hr-attendance-month', label: 'Attendance by month', description: 'Every day of a month, and many days at once', icon: 'calendar-outline', route: r('/hr/attendance-month'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          { id: 'hr-attendance-selfies', label: 'Selfie check', description: 'The selfies of the check-ins, and faces to confirm', icon: 'camera-outline', route: r('/hr/attendance-selfies'), module: 'employees', permission: 'attendance:private', phoneSwitch: 'hr' },
+          // One line for the roster with its shifts, holidays and shops, and one for the reports, as in the website's menu of HR.
+          { id: 'hr-roster', label: 'Shifts and roster', description: 'Who works when, shifts, holidays and check-in rules', icon: 'calendar-number-outline', route: r('/hr/roster'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          { id: 'hr-reports', label: 'Reports', description: 'Attendance, late, absent, joiners and leavers', icon: 'bar-chart-outline', route: r('/hr/reports'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-history', webId: 'hr-history', label: 'Change history', description: 'Who changed what in staff and pay', icon: 'time-outline', route: r('/hr/history'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           // Settings of HR. The website has them only in the menu of HR too.
           { id: 'hr-roles', label: 'Roles', description: 'Who works for HR, and who sees salaries', icon: 'key-outline', route: r('/hr/roles'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },

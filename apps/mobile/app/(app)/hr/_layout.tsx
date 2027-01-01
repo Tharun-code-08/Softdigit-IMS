@@ -16,6 +16,17 @@ export default function HrLayout() {
       <Stack key={zone} screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="approvals" options={{ ...sectionRootOptions, title: 'Approvals' }} />
+        {/* Attendance. */}
+        <Stack.Screen name="attendance" options={{ ...sectionRootOptions, title: 'Attendance' }} />
+        <Stack.Screen name="attendance-month" options={{ ...sectionRootOptions, title: 'Attendance by month' }} />
+        <Stack.Screen name="attendance-selfies" options={{ ...sectionRootOptions, title: 'Selfie check' }} />
+        {/* The roster. */}
+        <Stack.Screen name="roster" options={{ ...sectionRootOptions, title: 'Roster' }} />
+        <Stack.Screen name="roster-shifts" options={{ ...sectionRootOptions, title: 'Shifts' }} />
+        <Stack.Screen name="roster-holidays" options={{ ...sectionRootOptions, title: 'Holidays' }} />
+        <Stack.Screen name="roster-shops" options={{ ...sectionRootOptions, title: 'Shops and check-in rules' }} />
+        {/* This one puts the name of the report in place of the title. */}
+        <Stack.Screen name="reports" options={{ ...sectionRootOptions, title: 'Reports' }} />
         <Stack.Screen name="history" options={{ ...sectionRootOptions, title: 'Change history' }} />
         <Stack.Screen name="setup" options={{ ...sectionRootOptions, title: 'Setup list' }} />
         {/* These put the name of the person in place of the title. */}

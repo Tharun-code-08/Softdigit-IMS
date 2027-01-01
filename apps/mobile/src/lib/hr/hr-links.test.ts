@@ -28,6 +28,45 @@ describe('HR addresses of the website', () => {
     expect(hrRouteFor(`/hr/employees/${ID}?tab=history`)).toBe(`/hr/history?person=${ID}`);
   });
 
+  it('open attendance: a day, a month, the selfies, and the day of a person from any of them', () => {
+    expect(hrRouteFor('/hr/attendance')).toBe('/hr/attendance');
+    expect(hrRouteFor('/hr/attendance?date=2026-12-24&shop=none&show=no-shift')).toBe('/hr/attendance?date=2026-12-24&shop=none&show=no-shift');
+    expect(hrRouteFor('/hr/attendance?date=soon&show=everybody')).toBe('/hr/attendance');
+    expect(hrRouteFor('/hr/attendance/month?month=2026-12&shop=s1')).toBe('/hr/attendance-month?month=2026-12&shop=s1');
+    expect(hrRouteFor(`/hr/attendance/month?month=2026-12&open=${ID}&day=2026-12-21`)).toBe(`/hr/day?person=${ID}&date=2026-12-21`);
+    // Without a day there is no day to open.
+    expect(hrRouteFor(`/hr/attendance/month?month=2026-12-01&open=${ID}`)).toBe('/hr/attendance-month');
+    expect(hrRouteFor('/hr/attendance/selfies?date=2026-12-24&show=look')).toBe('/hr/attendance-selfies?date=2026-12-24&show=look');
+    expect(hrRouteFor('/hr/attendance/selfies?show=faces')).toBe('/hr/attendance-selfies?show=faces');
+  });
+
+  it('open the roster with its shifts, holidays and shops', () => {
+    expect(hrRouteFor('/hr/roster')).toBe('/hr/roster');
+    expect(hrRouteFor('/hr/roster?week=2026-12-21&shop=none&assign=yes')).toBe('/hr/roster?week=2026-12-21&shop=none&assign=yes');
+    expect(hrRouteFor('/hr/roster?week=next&assign=all')).toBe('/hr/roster');
+    expect(hrRouteFor('/hr/roster/shifts?edit=new&archived=yes')).toBe('/hr/roster-shifts?edit=new&archived=yes');
+    expect(hrRouteFor(`/hr/roster/holidays?year=2027&edit=${ID}`)).toBe(`/hr/roster-holidays?year=2027&edit=${ID}`);
+    expect(hrRouteFor('/hr/roster/holidays?year=27')).toBe('/hr/roster-holidays');
+    expect(hrRouteFor(`/hr/roster/shops?edit=${ID}`)).toBe(`/hr/roster-shops?edit=${ID}`);
+  });
+
+  it('open the reports with their period, and the day of a person from the late and the absent one', () => {
+    expect(hrRouteFor('/hr/reports')).toBe('/hr/reports');
+    expect(hrRouteFor('/hr/reports?from=2026-11-01&to=2026-11-30&shop=s1')).toBe('/hr/reports?from=2026-11-01&to=2026-11-30&shop=s1');
+    expect(hrRouteFor('/hr/reports/late?from=2026-11-01&search=EMP-1')).toBe('/hr/reports?report=late&from=2026-11-01&search=EMP-1');
+    expect(hrRouteFor(`/hr/reports/absent?open=${ID}%3A2026-12-21`)).toBe(`/hr/day?person=${ID}&date=2026-12-21`);
+    expect(hrRouteFor('/hr/reports/joiners-and-leavers')).toBe('/hr/reports?report=joiners-and-leavers');
+  });
+
+  it('keep what was searched for, written so that it stays one value', () => {
+    expect(hrRouteFor('/hr/attendance?q=asha+rao')).toBe('/hr/attendance?q=asha%20rao');
+    expect(hrRouteFor('/hr/reports/absent?search=a%26report%3Dlate%23x')).toBe('/hr/reports?report=absent&search=a%26report%3Dlate%23x');
+    expect(hrRouteFor('/hr/attendance?q=%F0%9F%98%80')).toBe('/hr/attendance?q=%F0%9F%98%80');
+    // Half a sign, and more than the server searches for.
+    expect(hrRouteFor('/hr/attendance?q=\ud83d')).toBe('/hr/attendance');
+    expect(hrRouteFor(`/hr/attendance?q=${'a'.repeat(101)}`)).toBe('/hr/attendance');
+  });
+
   it('say nothing to a page that it does not know', () => {
     expect(hrRouteFor('/hr/approvals?for=everybody')).toBe('/hr/approvals');
     expect(hrRouteFor('/hr/approvals?for=owner&shop=%2F..&toString=1#x')).toBe('/hr/approvals?for=owner');
@@ -38,9 +77,9 @@ describe('HR addresses of the website', () => {
 
   it('stay with the website for the pages this app does not have yet', () => {
     for (const link of [
-      '/hr/payroll/changes', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/advances?open=d1', '/hr/roster/shops', '/hr/settings/leave', '/hr/settings/privacy-notice', '/hr/settings/company/x', '/hr/leave/balances',
+      '/hr/payroll/changes', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/advances?open=d1', '/hr/reports/salary-register', '/hr/roster/other', '/hr/settings/leave', '/hr/settings/privacy-notice', '/hr/settings/company/x', '/hr/leave/balances',
       `/hr/employees/${ID}?tab=bank`, `/hr/employees/${ID}?tab=salary&month=2027-01`, `/hr/employees/${ID}?tab=payslips`, `/hr/employees/${ID}/edit/x`,
-      '/hr/attendance', '/hr/attendance?date=2026-12-24&show=in', '/hr/leave/requests', '/hr/leave/permission?month=2026-12',
+      '/hr/attendance/reports', '/hr/leave/requests', '/hr/leave/permission?month=2026-12',
       '/hr/approvals/1', '/hr/../settings', '/hr/toString', '/hr//approvals', '/hr/employees/../x?tab=history',
     ]) expect(hrRouteFor(link), link).toBeNull();
   });

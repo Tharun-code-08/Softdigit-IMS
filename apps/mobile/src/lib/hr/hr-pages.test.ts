@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { HrApprovalKind } from './approval-counts';
 import { checkIn, correction, leave, newPhone, notice, permission } from './approval-fixtures';
-import { isHrPage, linePage, linkedPage } from './hr-pages';
+import { isHrPage, linePage, linkedPage, monthPage, reportPage, rosterPage } from './hr-pages';
 
 const day = (person: string, date: string) => ({ pathname: '/hr/day', params: { person, date } });
 
@@ -20,6 +20,17 @@ it('a line opens its day, leave, permission or login, and one of a kind without 
   expect(linePage(notice({ kind: 'HOME_OFFICE' as HrApprovalKind }))).toBeNull();
   // Also one that is too old to change.
   expect(linePage(correction({ day: null, alone: 'TOO_OLD' }))?.label).toBe('Open the day');
+});
+
+it('the day of a person leads to their month', () => {
+  expect(monthPage({ employeeId: 'e1', date: '2026-12-21' })).toEqual({ pathname: '/hr/attendance-month', params: { month: '2026-12', person: 'e1' } });
+});
+
+it('a person leads to their week in the roster, and a number of a report to the days behind it', () => {
+  expect(rosterPage({ employeeCode: 'EMP-1', date: '2026-12-24' })).toEqual({ pathname: '/hr/roster', params: { week: '2026-12-21', q: 'EMP-1' } });
+  const period = { from: '2026-11-01', to: '2026-11-30' };
+  expect(reportPage('late', { ...period, search: 'EMP-1' })).toEqual({ pathname: '/hr/reports', params: { report: 'late', ...period, search: 'EMP-1' } });
+  expect(reportPage('absent', { ...period, shopId: 's1', search: 'EMP-1' })).toMatchObject({ params: { report: 'absent', shop: 's1' } });
 });
 
 it('a link names a page beside the list, as on the website', () => {

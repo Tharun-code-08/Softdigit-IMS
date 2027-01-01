@@ -7,12 +7,15 @@ const everything: HrMenuFor = { answersApprovals: true, changePeople: true, hasA
 const pages = (patch: Partial<HrMenuFor> = {}) => (section('hr', 'hr-people')?.links ?? []).filter(({ id }) => showsHrPage(id, { ...everything, ...patch })).map(({ label }) => label);
 
 it('the Owner and HR find every page of HR that this app has', () => {
-  expect(pages()).toEqual(['Employees', 'Approvals', 'Change history', 'Roles', 'Settings', 'Setup list']);
+  expect(pages()).toEqual(['Employees', 'Approvals', 'Attendance', 'Attendance by month', 'Selfie check', 'Shifts and roster', 'Reports', 'Change history', 'Roles', 'Settings', 'Setup list']);
 });
 
 it('a page whose part the company does not have is left out', () => {
-  expect(pages({ hasAttendance: false })).toEqual(['Employees', 'Change history', 'Roles', 'Settings', 'Setup list']);
-  expect(pages({ hasSettings: false })).toEqual(['Employees', 'Approvals', 'Change history', 'Roles']);
+  const without = (patch: Partial<HrMenuFor>) => pages().filter((label) => !pages(patch).includes(label));
+  // The report about joiners and leavers needs no attendance.
+  expect(without({ hasAttendance: false })).toEqual(['Approvals', 'Attendance', 'Attendance by month', 'Selfie check', 'Shifts and roster']);
+  expect(without({ hasSettings: false })).toEqual(['Settings', 'Setup list']);
+  expect(pages({ hasAttendance: false, hasSettings: false })).toEqual(['Employees', 'Change history', 'Roles']);
 });
 
 it('somebody who may look at staff records but not change them has the list, the change history and the settings to look at', () => {

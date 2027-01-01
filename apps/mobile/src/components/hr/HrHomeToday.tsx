@@ -9,7 +9,6 @@ import type { Group } from '@/lib/hr/day-text';
 import { everybodyToday, groupPath, shopName, shopRows, shopText, todayTiles } from '@/lib/hr/home-rows';
 import { notStartedText } from '@/lib/hr/home-text';
 import type { HrToday, ShopToday } from '@/lib/hr/home-types';
-import { hrRouteFor } from '@/lib/hr/hr-links';
 import { openHrAddress } from '@/lib/hr/open-page';
 import { people } from '@/lib/hr/payroll-format';
 import { colors, spacing, typography } from '@/theme';
@@ -31,8 +30,6 @@ export function HrHomeToday({ today }: { today: HrToday }) {
   const { date, at, counts, notStarted, shops } = today;
   const [showsAll, setShowsAll] = useState(false);
   const shown = showsAll ? shops : shops.slice(0, FIRST_SHOPS);
-  const isHere = hrRouteFor(groupPath(date, 'in')) !== null;
-  const icon = isHere ? undefined : 'open-outline';
   return (
     <>
       <View style={styles.head}>
@@ -44,10 +41,9 @@ export function HrHomeToday({ today }: { today: HrToday }) {
       </View>
       {notStarted > 0 ? <HrText tone="muted">{notStartedText(notStarted)}</HrText> : null}
       <HrButtons>
-        {counts.late > 0 ? <Button label="Who came late" icon={icon} variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress(groupPath(date, 'late'))} /> : null}
-        <Button label="Attendance" icon={icon} variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress('/hr/attendance')} />
+        {counts.late > 0 ? <Button label="Who came late" variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress(groupPath(date, 'late'))} /> : null}
+        <Button label="Attendance" variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress('/hr/attendance')} />
       </HrButtons>
-      {isHere ? null : <HrText tone="muted">The numbers and Attendance open on the website.</HrText>}
       {shops.length > 1 ? (
         <HrSection title="Today by shop">
           {shown.map((shop) => <Shop key={shop.shop?.id ?? 'none'} shop={shop} today={today} />)}
