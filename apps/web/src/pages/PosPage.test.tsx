@@ -63,7 +63,8 @@ vi.mock('@/hooks/use-pos-shifts', () => ({
   useOpenShift: () => ({ mutate: vi.fn(), isPending: false }),
   useCloseShift: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-vi.mock('@/lib/pos-receipt', () => ({ printReceipt: vi.fn(() => true) }));
+const printReceipt = vi.fn((_receipt: unknown) => true);
+vi.mock('@/lib/pos-receipt', () => ({ printReceipt: (receipt: unknown) => printReceipt(receipt) }));
 const authState = { shopId: 's-1' };
 vi.mock('@/store/authStore', () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ user: { id: 'u-1', shopId: authState.shopId } }) }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
@@ -357,6 +358,7 @@ describe('PosPage on the Guest house template', () => {
   beforeEach(() => {
     templateState.template = 'guest-house';
     authState.shopId = 's-1';
+    printReceipt.mockClear();
     post.mockReset();
     toastError.mockReset();
     toastInfo.mockReset();
@@ -419,8 +421,41 @@ describe('PosPage on the Guest house template', () => {
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(toastError).not.toHaveBeenCalled();
     expect(post.mock.calls[0][1]).toMatchObject({ walkIn: true, remarks: expect.stringMatching(/^POS sale · .+ \(\d+:\d\d [AP]M – \d+:\d\d [AP]M\)$/) });
-    expect(post.mock.calls[0][1]).not.toHaveProperty('walkInName');
+    // Nobody was named, so the bill says it was a token customer.
+    expect(post.mock.calls[0][1]).toMatchObject({ walkInName: 'Token customer' });
     expect(post.mock.calls[0][1]).not.toHaveProperty('walkInPhone');
+  });
+
+  const customerBox = () => screen.getByRole('combobox', { name: 'Customer' });
+  const pickCustomer = async (name: string) => {
+    fireEvent.keyDown(customerBox(), { key: 'ArrowDown' });
+    fireEvent.click(await screen.findByRole('option', { name }));
+  };
+  const sell = async (times = 1) => {
+    fireEvent.click(tea());
+    fireEvent.click(screen.getByRole('button', { name: 'Complete sale' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(times));
+    await screen.findByRole('button', { name: /^Print receipt/ });
+  };
+
+  it('starts on the token customer and offers the sale types, which go on the sale and its bill', async () => {
+    await renderMenu();
+    expect(customerBox()).toHaveTextContent('Token customer');
+    fireEvent.keyDown(customerBox(), { key: 'ArrowDown' });
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['Token customer', 'Executive Sales', 'Stoppage Sales', 'Other Sales']);
+    fireEvent.click(screen.getByRole('option', { name: 'Executive Sales' }));
+    await sell();
+    expect(post.mock.calls[0][1]).toMatchObject({ walkIn: true, walkInName: 'Executive Sales' });
+    expect(post.mock.calls[0][1]).not.toHaveProperty('customerId');
+    fireEvent.click(screen.getByRole('button', { name: /^Print receipt/ }));
+    expect(printReceipt).toHaveBeenCalledWith(expect.objectContaining({ buyer: expect.objectContaining({ name: 'Executive Sales' }), timing: expect.stringMatching(/\(\d+:\d\d [AP]M – /) }));
+    // The next sale is to a token customer again.
+    expect(customerBox()).toHaveTextContent('Token customer');
+
+    await pickCustomer('Stoppage Sales');
+    fireEvent.change(screen.getByLabelText("Customer's name (optional)"), { target: { value: ' Ravi ' } });
+    await sell(2);
+    expect(post.mock.calls[1][1]).toMatchObject({ walkInName: 'Stoppage Sales · Ravi' });
   });
 
   it('sends the parcel timing the cashier picks by hand', async () => {

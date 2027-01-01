@@ -668,13 +668,21 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   const productMap = useMemo(() => new Map(selectableProducts.map((p) => [p.id, p])), [selectableProducts]);
   // The service-line placeholder product is how the server stores a service line, not something to order.
   const pickerProducts = useMemo(() => selectableProducts.filter((p) => !isServiceLinePlaceholder(p)), [selectableProducts]);
+  /** The guest house runs without GST: picked products order at 0%, and an order saved with GST is edited without it. */
+  const guestHouseTax = useIsGuestHouse();
+  /** A form line's GST: 0 in a guest house, so the gross amount is what the line prices come to. */
+  const formLineTaxPercent = useCallback(
+    (productId: string | undefined, taxPercent: number | string | undefined) =>
+      guestHouseTax ? 0 : effectivePoLineTaxPercent(productId ?? '', taxPercent, productMap),
+    [guestHouseTax, productMap],
+  );
   const normalizedWatchedItems = useMemo(
     () =>
       watchedItems.map((item) => ({
         ...item,
-        taxPercent: effectivePoLineTaxPercent(item.productId ?? '', item.taxPercent, productMap),
+        taxPercent: formLineTaxPercent(item.productId, item.taxPercent),
       })),
-    [watchedItems, productMap],
+    [watchedItems, formLineTaxPercent],
   );
   const lineTotals = sumPoLineTotals(normalizedWatchedItems, poPricesIncludeTax);
   const detailTotals = useMemo(
@@ -964,11 +972,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
         ...logisticsFieldsFromDocumentWithPayment(docMeta, 'Net 30'),
         items: po.items.map((it, index) => {
           const savedTaxPercent = taxPercentFromDocument(docMeta, it, index);
-          const effectiveTaxPercent = effectivePoLineTaxPercent(
-            it.productId,
-            savedTaxPercent,
-            productMap,
-          );
+          const effectiveTaxPercent = formLineTaxPercent(it.productId, savedTaxPercent);
           // A service line comes back on its placeholder product: edit it as a service line again.
           const service = isPoServiceLine(it);
           return {
@@ -994,7 +998,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
       });
       setSheetOpen(true);
     },
-    [form, productMap, resetCustomFields, shops],
+    [form, formLineTaxPercent, productMap, resetCustomFields, shops],
   );
 
   async function handleDownloadPoPdf(po: PurchaseOrder) {
@@ -1010,8 +1014,6 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   const [variantGrid, setVariantGrid] = useState<{ idx: number; template: Product } | null>(null);
   /** kg/l lines: the two-part quantity as typed, per line (and unit), like the goods issue's boxes. */
   const [splitQtyState, setSplitQtyState] = useState<Record<string, { main: string; sub: string }>>({});
-  /** The guest house runs without GST: picked products order at 0%. */
-  const guestHouseTax = useIsGuestHouse();
   function addVariants(idx: number, template: Product, picks: VariantPick[]) {
     const next = placeVariantLines(form.getValues('items'), idx, picks, {
       // In the stock unit: a line ordered in another unit (boxes) stays apart.
@@ -1181,7 +1183,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
             rfqItemId,
             lineDescription: description,
             lineCategory: category,
-            taxPercent: effectivePoLineTaxPercent(item.productId ?? '', item.taxPercent, productMap),
+            taxPercent: formLineTaxPercent(item.productId, item.taxPercent),
           };
         })
         .filter((item) => item.productId?.trim() || item.lineDescription?.trim()),
@@ -2056,14 +2058,10 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                 const product = productMap.get(row.productId ?? '');
                 // kg/l lines get the two-part quantity in the guest house only.
                 const rowUnits = guestHouseTax ? splitQtyUnit(row.uom || product?.uom || '') : null;
-                const isNonTaxable = product?.taxPreference === 'NON_TAXABLE';
+                const noTax = guestHouseTax || product?.taxPreference === 'NON_TAXABLE';
                 const line = computePoLineAmounts({
                   ...row,
-                  taxPercent: effectivePoLineTaxPercent(
-                    row.productId ?? '',
-                    row.taxPercent,
-                    productMap,
-                  ),
+                  taxPercent: formLineTaxPercent(row.productId, row.taxPercent),
                 }, poPricesIncludeTax);
 
                 return (
@@ -2276,15 +2274,15 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                         step={0.01}
                         aria-label={`Tax percent, line ${idx + 1}`}
                         className="h-9 w-full px-2 text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        placeholder={isNonTaxable ? 'Fixed at 0' : '0'}
+                        placeholder={noTax ? 'Fixed at 0' : '0'}
                         value={
-                          isNonTaxable
+                          noTax
                             ? 0
                             : row.taxPercent === undefined || row.taxPercent === null
                               ? ''
                               : row.taxPercent
                         }
-                        disabled={isNonTaxable}
+                        disabled={noTax}
                         onChange={(event) => {
                           const nextValue = event.target.value;
                           form.setValue(
