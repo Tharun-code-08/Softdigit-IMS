@@ -376,7 +376,8 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
     const { id: componentId } = await prisma.salaryComponent.create({ data: { companyId: own.companyId, code: 'BASIC', name: 'Basic pay' } });
     const { id: runId } = await prisma.payrollRun.create({ data: { companyId: own.companyId, periodYear: 2027, periodMonth: 1, method: 'SIMPLE', status: 'REVIEW', grossTotal: 9_000, netTotal: 9_000, reviewedAt: new Date() } });
     await prisma.payslip.create({ data: { runId, companyId: own.companyId, employeeId, forYear: 2027, forMonth: 1, gross: 9_000, net: 9_000, lines: { create: [{ componentId, name: 'Basic pay', type: 'EARNING', amount: 9_000 }] } } });
-    await own.as(() => payroll.approve(own.owner, runId, { expectedNetTotal: '9000.00' }));
+    // Its payslip was written by hand, and there is no pay that it comes from.
+    await own.as(() => payroll.approve(own.owner, runId, { expectedNetTotal: '9000.00', knowsOutOfDate: true }));
     expect(await own.readRun(runId)).toMatchObject({ status: 'APPROVED', bookedOn: null, adminShopId: null });
     await own.as(() => payroll.returnToDraft(own.owner, runId, { reason: 'Once more' }));
     expect(await own.readRun(runId)).toMatchObject({ status: 'DRAFT', entryNo: 0 });
@@ -445,7 +446,7 @@ const D = (amount: Prisma.Decimal.Value) => new Prisma.Decimal(amount);
       });
       const { version } = await own.as(() => accounts.get(own.owner));
       const change = () => refusal(own.as(() => accounts.set(own.owner, 'NET_SALARY', { accountId, version })));
-      const approve = () => refusal(own.as(() => payroll.approve(own.owner, runId, { expectedNetTotal: '9000.00', reviewedAt: reviewedAt.toISOString(), knowsBooks: true })));
+      const approve = () => refusal(own.as(() => payroll.approve(own.owner, runId, { expectedNetTotal: '9000.00', reviewedAt: reviewedAt.toISOString(), knowsBooks: true, knowsOutOfDate: true })));
       const [changed, approved] = isChangeFirst ? await Promise.all([change(), approve()]) : await Promise.all([approve(), change()]).then(([a, b]) => [b, a]);
       expect(approved).toBe('done');
       // Whoever came first: the change holds for the entry, or it is refused because the entry stands.

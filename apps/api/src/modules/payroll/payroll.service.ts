@@ -33,7 +33,7 @@ import type { PayRunDto } from './dto/pay-run.dto';
 import type { PayslipLineDto } from './dto/payslip-line.dto';
 import type { ReturnRunDto } from './dto/return-run.dto';
 import type { ReviewRunDto } from './dto/review-run.dto';
-import { calculateRun, countPeople, fullRun, KEEPS_PLACE, raiseOwnersPfAdmin, savePfAdmin } from './month/full-run';
+import { ASKS_OUT_OF_DATE, calculateRun, countPeople, fullRun, KEEPS_PLACE, raiseOwnersPfAdmin, savePfAdmin } from './month/full-run';
 import { addUp } from './month/finished';
 import { type LoadedPerson, loadRun } from './month/month.loader';
 import type { LineDetail } from './month/month-lines';
@@ -62,10 +62,10 @@ import { isOtherType, leaveChanged, type OtherType, whyNotDelete } from './run/o
 import { assertOwnersRunTakes, leaveToOwner } from './run/owners-finished';
 import { refusalOf } from './run/refusal';
 import { loadDues } from './run/pay-day.loader';
-import { type Asker, assertReady, checkRun, outOfDate } from './run/run-check';
+import { type Asker, assertReady, changedSinceReview, checkRun, hasChangedSinceReview, outOfDate } from './run/run-check';
 import type { RunCheckDto } from './run/run-check.dto';
 import { assertOwnersRuns, seesOwnersRuns } from './run/whose-month';
-import { assertGoesOn, assertSimpleRun, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
+import { assertGoesOn, assertSimpleRun, markInName, methodOfNewRun, RUN_OF_A_MONTH } from './run-method';
 import { runsNotThere, runsOnlyOwnerSees } from './seen-pay';
 import { groupBy, selectRunStaff, type NotCalculated, type RunStaff } from './run-staff';
 import { addUpHidden, type HiddenInRun, withoutHidden } from './run-totals';
@@ -661,6 +661,7 @@ export class PayrollService {
     const mayBeNamed = ({ employeeId }: NotCalculated) => user.role === RoleName.OWNER || !now.ownerOnly.has(employeeId);
     const shown = {
       ...run,
+      asksOutOfDate: ASKS_OUT_OF_DATE,
       ...(isWhole ? {} : withoutHidden(run, addUpHidden(run.payslips))),
       // A run that holds hidden pay goes on only with the Owner. Building it again takes that pay out.
       actions: isWhole ? actions : actions.filter((action) => action === 'generate'),
@@ -718,10 +719,8 @@ export class PayrollService {
       const [{ employee }] = slips;
       return [employee.employeeCode, employee.name, ...[0, 1, 2].map((at) => Number(addUp(slips.map(({ amounts }) => amounts[at])).toFixed(2)))];
     });
-    // The exports of a month lie in one folder, and not each of them is for others.
     const mark = ownerOnly || hasHidden ? [['This file holds pay that only the Owner sees. Do not pass it on.']] : [];
-    const kind = type === 'MONTHLY' ? '' : `-${type.toLowerCase()}-${id.slice(0, 4)}`;
-    return { filename: `payroll-${period}${kind}${ownerOnly ? '-own' : hasHidden ? '-with-hidden-pay' : ''}.csv`, content: toCsv([...mark, ['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
+    return { filename: `payroll-${period}${markInName({ id, type, ownerOnly }, hasHidden)}.csv`, content: toCsv([...mark, ['Employee number', 'Name', 'Gross', 'Deductions', 'Net'], ...rows]) };
   }
 
   /** Opens a run for a month. One run per month per company, and one of the Owner's for the people whose pay is hidden, of which the others are told nothing. */
@@ -1094,8 +1093,11 @@ export class PayrollService {
           details: { netTotal: netTotal.toFixed(2) },
         });
       }
+      // Looked at before the unused leave goes off the balance, and said after what a yes does not help with.
+      const isOutOfDate = isFull ? await hasChangedSinceReview(tx, user, run) : await this.oldRunHasChanged(tx, companyId, run);
       if (run.type === 'LEAVER') await assertSameLastDay(tx, run);
       if (run.type === 'LEAVER' && hasLeave) await this.payOutLeaveOf(tx, user, run);
+      if (isOutOfDate && !dto.knowsOutOfDate) throw changedSinceReview(isFull ? 'calculate again' : 'build the payslips again');
       if (isFull) {
         await lockCharge(tx, companyId);
         await savePfAdmin(tx, run);
@@ -1110,7 +1112,7 @@ export class PayrollService {
         where: { id: runId },
         select: { id: true, status: true, approvedById: true, netTotal: true },
       });
-      await recordHrChange(tx, user, { action: 'RUN_APPROVED', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, netTotal), ...(bookedOn ? [{ field: 'bookedOn', to: formatDay(bookedOn) }] : [])] });
+      await recordHrChange(tx, user, { action: 'RUN_APPROVED', runId, ownerOnly: run.ownerOnly, changes: [...runChanges(run, netTotal), ...(isOutOfDate ? [{ field: 'outOfDate', to: 'true' }] : []), ...(bookedOn ? [{ field: 'bookedOn', to: formatDay(bookedOn) }] : [])] });
       return { run, updated };
     });
     if (!run.ownerOnly) {
@@ -1273,6 +1275,15 @@ export class PayrollService {
     return this.requireRun(tx, user, id);
   }
 
+  /** As hasChangedSinceReview, for a run of the payroll of before. */
+  private async oldRunHasChanged(tx: Tx, companyId: string, run: RunPeriod & { id: string }): Promise<boolean> {
+    const payslips = await tx.payslip.findMany({
+      where: { runId: run.id },
+      select: { employeeId: true, lines: { select: { componentId: true, name: true, isManual: true, type: true, amount: true } } },
+    });
+    return payslips.length > 0 && !payslipsMatch(payslips, (await this.loadRunStaff(tx, companyId, run)).included);
+  }
+
   private async leaverOf(tx: Tx, { id: runId, companyId }: Pick<PayrollRun, 'id' | 'companyId'>): Promise<string> {
     return (await tx.hrRunPerson.findFirstOrThrow({ where: { runId, companyId }, select: { employeeId: true } })).employeeId;
   }
@@ -1311,7 +1322,7 @@ export class PayrollService {
   private async loadRunStaff(db: Tx, companyId: string, run: RunPeriod) {
     const month = payMonth(run.periodYear, run.periodMonth);
     const { employees, payLines } = await this.loadRunFacts(db, companyId, month);
-    // Hidden people are in no run, the Owner's view included: the Owner pays them outside the website. Taken out here, so
+    // Hidden people are in no run, the Owner's view included: the Owner pays them outside payroll. Taken out here, so
     // their names are not among the people left out either; only how many there are is told.
     const staff = selectRunStaff(employees.filter(({ payHiddenAt }) => !payHiddenAt), payLines, month);
     const hidden = selectRunStaff(employees.filter(({ payHiddenAt }) => payHiddenAt), payLines, month);

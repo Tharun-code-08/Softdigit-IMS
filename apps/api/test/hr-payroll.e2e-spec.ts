@@ -341,7 +341,12 @@ describe('HR and payroll (e2e)', () => {
       expect(await open()).toMatchObject({ status: 'REVIEW', notCalculated, outOfDate: false });
       await setPay(onlyPf.id, basic.id, 9_000, '2026-01-01');
       expect(await open()).toMatchObject({ notCalculated, outOfDate: true });
-      await call('post', `${run}/approve`, 201, { expectedNetTotal: '6000.00' });
+      // So a yes has to say that the person knows it. A page that cannot say it gets a sentence with the way back to draft.
+      expect(await open()).toMatchObject({ asksOutOfDate: true });
+      expect(await call('post', `${run}/approve`, 409, { expectedNetTotal: '6000.00' })).toMatchObject({ code: 'CHANGED_SINCE_REVIEW', message: expect.stringContaining('send the run back to draft and build the payslips again') });
+      for (const knowsOutOfDate of ['yes', 'false', 1]) await call('post', `${run}/approve`, 400, { expectedNetTotal: '6000.00', knowsOutOfDate });
+      await call('post', `${run}/approve`, 409, { expectedNetTotal: '6000.00', knowsOutOfDate: false });
+      await call('post', `${run}/approve`, 201, { expectedNetTotal: '6000.00', knowsOutOfDate: true });
       expect(await open()).toMatchObject({ status: 'APPROVED', notCalculated, payGaps: [], outOfDate: false });
 
       // Draft again: the list is live.

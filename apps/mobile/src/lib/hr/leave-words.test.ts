@@ -52,7 +52,7 @@ describe('leave has the words of the website', () => {
   it.each<[string, string[]]>([
     [TEXT, [OWN_LEAVE, REASON_HELP, ...[...PARTS, ...RECORD_AS].map(({ label }) => label)]],
     ['leave/ChangeLeaveDialogs.tsx', [SEE_FIRST, WRITE_WHY, ...[DATES, TAKE_OUT, CANCEL].flatMap((words) => Object.values(words))]],
-    ['leave/RecordLeaveDialog.tsx', [SEE_FIRST, ...Object.values(RECORD_VERB).flatMap((words) => Object.values(words)), recordProblems({ people: [1], typeId: '' }).typeId, recordedName({ name: '' }), 'The others get no leave. The list says why.']],
+    ['leave/RecordLeaveDialog.tsx', [SEE_FIRST, ...Object.values(RECORD_VERB).flatMap((words) => Object.values(words)), recordProblems({ people: [1], typeId: '' }).typeId, recordedName({ name: '' }), 'The others get no leave. The list says why.', 'Open that leave', 'Open that permission']],
     ['leave/LeaveDaysDialogs.tsx', [openingHint(null), ...Object.values(opening), ...Object.values(daysProblems({ typeId: '', days: '', reason: '' }))]],
     ['leave/MonthGrid.tsx', Object.values(MARK_TEXT)],
     ['leave/RequestsPage.tsx', LEAVE_SHOWN.map(({ label }) => label)],

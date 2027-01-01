@@ -28,7 +28,7 @@ import { dayHere, money } from '../statutory/pay-view';
 import { countedMonth, withoutKind } from '../statutory/wages';
 import { type Limits, mostAdvance, mostCut, planMonths, wrongPlan } from './advance-plan';
 import type { AdvanceLimitsDto, ChangeAdvanceDto, CloseOwedDto, GiveAdvanceDto, OwedDto, OwedQuery, PayBackDto } from './advances.dto';
-import { inList, isClosing, isOwedToldTo, leftOf, loadOpenMonths, openMonthsFrom, OWED_ROW, type OwedRow, shownOwed } from './advances.view';
+import { inList, isClosing, isOwedToldTo, leftOf, loadOpenMonths, openMonthsFrom, OWED_ROW, type OwedRow, shownOwed, takenInReview } from './advances.view';
 
 type Tx = Prisma.TransactionClient;
 type Step = { tx: Tx; companyId: string; row: OwedRow; left: Prisma.Decimal; today: Date };
@@ -182,7 +182,7 @@ export class AdvancesService {
       if (await isStored(step, key, (one) => one.how === how && one.reason === reason)) return null;
       assertRunApproved(row);
       if (how === 'MISTAKE' && (row.kind !== 'ADVANCE' || !left.eq(row.amount))) {
-        throw conflict('ALREADY_USED', row.kind === 'ADVANCE' ? 'Something was taken for this advance already. Give up the rest instead.' : 'This comes from a run, so it was not entered by mistake. Give up the rest instead.');
+        throw conflict('ALREADY_USED', row.kind === 'ADVANCE' ? (takenInReview(user, row) ?? 'Something was taken for this advance already. Give up the rest instead.') : 'This comes from a run, so it was not entered by mistake. Give up the rest instead.');
       }
       if (left.lte(0)) throw nothingLeft();
       if (how === 'GIVEN_UP' && !left.eq(shown!)) throw conflict('CHANGED_MEANWHILE', 'Something was taken or paid back meanwhile. Look at it once more.');

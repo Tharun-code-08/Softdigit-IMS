@@ -35,7 +35,7 @@ export function useSetupForm<Input, Answer>({ mutateAsync, isPending }: Pick<Use
       return err;
     }
   }
-  return { busy: isPending, problem, isOld, submit };
+  return { busy: isPending, problem, isOld, submit, clear: () => setProblem(NO_PROBLEM) };
 }
 
 type SetupWindowProps = {

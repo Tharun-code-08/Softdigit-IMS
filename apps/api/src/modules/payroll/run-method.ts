@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { PayrollMethod, Prisma } from '@prisma/client';
+import type { PayrollMethod, PayrollRun, Prisma } from '@prisma/client';
 import { methodOf, monthInWords } from './pay-months';
 
 /**
@@ -7,6 +7,10 @@ import { methodOf, monthInWords } from './pay-months';
  * every older website too.
  */
 export const RUN_OF_A_MONTH = { type: 'MONTHLY', ownerOnly: false } as const satisfies Prisma.PayrollRunWhereInput;
+
+/** What the name of a file with everybody of a run says after its month: which run it is, and whether pay stands in it that only the Owner sees. The files of a month lie in one folder, and not each of them is for others. */
+export const markInName = ({ id, type, ownerOnly }: Pick<PayrollRun, 'id' | 'type' | 'ownerOnly'>, hasHidden: boolean): string =>
+  `${type === 'MONTHLY' ? '' : `-${type.toLowerCase()}-${id.slice(0, 4)}`}${ownerOnly ? '-own' : hasHidden ? '-with-hidden-pay' : ''}`;
 
 const paused = (message: string) => new ConflictException({ message, code: 'PAYROLL_PAUSED' });
 

@@ -117,7 +117,7 @@ export type RecordedLine = {
   ok: boolean;
   code: string | null;
   problem: string | null;
-  /** Of a leave that is there already. */
+  /** Of a leave or a permission that is there already. */
   details: { requestId: string; date: string } | null;
   requestId: string | null;
   count: LeaveCount | null;

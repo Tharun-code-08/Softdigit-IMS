@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useBankSettings, useSaveBankConnection, useTestBankConnection, type BankSettings } from '@/hooks/use-bank-pay';
+import { useEffect, useState } from 'react';
+import { useBankSettings, useSaveBankConnection, useTestBankConnection, type BankConnection, type BankSettings } from '@/hooks/use-bank-pay';
 import { showActionSuccess } from '@/lib/action-feedback';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { isOwnerUser } from '@/lib/roles';
@@ -10,6 +10,7 @@ import { Banner, Button, Card, CardTitle, DetailList, DetailRow, LoadProblem } f
 import { CancelButton, Modal } from '../../ui/dialogs';
 import { Checkbox, SelectField, TextField } from '../../ui/fields';
 import { inOneLine } from '../../job/job-text';
+import { isUnanswered } from '../month/unanswered';
 import { rupees } from '../payroll-format';
 
 /** The bank from which salaries are paid. Only the Owner sees it, and only while it is switched on for the company. */
@@ -18,10 +19,12 @@ export function BankConnectionCard() {
   const query = useBankSettings(isOwner);
   if (!isOwner) return null;
   if (query.isError) return <LoadProblem what="bank connection" error={query.error} onRetry={() => void query.refetch()} />;
-  return query.data ? <Settings settings={query.data} /> : null;
+  return query.data ? <Settings settings={query.data} query={query} /> : null;
 }
 
-function Settings({ settings: { banks, connection } }: { settings: BankSettings }) {
+type Query = ReturnType<typeof useBankSettings>;
+function Settings({ settings, query }: { settings: BankSettings; query: Query }) {
+  const { banks, connection } = settings;
   const [isOpen, setOpen] = useState(false);
   const test = useTestBankConnection();
   const [said, setSaid] = useState<{ ok: boolean; message: string } | null>(null);
@@ -56,13 +59,32 @@ function Settings({ settings: { banks, connection } }: { settings: BankSettings 
         )}
         {said && <Banner tone={said.ok ? 'info' : 'danger'} title={said.message} />}
       </div>
-      {isOpen && <ConnectDialog banks={ready} connection={connection} onClose={() => setOpen(false)} />}
+      {isOpen && <ConnectDialog now={settings} query={query} onClose={() => setOpen(false)} />}
     </Card>
   );
 }
 
-function ConnectDialog({ banks, connection, onClose }: { banks: BankSettings['banks']; connection: BankSettings['connection']; onClose: () => void }) {
+/** Reads the connection once more when the window opens. `isFresh`: that has been answered, and nothing newer is on its way. */
+function useReadSinceOpen({ refetch, dataUpdatedAt, isFetching, isRefetchError }: Query): boolean {
+  const [openedAt] = useState(Date.now);
+  useEffect(() => void refetch(), [refetch]);
+  return dataUpdatedAt >= openedAt && !isFetching && !isRefetchError;
+}
+/** The window is about the connection with which it was opened, and stops when there is another one now. A test changes nothing of it. */
+function isOtherConnection(openedWith: BankConnection | null, now: BankConnection | null): boolean {
+  const facts = (one: BankConnection | null) => JSON.stringify(one && [one.bank, one.accountEnding, one.ifsc, one.monthlyLimit, one.isOn]);
+  return facts(openedWith) !== facts(now);
+}
+
+/** `now`: as the page has it, also while the window is open. */
+function ConnectDialog({ now, query, onClose }: { now: BankSettings; query: Query; onClose: () => void }) {
   const save = useSaveBankConnection();
+  const [{ banks: all, connection }] = useState(now);
+  const banks = all.filter(({ isReady }) => isReady);
+  const isFresh = useReadSinceOpen(query);
+  /** A try got no answer, so what is stored now can be the own change. */
+  const [isLost, setLost] = useState(false);
+  const isOther = !save.isPending && isOtherConnection(connection, now.connection);
   const [bank, setBank] = useState(connection?.bank ?? (banks.length === 1 ? banks[0].code : ''));
   const [account, setAccount] = useState('');
   const [ifsc, setIfsc] = useState(connection?.ifsc ?? '');
@@ -83,6 +105,7 @@ function ConnectDialog({ banks, connection, onClose }: { banks: BankSettings['ba
       showActionSuccess({ message: 'Saved. Test the connection before you pay.' });
       onClose();
     } catch (error: unknown) {
+      if (isUnanswered(error)) setLost(true);
       setProblem(saveProblem(error, ['bank', 'account', 'ifsc', 'monthlyLimit']));
     }
   }
@@ -93,14 +116,16 @@ function ConnectDialog({ banks, connection, onClose }: { banks: BankSettings['ba
       busy={save.isPending}
       onClose={onClose}
       onSubmit={() => void submit()}
-      footer={<><CancelButton busy={save.isPending} onClick={onClose} /><Button type="submit" busy={save.isPending && 'Saving'}>Save</Button></>}
+      footer={<><CancelButton busy={save.isPending} onClick={onClose} /><Button type="submit" disabled={isOther || !isFresh} busy={save.isPending && 'Saving'}>Save</Button></>}
     >
       <SelectField label="Bank" placeholder="Choose a bank" value={bank} onChange={setBank} options={banks.map(({ code, name }) => ({ value: code, label: name }))} error={problem.fields.bank} />
       <TextField label="Account number that pays" autoComplete="off" inputMode="numeric" maxLength={20} helper={keeps ? `Leave empty to keep the account ending ${connection.accountEnding}.` : undefined} value={account} onChange={setAccount} error={problem.fields.account} />
       <TextField label="IFSC" autoComplete="off" maxLength={11} value={ifsc} onChange={setIfsc} error={problem.fields.ifsc} />
       <TextField label="Most that may go out in one month, in rupees" autoComplete="off" inputMode="decimal" value={limit} onChange={setLimit} error={problem.fields.monthlyLimit} />
       <Checkbox showLabel label="Pay salaries through this connection" checked={isOn} onChange={setOn} />
-      {problem.window && <Banner tone="danger" title={problem.window} />}
+      {isOther && <Banner tone="warning" title="The bank connection is another one than when you opened this window. Close it and look at the connection again." message={isLost && 'That can be your own change, for which no answer came back.'} />}
+      {problem.window && !isOther && <Banner tone="danger" title={problem.window} />}
+      {query.isRefetchError && <LoadProblem what="newest version of the bank connection" error={query.error} onRetry={() => void query.refetch()} />}
     </Modal>
   );
 }
