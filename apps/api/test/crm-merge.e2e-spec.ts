@@ -43,7 +43,7 @@ describe('merging leads and deals (e2e)', () => {
     await mine('post', `/leads/${other.id}/notes`, 200, { note: 'Wants teak' });
     await mine('post', `/leads/${other.id}/labels`, 200, { label: 'Urgent' });
     await mine('post', `/leads/${other.id}/comments`, 201, { key: randomUUID(), body: 'Ask about delivery' });
-    const task = await mine('post', '/tasks', 201, { title: 'Send photos', leadId: other.id });
+    const task = await mine('post', '/tasks', 201, { title: 'Send photos', dueAt: '2027-12-01T04:30:00.000Z', leadId: other.id });
     const deal = await mine('post', `/leads/${other.id}/deals`, 201, { title: 'Table deal' });
 
     expect(await boss('post', '/leads/merge', 200, { keepId: keep.id, otherId: other.id })).toEqual({ id: keep.id });

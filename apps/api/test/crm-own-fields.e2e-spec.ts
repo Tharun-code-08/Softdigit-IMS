@@ -117,6 +117,6 @@ describe('own fields, rules and prices of the CRM (e2e)', () => {
     await crm.call(key, 'get', '/crm/organisations', 200);
     await crm.call(key, 'post', '/crm/tasks', 403, { title: 'Not allowed', shopId: crm.shopA });
     const writer = (await crm.call(crm.owner.token, 'post', '/api-access/keys', 201, { name: 'Writer', permissions: ['crm_lead:read', 'crm_lead:write', 'crm_lead:company'] })).key as string;
-    await crm.call(writer, 'post', '/crm/tasks', 201, { title: 'From the other program', leadId: lead.id });
+    await crm.call(writer, 'post', '/crm/tasks', 201, { title: 'From the other program', dueAt: '2027-12-01T04:30:00.000Z', leadId: lead.id });
   });
 });
