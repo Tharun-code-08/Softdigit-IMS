@@ -24,10 +24,10 @@ export class UpdateSalesOrderDto {
   @IsDateString()
   orderDate?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Kept from the order when omitted; null clears it' })
   @IsOptional()
   @IsDateString()
-  expectedDate?: string;
+  expectedDate?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -49,7 +49,7 @@ export class UpdateSalesOrderDto {
   @IsEnum(GstSupplyType)
   gstSupplyType?: GstSupplyType;
 
-  @ApiPropertyOptional({ example: '33', description: 'Place of supply: the GST state code the goods go to (01 to 38, or 97); kept from the order when omitted' })
+  @ApiPropertyOptional({ example: '33', description: "Place of supply: the GST state code the goods go to (01 to 38, or 97). When omitted it is kept from the order, or worked out from the new customer when the customer changes" })
   @IsOptional()
   @IsString()
   @MaxLength(2)

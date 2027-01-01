@@ -4434,6 +4434,8 @@ model InvoiceHeader {
   salesPersonId      String?        @map("sales_person_id") @db.Uuid
   /// B4b: the till shift the POS sale was made in.
   posShiftId         String?        @map("pos_shift_id") @db.Uuid
+  /// Sold at the till, with or without a shift.
+  fromTill           Boolean        @default(false) @map("from_till")
   customerId         String         @map("customer_id") @db.Uuid
   shopId             String         @map("shop_id") @db.Uuid
   status             InvoiceStatus  @default(DRAFT)

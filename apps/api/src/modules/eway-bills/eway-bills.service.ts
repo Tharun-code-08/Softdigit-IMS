@@ -6,9 +6,11 @@ import { partyGstStateCode, shopGstStateCode } from '../../common/utils/place-of
 import { linesFromDeliveryNote } from '../invoices/invoice-lines';
 import { isExport } from '../../common/utils/gst-invoice-type';
 import { isGstStateCode } from '../../common/utils/gst-states';
-import { DeliveryNoteStatus, EwayBillStatus, EwayDocumentType, EwaySubType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
+import { DeliveryNoteStatus, EwayBillStatus, EwayDocumentType, EwaySubType, EwaySupplyType, EwayTransactionType, EwayVehicleType, GstInvoiceType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
+import { pageOrWhole } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import {
   CreateEwayBillDto,
@@ -40,6 +42,8 @@ export class EwayBillsService {
   // ─── List ───────────────────────────────────────────────────────────────────
 
   async list(user: RequestUser, filter: EwayBillFilterDto) {
+    const search = searchTerm(filter.search);
+    const { paged, args, answer } = pageOrWhole(filter);
     const where: Prisma.EwayBillWhereInput = {
       ...this.scopeWhere(user),
       ...(filter.status ? { status: filter.status } : {}),
@@ -52,16 +56,29 @@ export class EwayBillsService {
             },
           }
         : {}),
+      ...(search
+        ? {
+            OR: [
+              { ewayBillNumber: { contains: search, mode: 'insensitive' as const } },
+              { documentNumber: { contains: search, mode: 'insensitive' as const } },
+              { toName: { contains: search, mode: 'insensitive' as const } },
+              // Goods coming in are from the other party.
+              { supplyType: EwaySupplyType.INWARD, fromName: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
     };
 
-    return this.prisma.ewayBill.findMany({
+    const rows = await this.prisma.ewayBill.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: paged ? [{ documentDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] : [{ createdAt: 'desc' }],
+      ...args,
       include: {
         invoice: { select: { invoiceNumber: true } },
         ...EWAY_LINES,
       },
     });
+    return answer(rows);
   }
 
   // ─── Get ────────────────────────────────────────────────────────────────────

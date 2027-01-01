@@ -11,6 +11,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
 import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 import { roundMoney } from '../../common/utils/money';
+import { pageOrWhole } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -67,15 +69,30 @@ export class CreditNotesService {
 
   async list(user: RequestUser, query: ListCreditNotesDto) {
     if (query.shop_id) assertShopScope(user, query.shop_id);
+    const search = searchTerm(query.search);
+    const { args, answer } = pageOrWhole(query, 200);
     const notes = await this.prisma.creditNote.findMany({
-      where: { shop: shopListWhere(user), customerId: query.customer_id, shopId: query.shop_id },
-      orderBy: [{ creditDate: 'desc' }, { createdAt: 'desc' }],
-      take: 200,
+      where: {
+        shop: shopListWhere(user),
+        customerId: query.customer_id,
+        shopId: query.shop_id,
+        ...(search
+          ? {
+              OR: [
+                { creditNumber: { contains: search, mode: 'insensitive' as const } },
+                { customer: { customerName: { contains: search, mode: 'insensitive' as const } } },
+                { invoice: { invoiceNumber: { contains: search, mode: 'insensitive' as const } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ creditDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      ...args,
       include: { customer: detail.customer, invoice: detail.invoice, return: detail.return, refunds: detail.refunds },
     });
     // Each one's e-invoice status (IRN), where it has one.
     const einvoices = await einvoiceStatuses(this.prisma, notes.map((n) => n.id));
-    return notes.map((n) => ({ ...n, handedBack: handedBackOf(n), einvoice: einvoices.get(n.id) ?? null }));
+    return answer(notes.map((n) => ({ ...n, handedBack: handedBackOf(n), einvoice: einvoices.get(n.id) ?? null })));
   }
 
   async get(user: RequestUser, id: string) {

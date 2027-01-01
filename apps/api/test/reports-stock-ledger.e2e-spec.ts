@@ -1,7 +1,10 @@
 import type { INestApplication } from '@nestjs/common';
+import { RoleName } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { todayDateString, unwrap } from './helpers/e2e-http';
-import { EXPECTED, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
+import { authed, login, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
+import { asSystem, EXPECTED, ok, receive, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
 type LedgerRow = {
   id: string;
@@ -13,6 +16,8 @@ type LedgerRow = {
   out_qty: string;
   balance_qty: string;
   reference_number: string;
+  shop_id: string;
+  shop_name: string;
 };
 
 /** Stock ledger: every stock movement in a period (30 days by default), oldest first, with the running balance per product. */
@@ -33,6 +38,31 @@ describe('Report: stock ledger (e2e)', () => {
 
   const ledger = async (company: ReportCompany, query = '') =>
     unwrap<LedgerRow[]>((await company.api.get(`/api/v1/reports/stock-ledger${query}`).expect(200)).body);
+  /** A second shop of the company that also keeps product A, and received 2 of it. */
+  async function secondShop(company: ReportCompany) {
+    const prisma = app.get(PrismaService);
+    const shop = await asSystem(async () => {
+      const made = await prisma.shop.create({
+        data: { companyId: company.companyId, shopNumber: uniqueCode('S2').slice(0, 20), shopName: `Second shop ${company.companyId.slice(0, 6)}`, address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `${uniqueCode('s2').toLowerCase()}@e2e.local` },
+      });
+      await prisma.productPlant.create({ data: { productId: company.productA.id, shopId: made.id, minStockLevel: 0 } });
+      return made;
+    });
+    const location = ok<{ id: string }>(await company.api.post('/api/v1/storage-locations').send({ shopId: shop.id, code: 'MAIN', name: 'Main Store' }));
+    await receive(app, { ...company, shopId: shop.id, storageLocationId: location.id }, company.productA.id, 2, EXPECTED.widgetA.rate);
+    return shop;
+  }
+
+  /** Somebody of the company's first shop who may read reports. */
+  async function warehouseLogin(company: ReportCompany) {
+    const prisma = app.get(PrismaService);
+    const email = `${uniqueCode('keeper').toLowerCase()}@e2e.local`;
+    await asSystem(async () => {
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.WAREHOUSE_STAFF } });
+      await prisma.user.create({ data: { name: 'Keeper', email, passwordHash: await bcrypt.hash('E2eUser@123', 4), roleId: role.id, shopId: company.shopId, isActive: true } });
+    });
+    return authed(app, (await login(app, email, 'E2eUser@123')).accessToken);
+  }
   const moves = (rows: LedgerRow[]) => rows.map((r) => [r.transaction_type, r.product_code, Number(r.in_qty), Number(r.out_qty), Number(r.balance_qty)]);
 
   it('lists every movement oldest first with quantities in and out and the balance after it', async () => {
@@ -60,6 +90,29 @@ describe('Report: stock ledger (e2e)', () => {
     expect(await ledger(main, `?shop_id=${main.shopId}`)).toHaveLength(3);
     expect(await ledger(main, '?date_from=2020-01-01&date_to=2020-01-31')).toEqual([]);
     expect((await ledger(main, `?q=${encodeURIComponent(main.productB.code)}`)).map((r) => r.product_code)).toEqual([main.productB.code]);
+  });
+
+  it("names each movement's shop, and shows a product in every shop the person may see when asked", async () => {
+    if (!E2E_DB_ENABLED) return;
+    const company = await seedReportCompany(app);
+    const second = await secondShop(company);
+    const query = `?product_id=${company.productA.id}`;
+    const shopsOf = (rows: LedgerRow[]) => [...new Set(rows.map((r) => r.shop_name))].sort();
+    const { shopName: home } = await asSystem(() => app.get(PrismaService).shop.findUniqueOrThrow({ where: { id: company.shopId } }));
+    const other = second.shopName;
+
+    // The owner works in the first shop: a product asked for shows that one only, unless all are asked for.
+    expect(shopsOf(await ledger(company, query))).toEqual([home]);
+    const everywhere = await ledger(company, `${query}&all_shops=true`);
+    expect(shopsOf(everywhere)).toEqual([home, other].sort());
+    expect(everywhere.find((r) => r.shop_id === second.id)).toMatchObject({ shop_name: other, transaction_type: 'GOODS_RECEIPT' });
+    // A shop that is named wins.
+    expect(shopsOf(await ledger(company, `${query}&all_shops=true&shop_id=${second.id}`))).toEqual([other]);
+
+    // Somebody bound to the first shop sees no other one that way.
+    const keeper = await warehouseLogin(company);
+    const rows = unwrap<LedgerRow[]>((await keeper.get(`/api/v1/reports/stock-ledger${query}&all_shops=true`).expect(200)).body);
+    expect(shopsOf(rows)).toEqual([home]);
   });
 
   it('refuses a product id that is not a UUID', async () => {

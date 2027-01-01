@@ -6,6 +6,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { MaterialRequestLinksService } from '../material-requests/links/material-request-links.service';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -147,6 +148,17 @@ export class StockTransfersService {
       where.transferDate = {};
       if (query.date_from) where.transferDate.gte = new Date(query.date_from);
       if (query.date_to) where.transferDate.lte = new Date(query.date_to);
+    }
+    const search = searchTerm(query.search);
+    if (search) {
+      // Beside the OR above, which keeps the list to this person's shops.
+      where.AND = {
+        OR: [
+          { transferNumber: { contains: search, mode: 'insensitive' } },
+          { fromShop: { shopName: { contains: search, mode: 'insensitive' } } },
+          { toShop: { shopName: { contains: search, mode: 'insensitive' } } },
+        ],
+      };
     }
 
     const rows = await this.prisma.stockTransferHeader.findMany({

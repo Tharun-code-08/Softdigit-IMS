@@ -50,6 +50,8 @@ In Git Bash, put `MSYS_NO_PATHCONV=1` in front. It holds the owner's email and p
 demo users (`manager@softdigit-demo.test`, `staff.chennai@softdigit-demo.test`, `staff.bengaluru@softdigit-demo.test`,
 `hr@softdigit-demo.test`) and the test code that mobile-number sign-in accepts.
 
+`own-fields@softdigit-demo.test` is the owner of another company, see below. It signs in with the demo password.
+
 `hr@softdigit-demo.test` works only for HR. It signs in with the demo password and then the test code, and opens the HR
 pages. The owner cannot open them until they turn on two-step verification.
 
@@ -59,6 +61,14 @@ pages. The owner cannot open them until they turn on two-step verification.
 a roster, about 40 days of check-ins, leave, and requests that wait in Approvals. After that it only adds the check-ins of
 these people for the days since its last run, and nothing on a day that somebody has changed. When nothing has run for a
 few days, they show as absent or not checked out, and those days wait in Approvals too, until the next `seed`.
+
+## The shop with its own fields
+
+`apps/api/scripts/seed-demo-own-fields.mjs` also runs after every deploy and after `seed`. It makes one more company, Own
+Fields Trading, whose products, customers, suppliers, purchase orders, sales orders, invoices, goods receipts and goods
+issues each ask for six fields of its own, one of every kind, all required. Standard fields that a company can make
+mandatory are mandatory there too, but for the contract and the quote request on a purchase order, which only the website
+can fill. Use it to check that every form of the phone app shows and saves such fields. What is there is never changed again.
 
 ## A phone test build
 

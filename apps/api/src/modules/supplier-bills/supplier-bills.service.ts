@@ -149,6 +149,11 @@ export class SupplierBillsService {
     });
   }
 
+  /** The payment terms a bill can name. */
+  paymentTerms(user: RequestUser) {
+    return this.terms.inUse(this.prisma, requireCompanyId(user));
+  }
+
   async list(user: RequestUser, query: SupplierBillListQuery = {}) {
     const take = clampTake(query.take);
     if (query.shop_id) assertShopScope(user, query.shop_id);
@@ -869,7 +874,8 @@ export class SupplierBillsService {
           // A voided bill no longer holds its supplier invoice number, so the invoice can be entered again.
           supplierInvoiceKey: null,
           updatedById: user.id,
-          ...(reason ? { remarks: reason } : {}),
+          // What was written on the bill stays; why it was voided goes under it.
+          ...(reason ? { remarks: [bill.remarks?.trim(), `Voided: ${reason}`].filter(Boolean).join('\n') } : {}),
         },
       });
       if (transitioned.count === 0) {

@@ -473,8 +473,9 @@ export class ReportsController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('q') q?: string,
+    @Query('all_shops') allShops?: string,
   ) {
-    return this.reports.stockLedger(user, productId, dateFrom, dateTo, shopId, paging(page, limit, q));
+    return this.reports.stockLedger(user, productId, dateFrom, dateTo, shopId, paging(page, limit, q), allShops === 'true');
   }
 
   @RequirePermission('report:view')

@@ -15,6 +15,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { shopListWhere } from '../../common/utils/shop-scope';
 import { repairOrphanShopsForUser, verifyShopInTenant } from '../../common/utils/shop-access';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { customersByPhone } from '../../common/utils/list-search';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateCustomerDto } from './dto/create-customer.dto';
 import { UpdateCustomerDto } from './dto/update-customer.dto';
@@ -44,6 +45,7 @@ export class CustomersService {
   ) {
     const take = clampTake(query.take);
     const search = query.search?.trim();
+    const byPhone = await customersByPhone(this.prisma, user, search);
     const where: Prisma.CustomerWhereInput = {
       shop: shopListWhere(user),
       ...(query.shop_id ? { shopId: query.shop_id } : {}),
@@ -52,6 +54,7 @@ export class CustomersService {
             OR: [
               { customerName: { contains: search, mode: 'insensitive' } },
               { customerCode: { contains: search, mode: 'insensitive' } },
+              ...(byPhone.length ? [{ id: { in: byPhone } }] : []),
             ],
           }
         : {}),

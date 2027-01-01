@@ -8,6 +8,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopListWhere } from '../../common/utils/shop-scope';
 import { toStockIssueLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -90,7 +91,7 @@ export class GoodsIssuesService {
 
   async list(
     user: RequestUser,
-    query: { cf?: string; shop_id?: string; date_from?: string; date_to?: string; status?: DocumentStatus; cursor?: string; take?: number },
+    query: { cf?: string; shop_id?: string; search?: string; date_from?: string; date_to?: string; status?: DocumentStatus; cursor?: string; take?: number },
   ) {
     const take = clampTake(query.take);
     if (query.shop_id) assertShopScope(user, query.shop_id);
@@ -105,6 +106,9 @@ export class GoodsIssuesService {
       if (query.date_from) where.giDate.gte = new Date(query.date_from);
       if (query.date_to) where.giDate.lte = new Date(query.date_to);
     }
+    // An issue names no party, so it is found by its number.
+    const search = searchTerm(query.search);
+    if (search) where.giNumber = { contains: search, mode: 'insensitive' };
 
     const rows = await this.prisma.goodsIssueHeader.findMany({
       where: withCustomFieldFilter(where, query.cf) as Prisma.GoodsIssueHeaderWhereInput,

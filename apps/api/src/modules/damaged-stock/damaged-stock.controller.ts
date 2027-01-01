@@ -23,8 +23,9 @@ export class DamagedStockController {
     @Query('shop_id') shopId?: string,
     @Query('cursor') cursor?: string,
     @Query('take') take?: string,
+    @Query('search') search?: string,
   ) {
-    return this.service.list(user, { shop_id: shopId, cursor, take: take ? Number(take) : undefined });
+    return this.service.list(user, { shop_id: shopId, search, cursor, take: take ? Number(take) : undefined });
   }
 
   @RequirePermission('damage:create')

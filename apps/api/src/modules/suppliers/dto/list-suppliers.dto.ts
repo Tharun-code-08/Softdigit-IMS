@@ -8,7 +8,7 @@ export class ListSuppliersDto extends CursorPageDto {
   @CustomFieldFilterProperty()
   cf?: string;
 
-  @ApiPropertyOptional({ description: 'Substring match on supplierCode or supplierName (case-insensitive).' })
+  @ApiPropertyOptional({ description: 'Substring match on supplierCode or supplierName (case-insensitive); four or more digits also match the phone number, however it was typed.' })
   @IsOptional()
   @IsString()
   search?: string;
