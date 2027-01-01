@@ -4,7 +4,6 @@ import type { Response } from 'express';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
-import { SaveKey } from '../../../common/decorators/save-key.decorator';
 import { MAX_FILE_BYTES } from '../../../common/record-comments/file-rules';
 import type { RequestUser } from '../../../common/types/request-user';
 import { oneFileUpload } from '../../../common/upload/one-file-upload';
@@ -102,8 +101,8 @@ export class InboxController {
   @RequirePermission('crm_lead:write')
   @Post(':id/notes')
   @HttpCode(200)
-  note(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { note }: ChatNoteDto, @SaveKey() key?: string) {
-    return this.inbox.note(user, id, note, key);
+  note(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() { note }: ChatNoteDto) {
+    return this.inbox.note(user, id, note);
   }
 
   @RequirePermission('crm_lead:write')

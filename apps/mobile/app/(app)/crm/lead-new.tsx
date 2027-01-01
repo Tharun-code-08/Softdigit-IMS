@@ -74,7 +74,7 @@ export default function NewLeadScreen() {
 
         {access.shops.length > 1 || access.company ? (
           <SelectField label="Shop" value={chosen} onChange={setChosenShop} error={problems.shop} options={[...access.shops.map((one) => ({ value: one.id, label: one.name })), ...(access.company ? [{ value: NO_SHOP, label: 'No shop yet' }] : [])]} />
-        ) : null}
+        ) : problems.shop ? <Words tone="late">You do not work in a shop yet. Ask your manager.</Words> : null}
         <PlanField value={typed.followUp} onChange={(followUp) => set({ followUp })} error={problems.followUp} />
 
         <Panel title="Did they agree to be contacted?">

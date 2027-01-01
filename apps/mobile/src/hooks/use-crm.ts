@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useIsFocused } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
@@ -25,7 +25,9 @@ export function useCrmAccess() {
   const all = useShops().data;
   return useMemo(() => {
     const can = (right: string) => hasPermission(user, `crm_lead:${right}`);
-    const shops: Named[] = (all ?? []).filter((shop) => shop.isActive !== false).map((shop) => ({ id: shop.id, name: shop.shopName }));
+    const listed: Named[] = (all ?? []).filter((shop) => shop.isActive !== false).map((shop) => ({ id: shop.id, name: shop.shopName }));
+    // A role can work with leads and not be allowed the list of shops, and without a connection it may not be here.
+    const shops = listed.length > 0 || !user?.shopId ? listed : [{ id: user.shopId, name: user.shop?.shopName ?? 'Your shop' }];
     return {
       userId: user?.id ?? '',
       shops,
@@ -96,10 +98,19 @@ const CHAT_AGAIN_MS = 15_000;
 const usePolling = (every: number) => (useIsFocused() ? every : (false as const));
 
 export function useChats(view: 'all' | 'mine' | 'unassigned', q: string, enabled: boolean) {
-  const list = usePagedList<ChatRow>({ queryKey: [...crmKeys.chats, view, q], path: '/crm/inbox', params: { view, q }, pageSize: 30, map: (raw) => raw as ChatRow, rowId: (row) => row.id, enabled });
   const again = usePolling(LIST_AGAIN_MS);
+  const list = usePagedList<ChatRow>({ queryKey: [...crmKeys.chats, view, q], path: '/crm/inbox', params: { view, q }, pageSize: 30, map: (raw) => raw as ChatRow, rowId: (row) => row.id, enabled, refetchInterval: again });
+  // The spinner is for a pull, not for what the list does by itself every half minute.
+  const [pulled, setPulled] = useState(false);
+  useEffect(() => {
+    if (!list.refreshing) setPulled(false);
+  }, [list.refreshing]);
+  const refresh = () => {
+    setPulled(true);
+    list.refresh();
+  };
   const counts = useQuery({ queryKey: crmKeys.chatCounts, queryFn: () => get<{ mine: number; unassigned: number; waiting: number }>('/crm/inbox/summary'), enabled, refetchInterval: again });
-  return { list, counts };
+  return { list: { ...list, refreshing: pulled && list.refreshing, refresh }, counts };
 }
 export const useChat = (id: string) => useQuery({ queryKey: crmKeys.chat(id), queryFn: () => get<Chat>(`/crm/inbox/${id}`), enabled: !!id, refetchInterval: usePolling(CHAT_AGAIN_MS) });
 export const useQuickReplies = (enabled: boolean) => useQuery({ queryKey: crmKeys.quickReplies, queryFn: () => get<QuickReply[]>('/crm/inbox/quick-replies'), enabled, staleTime: 60_000 });

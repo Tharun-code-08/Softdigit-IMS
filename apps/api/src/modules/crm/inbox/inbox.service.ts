@@ -363,11 +363,9 @@ export class InboxService {
   }
 
   /** A note for staff: stored beside the messages, never sent. */
-  async note(user: RequestUser, id: string, note: string, key?: string) {
+  async note(user: RequestUser, id: string, note: string) {
     const { row } = await this.current(user, id);
-    // Kept with its key like a message, so the same note sent twice is one.
-    const before = key ? await this.prisma.crmMessage.findFirst({ where: { companyId: row.companyId, periodId: row.id, clientKey: key } }) : null;
-    return messageJson(before ?? await this.prisma.crmMessage.create({ data: { clientKey: key ?? null, companyId: row.companyId, conversationId: row.conversationId, periodId: row.id, direction: 'NOTE', status: 'READ', body: note, sentById: user.id, at: new Date() } }));
+    return messageJson(await this.prisma.crmMessage.create({ data: { companyId: row.companyId, conversationId: row.conversationId, periodId: row.id, direction: 'NOTE', status: 'READ', body: note, sentById: user.id, at: new Date() } }));
   }
 
   async file(user: RequestUser, id: string, messageId: string): Promise<{ name: string; contentType: string; content: Buffer }> {
