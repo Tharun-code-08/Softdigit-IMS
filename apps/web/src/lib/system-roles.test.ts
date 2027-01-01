@@ -40,6 +40,6 @@ describe('Supervisor role', () => {
 
   it('shows no sales in the matrix', () => {
     const levels = Object.fromEntries(PERMISSION_MATRIX.map((row) => [row.id, row.levels.SUPERVISOR]));
-    expect(levels).toMatchObject({ point_of_sale: 'partial', sales_bills: 'none', reports: 'none', accounting: 'none', approve_po: 'none', receive_stock: 'full' });
+    expect(levels).toMatchObject({ point_of_sale: 'full', sales_bills: 'none', reports: 'none', accounting: 'none', approve_po: 'none', receive_stock: 'full' });
   });
 });

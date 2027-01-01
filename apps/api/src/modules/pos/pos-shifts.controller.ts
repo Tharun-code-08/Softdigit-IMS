@@ -11,7 +11,7 @@ import { PosShiftsService } from './pos-shifts.service';
 const uuid = new ParseUUIDPipe();
 
 /** B4b: till shifts. Reading them needs shop:read; opening and closing one needs shop:write, as selling does. With pos:sell alone
- * the service leaves every total out. */
+ * only open shifts are shown. */
 @ApiTags('pos')
 @ApiBearerAuth()
 @RequiresModule('invoices')

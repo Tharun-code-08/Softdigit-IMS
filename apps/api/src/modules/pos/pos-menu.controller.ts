@@ -4,14 +4,13 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
-import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { SavePosMenuDto } from './dto/pos-menu.dto';
 import { PosMenuService } from './pos-menu.service';
 
 const uuid = new ParseUUIDPipe();
 
-/** A branch's canteen menu. shop:write changes it, as on the till before; pos:sell only sells from it. */
+/** A branch's canteen menu. Whoever may sell at the till may change it, as on the till before. */
 @ApiTags('pos')
 @ApiBearerAuth()
 @RequiresModule('invoices')
@@ -28,7 +27,7 @@ export class PosMenuController {
     return this.menus.get(user, shopId);
   }
 
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'pos:sell')
   @Put(':shopId')
   @ApiOperation({ summary: "Save a branch's canteen menu; refused (409) when it changed since the version named" })
   save(@CurrentUser() user: RequestUser, @Param('shopId', uuid) shopId: string, @Body() dto: SavePosMenuDto) {
