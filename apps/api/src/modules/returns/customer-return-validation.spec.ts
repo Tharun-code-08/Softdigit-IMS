@@ -110,7 +110,7 @@ describe('customer return validation', () => {
     const D = (value: number) => new Prisma.Decimal(value);
     const line = (lineNo: number, quantity: number, price: number) => ({
       lineNo, productId: 'p1', isService: false, description: 'Widget', uom: 'NOS', quantity: D(quantity), netUnitPrice: D(price),
-      cgstRate: D(9), sgstRate: D(9), igstRate: D(0), cessRate: D(0), cessPerUnit: D(0),
+      cgstRate: D(9), sgstRate: D(9), igstRate: D(0), cessRate: D(0), cessPerUnit: D(0), cessAmount: D(0),
     });
     // One unit at 1000 and ten at 100: 2000 before GST.
     const bill = { id: 'inv-1', shopId: 'shop-1', customerId: 'c1', salesOrderId: null, supplyType: 'INTRA_STATE', pricesIncludeTax: false, refusal: null, credited: [], openBalance: D(0), lines: [line(1, 1, 1000), line(2, 10, 100)] };
@@ -162,17 +162,79 @@ describe('customer return validation', () => {
       expect(saved(tx).lines).toEqual(lines);
     });
 
-    const credited = (...notes: Array<{ productId: string | null; description: string; value: number }>) => {
+    type Note = { productId: string | null; description: string; value: number; cess?: number };
+    const noted = (notes: Note[]) => notes.map(({ productId, description, value, cess }) => ({ productId, description, value: D(value), cessAmount: D(cess ?? 0) }));
+    const credited = (...notes: Note[]) => {
       const built = onBill();
-      built.billing.billForReturn.mockResolvedValue({ ...bill, credited: notes.map((note) => ({ ...note, value: D(note.value) })) } as never);
+      built.billing.billForReturn.mockResolvedValue({ ...bill, credited: noted(notes) } as never);
       return built;
     };
+    /** An earlier return of one line, as it is read back. */
+    const back = (billLineNo: number, quantity: number, value: number, status = 'POSTED', productId = 'p1') => ({
+      productId, billLineNo, quantity: D(quantity), taxableValue: D(value), lineValue: D(value * 1.18), cessAmount: D(0), header: { status },
+    });
 
-    it('takes every unit back after a credit note, for no more than is still owed on its line', async () => {
+    it('takes every unit back after a credit note, shared over the product’s lines by what each was billed at', async () => {
       const { service, tx } = credited({ productId: 'p1', description: 'Widget', value: 500 });
       await expect(service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 1000, billLineNo: 1 }))).rejects.toThrow('after the credit notes');
-      await service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 500, billLineNo: 1 }, { quantity: 10, unitPrice: 100, billLineNo: 2 }));
-      expect(saved(tx)).toMatchObject({ lines: [[1, 1, 500], [2, 10, 100]], total: 1770 });
+      await service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 750, billLineNo: 1 }, { quantity: 10, unitPrice: 75, billLineNo: 2 }));
+      // 2000 billed and 500 credited: 1500 comes back, with GST.
+      expect(saved(tx)).toMatchObject({ lines: [[1, 1, 750], [2, 10, 75]], total: 1770 });
+    });
+
+    it('does not lose a note on a line that has already come back', async () => {
+      const { service, tx, prisma } = credited({ productId: 'p1', description: 'Widget', value: 500 });
+      prisma.customerReturnItem.findMany.mockResolvedValue([back(1, 1, 1000)]);
+      // 2000 billed, 1000 back and 500 on the note: 500 for the ten still out.
+      await service.createCustomerReturn(user, ask({ quantity: 10, unitPrice: 50, billLineNo: 2 }));
+      expect(saved(tx)).toMatchObject({ lines: [[2, 10, 50]], total: 590 });
+    });
+
+    it('does not lose a free-text note on a line that has already come back', async () => {
+      const { service, tx, billing, prisma } = onBill();
+      const lines = [line(1, 1, 1000), { ...line(2, 1, 1000), productId: 'p2', description: 'Gadget' }];
+      billing.billForReturn.mockResolvedValue({ ...bill, lines, credited: noted([{ productId: null, description: 'Goodwill', value: 200 }]) } as never);
+      prisma.customerReturnItem.findMany.mockResolvedValue([back(1, 1, 1000)]);
+      await service.createCustomerReturn(user, { shopId: 'shop-1', customerId: 'c1', invoiceId: 'inv-1', items: [{ productId: 'p2', quantity: 1, billLineNo: 2 }] } as any);
+      expect(saved(tx)).toMatchObject({ lines: [[2, 1, 800]], total: 944 });
+    });
+
+    it.each([1, 2])('credits the same for five of a product’s ten units, whichever line %i is named', async (billLineNo) => {
+      const { service, tx, billing } = onBill();
+      billing.billForReturn.mockResolvedValue({ ...bill, lines: [line(1, 5, 100), line(2, 5, 100)], credited: noted([{ productId: 'p1', description: 'Widget', value: 500 }]) } as never);
+      await service.createCustomerReturn(user, ask({ quantity: 5, unitPrice: 50, billLineNo }));
+      expect(saved(tx).total).toBe(295);
+    });
+
+    it('prices a return from the posted returns: a draft only holds its units', async () => {
+      const { service, tx, billing, prisma } = onBill();
+      billing.billForReturn.mockResolvedValue({ ...bill, lines: [line(1, 10, 100)], credited: noted([{ productId: 'p1', description: 'Widget', value: 500 }]) } as never);
+      prisma.customerReturnItem.findMany.mockResolvedValue([back(1, 5, 250, 'DRAFT')]);
+      await expect(service.createCustomerReturn(user, ask({ quantity: 6, unitPrice: 50, billLineNo: 1 }))).rejects.toThrow('exceeds');
+      await service.createCustomerReturn(user, ask({ quantity: 5, unitPrice: 50, billLineNo: 1 }));
+      expect(saved(tx)).toMatchObject({ lines: [[1, 5, 50]], total: 295 });
+    });
+
+    // Ten units at 100 with 18% GST and 10 cess a unit: 1280. A note for 300 may or may not have reversed cess.
+    it.each<[string, number, number, number]>([
+      ['reversed all the cess with it', 100, 70, 826],
+      ['reversed no cess', 0, 70, 926],
+    ])('reverses what is left of the cess when the note %s', async (_how, cess, price, total) => {
+      const { service, tx, billing } = onBill();
+      const lines = [{ ...line(1, 10, 100), cessPerUnit: D(10), cessAmount: D(100) }];
+      billing.billForReturn.mockResolvedValue({ ...bill, lines, credited: noted([{ productId: 'p1', description: 'Widget', value: 300, cess }]) } as never);
+      await service.createCustomerReturn(user, { shopId: 'shop-1', customerId: 'c1', invoiceId: 'inv-1', items: [{ productId: 'p1', quantity: 10, billLineNo: 1 }] } as any);
+      expect(saved(tx)).toMatchObject({ lines: [[1, 10, price]], total });
+    });
+
+    it('keeps the cess on a bill whose prices include the tax', async () => {
+      const { service, tx, billing } = onBill();
+      const lines = [{ ...line(1, 10, 128), cessPerUnit: D(10), cessAmount: D(100) }];
+      // A note of 354 with no cess on a bill of 1280.
+      billing.billForReturn.mockResolvedValue({ ...bill, pricesIncludeTax: true, lines, credited: noted([{ productId: 'p1', description: 'Widget', value: 354 }]) } as never);
+      await service.createCustomerReturn(user, { shopId: 'shop-1', customerId: 'c1', invoiceId: 'inv-1', items: [{ productId: 'p1', quantity: 10, billLineNo: 1 }] } as any);
+      expect(saved(tx).total).toBe(926);
+      expect(Number(saved(tx).items[0].cessAmount)).toBe(100);
     });
 
     it('shares a free-text credit that answers to no line over all of them', async () => {
@@ -184,7 +246,8 @@ describe('customer return validation', () => {
 
     it('takes the cess charged per unit down with the price', async () => {
       const { service, tx, billing } = onBill();
-      billing.billForReturn.mockResolvedValue({ ...bill, lines: [{ ...line(1, 2, 100), cessPerUnit: D(10) }], credited: [{ productId: 'p1', description: 'Widget', value: D(100) }] } as never);
+      const lines = [{ ...line(1, 2, 100), cessPerUnit: D(10), cessAmount: D(20) }];
+      billing.billForReturn.mockResolvedValue({ ...bill, lines, credited: noted([{ productId: 'p1', description: 'Widget', value: 100, cess: 10 }]) } as never);
       await service.createCustomerReturn(user, ask({ quantity: 2, unitPrice: 50, billLineNo: 1 }));
       // Half was credited: half of 200 + 36 GST + 20 cess is left.
       expect(saved(tx)).toMatchObject({ lines: [[1, 2, 50]], total: 128 });
@@ -192,7 +255,7 @@ describe('customer return validation', () => {
 
     it.each([1, null])('credits only what neither a note nor an earlier return already has (earlier return on line %s)', async (billLineNo) => {
       const { service, tx, billing, prisma } = onBill();
-      billing.billForReturn.mockResolvedValue({ ...bill, lines: [line(1, 10, 100)], credited: [{ productId: 'p1', description: 'Widget', value: D(300) }] } as never);
+      billing.billForReturn.mockResolvedValue({ ...bill, lines: [line(1, 10, 100)], credited: noted([{ productId: 'p1', description: 'Widget', value: 300 }]) } as never);
       prisma.customerReturnItem.findMany.mockResolvedValue([{ productId: 'p1', billLineNo, quantity: D(4), taxableValue: D(400), lineValue: D(472) }]);
       // 1000 billed, 300 on the note and 400 already back: 300 for the six still out.
       await service.createCustomerReturn(user, ask({ quantity: 6, unitPrice: 50, billLineNo: 1 }));

@@ -955,8 +955,10 @@ export class ReadingDraftService implements OnModuleInit {
   /** The supplier on file a name means, however it is written ("Kumar Agency", "kumar", with an address behind it); null when none or several fit. */
   private async supplierNamed(companyId: string, name: string): Promise<{ id: string; name: string } | null> {
     const rows = await this.prisma.supplier.findMany({ where: { companyId, isActive: true }, select: { id: true, supplierName: true, taxId: true, phone: true }, take: 20_000 });
-    const match = matchParty({ name, gstin: null, phone: null }, rows.map((r) => ({ id: r.id, name: r.supplierName, gstin: r.taxId, phone: r.phone })));
-    const row = rows.find((r) => r.id === (match.id ?? match.onlyFit));
+    // The one written exactly so comes first: two spellings close to each other would otherwise tie and neither be taken.
+    const exact = rows.filter((r) => r.supplierName.trim().toLowerCase() === name.trim().toLowerCase());
+    const match = exact.length === 1 ? null : matchParty({ name, gstin: null, phone: null }, rows.map((r) => ({ id: r.id, name: r.supplierName, gstin: r.taxId, phone: r.phone })));
+    const row = match ? rows.find((r) => r.id === (match.id ?? match.onlyFit)) : exact[0];
     return row ? { id: row.id, name: row.supplierName } : null;
   }
 

@@ -342,6 +342,12 @@ describe('BillingAdapter: the credit note of a return', () => {
     expect(outbox.emit.mock.calls[0][1]).toEqual(expect.objectContaining({ eventType: 'invoice.paid', aggregateId: 'inv-9', companyId: 'co-1' }));
   });
 
+  it('asks for no e-invoice when the note credits nothing', async () => {
+    const { adapter, tx, einvoices } = setup();
+    await adapter.issueCreditNoteForReturn(tx, returnFact({ amount: D(0), invoiceId: null }));
+    expect(einvoices.requestInTx).not.toHaveBeenCalled();
+  });
+
   it('finds the sale by its sales order (not void) when the return names no invoice, and settles nothing', async () => {
     const { adapter, tx, rows, log } = setup();
     await adapter.issueCreditNoteForReturn(tx, returnFact({ invoiceId: null }));

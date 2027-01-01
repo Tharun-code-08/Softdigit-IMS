@@ -729,6 +729,8 @@ export function draftView(draft: ReadingDraft) {
     ...(draft.action === 'add_products' ? { openingStock: Boolean(draft.openingStock) } : {}),
     customer: draft.customer?.name ?? null,
     customerOnFile: Boolean(draft.customer?.id),
+    // For choosing the customer among those of the shop the document is for.
+    shopId: draft.shop.id,
     asks: draft.asks ?? [],
     warehouse: draft.shop.name,
     date: draft.poDate,

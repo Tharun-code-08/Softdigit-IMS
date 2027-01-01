@@ -4,6 +4,7 @@ import { InvoiceStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
 import { toE164 } from '../../common/otp/phone';
+import { receiptCurrencyRefusal } from '../../common/utils/base-currency';
 import { isWalkInCustomer } from '../../common/utils/casual-parties';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -365,10 +366,20 @@ export class DocumentWhatsAppService {
     switch (kind) {
       case 'invoice':
       case 'pos-bill': {
-        const row = await this.prisma.invoiceHeader.findUnique({ where: { id: entityId }, select: { invoiceNumber: true, totalValue: true, status: true, customer, shop, ...walkInBuyer } });
+        const row = await this.prisma.invoiceHeader.findUnique({
+          where: { id: entityId },
+          select: { invoiceNumber: true, totalValue: true, status: true, shopId: true, currency: true, fxRateUsed: true, customer, shop, ...walkInBuyer },
+        });
         const common = row && base({ ...row, walkIn: row });
         if (!row || !common) return null;
-        const blocked = row.status === InvoiceStatus.VOID ? 'The invoice was voided.' : row.status === InvoiceStatus.DRAFT ? 'The invoice is still a draft.' : null;
+        const blocked =
+          row.status === InvoiceStatus.VOID
+            ? 'The invoice was voided.'
+            : row.status === InvoiceStatus.DRAFT
+              ? 'The invoice is still a draft.'
+              : kind === 'pos-bill'
+                ? await receiptCurrencyRefusal(this.prisma, row)
+                : null;
         return { ...common, documentNumber: row.invoiceNumber, amount: formatEmailMoney(row.totalValue), blocked };
       }
       case 'payment': {

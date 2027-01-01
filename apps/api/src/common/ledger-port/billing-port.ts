@@ -109,6 +109,8 @@ export interface ReturnBillLine {
   igstRate: Money;
   cessRate: Money;
   cessPerUnit: Money;
+  /** The cess the whole line charged. */
+  cessAmount: Money;
 }
 
 /** A bill as a customer return is checked against it. */
@@ -134,7 +136,7 @@ export interface ReturnBill {
    * What credit notes made without a return already credited on this bill, on the bill's own price basis. They bring
    * no goods back: they lower what a return of the bill can still credit.
    */
-  credited: Array<{ productId: string | null; description: string; value: Money }>;
+  credited: Array<{ productId: string | null; description: string; value: Money; cessAmount: Money }>;
 }
 
 /** Money handed back to the customer out of a return's credit note. */

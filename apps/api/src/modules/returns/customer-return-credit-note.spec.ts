@@ -12,7 +12,7 @@ const user: RequestUser = { id: 'u1', email: 'u@example.com', role: RoleName.ADM
 const bill = (over: object = {}) => ({
   id: 'inv-1', invoiceNumber: 'INV-1', invoiceDate: new Date('2026-12-01'), shopId: 'shop-1', customerId: 'cust-1', salesOrderId: 'so-1', deliveryNoteId: null,
   status: InvoiceStatus.PAID, pricesIncludeTax: false, supplyType: GstSupplyType.INTRA_STATE, totalValue: D(118), paidValue: D(118), openBalance: D(0), refusal: null, credited: [],
-  lines: [{ lineNo: 1, productId: 'p1', isService: false, description: 'Widget', uom: 'NOS', quantity: D(1), netUnitPrice: D(100), cgstRate: D(9), sgstRate: D(9), igstRate: D(0), cessRate: D(0), cessPerUnit: D(0) }],
+  lines: [{ lineNo: 1, productId: 'p1', isService: false, description: 'Widget', uom: 'NOS', quantity: D(1), netUnitPrice: D(100), cgstRate: D(9), sgstRate: D(9), igstRate: D(0), cessRate: D(0), cessPerUnit: D(0), cessAmount: D(0) }],
   ...over,
 });
 
@@ -105,6 +105,21 @@ describe('posting a customer return', () => {
     const { service, billing } = setup(returnRow({ salesOrderId: null, items }), { bill: bill({ salesOrderId: null, lines }) });
     await expect(service.postCustomerReturn(user, 'ret-1')).rejects.toThrow('cannot exceed');
     expect(billing.issueCreditNoteForReturn).not.toHaveBeenCalled();
+  });
+
+  // A thousand units at 1 each, then a note of 4: 996 is left, 0.996 a unit.
+  it.each<[number, boolean]>([
+    [1000, false],
+    [996, true],
+  ])('posts a draft worth %i only while that much is left of the bill', async (value, posts) => {
+    const [one] = bill().lines;
+    const noted = bill({ lines: [{ ...one, quantity: D(1000), netUnitPrice: D(1) }], credited: [{ productId: 'p1', description: 'Widget', value: D(4), cessAmount: D(0) }] });
+    const items = [{ ...returnRow().items[0], quantity: D(1000), unitPrice: D(1), taxableValue: D(value) }];
+    const { service, billing } = setup(returnRow({ salesOrderId: null, items }), { bill: { ...noted, salesOrderId: null } as never });
+    const posting = service.postCustomerReturn(user, 'ret-1');
+    if (posts) await posting;
+    else await expect(posting).rejects.toThrow('more than is still left');
+    expect(billing.issueCreditNoteForReturn).toHaveBeenCalledTimes(posts ? 1 : 0);
   });
 
   it('does not save the return when the books refuse its credit note', async () => {

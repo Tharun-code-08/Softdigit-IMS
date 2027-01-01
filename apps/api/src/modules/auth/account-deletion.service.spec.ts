@@ -92,6 +92,20 @@ describe('Account deletion', () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(3);
   });
 
+  it('erases the person who asked after the others of the closing workspace', async () => {
+    const shut = [{ id: 'c1', companyName: 'Company c1', companyCode: 'C1', suspendedAt: new Date(), suspendedReason: CLOSED_ON_REQUEST_REASON }];
+    const { service, prisma, auth } = setup({ open: { id: 'r1', userId: 'u1', scope: 'WORKSPACE', source: 'APP', companyIds: ['c1'], status: 'PENDING' }, companies: shut });
+    // The plan's check of who is in it, then its members, then who of them also works elsewhere.
+    prisma.companyMembership.findMany
+      .mockResolvedValueOnce([{ user: { email: 'a@x.test' } }])
+      .mockResolvedValueOnce([{ userId: 'u1' }, { userId: 'u2' }] as never)
+      .mockResolvedValueOnce([] as never);
+    auth.endEverySession.mockRejectedValue(new Error('database away'));
+
+    await expect(service.complete('r1', 'admin@x.test', 'Asked for')).rejects.toThrow('database away');
+    expect(auth.endEverySession.mock.calls[0]).toEqual(['u2']);
+  });
+
   it('matches an address as it is written: "_" in it is not a wildcard', async () => {
     const { service, prisma } = setup({ open: asked, otherOwners: 1 });
     await service.emailLink('A_b@x.test');

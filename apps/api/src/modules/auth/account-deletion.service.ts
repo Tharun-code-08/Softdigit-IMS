@@ -361,8 +361,10 @@ export class AccountDeletionService {
         await this.system(() => this.prisma.$transaction((tx) => close(tx, stillOpen, new Date())));
         await this.afterClosing(stillOpen);
       }
-      people.add(row.userId);
       for (const userId of await this.peopleOnlyIn(closing)) people.add(userId);
+      // The person who asked goes last: a run again after a failure finds the others through their workspaces.
+      people.delete(row.userId);
+      people.add(row.userId);
       for (const userId of people) await this.erase(userId);
     }
     const { count } = await this.system(() =>

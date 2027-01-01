@@ -152,6 +152,8 @@ type WorkedReturn = {
   bill: ReturnBill | null;
   items: Prisma.CustomerReturnItemUncheckedCreateWithoutHeaderInput[];
   totals: ReturnTotals;
+  /** With a draft being posted: the most these units of its bill may still come to. */
+  most?: ReturnTotals;
 };
 
 type PricedLine = {
@@ -334,7 +336,8 @@ export class ReturnsService {
       const most = roundMoney(net);
       const given = item.unitPrice === undefined ? most : asMoney(item.unitPrice);
       // A draft being posted is posted with the amounts it holds, so nothing of it can be brought down to a lower line.
-      const limit = opts.postedOnly ? most : ceiling;
+      // Its price was saved rounded, so a paisa over passes here: its amounts are checked as a whole when it is posted.
+      const limit = opts.postedOnly ? most.add('0.01') : ceiling;
       if (given.gt(limit)) {
         throw new BadRequestException(
           `Return price cannot exceed the net price the product was sold at (${limit.toString()} ${bill.pricesIncludeTax ? 'including' : 'before'} GST${bill.credited.length ? ', after the credit notes on this bill' : ''})`,
@@ -348,7 +351,7 @@ export class ReturnsService {
         cessPerUnit: Number(line.cessPerUnit),
       };
       // At the full price, the unrounded one: a whole line then comes back at exactly what it was billed.
-      return { item, price: given.gte(most) ? net : given, uom: line.uom, billLineNo, rates };
+      return { item, price: given.gte(most) ? net : given, full: net, uom: line.uom, billLineNo, rates };
     });
     assertLeftToReturn(
       availability,
@@ -356,7 +359,8 @@ export class ReturnsService {
       earlier,
     );
     if (bill.salesOrderId) await this.assertWithinOrder(db, bill.salesOrderId, request, opts);
-    return { salesOrderId: bill.salesOrderId, bill, ...priceReturn(asked, bill.supplyType, bill.pricesIncludeTax) };
+    const most = opts.postedOnly ? priceReturn(asked.map((line) => ({ ...line, price: line.full })), bill.supplyType, bill.pricesIncludeTax).totals : undefined;
+    return { salesOrderId: bill.salesOrderId, bill, most, ...priceReturn(asked, bill.supplyType, bill.pricesIncludeTax) };
   }
 
   /** The earlier returns that count against what is left: posted ones only when a draft is being posted. */
@@ -379,9 +383,34 @@ export class ReturnsService {
           OR: [{ invoiceId: bill.id }, ...(onlyBill ? [{ invoiceId: null, salesOrderId: bill.salesOrderId }] : [])],
         },
       },
-      select: { productId: true, billLineNo: true, quantity: true, taxableValue: true, lineValue: true },
+      select: { productId: true, billLineNo: true, quantity: true, taxableValue: true, lineValue: true, cessAmount: true, header: { select: { status: true } } },
     });
-    return rows.map(({ productId, billLineNo, quantity, taxableValue, lineValue }) => ({ productId, billLineNo, quantity, value: bill.pricesIncludeTax ? lineValue : taxableValue }));
+    return rows.map(({ productId, billLineNo, quantity, taxableValue, lineValue, cessAmount, header }) => ({
+      productId,
+      billLineNo,
+      quantity,
+      value: bill.pricesIncludeTax ? lineValue : taxableValue,
+      cess: cessAmount,
+      posted: header?.status !== ReturnStatus.DRAFT,
+    }));
+  }
+
+  /**
+   * A draft holds the amounts it was saved with, and a credit note or another return may have come since: all of it must
+   * still be within what is left of the bill, to the paisa a line.
+   */
+  private assertStillWithinBill(
+    items: Array<{ taxableValue: Prisma.Decimal; lineValue: Prisma.Decimal; cessAmount: Prisma.Decimal }>,
+    most: ReturnTotals,
+    pricesIncludeTax: boolean,
+  ) {
+    const zero = new Prisma.Decimal(0);
+    const over = (pick: (item: (typeof items)[number]) => Prisma.Decimal.Value | null | undefined, limit: Prisma.Decimal) =>
+      items.reduce((sum, item) => sum.add(pick(item) ?? 0), zero).sub(limit).gt(new Prisma.Decimal('0.01').mul(items.length));
+    const value = pricesIncludeTax ? over((item) => item.lineValue, most.totalValue) : over((item) => item.taxableValue, most.taxableValue);
+    if (value || over((item) => item.cessAmount, most.cessAmount)) {
+      throw new BadRequestException('This return comes to more than is still left of the bill after its credit notes and returns. Cancel it and make it again.');
+    }
   }
 
   /** An order billed in parts can be returned against the order alone: all its returns together stay within it. */
@@ -892,7 +921,8 @@ export class ReturnsService {
         throw new ConflictException('Customer return state changed concurrently');
       }
       // Checked again, holding the bill: what was left when the draft was made may since have been returned or credited.
-      const { bill } = await this.workOutReturn(tx, user, ret.shopId, requestOf(ret), { lock: true, excludeReturnId: ret.id, postedOnly: true });
+      const { bill, most } = await this.workOutReturn(tx, user, ret.shopId, requestOf(ret), { lock: true, excludeReturnId: ret.id, postedOnly: true });
+      if (bill && most) this.assertStillWithinBill(ret.items, most, bill.pricesIncludeTax);
       const back = await this.stockBack(tx, ret, bill);
 
       let returnedValue = new Prisma.Decimal(0);

@@ -273,6 +273,26 @@ describe('a number typed for a walk-in buyer', () => {
   });
 });
 
+describe('a till bill in another currency', () => {
+  it('is not sent, since the receipt would print its figures as rupees', async () => {
+    const { service, prisma } = setup();
+    jest.mocked(service.loadFacts).mockRestore();
+    Object.assign(prisma, {
+      invoiceHeader: {
+        findUnique: jest.fn().mockResolvedValue({
+          invoiceNumber: 'INV-1', totalValue: new Prisma.Decimal(10), status: 'PAID', shopId: 's1', currency: 'USD', fxRateUsed: new Prisma.Decimal(83),
+          customer: { id: 'cust-1', customerCode: 'C1', customerName: 'Ravi', phone: '98765 43210' },
+          shop: { companyId: COMPANY, company: { companyName: 'Ram Stores' } }, walkInName: null, walkInPhone: null,
+        }),
+      },
+      // No company settings: the base currency is the default, INR.
+      shop: { findUnique: jest.fn().mockResolvedValue({ companyId: null }) },
+    });
+    await expect(service.sendNow('user-1', 'pos-bill', 'inv-1')).rejects.toThrow('This bill is in USD');
+    expect(prisma.documentWhatsAppOutbox.create).not.toHaveBeenCalled();
+  });
+});
+
 describe('DocumentWhatsAppService consent', () => {
   it('treats an unset choice as allowed and records the shop’s change', async () => {
     const { service, prisma } = setup();

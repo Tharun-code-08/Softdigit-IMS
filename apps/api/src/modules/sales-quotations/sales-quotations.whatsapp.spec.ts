@@ -83,10 +83,14 @@ describe('sending a quotation to a customer without an email', () => {
     expect(whatsapp.sendNow).toHaveBeenCalledTimes(1);
   });
 
-  it('sends a revised quotation on WhatsApp too', async () => {
-    const { service, whatsapp, email } = setup({ email: null }, SalesQuotationStatus.USER_REQUESTED);
+  it('sends a revised quotation on WhatsApp too, once', async () => {
+    const { service, whatsapp, email, prisma } = setup({ email: null }, SalesQuotationStatus.USER_REQUESTED);
     await service.resend(user, 'q-1');
     expect(email).not.toHaveBeenCalled();
     expect(whatsapp.sendNow).toHaveBeenCalledWith('user-1', 'sales-quotation', 'q-1');
+    // A second request that read the same pricing request finds it already answered.
+    prisma.salesQuotationHeader.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.resend(user, 'q-1')).rejects.toThrow('can be resent');
+    expect(whatsapp.sendNow).toHaveBeenCalledTimes(1);
   });
 });

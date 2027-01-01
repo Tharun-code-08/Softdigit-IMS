@@ -4,93 +4,191 @@ import type { ReturnBill, ReturnBillLine } from '../../common/ledger-port/billin
 import { roundMoney } from '../../common/utils/money';
 import { cleanSerials } from '../serials/serial-numbers.service';
 
-/** A line of an earlier return of the same bill. `value` is what it credited, on the bill's own price basis. */
-export type EarlierReturn = { productId: string; billLineNo: number | null; quantity: Prisma.Decimal.Value; value?: Prisma.Decimal.Value };
+/**
+ * A line of an earlier return of the same bill. `value` and `cess` are what it credited, on the bill's own price basis.
+ * A draft (`posted: false`) has credited nothing yet: it only holds its quantity.
+ */
+export type EarlierReturn = {
+  productId: string;
+  billLineNo: number | null;
+  quantity: Prisma.Decimal.Value;
+  value?: Prisma.Decimal.Value;
+  cess?: Prisma.Decimal.Value;
+  posted?: boolean;
+};
 
 /** What of one bill line can still come back. */
 export type LineAvailability = { line: ReturnBillLine; returned: Prisma.Decimal; remaining: Prisma.Decimal };
 
 const ZERO = new Prisma.Decimal(0);
+const PAISA = new Prisma.Decimal('0.01');
 const least = (a: Prisma.Decimal, b: Prisma.Decimal) => (a.lt(b) ? a : b);
 const atLeastZero = (a: Prisma.Decimal) => (a.gt(0) ? a : ZERO);
+const sumOf = <T>(items: T[], pick: (item: T) => Prisma.Decimal) => items.reduce((sum, item) => sum.add(pick(item)), ZERO);
 
 /** What a bill line was billed at, on the bill's own price basis. */
 const billedValue = (line: ReturnBillLine) => roundMoney(new Prisma.Decimal(line.netUnitPrice).mul(line.quantity));
+const billedCess = (line: ReturnBillLine) => new Prisma.Decimal(line.cessAmount);
 
 /**
- * What the credit notes given without a return took off each bill line, by line number. A note's line counts on the
- * bill lines of its product (a service, and a line of free text, by its text). What answers to no line, or is more
- * than its lines were billed at, is shared over all lines by what each is still worth.
+ * What the credit notes given without a return took off each bill line, by line number, of the value or of the cess. A
+ * note's line counts on the bill lines of its product (a service, and a line of free text, by its text), shared by what
+ * each was billed at. What answers to no line, or is more than its lines were billed at, is shared over all lines by
+ * what each still has.
  */
-function creditedByLine(bill: ReturnBill): Map<number, Prisma.Decimal> {
-  const rows = bill.lines.map((line) => ({ line, value: billedValue(line), off: ZERO }));
+function noteShares(
+  bill: ReturnBill,
+  billed: (line: ReturnBillLine) => Prisma.Decimal,
+  noted: (note: ReturnBill['credited'][number]) => Prisma.Decimal.Value,
+): Map<number, Prisma.Decimal> {
+  const rows = bill.lines.map((line) => ({ line, billed: billed(line), off: ZERO }));
   let unplaced = ZERO;
-  for (const credit of bill.credited) {
-    let left = new Prisma.Decimal(credit.value);
-    for (const row of rows) {
-      const its = credit.productId && !row.line.isService ? row.line.productId === credit.productId : row.line.description === credit.description;
-      if (!its) continue;
-      const some = least(atLeastZero(row.value.sub(row.off)), left);
-      row.off = row.off.add(some);
-      left = left.sub(some);
+  for (const note of bill.credited) {
+    const amount = new Prisma.Decimal(noted(note));
+    const its = rows.filter(({ line }) => (note.productId && !line.isService ? line.productId === note.productId : line.description === note.description));
+    const worth = sumOf(its, (row) => row.billed);
+    if (worth.lte(0)) {
+      unplaced = unplaced.add(amount);
+      continue;
     }
-    unplaced = unplaced.add(left);
+    for (const row of its) row.off = row.off.add(amount.mul(row.billed).div(worth));
   }
-  const worth = rows.reduce((sum, row) => sum.add(atLeastZero(row.value.sub(row.off))), ZERO);
-  if (unplaced.gt(0) && worth.gt(0)) {
-    const share = least(unplaced, worth).div(worth);
-    for (const row of rows) row.off = row.off.add(atLeastZero(row.value.sub(row.off)).mul(share));
+  for (const row of rows) {
+    const over = atLeastZero(row.off.sub(row.billed));
+    row.off = row.off.sub(over);
+    unplaced = unplaced.add(over);
   }
-  return new Map(rows.filter((row) => row.off.gt(0)).map((row) => [row.line.lineNo, row.off]));
+  const left = sumOf(rows, (row) => row.billed.sub(row.off));
+  if (unplaced.gt(0) && left.gt(0)) {
+    const share = least(unplaced, left).div(left);
+    for (const row of rows) row.off = row.off.add(row.billed.sub(row.off).mul(share));
+  }
+  return new Map(rows.map((row) => [row.line.lineNo, row.off]));
+}
+
+/** What earlier returns took back of one line. */
+type Back = { quantity: Prisma.Decimal; value: Prisma.Decimal; cess: Prisma.Decimal };
+
+const nothing = (): Back => ({ quantity: ZERO, value: ZERO, cess: ZERO });
+const plus = (a: Back, b: Back): Back => ({ quantity: a.quantity.add(b.quantity), value: a.value.add(b.value), cess: a.cess.add(b.cess) });
+const minus = (a: Back, b: Back): Back => ({ quantity: a.quantity.sub(b.quantity), value: a.value.sub(b.value), cess: a.cess.sub(b.cess) });
+const partOf = (all: Back, quantity: Prisma.Decimal): Back => ({
+  quantity,
+  value: all.value.mul(quantity).div(all.quantity),
+  cess: all.cess.mul(quantity).div(all.quantity),
+});
+
+/**
+ * What earlier returns took back of each of these lines. A return that names its line counts on that line. One that does
+ * not (made before lines were kept, or on the website) counts on the product's lines in their order.
+ */
+function backByLine(lines: ReturnBillLine[], earlier: EarlierReturn[]): Back[] {
+  const taken = lines.map(nothing);
+  /** By product: returns that name no line. */
+  const floating = new Map<string, Back>();
+  for (const item of earlier) {
+    const back: Back = { quantity: new Prisma.Decimal(item.quantity), value: new Prisma.Decimal(item.value ?? 0), cess: new Prisma.Decimal(item.cess ?? 0) };
+    const named = lines.findIndex((line) => line.productId === item.productId && line.lineNo === item.billLineNo);
+    if (named >= 0) taken[named] = plus(taken[named], back);
+    else floating.set(item.productId, plus(floating.get(item.productId) ?? nothing(), back));
+  }
+  lines.forEach((line, at) => {
+    const loose = floating.get(line.productId as string);
+    if (!loose?.quantity.gt(0)) return;
+    const some = partOf(loose, least(atLeastZero(new Prisma.Decimal(line.quantity).sub(taken[at].quantity)), loose.quantity));
+    taken[at] = plus(taken[at], some);
+    floating.set(line.productId as string, minus(loose, some));
+  });
+  return taken;
+}
+
+/** The units of one line still out, what one may be credited at, and what is left of the line after notes and returns. */
+type Out = { line: ReturnBillLine; units: Prisma.Decimal; price: Prisma.Decimal; cess: Prisma.Decimal };
+
+/** Brings the units' prices (or cess) down together, so that these lines never credit more than `left`. */
+function cap(rows: Out[], key: 'price' | 'cess', left: Prisma.Decimal) {
+  const asked = sumOf(rows, (row) => row[key].mul(row.units));
+  const most = atLeastZero(left);
+  // A paisa over is rounding, not something credited twice.
+  if (asked.sub(most).lte(PAISA)) return;
+  for (const row of rows) row[key] = row[key].mul(most).div(asked);
+}
+
+/** The cess one unit carries at this price, by the line's own rates. */
+function cessAt(line: ReturnBillLine, price: Prisma.Decimal, cessRate: Prisma.Decimal, cessPerUnit: Prisma.Decimal, inclusive: boolean) {
+  if (!inclusive) return price.mul(cessRate).div(100).add(cessPerUnit);
+  const gst = new Prisma.Decimal(line.cgstRate).add(line.sgstRate).add(line.igstRate);
+  const taxable = atLeastZero(price.sub(cessPerUnit)).div(new Prisma.Decimal(1).add(gst.add(cessRate).div(100)));
+  return taxable.mul(cessRate).div(100).add(cessPerUnit);
+}
+
+/**
+ * The line at the price and with the cess left for each unit. A note need not reverse cess in proportion to its value,
+ * so the cess is taken from what is left of it: the billed rates are kept where they give that, else rates that do.
+ */
+function atPrice(line: ReturnBillLine, price: Prisma.Decimal, cess: Prisma.Decimal, units: Prisma.Decimal, inclusive: boolean): ReturnBillLine {
+  const rate = new Prisma.Decimal(line.cessRate);
+  const perUnit = new Prisma.Decimal(line.cessPerUnit);
+  const priced = { ...line, netUnitPrice: price };
+  if (cessAt(line, price, rate, perUnit, inclusive).sub(cess).abs().mul(units).lte(PAISA)) return priced;
+  const gst = new Prisma.Decimal(line.cgstRate).add(line.sgstRate).add(line.igstRate);
+  const over = (percent: Prisma.Decimal) => new Prisma.Decimal(1).add(percent.div(100));
+  // What goes per unit beside the billed percentage.
+  const beside = inclusive
+    ? cess.mul(over(gst.add(rate))).sub(price.mul(rate).div(100)).div(over(gst))
+    : cess.sub(price.mul(rate).div(100));
+  if (beside.gte(0)) return { ...priced, cessPerUnit: beside };
+  // Less cess is left than the percentage alone gives: a smaller percentage, and nothing per unit.
+  const smaller = inclusive ? cess.mul(over(gst)).mul(100).div(price.sub(cess)) : cess.mul(100).div(price);
+  return { ...priced, cessRate: smaller, cessPerUnit: ZERO };
+}
+
+/**
+ * The lines priced after the credit notes given without a return: a note brings no goods back, so it takes no quantity
+ * and lowers what the units still out can be credited. The notes and the posted returns together never credit more than
+ * was billed: on a line, on a product over its lines, or on the whole bill.
+ */
+function afterNotes(bill: ReturnBill, lines: ReturnBillLine[], posted: Back[]): ReturnBillLine[] {
+  if (!bill.credited.length) return lines;
+  const value = noteShares(bill, billedValue, (note) => note.value);
+  const cess = noteShares(bill, billedCess, (note) => note.cessAmount);
+  const rows = lines.map((line, at): Out => {
+    const units = atLeastZero(new Prisma.Decimal(line.quantity).sub(posted[at].quantity));
+    const net = new Prisma.Decimal(line.netUnitPrice);
+    if (units.lte(0)) return { line, units, price: net, cess: ZERO };
+    const off = value.get(line.lineNo) ?? ZERO;
+    const price = off.gt(0) ? least(net, atLeastZero(billedValue(line).sub(off).sub(posted[at].value)).div(units)) : net;
+    return { line, units, price, cess: atLeastZero(billedCess(line).sub(cess.get(line.lineNo) ?? 0).sub(posted[at].cess)).div(units) };
+  });
+
+  const back = new Map(lines.map((line, at) => [line.lineNo, posted[at]]));
+  /** A service is one product on every line: its lines are told apart by their text, as a note tells them. */
+  const productOf = (line: ReturnBillLine) => (line.isService ? `service:${line.description}` : `product:${line.productId}`);
+  for (const product of new Set(rows.map((row) => productOf(row.line)))) {
+    const own = rows.filter((row) => productOf(row.line) === product);
+    cap(own, 'price', sumOf(own, (row) => billedValue(row.line).sub(value.get(row.line.lineNo) ?? 0).sub(back.get(row.line.lineNo)?.value ?? 0)));
+    cap(own, 'cess', sumOf(own, (row) => billedCess(row.line).sub(cess.get(row.line.lineNo) ?? 0).sub(back.get(row.line.lineNo)?.cess ?? 0)));
+  }
+  const noted = (pick: (note: ReturnBill['credited'][number]) => Prisma.Decimal.Value) => sumOf(bill.credited, (note) => new Prisma.Decimal(pick(note)));
+  cap(rows, 'price', sumOf(bill.lines, billedValue).sub(noted((note) => note.value)).sub(sumOf(posted, (line) => line.value)));
+  cap(rows, 'cess', sumOf(bill.lines, billedCess).sub(noted((note) => note.cessAmount)).sub(sumOf(posted, (line) => line.cess)));
+
+  return rows.map(({ line, units, price, cess: left }) => (units.gt(0) ? atPrice(line, price, left, units, bill.pricesIncludeTax) : line));
 }
 
 /**
  * For every bill line that has a product: how much was already returned, what is left, and what a unit still out can be
- * credited at. A return that names its line counts on that line. One that does not (made before lines were kept, or on
- * the website) counts on the product's lines in their order. A credit note given without a return (a price adjustment,
- * a discount) brings no goods back, so it takes no quantity: it lowers the price of the units still out, so that the
- * notes and the returns together never credit more than was billed.
+ * credited at. Drafts hold their quantity, so no unit is picked twice; only posted returns have credited money.
  */
 export function billAvailability(bill: ReturnBill, earlier: EarlierReturn[]): LineAvailability[] {
-  const rows = bill.lines
-    .filter((line) => line.productId)
-    .map((line) => ({ line, returned: ZERO, remaining: ZERO, returnedValue: ZERO }));
-
-  /** By product: returns that name no line. */
-  const floating = new Map<string, { quantity: Prisma.Decimal; value: Prisma.Decimal }>();
-  for (const item of earlier) {
-    const named = rows.find((row) => row.line.productId === item.productId && row.line.lineNo === item.billLineNo);
-    if (named) {
-      named.returned = named.returned.add(item.quantity);
-      named.returnedValue = named.returnedValue.add(item.value ?? 0);
-      continue;
-    }
-    const loose = floating.get(item.productId) ?? { quantity: ZERO, value: ZERO };
-    floating.set(item.productId, { quantity: loose.quantity.add(item.quantity), value: loose.value.add(item.value ?? 0) });
-  }
-  const credited = creditedByLine(bill);
-  for (const row of rows) {
-    const loose = floating.get(row.line.productId as string);
-    if (loose?.quantity.gt(0)) {
-      const taken = least(atLeastZero(new Prisma.Decimal(row.line.quantity).sub(row.returned)), loose.quantity);
-      const value = loose.value.mul(taken).div(loose.quantity);
-      row.returned = row.returned.add(taken);
-      row.returnedValue = row.returnedValue.add(value);
-      loose.quantity = loose.quantity.sub(taken);
-      loose.value = loose.value.sub(value);
-    }
-    row.remaining = atLeastZero(new Prisma.Decimal(row.line.quantity).sub(row.returned));
-    const off = credited.get(row.line.lineNo);
-    if (off && row.remaining.gt(0)) {
-      const left = atLeastZero(billedValue(row.line).sub(off).sub(row.returnedValue));
-      const net = new Prisma.Decimal(row.line.netUnitPrice);
-      const price = least(net, left.div(row.remaining));
-      // Cess charged per unit comes down with the price, or a unit credited in full would still give its cess back.
-      const cessPerUnit = net.gt(0) ? new Prisma.Decimal(row.line.cessPerUnit).mul(price).div(net) : ZERO;
-      row.line = { ...row.line, netUnitPrice: price, cessPerUnit };
-    }
-  }
-  return rows;
+  const lines = bill.lines.filter((line) => line.productId);
+  const held = backByLine(lines, earlier);
+  const priced = afterNotes(bill, lines, backByLine(lines, earlier.filter((item) => item.posted !== false)));
+  return priced.map((line, at) => ({
+    line,
+    returned: held[at].quantity,
+    remaining: atLeastZero(new Prisma.Decimal(line.quantity).sub(held[at].quantity)),
+  }));
 }
 
 /** The bill with its lines priced as `billAvailability` left them. */

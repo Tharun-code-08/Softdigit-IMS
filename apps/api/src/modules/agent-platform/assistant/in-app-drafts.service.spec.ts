@@ -5,7 +5,7 @@ import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { DraftEditError, buildReadingDraft } from '../reading/reading-draft';
 import type { MatchedLine, MatchedReading } from '../reading/reading.types';
-import { InAppDraftsService, STOPPED_DRAFT_VISIBLE_MS } from './in-app-drafts.service';
+import { InAppDraftsService, STOPPED_DRAFT_VISIBLE_MS, toCard } from './in-app-drafts.service';
 
 const user = { id: 'u1', companyId: 'c1', shopId: 's1', tenantShopIds: ['s1'], permissions: ['purchase_order:create', 'product:write'] } as unknown as RequestUser;
 
@@ -225,5 +225,12 @@ describe('InAppDraftsService: required company fields', () => {
     const web = built({ missing });
     await expect(web.service.approve(user, 't1')).resolves.toMatchObject({ status: 'COMPLETED' });
     expect(web.fieldRules.check).not.toHaveBeenCalled();
+  });
+});
+
+describe('a list that stopped part way', () => {
+  it('says when it is not known what was saved, as it cannot be carried on then', () => {
+    expect(toCard(task({ status: 'FAILED', outcomeUnknown: true }))).toMatchObject({ outcomeUnknown: true });
+    expect(toCard(task({ status: 'FAILED', outcomeUnknown: false }))).not.toHaveProperty('outcomeUnknown');
   });
 });

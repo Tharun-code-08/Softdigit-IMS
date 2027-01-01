@@ -22,6 +22,20 @@ const draft = () =>
 
 const user = { companyId: 'c' } as never;
 
+describe('the customer of a sales order or quotation', () => {
+  it('is found by name among the customers of the shop it is for', async () => {
+    const findFirst = jest.fn().mockResolvedValue({ id: 'cust-1', customerName: 'Meena Stores' });
+    const none = {} as never;
+    const service = new NoteDocumentsService({ customer: { findFirst }, storageLocation: { findMany: jest.fn().mockResolvedValue([]) } } as never, none, none, none, none, none);
+    const d = { ...draft(), action: 'sales_order', customer: { id: null, name: 'meena stores', phone: null, gstin: null } } as unknown as ReadingDraft;
+
+    await service.annotate(user, d);
+
+    expect(d.customer).toMatchObject({ id: 'cust-1', name: 'Meena Stores' });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ shopId: 's' }) }));
+  });
+});
+
 describe('where new products are stored', () => {
   it('asks when the warehouse has several locations, and blocks approval until one is chosen', async () => {
     const d = draft();

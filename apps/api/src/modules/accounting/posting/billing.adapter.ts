@@ -216,8 +216,11 @@ export class BillingAdapter implements BillingPort {
       createdById: fact.userId,
       lines: creditNoteLines(creditNote, await templateAccounts(tx, saleTemplateId)),
     });
-    // B2B under a GSTIN with e-invoicing on: the credit note's IRN is asked for once this commits.
-    await this.einvoices.requestInTx(tx, { documentType: EinvoiceDocumentType.CREDIT_NOTE, documentId: creditNote.id, userId: fact.userId });
+    // B2B under a GSTIN with e-invoicing on: the credit note's IRN is asked for once this commits. A note that credits
+    // nothing (goods already credited in full) is not sent to the portal.
+    if (new Prisma.Decimal(fact.amount).gt(0)) {
+      await this.einvoices.requestInTx(tx, { documentType: EinvoiceDocumentType.CREDIT_NOTE, documentId: creditNote.id, userId: fact.userId });
+    }
     // A return against an invoice settles that invoice first (RET-05); any credit
     // left over stays on the credit note for another invoice or a refund.
     if (fact.invoiceId) {
@@ -256,7 +259,7 @@ export class BillingAdapter implements BillingPort {
         salesOrder: {
           select: { gstSupplyType: true, items: { select: { productId: true, lineNo: true, product: { select: { description: true } } }, orderBy: SO_LINE_ORDER } },
         },
-        creditNotes: { where: { returnId: null, status: { not: CreditNoteStatus.VOID } }, select: { items: { select: { productId: true, description: true, taxableValue: true, lineValue: true } } } },
+        creditNotes: { where: { returnId: null, status: { not: CreditNoteStatus.VOID } }, select: { items: { select: { productId: true, description: true, taxableValue: true, lineValue: true, cessAmount: true } } } },
       },
     });
     if (!invoice) return null;
@@ -286,6 +289,7 @@ export class BillingAdapter implements BillingPort {
         igstRate: interState ? rate : ZERO,
         cessRate: taxed ? new Prisma.Decimal(row.cessRate) : ZERO,
         cessPerUnit: taxed ? new Prisma.Decimal(row.cessPerUnit) : ZERO,
+        cessAmount: taxed ? new Prisma.Decimal(row.cessAmount) : ZERO,
       };
     });
     let refusal: string | null = null;
@@ -311,7 +315,7 @@ export class BillingAdapter implements BillingPort {
       refusal,
       lines,
       // A note against the invoice is priced on the invoice's own basis.
-      credited: (invoice.creditNotes ?? []).flatMap((note) => note.items.map((item) => ({ productId: item.productId, description: item.description, value: invoice.pricesIncludeTax ? item.lineValue : item.taxableValue }))),
+      credited: (invoice.creditNotes ?? []).flatMap((note) => note.items.map((item) => ({ productId: item.productId, description: item.description, value: invoice.pricesIncludeTax ? item.lineValue : item.taxableValue, cessAmount: item.cessAmount }))),
     };
   }
 

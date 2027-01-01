@@ -27,8 +27,14 @@ export class IntakeSendersService {
   /**
    * Finds the sender. `companyId` is known for a workspace's own number; on the platform number the sender's own
    * link or mapping says which workspace they belong to (and a number mapped in two workspaces is not guessed).
+   * A closed workspace takes nothing in: nobody is its sender, so no file is kept and nothing is read.
    */
   async identify(channelKey: string, phone: string, companyId: string | null): Promise<IntakeSender | null> {
+    const sender = await this.lookUp(channelKey, phone, companyId);
+    return sender && !(await isCompanySuspended(this.prisma, sender.companyId)) ? sender : null;
+  }
+
+  private lookUp(channelKey: string, phone: string, companyId: string | null): Promise<IntakeSender | null> {
     return TenantContext.runWithSystemAccess(async () => {
       const link = await this.prisma.userChannelLink.findUnique({
         where: { channel_phoneNumber: { channel: ChatChannel.WHATSAPP, phoneNumber: phone } },

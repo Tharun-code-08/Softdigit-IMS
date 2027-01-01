@@ -566,3 +566,15 @@ describe('ReadingDraftService: the phone app\u2019s fingerprint', () => {
     expect(marked).toEqual(['reading.opening_stock', 'reading.price_change', 'reading.supplier_bill']);
   });
 });
+
+describe('the supplier on file a name means', () => {
+  it('is the one written exactly so, though another is spelt much like it', async () => {
+    const rows = [
+      { id: 'a', supplierName: 'Kumar Agency', taxId: null, phone: null },
+      { id: 'b', supplierName: 'Kumar Agencies', taxId: null, phone: null },
+    ];
+    const { supplierNamed } = ReadingDraftService.prototype as unknown as { supplierNamed: (companyId: string, name: string) => Promise<unknown> };
+
+    await expect(supplierNamed.call({ prisma: { supplier: { findMany: jest.fn().mockResolvedValue(rows) } } }, 'c', 'kumar agencies')).resolves.toEqual({ id: 'b', name: 'Kumar Agencies' });
+  });
+});

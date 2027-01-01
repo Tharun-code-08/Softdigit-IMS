@@ -27,6 +27,8 @@ export type DraftCard = {
   stepUp: boolean;
   status: 'WAITING_APPROVAL' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdAt: string;
+  /** It stopped, and whether its last step saved is not known: it is never run again. */
+  outcomeUnknown?: true;
   /** A draft made from a photo: its lines for the review table (change a cell, pick another product, remove a line). */
   list?: DraftView;
 };
@@ -63,6 +65,7 @@ export const toCard = (task: AgentTaskWithSteps, stepUp = false): DraftCard => (
   stepUp,
   status: task.status as DraftCard['status'],
   createdAt: task.createdAt.toISOString(),
+  ...(task.outcomeUnknown ? { outcomeUnknown: true as const } : {}),
   ...(isReadingDraft(task.payload) ? { list: draftView(task.payload) } : {}),
 });
 

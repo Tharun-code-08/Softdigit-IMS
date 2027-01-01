@@ -7,7 +7,7 @@ import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.se
 import { ReturnsService } from '@/modules/returns/returns.service';
 import { SupplierBillsService } from '@/modules/supplier-bills/supplier-bills.service';
 import { PrismaService } from '@/prisma/prisma.service';
-import { activeLines, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
+import { activeLines, isSale, ownProductsOnly, type DraftAsk, type DraftChoice, type DraftLine, type ReadingDraft } from './reading-draft';
 import { perUnitMoney } from '@/modules/units/stock-unit';
 import { stockQuantity, stockRate } from './draft-units';
 import { withRecordFields } from './record-fields';
@@ -82,15 +82,14 @@ export class NoteDocumentsService {
     const companyId = user.companyId!;
     const customerNote = draft.action === 'customer_return' || draft.action === 'delivery_note';
     const supplierNote = draft.action === 'supplier_return' || draft.action === 'supplier_bill';
-    if (!ownProductsOnly(draft.action)) return this.newProductLocation(draft);
-    if (!customerNote && !supplierNote) return;
-    if (customerNote && draft.customer?.name && !draft.customer.id) {
-      const found = await this.prisma.customer.findFirst({
-        where: { shopId: draft.shop.id, isActive: true, customerName: { equals: draft.customer.name.trim(), mode: 'insensitive' } },
-        select: { id: true, customerName: true },
-      });
-      if (found) draft.customer = { ...draft.customer, id: found.id, name: found.customerName };
+    if (!ownProductsOnly(draft.action)) {
+      await this.newProductLocation(draft);
+      // Said to be on file or new as approving would find it: by name, in the shop the order or quotation is for.
+      if (isSale(draft.action)) await this.customerOnFile(draft);
+      return;
     }
+    if (!customerNote && !supplierNote) return;
+    if (customerNote) await this.customerOnFile(draft);
     if (supplierNote && draft.supplier.name && !draft.supplier.id) {
       const found = await this.prisma.supplier.findFirst({
         where: { companyId, isActive: true, supplierName: { equals: draft.supplier.name.trim(), mode: 'insensitive' } },
@@ -143,6 +142,16 @@ export class NoteDocumentsService {
     if (draft.action === 'supplier_return') keep({ field: 'reason', label: 'Reason', question: 'Why are they going back?', none: '', options: REASONS }, null);
     if (asks.length) draft.asks = asks;
     if (draft.action === 'customer_return') await this.priceReturnDraft(user, draft, bills);
+  }
+
+  /** The draft's customer by name, among those of its shop. */
+  private async customerOnFile(draft: ReadingDraft): Promise<void> {
+    if (!draft.customer?.name || draft.customer.id) return;
+    const found = await this.prisma.customer.findFirst({
+      where: { shopId: draft.shop.id, isActive: true, customerName: { equals: draft.customer.name.trim(), mode: 'insensitive' } },
+      select: { id: true, customerName: true },
+    });
+    if (found) draft.customer = { ...draft.customer, id: found.id, name: found.customerName };
   }
 
   /** This customer's latest bills that still have all of these to give back. */

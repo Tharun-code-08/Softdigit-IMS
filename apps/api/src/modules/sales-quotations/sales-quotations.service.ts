@@ -467,9 +467,10 @@ export class SalesQuotationsService {
       ? null
       : await this.emailQuotation(user, row, { portalToken, isRevision: true }, DocumentEmailTrigger.RESEND);
 
-    const updated = await withCrmNews(this.prisma, this.outbox, row, (db) =>
-      db.salesQuotationHeader.update({
-        where: { id },
+    const updated = await withCrmNews(this.prisma, this.outbox, row, async (db) => {
+      // WhatsApp has no one-per-document guard: only the request that answers the customer's request sends it.
+      const claimed = await db.salesQuotationHeader.updateMany({
+        where: { id, status: SalesQuotationStatus.USER_REQUESTED },
         data: {
           status: SalesQuotationStatus.SENT,
           portalToken,
@@ -478,13 +479,17 @@ export class SalesQuotationsService {
           customerRespondedAt: null,
           updatedById: user.id,
         },
+      });
+      if (!claimed.count) throw new BadRequestException('Only quotations with a customer pricing request can be resent');
+      return db.salesQuotationHeader.findUniqueOrThrow({
+        where: { id },
         include: {
           customer: true,
           shop: { select: { id: true, shopName: true, shopNumber: true, companyId: true } },
           items: { include: { product: true } },
         },
-      }),
-    );
+      });
+    });
 
     // The revised quotation goes on WhatsApp too when the shop sends quotations there.
     const revisedTo = whatsAppTo ?? (await this.documentWhatsApp?.deliverableTo('sales-quotation', id)) ?? null;
