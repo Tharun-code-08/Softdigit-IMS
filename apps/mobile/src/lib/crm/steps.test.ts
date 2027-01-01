@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { removedAtSignOut, unsentRows } from '@/lib/auth/sign-out-rules';
+import { NotSentError } from '@/lib/errors';
 import { ownerOf, StepQueue, stepTitle, unsentWords, type Step } from './steps';
 
 const step = (id: string, more: Partial<Step> = {}): Step => ({ id, owner: ownerOf('u1', 'c1'), companyId: 'c1', kind: 'note', about: 'Ravi', method: 'post', path: '/crm/leads/l1/notes', body: { note: id }, savedAt: 1, state: 'pending', ...more });
@@ -47,6 +48,17 @@ describe('steps in the CRM that wait for a connection', () => {
     expect(away).toHaveBeenCalledTimes(1);
     await queue.sync(mine, async (row) => { if (row.id === 'a') throw refusal(503, 'Busy'); });
     expect(await ids()).toEqual(['a']);
+  });
+
+  it('know that they never left the phone, unless an earlier send went without an answer', async () => {
+    const { queue } = setup();
+    await queue.add(step('a'));
+    const stopped = async () => { throw new NotSentError('Another company is open now.'); };
+    await queue.sync(mine, stopped);
+    expect(await queue.list()).toEqual([step('a')]);
+    await queue.sync(mine, async () => { throw noSignal; });
+    await queue.sync(mine, stopped);
+    expect(await queue.list()).toEqual([step('a', { unanswered: true })]);
   });
 
   it('give the answer to the form that waits for it', async () => {

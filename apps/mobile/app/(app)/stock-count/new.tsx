@@ -10,8 +10,7 @@ import { Muted, Subtitle } from '@/components/ui';
 import { useProductCategories } from '@/hooks/use-catalogue';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { postStocktake, useApprovers, useRefreshStocktakes } from '@/hooks/use-stock-count';
 import { countBody, countedIn, countProblems, emptyCount, isEmptyCount, shownCount, type CountForm, type NewStocktake } from '@/lib/count-form';
 import { describeError } from '@/lib/errors';
@@ -46,7 +45,7 @@ export default function NewStockCountScreen() {
   });
   const { values, set, locked } = form;
   const { shopId, countType } = values;
-  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id }));
   // A save that an earlier version of the app left unfinished names no shop, and is sent again as it is.
   const isOfEarlier = form.save.unknown !== null && !shopId;
   const needsShop = !shopId && !isOfEarlier && scope.shops.length > 0;

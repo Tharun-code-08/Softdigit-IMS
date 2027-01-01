@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fiscalYear, isDate, periodRange, rangeProblem } from './periods';
 
-describe('Report and statement periods (mobile 2.2)', () => {
+describe('Report and statement periods', () => {
   it('finds the financial year (April start by default, any start month)', () => {
     expect(fiscalYear('2026-11-29')).toEqual({ from: '2026-04-01', to: '2027-03-31' });
     expect(fiscalYear('2027-02-10')).toEqual({ from: '2026-04-01', to: '2027-03-31' });
@@ -29,7 +29,7 @@ describe('Report and statement periods (mobile 2.2)', () => {
     expect(isDate('2026-02-30')).toBe(false);
     expect(isDate('2028-02-29')).toBe(true);
     expect(rangeProblem({ from: '2026-11-01', to: '2026-10-01' })).toMatch(/before/);
-    expect(rangeProblem({ from: '2026-11-01' })).toMatch(/both dates/);
+    expect(rangeProblem({ from: '2026-11-01' })).toBe('Choose both dates.');
     expect(rangeProblem({ from: '2026-11-01', to: '2026-11-30' })).toBeNull();
   });
 });

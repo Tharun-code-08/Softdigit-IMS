@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
@@ -92,7 +93,7 @@ export function useStockTransferList({ status, search, fromShopId, toShopId }: {
 export const readStockTransfer = async (id: string): Promise<StockTransfer> => toTransfer(unwrapData((await api.get(`/stock-transfers/${id}`)).data));
 
 export function useStockTransfer(id: string) {
-  return useQuery({ queryKey: transferKeys.detail(id), queryFn: () => readStockTransfer(id), enabled: !!id });
+  return useQuery({ queryKey: transferKeys.detail(id), queryFn: () => readStockTransfer(id), enabled: !!id, subscribed: useInFront(transferKeys.detail(id)) });
 }
 
 /** Saves a draft; the key makes a retry return the transfer it already made. */

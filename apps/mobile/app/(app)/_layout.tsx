@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
 import { HrOnlyScreen } from '@/components/HrOnlyScreen';
+import { OpeningScreen } from '@/components/OpeningScreen';
 import { HrCodeWindow } from '@/components/hr/HrCodeWindow';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
@@ -21,6 +22,7 @@ import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 import { useCompanyClock } from '@/hooks/use-company-clock';
 import { useCrmSteps } from '@/hooks/use-crm-steps';
+import { useKeptShop } from '@/hooks/use-kept-shop';
 import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
 import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
@@ -49,6 +51,7 @@ function SignedInJobs() {
   useNotificationListener();
   useAppLockNotices();
   useAddNumberPrompt();
+  useKeptShop();
   useQueuedDocumentSync();
   useCrmSteps();
   return null;
@@ -90,6 +93,7 @@ function useQueuedDocumentSync() {
 export default function AppLayout() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
+  const isUnconfirmed = useAuthStore((s) => s.isUnconfirmed);
   const staffCompanyId = useAccessStore((s) => s.staffCompanyId);
   useQueryLifecycle();
 
@@ -98,6 +102,8 @@ export default function AppLayout() {
   }
   // A set-up step is pending: the server refuses the workspace until it is done.
   if (needsSetup(user)) {
+    // It can be done by now, and the pages of the set-up do not look again.
+    if (isUnconfirmed) return <OpeningScreen />;
     return <Redirect href={setupRoute(user?.onboardingStage) as Href} />;
   }
   // A staff login: the server refuses everything here, so no page is shown.

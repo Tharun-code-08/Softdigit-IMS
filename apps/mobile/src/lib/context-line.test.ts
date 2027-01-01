@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_SHOPS, companyName, contextLine, shopLabel } from './context-line';
+import { companyName, contextLine, shopLabel } from './context-line';
 
 const shops = [
-  { id: 'a', shopName: 'Main', isActive: true },
-  { id: 'b', shopName: 'Branch', isActive: true },
+  { id: 'a', shopName: 'Main' },
+  { id: 'b', shopName: 'Branch' },
 ];
-const owner = { role: 'OWNER', shopId: null, shop: null };
 
 describe('the company and shop line', () => {
   it('names the company being worked in', () => {
@@ -18,12 +17,14 @@ describe('the company and shop line', () => {
     expect(companyName({ companyId: '2' })).toBeNull();
   });
 
-  it('names the shop the screen shows', () => {
-    expect(shopLabel(owner, shops)).toBe(ALL_SHOPS);
-    expect(shopLabel(owner, shops, 'b')).toBe('Branch');
-    expect(shopLabel(owner, [shops[0]])).toBe('Main');
-    expect(shopLabel(owner, [])).toBeNull();
-    expect(shopLabel({ role: 'SHOP_USER', shopId: 'b', shop: null }, shops)).toBe('Branch');
+  it('names the shop that the lists show, and the only one there is', () => {
+    expect(shopLabel(shops, '')).toBe('All shops');
+    expect(shopLabel(shops, 'b')).toBe('Branch');
+    expect(shopLabel([shops[0]], '')).toBe('Main');
+  });
+
+  it('says nothing that is not known', () => {
+    expect([shopLabel([], ''), shopLabel(shops, 'gone')]).toEqual([null, null]);
   });
 
   it('joins what is known', () => {

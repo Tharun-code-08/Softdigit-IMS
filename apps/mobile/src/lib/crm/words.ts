@@ -1,5 +1,5 @@
 import { formatMoney } from '@/lib/format';
-import type { CallOutcome, Deal, FieldType, Lead, Setup, SetupStage, StatusKind, TaskRepeat } from '@/lib/crm/types';
+import type { CallOutcome, Deal, FieldType, Lead, Named, Setup, SetupStage, StatusKind, TaskRepeat } from '@/lib/crm/types';
 import { plainDayText } from '@/lib/crm/when';
 
 /** The words of the CRM, the same as on the website (features/crm/words.ts). */
@@ -41,6 +41,9 @@ export const money = (value: string | number | null): string => (value === null 
 
 /** The number and name are kept together: "Sri Traders, Salem". */
 export const companyLine = (lead: Pick<Lead, 'organisation' | 'city'>) => [lead.organisation, lead.city].filter(Boolean).join(', ');
+
+/** The shop that a row of a list names. The lists of the CRM show every shop, whichever one the person works in now. Empty for who has only one. `shops`: theirs. */
+export const shopOfRow = (shops: readonly Named[], shop: Named | null): string => (shops.length > 1 ? (shop?.name ?? 'No shop yet') : '');
 
 /** For a `tel:` link: digits and a plus only. */
 export const telLink = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`;

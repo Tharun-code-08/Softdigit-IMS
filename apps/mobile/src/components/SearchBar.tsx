@@ -11,6 +11,7 @@ export function SearchBar({
   onSearch,
   onSubmit,
   debounceMs = SEARCH.DEBOUNCE_MS,
+  autoFocus = false,
   style,
 }: {
   placeholder?: string;
@@ -20,6 +21,8 @@ export function SearchBar({
   /** Once the search key of the keyboard is pressed: for a search whose results stand on another page. */
   onSubmit?: (term: string) => void;
   debounceMs?: number;
+  /** For a page that is there to search: the keyboard opens with it. */
+  autoFocus?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const [text, setText] = useState(initial);
@@ -66,6 +69,7 @@ export function SearchBar({
         placeholderTextColor={colors.muted}
         value={text}
         onChangeText={setText}
+        autoFocus={autoFocus}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="search"

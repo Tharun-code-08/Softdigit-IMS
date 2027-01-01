@@ -15,8 +15,10 @@ const MOST = 10;
 export function ProductMovements({ product: { id, plants = [] } }: { product: Product }) {
   const { shops, shopId: workingShop, listShopId } = useShopScope();
   const keptIn = shops.filter((shop) => plants.some((plant) => plant.shopId === shop.id));
-  const [picked, setPicked] = useState(listShopId);
-  const shopId = keptIn.some((shop) => shop.id === picked) ? picked : '';
+  // Until one is picked here: that of the lists.
+  const [picked, setPicked] = useState<string | null>(null);
+  const wanted = picked ?? listShopId;
+  const shopId = keptIn.some((shop) => shop.id === wanted) ? wanted : '';
   const query = useStockLedger({ productId: id, shopId: shopId || undefined, allShops: !shopId });
   const rows = query.data ?? [];
   // An older server looks at the home shop alone and does not say so. Its rows name no shop, and without rows only its age tells.

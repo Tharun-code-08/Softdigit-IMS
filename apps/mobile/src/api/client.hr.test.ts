@@ -4,11 +4,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   saveSession: vi.fn(async () => undefined),
   clearLocalSession: vi.fn(async () => undefined),
+  readAllAnew: vi.fn(),
 }));
 
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { apiUrl: 'https://api.example.test' } } } }));
-vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession }));
-vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: mocks.clearLocalSession }));
+vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession, clearSession: async () => undefined }));
+// Joined to the real ones in lib/session-start.test.ts.
+vi.mock('@/lib/session-cleanup', () => ({
+  clearLocalSession: mocks.clearLocalSession,
+  readAllAnew: mocks.readAllAnew,
+  moveToCompany: async (_user: unknown, open: () => void) => {
+    open();
+    return true;
+  },
+}));
 vi.mock('@/lib/auth/client-identity', () => ({ clientIdentityHeaders: async () => ({ 'X-Client': 'mobile-app' }) }));
 
 import { api, refreshSessionOnce, setHrAsker, setHrCodeHandler, setStepUpHandler } from './client';

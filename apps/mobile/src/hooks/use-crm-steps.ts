@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { showToast } from '@/components/Toast';
 import { crmKeys, UNSENT_KEY } from '@/lib/crm/crm-keys';
-import { syncCrmSteps, takeStep, unsentSteps } from '@/lib/crm/send-steps';
+import { stepsElsewhere, syncCrmSteps, takeStep, unsentSteps } from '@/lib/crm/send-steps';
 import type { NewStep } from '@/lib/crm/steps';
 import { describeError } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
@@ -36,6 +36,8 @@ export function useCrmSteps(): void {
 
 /** What this person did that is not sent yet, in the company that is open. */
 export const useUnsentSteps = () => useQuery({ queryKey: UNSENT_KEY, queryFn: unsentSteps, staleTime: 0 });
+/** How many of them wait in the other companies of this person. */
+export const useStepsElsewhere = (): number => useQuery({ queryKey: [...UNSENT_KEY, 'elsewhere'], queryFn: stepsElsewhere, staleTime: 0 }).data ?? 0;
 
 export const KEPT_WORDS = 'No connection. It is kept on this phone and sent when you are back online.';
 

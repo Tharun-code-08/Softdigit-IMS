@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { AllowanceRing } from '@/components/assistant/AllowanceRing';
@@ -11,6 +11,7 @@ import { PhotoViewer } from '@/components/assistant/ReadingPhotos';
 import { ReplyText } from '@/components/assistant/ReplyText';
 import { OutgoingStatus, Working } from '@/components/assistant/TurnStatus';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { Thread } from '@/components/kit/Thread';
 import { SelectSheet } from '@/components/SelectSheet';
 import { showToast } from '@/components/Toast';
 import { Button, Card, IconButton, KeyboardAvoider, Muted, Screen } from '@/components/ui';
@@ -90,7 +91,6 @@ export default function AssistantScreen() {
   const [viewer, setViewer] = useState<{ pages: ReadingPage[]; at: number } | null>(null);
   const [older, setOlder] = useState<Older | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const listRef = useRef<FlatList<ChatRow>>(null);
   const [tick, setTick] = useState(0);
   /** The last message when a wait for an answer began; null while nothing is awaited. */
   const awaitedAfter = useRef<{ chatId: string | null; lastId: string | null } | null>(null);
@@ -175,12 +175,9 @@ export default function AssistantScreen() {
     if (waited && last?.role === 'assistant' && last.id !== waited.lastId) AccessibilityInfo.announceForAccessibility(plainText(phoneText(last.text)));
   }, [awaiting, latest, activeId]);
 
-  // Down to the newest when something is added at the end, not when older messages are loaded above.
-  const lastKey = rows[rows.length - 1]?.key;
-  useEffect(() => {
-    const t = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
-    return () => clearTimeout(t);
-  }, [lastKey, draft?.id, outgoing?.phase, finished]);
+  // What stands at the end: older messages that are loaded above do not change it.
+  const newest = [rows[rows.length - 1]?.key, draft?.id, outgoing?.phase, finished?.reply].join('|');
+  const written = outgoing && outgoing.chatId === activeId ? `${outgoing.clientKey} ${outgoing.startedAt}` : undefined;
 
   function ask(question: string) {
     const text = question.trim();
@@ -256,7 +253,7 @@ export default function AssistantScreen() {
     );
   }
 
-  function renderRow({ item, index }: { item: ChatRow; index: number }) {
+  function renderRow(item: ChatRow, index: number) {
     if (item.kind === 'outgoing') {
       return (
         <View style={styles.turn}>
@@ -381,17 +378,7 @@ export default function AssistantScreen() {
         }}
       />
       <KeyboardAvoider resetKey={!!reporting || addingPhotos || scanning || !!viewer}>
-        <FlatList
-          ref={listRef}
-          data={rows}
-          keyExtractor={(row) => row.key}
-          contentContainerStyle={styles.list}
-          ListHeaderComponent={header}
-          ListFooterComponent={footer}
-          maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
-          keyboardShouldPersistTaps="handled"
-          renderItem={renderRow}
-        />
+        <Thread rows={rows} rowId={(row) => row.key} renderRow={renderRow} talk={activeId ?? ''} newest={newest} written={written} header={header} footer={footer} growsUp />
         {elsewhere ? (
           <View style={styles.waiting}>
             <View style={styles.flex}>
@@ -495,7 +482,6 @@ export default function AssistantScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { padding: 0 },
-  list: { padding: spacing.base, gap: spacing.sm },
   intro: { gap: spacing.sm },
   turn: { gap: spacing.xs },
   after: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },

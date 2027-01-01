@@ -146,11 +146,11 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
   const isGone = queued !== undefined && stuck !== undefined && stuck?.state !== 'conflict';
   const isReady = drafts.ready && (!queued || isSeeded) && !isGone;
 
-  /** Empties the form for the next one, in the same shop. */
-  async function startOver(): Promise<void> {
+  /** Empties the form. `keepsShop`: the next one is made in the same shop, as after a save. */
+  async function startOver({ keepsShop }: { keepsShop: boolean }): Promise<void> {
     await clear();
     const { shopId } = typed.values;
-    restart({ ...latest.current.start(), ...(shopId ? { shopId } : {}) });
+    restart({ ...latest.current.start(), ...(keepsShop && shopId ? { shopId } : {}) });
     setKey(newSaveKey());
     setSaid(null);
   }
@@ -204,7 +204,7 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
     setSaving(mode);
     try {
       const saved = await createWarehouseIntent(path, request as Record<string, unknown>, key, { post: mode === 'post', form: values, replaces });
-      await startOver();
+      await startOver({ keepsShop: true });
       const { words, onSaved } = latest.current;
       void onSaved?.();
       const { said: text, problem } = savedWords(saved, mode, { ...words, name: documentOf(saved.answer).number ?? words.kind });
@@ -214,7 +214,7 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
     } catch (error) {
       if (error instanceof QueuedOfflineError) {
         // It stands in the queue: the form is done, and the document is not lost.
-        await startOver();
+        await startOver({ keepsShop: true });
         goTo('/sync-status');
         showToast(error.message, 'info', 4500);
       } else if (error instanceof AlreadyQueuedError) void askAboutBoth(error.message);
@@ -259,7 +259,7 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
           savedAt,
           discard: () => void confirmAction(DISCARD_DRAFT).then(async (isSure) => {
             if (!isSure) return;
-            await startOver();
+            await startOver({ keepsShop: false });
             latest.current.onStartOver?.();
           }),
         }

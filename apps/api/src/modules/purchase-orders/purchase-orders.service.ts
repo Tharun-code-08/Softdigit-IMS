@@ -59,6 +59,11 @@ const ITEM_WITH_PRODUCT = {
     product: { select: { id: true, productCode: true, description: true, uom: true } },
   },
 } as const;
+/**
+ * The lines in the order they were entered (`buildPoLineCreates`): the GST of each stands in the remarks by its place. Those of an older order all have the
+ * same time, and stay as they come.
+ */
+const asEntered = <T extends { createdAt?: Date }>(lines: readonly T[]): T[] => [...lines].sort((one, other) => Number(one.createdAt ?? 0) - Number(other.createdAt ?? 0));
 
 const PO_CHANGED = 'Purchase order has been modified by another user. Refresh and try again.';
 
@@ -352,6 +357,7 @@ export class PurchaseOrdersService {
 
     let total = new Prisma.Decimal(0);
     const lines = [];
+    const enteredAt = Date.now();
     for (let i = 0; i < items.length; i++) {
       const line = items[i];
       const meta = resolved[i];
@@ -380,6 +386,8 @@ export class PurchaseOrdersService {
         lineValue,
         ...(converted.entry ?? {}),
         createdById: userId,
+        // One after the other, so that they are read in the order they were entered (asEntered).
+        createdAt: new Date(enteredAt + i),
       });
     }
 
@@ -468,6 +476,7 @@ export class PurchaseOrdersService {
       items: Array<
         {
           id?: string;
+          createdAt?: Date;
           productId: string;
           currentStock: Prisma.Decimal | number;
           minStock: Prisma.Decimal | number;
@@ -525,7 +534,7 @@ export class PurchaseOrdersService {
             shopNumber: base.shop.shopNumber ?? undefined,
           }
         : undefined,
-      items: base.items.map((item) => ({
+      items: asEntered(base.items).map((item) => ({
         id: item.id ?? `${item.productId}:${String(item.orderQty)}`,
         productId: item.productId,
         rfqItemId: (item as { rfqItemId?: string | null }).rfqItemId ?? null,

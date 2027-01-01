@@ -14,8 +14,7 @@ import { useScreenOpen } from '@/hooks/use-screen-open';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { registerStepUpKey } from '@/lib/auth/step-up';
 import { describeError } from '@/lib/errors';
-import { askHrAccess } from '@/lib/hr/hr-access';
-import { useHrDoor } from '@/lib/hr/hr-door';
+import { askHrAnew } from '@/lib/hr/hr-access';
 import { hrAfterText, hrStepText } from '@/lib/hr/two-step-for-hr';
 import { classifySaveError } from '@/lib/save-once';
 import { logoutSession } from '@/lib/session';
@@ -34,13 +33,8 @@ type End =
   | { kind: 'unknown' }
   | { kind: 'note'; text: string | null };
 
-/** HR can be open behind this page, or closed until this very step: it says what comes next when the person goes back to it. */
-function askHrAnew() {
-  if (useHrDoor.getState().access) void askHrAccess().catch(() => undefined);
-}
-
 /**
- * Two-step verification in the phone app (mobile roadmap P12), by a code to the mobile or an authenticator app. It opens
+ * Two-step verification in the phone app, by a code to the mobile or an authenticator app. It opens
  * - by itself, for roles that must use it: the server holds them here until one way is set up;
  * - from Settings › Security and from HR, with the `mode` of one change (two-step-rules).
  * A lost answer is never sent again by itself: the server is asked how two-step stands.

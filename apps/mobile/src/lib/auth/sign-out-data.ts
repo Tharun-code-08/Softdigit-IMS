@@ -20,6 +20,7 @@ export async function readHeldWork(userId: string, companyId?: string | null): P
   const rows = [...documents, ...steps];
   return {
     unsent: unsentRows(rows, userId),
+    steps: unsentRows(steps, userId),
     unconfirmed: stored.unconfirmed.length,
     maybeThere: maybeThereRows(rows, userId),
     elsewhere: companyId ? elsewhereRows(rows, userId, companyId) : 0,

@@ -24,8 +24,7 @@ import type { Product } from '@/hooks/use-products';
 import { usePurchaseOrder } from '@/hooks/use-purchase-orders';
 import { useQueueForm } from '@/hooks/use-queue-form';
 import { useSerialsOn } from '@/hooks/use-serials';
-import { useShopScope } from '@/hooks/use-shop-scope';
-import { useSoleShop } from '@/hooks/use-shops';
+import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { useStorageLocations } from '@/hooks/use-storage-locations';
 import { useUndo } from '@/hooks/use-undo';
 import { useUnknownCode } from '@/hooks/use-unknown-code';
@@ -97,7 +96,7 @@ export default function NewGoodsReceiptScreen() {
   const { shopId, lines, orderId } = values;
   useMissingFacts(unknownProducts(lines), setFacts);
   // Against an order the shop is that of the order.
-  useSoleShop(poId ? [] : scope.shops, shopId, (only) => fillOver({ shopId: only }));
+  useShopOfForm(poId ? { shops: [], shopId: '' } : scope, { current: shopId, isFresh: form.isFresh, locked }, (id) => fillOver({ shopId: id }));
 
   // A half-typed correction can be for another order than the link names, or for none.
   useEffect(() => {

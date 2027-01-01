@@ -2,8 +2,9 @@ import { useEffect } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, type Href } from 'expo-router';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { unwrapData } from '@/lib/envelope';
-import { notificationKeys } from '@/lib/query-keys';
+import { approvalKeys, notificationKeys } from '@/lib/query-keys';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
 import { afterTapWords, needsWorkspaceSwitch, pushFromElsewhere, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
 import { crmKeys } from '@/lib/crm/crm-keys';
@@ -12,6 +13,7 @@ import { isHrLink } from '@/lib/hr/hr-links';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { openHrWebsite } from '@/lib/hr/open-page';
 import { switchWorkspace } from '@/lib/session';
+import { whenConfirmed } from '@/lib/auth/confirmed';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { useAuthStore } from '@/store/authStore';
 import { showToast } from '@/components/Toast';
@@ -31,6 +33,7 @@ function toPage(payload: unknown): NotificationPage {
 export function useNotificationList(unreadOnly: boolean) {
   return useInfiniteQuery({
     queryKey: notificationKeys.list(unreadOnly),
+    subscribed: useInFront(notificationKeys.list(unreadOnly)),
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const res = await api.get('/notifications', { params: { page: pageParam, limit: PAGE, ...(unreadOnly ? { isRead: false } : {}) } });
@@ -40,16 +43,29 @@ export function useNotificationList(unreadOnly: boolean) {
   });
 }
 
-/** Unread count for the bell: refreshed when the app comes back to the front and every 60 s. */
+const BELL_EVERY_MS = 2 * 60_000;
+
+/**
+ * Unread count for the bell: every 2 minutes, and when the app comes back to the front, while a page with the bell is in front. A push
+ * refreshes it at once (useNotificationListener).
+ */
 export function useUnreadCount() {
   const user = useAuthStore((s) => s.user);
   return useQuery({
     queryKey: notificationKeys.unread(),
     enabled: !!user,
-    refetchInterval: 60_000,
-    queryFn: async () => {
+    subscribed: useInFront(),
+    staleTime: BELL_EVERY_MS,
+    refetchInterval: BELL_EVERY_MS,
+    // However new it is: a push that came while the app was away was not heard.
+    refetchOnWindowFocus: 'always',
+    queryFn: async ({ client }) => {
       const res = await api.get('/notifications/unread/count');
-      return Number(unwrapData<{ count?: number }>(res.data)?.count ?? 0);
+      const count = Number(unwrapData<{ count?: number }>(res.data)?.count ?? 0);
+      const before = client.getQueryData<number>(notificationKeys.unread());
+      // Something new often waits for an approval of this person.
+      if (before !== undefined && before !== count) void client.invalidateQueries({ queryKey: approvalKeys.count() });
+      return count;
     },
   });
 }
@@ -116,7 +132,7 @@ export function useNotificationListener() {
   const qc = useQueryClient();
   useEffect(() => {
     const refresh = (data: Record<string, unknown>) => {
-      void qc.invalidateQueries({ queryKey: notificationKeys.all });
+      for (const queryKey of [notificationKeys.all, approvalKeys.all]) void qc.invalidateQueries({ queryKey });
       // Something new waits in the CRM or in HR: a page that shows it is read again.
       if (isCrmLink(data?.deepLink)) void qc.invalidateQueries({ queryKey: crmKeys.all });
       if (isHrLink(data?.deepLink)) for (const queryKey of [hrKeys.approvals, hrKeys.payChanges, hrKeys.payChangesCount]) void qc.invalidateQueries({ queryKey });
@@ -129,6 +145,8 @@ export function useNotificationListener() {
           const target = pushTarget(data);
           // The tap is kept while the app is locked, and dropped if the person signs out instead.
           if (!(await whenUnlocked())) return;
+          // The app may just have opened: the company it is from can have been left, or be the one that is open by now.
+          if (!(await whenConfirmed())) return;
           const user = useAuthStore.getState().user;
           // A push for a workspace this person is not in (the phone changed hands) opens the inbox.
           if (pushFromElsewhere(target, user?.companyId, user?.workspaces)) {

@@ -1,11 +1,11 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys, reportKeys } from '@/lib/query-keys';
-import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
-import type { CursorPageMeta } from '@/types/documents';
+import { QUERY_STALE_TIME } from '@/lib/constants';
 
 export type GoodsReceiptItem = {
   id: string;
@@ -45,20 +45,6 @@ export type GoodsReceipt = {
   supplierBills?: { id: string; billNumber: string; billDate: string; status: string; totalValue: number }[];
 };
 
-export type GRFilters = {
-  shopId?: string;
-  status?: string;
-  dateFrom?: string;
-  dateTo?: string;
-  cursor?: string;
-  take?: number;
-};
-
-export type GRListResult = {
-  items: GoodsReceipt[];
-  meta: CursorPageMeta;
-};
-
 function normalizeGR(raw: unknown): GoodsReceipt {
   const r = raw as Record<string, unknown>;
   return {
@@ -86,46 +72,6 @@ function normalizeGR(raw: unknown): GoodsReceipt {
   };
 }
 
-function normalizeGRList(payload: unknown): GRListResult {
-  const envelope = unwrapData<Record<string, unknown>>(payload);
-  const rows = Array.isArray(envelope)
-    ? envelope
-    : Array.isArray((envelope as any)?.data)
-      ? (envelope as any).data
-      : Array.isArray((envelope as any)?.items)
-        ? (envelope as any).items
-        : [];
-  const items = (rows as unknown[]).map(normalizeGR);
-  // Paging sits beside the rows, so it is read from the whole answer.
-  const meta = (payload as any)?.meta ?? (envelope as any)?.meta ?? {};
-  return {
-    items,
-    meta: {
-      nextCursor: meta.nextCursor ?? null,
-      limit: meta.limit ?? items.length,
-      hasMore: meta.hasNextPage ?? meta.hasMore ?? false,
-    },
-  };
-}
-
-export function useGoodsReceipts(filters: GRFilters = {}) {
-  return useQuery({
-    queryKey: grKeys.list(filters),
-    queryFn: async () => {
-      const params: Record<string, string | number> = {};
-      params.take = filters.take ?? PAGE_SIZE;
-      if (filters.shopId) params.shop_id = filters.shopId;
-      if (filters.status) params.status = filters.status;
-      if (filters.dateFrom) params.date_from = filters.dateFrom;
-      if (filters.dateTo) params.date_to = filters.dateTo;
-      if (filters.cursor) params.cursor = filters.cursor;
-      const res = await api.get('/goods-receipts', { params });
-      return normalizeGRList(res.data);
-    },
-    staleTime: QUERY_STALE_TIME.lists,
-  });
-}
-
 /** The receipt list, page by page to the end. `search` only for a server that knows it (`document-search`): an older one leaves it out. */
 export function useGoodsReceiptList({ shopId, status, search }: { shopId?: string; status?: string; search?: string }) {
   const params = { shop_id: shopId, status, search };
@@ -147,7 +93,7 @@ export async function readGoodsReceipt(id: string): Promise<GoodsReceipt> {
 }
 
 export function useGoodsReceipt(id: string) {
-  return useQuery({ queryKey: grKeys.detail(id), queryFn: () => readGoodsReceipt(id), enabled: !!id });
+  return useQuery({ queryKey: grKeys.detail(id), queryFn: () => readGoodsReceipt(id), enabled: !!id, subscribed: useInFront(grKeys.detail(id)) });
 }
 
 /** Sum of quantity x rate over the lines; used when the header total is missing or zero. */

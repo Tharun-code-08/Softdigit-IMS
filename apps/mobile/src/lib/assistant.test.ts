@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DraftView } from './list-draft';
-import { boldSegments, canRate, draftGate, draftState, indiaDay, limitReachedWords, phoneText, plainText, replyBlocks, replyLabel, REPORT_REASONS, shownDraft, usageWords, websitePage, type AssistantDraft } from './assistant';
+import { boldSegments, canRate, draftGate, draftState, indiaDay, isDraftOver, limitReachedWords, phoneText, plainText, replyBlocks, replyLabel, REPORT_REASONS, shownDraft, usageWords, websitePage, type AssistantDraft } from './assistant';
 
 const draft = (over: Partial<AssistantDraft> = {}): AssistantDraft => ({ id: 'd1', taskNumber: 4, type: 'purchases.create_po', summary: 'PO', status: 'WAITING_APPROVAL', createdAt: '2027-01-01T00:00:00.000Z', ...over });
 
@@ -129,6 +129,11 @@ describe('Ask AI: what a draft card allows', () => {
     expect(shownDraft(null)).toBeNull();
     expect(draftState(stopped)).toBe('stopped part way');
     expect(draftState(draft({ list: list({ blockers: [{ line: null, text: 'x' }] }) }))).toBe('needs fixing');
+  });
+
+  it('is over once it is saved or cancelled, and not while it waits, is saved or has stopped', () => {
+    const over = (['WAITING_APPROVAL', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED'] as const).filter((status) => isDraftOver({ status }));
+    expect(over).toEqual(['COMPLETED', 'CANCELLED']);
   });
 });
 

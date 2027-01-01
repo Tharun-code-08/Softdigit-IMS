@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { FlatList, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { DraftCard } from '@/components/assistant/DraftCard';
 import { Chip } from '@/components/assistant/MissingFields';
@@ -10,15 +10,17 @@ import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { DateField } from '@/components/DateField';
 import { ErrorState } from '@/components/ErrorState';
+import { HeadedList } from '@/components/kit/HeadedList';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { SelectField } from '@/components/SelectField';
 import { SupplierPicker } from '@/components/SupplierPicker';
 import { showToast } from '@/components/Toast';
 import { Button, Card, KeyboardAvoider, Muted, Screen } from '@/components/ui';
 import { NotOnThisPhone } from '@/components/Unavailable';
-import { useAssistantChat, useEditList } from '@/hooks/use-assistant';
+import { assistantKeys, useAssistantChat, useEditList } from '@/hooks/use-assistant';
 import { scanForDocument } from '@/hooks/use-barcodes';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
+import { useWholeList } from '@/hooks/use-whole-list';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { shownDraft, type AssistantDraft } from '@/lib/assistant';
 import { draftName } from '@/lib/assistant-draft';
@@ -42,7 +44,9 @@ function toChat() {
 function Review({ chatId, draft, view }: { chatId: string; draft: AssistantDraft; view: DraftView }) {
   const online = useIsOnline();
   const user = useAuthStore((s) => s.user);
+  const companyId = useAuthStore((s) => s.user?.companyId ?? null);
   const chat = useAssistantChat(chatId, true);
+  const lines = useWholeList<DraftLine>(chat, view.lines, ({ index }) => String(index));
   const { edit, saving } = useEditList(chatId, draft.id);
   const [dirty, setDirty] = useState<ReadonlySet<string>>(() => new Set());
   const [picking, setPicking] = useState<DraftLine | null>(null);
@@ -178,29 +182,30 @@ function Review({ chatId, draft, view }: { chatId: string; draft: AssistantDraft
 
   return (
     <KeyboardAvoider resetKey={!!picking || party || !!scanning || viewing !== null}>
-      <FlatList
-        data={view.lines}
-        keyExtractor={(line) => String(line.index)}
-        renderItem={({ item }) => (
+      {/* A box saves what was typed when it goes: the head and the lines stay in place while the draft is read again. */}
+      <HeadedList
+        list={lines}
+        about="this list"
+        readAgain={assistantKeys.chat(companyId, chatId)}
+        empty={{ icon: 'list-outline', message: REVIEW_WORDS.noLines }}
+        head={header}
+        foot={footer}
+        renderItem={(line) => (
           <ReviewLine
             view={view}
-            line={item}
+            line={line}
             mayAddProducts={mayAddProducts}
             online={online}
             saving={saving}
             onEdit={edit}
             onDirty={onDirty}
             onPickProduct={setPicking}
-            onScan={(line) => {
+            onScan={(scanned) => {
               setScanProblem(null);
-              setScanning(line);
+              setScanning(scanned);
             }}
           />
         )}
-        ListHeaderComponent={header}
-        ListFooterComponent={footer}
-        contentContainerStyle={styles.list}
-        keyboardShouldPersistTaps="handled"
       />
       <PickerSheet visible={!!picking} title={picking ? REVIEW_WORDS.pickTitle(picking.name) : ''} onClose={() => setPicking(null)}>
         {picking ? (
@@ -299,9 +304,8 @@ export default function AssistantReviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 0 },
-  list: { padding: spacing.base },
-  header: { gap: spacing.sm, marginBottom: spacing.sm },
+  screen: { paddingBottom: 0 },
+  header: { gap: spacing.sm },
   heading: { color: colors.text, fontSize: typography.size.lg, fontWeight: typography.weight.semibold },
   blockers: { marginBottom: 0, gap: spacing.xs, borderColor: colors.danger },
   blockerTitle: { color: colors.danger, fontSize: typography.size.sm, fontWeight: typography.weight.semibold },
@@ -310,5 +314,5 @@ const styles = StyleSheet.create({
   value: { color: colors.text, fontSize: typography.size.base },
   wideButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   footer: { gap: spacing.sm, marginTop: spacing.sm },
-  gone: { padding: spacing.base, gap: spacing.md },
+  gone: { gap: spacing.md },
 });

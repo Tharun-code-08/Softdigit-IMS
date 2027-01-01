@@ -51,6 +51,7 @@ describe('what is asked for', () => {
     expect(listQuery(asked, null)).toEqual({ status: 'DRAFT', search: 'asha', take: 25 });
     expect(listQuery(asked, 'c1')).toEqual({ status: 'DRAFT', search: 'asha', take: 25, cursor: 'c1' });
     expect(listQuery({ ...asked, sizeParam: 'limit' }, 2)).toEqual({ status: 'DRAFT', search: 'asha', limit: 25, page: 2 });
+    expect(listQuery({ ...asked, sizeParam: null }, 'c1')).toEqual({ status: 'DRAFT', search: 'asha', cursor: 'c1' });
   });
 
   it('is the whole list, and nothing an older server would refuse, where it has no pages', () => {

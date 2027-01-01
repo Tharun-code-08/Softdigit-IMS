@@ -1,5 +1,7 @@
+import { useIsFocused } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { unwrapData } from '@/lib/envelope';
 import { NotSentError } from '@/lib/errors';
 import { isOnline } from '@/lib/network';
@@ -13,16 +15,18 @@ export const whatsAppKeys = {
 };
 
 export function useWhatsAppHistory(kind: WhatsAppKind, id: string) {
+  const isFocused = useIsFocused();
   return useQuery({
     queryKey: whatsAppKeys.history(kind, id),
     enabled: !!id,
+    subscribed: useInFront(whatsAppKeys.history(kind, id)),
     retry: false,
     queryFn: async () => {
       const data = unwrapData<WhatsAppHistory>((await api.get(`/whatsapp-documents/${kind}/${id}`)).data);
       return { available: data?.available === true, history: Array.isArray(data?.history) ? data.history : [] };
     },
     // Ticks arrive a little after sending; look again while something is on its way.
-    refetchInterval: (query) => (query.state.data && ticksExpected(query.state.data.history) ? 15_000 : false),
+    refetchInterval: (query) => (isFocused && query.state.data && ticksExpected(query.state.data.history) ? 15_000 : false),
   });
 }
 

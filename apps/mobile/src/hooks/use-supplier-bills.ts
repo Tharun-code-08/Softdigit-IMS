@@ -2,12 +2,13 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { billToPay } from '@/lib/documents/bill-lines';
 import type { BillOwed, ExpenseBillBody, ReceiptBillBody } from '@/lib/documents/supplier-bill-form';
 import { unwrapData } from '@/lib/envelope';
 import { num } from '@/lib/fetch-page';
-import { grKeys } from '@/lib/query-keys';
+import { grKeys, MONEY_FIGURES } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 export { billSupplierName, billToPay } from '@/lib/documents/bill-lines';
 
@@ -30,6 +31,7 @@ export type SupplierBill = {
   supplierInvoiceDate: string | null;
   supplier: { id: string; supplierCode?: string | null; supplierName: string } | null;
   goodsReceiptId: string | null;
+  shopId: string | null;
   /** The order it came from; a one-time seller's name is kept there. */
   purchaseOrder?: { oneTimeSupplierName?: string | null } | null;
   updatedAt?: string;
@@ -62,6 +64,7 @@ export function toSupplierBill(raw: unknown): SupplierBill {
     supplierInvoiceDate: (r.supplierInvoiceDate as string) ?? null,
     supplier: (r.supplier as SupplierBill['supplier']) ?? null,
     goodsReceiptId: (r.goodsReceiptId as string) ?? null,
+    shopId: (r.shopId as string) ?? null,
     purchaseOrder: (r.purchaseOrder as SupplierBill['purchaseOrder']) ?? null,
     taxableValue: r.taxableValue === undefined ? undefined : num(r.taxableValue),
     totalCgst: r.totalCgst === undefined ? undefined : num(r.totalCgst),
@@ -94,7 +97,7 @@ export function useSupplierBillList({ shopId, status, search }: { shopId?: strin
 export const readSupplierBill = async (id: string): Promise<SupplierBill> => toSupplierBill(unwrapData((await api.get(`/supplier-bills/${id}`)).data));
 
 export function useSupplierBill(id: string) {
-  return useQuery({ queryKey: supplierBillKeys.detail(id), queryFn: () => readSupplierBill(id), enabled: !!id });
+  return useQuery({ queryKey: supplierBillKeys.detail(id), queryFn: () => readSupplierBill(id), enabled: !!id, subscribed: useInFront(supplierBillKeys.detail(id)) });
 }
 
 export type BillAccount = { id: string; code: string; name: string; rootType: 'EXPENSE' | 'ASSET'; accountType: string | null };
@@ -157,6 +160,6 @@ export const voidSupplierBill = (id: string, reason: string, headers: Record<str
 export function useRefreshSupplierBills(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [supplierBillKeys.lists(), grKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [supplierBillKeys.lists(), grKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import type { CreditBody } from '@/lib/documents/credit-form';
 import { unwrapData } from '@/lib/envelope';
-import { dashboardKeys, invoiceKeys } from '@/lib/query-keys';
+import { closingKeys, dashboardKeys, invoiceKeys, MONEY_FIGURES, posKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 
@@ -39,6 +40,7 @@ export type CreditNote = {
   customer: { id: string; customerName: string; customerCode?: string | null } | null;
   invoice: { id: string; invoiceNumber: string } | null;
   return: { id: string; returnNumber: string } | null;
+  shopId: string | null;
   items: ServerLine[];
   updatedAt?: string;
 };
@@ -67,6 +69,7 @@ function toCreditNote(r: Record<string, unknown>): CreditNote {
     customer: (r.customer as CreditNote['customer']) ?? null,
     invoice: (r.invoice as CreditNote['invoice']) ?? null,
     return: (r.return as CreditNote['return']) ?? null,
+    shopId: (r.shopId as string) ?? null,
     items: Array.isArray(r.items) ? (r.items as ServerLine[]) : [],
     updatedAt: (r.updatedAt as string) ?? undefined,
   };
@@ -99,16 +102,17 @@ export function useCreditNote(id: string) {
     queryKey: creditNoteKeys.detail(id),
     queryFn: async () => toCreditNote(unwrapData<Record<string, unknown>>((await api.get(`/credit-notes/${id}`)).data)),
     enabled: !!id,
+    subscribed: useInFront(creditNoteKeys.detail(id)),
   });
 }
 
 /** Saves the credit note; the key makes a retry return the one it already made. */
 export const postCreditNote = async (body: CreditBody, key: string): Promise<CreditNote> => toCreditNote(unwrapData<Record<string, unknown>>((await api.post('/credit-notes', body, { headers: idempotencyHeaders(key) })).data));
 
-/** After credit was given: the credit notes, the bill it settles, and what is owed. */
+/** After credit was given: the credit notes, the bill it settles, what is owed, the bills of the till and the day's count. */
 export function useRefreshCreditNotes(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [creditNoteKeys.all, invoiceKeys.all, dashboardKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [creditNoteKeys.all, invoiceKeys.all, posKeys.all, closingKeys.all, dashboardKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

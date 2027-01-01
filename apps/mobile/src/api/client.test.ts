@@ -4,11 +4,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   saveSession: vi.fn(async () => undefined),
   clearLocalSession: vi.fn(async () => undefined),
+  readAllAnew: vi.fn(),
 }));
 
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { apiUrl: 'https://api.example.test' } } } }));
-vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession }));
-vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: mocks.clearLocalSession }));
+vi.mock('@/lib/secure-storage', () => ({ saveSession: mocks.saveSession, clearSession: async () => undefined }));
+// Joined to the real ones in lib/session-start.test.ts.
+vi.mock('@/lib/session-cleanup', () => ({
+  clearLocalSession: mocks.clearLocalSession,
+  readAllAnew: mocks.readAllAnew,
+  moveToCompany: async (_user: unknown, open: () => void) => {
+    open();
+    return true;
+  },
+}));
 vi.mock('@/lib/auth/client-identity', () => ({
   clientIdentityHeaders: async () => ({ 'X-Client': 'mobile-app', 'X-Device-Id': 'device-test-0001' }),
 }));
@@ -143,6 +152,20 @@ describe('expired access token handling', () => {
     expect(calls.filter((c) => c.url === '/auth/mobile/refresh')).toHaveLength(1);
   });
 
+  it('sends a request that is refused late again with the token that has come meanwhile, without another renewal', async () => {
+    const calls = serve((config) => {
+      if (config.url === '/auth/mobile/refresh') return { status: 200, data: refreshed };
+      if (config.headers?.Authorization === 'Bearer new-access') return { status: 200, data: {} };
+      // The renewal ends while this one is on its way.
+      useAuthStore.getState().setSession('new-access', 'new-refresh', user);
+      return { status: 401 };
+    });
+
+    await api.get('/products');
+
+    expect(calls.map((c) => [c.url, c.auth])).toEqual([['/products', 'Bearer old-access'], ['/products', 'Bearer new-access']]);
+  });
+
   it('allows a new refresh once the previous one has finished', async () => {
     let n = 0;
     const calls = serve((config) => {
@@ -268,6 +291,41 @@ describe('the shop that somebody works in', () => {
     choose('town', { ...keeper, id: 'u2' });
     await api.get('/products');
     expect(calls.map((c) => c.shop)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('a renewal that changes what they may do', () => {
+  const shop = (id: string) => ({ id, shopNumber: id, shopName: id });
+  const keeper: AuthUser = { ...user, companyId: 'A', shopId: 'main', homeShopId: 'main', shops: [shop('main'), shop('town')] };
+  const renewAs = async (now: AuthUser) => {
+    serve(() => ({ status: 200, data: { ...refreshed, user: now } }));
+    await refreshSessionOnce();
+  };
+  beforeEach(() => {
+    mocks.readAllAnew.mockClear();
+    useWorkingShopStore.getState().clear();
+    useAuthStore.getState().setSession('old-access', 'old-refresh', keeper);
+    useWorkingShopStore.getState().set(choiceOwner(keeper), { shopId: 'town', across: false });
+  });
+
+  it('has everything read again, and one that changes nothing does not', async () => {
+    await renewAs({ ...keeper, name: 'Another name' });
+    expect(mocks.readAllAnew).not.toHaveBeenCalled();
+    await renewAs({ ...keeper, permissions: ['product:write'] });
+    expect(mocks.readAllAnew).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves it to the move when the chosen shop is taken away, and does it itself when nobody moves them', async () => {
+    const withoutTown = { ...keeper, shops: [shop('main')] };
+    // As lib/working-shop-move does while the pages are there.
+    const stop = useAuthStore.subscribe(() => useWorkingShopStore.getState().set(choiceOwner(keeper), { shopId: 'main', across: false }));
+    await renewAs(withoutTown);
+    stop();
+    expect(mocks.readAllAnew).not.toHaveBeenCalled();
+    useAuthStore.getState().setSession('old-access', 'old-refresh', keeper);
+    useWorkingShopStore.getState().set(choiceOwner(keeper), { shopId: 'town', across: false });
+    await renewAs(withoutTown);
+    expect(mocks.readAllAnew).toHaveBeenCalledTimes(1);
   });
 });
 

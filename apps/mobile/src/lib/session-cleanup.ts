@@ -1,6 +1,7 @@
 import { clearSession } from '@/lib/secure-storage';
-import { clearQueryCache } from '@/lib/query-client';
-import { useAuthStore } from '@/store/authStore';
+import { clearQueryCache, queryClient } from '@/lib/query-client';
+import { loadWorkingShop } from '@/lib/working-shop-storage';
+import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
 import { useAssistantStore } from '@/store/assistantStore';
 import { useSupportStore } from '@/store/supportStore';
@@ -27,9 +28,32 @@ export async function clearLocalSession(): Promise<void> {
 }
 
 /**
+ * The app goes on with another person or in another company. Their shop is read first, as the pages ask the server at once. Then everything of
+ * the one before goes and `open` puts the new session in place, in one step: no page draws or asks anything in between. False, and nothing is
+ * changed, when `stillWanted` says so by then.
+ */
+export async function moveToCompany(user: AuthUser, open: () => void, stillWanted: () => boolean = () => true): Promise<boolean> {
+  await loadWorkingShop(user);
+  if (!stillWanted()) return false;
+  clearWorkspaceChat();
+  // "Plan ended" was about the company being left.
+  useAccessStore.getState().dismissReadOnly();
+  // The memory is empty when this returns; the copy on the phone goes meanwhile.
+  const cleared = clearQueryCache();
+  open();
+  await cleared;
+  return true;
+}
+
+/** The person may do other things than before: what stands on a page is read again at once, and the rest when it is next shown. */
+export function readAllAnew(): void {
+  void queryClient.invalidateQueries();
+}
+
+/**
  * Support chat belongs to one person in one workspace: its draft and unsent messages are dropped on sign-out and on
  * every workspace switch, so they never reach another workspace's conversation. Memory only, so nothing is on disk.
  */
-export function clearWorkspaceChat(): void {
+function clearWorkspaceChat(): void {
   useSupportStore.getState().clear();
 }

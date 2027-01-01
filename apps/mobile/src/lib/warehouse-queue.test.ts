@@ -22,7 +22,7 @@ import type { MobileConfig } from '@/hooks/use-mobile-config';
 import { moduleStamp, type OfflineOperation } from '@/lib/offline-queue';
 import { queryClient } from '@/lib/query-client';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { AlreadyQueuedError, createWarehouseIntent, QueuedOfflineError, syncWarehouseQueue, warehouseQueue } from './warehouse-queue';
+import { AlreadyQueuedError, createWarehouseIntent, queuedKeys, QueuedOfflineError, syncWarehouseQueue, warehouseQueue } from './warehouse-queue';
 
 const user: AuthUser = { id: 'me', email: null, name: 'Me', role: 'OWNER', shopId: 'main', homeShopId: 'main', companyId: 'c1', permissions: [] };
 const on = (usable: boolean) => ({ usable, label: '', config: {} });
@@ -37,7 +37,7 @@ beforeEach(() => {
   mocks.made = 0;
   vi.clearAllMocks();
   queryClient.clear();
-  useAuthStore.setState({ user });
+  useAuthStore.setState({ user, isUnconfirmed: false });
   mocks.get.mockImplementation(async (path, config) => {
     if (path === '/me/config') return { data: { data: settingsOf(config?.headers?.['X-Shop-Id']) } };
     throw new Error(`Not asked for here: ${path}`);
@@ -61,21 +61,21 @@ describe('the queue of the phone and the server', () => {
   });
 
   it('saves under the settings of the shop that the person works in now', async () => {
-    queryClient.setQueryData(['mobile-config', 'me', 'town'], settingsOf('town'), { updatedAt: 2 });
-    queryClient.setQueryData(['mobile-config', 'me', 'main'], settingsOf('main'), { updatedAt: 1 });
+    queryClient.setQueryData(['mobile-config', 'me', 'town', 'c1'], settingsOf('town'), { updatedAt: 2 });
+    queryClient.setQueryData(['mobile-config', 'me', 'main', 'c1'], settingsOf('main'), { updatedAt: 1 });
     expect(await createWarehouseIntent('/goods-receipts', receipt('town'))).toMatchObject({ documentId: 'doc-1', posted: false });
     expect(creates()[0].headers).toMatchObject({ 'X-Shop-Id': 'town', 'X-Idempotency-Key': 'key-1' });
     expect((await warehouseQueue.list())[0]).toMatchObject({ rulesOf: 'town', config: moduleStamp(settingsOf('town'), '/goods-receipts'), state: 'done' });
   });
 
   it('sends a document for another shop, and does not call it a change that the two have other settings', async () => {
-    queryClient.setQueryData(['mobile-config', 'me', 'main'], settingsOf('main'));
+    queryClient.setQueryData(['mobile-config', 'me', 'main', 'c1'], settingsOf('main'));
     expect(await createWarehouseIntent('/goods-receipts', receipt('town'))).toMatchObject({ documentId: 'doc-1' });
     expect(creates()[0].headers).toMatchObject({ 'X-Shop-Id': 'town' });
   });
 
   it('keeps a document without a signal, and sends it under the same key later', async () => {
-    queryClient.setQueryData(['mobile-config', 'me', 'main'], settingsOf('main'));
+    queryClient.setQueryData(['mobile-config', 'me', 'main', 'c1'], settingsOf('main'));
     mocks.get.mockRejectedValueOnce(noAnswer);
     await expect(createWarehouseIntent('/goods-receipts', receipt('main'), 'key-a')).rejects.toBeInstanceOf(QueuedOfflineError);
     expect(creates()).toEqual([]);
@@ -83,5 +83,71 @@ describe('the queue of the phone and the server', () => {
     await expect(createWarehouseIntent('/goods-receipts', { ...receipt('main'), supplierName: 'Another' }, 'key-a')).rejects.toBeInstanceOf(AlreadyQueuedError);
     await syncWarehouseQueue();
     expect(creates().map(({ headers }) => headers['X-Idempotency-Key'])).toEqual(['key-a']);
+  });
+
+  it('goes by no settings of another company', async () => {
+    queryClient.setQueryData(['mobile-config', 'me', 'main', 'c2'], settingsOf('main'));
+    await expect(createWarehouseIntent('/goods-receipts', receipt('main'))).rejects.toThrow('Connect once');
+    expect(await warehouseQueue.list()).toEqual([]);
+  });
+
+  it('tells the pages that show it of each change, and no clock asks', async () => {
+    queryClient.setQueryData(queuedKeys.of('me', 'c1'), { rows: [], elsewhere: 0 });
+    const isOld = () => queryClient.getQueryState(queuedKeys.of('me', 'c1'))?.isInvalidated;
+    expect(isOld()).toBe(false);
+    queryClient.setQueryData(['mobile-config', 'me', 'main', 'c1'], settingsOf('main'));
+    await createWarehouseIntent('/goods-receipts', receipt('main'));
+    expect(isOld()).toBe(true);
+  });
+
+  describe('as the app opens', () => {
+    const waiting: OfflineOperation = {
+      id: 'kept', owner: 'me:main', companyId: 'c1', shopId: 'main', path: '/goods-receipts', payload: receipt('main'), state: 'pending', stamp: 'module', config: moduleStamp(settingsOf('main'), '/goods-receipts'), rulesOf: 'main',
+    };
+    const open = () => useAuthStore.getState().openSaved('a', 'r', user);
+
+    it('waits to hear who the person is now before it sends anything', async () => {
+      await warehouseQueue.enqueue(waiting);
+      open();
+      const sent = syncWarehouseQueue();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect([mocks.get.mock.calls.length, mocks.post.mock.calls.length]).toEqual([0, 0]);
+      useAuthStore.getState().setSession('a2', 'r2', user);
+      await sent;
+      expect(creates()).toHaveLength(1);
+    });
+
+    it('sends nothing for somebody who works only for HR by now, and keeps it', async () => {
+      await warehouseQueue.enqueue(waiting);
+      open();
+      const sent = syncWarehouseQueue();
+      useAuthStore.getState().setSession('a2', 'r2', { ...user, role: 'STAFF', isHr: true });
+      await sent;
+      expect(creates()).toEqual([]);
+      expect(await warehouseQueue.list()).toEqual([waiting]);
+    });
+
+    it('sends nothing once the sign-in was refused', async () => {
+      await warehouseQueue.enqueue(waiting);
+      open();
+      const sent = syncWarehouseQueue();
+      useAuthStore.getState().clear();
+      await expect(sent).rejects.toThrow('Sign in');
+      expect(creates()).toEqual([]);
+    });
+
+    it('stops at a sign-out between two documents, and knows that the second never left the phone', async () => {
+      await warehouseQueue.enqueue(waiting);
+      await warehouseQueue.enqueue({ ...waiting, id: 'next' });
+      mocks.post.mockImplementationOnce(async () => {
+        useAuthStore.getState().clear();
+        return { data: { data: { id: 'doc-1', grNumber: 'GR-1' } } };
+      });
+      await syncWarehouseQueue();
+      expect(creates()).toHaveLength(1);
+      const [first, next] = await warehouseQueue.list();
+      expect([first.state, first.documentId]).toEqual(['done', 'doc-1']);
+      expect([next.state, next.unanswered]).toEqual(['pending', undefined]);
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
@@ -87,7 +88,7 @@ export async function readGoodsIssue(id: string): Promise<GoodsIssue> {
 }
 
 export function useGoodsIssue(id: string) {
-  return useQuery({ queryKey: giKeys.detail(id), queryFn: () => readGoodsIssue(id), enabled: !!id });
+  return useQuery({ queryKey: giKeys.detail(id), queryFn: () => readGoodsIssue(id), enabled: !!id, subscribed: useInFront(giKeys.detail(id)) });
 }
 
 /** Posts a draft, for hooks/use-step. New ones are saved by the queue (hooks/use-queue-form). */

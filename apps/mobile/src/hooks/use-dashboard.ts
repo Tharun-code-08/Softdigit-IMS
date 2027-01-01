@@ -2,12 +2,15 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
-import { useAuthStore } from '@/store/authStore';
+import { useInFront } from '@/hooks/use-in-front';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { figuresRefused } from '@/lib/home-figures';
 import { hasPermission } from '@/lib/permissions';
+import { dashboardKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/store/authStore';
 
 export type DashboardSummary = {
   totalProducts: number;
-  totalStockValue: number;
   lowStockCount: number;
   recentTransactions: number;
   totalWarehouses: number;
@@ -22,8 +25,6 @@ export type DashboardSummary = {
   monthlyMovement: Array<{ month: string; receipts: number; issues: number }>;
   /** Product count per category. */
   categoryBreakdown: Array<{ category: string; count: number }>;
-  /** Products with the highest stock value. */
-  topProducts: Array<{ id: string; productCode: string; description: string; stockValue: number; currentStock: number }>;
   recentGoodsReceipts: Array<{ id: string; grNumber: string; grDate: string; supplier?: string; totalValue?: number; status: string }>;
   lowStockProducts: Array<{
     id: string;
@@ -44,7 +45,6 @@ export type DashboardSummary = {
 
 const EMPTY: DashboardSummary = {
   totalProducts: 0,
-  totalStockValue: 0,
   lowStockCount: 0,
   recentTransactions: 0,
   totalWarehouses: 0,
@@ -56,15 +56,9 @@ const EMPTY: DashboardSummary = {
   transactionsPriorPeriod: 0,
   monthlyMovement: [],
   categoryBreakdown: [],
-  topProducts: [],
   recentGoodsReceipts: [],
   lowStockProducts: [],
   recentGoodsIssues: [],
-};
-
-export const dashboardKeys = {
-  all: ['dashboard'] as const,
-  summary: (shopId?: string) => [...dashboardKeys.all, 'summary', shopId ?? 'all'] as const,
 };
 
 function normalizeSummary(raw: unknown): DashboardSummary {
@@ -75,7 +69,6 @@ function normalizeSummary(raw: unknown): DashboardSummary {
     : {};
   return {
     totalProducts: typeof o.totalProducts === 'number' ? o.totalProducts : 0,
-    totalStockValue: typeof o.totalStockValue === 'number' ? o.totalStockValue : 0,
     lowStockCount: typeof o.lowStockCount === 'number' ? o.lowStockCount : 0,
     recentTransactions: typeof o.recentTransactions === 'number' ? o.recentTransactions : 0,
     totalWarehouses: typeof kpiContext.totalWarehouses === 'number' ? kpiContext.totalWarehouses : 0,
@@ -99,15 +92,6 @@ function normalizeSummary(raw: unknown): DashboardSummary {
           count: Number(c.count ?? 0) || 0,
         }))
       : [],
-    topProducts: Array.isArray(o.topProducts)
-      ? (o.topProducts as Record<string, unknown>[]).map((t) => ({
-          id: String(t.id ?? ''),
-          productCode: String(t.productCode ?? ''),
-          description: String(t.description ?? ''),
-          stockValue: Number(t.stockValue ?? 0) || 0,
-          currentStock: Number(t.currentStock ?? 0) || 0,
-        }))
-      : [],
     recentGoodsReceipts: Array.isArray(o.recentGoodsReceipts)
       ? (o.recentGoodsReceipts as DashboardSummary['recentGoodsReceipts'])
       : [],
@@ -120,24 +104,25 @@ function normalizeSummary(raw: unknown): DashboardSummary {
   };
 }
 
-function useDashboardBase(shopId?: string) {
+/**
+ * The figures of the shop that somebody works in, or of every shop they may see. Who is bound to shops gets one shop at a time from the server, also
+ * while their lists show all of them: `shopName` names it.
+ */
+export function useDashboard() {
   // /dashboard/summary requires report:view; don't call it for other roles.
   const canView = useAuthStore((s) => hasPermission(s.user, 'report:view'));
-  return useQuery({
+  const { shops, figuresShopId: shopId } = useShopScope();
+  const queryKey = dashboardKeys.summary(shopId || undefined);
+  const query = useQuery({
     enabled: canView,
-    queryKey: dashboardKeys.summary(shopId),
+    queryKey,
     queryFn: async () => {
-      // No shop means every warehouse the user can see.
       const res = await api.get('/dashboard/summary', { params: shopId ? { shop_id: shopId } : undefined });
       return normalizeSummary(unwrapData(res.data));
     },
     staleTime: 60_000,
+    subscribed: useInFront(queryKey),
   });
-}
-
-/** Dashboard figures for one warehouse, or all of them when no shop is given. */
-export function useDashboard(shopId?: string) {
-  const query = useDashboardBase(shopId || undefined);
 
   // Data restored from the offline cache may come from an older app version
   // without newer fields; fill them with defaults so screens can rely on them.
@@ -146,6 +131,10 @@ export function useDashboard(shopId?: string) {
   return {
     ...query,
     data,
+    /** Why this person gets none, in the server's words. Figures from before are not theirs to see any more then. */
+    refused: figuresRefused(query.error),
+    /** The one shop they are about, or nothing when they are about all of them. */
+    shopName: shops.find(({ id }) => id === shopId)?.shopName,
     onRefresh: () => query.refetch(),
     lastUpdated: query.dataUpdatedAt,
   };

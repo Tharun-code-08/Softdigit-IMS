@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterSend, filled, isFilled, lastText, startingValues, tickOf, timeLeft, usableTemplates } from './chat';
+import { afterSend, filled, hasChatNews, isFilled, lastText, startingValues, tellsChatNews, tickOf, timeLeft, usableTemplates } from './chat';
 import type { Chat, Template } from './types';
 
 const template = (more: Partial<Template> = {}): Template => ({ id: 't1', title: 'Price ready', category: 'UTILITY', body: 'Hello {{1}}, your price for {{2}} is ready.', variables: ['name', 'item'], status: 'APPROVED', ...more });
@@ -31,6 +31,20 @@ describe('a chat with a customer', () => {
     expect(afterSend({ status: 'SENT', error: null })).toEqual({ clear: true, problem: null, refused: false });
     expect(afterSend({ status: 'FAILED', error: 'Number not on WhatsApp' })).toEqual({ clear: false, problem: 'Number not on WhatsApp', refused: true });
     expect(afterSend({ status: 'UNKNOWN', error: null })).toMatchObject({ clear: true, refused: false, problem: expect.stringMatching(/Look whether it arrived/) });
+  });
+
+  it('is read again only when the counts of the inbox say that something is new', () => {
+    const before = { mine: 2, unassigned: 1, waiting: 1, messagesThisMonth: 40 };
+    expect(hasChatNews(before, { ...before })).toBe(false);
+    expect(hasChatNews(undefined, before)).toBe(false);
+    for (const more of [{ mine: 3 }, { unassigned: 0 }, { waiting: 0 }]) expect(hasChatNews(before, { ...before, ...more })).toBe(true);
+    // They wrote once more while they were waiting already.
+    expect(hasChatNews(before, { ...before, messagesThisMonth: 41 })).toBe(true);
+  });
+
+  it('is read by the clock with an older server, whose counts do not tell of every message', () => {
+    expect([tellsChatNews(undefined), tellsChatNews({ mine: 1, unassigned: 0, waiting: 1 })]).toEqual([false, false]);
+    expect(tellsChatNews({ mine: 0, unassigned: 0, waiting: 0, messagesThisMonth: 0 })).toBe(true);
   });
 
   it('shows the last message in one line', () => {

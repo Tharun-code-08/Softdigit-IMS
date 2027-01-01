@@ -8,7 +8,7 @@ import { useDamagedStockList } from '@/hooks/use-damaged-stock';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate } from '@/lib/format';
 import { documentStatus } from '@/lib/kit/document-status';
 import { hasPermission } from '@/lib/permissions';
@@ -20,10 +20,9 @@ export default function DamagedStockScreen() {
   const isReadOnly = useReadOnlyPlan();
   const canCreate = !isReadOnly && hasPermission(user, 'damage:create');
   const canSearch = useServerCan('document-search');
-  const { shops, listShopId } = useShopScope();
+  const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
-  const list = useDamagedStockList({ shopId: listShopId, search: canSearch ? asked.search : undefined });
-  const namesShops = shops.length > 1 && !listShopId;
+  const list = useDamagedStockList({ shopId: shop.shopId, search: canSearch ? asked.search : undefined });
 
   return (
     <PermissionGate permission="damage:read">
@@ -35,12 +34,13 @@ export default function DamagedStockScreen() {
           search={canSearch ? { value: asked.search, placeholder: 'Search by number or product', onSearch: (search) => change({ search }) } : undefined}
           empty={{ icon: 'warning-outline', title: 'No damaged stock reported', message: 'A report says what was damaged and why, and takes it out of stock.' }}
           add={canCreate ? { label: 'Report damage', onPress: () => router.push('/damaged-stock/new' as Href) } : null}
+          shown={shop.shown}
           isFiltered={isFiltered}
           onShowAll={showAll}
-          renderItem={({ id, damageNumber, product, damagedQuantity, reason, damageDate, status, shop }) => (
+          renderItem={({ id, damageNumber, product, damagedQuantity, reason, damageDate, status, shopId, shop: from }) => (
             <OpenCard
               title={`${damageNumber} · ${product?.description ?? 'Product'}`}
-              about={[`${damagedQuantity} ${product?.uom ?? ''}`.trim(), reason, formatDate(damageDate), namesShops ? shop?.shopName : null].filter(Boolean).join(' · ')}
+              about={[`${damagedQuantity} ${product?.uom ?? ''}`.trim(), reason, formatDate(damageDate), shop.nameOf(shopId, from?.shopName)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('damage-report', status)]}
               hint="Opens the report"
               onPress={() => router.push(`/damaged-stock/${id}` as Href)}

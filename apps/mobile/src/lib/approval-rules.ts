@@ -1,7 +1,7 @@
-/**
- * Approvals on the phone (mobile roadmap P14): every type the server has, in plain words. Pure
- * rules, tested in approval-rules.test.ts.
- */
+import { documentStatus } from '@/lib/kit/document-status';
+import type { Status } from '@/lib/kit/status';
+
+/** Approvals on the phone: every type the server has, in plain words. Pure rules, tested in approval-rules.test.ts. */
 
 export const APPROVAL_TYPES = [
   'INVOICE_DUNNING',
@@ -40,18 +40,19 @@ export type ApprovalRequest = {
 
 export type ApprovalComment = { id: string; comment: string; createdAt: string; user?: { id: string; name: string } | null };
 
+/** One of each, as the menus of the phone call them. */
 const LABELS: Record<ApprovalType, string> = {
   INVOICE_DUNNING: 'Payment reminder',
   GOODS_RECEIPT: 'Goods receipt',
   PURCHASE_ORDER: 'Purchase order',
   RFQ: 'Request for quotation',
-  SALES_QUOTATION: 'Sales quotation',
+  SALES_QUOTATION: 'Price quote',
   WAREHOUSE_TRANSFER: 'Stock transfer',
   INVENTORY_ADJUSTMENT: 'Stock count',
   JOURNAL_ENTRY: 'Journal entry',
   PAYMENT_ENTRY: 'Payment entry',
   MATERIAL_REQUEST: 'Material request',
-  CRM_DEAL: 'Sales deal',
+  CRM_DEAL: 'Deal',
   CRM_AUTOMATION: 'Automation',
 };
 
@@ -67,10 +68,7 @@ export function isMoneyApproval(type: string): boolean {
   return type === 'JOURNAL_ENTRY' || type === 'PAYMENT_ENTRY';
 }
 
-/**
- * Approved choice 3: money approvals are approved only from their detail page, after the amount
- * and description are shown. Other types may still be approved straight from the list.
- */
+/** Money is approved only on the page of the request, after its lines are shown. Most other types can be approved from the list. */
 export function canApproveFromList(type: string): boolean {
   return !isMoneyApproval(type) && !needsCountReview(type);
 }
@@ -185,6 +183,16 @@ export function isOverdue(approval: Pick<ApprovalRequest, 'requiredAt'>, now = D
   return !!approval.requiredAt && new Date(approval.requiredAt).getTime() < now;
 }
 
+/** How a request stands, and what there is to know before it is opened. */
+export function approvalStatuses(request: Pick<ApprovalRequest, 'status' | 'approvalType' | 'requiredAt'>, now = Date.now()): Status[] {
+  const isLate = request.status === 'PENDING' && isOverdue(request, now);
+  return [
+    documentStatus('approval', request.status),
+    ...(isMoneyApproval(request.approvalType) ? [{ label: 'Money', tone: 'info' } as const] : []),
+    ...(isLate ? [{ label: 'Overdue', tone: 'danger' } as const] : []),
+  ];
+}
+
 /** "3 days", "5h", "Just now": how long the request has waited. */
 export function pendingFor(createdAt: string, now = Date.now()): string {
   const hours = Math.floor((now - new Date(createdAt).getTime()) / 3_600_000);
@@ -196,14 +204,6 @@ export function pendingFor(createdAt: string, now = Date.now()): string {
 
 export function approvalTitle(approval: Pick<ApprovalRequest, 'approvalType' | 'documentNumber'>): string {
   return approval.documentNumber?.trim() || approvalLabel(approval.approvalType);
-}
-
-/** A rejection needs a reason the requester can act on. */
-export function rejectionReasonProblem(reason: string): string | null {
-  const text = reason.trim();
-  if (!text) return 'Say why this request is being rejected.';
-  if (text.length > 500) return 'Keep the reason under 500 characters.';
-  return null;
 }
 
 export function commentProblem(comment: string): string | null {

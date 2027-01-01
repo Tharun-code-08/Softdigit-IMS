@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { actionsFor, appliesTo, isOffered, needs, withoutAction, type ActionContext, type RecordAction } from './actions';
+import { APPROVAL_ACTIONS, APPROVE, decidedBy, type ApprovalFacts } from './actions/approval';
 import { CREDIT_NOTE_ACTIONS } from './actions/credit-note';
 import { CUSTOMER_ACTIONS } from './actions/customer';
 import { CUSTOMER_RETURN_ACTIONS } from './actions/customer-return';
@@ -11,13 +12,13 @@ import { GOODS_RECEIPT_ACTIONS } from './actions/goods-receipt';
 import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
 import { MATERIAL_REQUEST_ACTIONS, newOrderOf, orderedFrom, requestHint, sentTo } from './actions/material-request';
 import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentFacts } from './actions/payment';
-import { closedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
+import { closedAs, openedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
 import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
 import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
 import { isUnreachable, QUOTATION_ACTIONS } from './actions/sales-quotation';
 import { STOCK_COUNT_ACTIONS } from './actions/stock-count';
 import { STOCK_TRANSFER_ACTIONS } from './actions/stock-transfer';
-import { STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
+import { startedAs, STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
 import { SUPPLIER_ACTIONS } from './actions/supplier';
 import { SUPPLIER_BILL_ACTIONS, voidHint as supplierBillHint } from './actions/supplier-bill';
 import { SUPPLIER_PAYMENT_ACTIONS, supplierPaymentHint } from './actions/supplier-payment';
@@ -415,6 +416,21 @@ describe('counted cash', () => {
     expect(closedAs(500, 'me')({ id: 's', status: 'OPEN', actualCash: null })).toBe('open');
   });
 
+  it('at the start of a shift is one’s own only with the same cash and the same person', () => {
+    const till = (shift: { openedById: string; openingCash: string } | null) => ({ id: 't', shift });
+    expect(openedAs(500, 'me')(till({ openedById: 'me', openingCash: '500.00' }))).toBe('done');
+    expect(openedAs(500, 'me')(till({ openedById: 'me', openingCash: '0.00' }))).toBe('other');
+    expect(openedAs(500, 'me')(till({ openedById: 'asha', openingCash: '500.00' }))).toBe('other');
+    expect([openedAs(500, 'me')(till(null)), openedAs(500, 'me')(null)]).toEqual(['open', 'open']);
+  });
+
+  it('at the start of a day stands for everybody, but says so when it is another amount', () => {
+    const shop = (openingCash: string | null) => ({ id: 's', day: openingCash === null ? null : { openingCash } });
+    expect([startedAs(500)(shop('500.00')), startedAs(null)(shop('730.00'))]).toEqual(['done', 'done']);
+    expect(startedAs(500)(shop('730.00'))).toBe('other');
+    expect([startedAs(null)(shop(null)), startedAs(500)(null)]).toEqual(['open', 'open']);
+  });
+
   it('is approved by an owner or admin who did not count it, and sent in once every shift is closed', () => {
     expect(offer(STORE_DAY_ACTIONS, day({ submittedById: 'asha' }))).toEqual(['approve', ['send-back']]);
     expect(offer(STORE_DAY_ACTIONS, day({}))).toEqual([null, []]);
@@ -422,11 +438,46 @@ describe('counted cash', () => {
     expect(offer(STORE_DAY_ACTIONS, day({ status: 'DRAFT', shifts: [{ status: 'OPEN' }] }))).toEqual([null, []]);
     expect(offer(STORE_DAY_ACTIONS, day({ status: 'DRAFT', shifts: [{ status: 'CLOSED' }] }))).toEqual(['submit', []]);
   });
+
+  it('names what goes into the books before the day is completed', () => {
+    const ask = STORE_DAY_ACTIONS.find(({ id }) => id === 'complete')?.step?.ask;
+    expect(['-5.00', '5', '0.00'].map((variance) => ask?.(day({ variance })).message)).toEqual([
+      'The day is closed, and the cash short ₹5.00 goes into the books.', 'The day is closed, and the cash over ₹5.00 goes into the books.', 'The day is closed.',
+    ]);
+  });
+});
+
+describe('a request for approval', () => {
+  const request = (more: Partial<ApprovalFacts> = {}): ApprovalFacts => ({ id: 'a', approvalType: 'PURCHASE_ORDER', referenceId: 'po-1', status: 'PENDING', assignedTo: 'me', documentNumber: 'PO-7', amount: 500, ...more });
+
+  it('is decided by the one who was asked, while it waits', () => {
+    expect(offer(APPROVAL_ACTIONS, request())).toEqual(['approve', ['reject']]);
+    expect(offer(APPROVAL_ACTIONS, request({ assignedTo: 'asha' }))).toEqual([null, []]);
+    expect(offer(APPROVAL_ACTIONS, request({ status: 'APPROVED' }))).toEqual([null, []]);
+    expect(offer(APPROVAL_ACTIONS, request(), person({ isReadOnly: true }))).toEqual([null, []]);
+  });
+
+  it('about a stock count is approved on the page of the count', () => {
+    expect(offer(APPROVAL_ACTIONS, request({ approvalType: 'INVENTORY_ADJUSTMENT' }))).toEqual(['review-count', ['reject']]);
+  });
+
+  it('was decided by oneself only the same way, by the same person and for the same reason', () => {
+    const rejected = request({ status: 'REJECTED', rejectionReason: 'Wrong supplier' });
+    expect(decidedBy('me', 'APPROVED')(request({ status: 'APPROVED' }))).toBe('done');
+    expect(decidedBy('me', 'REJECTED', 'Wrong supplier')(rejected)).toBe('done');
+    expect([decidedBy('me', 'APPROVED')(rejected), decidedBy('me', 'REJECTED', 'Too much')(rejected), decidedBy('asha', 'REJECTED', 'Wrong supplier')(rejected)]).toEqual(['other', 'other', 'other']);
+    expect([decidedBy('me', 'APPROVED')(request()), decidedBy('me', 'APPROVED')(null)]).toEqual(['open', 'open']);
+  });
+
+  it('is asked about with its number, its amount and what approving does', () => {
+    expect(APPROVE.ask?.(request())).toMatchObject({ title: 'Approve PO-7 for ₹500.00?', message: undefined });
+    expect(APPROVE.ask?.(request({ approvalType: 'JOURNAL_ENTRY', amount: null })).message).toMatch(/books/);
+  });
 });
 
 describe('every kind', () => {
   const ALL: Record<string, readonly RecordAction<never>[]> = {
-    'credit-note': CREDIT_NOTE_ACTIONS, customer: CUSTOMER_ACTIONS, 'customer-return': CUSTOMER_RETURN_ACTIONS, 'damage-report': DAMAGE_REPORT_ACTIONS, 'delivery-note': DELIVERY_NOTE_ACTIONS, 'eway-bill': EWAY_BILL_ACTIONS,
+    approval: APPROVAL_ACTIONS, 'credit-note': CREDIT_NOTE_ACTIONS, customer: CUSTOMER_ACTIONS, 'customer-return': CUSTOMER_RETURN_ACTIONS, 'damage-report': DAMAGE_REPORT_ACTIONS, 'delivery-note': DELIVERY_NOTE_ACTIONS, 'eway-bill': EWAY_BILL_ACTIONS,
     'goods-issue': GOODS_ISSUE_ACTIONS, 'goods-receipt': GOODS_RECEIPT_ACTIONS, invoice: INVOICE_ACTIONS, 'material-request': MATERIAL_REQUEST_ACTIONS, payment: PAYMENT_ACTIONS, 'pos-shift': POS_SHIFT_ACTIONS,
     'purchase-order': PURCHASE_ORDER_ACTIONS, 'sales-order': SALES_ORDER_ACTIONS, 'sales-quotation': QUOTATION_ACTIONS, 'stock-count': STOCK_COUNT_ACTIONS, 'stock-transfer': STOCK_TRANSFER_ACTIONS,
     'store-day': STORE_DAY_ACTIONS, supplier: SUPPLIER_ACTIONS, 'supplier-bill': SUPPLIER_BILL_ACTIONS, 'supplier-payment': SUPPLIER_PAYMENT_ACTIONS, 'supplier-return': SUPPLIER_RETURN_ACTIONS,

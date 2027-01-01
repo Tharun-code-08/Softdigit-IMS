@@ -1,18 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/authStore';
 import { isUnsent } from '@/lib/offline-queue';
-import { queuedDocuments } from '@/lib/warehouse-queue';
+import { queuedDocuments, queuedKeys } from '@/lib/warehouse-queue';
 
-/** The receipts and issues kept on this phone for the company now open. */
+/** The receipts and issues kept on this phone for the company now open. The queue itself tells when something in it has changed (lib/warehouse-queue). */
 export function useQueuedDocuments() {
   const userId = useAuthStore((s) => s.user?.id);
   const companyId = useAuthStore((s) => s.user?.companyId);
   return useQuery({
-    queryKey: ['warehouse-sync', userId, companyId],
+    queryKey: queuedKeys.of(userId, companyId),
     queryFn: queuedDocuments,
     enabled: !!userId,
-    // It is read from the phone, so it is asked often and never from the server.
-    refetchInterval: 2000,
+    // It is read from the phone, and never from the server.
     networkMode: 'always',
   });
 }

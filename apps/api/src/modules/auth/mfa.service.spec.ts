@@ -34,11 +34,13 @@ function makeConfig(overrides: Record<string, unknown> = {}): ConfigService {
 
 function makePrisma() {
   const tx = {
+    $executeRaw: jest.fn(),
     user: {
       update: jest.fn(),
       findUniqueOrThrow: jest.fn().mockResolvedValue({ onboardingStage: 'DONE', securityReturnStage: null }),
     },
-    authChallenge: { update: jest.fn(), create: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    // No wrong proof has been counted yet.
+    authChallenge: { update: jest.fn(), create: jest.fn(), findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     userBackupCode: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),

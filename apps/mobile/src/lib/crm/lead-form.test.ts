@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { lead } from './fixtures';
-import { amountOf, checkHint, checkOf, emptyLead, knownPerson, leadBody, leadProblems } from './lead-form';
+import { amountOf, checkHint, checkOf, emptyLead, isLeadTyped, knownPerson, leadBody, leadProblems } from './lead-form';
 import type { CheckAnswer } from './types';
 import { NOT_PLANNED, toMoment } from './when';
 
@@ -27,6 +27,14 @@ describe('adding a lead', () => {
     // Somebody from whom the budget is hidden is refused when it is named at all.
     expect(JSON.parse(JSON.stringify(leadBody(typed(), '')))).toEqual({ name: 'Ravi', sourceKey: 'walk_in', shopId: null, owner: 'rule', agreed: [] });
     expect([amountOf(''), amountOf('1200.50'), amountOf('12k')]).toEqual([undefined, 1200.5, null]);
+  });
+
+  it('can be left without a question while there is only what the form has suggested', () => {
+    const start = emptyLead({ day: '2027-01-03', time: '10:00' });
+    expect(isLeadTyped({ ...start, agreed: [...start.agreed], followUp: { ...start.followUp } }, start)).toBe(false);
+    for (const more of [{ phone: '98' }, { need: 'Chairs' }, { sourceKey: 'walk_in' }, { agreed: [true, false, false] }, { followUp: NOT_PLANNED }]) expect(isLeadTyped({ ...start, ...more }, start)).toBe(true);
+    // Typed and taken out again.
+    expect(isLeadTyped({ ...start, name: '' }, start)).toBe(false);
   });
 
   it('asks about a number only once it can be one', () => {

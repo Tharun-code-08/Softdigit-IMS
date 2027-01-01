@@ -16,7 +16,9 @@ import { syncWarehouseQueue } from '@/lib/warehouse-queue';
  *
  * - app returns to the foreground -> React Query treats it as "focus" and
  *   refetches stale queries;
- * - the route changes -> stale queries that are on screen (mounted) refetch.
+ * - the route changes -> stale queries that are mounted refetch. What a page reads with
+ *   `subscribed: useInFront()` (hooks/use-in-front) does so only in front, and by itself; this is
+ *   for the pages that read in other ways.
  *
  * - the connection comes back -> everything on screen refetches and queued
  *   receipts/issues are sent.
@@ -42,6 +44,7 @@ export function useQueryLifecycle(): void {
   }, []);
 
   useEffect(() => {
-    void queryClient.refetchQueries({ type: 'active', stale: true });
+    // What came to the front by itself is on its way already. Started anew, it would be asked for twice, a long list page by page.
+    void queryClient.refetchQueries({ type: 'active', stale: true }, { cancelRefetch: false });
   }, [pathname]);
 }

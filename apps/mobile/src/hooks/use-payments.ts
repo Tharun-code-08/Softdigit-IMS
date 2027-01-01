@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { unwrapData } from '@/lib/envelope';
@@ -31,7 +32,7 @@ export function useSupplierBillPayments(billId: string, enabled: boolean) {
 export const readPayment = async (side: PaymentSide, id: string): Promise<PaymentRecord> => TO_PAYMENT[side](unwrapData((await api.get(`${paymentPath(side)}/${id}`)).data));
 
 export function usePayment(side: PaymentSide, id: string) {
-  return useQuery({ queryKey: paymentKeys.detail(side, id), queryFn: () => readPayment(side, id), enabled: !!id });
+  return useQuery({ queryKey: paymentKeys.detail(side, id), queryFn: () => readPayment(side, id), enabled: !!id, subscribed: useInFront(paymentKeys.detail(side, id)) });
 }
 
 type Headers = Record<string, string>;

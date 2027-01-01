@@ -2,12 +2,13 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import type { StoredFields } from '@/lib/company-fields';
 import { savedParts, type OrderPatch, type SavedLine } from '@/lib/documents/edit-draft';
 import type { OrderBody } from '@/lib/documents/order-form';
 import { unwrapData } from '@/lib/envelope';
-import { soKeys, dashboardKeys, productKeys } from '@/lib/query-keys';
+import { soKeys, dashboardKeys, MONEY_FIGURES, productKeys, reportKeys } from '@/lib/query-keys';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { idempotencyHeaders } from '@/lib/save-once';
 
@@ -148,6 +149,7 @@ export function useSalesOrder(id: string, { isAnew = false }: { isAnew?: boolean
     queryKey: soKeys.detail(id),
     queryFn: () => readSalesOrder(id),
     enabled: !!id,
+    subscribed: useInFront(soKeys.detail(id)) || isAnew,
     ...(isAnew ? { refetchOnMount: 'always' as const } : {}),
   });
 }
@@ -169,10 +171,10 @@ export const deleteSalesOrder = (id: string, headers: Headers) => api.delete(`/s
 /** Ships what is left of every line. `lines` carries the serial numbers of serial-numbered goods. */
 export const fulfilSalesOrder = (id: string, lines: { itemId: string; serialNumbers: string[] }[], headers: Headers) => api.post(`/sales-orders/${id}/fulfill`, lines.length ? { lines } : undefined, { headers });
 
-/** After an order was made or has changed: the lists, the figures of Home and the stock. The page of the order reads itself. */
+/** After an order was made or has changed: the lists, the figures of Home, the stock with its reports, and the books, which take the cost of what was sold. The page of the order reads itself. */
 export function useRefreshSalesOrders(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [soKeys.lists(), dashboardKeys.all, productKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [soKeys.lists(), dashboardKeys.all, productKeys.all, reportKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

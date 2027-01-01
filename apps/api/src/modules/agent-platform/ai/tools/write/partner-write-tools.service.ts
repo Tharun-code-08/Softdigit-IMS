@@ -1,6 +1,8 @@
 import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
+import { accessibleShopIds, assertShopScope } from '@/common/utils/shop-scope';
 import { CustomersService } from '@/modules/customers/customers.service';
+import { ShopsService } from '@/modules/shops/shops.service';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
 import { TaskExecutorService } from '../../../tasks/task-executor.service';
@@ -36,6 +38,8 @@ type SupplierPayload = {
 };
 
 type CustomerPayload = {
+  /** The shop they become a customer of, as the summary names it. Older drafts have none: then it is the shop of whoever approves. */
+  shopId?: string;
   customerName: string;
   phone?: string;
   email?: string;
@@ -53,7 +57,8 @@ function optional(input: Record<string, unknown>, key: string): string | undefin
  * draft an AgentTask; "approve" executes through the same services as the
  * REST API (tenant scope, code generation, AuditLog). Idempotency: before
  * drafting AND before executing, an exact-name match short-circuits to the
- * existing record instead of creating a duplicate.
+ * existing record instead of creating a duplicate. A customer belongs to one
+ * shop, so the match is looked for in the shop of the draft.
  */
 @Injectable()
 export class PartnerWriteToolsService implements OnModuleInit {
@@ -63,6 +68,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
     private readonly tasks: AgentTaskService,
     private readonly suppliers: SuppliersService,
     private readonly customers: CustomersService,
+    private readonly shops: ShopsService,
   ) {}
 
   onModuleInit(): void {
@@ -100,7 +106,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       id: CREATE_CUSTOMER,
       description:
         'Draft a new customer for the user to approve. This does NOT create it — the user must reply "approve" ' +
-        'first. Required: name. Optional: phone, email, city, GSTIN (tax id). The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
+        'first. Required: name. Optional: phone, email, city, GSTIN (tax id), and the shop when the person names another than their own. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -109,6 +115,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
           email: { type: 'string' },
           city: { type: 'string' },
           tax_id: { type: 'string', description: 'GSTIN' },
+          shop_id: { type: 'string', description: "Warehouse/shop id (defaults to the user's shop)" },
         },
         required: ['name'],
       },
@@ -149,7 +156,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       name: CREATE_CUSTOMER,
       run: async (user, payload) => {
         const dto = payload as CustomerPayload;
-        const existing = await this.findCustomer(user, dto.customerName);
+        const existing = await this.findCustomer(user, dto.customerName, dto.shopId);
         if (existing) {
           if (!this.matchesCustomer(existing, dto)) {
             throw new ConflictException('The existing customer does not match the approved operation');
@@ -228,14 +235,17 @@ export class PartnerWriteToolsService implements OnModuleInit {
     const name = String(input.name ?? '').trim();
     if (!name) throw new ToolRefusal('name is required');
 
-    const existing = await this.findCustomer(ctx.user, name);
+    const shopId = this.resolveShopId(ctx.user, input.shop_id);
+    const shopName = await this.shopName(ctx.user, shopId);
+    const existing = await this.findCustomer(ctx.user, name, shopId);
     if (existing) {
       return {
-        clarify: `A customer named "${existing.customerName}" already exists${existing.customerCode ? ` (${existing.customerCode})` : ''}. Tell the user — they may not need to create it again.`,
+        clarify: `A customer named "${existing.customerName}" already exists in ${shopName}${existing.customerCode ? ` (${existing.customerCode})` : ''}. Tell the user — they may not need to create it again.`,
       };
     }
 
     const payload: CustomerPayload = {
+      shopId,
       customerName: name,
       ...(optional(input, 'phone') ? { phone: optional(input, 'phone') } : {}),
       ...(optional(input, 'email') ? { email: optional(input, 'email') } : {}),
@@ -253,6 +263,7 @@ export class PartnerWriteToolsService implements OnModuleInit {
       summary: [
         `👤 *New customer draft*`,
         `Name: ${name}`,
+        `Shop: ${shopName}`,
         ...(payload.phone ? [`Phone: ${payload.phone}`] : []),
         ...(payload.email ? [`Email: ${payload.email}`] : []),
         ...(payload.city ? [`City: ${payload.city}`] : []),
@@ -298,9 +309,26 @@ export class PartnerWriteToolsService implements OnModuleInit {
     return rows.find((row) => row.supplierName?.toLowerCase() === name.toLowerCase()) ?? null;
   }
 
-  private async findCustomer(user: RequestUser, name: string): Promise<PartnerRow | null> {
-    const result = await this.customers.list(user, { search: name, take: 5 } as never);
+  private async findCustomer(user: RequestUser, name: string, shopId: string | undefined): Promise<PartnerRow | null> {
+    const result = await this.customers.list(user, { search: name, take: 5, ...(shopId ? { shop_id: shopId } : {}) });
     const rows = (result as { data?: PartnerRow[] }).data ?? [];
     return rows.find((row) => row.customerName?.toLowerCase() === name.toLowerCase()) ?? null;
+  }
+
+  private resolveShopId(user: RequestUser, requested: unknown): string {
+    const shopId = (typeof requested === 'string' && requested.trim()) || user.shopId || accessibleShopIds(user)[0];
+    if (!shopId) throw new ToolRefusal('No warehouse/shop is accessible for this account');
+    // A name is looked up among all shops of the company: one that is not theirs is refused now, and not at the approval.
+    assertShopScope(user, shopId);
+    return shopId;
+  }
+
+  private async shopName(user: RequestUser, shopId: string): Promise<string> {
+    try {
+      const { data } = await this.shops.list(user, { take: 100 });
+      return data.find((shop) => shop.id === shopId)?.shopName ?? shopId;
+    } catch {
+      return shopId;
+    }
   }
 }

@@ -1,6 +1,6 @@
 import { parseCorrections } from './draft-corrections';
 import { photoIntent } from './photo-intent';
-import { applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftView, type DraftEdit } from './reading-draft';
+import { applyDraftEdits, buildReadingDraft, draftBlockers, draftSummary, draftView, type DraftAction, type DraftEdit } from './reading-draft';
 import type { MatchedLine, MatchedReading, ReadingKind } from './reading.types';
 
 const shop = { id: 'shop-1', number: 'S1', name: 'Main shop' };
@@ -157,6 +157,15 @@ describe('notes made against a record', () => {
     expect(photoIntent(note('DELIVERY_NOTE', 'customer'), '')).toEqual({ kind: 'draft', action: 'delivery_note' });
     expect(photoIntent(note('DELIVERY_NOTE', 'supplier'), '')).toEqual({ kind: 'ask' });
     expect(photoIntent(note('SUPPLIER_BILL', 'supplier'), '')).toEqual({ kind: 'draft', action: 'supplier_bill' });
+  });
+
+  it('names the shop it goes to, as every list that is about the goods of one shop', () => {
+    const lineOf = (action: DraftAction, kind: ReadingKind) => draftSummary(buildReadingDraft({ ...base, action, matched: reading([line(1, 'p1', 60)], kind) })).split('\n').filter((l) => l.startsWith('Warehouse: '));
+    for (const [action, kind] of [['supplier_bill', 'SUPPLIER_BILL'], ['delivery_note', 'DELIVERY_NOTE'], ['customer_return', 'RETURN_NOTE'], ['supplier_return', 'RETURN_NOTE'], ['stocktake', 'STOCK_COUNT']] as const) {
+      expect({ action, lines: lineOf(action, kind) }).toEqual({ action, lines: [`Warehouse: ${base.shop.name}`] });
+    }
+    // A price is the same in every shop.
+    expect(lineOf('price_change', 'PRICE_LIST')).toEqual([]);
   });
 
   it('needs the party on file before anything else', () => {

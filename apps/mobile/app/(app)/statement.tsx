@@ -18,8 +18,6 @@ import { useWholeList } from '@/hooks/use-whole-list';
 import { formatDate } from '@/lib/format';
 import { balanceText, entryRoute, kindLabel, paymentIn, statementFileName, statementPdfUrl, statementShop, type PartyType, type StatementEntry } from '@/lib/party-money';
 import type { DateRange } from '@/lib/periods';
-import { homeShop } from '@/lib/working-shop';
-import { useAuthStore } from '@/store/authStore';
 import { colors, typography } from '@/theme';
 
 /** An entry, with its place in the statement: one record can stand there twice, such as a bill and the TDS of it. */
@@ -34,7 +32,6 @@ export default function StatementScreen() {
   const type: PartyType = params.type === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER';
   const id = params.id ?? '';
   const name = params.name ?? (type === 'CUSTOMER' ? 'Customer' : 'Supplier');
-  const user = useAuthStore((s) => s.user);
   const fyStart = useFiscalYearStart();
   const access = useAccountingAccess();
   const now = useActionContext();
@@ -43,7 +40,7 @@ export default function StatementScreen() {
   const [picked, setPicked] = useState('');
   const [isHandingOver, setHandingOver] = useState(false);
   const { shops, shopId } = useShopScope();
-  const shop = statementShop(type, picked || shopId, homeShop(user, shops));
+  const shop = statementShop(type, picked || shopId);
   const query = useStatement(type, id, range, { id: shop.shopId, ready: shop.isReady });
   const { data: statement } = query;
   const side = type === 'CUSTOMER' ? 'customer' : 'supplier';
@@ -51,8 +48,8 @@ export default function StatementScreen() {
   const opensPayments = now.sees(side === 'customer' ? 'payments' : 'supplier-payments');
 
   const list = useWholeList<Row>(query, (statement?.entries ?? []).map((entry, at) => ({ ...entry, at })), ({ at }) => String(at));
-  const url = range && statement && access.statementPdf && shop.hasPdf ? statementPdfUrl(type, id, range) : null;
-  const paper = range && url ? { url, filename: statementFileName(name, range), version: String(query.dataUpdatedAt) } : null;
+  const url = range && statement && access.statementPdf && shop.isReady ? statementPdfUrl(type, id, range) : null;
+  const paper = range && url ? { url, filename: statementFileName(name, range), version: `${shop.shopId ?? ''} ${query.dataUpdatedAt}`, shopId: shop.shopId } : null;
   const pdf = usePaper(paper);
 
   function renderEntry(entry: Row) {
@@ -103,7 +100,6 @@ export default function StatementScreen() {
               </Section>
             ) : null}
             {paper ? <Button label="Send or print" icon="share-outline" variant="secondary" onPress={() => setHandingOver(true)} /> : null}
-            {statement && access.statementPdf && !shop.hasPdf ? <Muted>It can be shared or printed for your home shop only.</Muted> : null}
           </>
         }
       />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elsewhereRows, heldWords, holdsUnconfirmedSave, isPersonalCacheEntry, lookFirstWords, maybeThereRows, planStoredWork, removedAtSignOut, storedKind, unsentRows } from './sign-out-rules';
+import { elsewhereRows, heldWords, holdsUnconfirmedSave, isPersonalCacheEntry, lookFirstWords, maybeThereRows, planStoredWork, removedAtSignOut, storedKind, unsentNoun, unsentRows } from './sign-out-rules';
 
 const draft = (data: object) => JSON.stringify({ v: 1, savedAt: 1, data });
 
@@ -67,6 +67,9 @@ describe('what a sign-out finds on the phone', () => {
     expect(heldWords({ unsent: 0, unconfirmed: 0 })).toBe('');
     expect(heldWords({ unsent: 1, unconfirmed: 0 })).toBe('1 document not sent yet');
     expect(heldWords({ unsent: 2, unconfirmed: 1 })).toBe('2 documents not sent yet and 1 save without an answer');
+    // Of the three, two are calls or notes of the CRM.
+    expect(heldWords({ unsent: 3, unconfirmed: 0, steps: 2 })).toBe('3 things not sent yet');
+    expect([unsentNoun({}), unsentNoun({ steps: 0 }), unsentNoun({ steps: 1 })]).toEqual(['document', 'document', 'thing']);
   });
 
   it('clears business papers and photos from the cache, and leaves the rest', () => {

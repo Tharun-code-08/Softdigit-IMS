@@ -61,6 +61,28 @@ describe('ReportsService.customerAging', () => {
   });
 });
 
+describe('ReportsService.deadStock', () => {
+  it.each(['stockValue', 'daysUnsold'] as const)('keeps rows tied on the %s sort in a fixed order, also one product in two shops', async (sort_by) => {
+    const { service, prisma } = makeService();
+    await service.deadStock(owner as never, { days_unsold: 90, sort_by });
+
+    // The calls are the sums and the rows.
+    const rows = sqlOf(prisma.$queryRaw.mock.calls[1]).text;
+    expect(rows).toMatch(/ORDER BY[\s\S]*p\.product_code ASC, p\.id ASC, pp\.shop_id ASC\s+OFFSET/);
+  });
+});
+
+describe('ReportsService.productProfitability', () => {
+  it.each(['profit', 'margin', 'revenue'] as const)('keeps products tied on the %s sort in product-code order', async (sort_by) => {
+    const { service, prisma } = makeService();
+    await service.productProfitability(owner as never, { sort_by });
+
+    // The calls are the count, the rows and the sums.
+    const rows = sqlOf(prisma.$queryRaw.mock.calls[1]).text;
+    expect(rows).toMatch(/ORDER BY[\s\S]*p\.product_code ASC, p\.id ASC\s+OFFSET/);
+  });
+});
+
 describe('ReportsService.reorderIntelligence', () => {
   it.each(['urgency', 'daysLeft', 'avgSalesPerDay'] as const)('keeps products tied on the %s sort in product-code order', async (sort_by) => {
     const { service, prisma } = makeService();

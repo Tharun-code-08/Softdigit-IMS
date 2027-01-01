@@ -3,12 +3,12 @@ import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { Link, router, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
-import { Button, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
-import { StatusBadge } from '@/components/StatusBadge';
+import { Badge, Button, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
 import { recentActivity } from '@/lib/activity';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { spacing } from '@/theme';
@@ -19,6 +19,8 @@ export default function TransactionsScreen() {
   const readOnly = useReadOnlyPlan();
   const items = useSectionLinks('inventory', 'transactions');
   const dashboard = useDashboard();
+  // The bar on top says "All shops" then, and these are of one.
+  const { across } = useShopScope();
   const activity = useMemo(() => recentActivity(dashboard.data, 6), [dashboard.data]);
 
   return (
@@ -54,20 +56,20 @@ export default function TransactionsScreen() {
         </ListGroup>
 
         {activity.length > 0 ? (
-          <ListGroup title="Recent activity">
+          <ListGroup title={across && dashboard.shopName ? `Recent activity in ${dashboard.shopName}` : 'Recent activity'}>
             {activity.map((a) => (
               <Link key={a.key} href={a.href as Href} asChild>
                 <ListRow
                   left={<IconCircle name={a.icon} tone="default" size={36} />}
                   title={a.title}
                   subtitle={a.subtitle}
-                  right={<StatusBadge status={a.status} />}
+                  right={<Badge {...a.status} />}
                 />
               </Link>
             ))}
           </ListGroup>
         ) : dashboard.isLoading ? null : (
-          <Muted style={styles.empty}>No receipts or issues yet.</Muted>
+          <Muted style={styles.empty}>{dashboard.refused ?? 'No receipts or issues yet.'}</Muted>
         )}
       </ScrollView>
     </Screen>

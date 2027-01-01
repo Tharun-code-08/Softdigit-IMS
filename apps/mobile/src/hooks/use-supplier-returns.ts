@@ -1,13 +1,14 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { supplierBillKeys } from '@/hooks/use-supplier-bills';
 import { unwrapData } from '@/lib/envelope';
 import { NotSentError } from '@/lib/errors';
 import { clearPhotoTags, PHOTO_NOT_CLEARED } from '@/lib/photo-tags';
-import { dashboardKeys, grKeys, productKeys, reportKeys } from '@/lib/query-keys';
+import { dashboardKeys, grKeys, MONEY_FIGURES, productKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 
 export type SupplierReturnStatus = 'DRAFT' | 'SUBMITTED' | 'ACKNOWLEDGED' | 'POSTED' | 'DONE' | 'CANCELLED';
@@ -56,7 +57,7 @@ export function useSupplierReturnList({ shopId, search }: { shopId?: string; sea
 export const readSupplierReturn = async (id: string): Promise<SupplierReturn> => unwrapData<SupplierReturn>((await api.get(`/returns/supplier/${id}`)).data);
 
 export function useSupplierReturn(id: string) {
-  return useQuery({ queryKey: srKeys.detail(id), queryFn: () => readSupplierReturn(id), enabled: !!id });
+  return useQuery({ queryKey: srKeys.detail(id), queryFn: () => readSupplierReturn(id), enabled: !!id, subscribed: useInFront(srKeys.detail(id)) });
 }
 
 export type SupplierReturnBody = {
@@ -85,7 +86,7 @@ export const emailSupplierReturnAgain = (id: string, headers: Headers) => step(i
 export function useRefreshSupplierReturns(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [srKeys.lists(), productKeys.all, grKeys.all, supplierBillKeys.all, dashboardKeys.all, reportKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [srKeys.lists(), productKeys.all, grKeys.all, supplierBillKeys.all, dashboardKeys.all, reportKeys.all, ...MONEY_FIGURES]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }
 

@@ -124,12 +124,12 @@ export function statementUrl(partyType: PartyType, partyId: string, range: DateR
 }
 
 /**
- * Which shop a statement is for. That of a supplier is worked out for one shop, '' while none is chosen. Its PDF is always made for
- * the home shop of the person, so it is offered only for that one.
+ * Which shop a statement is for. That of a supplier is worked out for one shop, '' while none is chosen. Its PDF is made for the shop that the
+ * request names, so that has to be the same one.
  */
-export function statementShop(partyType: PartyType, shopId: string, homeShopId: string): { asks: boolean; shopId: string | undefined; isReady: boolean; hasPdf: boolean } {
-  if (partyType === 'CUSTOMER') return { asks: false, shopId: undefined, isReady: true, hasPdf: true };
-  return { asks: true, shopId: shopId || undefined, isReady: shopId !== '', hasPdf: shopId !== '' && shopId === homeShopId };
+export function statementShop(partyType: PartyType, shopId: string): { asks: boolean; shopId: string | undefined; isReady: boolean } {
+  if (partyType === 'CUSTOMER') return { asks: false, shopId: undefined, isReady: true };
+  return { asks: true, shopId: shopId || undefined, isReady: shopId !== '' };
 }
 
 /** The PDF's file name on the phone: plain and safe. */

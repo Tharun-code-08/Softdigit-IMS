@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseRemembered, roleLabel, waitingByCompany, workspaceAfterSignIn, type ChoiceWorkspace } from './workspace-rules';
-import { inviteView, newPasswordProblem, parsePendingInvite, PENDING_INVITE_MS, validInviteToken } from './invite-rules';
+import { inviteView, newPasswordProblem, parsePendingInvite, passwordChangeProblems, PENDING_INVITE_MS, validInviteToken } from './invite-rules';
 
 const ws = (id: string, active = false): ChoiceWorkspace => ({ companyId: id, companyName: `Co ${id}`, role: 'SALES', active });
 const TOKEN = 'T'.repeat(43);
 
-describe('Which workspace a fresh sign-in opens on this phone (mobile P7)', () => {
+describe('Which workspace a fresh sign-in opens on this phone', () => {
   it('one workspace: open it and remember it, no question', () => {
     expect(workspaceAfterSignIn([ws('A', true)], null)).toEqual({ action: 'stay', remember: 'A' });
     expect(workspaceAfterSignIn([], null)).toEqual({ action: 'stay', remember: null });
@@ -33,7 +33,17 @@ describe('Which workspace a fresh sign-in opens on this phone (mobile P7)', () =
   });
 });
 
-describe('Invitations in the phone app (mobile P8)', () => {
+describe('a change of the password', () => {
+  const typed = { current: 'Old-pass12', next: 'New-pass12!', again: 'New-pass12!' };
+
+  it('marks each field that is wrong, all at once', () => {
+    expect(passwordChangeProblems(typed)).toEqual({});
+    expect(Object.keys(passwordChangeProblems({ current: '', next: 'short', again: 'other' }))).toEqual(['current', 'next', 'again']);
+    expect(passwordChangeProblems({ ...typed, again: 'New-pass12' })).toEqual({ again: 'The two passwords are not the same.' });
+  });
+});
+
+describe('Invitations in the phone app', () => {
   it('picks the screen from who is signed in and whether the email has an account', () => {
     expect(inviteView('Asha@Example.com', true, 'asha@example.com ')).toBe('join');
     expect(inviteView('asha@example.com', true, 'ravi@example.com')).toBe('other-account');
@@ -65,7 +75,7 @@ describe('Invitations in the phone app (mobile P8)', () => {
   });
 });
 
-describe('documents waiting on the phone', () => {
+describe('what waits on the phone', () => {
   it("are counted by the workspace they were made in, and only this person's", () => {
     const rows = [
       { owner: 'u1:s1', state: 'pending', companyId: 'A' },
@@ -74,7 +84,9 @@ describe('documents waiting on the phone', () => {
       { owner: 'u1:s2', state: 'pending', companyId: 'B' },
       { owner: 'u2:s1', state: 'pending', companyId: 'A' },
       { owner: 'u1:s1', state: 'pending' },
+      // A call or a note of the CRM: it stands under the person and the company.
+      { owner: 'u1:B', state: 'conflict', companyId: 'B' },
     ];
-    expect(waitingByCompany(rows, 'u1')).toEqual({ A: 2, B: 1 });
+    expect(waitingByCompany(rows, 'u1')).toEqual({ A: 2, B: 2 });
   });
 });

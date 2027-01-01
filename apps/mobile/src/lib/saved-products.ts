@@ -1,5 +1,6 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import type { Product, ProductListResult } from '@/hooks/use-products';
+import type { FoundProduct } from '@/lib/persisted-keys';
 
 /**
  * Products already on the device, for searching and scanning while offline.
@@ -15,31 +16,43 @@ export function isNetworkError(err: unknown): boolean {
   return !!e && e.isAxiosError === true && !e.response;
 }
 
-export function savedProducts(client: QueryClient): Product[] {
-  const byId = new Map<string, Product>();
-  const lists = client.getQueriesData<ProductListResult | InfiniteData<ProductListResult>>({
-    queryKey: ['products', 'list'],
-  });
-  for (const [, data] of lists) {
+/** A list of one shop says nothing about what there is in another one, or in all of them. */
+const withoutStock = ({ stockByShop: _byShop, totalStock: _total, currentStock: _current, ...product }: Product): Product => product;
+
+/**
+ * `shopId`: whose stock will be shown, '' for that of all shops. A product that is only known from the list of another shop comes without a figure. Of several
+ * answers that know the stock the latest counts.
+ */
+export function savedProducts(client: QueryClient, shopId = ''): Product[] {
+  const byId = new Map<string, { product: Product; knowsStock: boolean; at: number }>();
+  for (const { queryKey, state } of client.getQueryCache().findAll({ queryKey: ['products', 'list'] })) {
+    const data = state.data as ProductListResult | InfiniteData<ProductListResult> | undefined;
     if (!data) continue;
+    const { shopId: of = '' } = (queryKey[2] ?? {}) as { shopId?: string };
+    // One that was put together here, without an answer, has its figures from the others.
+    const isFromServer = !('fromSaved' in data && data.fromSaved);
+    const knowsStock = isFromServer && (of === '' || of === shopId);
     const pages = 'pages' in data ? data.pages : [data];
-    for (const page of pages) {
-      for (const product of page?.items ?? []) {
-        if (product?.id && !byId.has(product.id)) byId.set(product.id, product);
-      }
+    for (const row of pages.flatMap((page): FoundProduct[] => page?.items ?? [])) {
+      if (!row?.id) continue;
+      const { readAt, ...product } = row;
+      const at = readAt ?? state.dataUpdatedAt;
+      const before = byId.get(row.id);
+      if (before && (before.knowsStock === knowsStock ? before.at >= at : before.knowsStock)) continue;
+      byId.set(row.id, { product, knowsStock, at });
     }
   }
-  return [...byId.values()];
+  return [...byId.values()].map(({ product, knowsStock }) => (knowsStock ? product : withoutStock(product)));
 }
 
 /** Saved products whose code or description contains `term`. */
 export function searchSavedProducts(
   client: QueryClient,
   term: string,
-  { activeOnly = false, limit = 30 }: { activeOnly?: boolean; limit?: number } = {},
+  { activeOnly = false, limit = 30, shopId }: { activeOnly?: boolean; limit?: number; shopId?: string } = {},
 ): Product[] {
   const needle = term.trim().toLowerCase();
-  return savedProducts(client)
+  return savedProducts(client, shopId)
     .filter((p) => !activeOnly || p.isActive)
     .filter((p) => !needle || p.productCode.toLowerCase().includes(needle) || p.description.toLowerCase().includes(needle))
     .sort((a, b) => a.productCode.localeCompare(b.productCode))
@@ -57,7 +70,7 @@ export function findSavedProductByCode(client: QueryClient, code: string): Produ
 export function savedProductList(
   client: QueryClient,
   term: string,
-  options: { activeOnly?: boolean; limit?: number } = {},
+  options: { activeOnly?: boolean; limit?: number; shopId?: string } = {},
 ): ProductListResult {
   const items = searchSavedProducts(client, term, options);
   return {

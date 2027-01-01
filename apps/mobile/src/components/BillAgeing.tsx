@@ -1,105 +1,51 @@
+import { StyleSheet } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { api } from '@/api/client';
-import { ErrorState } from '@/components/ErrorState';
-import { ListFooterLoader } from '@/components/ListFooterLoader';
-import { Card, EmptyState, ListRow, Muted, Screen } from '@/components/ui';
+import { FigureRow } from '@/components/FigureRow';
+import { HeadedList } from '@/components/kit/HeadedList';
+import { Section } from '@/components/kit/Parts';
+import { OwedRow } from '@/components/OwedRow';
+import { Muted, Screen } from '@/components/ui';
+import { ageingKeys, useBillAgeing } from '@/hooks/use-finance-reports';
 import { useMoney } from '@/hooks/use-party-money';
-import { lateWords, toBillAgeingPage } from '@/lib/bill-ageing';
-import { describeError } from '@/lib/errors';
-import { unwrapData } from '@/lib/envelope';
-import { colors, spacing, typography } from '@/theme';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { lateWords } from '@/lib/bill-ageing';
+import { shopsShown } from '@/lib/stock-reports';
 
-const TEXT = {
-  caption: 'Customers owe you',
-  overdue: 'Overdue',
-  customers: 'Customers',
-  none: 'No customer owes you anything.',
-  failed: 'Could not load what customers owe.',
-  note: 'Worked out from unpaid bills.',
-};
+const NOTE = 'Worked out from unpaid bills.';
 
 /** What customers owe, from their unpaid bills. `why` says what keeps the books' ageing back. */
 export function BillAgeing({ why }: { why?: string }) {
   const money = useMoney();
-  const query = useInfiniteQuery({
-    queryKey: ['aging', 'bills'],
-    initialPageParam: 1,
-    queryFn: async ({ pageParam }) =>
-      toBillAgeingPage(unwrapData((await api.get('/reports/customer-aging', { params: { sort_by: 'overdueAmount', page: pageParam, limit: 50 } })).data), pageParam),
-    getNextPageParam: (last) => last.next ?? undefined,
-  });
-  const rows = query.data?.pages.flatMap((page) => page.rows) ?? [];
-  const first = query.data?.pages[0];
+  const { shops, listShopId } = useShopScope();
+  const list = useBillAgeing(listShopId);
+  const sums = list.first?.summary;
+  const shown = shopsShown(shops, listShopId);
 
   return (
     <Screen style={styles.screen}>
-      <FlatList
-        data={rows}
-        keyExtractor={(row) => row.customerId}
-        contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={query.isRefetching && !query.isFetchingNextPage} onRefresh={() => void query.refetch()} />}
-        onEndReachedThreshold={0.5}
-        onEndReached={() => {
-          if (query.hasNextPage && !query.isFetchingNextPage && !query.isFetchNextPageError) void query.fetchNextPage();
-        }}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <Muted>{why ? `${why}. ${TEXT.note}` : TEXT.note}</Muted>
-            {first ? (
-              <Card style={styles.card}>
-                <Muted style={styles.caption}>{TEXT.caption}</Muted>
-                <Text style={styles.big}>{money(first.outstanding)}</Text>
-                <Row label={TEXT.overdue} value={money(first.overdue)} danger={first.overdue > 0} />
-                <Row label={TEXT.customers} value={String(first.customers)} />
-              </Card>
+      <HeadedList
+        list={list}
+        about="what customers owe"
+        readAgain={ageingKeys.bills(listShopId)}
+        empty={{ icon: 'checkmark-circle-outline', message: 'No customer owes you anything.' }}
+        head={
+          <>
+            <Muted>{[why ? `${why}.` : null, NOTE, shown ? `${shown}.` : null].filter(Boolean).join(' ')}</Muted>
+            {sums ? (
+              <Section title="Customers owe you">
+                <FigureRow label="Total" value={money(sums.outstanding)} isMain />
+                <FigureRow label="Overdue" value={money(sums.overdue)} isLate={sums.overdue > 0} />
+                <FigureRow label="Customers" value={String(sums.customers)} />
+              </Section>
             ) : null}
-          </View>
+          </>
         }
-        ListEmptyComponent={
-          query.isPending ? (
-            <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
-          ) : query.isError ? (
-            <ErrorState message={`${TEXT.failed} ${describeError(query.error).message}`} onRetry={() => void query.refetch()} />
-          ) : (
-            <EmptyState icon="checkmark-circle-outline" message={TEXT.none} />
-          )
-        }
-        ListFooterComponent={<ListFooterLoader loading={query.isFetchingNextPage} />}
-        renderItem={({ item }) => (
-          <ListRow
-            title={item.customerName}
-            subtitle={lateWords(item)}
-            right={<Text style={[styles.amount, item.overdue > 0 && styles.danger]}>{money(item.outstanding)}</Text>}
-            onPress={() => router.push(`/customers/${item.customerId}` as Href)}
-          />
+        renderItem={(row) => (
+          <OwedRow name={row.customerName} text={lateWords(row)} amount={money(row.outstanding)} isLate={row.overdue > 0} hint="Opens the customer" onPress={() => router.push(`/customers/${row.customerId}` as Href)} />
         )}
       />
     </Screen>
   );
 }
 
-function Row({ label, value, danger }: { label: string; value: string; danger?: boolean }) {
-  return (
-    <View style={styles.row}>
-      <Muted style={styles.rowLabel}>{label}</Muted>
-      <Text style={[styles.rowValue, danger && styles.danger]}>{value}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  content: { gap: spacing.sm, paddingBottom: spacing.xl },
-  header: { gap: spacing.md },
-  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
-  card: { gap: spacing.xs },
-  caption: { fontSize: typography.size.sm, fontWeight: '600' },
-  big: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minHeight: 24, alignItems: 'center' },
-  rowLabel: { fontSize: typography.size.sm },
-  rowValue: { fontSize: typography.size.base, color: colors.text },
-  amount: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },
-  danger: { color: colors.danger },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

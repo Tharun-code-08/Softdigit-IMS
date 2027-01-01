@@ -15,6 +15,7 @@ import { hasChanges, restoredValues, withTyped, type SameRules } from '@/lib/kit
 import { DISCARD_DRAFT, heldForm, stageOf, type HeldForm } from '@/lib/kit/kept-form';
 import { leaveQuestion } from '@/lib/kit/leave-rules';
 import { marksOf } from '@/lib/kit/marks';
+import { searchKeys } from '@/lib/query-keys';
 import type { SaveEnd } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
 
@@ -91,6 +92,7 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
       const id = end.via === 'send' ? idOf(end.result) : end.id;
       // Found by asking: the lists have not heard of it yet.
       if (end.via === 'check') void queryClient.invalidateQueries();
+      else void queryClient.invalidateQueries({ queryKey: searchKeys.all });
       await startOver();
       showToast(saved(result));
       try {
@@ -234,6 +236,7 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
     foot: {
       save: { ...save, refusal, ready: save.ready && drafts.ready, resend: () => told(save.resend()) },
       what,
+      route: options.route,
       marked: refusal ? marksOf(refusal.fields, rules).marked : [],
       onStartOver: startOver,
       onLook: Object.keys(typed.marks).length > 0 ? typed.look : undefined,

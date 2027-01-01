@@ -173,19 +173,24 @@ export class InboxService {
     return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit };
   }
 
-  /** The counts beside the filters, and how many messages went out this month, because Meta charges for them. */
+  /**
+   * The counts beside the filters, and how many messages went out this month, because Meta charges for them. `messagesThisMonth` has the
+   * incoming ones and the notes too: it tells that there is something new in the list, as another message in a chat that waits already changes nothing else here.
+   */
   async summary(user: RequestUser) {
     const { scope } = await this.open(user);
     const open = { AND: [visiblePeriods(scope), { endedAt: null, state: { not: 'RESOLVED' as const } }] };
     const zone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
     const month = startOfDayIn(`${toDateOnly(calendarDateIn(new Date(), zone)).toISOString().slice(0, 7)}-01`, zone);
-    const [mine, unassigned, waiting, sent] = await Promise.all([
+    const said = { companyId: scope.companyId, at: { gte: month }, period: visiblePeriods(scope) };
+    const [mine, unassigned, waiting, sent, messages] = await Promise.all([
       this.prisma.crmPeriod.count({ where: { AND: [open, { ownerId: scope.userId }] } }),
       this.prisma.crmPeriod.count({ where: { AND: [open, unownedPeriod(scope.companyId)] } }),
       this.prisma.crmPeriod.count({ where: { AND: [open, { waitingSince: { not: null } }] } }),
-      this.prisma.crmMessage.count({ where: { companyId: scope.companyId, direction: 'OUT', status: { not: 'FAILED' }, at: { gte: month }, period: visiblePeriods(scope) } }),
+      this.prisma.crmMessage.count({ where: { ...said, direction: 'OUT', status: { not: 'FAILED' } } }),
+      this.prisma.crmMessage.count({ where: said }),
     ]);
-    return { mine, unassigned, waiting, sentThisMonth: sent };
+    return { mine, unassigned, waiting, sentThisMonth: sent, messagesThisMonth: messages };
   }
 
   /** A chat's words as this person may read them, oldest first, for the AI's help beside the chat. */

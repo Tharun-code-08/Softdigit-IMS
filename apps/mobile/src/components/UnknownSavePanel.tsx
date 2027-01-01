@@ -3,7 +3,7 @@ import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { Button } from '@/components/ui';
-import { savedRoute, startAfresh, type UnknownSave } from '@/lib/save-once';
+import { foundRoute, startAfresh, type UnknownSave } from '@/lib/save-once';
 import { colors, radius, spacing, typography } from '@/theme';
 
 type Props = {
@@ -20,6 +20,8 @@ type Props = {
   onStartOver?: () => unknown;
   /** Runs instead when the form is kept: a key an earlier version left in its draft is dropped here. */
   onKeep?: () => unknown;
+  /** Where the form goes after a save, for "Open what was saved": it can say more than the kind and the id, such as the shop. */
+  route?: (id: string) => Href;
 };
 
 /**
@@ -27,12 +29,12 @@ type Props = {
  * one after a warning. Renders nothing while the save's end is known. Put it where the save button
  * was (the footer), and hide that button.
  */
-export function UnknownSavePanel({ save, what, onStartOver, onKeep }: Props) {
+export function UnknownSavePanel({ save, what, onStartOver, onKeep, route: own }: Props) {
   const { unknown, busy } = save;
   if (!unknown) return null;
 
   const used = unknown.why === 'key-used';
-  const route = unknown.found ? savedRoute(unknown.found.kind, unknown.found.id) : null;
+  const route = foundRoute(unknown.found, own);
   const explain =
     used
       ? `Something was already saved from this form, and it is not what you see here. Look at it before saving this ${what} again.`

@@ -13,7 +13,7 @@ import { useActionContext, useActions } from '@/hooks/use-actions';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useCustomer, type Customer } from '@/hooks/use-customers';
 import { useFieldVisibility } from '@/hooks/use-field-visibility';
-import { useInvoicesInfinite } from '@/hooks/use-invoices';
+import { useInvoiceList } from '@/hooks/use-invoices';
 import { usePartyFinance } from '@/hooks/use-party-money';
 import { formatDate, formatMoney } from '@/lib/format';
 import type { OfferedAction } from '@/lib/kit/actions';
@@ -39,8 +39,8 @@ export default function CustomerScreen() {
   const company = useCompanyFields('customers');
   const can = useActions(CUSTOMER_ACTIONS, query.data);
   const seesBills = useActionContext().sees('invoices');
-  const billsQuery = useInvoicesInfinite({ customerId: id || undefined });
-  const bills = (billsQuery.data?.pages[0]?.items ?? []).slice(0, MOST_BILLS);
+  const billList = useInvoiceList({ customerId: id || undefined });
+  const bills = billList.rows.slice(0, MOST_BILLS);
 
   const onAction = ({ id: action }: OfferedAction<Customer, CustomerAction>, { id: customerId }: Customer) => router.push(PAGES[action](customerId) as Href);
 
@@ -52,7 +52,7 @@ export default function CustomerScreen() {
         head={({ customerName, customerCode, isActive }) => ({ title: customerName, statuses: isActive ? [] : [NOT_IN_USE], who: customerCode })}
         actions={can}
         onAction={onAction}
-        onPull={() => Promise.all([finance.refetch(), seesBills ? billsQuery.refetch() : undefined])}
+        onPull={() => Promise.all([finance.refetch(), seesBills ? billList.refresh() : undefined])}
       >
         {(customer) => (
           <>
@@ -74,7 +74,7 @@ export default function CustomerScreen() {
             <MoneyCard partyType="CUSTOMER" partyId={customer.id} partyName={customer.customerName} />
 
             {seesBills ? <SectionHeader title="Recent invoices" icon="receipt-outline" /> : null}
-            {seesBills && bills.length === 0 ? <Muted>{billsQuery.isError ? 'Could not load the invoices. Pull down to try again.' : billsQuery.isLoading ? 'Loading…' : 'No invoices for this customer.'}</Muted> : null}
+            {seesBills && bills.length === 0 ? <Muted>{billList.view === 'error' ? 'Could not load the invoices. Pull down to try again.' : billList.view === 'loading' ? 'Loading…' : 'No invoices for this customer.'}</Muted> : null}
             {seesBills ? bills.map(({ id: billId, invoiceNumber, invoiceDate, totalValue, currency, status }) => (
               <OpenCard
                 key={billId}

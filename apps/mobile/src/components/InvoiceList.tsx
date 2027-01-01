@@ -11,7 +11,7 @@ import { invoiceStatuses, useInvoiceList, type Invoice } from '@/hooks/use-invoi
 import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { rangeText } from '@/lib/day-range';
 import { formatDate, formatMoney } from '@/lib/format';
 import { DAY } from '@/lib/kit/address';
@@ -30,30 +30,29 @@ export function InvoiceList({ inTab = false }: { inTab?: boolean } = {}) {
   const user = useAuthStore((s) => s.user);
   const isReadOnly = useReadOnlyPlan();
   const findsPhones = useServerCan('document-search');
-  const { listShopId, shops, across } = useShopScope();
+  const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS, from: DAY, to: DAY });
-  const list = useInvoiceList({ shopId: listShopId, ...asked });
+  const list = useInvoiceList({ shopId: shop.shopId, ...asked });
   const [isFiltering, setFiltering] = useState(false);
   const add = !isReadOnly && canMakeBills(user) ? { label: 'New invoice', onPress: () => router.push('/invoices/new' as Href) } : null;
-  /** The rows of this list do not name their shop. */
-  const shopOf = (shopId: string) => (across && shops.length > 1 ? shops.find(({ id }) => id === shopId)?.shopName : undefined);
 
   const page = (
     <ListPage
       list={list}
       about="the customer bills"
-      part={JSON.stringify(asked)}
+      part={`${shop.shopId}${JSON.stringify(asked)}`}
       search={{ value: asked.search, placeholder: findsPhones ? 'Search by number, customer or mobile' : 'Search by number or customer', onSearch: (search) => change({ search }) }}
       empty={{ icon: 'receipt-outline', title: 'No customer bills yet', message: 'Bill an order or a delivery from its page, or make a bill of its own lines.', ...(inTab && add ? { actionLabel: add.label, onAction: add.onPress } : {}) }}
       add={inTab ? undefined : add}
-      shown={rangeText(asked)}
+      // The bar on top of a tab names the shop.
+      shown={[inTab ? undefined : shop.shown, rangeText(asked)].filter(Boolean).join(' · ') || undefined}
       isFiltered={isFiltered}
       onShowAll={showAll}
       onFilter={() => setFiltering(true)}
       renderItem={(bill) => (
         <OpenCard
           title={`${bill.invoiceNumber} · ${bill.walkInName ?? bill.customer?.customerName ?? 'Customer'}`}
-          about={[formatDate(bill.invoiceDate), formatMoney(bill.totalValue, bill.currency), owed(bill), shopOf(bill.shopId)].filter(Boolean).join(' · ')}
+          about={[formatDate(bill.invoiceDate), formatMoney(bill.totalValue, bill.currency), owed(bill), shop.nameOf(bill.shopId)].filter(Boolean).join(' · ')}
           statuses={invoiceStatuses(bill)}
           hint="Opens the bill"
           onPress={() => router.push(`/invoices/${bill.id}` as Href)}

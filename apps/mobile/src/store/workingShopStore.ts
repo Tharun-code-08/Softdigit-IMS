@@ -8,8 +8,11 @@ type Person = Pick<AuthUser, 'id' | 'companyId'> | null | undefined;
 export const choiceOwner = (user: NonNullable<Person>): string => `${user.companyId ?? 'none'}:${user.id}`;
 
 type WorkingShopState = {
-  owner: string | null;
-  choice: ShopChoice | null;
+  /**
+   * By owner (`choiceOwner`). That of the company a person goes to is read before its session is there, and the pages of the other one still
+   * ask for theirs then.
+   */
+  choices: Readonly<Record<string, ShopChoice | null>>;
   /** lib/working-shop-storage also writes it to the phone. */
   set: (owner: string, choice: ShopChoice | null) => void;
   clear: () => void;
@@ -17,12 +20,11 @@ type WorkingShopState = {
 
 /** The shop that somebody works in, in memory (rules in lib/working-shop). Free of native imports, as the request client reads it. */
 export const useWorkingShopStore = create<WorkingShopState>((set) => ({
-  owner: null,
-  choice: null,
-  set: (owner, choice) => set({ owner, choice }),
-  clear: () => set({ owner: null, choice: null }),
+  choices: {},
+  set: (owner, choice) => set(({ choices }) => ({ choices: { ...choices, [owner]: choice } })),
+  clear: () => set({ choices: {} }),
 }));
 
 /** The choice of this person in the company that is open, and never that of another one. */
-export const choiceOf = ({ owner, choice }: Pick<WorkingShopState, 'owner' | 'choice'>, user: Person): ShopChoice | null => (user && owner === choiceOwner(user) ? choice : null);
+export const choiceOf = ({ choices }: Pick<WorkingShopState, 'choices'>, user: Person): ShopChoice | null => (user ? (choices[choiceOwner(user)] ?? null) : null);
 export const currentChoice = (user: Person): ShopChoice | null => choiceOf(useWorkingShopStore.getState(), user);

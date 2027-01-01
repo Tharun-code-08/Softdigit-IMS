@@ -5,10 +5,10 @@ import { Button } from '@/components/ui';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { lockShowing } from '@/lib/auth/app-lock-rules';
 import { readHeldWork } from '@/lib/auth/sign-out-data';
-import { heldWords, lookFirstWords, type HeldWork, type UnsentChoice } from '@/lib/auth/sign-out-rules';
+import { heldWords, lookFirstWords, unsentNoun, type HeldWork, type UnsentChoice } from '@/lib/auth/sign-out-rules';
 import { useIsOnline } from '@/lib/network';
+import { sendAllThatWaits } from '@/lib/send-waiting';
 import { logoutSession } from '@/lib/session';
-import { syncWarehouseQueue } from '@/lib/warehouse-queue';
 import { useAuthStore } from '@/store/authStore';
 import { isLocked, useLockStore } from '@/store/lockStore';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -102,7 +102,7 @@ function SignOutSheet({ request }: { request: Request }) {
     setNote(null);
     let failed: string | null = null;
     try {
-      await syncWarehouseQueue();
+      await sendAllThatWaits();
     } catch (error) {
       failed = getApiErrorMessage(error, 'Could not send.');
     }
@@ -114,11 +114,11 @@ function SignOutSheet({ request }: { request: Request }) {
     setWork(held);
     if (held.unsent === 0 && held.unconfirmed === 0) return void signOut('keep');
     const stillHere = held.unsent - (held.elsewhere ?? 0);
-    setNote(stillHere === 0 ? 'The queued documents of this workspace have been sent.' : (failed ?? 'Some could not be sent. Sync status says why.'));
+    setNote(stillHere === 0 ? 'What waited in this workspace has been sent.' : (failed ?? 'Some could not be sent. Sync status says why.'));
   }
 
   const held = work ? work.unsent + work.unconfirmed > 0 : false;
-  // Only the open company's documents can be sent now.
+  // Only what was made in the open company can be sent now.
   const elsewhere = work?.elsewhere ?? 0;
   const sendable = work ? work.unsent - elsewhere : 0;
 
@@ -149,7 +149,7 @@ function SignOutSheet({ request }: { request: Request }) {
             </Text>
             <Text style={styles.message}>
               {held
-                ? `This phone has ${heldWords(work)}. What you keep waits here until you sign in again. Other drafts and downloaded files are removed.${sendable > 0 && !online ? ' You’re offline, so nothing can be sent now.' : ''}${elsewhere > 0 ? ` ${elsewhere} of the documents wait${elsewhere === 1 ? 's' : ''} in another workspace and ${elsewhere === 1 ? 'is' : 'are'} sent after switching there.` : ''}`
+                ? `This phone has ${heldWords(work)}. What you keep waits here until you sign in again. Other drafts and downloaded files are removed.${sendable > 0 && !online ? ' You’re offline, so nothing can be sent now.' : ''}${elsewhere > 0 ? ` ${elsewhere} of the ${unsentNoun(work)}s wait${elsewhere === 1 ? 's' : ''} in another workspace and ${elsewhere === 1 ? 'is' : 'are'} sent after switching there.` : ''}`
                 : 'Your drafts and downloaded files are removed from this phone.'}
             </Text>
             {note ? (

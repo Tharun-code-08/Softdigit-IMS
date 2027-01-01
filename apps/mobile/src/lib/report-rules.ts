@@ -1,5 +1,5 @@
 /**
- * Accounting reports on the phone (mobile roadmap 2.2, N2): ageing, profit and loss and the balance
+ * Accounting reports on the phone: ageing, profit and loss and the balance
  * sheet, from the server's report routes. The phone shows the server's figures; it only arranges
  * them. Pure rules, tested in report-rules.test.ts.
  */
@@ -71,7 +71,7 @@ export type TreeNode = { row: StatementRow; amount: string; children: TreeNode[]
 
 /**
  * The server lists accounts in order with their depth. This rebuilds the tree so the phone can show
- * the top groups and open each to its accounts (approved choice 2: no account ledger). Rows that are
+ * the top groups and open each to its accounts, whose own ledger is on the website. Rows that are
  * zero, and groups with nothing under them, are left out.
  */
 export function buildTree(rows: StatementRow[], how: Combine = 'sum'): TreeNode[] {
@@ -105,6 +105,10 @@ export function agingPartyRoute(side: AgingSide, partyId: string): string | null
   if (!/^[A-Za-z0-9-]{1,64}$/.test(partyId)) return null;
   return side === 'RECEIVABLE' ? `/customers/${partyId}` : `/suppliers/${partyId}`;
 }
+
+/** The latest age group that one customer or supplier has money in, or null when nothing of theirs is late. */
+export const oldestBucket = (columns: readonly string[], buckets: readonly string[]): string | null =>
+  columns.filter((column, index) => column !== 'Not due' && !isZero(buckets[index])).at(-1) ?? null;
 
 /** Age-group names the server sends ("Not due", "1–30", "Over 120") read as days. */
 export function bucketLabel(column: string): string {

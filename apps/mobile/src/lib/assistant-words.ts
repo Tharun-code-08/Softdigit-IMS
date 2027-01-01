@@ -46,23 +46,21 @@ export const CHAT_LIST_WORDS = {
   title: 'Your chats',
   search: 'Search your chats',
   empty: 'No chats yet.',
-  noneFound: 'No chat matches.',
-  failed: 'Your chats could not be loaded.',
-  newChat: 'Start a new chat',
+  newChat: 'New chat',
   whatsapp: 'WhatsApp',
   actions: (title: string) => `Rename or delete ${title}`,
   rename: 'Rename',
   cancel: 'Cancel',
+  renameTitle: 'Rename this chat',
   renameLabel: 'Chat name',
+  nameNeeded: 'Enter a name',
+  renamed: 'Chat renamed.',
   save: 'Save',
   delete: 'Delete',
   deleteTitle: 'Delete this chat?',
   deleteMessage: (title: string) => `“${title}” and any draft waiting in it will be removed.`,
   deleted: 'Chat deleted.',
   notDeleted: 'The chat was not deleted. Try again.',
-  notRenamed: 'The name was not saved. Try again.',
-  moreFailed: 'Couldn’t load more.',
-  tryAgain: 'Try again',
 };
 
 export const CARD_WORDS = {
@@ -96,6 +94,7 @@ export const CARD_WORDS = {
 };
 
 export const REVIEW_WORDS = {
+  noLines: 'There are no lines in this list.',
   title: 'Check the lines',
   gone: 'This draft is no longer waiting.',
   back: 'Back to the chat',

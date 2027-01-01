@@ -14,13 +14,16 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | The rows, page by page | `usePagedList` (`hooks/use-paged-list`), 25 at a time. `sizeParam: 'take'` where the route has that name |
 | A server that sends the list as a whole | `paged: useServerCan('…')`: without it no page is asked for, and nothing of `pagedParams` is sent, such as `search`. Leave `search` of `ListPage` out then too |
 | An answer that is always the whole list | `useWholeList` (`hooks/use-whole-list`) |
+| An answer of another shape, or with sums over all its rows, such as a report | `read` of `usePagedList`, with `readReport` (`lib/report-page`) for the reports: the sums stand in `list.first`. `sizeParam: null` where the route refuses to be asked for a size |
 | A page with a head above its rows, such as a month | `HeadedList` |
-| What was said, drawn from its end, such as a chat | `TalkList` |
+| What was said, drawn from its end, such as a chat of the CRM | `TalkList` |
+| The messages of a conversation | `Thread`, which goes down to the newest, but not while somebody reads further up. `talk` says which conversation it is, and `written` what the person has sent last |
 | Search and filters in the address | `useListAddress` (`hooks/use-list-address`) with the rules of `lib/kit/address`. Give `ListPage` `part={JSON.stringify(asked)}`, and never a `key` of the filters: the keyboard would close at every search |
 | A row that opens its page, a wide table, chosen rows | `OpenCard`, `FoldedRow`, `ListBar` |
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |
 | The spinner over a list | Turns only after a pull (`usePulled`), not each time the list is read again by itself |
 | The titles of a section | `sectionLayout({ index, new, id })` |
+| A list that can be long | The same `renderItem` each time: `useCallback`, or a function outside the page. Then only rows that have changed are drawn again (`(tabs)/products/index`) |
 
 ## A form
 
@@ -49,7 +52,7 @@ const form = useCreateForm<OrderForm, OrderBody, SalesOrder>({
   names: { items: 'lines', customerId: 'customer' },
   lines: { lines: SALE_LINE_MARKS },
 });
-useSoleShop(scope.shops, form.values.shopId, (shopId) => form.fillOver({ shopId }));
+useShopOfForm(scope, { current: form.values.shopId, isFresh: form.isFresh, locked: form.locked }, (shopId) => form.fillOver({ shopId }));
 
 <FormPage form={form} foot={<SaveFooter {...form.foot} label="Save order" reason={reason} onSave={() => void form.submit(body)} />}>
   <DayField label="Order date" {...form.field('orderDate')} />
@@ -108,6 +111,8 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 </RecordPage>
 ```
 
+- The hook of a record reads it with `subscribed: useInFront(xKeys.detail(id))`, its own key (`hooks/use-in-front`): behind another page it is not asked for again until it is back in front. `usePagedList` does
+  so by itself, and a hook for anything else that a page reads does the same. Where a form is drawn from a record that was read anew (`isAnew`), it stays subscribed.
 - A step is not queued. Without a signal it is refused, and one is on its way at a time.
 - After a failure the record is read again. `stands` says what became of it: `done` as asked, `other` when it is over but not as asked, `open` when it is as before.
   Where something is typed, such as counted cash or serial numbers, it compares that and who did it (`submittedAs`, `closedAs`, `fulfilledWith`), or else a colleague's
@@ -151,11 +156,25 @@ A company can add fields to eight kinds of records, and ask for or hide some sta
 
 ## The shop
 
-`useShopScope` (`hooks/use-shop-scope`, rules in `lib/working-shop`): `shops` for the chips of a form, `shopId` for what a new form starts with, `listShopId` for the
-`shop_id` of a list, `sole` when there is only one. Never write `shopId` over a form that somebody has begun. A transfer goes between two of `shops`, as the
-server wants both to be open to the person. Every shop of the company, such as for the name on an old record, comes from `useShops`. An answer that hangs on nothing but the
-shop of the request needs `shopKey` in its query key. Where the server narrows such a list to one shop, `narrowedTo` names it for the page, and a record of it is read and changed
-with `X-Shop-Id` of its own shop (`hooks/use-eway-bills`).
+Whoever may act in several shops chooses the one they work in, or "All shops", in the bar on top of a tab or in Settings (`components/WorkingShopSheet`, rules in `lib/working-shop`).
+The request client names that shop to the server (`X-Shop-Id`), which takes it for the default of a request and never for a right. With one shop there is nothing to choose, and nothing looks different.
+
+| For | Use |
+|---|---|
+| A list | `const shop = useListShop()` (`hooks/use-shop-scope`): `shop.shopId` for its `shop_id`, `shown={shop.shown}` so that a page without the bar says which shop it shows, and `shop.nameOf(row.shopId)` in the rows, which answers only while they are of several shops. `useListShop(useServerCan('…'))` where an older server knows no shop in that list |
+| A form that makes something new | `useShopScope`: `shops` for the chips, `shopId` for what it starts with, and `useShopOfForm` after it. A form that somebody has begun, and a draft, keep their own shop; an empty one goes along; a shop that is no longer theirs is taken out. `isGiven` where the shop is that of something in the form, such as the customer |
+| The figures of Home | `figuresShopId`: who is bound to shops gets them for one shop at a time |
+| Every shop of the company, such as for the name on an old record | `useShops` |
+
+- A transfer goes between two of `shops`, as the server wants both to be open to the person.
+- Without a signal the phone knows the stock only from the lists that it has read, and the list of one shop says nothing about another. `knownStock` (`lib/product-record`) answers null then: show no
+  figure, and never 0.
+- An answer that hangs on nothing but the shop of the request needs `shopKey` in its query key, or it would show under another shop. Where the server narrows such a list to one shop,
+  `narrowedTo` names it for the page, and a record of it is read and changed with `X-Shop-Id` of its own shop (`hooks/use-eway-bills`).
+- A request about another shop than the one they work in names it itself (`inShop` of `lib/in-shop`, with null where nothing says the shop), such as a document out of the queue, or a PDF by the `shopId` of its `Paper`. HR is about the whole
+  company, and sends its changes as from the shop that the person belongs to (`hooks/use-hr-answers`).
+- Changing the shop goes only through `choose` of `useShopScope`, as the order of its steps matters (`lib/working-shop-move`): what is on its way is called off, the settings are lent, and
+  everything is read anew once the pages are drawn for the new shop.
 
 ## Customers and suppliers
 
@@ -166,11 +185,12 @@ search, as at the till.
 
 1. **Layout:** `_layout.tsx` becomes `sectionLayout({ index, new, id })`.
 2. **Hooks of the record:** the list on `usePagedList`, and plain functions beside the query: `readX(id)`, `postX(body, key)` with `idempotencyHeaders`, one for each step that takes the headers, and
-   `useRefreshX` for the lists and figures that change with it. Carry `updatedAt` in the record.
-3. **List:** `ListPage` with `OpenCard`. Search and chips in the address, chips from `statusChips`, `shop_id` from `listShopId`. A route that an older server sends as a whole gets `paged: useServerCan('document-search')`; one
+   `useRefreshX` for the lists and figures that change with it: with `...MONEY_FIGURES` where it changes what is owed or the books, and `reportKeys.all` where it changes the stock. The search is read again by
+   `useStep`, `useCreateForm` and `useEditForm`; what is saved in another way adds `searchKeys.all`. Carry `updatedAt` in the record.
+3. **List:** `ListPage` with `OpenCard`. Search and chips in the address, chips from `statusChips`, the shop from `useListShop`. A route that an older server sends as a whole gets `paged: useServerCan('document-search')`; one
    that always had pages keeps them, and only its search waits for that name.
 4. **Form:** its start, its problems by field and its body as pure functions with a test (`lib/documents/order-form`), then `useCreateForm`. Keep the name of the form, and add a `restore` or `shownFrom`
-   where the draft or the kept save had another shape. Take out `EarlierSavePanel`, the phone's own day (`localDateString`), `defaultShopId` and `isShopOnlyUser`.
+   where the draft or the kept save had another shape. Take out `EarlierSavePanel`, and the day and the shop that are worked out by hand.
 5. **Page:** `RecordPage`, with the rules in the file of its kind. Look at each against the server before it is used: a button is there only when the server would take it. Nothing compares a status in the page.
 6. **Questions and refusals:** no `Alert.alert`. A question names the thing ("Post receipt GR-118? Stock goes up."), and a refusal stands over the button.
 7. **Guards:** lower the line of the folder in `lib/kit/old-style.test.ts`, also for the shop that is read by hand, and take it out at 0.
@@ -185,4 +205,5 @@ search, as at the till.
 | `customers`, `suppliers`, `credit-notes`, `returns`, `payments`, `supplier-payments`, `record-payment`, `statement` | `customer`, `supplier`, `credit-note`, `customer-return`, `payment`, `supplier-payment` | `customers/edit` and `suppliers/edit` keep `customer-new` and `supplier-new`, and take what `QuickParty` sends along. An older version kept some saves as the bare request: `shownFrom`. A statement has a paper of its own, made by hand for `HandOver`. Both lists of payments are `PaymentList`, and both pages `PaymentPage` |
 | `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key |
 | `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
-| `approvals`, `reports`, `settings`, `alerts`, `notifications`, `sync-status` | none | Lists and questions only |
+| `approvals` | `approval` | Deciding from the list and on the page is one hook (`hooks/use-decisions`). `decidedBy` compares who decided, and the reason. An entry of the books is not approved before every line of it is shown |
+| `reports`, `finance-reports`, `settings`, `alerts`, `notifications`, `sync-status`, the chats | none | Lists, questions and figures. The password page and the number page keep nothing that is typed: no `useCreateForm` there, as it writes an unfinished save to the phone. A pull on Sync status sends what waits |

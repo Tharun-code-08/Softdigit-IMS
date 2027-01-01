@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing';
 import { PermissionGate } from '@/components/PermissionGate';
 import { QuantityStepper } from '@/components/QuantityStepper';
 import { useProduct, useProducts, type Product } from '@/hooks/use-products';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
 import { generateBarcode } from '@/lib/barcodeGenerator';
@@ -35,7 +35,7 @@ const imageKey = (code: LabelCode, product: Product) => `${code}:${product.produ
 /** Labels on an A4 sheet. `productId`: opened from the page of a product, which then stands in the queue already. */
 export default function BarcodePrintScreen() {
   const { productId = '' } = useLocalSearchParams<{ productId?: string }>();
-  const { listShopId: shopId } = useShopScope();
+  const { shopId, shown } = useListShop();
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
 
@@ -198,7 +198,7 @@ export default function BarcodePrintScreen() {
         <KeyboardAvoider>
         <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Muted style={styles.hint}>
-            Add products to the queue, then print the whole sheet on A4.
+            {`Add products${shown ? ` of ${shown}` : ''} to the queue, then print the whole sheet on A4.`}
           </Muted>
 
           <Input placeholder="Search code or description" value={search} onChangeText={setSearch} />

@@ -17,6 +17,7 @@ import { DISCARD_DRAFT } from '@/lib/kit/kept-form';
 import { leaveQuestion, type SaveStage } from '@/lib/kit/leave-rules';
 import { marksOf } from '@/lib/kit/marks';
 import { isOnline } from '@/lib/network';
+import { searchKeys } from '@/lib/query-keys';
 import { NOT_SENT_OFFLINE } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
 
@@ -161,6 +162,7 @@ export function useEditForm<T extends object>(options: EditFormOptions<T>) {
   }
 
   async function settle(end: EditEnd<T>, change: EditChange<T>): Promise<boolean> {
+    if (end.end === 'saved' || end.end === 'part') void queryClient.invalidateQueries({ queryKey: searchKeys.all });
     if (end.end === 'saved') {
       setState({ stage: 'saved', refusal: null, note: null, sent: null });
       await clear();

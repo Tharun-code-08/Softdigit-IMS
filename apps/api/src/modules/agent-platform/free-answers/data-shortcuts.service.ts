@@ -146,7 +146,7 @@ export class DataShortcutsService {
   private async topSelling(days: 7 | 30, user: RequestUser, companyId: string, flags: Record<string, boolean>, b: (s: string) => string): Promise<string | null> {
     const tool = this.tool('top_selling', user, flags);
     if (!tool || accessibleShopIds(user).length !== 1) return null;
-    const rows = (await tool.handler({ user, companyId }, { days, limit: 5 })) as Row[];
+    const { products: rows } = (await tool.handler({ user, companyId }, { days, limit: 5 })) as { products: Row[] };
     if (rows.length === 0) return `Nothing went out in the last ${days} days.`;
     const lines = rows.map((r, i) => `${i + 1}. ${String(r.description ?? r.product_code)}: ${count(r.total_issued_qty)}`);
     return `🏆 ${b(`Top sellers, last ${days} days`)} (quantity issued)\n${lines.join('\n')}`;

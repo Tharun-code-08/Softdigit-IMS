@@ -1,10 +1,18 @@
+import { useCallback } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useInFront } from '@/hooks/use-in-front';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
-import { dashboardKeys, invoiceKeys, paymentKeys, productKeys } from '@/lib/query-keys';
+import { rereadRecord } from '@/lib/kit/reread';
+import type { CountBody } from '@/lib/pos/cash-count';
+import { closingKeys, dashboardKeys, invoiceKeys, MONEY_FIGURES, paymentKeys, posKeys, productKeys, reportKeys, searchKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import type { TillDraft, TillLine, TillPayment } from '@/lib/pos/till';
+import { tillSalesQuery, toTillSale, type TillSale, type TillSalesAsked } from '@/lib/pos/till-sales';
+
+export { posKeys };
 
 export type Till = {
   id: string;
@@ -34,15 +42,11 @@ export type Shift = {
   varianceReason?: string | null;
   openedAt: string;
   closedAt: string | null;
+  openedById: string;
+  closedById: string | null;
   openedByName: string | null;
   closedByName: string | null;
   posProfile?: { name: string } | null;
-};
-
-export const posKeys = {
-  all: ['pos'] as const,
-  tills: (shopId: string) => [...posKeys.all, 'tills', shopId] as const,
-  shifts: (shopId: string, status?: string) => [...posKeys.all, 'shifts', shopId, status ?? 'all'] as const,
 };
 
 /** The shop's active tills (till profiles), the default first. */
@@ -54,20 +58,46 @@ export function useTills(shopId: string) {
       return (Array.isArray(rows) ? rows : []).filter((t) => t.isActive);
     },
     enabled: !!shopId,
+    subscribed: useInFront(posKeys.tills(shopId)),
     retry: false,
   });
 }
 
+async function readShifts(shopId: string, status?: 'OPEN' | 'CLOSED'): Promise<Shift[]> {
+  const rows = unwrapData<Shift[]>((await api.get('/pos/shifts', { params: { shopId, ...(status ? { status } : {}) } })).data);
+  return Array.isArray(rows) ? rows : [];
+}
+
 export function useShifts(shopId: string, status?: 'OPEN' | 'CLOSED') {
-  return useQuery({
-    queryKey: posKeys.shifts(shopId, status),
-    queryFn: async () => {
-      const rows = unwrapData<Shift[]>((await api.get('/pos/shifts', { params: { shopId, ...(status ? { status } : {}) } })).data);
-      return Array.isArray(rows) ? rows : [];
-    },
-    enabled: !!shopId,
-    retry: false,
-  });
+  return useQuery({ queryKey: posKeys.shifts(shopId, status), queryFn: () => readShifts(shopId, status), enabled: !!shopId, subscribed: useInFront(posKeys.shifts(shopId, status)), retry: false });
+}
+
+/** The shift of one till among the open ones. `tillId` null: the shop sells without tills of its own. */
+export const shiftOf = (open: readonly Shift[] | null | undefined, tillId: string | null): Shift | null => open?.find(({ posProfileId }) => (posProfileId ?? null) === tillId) ?? null;
+
+/** Reads the open shifts of a shop anew. */
+export const rereadOpenShifts = (queryClient: QueryClient, shopId: string) => rereadRecord(queryClient, posKeys.shifts(shopId, 'OPEN'), () => readShifts(shopId, 'OPEN'));
+
+/** Reads one shift anew, also once it is closed: then it is no longer among the open ones. */
+export async function rereadShift(queryClient: QueryClient, shopId: string, id: string): Promise<Shift | null> {
+  const open = posKeys.shifts(shopId, 'OPEN');
+  // Its answer can be from before.
+  await queryClient.cancelQueries({ queryKey: open, exact: true });
+  const shift = await rereadRecord(queryClient, posKeys.shift(id), async () => unwrapData<Shift>((await api.get(`/pos/shifts/${id}`)).data));
+  queryClient.setQueryData<Shift[]>(open, (shifts) => shifts?.flatMap((one) => (one.id !== id ? [one] : shift?.status === 'OPEN' ? [shift] : [])));
+  return shift;
+}
+
+type Headers = Record<string, string>;
+/** The steps of a shift, for hooks/use-step. A till has one open shift at most, so the server refuses a second one. */
+export const openShift = async (shopId: string, tillId: string | null, openingCash: number, headers: Headers): Promise<Shift> =>
+  unwrapData<Shift>((await api.post('/pos/shifts', { shopId, ...(tillId ? { posProfileId: tillId } : {}), openingCash }, { headers })).data);
+export const closeShift = async (id: string, count: CountBody, headers: Headers): Promise<Shift> => unwrapData<Shift>((await api.post(`/pos/shifts/${id}/close`, count, { headers })).data);
+
+/** The bills of the till on one day, the newest first. Only with `till-sales` (`useServerCan`): an older server has no such list. */
+export function useTillSales(asked: TillSalesAsked, enabled: boolean) {
+  const params = tillSalesQuery(asked);
+  return usePagedList<TillSale>({ queryKey: [...posKeys.sales(params), 'pages'], path: '/pos/sales', params, sizeParam: 'take', map: toTillSale, rowId: ({ id }) => id, enabled: enabled && !!asked.shopId });
 }
 
 /** `walkIn`: to the shop's walk-in customer even on a till with another default; a sale names the buyer. */
@@ -115,13 +145,21 @@ export function refreshTillPreview(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: ['document-preview', '/pos/sales/preview'] });
 }
 
+/** After a shift was opened or closed: the till, which may need one to sell, and the store day it belongs to. */
+export function useRefreshShifts(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    void refreshTillPreview(queryClient);
+    for (const queryKey of [posKeys.all, closingKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
+}
+
 /** Everything a sale changes. */
 export function useRefreshAfterSale() {
   const queryClient = useQueryClient();
   return () => {
     void refreshTillPreview(queryClient);
-    // 'store-closings': the closing of the day (hooks/use-store-closing, which takes the keys of the till from here).
-    const shown = [posKeys.all, invoiceKeys.all, productKeys.all, paymentKeys.lists(), dashboardKeys.all, ['store-closings'], ['finance-overview'], ['party-finance'], ['statement']];
+    const shown = [posKeys.all, invoiceKeys.all, productKeys.all, paymentKeys.lists(), dashboardKeys.all, closingKeys.all, reportKeys.all, ...MONEY_FIGURES, searchKeys.all];
     for (const queryKey of shown) void queryClient.invalidateQueries({ queryKey });
   };
 }

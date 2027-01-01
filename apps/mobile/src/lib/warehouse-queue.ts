@@ -5,10 +5,11 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
+import { whenConfirmed } from '@/lib/auth/confirmed';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
 import { fetchShops } from '@/hooks/use-shops';
-import { describeError } from '@/lib/errors';
+import { describeError, NotSentError } from '@/lib/errors';
 import { unwrapData } from '@/lib/envelope';
 import { worksOnlyForHr } from '@/lib/hr/who';
 import { inShop } from '@/lib/in-shop';
@@ -70,9 +71,18 @@ export class DocumentRefusedError extends Error {
 
 export const warehouseQueue = new OfflineQueue(AsyncStorage, 'warehouse-intents-v1');
 
+/** What is shown of the queue (hooks/use-queued-documents), by whose it is. */
+export const queuedKeys = {
+  all: ['warehouse-sync'] as const,
+  of: (userId: string | undefined, companyId: string | null | undefined) => [...queuedKeys.all, userId, companyId] as const,
+};
+// It is read from the phone again when something in it has changed, and never by the clock.
+warehouseQueue.onChange(() => void queryClient.invalidateQueries({ queryKey: queuedKeys.all }));
+
 function signedIn() {
   const user = useAuthStore.getState().user;
-  if (!user) throw new Error('Sign in to reconcile warehouse operations');
+  // Nothing leaves the phone without a person, so a row that was next is not marked as one that may have arrived.
+  if (!user) throw new NotSentError('Sign in to reconcile warehouse operations');
   return { user, userId: user.id, companyId: user.companyId ?? 'none' };
 }
 
@@ -119,12 +129,12 @@ class SettingsByShop {
   }
 }
 
-/** The settings that are on the phone for this person, each with the shop it was asked for. */
+/** The settings that are on the phone for this person in this company, each with the shop it was asked for. */
 function keptSettings(user: AuthUser) {
-  const [kind, person] = mobileConfigKey(user, null);
+  const [kind, person, , company] = mobileConfigKey(user, null);
   return queryClient.getQueryCache().findAll({ queryKey: [kind, person] }).flatMap(({ queryKey, state }) => {
     const config = state.data as MobileConfig | undefined;
-    return config ? [{ shopId: typeof queryKey[2] === 'string' ? queryKey[2] : null, readAt: state.dataUpdatedAt, config }] : [];
+    return config && queryKey[3] === company ? [{ shopId: typeof queryKey[2] === 'string' ? queryKey[2] : null, readAt: state.dataUpdatedAt, config }] : [];
   });
 }
 
@@ -151,6 +161,8 @@ async function adoptEarlierRows(userId: string, companyId: string): Promise<void
 const progress = (rows: OfflineOperation[]) => rows.map((row) => `${row.id}:${row.documentId ?? ''}:${row.posted ? 'p' : ''}`).join('|');
 
 export async function syncWarehouseQueue(): Promise<OfflineOperation[]> {
+  // As the app opens, a role from before says nothing about what they may send now.
+  await whenConfirmed();
   const { user, userId, companyId } = signedIn();
   const before = await warehouseQueue.list();
   // Somebody who works only for HR now has no stock pages: what they made before stays here, unsent.
@@ -167,7 +179,7 @@ export async function syncWarehouseQueue(): Promise<OfflineOperation[]> {
   if (earlier) await adoptEarlierRows(userId, companyId);
   const sameSession = () => {
     const now = signedIn();
-    if (now.userId !== userId || now.companyId !== companyId) throw new Error('Session changed');
+    if (now.userId !== userId || now.companyId !== companyId || worksOnlyForHr(now.user)) throw new NotSentError('Session changed');
   };
   const rulesFor = (row: OfflineOperation) => settings.of(rulesShop(row, home));
   const rows = await warehouseQueue.sync(rowsOf(userId, companyId), rulesFor, {

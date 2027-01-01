@@ -4,6 +4,7 @@ import { router, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
 import { ErrorState } from '@/components/ErrorState';
+import { HomeSearch } from '@/components/HomeSearch';
 import { JobButtons } from '@/components/JobButtons';
 import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
 import { StaleNotice } from '@/components/StaleNotice';
@@ -13,6 +14,7 @@ import { canMakeBills } from '@/lib/permissions';
 import { Card, EmptyState, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
 import { useFinanceOverview } from '@/hooks/use-finance-overview';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { countText, isEmpty, isNegative, lateText, overdueRoute, showBooksSetupNote, tileRoute, type Books, type OverdueItem, type Side } from '@/lib/accounting-home';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useAuthStore } from '@/store/authStore';
@@ -20,8 +22,8 @@ import { colors, spacing, typography } from '@/theme';
 
 /**
  * Accounting home (mobile roadmap 2.1, M2): what customers owe, what you owe, cash and bank, and
- * this month's sales and profit, from the server's finance overview. Each card shows only what this
- * person may see; a shop-scoped person's totals cover their shops only (the server decides).
+ * this month's sales and profit, and the value of the stock, from the server's finance overview. Each card shows only what this
+ * person may see. The totals cover all the shops they may see, whichever they work in.
  */
 export default function AccountingHome() {
   const query = useFinanceOverview();
@@ -34,12 +36,15 @@ export default function AccountingHome() {
   const currency = config.data?.regional?.currency ?? 'INR';
   const money = (v: string | null | undefined) => formatMoney(v ?? 0, currency);
   const o = query.data;
+  /** The one shop that the lists behind the cards show. */
+  const { shown: listed } = useListShop();
   const setupNote = (books: Books | null) => showBooksSetupNote(books, !!config.data?.modules.accounting?.usable, role);
 
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Accounting" subtitle={o?.asOf ? `As of ${formatDate(o.asOf)}` : undefined} app="accounting" />
+      <AppBar title="Accounting" subtitle={o?.asOf ? `As of ${formatDate(o.asOf)}` : undefined} app="accounting" hasSearch />
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.refetch(); }} />}>
+        <HomeSearch app="accounting" />
         <JobButtons jobs={jobs} />
         <ApprovalsWaiting />
         {query.isPending ? (
@@ -51,22 +56,30 @@ export default function AccountingHome() {
         ) : (
           <>
             {query.isError ? <StaleNotice onRetry={() => void query.refetch()} /> : null}
-            {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} /> : null}
-            {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} /> : null}
+            {listed ? <Muted>{`These amounts are of all your shops together. The lists show ${listed} only.`}</Muted> : null}
+            {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} opens="customer bills" /> : null}
+            {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} opens="supplier bills" /> : null}
 
             {o.books ? (
-              <>
-                <Card style={styles.card}>
-                  <Muted style={styles.cardTitle}>Cash and bank</Muted>
-                  <Text style={[styles.big, isNegative(o.books.cashAndBank) && styles.negative]}>{money(o.books.cashAndBank)}</Text>
-                </Card>
-                <Card style={styles.card}>
-                  <Muted style={styles.cardTitle}>This month</Muted>
-                  <Row label="Sales" value={money(o.books.incomeMonthToDate)} />
-                  <Row label="Expenses" value={money(o.books.expenseMonthToDate)} />
-                  <Row label={isNegative(o.books.profitMonthToDate) ? 'Loss' : 'Profit'} value={money(o.books.profitMonthToDate)} strong negative={isNegative(o.books.profitMonthToDate)} />
-                </Card>
-              </>
+              <Card style={styles.card}>
+                <Muted style={styles.cardTitle}>Cash and bank</Muted>
+                <Text style={[styles.big, isNegative(o.books.cashAndBank) && styles.negative]}>{money(o.books.cashAndBank)}</Text>
+              </Card>
+            ) : null}
+            {o.stockValue !== null ? (
+              <Card style={styles.card}>
+                <Muted style={styles.cardTitle}>Stock value</Muted>
+                <Text style={[styles.big, isNegative(o.stockValue) && styles.negative]}>{money(o.stockValue)}</Text>
+                <Muted style={styles.small}>What the goods in your shops cost you</Muted>
+              </Card>
+            ) : null}
+            {o.books ? (
+              <Card style={styles.card}>
+                <Muted style={styles.cardTitle}>This month</Muted>
+                <Row label="Sales" value={money(o.books.incomeMonthToDate)} />
+                <Row label="Expenses" value={money(o.books.expenseMonthToDate)} />
+                <Row label={isNegative(o.books.profitMonthToDate) ? 'Loss' : 'Profit'} value={money(o.books.profitMonthToDate)} strong negative={isNegative(o.books.profitMonthToDate)} />
+              </Card>
             ) : setupNote(o.books) ? (
               <Card style={styles.note}>
                 <Ionicons name="information-circle-outline" size={22} color={colors.info} />
@@ -83,7 +96,7 @@ export default function AccountingHome() {
   );
 }
 
-function SideCard({ title, icon, side, money, settledLabel, route }: { title: string; icon: keyof typeof Ionicons.glyphMap; side: Side; money: (v: string | null) => string; settledLabel: string; route: string | null }) {
+function SideCard({ title, icon, side, money, settledLabel, route, opens }: { title: string; icon: keyof typeof Ionicons.glyphMap; side: Side; money: (v: string | null) => string; settledLabel: string; route: string | null; /** The list behind it, as its page is called. */ opens: string }) {
   const body = (
     <Card style={styles.card}>
       <View style={styles.cardHead}>
@@ -99,7 +112,7 @@ function SideCard({ title, icon, side, money, settledLabel, route }: { title: st
     </Card>
   );
   return route ? (
-    <Pressable onPress={() => router.push(route as Href)} accessibilityRole="button" accessibilityLabel={`${title}: ${money(side.open)}. Open customer bills`}>
+    <Pressable onPress={() => router.push(route as Href)} accessibilityRole="button" accessibilityLabel={`${title}: ${money(side.open)}. Open ${opens}`}>
       {body}
     </Pressable>
   ) : (

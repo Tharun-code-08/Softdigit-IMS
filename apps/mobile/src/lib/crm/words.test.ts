@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerText, canDial, choosableStatuses, comesNext, leadFacts, money, sourcesByHand, stageName, statusName, telLink } from './words';
+import { answerText, canDial, choosableStatuses, comesNext, leadFacts, money, shopOfRow, sourcesByHand, stageName, statusName, telLink } from './words';
 import { doc, lead } from './fixtures';
 
 describe('words of the CRM', () => {
@@ -17,6 +17,11 @@ describe('words of the CRM', () => {
 
   it('say that nobody is called back after a no or a wrong number', () => {
     expect([comesNext(null), comesNext('NO_ANSWER'), comesNext('NOT_INTERESTED'), comesNext('WRONG_NUMBER')]).toEqual([true, true, false, false]);
+  });
+
+  it('name the shop of a row for somebody with several, also when it waits for one', () => {
+    const [main, town] = [{ id: 's1', name: 'Main' }, { id: 's2', name: 'Town' }];
+    expect([shopOfRow([main, town], town), shopOfRow([main, town], null), shopOfRow([main], main), shopOfRow([main], null)]).toEqual(['Town', 'No shop yet', '', '']);
   });
 
   it('dial digits only', () => {

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { useScreenOpen } from '@/hooks/use-screen-open';
@@ -7,6 +8,7 @@ import { NotSentError, type Refusal } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
 import { checkStep, isAnswer, nothingToSee, RepeatKeys, settleStep, STEP_OFFLINE, STEP_UNKNOWN, stepKey, type Standing, type StepEnd, type StepRules } from '@/lib/kit/step-rules';
 import { isOnline } from '@/lib/network';
+import { searchKeys } from '@/lib/query-keys';
 import { newSaveKey } from '@/lib/save-key';
 import { idempotencyHeaders } from '@/lib/save-once';
 
@@ -59,7 +61,7 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
   record: T | null | undefined;
   /** Reads the record anew from the server, and puts it on the page (lib/kit/reread). */
   reread: () => Promise<T | null>;
-  /** After each step that was sent: lists and figures are read again. Not the record itself, which `reread` does. */
+  /** After each step that was sent: lists and figures are read again. Not the record itself, which `reread` does, and not the search, which every step has read again. */
   onChanged?: () => unknown;
 }) {
   const [shown, setShown] = useState<Shown>(NOTHING);
@@ -70,6 +72,11 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
   const screenOpen = useScreenOpen();
   const latest = useRef({ reread, onChanged });
   latest.current = { reread, onChanged };
+  const queryClient = useQueryClient();
+  const readOthersAgain = () => {
+    void latest.current.onChanged?.();
+    void queryClient.invalidateQueries({ queryKey: searchKeys.all });
+  };
   const isThere = useRef(true);
   useEffect(() => {
     isThere.current = true;
@@ -135,12 +142,12 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
       } catch (error) {
         const end = await settleStep(error, deps, before);
         // Also after a refusal: an order ships line by line, so a part of it may have gone.
-        void latest.current.onChanged?.();
+        readOthersAgain();
         return await finish(now, step, end, null);
       }
       // The button follows the record, so that one is read before the next tap can come.
       if (!rules.isLast) await latest.current.reread().catch(() => null);
-      void latest.current.onChanged?.();
+      readOthersAgain();
       return await finish(now, step, { end: 'done' }, result);
     } finally {
       isBusy.current = false;
@@ -155,7 +162,7 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
     setShown((now) => ({ ...now, busy: asked.id }));
     try {
       const end = await checkStep({ reread: () => latest.current.reread(), stands: asked.stands }, isOnline);
-      if (end.end === 'done' || end.end === 'other') void latest.current.onChanged?.();
+      if (end.end === 'done' || end.end === 'other') readOthersAgain();
       await asked.settle(end);
     } finally {
       isBusy.current = false;
@@ -173,7 +180,7 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
     const asked = last.current;
     const standing = asked?.id === unknown.id ? asked.stands((record ?? null) as T | null) : 'open';
     if (!asked || standing === 'open') return setShown((now) => (now.unknown === unknown ? { ...now, unknown: null } : now));
-    void latest.current.onChanged?.();
+    readOthersAgain();
     void asked.settle({ end: standing });
     // Once for each step that is settled.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1,22 +1,26 @@
 import { useCallback, useRef, useState } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
+import { useInFront } from '@/hooks/use-in-front';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { afterListEdit, fieldValuesBody, mergeMissing, stillAsked } from '@/lib/assistant-fields';
 import { CARD_WORDS, REVIEW_WORDS } from '@/lib/assistant-words';
-import type { ChatFilter } from '@/lib/chat-list';
+import { readChatPage, type ChatFilter } from '@/lib/chat-list';
 import { pageName, PHOTO_TIMEOUT_MS, photoTurnText, type LocalPhoto, type PhotoStage } from '@/lib/chat-photos';
 import { unwrapData } from '@/lib/envelope';
 import type { ListEdit } from '@/lib/list-draft';
 import { isOnline } from '@/lib/network';
 import {
+  isDraftOver,
   type AssistantDecision,
   type AssistantDraft,
   type AssistantUsage,
   type ChatDetail,
   type ChatPage,
+  type ChatSummary,
   type ChatTurnReply,
   type ReplyFeedback,
   type ReportReason,
@@ -58,11 +62,12 @@ const fetchChats = async () => unwrapData<ChatPage>((await api.get('/assistant/c
 export const fetchOlderMessages = async (chatId: string, before: string) =>
   unwrapData<ChatDetail>((await api.get(`/assistant/chats/${chatId}`, { params: { before } })).data);
 
-/** Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes. */
+/** Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes, while a page that shows it is in front. */
 export function useAssistantStatus() {
   const companyId = useCompanyId();
   return useQuery({
     queryKey: assistantKeys.status(companyId),
+    subscribed: useInFront(),
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
     retry: false,
@@ -75,6 +80,7 @@ export function useAssistantUsage(enabled: boolean) {
   return useQuery({
     queryKey: assistantKeys.usage(companyId),
     enabled,
+    subscribed: useInFront(assistantKeys.usage(companyId)),
     staleTime: 30_000,
     retry: false,
     queryFn: async () => unwrapData<AssistantUsage>((await api.get('/assistant/usage')).data),
@@ -84,25 +90,26 @@ export function useAssistantUsage(enabled: boolean) {
 /** The latest saved chats made in the app or on the website. */
 export function useAssistantChats(enabled: boolean) {
   const companyId = useCompanyId();
-  return useQuery({ queryKey: assistantKeys.chats(companyId), enabled, staleTime: 30_000, queryFn: fetchChats });
+  return useQuery({ queryKey: assistantKeys.chats(companyId), enabled, subscribed: useInFront(assistantKeys.chats(companyId)), staleTime: 30_000, queryFn: fetchChats });
 }
 
-/** Every saved chat, 30 at a time, with the search and the filter done by the server. */
-export function useChatList(source: ChatFilter, search: string, enabled: boolean) {
+/** Every saved chat, with the search and the filter done by the server, which also says how many come at a time. */
+export function useChatList(source: ChatFilter, search = '') {
   const companyId = useCompanyId();
-  const q = search.trim().slice(0, 100);
-  return useInfiniteQuery({
-    queryKey: [...assistantKeys.chats(companyId), 'list', source, q] as const,
-    enabled,
+  return usePagedList<ChatSummary>({
+    queryKey: [...assistantKeys.chats(companyId), 'list', source, search],
+    path: '/assistant/chats',
+    params: { source, q: search },
+    sizeParam: null,
+    map: (raw) => raw as ChatSummary,
+    read: readChatPage,
+    rowId: (chat) => chat.id,
     staleTime: 0,
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam }) => {
-      const params = { source, ...(q ? { q } : {}), ...(pageParam ? { cursor: pageParam } : {}) };
-      return unwrapData<ChatPage>((await api.get('/assistant/chats', { params })).data);
-    },
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
+
+/** The name of a chat as it is now. */
+export const readChatTitle = async (chatId: string): Promise<string> => (await fetchChat(chatId)).chat.title;
 
 export function useRenameChat() {
   const qc = useQueryClient();
@@ -144,12 +151,14 @@ export function useContinueChat() {
   });
 }
 
-/** One saved chat; looked at again every few seconds while a question is being answered or a draft is being saved. */
+/** One saved chat; looked at again every few seconds while a question is being answered or a draft is being saved, as long as a page that shows it is in front. */
 export function useAssistantChat(chatId: string | null, enabled: boolean) {
   const companyId = useCompanyId();
   return useQuery({
     queryKey: assistantKeys.chat(companyId, chatId),
     enabled: enabled && !!chatId,
+    // Without its key, as it is always read anew in front, and must not go on asking behind another page.
+    subscribed: useInFront(),
     staleTime: 0,
     // A chat deleted elsewhere is not asked for again.
     retry: (count, err: unknown) => (err as { response?: { status?: number } } | null)?.response?.status !== 404 && count < 2,
@@ -298,6 +307,7 @@ export function usePhotoStage(clientKey: string | null) {
   return useQuery({
     queryKey: ['assistant', 'photo-stage', clientKey],
     enabled: !!clientKey,
+    subscribed: useInFront(),
     refetchInterval: 2_500,
     retry: false,
     gcTime: 0,
@@ -398,7 +408,7 @@ export function useDecideDraft() {
       store.setNote(draftId, waiting || untold ? decision.reply : null);
 
       const key = assistantKeys.chat(currentCompanyId(), chatId);
-      const over = decision.status === 'COMPLETED' || decision.status === 'CANCELLED';
+      const over = isDraftOver(decision);
       qc.setQueryData<ChatDetail>(key, (old) => {
         if (!old) return old;
         // With no line in the chat (a WhatsApp chat), the answer itself is shown.

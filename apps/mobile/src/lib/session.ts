@@ -1,12 +1,11 @@
-import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce } from '@/api/client';
+import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce, withRenewalToken } from '@/api/client';
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { clearLocalSession, clearWorkspaceChat } from '@/lib/session-cleanup';
+import { clearLocalSession, moveToCompany } from '@/lib/session-cleanup';
 import { useAccessStore } from '@/store/accessStore';
 import { clearEmailHint, cleanUpLegacySignIn } from '@/lib/auth/legacy-cleanup';
 import { initAppLock } from '@/lib/auth/app-lock';
 import { useLockStore } from '@/store/lockStore';
-import { clearQueryCache } from '@/lib/query-client';
 import { unregisterCurrentDevice } from '@/lib/device-info';
 import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
 import { deviceTokenHeaders, setDeviceToken } from '@/lib/auth/device-token';
@@ -27,9 +26,8 @@ export type { MfaChallenge } from '@/lib/mfa';
 let bootstrapPromise: Promise<void> | null = null;
 
 /**
- * Restores the stored session at app start. Safe to call more than once: a
- * remount of the root layout joins the run already in progress instead of
- * starting a second refresh with the same (single-use) refresh token.
+ * Opens the app with the sign-in that the phone has kept. Safe to call more than once: a remount of the root layout joins the run that is
+ * already in progress.
  */
 export function bootstrapSession(): Promise<void> {
   if (!bootstrapPromise) {
@@ -40,44 +38,69 @@ export function bootstrapSession(): Promise<void> {
   return bootstrapPromise;
 }
 
+/** As long as this what is decided only once waits to hear who the person is now. */
+export const CONFIRM_WITHIN_MS = 5_000;
+
+/** The sign-in that the phone has kept, or null when nobody is signed in, or it cannot be read. */
+async function readSaved(): Promise<{ accessToken: string; refreshToken: string; user: AuthUser } | null> {
+  const { accessToken, refreshToken, userJson } = await loadSession().catch(() => ({ accessToken: null, refreshToken: null, userJson: null }));
+  if (!accessToken || !refreshToken || !userJson) return null;
+  try {
+    const user = JSON.parse(userJson) as AuthUser | null;
+    if (typeof user?.id === 'string') return { accessToken, refreshToken, user };
+  } catch {
+    // Not readable: as if nobody was signed in.
+  }
+  await clearSession();
+  return null;
+}
+
+/**
+ * What runs when, as the app opens:
+ * 1. What an earlier version has left behind goes, and the app lock is set. Nothing is shown before, and the renewal tells the server of the lock.
+ * 2. The saved sign-in is read, with the shop that they work in. The app opens with it at once, and the lock lies over it.
+ * 3. Beside that the sign-in is renewed. It starts before anything else can ask, so a request whose token has run out waits for it in
+ *    the request client, and no page does.
+ * 4. Until the renewal has ended, or for 5 seconds, `isUnconfirmed` says that they are only known from the phone. What is decided only once waits
+ *    for that (lib/auth/confirmed): the page to open for a set-up step, a tapped notification, documents that were queued.
+ * 5. The answer names the person as they are now. A set-up step, a staff login or HR alone lead on from every page by themselves, and
+ *    another company takes everything of the one before away first (api/client).
+ * 6. Refused: signed out there, with the reason. No answer: the app goes on with what it has, and the next request tries again.
+ */
 async function runBootstrap(): Promise<void> {
   // Once per install: the saved password of the old biometric sign-in and "remember me".
   await cleanUpLegacySignIn();
-  // Before the first refresh: it tells the server whether this phone can lock (X-App-Lock).
   await initAppLock();
-  const { accessToken, refreshToken, userJson } = await loadSession();
-  if (!accessToken || !refreshToken || !userJson) {
+  // The root was drawn again in the same run of the app. What is in the memory is newer than what the phone has kept: with an older
+  // renewal token the server would end every sign-in of the person.
+  if (!useAuthStore.getState().initialized) {
+    const saved = await readSaved();
+    if (saved) {
+      await loadWorkingShop(saved.user);
+      applyAccessToken(saved.accessToken);
+      useAuthStore.getState().openSaved(saved.accessToken, saved.refreshToken, saved.user);
+    }
+  }
+  if (!useAuthStore.getState().accessToken) {
     // Nobody signed in: nothing to lock.
     useLockStore.getState().unlock();
     useAuthStore.getState().setInitialized(true);
     return;
   }
-  let user: AuthUser;
-  try {
-    user = JSON.parse(userJson) as AuthUser;
-  } catch {
-    await clearSession();
-    useAuthStore.getState().setInitialized(true);
-    return;
-  }
-  await loadWorkingShop(user);
-  useAuthStore.getState().setSession(accessToken, refreshToken, user);
-  applyAccessToken(accessToken);
-  try {
-    // Stores and persists the rotated tokens itself.
-    await refreshSessionOnce();
-  } catch (err) {
-    // Offline or a server error keeps the stored session; only a rejected
-    // refresh token signs the user out.
-    const status = (err as { response?: { status?: number } }).response?.status;
-    if (status === 401 || status === 403) {
-      applyAccessToken(null);
-      await clearLocalSession();
-      // Nobody is signed in any more: nothing to lock (the sign-in screen opens unlocked).
-      useLockStore.getState().unlock();
-    }
-  }
-  useAuthStore.getState().setInitialized(true);
+  renewBeside();
+}
+
+function renewBeside(): void {
+  const confirm = () => useAuthStore.getState().confirm();
+  const late = setTimeout(confirm, CONFIRM_WITHIN_MS);
+  void refreshSessionOnce()
+    .catch(() => null)
+    .then(() => {
+      clearTimeout(late);
+      // Refused, so nobody is signed in any more: nothing to lock (the sign-in screen opens unlocked).
+      if (!useAuthStore.getState().accessToken) useLockStore.getState().unlock();
+      confirm();
+    });
 }
 
 export type LoginResult = { status: 'signed-in' } | { status: 'mfa-required'; challenge: MfaChallenge };
@@ -85,22 +108,24 @@ export type PhoneSignInResult = LoginResult | { status: 'email-code'; step: Emai
 
 /**
  * `fresh`: a new sign-in (the phone then settles which workspace to open, P7); false when the
- * session only moved to another workspace (switching, joining by invitation).
+ * session only moved to another workspace (switching, joining by invitation). Either way nothing
+ * of the person or the workspace before is left in the memory when the pages appear.
  */
 async function storeSignedInSession(payload: unknown, options: { fresh?: boolean } = {}): Promise<void> {
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
-  await loadWorkingShop(auth.user);
-  useWorkspaceChoice.getState().setPending(options.fresh !== false);
-  // A new sign-in opens behind the phone's own unlock (where the app lock is on), set before the
-  // session appears so that nothing shows first. Moving workspace leaves the lock as it is.
-  if (options.fresh !== false) useLockStore.getState().signedIn();
-  useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
+  await moveToCompany(auth.user, () => {
+    useWorkspaceChoice.getState().setPending(options.fresh !== false);
+    // A new sign-in opens behind the phone's own unlock (where the app lock is on), set before the
+    // session appears so that nothing shows first. Moving workspace leaves the lock as it is.
+    if (options.fresh !== false) useLockStore.getState().signedIn();
+    applyAccessToken(auth.accessToken);
+    useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
+  });
   useAccessStore.getState().setSignedOutReason(null);
   // The server remembers this phone after a full sign-in (number sign-ins skip the email code).
   const deviceToken = extractDeviceToken(payload);
   if (deviceToken) await setDeviceToken(deviceToken);
-  applyAccessToken(auth.accessToken);
   await saveSession(auth.accessToken, auth.refreshToken, JSON.stringify(auth.user));
   // Right after a full sign-in this phone may register its step-up key without a code (P10). Not
   // while a set-up step is pending: the server only allows set-up then; the two-step set-up
@@ -327,12 +352,10 @@ export async function googleLinkStart(returnUrl: string): Promise<{ beginUrl: st
 export async function switchWorkspace(companyId: string): Promise<void> {
   const { user, refreshToken } = useAuthStore.getState();
   if (!user || !refreshToken) throw new Error('Sign in again to switch workspaces.');
-  const res = await api.post('/auth/mobile/workspaces/switch', { companyId, refreshToken });
-  await clearQueryCache();
-  clearWorkspaceChat();
-  // "Plan ended" was about the company being left.
-  useAccessStore.getState().dismissReadOnly();
-  await storeSignedInSession(res.data, { fresh: false });
+  await withRenewalToken(async (renewalToken) => {
+    const res = await api.post('/auth/mobile/workspaces/switch', { companyId, refreshToken: renewalToken });
+    await storeSignedInSession(res.data, { fresh: false });
+  });
   // The next sign-in on this phone opens this one (P7).
   await setPhoneWorkspace(user.id, companyId);
 }
@@ -367,11 +390,10 @@ export async function acceptInvite(token: string, name: string, password: string
 export async function joinInvite(token: string): Promise<void> {
   const { user, refreshToken } = useAuthStore.getState();
   if (!user || !refreshToken) throw new Error('Sign in again to join.');
-  const res = await api.post('/auth/mobile/invite/join', { token, refreshToken });
-  await clearQueryCache();
-  clearWorkspaceChat();
-  useAccessStore.getState().dismissReadOnly();
-  await storeSignedInSession(res.data, { fresh: false });
+  await withRenewalToken(async (renewalToken) => {
+    const res = await api.post('/auth/mobile/invite/join', { token, refreshToken: renewalToken });
+    await storeSignedInSession(res.data, { fresh: false });
+  });
   await setPhoneWorkspace(user.id, useAuthStore.getState().user?.companyId);
 }
 

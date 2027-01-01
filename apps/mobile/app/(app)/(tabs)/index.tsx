@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,50 +6,47 @@ import { getWebOrigin } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { useUnsentCount } from '@/hooks/use-queued-documents';
-import { useShops } from '@/hooks/use-shops';
 import { hasPermission } from '@/lib/permissions';
 import { AppBar } from '@/components/AppBar';
+import { HomeSearch } from '@/components/HomeSearch';
 import { ListGroup } from '@/components/ListGroup';
-import { SelectSheet } from '@/components/SelectSheet';
-import { Badge, Button, IconCircle, ListRow, Screen, type Tone } from '@/components/ui';
+import { Badge, Button, IconCircle, ListRow, Muted, Screen, type Tone } from '@/components/ui';
 import { ErrorState } from '@/components/ErrorState';
+import { Locked } from '@/components/kit/Parts';
 import { JobButtons } from '@/components/JobButtons';
 import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
-import { useLinkFilter } from '@/hooks/use-apps';
+import { useLinkFilter, useSectionLinks } from '@/hooks/use-apps';
 import { INVENTORY_JOBS } from '@/lib/home-jobs';
-import { ColumnChart, DonutChart, HBarChart } from '@/components/charts';
-import { StatusBadge } from '@/components/StatusBadge';
+import { ColumnChart, DonutChart } from '@/components/charts';
 import { recentActivity } from '@/lib/activity';
 import { colors, radius, spacing, typography } from '@/theme';
 
-type Attention = { key: string; icon: keyof typeof Ionicons.glyphMap; tone: Tone; title: string; detail: string; badge: string; route: Href };
+type Attention = { key: string; icon: keyof typeof Ionicons.glyphMap; tone: Tone; title: string; detail: string; badge: string; route: Href | undefined };
 
 function greeting(now = new Date()): string {
   const h = now.getHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-/** Whole rupees with Indian grouping, for compact figures. */
-const rupees = (v: number) => `₹${Math.round(v).toLocaleString('en-IN')}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export default function HomeScreen() {
   const user = useAuthStore((s) => s.user);
   const readOnly = useReadOnlyPlan();
-  const [shopId, setShopId] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const shops = useShops();
-  const query = useDashboard(shopId);
+  const query = useDashboard();
   const canViewReports = hasPermission(user, 'report:view');
-  const data = query.data;
+  const data = query.refused ? undefined : query.data;
   const visibleLink = useLinkFilter();
   const jobs = INVENTORY_JOBS.filter(visibleLink);
   const unsent = useUnsentCount();
   const refreshApprovals = useRefreshApprovalsWaiting();
   const activity = useMemo(() => recentActivity(data, 5), [data]);
-  const activeShops = (shops.data ?? []).filter((s) => s.isActive);
-  const shopLabel = shopId ? activeShops.find((s) => s.id === shopId)?.shopName ?? 'Warehouse' : 'All warehouses';
+  const { across } = useShopScope();
+  // The bar on top says "All shops" then, and the figures are those of one.
+  const figuresOf = across ? query.shopName : undefined;
+  const ordersToReceive = useSectionLinks('inventory', 'procurement').some(({ id }) => id === 'purchase-orders') ? ('/purchase-orders?status=CONFIRMED' as Href) : undefined;
 
   // Only what actually needs action; zero counts are not shown.
   const attention: Attention[] = data
@@ -70,7 +67,7 @@ export default function HomeScreen() {
           title: 'Orders to receive',
           detail: `${plural(data.pendingPO, 'confirmed purchase order')}`,
           badge: plural(data.pendingPO, 'order'),
-          route: '/purchase-orders',
+          route: ordersToReceive,
         },
         data.pendingGR > 0 && {
           key: 'gr',
@@ -79,7 +76,7 @@ export default function HomeScreen() {
           title: 'Draft receipts',
           detail: `${plural(data.pendingGR, 'receipt')} waiting to be posted`,
           badge: plural(data.pendingGR, 'draft'),
-          route: '/goods-receipts',
+          route: '/goods-receipts?status=DRAFT',
         },
         data.pendingSO > 0 && {
           key: 'so',
@@ -88,7 +85,7 @@ export default function HomeScreen() {
           title: 'Open sales orders',
           detail: `${plural(data.pendingSO, 'order')} to fulfil`,
           badge: plural(data.pendingSO, 'order'),
-          route: '/sales-orders',
+          route: '/sales-orders?status=CONFIRMED',
         },
       ].filter(Boolean) as Attention[])
     : [];
@@ -99,20 +96,12 @@ export default function HomeScreen() {
 
   return (
     <Screen style={styles.screen}>
-      <AppBar title={greeting()} shopChoice={{ id: shopId, onPress: () => setPickerOpen(true) }} />
+      <AppBar title={greeting()} hasSearch />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.onRefresh(); }} tintColor={colors.primary} />}
       >
-        <Pressable
-          onPress={() => router.push('/search' as Href)}
-          style={({ pressed }) => [styles.search, pressed && styles.searchPressed]}
-          accessibilityRole="search"
-          accessibilityLabel="Search products, customers, suppliers and documents"
-        >
-          <Ionicons name="search" size={18} color={colors.muted} />
-          <Text style={styles.searchText}>Search products, customers, suppliers…</Text>
-        </Pressable>
+        <HomeSearch app="inventory" />
 
         <JobButtons jobs={jobs} />
 
@@ -129,8 +118,13 @@ export default function HomeScreen() {
           </ListGroup>
         ) : null}
 
+        {canViewReports && figuresOf && !query.refused ? <Muted style={styles.figuresOf}>{`The figures are of ${figuresOf}.`}</Muted> : null}
         {canViewReports ? (
-          query.isError && !data ? (
+          query.refused ? (
+            <View style={styles.figuresOf}>
+              <Locked>{figuresOf ? `${figuresOf}: ${query.refused}` : query.refused}</Locked>
+            </View>
+          ) : query.isError && !data ? (
             <ErrorState message="Could not load the dashboard." onRetry={() => void query.refetch()} />
           ) : !data ? (
             <View style={styles.kpiGrid}>
@@ -140,10 +134,10 @@ export default function HomeScreen() {
             </View>
           ) : (
             <View style={styles.kpiGrid}>
-              <Kpi label="Stock value" value={rupees(data.totalStockValue)} hint={shopLabel} />
               <Kpi label="Products" value={String(data.totalProducts)} hint={plural(data.totalWarehouses, 'storage location')} />
               <Kpi label="Goods issued" value={String(issuedNow)} hint={trend(months.map((m) => m.issues))} onPress={() => router.push('/goods-issues' as Href)} />
               <Kpi label="Goods received" value={String(receivedNow)} hint={trend(months.map((m) => m.receipts))} onPress={() => router.push('/goods-receipts' as Href)} />
+              <Kpi label="Orders to receive" value={String(data.pendingPO)} hint="Not fully received" onPress={ordersToReceive ? () => router.push(ordersToReceive) : undefined} />
             </View>
           )
         ) : null}
@@ -189,7 +183,7 @@ export default function HomeScreen() {
                     title={a.title}
                     subtitle={a.detail}
                     right={<Badge label={a.badge} tone={a.tone} />}
-                    onPress={() => router.push(a.route)}
+                    onPress={a.route ? () => router.push(a.route as Href) : undefined}
                   />
                 ))
               )}
@@ -204,19 +198,6 @@ export default function HomeScreen() {
                   segments={data.categoryBreakdown.map((c) => ({ label: c.category, value: c.count }))}
                   centerLabel="Products"
                   centerValue={String(data.totalProducts)}
-                />
-              </Section>
-            ) : null}
-
-            {data.topProducts.length > 0 ? (
-              <Section title="Top stock value">
-                <HBarChart
-                  items={data.topProducts.slice(0, 5).map((p) => ({
-                    label: p.productCode,
-                    sublabel: `${p.currentStock} in stock`,
-                    value: p.stockValue,
-                  }))}
-                  format={rupees}
                 />
               </Section>
             ) : null}
@@ -245,7 +226,7 @@ export default function HomeScreen() {
                       left={<IconCircle name={a.icon} tone="default" size={36} />}
                       title={a.title}
                       subtitle={a.subtitle}
-                      right={<StatusBadge status={a.status} />}
+                      right={<Badge {...a.status} />}
                     />
                   </Link>
                 ))}
@@ -254,18 +235,6 @@ export default function HomeScreen() {
           </>
         ) : null}
       </ScrollView>
-
-      <SelectSheet
-        visible={pickerOpen}
-        title="Show figures for"
-        value={shopId}
-        options={[
-          { value: '', label: 'All warehouses' },
-          ...activeShops.map((s) => ({ value: s.id, label: s.shopName, description: s.shopNumber })),
-        ]}
-        onSelect={setShopId}
-        onClose={() => setPickerOpen(false)}
-      />
     </Screen>
   );
 }
@@ -323,20 +292,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const styles = StyleSheet.create({
   screen: { padding: 0 },
   content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
-  search: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: 44,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-    paddingHorizontal: spacing.md,
-    marginBottom: spacing.base,
-  },
-  searchPressed: { backgroundColor: colors.pressed },
-  searchText: { flex: 1, fontSize: typography.size.base, color: colors.muted },
+  figuresOf: { marginBottom: spacing.sm },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginBottom: spacing.base },
   kpi: {
     flexBasis: '47%',

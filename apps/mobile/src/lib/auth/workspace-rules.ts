@@ -46,7 +46,7 @@ export function roleLabel(role: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Documents still waiting on this phone, counted by the workspace they were made in. */
+/** What still waits on this phone, documents and what was done in the CRM, counted by the workspace it was made in. */
 export function waitingByCompany(rows: ReadonlyArray<{ owner: string; state: string; companyId?: string }>, userId: string): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const row of rows) {

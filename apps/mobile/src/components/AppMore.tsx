@@ -10,6 +10,7 @@ import { useHrWaiting } from '@/hooks/use-hr-waiting';
 import { useSupportUnread } from '@/hooks/use-support';
 import { useAssistantStatus } from '@/hooks/use-assistant';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { waitingWords } from '@/lib/hr/approval-counts';
 import { countLabel } from '@/lib/notification-rules';
 import { badgeText } from '@/lib/support-chat';
@@ -27,6 +28,9 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const visible = useLinkFilter();
   const others = useOtherApps(app);
   const focused = useIsFocused();
+  // Whoever may work in several shops is told which one is theirs, as the bar on top says which one they work in.
+  const { shops } = useShopScope();
+  const ownShop = user?.shop ? (shops.length > 1 ? `Home shop: ${user.shop.shopName}` : user.shop.shopName) : null;
   // Shown only where the workspace has support chat on; the badge is the server's unread count, shared with the web.
   const support = useSupportUnread();
   const supportBadge = badgeText(support.data);
@@ -52,7 +56,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
               </View>
             }
             title={user?.name ?? 'Account'}
-            subtitle={[user?.role ? humanizeCode(user.role) : null, user?.shop?.shopName].filter(Boolean).join(' · ')}
+            subtitle={[user?.role ? humanizeCode(user.role) : null, ownShop].filter(Boolean).join(' · ')}
             onPress={() => router.push('/settings' as Href)}
           />
         </ListGroup>

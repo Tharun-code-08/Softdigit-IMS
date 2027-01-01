@@ -9,7 +9,7 @@ import { Screen } from '@/components/ui';
 import { useListAddress } from '@/hooks/use-list-address';
 import { usePaymentList } from '@/hooks/use-payments';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { rangeText } from '@/lib/day-range';
 import { formatDate, formatMoney } from '@/lib/format';
 import { DAY, ID } from '@/lib/kit/address';
@@ -33,12 +33,10 @@ export function PaymentList({ side }: { side: PaymentSide }) {
   const { path, about, search: placeholder, party: onePart, empty } = WORDS[side];
   // An older server knows no filter here, and does not say who paid: the bill stands in place of that.
   const canFilter = useServerCan('document-search');
-  const { listShopId, shops, across } = useShopScope();
+  const shop = useListShop(canFilter);
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', from: DAY, to: DAY, party: ID });
-  const list = usePaymentList(side, { shopId: listShopId, partyId: asked.party, search: asked.search, from: asked.from, to: asked.to });
+  const list = usePaymentList(side, { shopId: shop.shopId, partyId: asked.party, search: asked.search, from: asked.from, to: asked.to });
   const [isFiltering, setFiltering] = useState(false);
-  /** The rows of this list do not name their shop. */
-  const shopOf = (shopId: string) => (across && shops.length > 1 ? shops.find(({ id }) => id === shopId)?.shopName : undefined);
   const party = asked.party ? (list.rows[0]?.party?.name ?? onePart) : undefined;
 
   return (
@@ -51,14 +49,14 @@ export function PaymentList({ side }: { side: PaymentSide }) {
           search={canFilter ? { value: asked.search, placeholder, onSearch: (search) => change({ search }) } : undefined}
           empty={empty}
           add={null}
-          shown={canFilter ? [party, rangeText(asked)].filter(Boolean).join(' · ') : undefined}
+          shown={canFilter ? [party, shop.shown, rangeText(asked)].filter(Boolean).join(' · ') : undefined}
           isFiltered={canFilter && isFiltered}
           onShowAll={showAll}
           onFilter={canFilter ? () => setFiltering(true) : undefined}
           renderItem={({ id, number, party: who, bill, date, amount, currency, method, shopId, reversedAt }) => (
             <OpenCard
               title={[number, who?.name || bill?.number].filter(Boolean).join(' · ')}
-              about={[formatDate(date), formatMoney(amount, currency), method ? methodLabel(method) : null, shopOf(shopId)].filter(Boolean).join(' · ')}
+              about={[formatDate(date), formatMoney(amount, currency), method ? methodLabel(method) : null, shop.nameOf(shopId)].filter(Boolean).join(' · ')}
               statuses={reversedAt ? [documentStatus('payment', 'REVERSED')] : []}
               hint="Opens the payment"
               onPress={() => router.push(`${path}/${id}` as Href)}

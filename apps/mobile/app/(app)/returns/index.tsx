@@ -8,7 +8,7 @@ import { useCustomerReturnList } from '@/hooks/use-customer-returns';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { documentStatus } from '@/lib/kit/document-status';
 import { hasPermission } from '@/lib/permissions';
@@ -20,11 +20,9 @@ export default function CustomerReturnsScreen() {
   const isReadOnly = useReadOnlyPlan();
   const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
   const canSearch = useServerCan('document-search');
-  const { shops, listShopId, across } = useShopScope();
+  const shop = useListShop(canSearch);
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
-  const list = useCustomerReturnList({ shopId: listShopId, search: asked.search });
-  /** The rows of this list do not name their shop. */
-  const shopOf = (shopId: string) => (across && shops.length > 1 ? shops.find(({ id }) => id === shopId)?.shopName : undefined);
+  const list = useCustomerReturnList({ shopId: shop.shopId, search: asked.search });
 
   return (
     <PermissionGate permission="shop:read">
@@ -36,12 +34,13 @@ export default function CustomerReturnsScreen() {
           search={canSearch ? { value: asked.search, placeholder: 'Search by number, customer or bill', onSearch: (search) => change({ search }) } : undefined}
           empty={{ icon: 'return-down-back-outline', title: 'No customer returns yet', message: 'A return starts from the bill the goods were sold on. It puts them back into stock and gives the customer credit.' }}
           add={canCreate ? { label: 'New return', onPress: () => router.push('/returns/new' as Href) } : null}
+          shown={shop.shown}
           isFiltered={canSearch && isFiltered}
           onShowAll={showAll}
           renderItem={({ id, returnNumber, returnDate, totalValue, status, customer, reason, shopId }) => (
             <OpenCard
               title={`${returnNumber} · ${customer?.customerName ?? 'Customer'}`}
-              about={[formatDate(returnDate), formatCurrency(totalValue), shopOf(shopId), reason].filter(Boolean).join(' · ')}
+              about={[formatDate(returnDate), formatCurrency(totalValue), shop.nameOf(shopId), reason].filter(Boolean).join(' · ')}
               statuses={[documentStatus('customer-return', status)]}
               hint="Opens the return"
               onPress={() => router.push(`/returns/${id}` as Href)}

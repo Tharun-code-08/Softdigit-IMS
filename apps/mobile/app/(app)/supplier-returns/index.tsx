@@ -7,7 +7,7 @@ import { Screen } from '@/components/ui';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
-import { useShopScope } from '@/hooks/use-shop-scope';
+import { useListShop } from '@/hooks/use-shop-scope';
 import { useSupplierReturnList } from '@/hooks/use-supplier-returns';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { documentStatus } from '@/lib/kit/document-status';
@@ -20,9 +20,9 @@ export default function SupplierReturnsScreen() {
   const isReadOnly = useReadOnlyPlan();
   const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
   const canSearch = useServerCan('document-search');
-  const { shops, listShopId } = useShopScope();
+  const shop = useListShop(canSearch);
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
-  const list = useSupplierReturnList({ shopId: listShopId, search: canSearch ? asked.search : undefined });
+  const list = useSupplierReturnList({ shopId: shop.shopId, search: canSearch ? asked.search : undefined });
 
   return (
     <PermissionGate permission="shop:read">
@@ -34,12 +34,13 @@ export default function SupplierReturnsScreen() {
           search={canSearch ? { value: asked.search, placeholder: 'Search by number, supplier or receipt', onSearch: (search) => change({ search }) } : undefined}
           empty={{ icon: 'arrow-undo-outline', title: 'No supplier returns yet', message: 'Goods go back to a supplier from the goods receipt that brought them in.' }}
           add={canCreate ? { label: 'New return', onPress: () => router.push('/supplier-returns/new' as Href) } : null}
+          shown={shop.shown}
           isFiltered={isFiltered}
           onShowAll={showAll}
-          renderItem={({ id, returnNumber, returnDate, totalValue, status, supplier, goodsReceipt, shop }) => (
+          renderItem={({ id, returnNumber, returnDate, totalValue, status, supplier, goodsReceipt, shopId, shop: from }) => (
             <OpenCard
               title={`${returnNumber} · ${supplier?.supplierName ?? 'Supplier'}`}
-              about={[formatDate(returnDate), formatCurrency(totalValue), goodsReceipt?.grNumber, shops.length > 1 ? shop?.shopName : null].filter(Boolean).join(' · ')}
+              about={[formatDate(returnDate), formatCurrency(totalValue), goodsReceipt?.grNumber, shop.nameOf(shopId, from?.shopName)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('supplier-return', status)]}
               hint="Opens the return"
               onPress={() => router.push(`/supplier-returns/${id}` as Href)}

@@ -46,6 +46,27 @@ describe('saved products', () => {
     expect(searchSavedProducts(client, '', { limit: 2 })).toHaveLength(2);
   });
 
+  it('knows the stock only from the list of that shop, or from one of all shops', () => {
+    const client = new QueryClient();
+    const tea = product('TEA-001', 'Ceylon Tea 500g');
+    client.setQueryData(['products', 'list', { shopId: 'main' }, 'pages'], { pages: [page([{ ...tea, stockByShop: { main: 7 }, totalStock: 7, currentStock: 7 }])], pageParams: [null] });
+    const stockIn = (shopId?: string) => savedProducts(client, shopId).map(({ stockByShop, totalStock, currentStock }) => [stockByShop, totalStock, currentStock]);
+    expect(stockIn('main')).toEqual([[{ main: 7 }, 7, 7]]);
+    expect([stockIn('town'), stockIn()]).toEqual([[[undefined, undefined, undefined]], [[undefined, undefined, undefined]]]);
+    // That of all shops says it for each of them, and comes first.
+    client.setQueryData(['products', 'list', {}, 'pages'], { pages: [page([{ ...tea, stockByShop: { main: 7, town: 2 }, totalStock: 9 }])], pageParams: [null] });
+    expect([stockIn('town')[0][0], stockIn()[0][1]]).toEqual([{ main: 7, town: 2 }, 9]);
+  });
+
+  it('takes the latest answer about a product, whichever was there first', () => {
+    const client = new QueryClient();
+    const at = (search: string, totalStock: number, updatedAt: number) => client.setQueryData(['products', 'list', { search }], page([{ ...product('TEA-001', 'Ceylon Tea 500g'), totalStock }]), { updatedAt });
+    at('te', 25, 10);
+    at('tea', 4, 20);
+    at('ceylon', 30, 5);
+    expect(savedProducts(client).map(({ totalStock }) => totalStock)).toEqual([4]);
+  });
+
   it('finds a product by exact code, case-insensitive', () => {
     const client = clientWithSavedLists();
     expect(findSavedProductByCode(client, ' tea-001 ')?.id).toBe('id-TEA-001');
