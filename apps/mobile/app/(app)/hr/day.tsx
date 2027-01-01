@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { HrAnswersOnly } from '@/components/hr/HrAnswersOnly';
+import { HrAttendanceOnly } from '@/components/hr/HrAttendanceOnly';
 import { HrDay } from '@/components/hr/HrDay';
 import { EmptyState } from '@/components/ui';
 import { anyDayIn, companyToday } from '@/lib/hr/clock';
@@ -9,8 +9,8 @@ export default function HrDayScreen() {
   const { person, date } = useLocalSearchParams<{ person?: string; date?: string }>();
   const day = anyDayIn(date, companyToday());
   return (
-    <HrAnswersOnly>
-      {person ? <HrDay key={`${person} ${day}`} employeeId={person} date={day} /> : <EmptyState icon="calendar-outline" message="This link does not name a person. Open the day from Approvals." />}
-    </HrAnswersOnly>
+    <HrAttendanceOnly>
+      {person ? <HrDay key={`${person} ${day}`} employeeId={person} date={day} /> : <EmptyState icon="calendar-outline" message="This link does not name a person. Open the day from Attendance." />}
+    </HrAttendanceOnly>
   );
 }

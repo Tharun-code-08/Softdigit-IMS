@@ -1,4 +1,4 @@
-import type { Day, DayLeave, MonthDay, Person, PersonDay, Punch, ResultLine } from '@/lib/hr/attendance-types';
+import type { Day, DayLeave, DayPlace, MonthDay, MonthRow, Person, PersonDay, PlacedRow, Punch, ResultLine } from '@/lib/hr/attendance-types';
 
 /** Made-up days for the tests. The company is in India: 09:00 there is 03:30 in UTC. */
 export const at = (time: string, date = '2026-12-23') => new Date(`${date}T${time}:00+05:30`).toISOString();
@@ -25,9 +25,22 @@ export const onLeave = (patch: Partial<DayLeave> = {}): DayLeave => ({ requestId
 export const asha: Person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: main };
 export const ravi: Person = { employeeId: 'e2', name: 'Ravi', employeeCode: 'EMP-2', designation: null, shop: null };
 
+/** `place` comes from the server, which works it out from the day. */
+export const placedRow = (person: Person, one: Day, place: DayPlace | null = 'IN', waiting = one.waitingForHr): PlacedRow => ({ ...person, day: one, waiting, place });
+
 export const personDay = (one: Day, patch: Partial<PersonDay> = {}): PersonDay => ({ ...asha, day: one, waiting: one.waitingForHr, request: null, forgottenThisMonth: 0, canChange: true, isOwn: false, mayOpenPhotos: true, seen: 'as-seen', extra: null, ...patch });
 
 export const monthDay = (patch: Partial<MonthDay> = {}): MonthDay => ({
   date: '2026-12-23', state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', holiday: null, checkIn: at('08:58'), checkOut: at('18:04'), closedAt: null, lateMinutes: 0, workedMinutes: 486, waiting: false, corrected: false, ...patch,
 });
+/** A whole month, with some of its days in another way. The days after `today` are still to come. */
+export function monthRow(person: Person, month: string, days: Record<number, Partial<MonthDay>> = {}, today = '2026-12-23'): MonthRow {
+  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  const all = Array.from({ length: last }, (_, index) => {
+    const date = `${month}-${String(index + 1).padStart(2, '0')}`;
+    const coming: Partial<MonthDay> = date > today ? { state: 'COMING', first: null, second: null, checkIn: null, checkOut: null, workedMinutes: 0 } : {};
+    return monthDay({ date, checkIn: at('08:58', date), checkOut: at('18:04', date), ...coming, ...days[index + 1] });
+  });
+  return { ...person, waiting: all.filter((one) => one.waiting).length, late: 1, absent: 0.5, days: all };
+}
 export const resultLine = (patch: Partial<ResultLine> = {}): ResultLine => ({ employeeId: 'e1', name: 'Asha Rao', date: '2026-12-23', ok: true, problem: null, before: null, after: null, ...patch });

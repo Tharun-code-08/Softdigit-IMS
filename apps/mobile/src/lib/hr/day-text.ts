@@ -1,9 +1,9 @@
-import type { Day, DayLeave, HalfResult, HandHalves, MonthDay, PersonDay, Punch, PunchMark } from '@/lib/hr/attendance-types';
+import type { Day, DayLeave, DayPlace, HalfResult, HandHalves, MonthDay, PersonDay, PlacedRow, Punch, PunchMark } from '@/lib/hr/attendance-types';
 import { timeOn } from '@/lib/hr/clock';
 import { formatLength } from '@/lib/hr/dates';
 import { statusWord, type StatusName } from '@/lib/hr/status-words';
 
-/** The words for a day of attendance, from the website's features/hr/attendance/day-text. Who of a whole day stands in which group is not here yet. */
+/** The words for a day of attendance, from the website's features/hr/attendance/day-text. */
 
 /** What a day of the list and a day of an answer both have. */
 type DayFacts = Omit<MonthDay, 'waiting' | 'corrected'>;
@@ -120,6 +120,15 @@ export const GROUPS: { value: Group; label: string; onlyWithPeople?: true }[] = 
   { value: 'look', label: 'To look at' },
 ];
 export const groupName = (group: Group): string => GROUPS.find(({ value }) => value === group)?.label ?? '';
+const PLACE: Record<Exclude<Group, 'late' | 'look'>, DayPlace> = {
+  in: 'IN', out: 'NOT_IN', leave: 'ON_LEAVE', later: 'STARTS_LATER', off: 'OFF', 'no-shift': 'NO_SHIFT', 'hr-marks': 'HR_MARKS',
+};
+/** The server says where somebody stands. Late people are in, and who waits for HR also stands in the group of the day. */
+export function inGroup({ day, waiting, place }: Pick<PlacedRow, 'day' | 'waiting' | 'place'>, group: Group): boolean {
+  if (group === 'look') return waiting;
+  if (group === 'late') return place === 'IN' && day.lateMinutes > 0;
+  return place === PLACE[group];
+}
 
 export type Reason =
   | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'FACE_REFUSED' | 'NO_FACE' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'

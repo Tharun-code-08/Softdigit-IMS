@@ -7,12 +7,14 @@ const everything: HrMenuFor = { answersApprovals: true, changePeople: true, hasA
 const pages = (patch: Partial<HrMenuFor> = {}) => (section('hr', 'hr-people')?.links ?? []).filter(({ id }) => showsHrPage(id, { ...everything, ...patch })).map(({ label }) => label);
 
 it('the Owner and HR find every page of HR that this app has', () => {
-  expect(pages()).toEqual(['Approvals', 'Change history', 'Setup list']);
+  expect(pages()).toEqual(['Approvals', 'Attendance', 'Attendance by month', 'Selfie check', 'Shifts and roster', 'Reports', 'Change history', 'Setup list']);
 });
 
 it('a page whose part the company does not have is left out', () => {
-  expect(pages({ hasAttendance: false })).toEqual(['Change history', 'Setup list']);
-  expect(pages({ hasSettings: false })).toEqual(['Approvals', 'Change history']);
+  // The report about joiners and leavers needs no attendance.
+  expect(pages({ hasAttendance: false })).toEqual(['Reports', 'Change history', 'Setup list']);
+  expect(pages({ hasSettings: false })).toEqual(['Approvals', 'Attendance', 'Attendance by month', 'Selfie check', 'Shifts and roster', 'Reports', 'Change history']);
+  expect(pages({ hasAttendance: false, hasSettings: false })).toEqual(['Change history']);
 });
 
 it('somebody who may look at staff records but not change them has the change history', () => {

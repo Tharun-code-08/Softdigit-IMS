@@ -694,6 +694,25 @@ const NOT_FOUND = 'This person was not found. Load the page again.';
       expect(second.meta.hasMore).toBe(false);
       expect((await page(ids[0], 2)).data.map(({ employeeId }) => employeeId)).toEqual([ids[1], ids[2]]);
     });
+
+    it('can be asked for one person, who has the same days as in the list', async () => {
+      const of = await company();
+      const who = await worker(of, { joiningDate: '2026-12-21' });
+      await worker(of, { name: 'Bala' });
+      await tap(who, '21 09:10');
+      clock('28 12:00');
+      const ofMonth = (more: { employeeId?: string; shopId?: string; month?: string }, asker = of) => as(asker, (hr) => attendance.ofMonth(hr, { month: '2026-12', ...more }));
+      const everybody = await ofMonth({});
+      expect(everybody.data.map(({ name }) => name)).toEqual(['Asha', 'Bala']);
+      const { data, meta } = await ofMonth({ employeeId: who.id });
+      expect(data).toEqual([everybody.data[0]]);
+      expect(meta).toEqual({ nextCursor: null, limit: 60, hasMore: false });
+      expect((await ofMonth({ employeeId: who.id, shopId: of.main })).data).toHaveLength(1);
+      // Of another shop, before they worked here, and somebody of another company.
+      expect((await ofMonth({ employeeId: who.id, shopId: of.second })).data).toEqual([]);
+      expect((await ofMonth({ employeeId: who.id, month: '2026-11' })).data).toEqual([]);
+      expect((await ofMonth({ employeeId: who.id }, await company())).data).toEqual([]);
+    });
   });
 
   describe('the reports', () => {

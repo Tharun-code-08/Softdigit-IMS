@@ -13,6 +13,13 @@ export type HrMenuFor = {
 /** By the `id` of the page in the manifest. A page without a rule is there for everybody who has its right. */
 const RULES: Readonly<Record<string, ((has: HrMenuFor) => boolean) | undefined>> = {
   'hr-approvals': ({ answersApprovals, hasAttendance }) => answersApprovals && hasAttendance,
+  // Attendance.
+  'hr-attendance': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
+  'hr-attendance-month': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
+  'hr-attendance-selfies': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
+  // The roster leads to the shifts, the holidays and the shops. Of the reports one is about the job histories.
+  'hr-roster': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
+  'hr-reports': ({ changePeople, hasAttendance, hasSettings }) => changePeople && (hasAttendance || hasSettings),
   'hr-setup': ({ changePeople, hasSettings }) => changePeople && hasSettings,
 };
 

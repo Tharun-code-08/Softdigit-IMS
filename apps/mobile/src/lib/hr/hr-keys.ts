@@ -42,6 +42,21 @@ export const hrKeys = {
   today: [...ATTENDANCE, 'today'] as const,
   /** One day of one person. */
   personDay: (employeeId: string, date: string) => [...ATTENDANCE, 'person', employeeId, date] as const,
+  // Attendance, each below `attendance`: whatever changes a day or how somebody checks in reads these again.
+  attendanceDay: (date: string, shopId = '') => [...ATTENDANCE, 'day', date, shopId] as const,
+  attendanceMonth: ({ month, shopId = '', employeeId = '' }: { month: string; shopId?: string; employeeId?: string }) => [...ATTENDANCE, 'month', month, shopId, employeeId] as const,
+  checkInWay: (employeeId: string) => [...ATTENDANCE, 'check-in-way', employeeId] as const,
+  facesToConfirm: [...ATTENDANCE, 'faces', 'to-confirm'] as const,
+  face: (employeeId: string) => [...ATTENDANCE, 'faces', 'of', employeeId] as const,
+  /** Which months are closed, for a page that changes days of them. */
+  closingMonths: [...HR, 'months', 'closing'] as const,
+  attendanceReport: (report: string, { from, to, shopId = '' }: { from: string; to: string; shopId?: string }) => [...ATTENDANCE, 'report', report, from, to, shopId] as const,
+  /** With staff records: a changed joining day or last day reads it again. */
+  joinersLeavers: ({ from, to, shopId = '' }: { from: string; to: string; shopId?: string }) => [...EMPLOYEES, 'joiners-and-leavers', from, to, shopId] as const,
+  // The roster, each below `roster`.
+  rosterWeek: ({ from, shopId = '', search = '' }: { from: string; shopId?: string; search?: string }) => [...HR, 'roster', 'week', from, shopId, search] as const,
+  shifts: [...HR, 'roster', 'shifts'] as const,
+  holidays: (year: number) => [...HR, 'roster', 'holidays', year] as const,
   approvals: APPROVALS,
   approvalCounts: (shopId = '', forOwner = false) => [...APPROVALS, 'counts', shopId, forOwner] as const,
   approvalLists: APPROVAL_LISTS,

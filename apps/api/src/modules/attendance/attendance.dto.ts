@@ -58,6 +58,11 @@ export class ListAttendanceMonthDto {
   @IsUUID(undefined, SHOP)
   shopId?: string;
 
+  @ApiPropertyOptional({ format: 'uuid', description: 'Only this person. Nobody when they do not work here in the month' })
+  @IsOptional()
+  @IsUUID(undefined, PERSON)
+  employeeId?: string;
+
   @ApiPropertyOptional({ format: 'uuid', description: 'meta.nextCursor of the page before' })
   @IsOptional()
   @IsUUID(undefined, { message: 'Load the list again.' })

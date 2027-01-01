@@ -3,12 +3,20 @@ import { ID } from '@/lib/hr/address';
 import type { HrApproval } from '@/lib/hr/approval-line';
 import type { DayRef } from '@/lib/hr/attendance-types';
 import { dayIn } from '@/lib/hr/clock';
+import { mondayOf } from '@/lib/hr/dates';
+import type { ReportName } from '@/lib/hr/report-text';
+import type { ReportAsked } from '@/lib/hr/report-types';
 
 /** Whether an address of this app is a page of HR. */
 export const isHrPage = (path: string) => path === '/hr' || path.startsWith('/hr/');
 
 /** The pages of HR in this app that are about one person. */
 export const dayPage = ({ employeeId, date }: DayRef) => ({ pathname: '/hr/day', params: { person: employeeId, date } }) as unknown as Href;
+/** The month of that day, with this person alone. */
+export const monthPage = ({ employeeId, date }: DayRef) => ({ pathname: '/hr/attendance-month', params: { month: date.slice(0, 7), person: employeeId } }) as unknown as Href;
+/** The week of that day in the roster, with this person. The server searches by the employee number, as it takes no other name for one person there. */
+export const rosterPage = ({ employeeCode, date }: { employeeCode: string; date: string }) => ({ pathname: '/hr/roster', params: { week: mondayOf(date), q: employeeCode } }) as unknown as Href;
+export const reportPage = (report: ReportName, { from, to, shopId, search }: ReportAsked & { search: string }) => ({ pathname: '/hr/reports', params: { report, from, to, ...(shopId ? { shop: shopId } : {}), search } }) as unknown as Href;
 export const leavePage = (id: string) => ({ pathname: '/hr/leave-request', params: { id } }) as unknown as Href;
 export const permissionPage = (id: string) => ({ pathname: '/hr/permission-request', params: { id } }) as unknown as Href;
 

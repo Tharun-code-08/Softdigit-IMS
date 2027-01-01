@@ -19,6 +19,10 @@ const HR_ANSWERS = [
   hrKeys.approvalList({}), hrKeys.approvalList({ kind: 'LEAVE', shopId: 'shop-1', forOwner: true }), hrKeys.approvalList({ tab: 'MANAGERS' }), hrKeys.approvalList({ tab: 'DECIDED' }),
   hrKeys.home, hrKeys.today, hrKeys.setupList, hrKeys.payChanges, hrKeys.history({}), hrKeys.history({ employeeId: 'e1', kind: 'pay', from: '2026-12-01' }),
   hrKeys.histories, hrKeys.peopleToChoose({}), hrKeys.peopleToChoose({ search: 'asha', state: 'all' }), hrKeys.employeeShops, hrKeys.logins, hrKeys.roster, hrKeys.months, hrKeys.payroll,
+  hrKeys.attendanceDay('2026-12-23'), hrKeys.attendanceDay('2026-12-23', 's1'), hrKeys.attendanceMonth({ month: '2026-12' }), hrKeys.attendanceMonth({ month: '2026-12', shopId: 's1', employeeId: 'e1' }),
+  hrKeys.checkInWay('e1'), hrKeys.facesToConfirm, hrKeys.face('e1'), hrKeys.closingMonths,
+  hrKeys.attendanceReport('late', { from: '2026-12-01', to: '2026-12-23' }), hrKeys.joinersLeavers({ from: '2026-12-01', to: '2026-12-23', shopId: 's1' }),
+  hrKeys.rosterWeek({ from: '2026-12-21' }), hrKeys.rosterWeek({ from: '2026-12-21', shopId: 's1', search: 'asha' }), hrKeys.shifts, hrKeys.holidays(2027),
   hrKeys.personDay('e1', '2026-12-23'), hrKeys.leaveRequest('l1'), hrKeys.leaveTypes, hrKeys.permissionRequest('m1'),
 ];
 const kept = (keys: ReadonlyArray<readonly unknown[]>) => keys.filter((queryKey) => queryClient.getQueryData(queryKey) !== undefined);
