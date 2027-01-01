@@ -10,7 +10,7 @@ import { usePayRights } from '@/hooks/use-hr-payroll';
 import { useHrShopText } from '@/hooks/use-hr-setup';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { DUE_WORDS } from '@/lib/hr/due-text';
-import { leftOutText, OWNERS_FILE, PAY_REPORT_WORDS, PAY_REPORTS, payPeriodText, payReportFile, searchedText } from '@/lib/hr/pay-report-text';
+import { holdsHiddenText, leftOutText, ownersFileText, PAY_REPORT_WORDS, PAY_REPORTS, payPeriodText, payReportFile, searchedText } from '@/lib/hr/pay-report-text';
 import type { PayReportAnswer, PayReportAsked } from '@/lib/hr/pay-report-types';
 import type { PayReport } from '@/lib/hr/pay-types';
 import { nobodyFoundText, REPORT_WORDS } from '@/lib/hr/report-text';
@@ -63,6 +63,8 @@ export function HrPayReportList<Report, Row>({ report, page, query, rowsOf, isFo
   const close = () => setOpen(null);
   const exportIt = () => setOpen('FILE');
   const leftOut = leftOutText(answer?.inOwnersRun ?? 0);
+  const hidden = answer ? holdsHiddenText(answer) : null;
+  const ownersFile = isOwner ? ownersFileText(answer ?? {}) : null;
   const { title } = PAY_REPORTS[report];
   const about = `${payPeriodText(asked)}, ${shopText}`;
 
@@ -85,6 +87,7 @@ export function HrPayReportList<Report, Row>({ report, page, query, rowsOf, isFo
         header={answer ? (
           <View style={styles.head}>
             {leftOut ? <HrLocked>{leftOut}</HrLocked> : null}
+            {hidden ? <HrLocked>{hidden}</HrLocked> : null}
             {totals(answer.report)}
             <HrListTools hint={hint(answer.report)} exporting={false} onExport={exportIt} />
           </View>
@@ -102,7 +105,7 @@ export function HrPayReportList<Report, Row>({ report, page, query, rowsOf, isFo
         <HrPayFileSheet
           title={`Save “${title}” as a file`}
           about={about}
-          follows={[...(searched ? [searchedText(searched)] : []), ...(leftOut ? [leftOut] : []), ...(isOwner ? [OWNERS_FILE] : []), DUE_WORDS.writtenDown]}
+          follows={[...(searched ? [searchedText(searched)] : []), ...(leftOut ? [leftOut] : []), ...(ownersFile ? [ownersFile] : []), DUE_WORDS.writtenDown]}
           asked={(format) => payReportFile(report, asked, searched, format)}
           failed={PAY_REPORT_WORDS.exportFailed}
           onClose={close}

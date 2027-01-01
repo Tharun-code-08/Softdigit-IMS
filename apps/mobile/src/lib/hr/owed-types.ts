@@ -14,8 +14,8 @@ export type OwedMove = {
   day: string | null;
   /** The month of the payslip that took it. */
   month: string | null;
-  /** Null for a run that this person may not open. `ownerOnly`: the Owner's own, which nobody else is ever told of. */
-  run: { id: string; month: string; ownerOnly?: boolean } | null;
+  /** Null for a run that this person may not open. `ownerOnly`: the Owner's own, which nobody else is ever told of. `isApproved`: false while it is in review. An older server leaves it out. */
+  run: { id: string; month: string; ownerOnly?: boolean; isApproved?: boolean } | null;
   how: string | null;
   reference: string | null;
   reason: string | null;

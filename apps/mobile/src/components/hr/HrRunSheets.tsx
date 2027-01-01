@@ -19,7 +19,7 @@ import { openHrAddress } from '@/lib/hr/open-page';
 import { filesOf, isSaid, SAY_FIRST } from '@/lib/hr/payment-text';
 import { runInWords, runPath, rupees, titleOfRun } from '@/lib/hr/payroll-format';
 import {
-  approvalProblem, approveRequest, laterRunIn, laterRunLabel, movesOn, notCalculatedIn, reasonProblem, returnRequest, reviewOldRequest, SENDING, stepProblem, type LaterRun,
+  approvalProblem, approveRequest, APPROVING, asksWhetherKnown, laterRunIn, laterRunLabel, movesOn, notCalculatedIn, outOfDateAnswer, reasonProblem, returnRequest, reviewOldRequest, SENDING, stepProblem, type LaterRun,
 } from '@/lib/hr/run-requests';
 import { deleteRunRequest, DELETING } from '@/lib/hr/run-start';
 import { isFullRun, type NotCalculated, type PayrollRun } from '@/lib/hr/run-types';
@@ -31,14 +31,16 @@ type Props = { run: PayrollRun; sender: HrSender; onNotice: (text: string) => vo
 
 /**
  * The yes to a run in review. It names the total and the review that were on the page when the window opened, whatever is read behind it meanwhile.
- * Only whether something changed since the review is asked anew.
+ * Only whether something changed since the review is asked anew, and the server asks once more when it knows of a change that came after that.
  */
 export function HrApproveRunSheet({ sender, onNotice, onClose, ...opened }: Props & { reviewedAt: string | null | undefined; knowsBooks?: boolean }) {
   const [{ run: shown, reviewedAt, knowsBooks = false }] = useState(opened);
   const { problem, sending, submit } = useHrWindow();
   const query = usePayRun(shown.id, true);
   const { isFresh, retry } = useReadSinceOpen(query);
-  const isOutOfDate = (query.data ?? shown).outOfDate === true;
+  const now = query.data ?? shown;
+  const [isRefused, setRefused] = useState(false);
+  const isOutOfDate = now.outOfDate === true || isRefused;
   const [knowsIt, setKnowsIt] = useState(false);
   const isFull = isFullRun(shown);
   const netTotal = String(shown.netTotal);
@@ -46,10 +48,15 @@ export function HrApproveRunSheet({ sender, onNotice, onClose, ...opened }: Prop
   const approve = () =>
     submit({}, async () => {
       try {
-        const sent = await sender.send<unknown>([shown.id], approveRequest({ runId: shown.id, netTotal, reviewedAt, knowsBooks }));
+        const sent = await sender.send<unknown>([shown.id], approveRequest({ runId: shown.id, netTotal, reviewedAt, knowsBooks, knowsOutOfDate: isOutOfDate && outOfDateAnswer(now, { knowsIt, isRefused }) }));
         if (!sent) return STILL_SENDING;
         showToast('Run approved');
       } catch (error) {
+        if (asksWhetherKnown(error)) {
+          setRefused(true);
+          setKnowsIt(false);
+          return APPROVING.not;
+        }
         onNotice(approvalProblem(error, { netTotal }));
       }
       onClose();

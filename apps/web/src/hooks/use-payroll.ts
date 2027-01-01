@@ -124,6 +124,8 @@ export type PayrollRun = {
   hiddenSinceCount?: number;
   /** Building now would give other payslips. Only ever true in a draft or a run in review. */
   outOfDate?: boolean;
+  /** The server asks whoever approves a run that is out of date whether they know it. An older one leaves this out, and refuses the answer. */
+  asksOutOfDate?: boolean;
   payslips?: Payslip[];
   /** When it was sent for review. Approving names it, so that another review is never approved by mistake. */
   reviewedAt?: string | null;
@@ -276,8 +278,10 @@ export type RunCheck = {
   lookAt: Finding[];
   /** The review of the payroll before this one. */
   since: string | null;
-  /** Whose pay was changed after `since`. */
+  /** Whose pay was changed after `since`. An older server also names whose pay was changed after the review of this run. */
   salaryChanged: { id: string; name: string }[];
+  /** Whose pay was changed after the review of this run, so it is not in its numbers. An older server leaves it out. */
+  changedAfterReview?: { id: string; name: string }[];
   /** The month (YYYY-MM) with whose payslips these were compared. Null: it has no finished run. */
   comparedWith: string | null;
   /** How many people have a bank or ID number that could not be read, and so was not compared. */
@@ -532,7 +536,7 @@ export function useReviewPayrollRun() {
 export function useApprovePayrollRun() {
   const invalidate = usePayrollInvalidate();
   return useMutation({
-    mutationFn: async ({ runId, ...shown }: { runId: string; expectedNetTotal: string; reviewedAt?: string; knowsBooks?: true }) => {
+    mutationFn: async ({ runId, ...shown }: { runId: string; expectedNetTotal: string; reviewedAt?: string; knowsBooks?: true; knowsOutOfDate?: true }) => {
       const res = await api.post(`/payroll/runs/${runId}/approve`, shown);
       return apiData(res) as PayrollRun;
     },

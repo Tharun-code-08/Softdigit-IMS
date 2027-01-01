@@ -1,8 +1,14 @@
 import { monthStart } from './pay-months';
-import { assertGoesOn, assertSimpleRun, methodOfNewRun } from './run-method';
+import { assertGoesOn, assertSimpleRun, markInName, methodOfNewRun } from './run-method';
 
 const [december, january, february] = ['2026-12', '2027-01', '2027-02'].map(monthStart);
 const refusal = (code: string, message: string) => expect.objectContaining({ status: 409, response: { code, message } });
+
+it('a file with everybody of a run says which run it is, and whether only the Owner may have it', () => {
+  const mark = (more: Partial<Parameters<typeof markInName>[0]>, hasHidden = false) => markInName({ id: '7d1c-run', type: 'MONTHLY', ownerOnly: false, ...more }, hasHidden);
+  expect([mark({}), mark({}, true), mark({ ownerOnly: true }), mark({ ownerOnly: true }, true)]).toEqual(['', '-with-hidden-pay', '-own', '-own']);
+  expect([mark({ type: 'LEAVER' }), mark({ type: 'EXTRA' }, true), mark({ type: 'EXTRA', ownerOnly: true })]).toEqual(['-leaver-7d1c', '-extra-7d1c-with-hidden-pay', '-extra-7d1c-own']);
+});
 
 describe('payroll as it was, beside the new one', () => {
   it('makes the runs before the first month, and every run while there is no first month', () => {

@@ -219,7 +219,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   changed it since, the server refuses; "Reload" takes in the new job and keeps what was typed (`job/opened-record.tsx`,
   which the windows of a document use too).
   `job/job-text.ts` says before a save what a last day brings: the login, coming changes, people without a manager, paid
-  months. The server decides all of it; change both together.
+  months. The server decides all of it; change both together. How far back a day may lie is `job/use-first-day.ts`: the first day of
+  last month, or of an older month that still waits to be closed.
 - `employees/CheckInCard.tsx` shows how one person checks in. A person under 18 always has "HR marks the days": the server
   decides that, and the card only says why there is no button.
 - `documents/` is the tab "Documents". A file is asked for only when somebody presses "Open" or "Save", because it needs a
@@ -292,6 +293,9 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
 - Leaver and extra runs (`type`) stand beside the monthly ones: `isOtherRun` in `payroll/payroll-format.ts`. Their address has the id,
   a month in the address is always the monthly run. `payroll/run/OtherRunDialogs.tsx` starts and deletes them, `RunInputs.tsx` is
   what is typed for the run itself (`runId`), which counts nowhere else. `/hr/payroll?leaver=<id>` opens the window with the person.
+- A window that adds something each time it is saved, such as an amount or a run, sends it through `useTries` (`payroll/month/use-tries.tsx`):
+  the same content again has the same key, and after a lost answer another content is sent only after a question. It opens only over the newest
+  list (`isNewest`), because what got no answer can be in the list already, and a window that is opened anew sends another key.
 - `payroll/run/` has the steps of a run of the new payroll. `CheckPart.tsx` shows what must be put right and what to look at. The
   server leaves out what somebody may not know, so the page filters nothing and only says that such points are for the Owner and HR.
   Each point is ticked alone and named by its `hash`, which is another one as soon as anything about the point is. The hashes of the
@@ -299,6 +303,8 @@ The Owner can hide the pay of one person, on the tab "Bank and pay" of the emplo
   `FINDINGS_CHANGED` the list of the refusal is shown and what is new has a mark. Approving names the total and the review that were
   shown, sending back the state. The run and its check are two requests: only with the same `calculation` and `reviewedAt` do they
   belong together, and until then there is no step but sending back. A server without `paid` in the run has no payments: then the page says `Pay nobody by this run`.
+  When something changed since the review (`outOfDate`), approving needs a tick (`out-of-date.tsx`). `knowsOutOfDate` goes only to a server that
+  sends `asksOutOfDate`, because an older one refuses a field that it does not know. `CHANGED_SINCE_REVIEW` keeps the window open and asks there.
 - A run with `ownerOnly` is the Owner's own, for the people whose pay is hidden. Only the Owner ever gets one, and only from
   `useAllPayrollRuns`: `usePayrollRuns` has at most one run for each month, the one of HR. So the address of such a run has its id and
   not its month. For everybody else nothing on the page may tell that it exists.

@@ -1,3 +1,4 @@
+import type { UseQueryResult } from '@tanstack/react-query';
 import { isAxiosError } from 'axios';
 import { getApiErrorCode } from '@/lib/api-error';
 
@@ -10,6 +11,12 @@ export function isUnanswered(error: unknown): boolean {
   // The last two come from what stands before the server.
   return status === undefined ? isAxiosError(error) : status === 502 || status === 504;
 }
+
+/**
+ * Whether the list on the page is the newest one. No window that adds something each time opens without it: after a lost answer that can be in the
+ * list already, and a window that is opened anew sends another key.
+ */
+export const isNewest = ({ status, fetchStatus }: Pick<UseQueryResult, 'status' | 'fetchStatus'>): boolean => status === 'success' && fetchStatus === 'idle';
 
 /** Answers with which the server has looked at the request and refused it. Every other one says nothing about an earlier try. */
 const REFUSED = [400, 404, 409, 422];

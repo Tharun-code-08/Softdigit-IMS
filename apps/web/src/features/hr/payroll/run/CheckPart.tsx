@@ -125,7 +125,7 @@ function DraftCheck({ run, check, isReady, ticks: { ticked, known }, onTicks }: 
 /** For whoever may approve: everything to read before the yes. Everybody else has the same lists. */
 function ReviewCheck({ run, check }: { run: FullRun; check: RunCheck }) {
   const mayApprove = run.actions?.includes('approve');
-  const { since, salaryChanged, mustFix } = check;
+  const { since, salaryChanged, changedAfterReview = [], mustFix } = check;
   return (
     <>
       {mayApprove && <h2 className="hr-headline">Before you say yes</h2>}
@@ -133,11 +133,10 @@ function ReviewCheck({ run, check }: { run: FullRun; check: RunCheck }) {
       {mustFix.length > 0 && <MustFix points={mustFix} />}
       <LookAt check={check} known={null} />
       <NotTold />
-      {since && salaryChanged.length > 0 && (
-        <Card aria-label="Pay changed" className="p-5">
-          <p className="hr-body break-words">
-            Pay changed since the last payroll: {salaryChanged.map(({ id, name }, at) => <span key={id}>{at > 0 && ', '}<TextLink to={salaryTabPath(id)}>{name}</TextLink></span>)}
-          </p>
+      {((since && salaryChanged.length > 0) || changedAfterReview.length > 0) && (
+        <Card aria-label="Pay changed" className="flex flex-col gap-3 p-5">
+          {since && salaryChanged.length > 0 && <p className="hr-body break-words">Pay changed since the last payroll: <Names people={salaryChanged} /></p>}
+          {changedAfterReview.length > 0 && <p className="hr-body break-words">Pay changed after this review, so it is not in these numbers: <Names people={changedAfterReview} /></p>}
         </Card>
       )}
       <DetailList className="bg-hr-surface">
@@ -148,6 +147,9 @@ function ReviewCheck({ run, check }: { run: FullRun; check: RunCheck }) {
     </>
   );
 }
+
+/** In one line, each with the pay of the person behind it. */
+const Names = ({ people }: { people: RunCheck['salaryChanged'] }) => people.map(({ id, name }, at) => <span key={id}>{at > 0 && ', '}<TextLink to={salaryTabPath(id)}>{name}</TextLink></span>);
 
 /** `reviewedAt`: the review that the points on the page belong to. Null: there are none for this run yet, so nobody can say yes. */
 function ApprovalSteps({ run, reviewedAt, onApprove, onReturn }: CheckProps & { reviewedAt: string | null }) {

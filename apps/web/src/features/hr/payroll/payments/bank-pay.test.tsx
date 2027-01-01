@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { AxiosError } from 'axios';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { BankSettings, RunBank } from '@/hooks/use-bank-pay';
 import type { FullRun } from '@/hooks/use-payroll';
@@ -143,8 +144,56 @@ describe('the bank connection', () => {
     fireEvent.change(window_.getByLabelText('Account number that pays'), { target: { value: '111122223333' } });
     fireEvent.change(window_.getByLabelText('IFSC'), { target: { value: 'hdfc0000123' } });
     fireEvent.change(window_.getByLabelText('Most that may go out in one month, in rupees'), { target: { value: '500000' } });
+    await waitFor(() => expect(window_.getByRole('button', { name: 'Save' })).toBeEnabled());
     fireEvent.click(window_.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.put).toHaveBeenCalledWith('/payroll/bank-connection', { bank: 'PRETEND', account: '111122223333', ifsc: 'HDFC0000123', monthlyLimit: '500000', isOn: true }));
+  });
+
+  const connected = { bank: 'PRETEND', name: 'Pretend Bank', isOn: true, accountEnding: '3333', ifsc: 'HDFC0000123', monthlyLimit: '500000.00', testedAt: null };
+  const CHANGED = 'The bank connection is another one than when you opened this window. Close it and look at the connection again.';
+  const change = async () => { fireEvent.click(await screen.findByRole('button', { name: 'Change' })); return dialog('Change the bank connection'); };
+
+  it('keeps no account that somebody else has entered since the page was read', async () => {
+    settings = { ...settings, connection: connected };
+    card();
+    await screen.findByText('ending 3333, HDFC0000123');
+    settings = { ...settings, connection: { ...connected, accountEnding: '9999' } };
+    const window_ = await change();
+    expect(window_.getByText('Leave empty to keep the account ending 3333.')).toBeInTheDocument();
+    expect(await window_.findByText(CHANGED)).toBeInTheDocument();
+    expect(window_.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(window_.queryByText('That can be your own change, for which no answer came back.')).not.toBeInTheDocument();
+    // Opened again it is about the account of now.
+    fireEvent.click(window_.getByRole('button', { name: 'Cancel' }));
+    const again = await change();
+    expect(again.getByText('Leave empty to keep the account ending 9999.')).toBeInTheDocument();
+    await waitFor(() => expect(again.getByRole('button', { name: 'Save' })).toBeEnabled());
+  });
+
+  it('is not saved while nobody could look whether it is another one', async () => {
+    settings = { ...settings, connection: connected };
+    card();
+    await screen.findByText('ending 3333, HDFC0000123');
+    const answer = api.get.getMockImplementation()!;
+    api.get.mockImplementation(async () => { throw refusal(500, 'INTERNAL', 'Server trouble'); });
+    const window_ = await change();
+    expect(await window_.findByText('Server trouble')).toBeInTheDocument();
+    expect(window_.getByRole('button', { name: 'Save' })).toBeDisabled();
+    api.get.mockImplementation(answer);
+    fireEvent.click(window_.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(window_.getByRole('button', { name: 'Save' })).toBeEnabled());
+  });
+
+  it('says after a lost answer that the other connection can be the own change', async () => {
+    settings = { ...settings, connection: connected };
+    card();
+    const window_ = await change();
+    fireEvent.change(window_.getByLabelText('Account number that pays'), { target: { value: '111122224444' } });
+    await waitFor(() => expect(window_.getByRole('button', { name: 'Save' })).toBeEnabled());
+    api.put.mockImplementationOnce(async () => { settings = { ...settings, connection: { ...connected, accountEnding: '4444' } }; throw new AxiosError('Network Error', 'ERR_NETWORK'); });
+    fireEvent.click(window_.getByRole('button', { name: 'Save' }));
+    expect(await window_.findByText(CHANGED)).toBeInTheDocument();
+    expect(window_.getByText('That can be your own change, for which no answer came back.')).toBeInTheDocument();
   });
 
   it('shows nothing to others, or while it is switched off', async () => {

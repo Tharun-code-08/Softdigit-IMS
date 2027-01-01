@@ -49,8 +49,11 @@ export class RunCheckDto {
   @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'The review of the newest payroll of an earlier month' })
   since!: string | null;
 
-  @ApiProperty({ type: [CheckedNameDto], description: 'Whose pay was changed after the review that last had a payslip of them' })
+  @ApiProperty({ type: [CheckedNameDto], description: 'Whose pay was changed after the review that last had a payslip of them, and before that of this run' })
   salaryChanged!: CheckedNameDto[];
+
+  @ApiProperty({ type: [CheckedNameDto], description: 'Whose pay was changed after the review of this run, so that it is not in its numbers. Empty for a draft' })
+  changedAfterReview!: CheckedNameDto[];
 
   @ApiProperty({ type: String, nullable: true, example: '2026-12', description: 'The month before, whose payslips these are compared with. Null: its run is not finished' })
   comparedWith!: string | null;

@@ -111,6 +111,8 @@ export function usePayInputs(month: string, ownerOnly = false, runId = '') {
   return { ...query, isError: query.isLoadingError };
 }
 
+export type PayInputsQuery = ReturnType<typeof usePayInputs>;
+
 const send = async (input: NewNumber | NewAmount | NewMissedPf | NewLeaveOut | NewHold | NewRunNumber) => apiData(await api.post(PATH, input)) as PayInput;
 const takeOut = (id: string) => api.delete(`${PATH}/${id}`);
 

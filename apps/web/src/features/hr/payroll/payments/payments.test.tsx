@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AxiosError } from 'axios';
@@ -120,11 +120,23 @@ describe('who is still to be paid', () => {
     expect(screen.getByText('Pay by Friday 5 February 2027')).not.toHaveClass('text-hr-danger');
   });
 
-  it.each([['NONE', true], ['ALL', false]] as const)('on the day after it is late while somebody waits: %s', async (paid, isLate) => {
+  it('on the day after it is late while somebody waits', async () => {
     vi.setSystemTime(new Date('2027-02-06T06:00:00Z'));
-    run = approved({ paid });
+    run = approved({ paid: 'PART' });
     await open();
-    expect(screen.getByText('Pay by Friday 5 February 2027').classList.contains('text-hr-danger')).toBe(isLate);
+    expect(screen.getByText('Pay by Friday 5 February 2027')).toHaveClass('text-hr-danger');
+  });
+
+  it.each([['APPROVED'], ['PAID']] as const)('tells nobody to pay by a run in which nobody is left to pay: %s', async (status) => {
+    vi.setSystemTime(new Date('2027-02-06T06:00:00Z'));
+    run = approved({ paid: 'ALL', status });
+    await open();
+    expect(screen.queryByText(/Pay by/)).not.toBeInTheDocument();
+    cleanup();
+    // The last working day still says which last pay it is.
+    run = approved({ paid: 'ALL', status, type: 'LEAVER', lastDay: '2027-01-28', people: [{ id: '1', name: 'Asha Rao' }] });
+    await open();
+    expect(screen.getByText('Last working day 28 January 2027.')).not.toHaveClass('text-hr-danger');
   });
 
   it.each([
