@@ -14,8 +14,10 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | The rows, page by page | `usePagedList` (`hooks/use-paged-list`), 25 at a time. `sizeParam: 'take'` where the route has that name |
 | A server that sends the list as a whole | `paged: useServerCan('…')`: without it no page is asked for, and nothing of `pagedParams` is sent, such as `search`. Leave `search` of `ListPage` out then too |
 | An answer that is always the whole list | `useWholeList` (`hooks/use-whole-list`) |
+| An answer of another shape, or with sums over all its rows, such as a report | `read` of `usePagedList`, with `readReport` (`lib/report-page`) for the reports: the sums stand in `list.first`. `sizeParam: null` where the route refuses to be asked for a size |
 | A page with a head above its rows, such as a month | `HeadedList` |
-| What was said, drawn from its end, such as a chat | `TalkList` |
+| What was said, drawn from its end, such as a chat of the CRM | `TalkList` |
+| The messages of a conversation | `Thread`, which goes down to the newest |
 | Search and filters in the address | `useListAddress` (`hooks/use-list-address`) with the rules of `lib/kit/address`. Give `ListPage` `part={JSON.stringify(asked)}`, and never a `key` of the filters: the keyboard would close at every search |
 | A row that opens its page, a wide table, chosen rows | `OpenCard`, `FoldedRow`, `ListBar` |
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |
@@ -188,4 +190,5 @@ search, as at the till.
 | `customers`, `suppliers`, `credit-notes`, `returns`, `payments`, `supplier-payments`, `record-payment`, `statement` | `customer`, `supplier`, `credit-note`, `customer-return`, `payment`, `supplier-payment` | `customers/edit` and `suppliers/edit` keep `customer-new` and `supplier-new`, and take what `QuickParty` sends along. An older version kept some saves as the bare request: `shownFrom`. A statement has a paper of its own, made by hand for `HandOver`. Both lists of payments are `PaymentList`, and both pages `PaymentPage` |
 | `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key |
 | `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
-| `approvals`, `reports`, `settings`, `alerts`, `notifications`, `sync-status` | none | Lists and questions only |
+| `approvals` | `approval` | Deciding from the list and on the page is one hook (`hooks/use-decisions`). `decidedBy` compares who decided, and the reason. An entry of the books is not approved before every line of it is shown |
+| `reports`, `finance-reports`, `settings`, `alerts`, `notifications`, `sync-status`, the chats | none | Lists, questions and figures. The password page and the number page keep nothing that is typed: no `useCreateForm` there, as it writes an unfinished save to the phone. A pull on Sync status sends what waits |

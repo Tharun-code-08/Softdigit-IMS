@@ -1,38 +1,35 @@
-import { ScrollView, StyleSheet } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BusinessDetailsForm } from '@/components/BusinessDetailsForm';
-import { Button, KeyboardAvoider, Muted, Screen, Title } from '@/components/ui';
+import { Button, Muted, Title } from '@/components/ui';
 import { clearBusinessPending } from '@/lib/welcome';
 import { spacing } from '@/theme';
 
-const TEXT = {
-  title: 'About your business',
-  intro: 'A few details, and your workspace is ready. You can change them later in Settings.',
-  save: 'Save and continue',
-  skip: 'Skip for now',
-};
-
 /** Asked once, after a new owner's free trial starts. */
 export default function BusinessScreen() {
+  const insets = useSafeAreaInsets();
   const done = async () => {
     await clearBusinessPending();
     router.replace('/' as Href);
   };
   return (
-    <Screen>
-      <KeyboardAvoider>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <Title style={styles.center}>{TEXT.title}</Title>
-          <Muted style={styles.center}>{TEXT.intro}</Muted>
-          <BusinessDetailsForm submitLabel={TEXT.save} onSaved={() => void done()} />
-          <Button label={TEXT.skip} variant="ghost" onPress={() => void done()} />
-        </ScrollView>
-      </KeyboardAvoider>
-    </Screen>
+    <BusinessDetailsForm
+      submitLabel="Save and continue"
+      onSaved={() => void done()}
+      top={
+        // No bar stands above this page.
+        <View style={[styles.top, { paddingTop: insets.top + spacing.base }]}>
+          <Title style={styles.center}>About your business</Title>
+          <Muted style={styles.center}>A few details, and your workspace is ready. You can change them later in Settings.</Muted>
+        </View>
+      }
+      below={<Button label="Skip for now" variant="ghost" onPress={() => void done()} />}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  body: { gap: spacing.md, paddingVertical: spacing.xl },
+  top: { gap: spacing.sm, marginBottom: spacing.lg },
   center: { textAlign: 'center' },
 });

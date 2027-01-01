@@ -73,15 +73,15 @@ export type ListAsked = {
   pagedParams?: ListFilters;
   /** False: this server sends the whole list at once, and is asked for no page of it. */
   paged?: boolean;
-  /** The route's name for the page size. */
-  sizeParam: 'limit' | 'take';
+  /** The route's name for the page size. Null: it has a size of its own, and refuses to be asked for one. */
+  sizeParam: 'limit' | 'take' | null;
   pageSize: number;
 };
 
 /** What is sent for a page of a list. */
 export function listQuery({ params, pagedParams, paged = true, sizeParam, pageSize }: ListAsked, at: PageAt): Record<string, string | number | boolean> {
   const filters = Object.entries({ ...params, ...(paged ? pagedParams : {}) }).filter((entry): entry is [string, string | number | boolean] => entry[1] !== undefined && entry[1] !== '');
-  return { ...Object.fromEntries(filters), ...(paged ? { [sizeParam]: pageSize, ...pageQuery(at) } : {}) };
+  return { ...Object.fromEntries(filters), ...(paged ? { ...(sizeParam ? { [sizeParam]: pageSize } : {}), ...pageQuery(at) } : {}) };
 }
 
 /** All rows so far, each once: a record added meanwhile can shift one onto two pages. */

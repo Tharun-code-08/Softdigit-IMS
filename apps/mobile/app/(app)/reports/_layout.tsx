@@ -1,22 +1,5 @@
-import { Stack } from 'expo-router';
-import { colors } from '@/theme';
-import { sectionRootOptions } from '@/components/HeaderButtons';
+import { sectionLayout } from '@/components/kit/section-layout';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
-export default function ReportsLayout() {
-  return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.card },
-        headerTintColor: colors.text,
-      }}
-    >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Reports' }} />
-      <Stack.Screen name="dead-stock" options={{ title: 'Dead stock' }} />
-      <Stack.Screen name="reorder" options={{ title: 'Reorder' }} />
-      <Stack.Screen name="profitability" options={{ title: 'Profitability' }} />
-      <Stack.Screen name="movement" options={{ title: 'Stock movement' }} />
-    </Stack>
-  );
-}
+export default sectionLayout({ index: 'Reports', 'dead-stock': 'Dead stock', reorder: 'Reorder', profitability: 'Profitability', movement: 'Stock movement' });

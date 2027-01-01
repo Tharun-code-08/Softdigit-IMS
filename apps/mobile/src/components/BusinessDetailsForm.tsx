@@ -1,160 +1,96 @@
-import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { api } from '@/api/client';
+import { useRef, type ReactNode } from 'react';
+import type { Href } from 'expo-router';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
-import { Button, Input, Muted, colors } from '@/components/ui';
-import { shopKeys, useShops, type Shop } from '@/hooks/use-shops';
-import { businessProblems, businessRequests, businessStart, type BusinessForm, type BusinessProblems, type BusinessRecords } from '@/lib/business-details';
-import { unwrapData } from '@/lib/envelope';
-import { describeError } from '@/lib/errors';
-import { useAuthStore } from '@/store/authStore';
-import { spacing } from '@/theme';
+import { EditFooter } from '@/components/kit/EditFooter';
+import { TextField } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
+import { Muted, Screen } from '@/components/ui';
+import { BUSINESS_NAMES, readBusinessDetails, useBusinessDetails, useSaveBusinessDetails, type BusinessDetails } from '@/hooks/use-business-details';
+import { useEditForm } from '@/hooks/use-edit-form';
+import { BUSINESS_ALIKE, BUSINESS_LABELS, businessProblems, businessRequests, businessStart, type BusinessForm } from '@/lib/business-details';
+import { describeError, NotSentError } from '@/lib/errors';
+import { bothChangedText, type Opened } from '@/lib/kit/edit-rules';
 
-const TEXT = {
-  yourName: 'Your name',
-  businessName: 'Business name',
-  gstin: 'GSTIN (if registered)',
-  address: 'Address',
-  note: 'These are printed on your bills.',
-  otherBranches: 'Other branches are changed on the website.',
-  loadFailed: 'Could not load your business details.',
-  failed: 'Could not save. Try again.',
+type Props = {
+  submitLabel: string;
+  /** Above the fields. */
+  top?: ReactNode;
+  /** Below the button that saves. */
+  below?: ReactNode;
+  /** The page to go back to after the save, when it was not opened from there. */
+  route?: Href;
+  /** After the save, and when there was nothing to save. */
+  onSaved?: () => void;
 };
 
-type Company = { companyName?: string | null; address?: string | null };
-type ShopWithTax = Shop & { taxId?: string | null };
+/** The page with the name, GSTIN and address of the business, which are saved to the company, one of its shops and the person's name. */
+export function BusinessDetailsForm(props: Props) {
+  const query = useBusinessDetails();
+  if (query.data) return <DetailsForm details={query.data} {...props} />;
+  return (
+    <Screen>
+      {props.top}
+      {/* An empty form would read as "nothing is set", and saving it would lose what is. */}
+      {query.isError ? <ErrorState message={`Could not load your business details. ${describeError(query.error).message}`} onRetry={() => void query.refetch()} /> : <DetailSkeleton />}
+      {props.below}
+    </Screen>
+  );
+}
 
-/** The name a new workspace is given until somebody types the business's own. */
-const PLACEHOLDER_NAME = /['’]s Workspace$/;
+const openedOf = ({ records }: BusinessDetails): Opened<BusinessForm> => ({ version: JSON.stringify(records), values: businessStart(records) });
 
-/** The business's name, GSTIN and address, saved to the company, one shop and the person's name. */
-export function BusinessDetailsForm({ submitLabel, onSaved }: { submitLabel: string; onSaved: () => void }) {
-  const user = useAuthStore((s) => s.user);
-  const companyId = user?.companyId;
-  const company = useQuery({
-    queryKey: ['company', companyId],
-    enabled: !!companyId,
-    staleTime: 0,
-    gcTime: 0,
-    queryFn: async () => unwrapData<Company>((await api.get(`/companies/${companyId}`)).data),
+function DetailsForm({ details, submitLabel, top, below, route, onSaved }: { details: BusinessDetails } & Props) {
+  const { companyId, shopId, branch } = details;
+  const saveDetails = useSaveBusinessDetails();
+  /** As they were read last. */
+  const latest = useRef(details);
+  const form = useEditForm<BusinessForm>({
+    form: `business-details:${shopId ?? companyId}`,
+    opened: openedOf(details),
+    read: async () => {
+      const now = await readBusinessDetails(companyId, shopId ?? '');
+      // Else what was typed for one shop would be saved to another.
+      if (now.shopId !== shopId) throw new NotSentError('Your shops have changed meanwhile. Go back and open this page again.');
+      latest.current = now;
+      return openedOf(now);
+    },
+    send: ({ values }) => saveDetails(latest.current, businessRequests(values, latest.current.records)),
+    // The server does not compare versions of these records.
+    askFirst: (clashes) => confirmAction({ title: 'Save over it?', message: `Somebody changed these details while you were typing.${bothChangedText(clashes, BUSINESS_LABELS)}`, confirmLabel: 'Save my changes', cancelLabel: 'Back' }),
+    what: 'business',
+    saved: 'Saved',
+    onSaved: (isHere) => (isHere ? onSaved?.() : undefined),
+    route,
+    labels: BUSINESS_LABELS,
+    names: BUSINESS_NAMES,
+    stands: BUSINESS_ALIKE,
   });
-  const shops = useShops();
 
-  if (company.isLoading || shops.isLoading) return <ActivityIndicator color={colors.primary} />;
-  // A blank form would read as "nothing is set", and saving it would lose what is.
-  if (!company.data || !shops.data) {
-    return (
-      <ErrorState
-        message={TEXT.loadFailed}
-        onRetry={() => {
-          void company.refetch();
-          void shops.refetch();
-        }}
-      />
-    );
+  function save() {
+    const wrong = businessProblems(form.values, form.opened.values);
+    if (!form.isChanged && Object.keys(wrong).length === 0) return onSaved?.();
+    void form.submit(wrong);
   }
 
-  const active = shops.data.filter((s) => s.isActive);
-  const shop = (active.find((s) => s.id === user?.shopId) ?? active[0]) as ShopWithTax | undefined;
-  const name = company.data.companyName ?? '';
-  return (
-    <Fields
-      records={{
-        yourName: user?.name ?? '',
-        companyName: PLACEHOLDER_NAME.test(name) ? '' : name,
-        companyAddress: company.data.address ?? '',
-        shopAddress: shop ? (shop.address ?? '') : null,
-        gstin: shop?.taxId ?? '',
-      }}
-      shopId={shop?.id}
-      branch={shop && active.length > 1 ? shop.shopName : null}
-      submitLabel={submitLabel}
-      onSaved={onSaved}
-    />
-  );
-}
-
-function Fields({
-  records,
-  shopId,
-  branch,
-  submitLabel,
-  onSaved,
-}: {
-  records: BusinessRecords;
-  shopId: string | undefined;
-  /** The branch the address and GSTIN belong to, when there is more than one. */
-  branch: string | null;
-  submitLabel: string;
-  onSaved: () => void;
-}) {
-  const client = useQueryClient();
-  // What was loaded when the form opened: changes are worked out against it.
-  const [loaded] = useState(records);
-  const [form, setForm] = useState(() => businessStart(records));
-  const [problems, setProblems] = useState<BusinessProblems>({});
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const set = (key: keyof BusinessForm) => (value: string) => {
-    setForm((f) => ({ ...f, [key]: value }));
-    setProblems((p) => ({ ...p, [key]: undefined }));
-    setError(null);
-  };
   const label = (words: string) => (branch ? `${words}: ${branch}` : words);
-
-  async function save() {
-    const found = businessProblems(form, businessStart(loaded));
-    setProblems(found);
-    if (Object.keys(found).length > 0) return;
-    const companyId = useAuthStore.getState().user?.companyId;
-    if (!companyId) return setError(TEXT.failed);
-    setBusy(true);
-    setError(null);
-    try {
-      // Each part is the same however often it is sent, so a failure is simply tried again.
-      const requests = businessRequests(form, loaded);
-      if (requests.company) await api.patch(`/companies/${companyId}`, requests.company);
-      if (requests.shop && shopId) await api.patch(`/shops/${shopId}`, requests.shop);
-      if (requests.profile) await api.patch('/auth/profile', requests.profile);
-      const companyName = requests.company?.companyName;
-      useAuthStore.setState((state) =>
-        state.user
-          ? {
-              user: {
-                ...state.user,
-                name: requests.profile?.name ?? state.user.name,
-                workspaces: state.user.workspaces?.map((w) => (companyName && w.companyId === companyId ? { ...w, companyName } : w)),
-              },
-            }
-          : {},
-      );
-      void client.invalidateQueries({ queryKey: shopKeys.all });
-      onSaved();
-    } catch (err) {
-      setError(describeError(err, TEXT.failed).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <View style={styles.form}>
-      <Input label={TEXT.yourName} value={form.yourName} onChangeText={set('yourName')} error={problems.yourName} autoCapitalize="words" />
-      <Input label={TEXT.businessName} value={form.businessName} onChangeText={set('businessName')} error={problems.businessName} />
-      {shopId ? (
-        <Input label={label(TEXT.gstin)} value={form.gstin} onChangeText={set('gstin')} error={problems.gstin} autoCapitalize="characters" autoCorrect={false} maxLength={20} />
-      ) : null}
-      <Input label={label(TEXT.address)} value={form.address} onChangeText={set('address')} error={problems.address} multiline />
-      <Muted>{branch ? `${TEXT.note} ${TEXT.otherBranches}` : TEXT.note}</Muted>
-      {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-      <Button label={submitLabel} size="lg" loading={busy} onPress={() => void save()} />
-    </View>
+    <FormPage
+      form={form}
+      foot={
+        <>
+          <EditFooter {...form.foot} isReady={form.isReady && (form.isChanged || onSaved !== undefined)} label={submitLabel} onSave={save} />
+          {below}
+        </>
+      }
+    >
+      {top}
+      <TextField label="Your name" {...form.field('yourName')} autoCapitalize="words" />
+      <TextField label="Business name" {...form.field('businessName')} />
+      {shopId ? <TextField label={label('GSTIN (if registered)')} {...form.field('gstin')} autoCapitalize="characters" autoCorrect={false} maxLength={20} /> : null}
+      <TextField label={label('Address')} {...form.field('address')} multiline />
+      <Muted>{branch ? 'These are printed on your bills. Your other shops are changed on the website.' : 'These are printed on your bills.'}</Muted>
+    </FormPage>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { gap: spacing.sm },
-  error: { color: colors.dangerSolid, fontSize: 14 },
-});

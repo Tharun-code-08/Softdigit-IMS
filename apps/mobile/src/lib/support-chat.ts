@@ -1,5 +1,5 @@
 /**
- * Support chat on the phone (Control Center release 9): the same conversation, endpoints and wording as the web app's
+ * Support chat on the phone: the same conversation, endpoints and wording as the web app's
  * support panel. One conversation per person and workspace lives on the server; the phone keeps only what the open
  * screen needs, in memory, and drops it on sign-out and on a workspace switch.
  *
@@ -97,6 +97,12 @@ export function senderLabel(sender: SupportSender): string {
 }
 
 export const isActive = (conv: SupportConversation | null): boolean => Boolean(conv && ACTIVE_STATUSES.includes(conv.status));
+/** The assistant answers, and nobody has been asked for yet. */
+export const isWithBot = (conv: SupportConversation | null): boolean => conv?.status === 'BOT';
+/** It can be rated, and maybe opened again. A new message begins another one. */
+export const isResolved = (conv: SupportConversation | null): boolean => conv?.status === 'RESOLVED';
+/** A person can be asked for: in this conversation, or with the first message of a new one. */
+export const mayAskForPerson = (conv: SupportConversation | null): boolean => conv === null || isWithBot(conv) || isResolved(conv);
 
 /** Why a draft cannot be sent, or null. */
 export function draftProblem(body: string): string | null {

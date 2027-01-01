@@ -1,22 +1,20 @@
 import { useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { AccountTree } from '@/components/AccountTree';
 import { BooksGate } from '@/components/BooksGate';
-import { ErrorState } from '@/components/ErrorState';
+import { AccountsSection, BooksReport } from '@/components/BooksReport';
+import { FigureRow } from '@/components/FigureRow';
+import { Section } from '@/components/kit/Parts';
 import { PeriodPicker } from '@/components/PeriodPicker';
-import { Card, Muted, Screen, Subtitle } from '@/components/ui';
+import { Muted } from '@/components/ui';
 import { useProfitAndLoss } from '@/hooks/use-finance-reports';
 import { useFiscalYearStart, useMoney } from '@/hooks/use-party-money';
-import { buildTree, combine } from '@/lib/report-rules';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { formatDate } from '@/lib/format';
-import type { DateRange } from '@/lib/periods';
-import { colors, spacing, typography } from '@/theme';
+import { rangeText } from '@/lib/day-range';
+import type { DateRange, PeriodKind } from '@/lib/periods';
+import { combine } from '@/lib/report-rules';
 
-/**
- * Profit and loss (mobile roadmap 2.2, N2): income, expenses and the profit or loss for a period,
- * by account group, from the server's report. Groups open to their accounts.
- */
+const PERIODS: PeriodKind[] = ['this-month', 'this-quarter', 'this-fy', 'custom'];
+const NOTHING = 'Nothing in this period.';
+
+/** Profit and loss: income, expenses and the profit or loss of a period, by account group. Groups open to their accounts. */
 export default function ProfitAndLossScreen() {
   return (
     <BooksGate>
@@ -30,60 +28,32 @@ function ProfitAndLoss() {
   const money = useMoney();
   const [range, setRange] = useState<DateRange | null>(null);
   const query = useProfitAndLoss(range);
-  const pl = query.data;
-  const profit = pl ? Number(combine(pl.netProfit)) : 0;
 
   return (
-    <Screen style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
-        <PeriodPicker kinds={['this-month', 'this-quarter', 'this-fy', 'custom']} initial="this-month" fyStartMonth={fyStart} onChange={(r) => setRange(r)} />
-        {range ? <Muted>{`${formatDate(range.from)} – ${formatDate(range.to)}`}</Muted> : null}
-        {query.isPending && range ? (
-          <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
-        ) : query.isError ? (
-          <ErrorState message={getApiErrorMessage(query.error, 'Could not load profit and loss.')} onRetry={() => query.refetch()} />
-        ) : pl ? (
+    <BooksReport
+      query={query}
+      about="profit and loss"
+      head={
+        <>
+          <PeriodPicker kinds={PERIODS} initial="this-month" fyStartMonth={fyStart} onChange={(next) => setRange(next)} />
+          {range ? <Muted>{rangeText(range) ?? ''}</Muted> : null}
+        </>
+      }
+    >
+      {({ income, expense, netProfit }) => {
+        const profit = Number(combine(netProfit));
+        return (
           <>
-            <Card style={styles.card}>
-              <Row label="Income" value={money(combine(pl.income.total))} />
-              <Row label="Expenses" value={money(combine(pl.expense.total))} />
-              <Row label={profit < 0 ? 'Loss' : 'Profit'} value={money(Math.abs(profit))} strong danger={profit < 0} />
-            </Card>
-            <Subtitle>Income</Subtitle>
-            <Card style={styles.tree}>{tree(pl.income.rows)}</Card>
-            <Subtitle>Expenses</Subtitle>
-            <Card style={styles.tree}>{tree(pl.expense.rows)}</Card>
+            <Section>
+              <FigureRow label="Income" value={money(combine(income.total))} />
+              <FigureRow label="Expenses" value={money(combine(expense.total))} />
+              <FigureRow label={profit < 0 ? 'Loss' : 'Profit'} value={money(Math.abs(profit))} isMain isLate={profit < 0} />
+            </Section>
+            <AccountsSection title="Income" rows={income.rows} how="sum" money={money} empty={NOTHING} />
+            <AccountsSection title="Expenses" rows={expense.rows} how="sum" money={money} empty={NOTHING} />
           </>
-        ) : null}
-      </ScrollView>
-    </Screen>
-  );
-
-  function tree(rows: Parameters<typeof buildTree>[0]) {
-    const nodes = buildTree(rows, 'sum');
-    return nodes.length ? <AccountTree nodes={nodes} money={money} /> : <Muted style={styles.none}>Nothing in this period.</Muted>;
-  }
-}
-
-function Row({ label, value, strong, danger }: { label: string; value: string; strong?: boolean; danger?: boolean }) {
-  return (
-    <View style={styles.row}>
-      <Muted style={styles.rowLabel}>{label}</Muted>
-      <Text style={[styles.rowValue, strong && styles.strong, danger && styles.danger]}>{value}</Text>
-    </View>
+        );
+      }}
+    </BooksReport>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  content: { gap: spacing.md, paddingBottom: spacing.xl },
-  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
-  card: { gap: spacing.xs },
-  tree: { paddingVertical: spacing.xs, paddingHorizontal: 0 },
-  none: { padding: spacing.md },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minHeight: 28, alignItems: 'center' },
-  rowLabel: { fontSize: typography.size.sm },
-  rowValue: { fontSize: typography.size.base, color: colors.text },
-  strong: { fontWeight: '700', fontSize: typography.size.lg },
-  danger: { color: colors.danger },
-});

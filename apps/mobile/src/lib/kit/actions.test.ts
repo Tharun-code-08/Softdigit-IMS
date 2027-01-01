@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { actionsFor, appliesTo, isOffered, needs, withoutAction, type ActionContext, type RecordAction } from './actions';
+import { APPROVAL_ACTIONS, APPROVE, decidedBy, type ApprovalFacts } from './actions/approval';
 import { CREDIT_NOTE_ACTIONS } from './actions/credit-note';
 import { CUSTOMER_ACTIONS } from './actions/customer';
 import { CUSTOMER_RETURN_ACTIONS } from './actions/customer-return';
@@ -424,9 +425,37 @@ describe('counted cash', () => {
   });
 });
 
+describe('a request for approval', () => {
+  const request = (more: Partial<ApprovalFacts> = {}): ApprovalFacts => ({ id: 'a', approvalType: 'PURCHASE_ORDER', referenceId: 'po-1', status: 'PENDING', assignedTo: 'me', documentNumber: 'PO-7', amount: 500, ...more });
+
+  it('is decided by the one who was asked, while it waits', () => {
+    expect(offer(APPROVAL_ACTIONS, request())).toEqual(['approve', ['reject']]);
+    expect(offer(APPROVAL_ACTIONS, request({ assignedTo: 'asha' }))).toEqual([null, []]);
+    expect(offer(APPROVAL_ACTIONS, request({ status: 'APPROVED' }))).toEqual([null, []]);
+    expect(offer(APPROVAL_ACTIONS, request(), person({ isReadOnly: true }))).toEqual([null, []]);
+  });
+
+  it('about a stock count is approved on the page of the count', () => {
+    expect(offer(APPROVAL_ACTIONS, request({ approvalType: 'INVENTORY_ADJUSTMENT' }))).toEqual(['review-count', ['reject']]);
+  });
+
+  it('was decided by oneself only the same way, by the same person and for the same reason', () => {
+    const rejected = request({ status: 'REJECTED', rejectionReason: 'Wrong supplier' });
+    expect(decidedBy('me', 'APPROVED')(request({ status: 'APPROVED' }))).toBe('done');
+    expect(decidedBy('me', 'REJECTED', 'Wrong supplier')(rejected)).toBe('done');
+    expect([decidedBy('me', 'APPROVED')(rejected), decidedBy('me', 'REJECTED', 'Too much')(rejected), decidedBy('asha', 'REJECTED', 'Wrong supplier')(rejected)]).toEqual(['other', 'other', 'other']);
+    expect([decidedBy('me', 'APPROVED')(request()), decidedBy('me', 'APPROVED')(null)]).toEqual(['open', 'open']);
+  });
+
+  it('is asked about with its number, its amount and what approving does', () => {
+    expect(APPROVE.ask?.(request())).toMatchObject({ title: 'Approve PO-7 for ₹500.00?', message: undefined });
+    expect(APPROVE.ask?.(request({ approvalType: 'JOURNAL_ENTRY', amount: null })).message).toMatch(/books/);
+  });
+});
+
 describe('every kind', () => {
   const ALL: Record<string, readonly RecordAction<never>[]> = {
-    'credit-note': CREDIT_NOTE_ACTIONS, customer: CUSTOMER_ACTIONS, 'customer-return': CUSTOMER_RETURN_ACTIONS, 'damage-report': DAMAGE_REPORT_ACTIONS, 'delivery-note': DELIVERY_NOTE_ACTIONS, 'eway-bill': EWAY_BILL_ACTIONS,
+    approval: APPROVAL_ACTIONS, 'credit-note': CREDIT_NOTE_ACTIONS, customer: CUSTOMER_ACTIONS, 'customer-return': CUSTOMER_RETURN_ACTIONS, 'damage-report': DAMAGE_REPORT_ACTIONS, 'delivery-note': DELIVERY_NOTE_ACTIONS, 'eway-bill': EWAY_BILL_ACTIONS,
     'goods-issue': GOODS_ISSUE_ACTIONS, 'goods-receipt': GOODS_RECEIPT_ACTIONS, invoice: INVOICE_ACTIONS, 'material-request': MATERIAL_REQUEST_ACTIONS, payment: PAYMENT_ACTIONS, 'pos-shift': POS_SHIFT_ACTIONS,
     'purchase-order': PURCHASE_ORDER_ACTIONS, 'sales-order': SALES_ORDER_ACTIONS, 'sales-quotation': QUOTATION_ACTIONS, 'stock-count': STOCK_COUNT_ACTIONS, 'stock-transfer': STOCK_TRANSFER_ACTIONS,
     'store-day': STORE_DAY_ACTIONS, supplier: SUPPLIER_ACTIONS, 'supplier-bill': SUPPLIER_BILL_ACTIONS, 'supplier-payment': SUPPLIER_PAYMENT_ACTIONS, 'supplier-return': SUPPLIER_RETURN_ACTIONS,

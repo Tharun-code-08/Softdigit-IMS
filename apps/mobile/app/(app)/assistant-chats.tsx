@@ -1,25 +1,24 @@
 import { useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, Stack, type Href } from 'expo-router';
-import { AppModal } from '@/components/AppModal';
-import { confirmAction } from '@/components/ConfirmSheet';
-import { ErrorState } from '@/components/ErrorState';
+import { chooseAction, confirmAction } from '@/components/ConfirmSheet';
 import { FilterChips } from '@/components/FilterChips';
-import { ListFooterLoader } from '@/components/ListFooterLoader';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { SearchBar } from '@/components/SearchBar';
-import { StaleNotice } from '@/components/StaleNotice';
+import { EditFooter } from '@/components/kit/EditFooter';
+import { TextField } from '@/components/kit/Fields';
+import { FormSheet } from '@/components/kit/FormSheet';
+import { ListPage } from '@/components/kit/ListPage';
 import { showToast } from '@/components/Toast';
-import { Badge, Button, Card, EmptyState, IconButton, Input, Muted, Screen } from '@/components/ui';
+import { Badge, IconButton, Screen } from '@/components/ui';
 import { NotOnThisPhone } from '@/components/Unavailable';
-import { useChatList, useDeleteChat, useRenameChat } from '@/hooks/use-assistant';
+import { readChatTitle, useChatList, useDeleteChat, useRenameChat } from '@/hooks/use-assistant';
+import { useEditForm } from '@/hooks/use-edit-form';
+import { useListAddress } from '@/hooks/use-list-address';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { getApiErrorMessage } from '@/lib/api-error';
 import type { ChatSummary } from '@/lib/assistant';
 import { CHAT_LIST_WORDS } from '@/lib/assistant-words';
-import { CHAT_FILTERS, CHAT_TITLE_MAX, chatListRows, type ChatFilter, type ChatListRow } from '@/lib/chat-list';
-import { useIsOnline } from '@/lib/network';
+import { CHAT_FILTERS, CHAT_TITLE_MAX, chatListRows, type ChatListRow } from '@/lib/chat-list';
 import { useAssistantStore } from '@/store/assistantStore';
 import { colors, radius, spacing, typography } from '@/theme';
 
@@ -32,153 +31,92 @@ function showChat(chatId: string | null) {
 
 /** Every saved chat by day, the app's and WhatsApp's, with search; app chats can be renamed and deleted. */
 function ChatList() {
-  const online = useIsOnline();
   // Renaming and deleting are changes: none while the plan has ended.
   const planEnded = useReadOnlyPlan();
-  const [filter, setFilter] = useState<ChatFilter>('all');
-  const [search, setSearch] = useState('');
-  const query = useChatList(filter, search, true);
-  const rename = useRenameChat();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', source: ['app', 'whatsapp'] });
+  const chats = useChatList(asked.source ?? 'all', asked.search);
   const remove = useDeleteChat();
   const activeId = useAssistantStore((s) => s.activeId);
-  const [open, setOpen] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<ChatSummary | null>(null);
-  const [title, setTitle] = useState('');
-  const [renameProblem, setRenameProblem] = useState<string | null>(null);
-
-  const rows = chatListRows(query.data?.pages.flatMap((p) => p.chats) ?? [], Date.now());
 
   async function onDelete(chat: ChatSummary) {
-    const yes = await confirmAction({ title: CHAT_LIST_WORDS.deleteTitle, message: CHAT_LIST_WORDS.deleteMessage(chat.title), confirmLabel: CHAT_LIST_WORDS.delete, tone: 'danger' });
-    if (!yes) return;
+    const isSure = await confirmAction({ title: CHAT_LIST_WORDS.deleteTitle, message: CHAT_LIST_WORDS.deleteMessage(chat.title), confirmLabel: CHAT_LIST_WORDS.delete, tone: 'danger' });
+    if (!isSure) return;
     try {
       await remove.mutateAsync(chat.id);
-      setOpen(null);
       showToast(CHAT_LIST_WORDS.deleted);
-    } catch (err) {
-      showToast(getApiErrorMessage(err, CHAT_LIST_WORDS.notDeleted), 'error', 4000);
+    } catch (error) {
+      showToast(getApiErrorMessage(error, CHAT_LIST_WORDS.notDeleted), 'error', 4000);
     }
   }
 
-  async function saveName() {
-    const next = title.trim();
-    if (!renaming || !next) return;
-    try {
-      await rename.mutateAsync({ chatId: renaming.id, title: next });
-      setRenaming(null);
-      setOpen(null);
-    } catch (err) {
-      // Said in the box: a message under this dialog would not be seen.
-      setRenameProblem(getApiErrorMessage(err, CHAT_LIST_WORDS.notRenamed));
-    }
+  async function askWhat(chat: ChatSummary) {
+    const chosen = await chooseAction({
+      title: chat.title,
+      icon: 'chatbubbles-outline',
+      choices: [{ value: 'rename', label: CHAT_LIST_WORDS.rename }, { value: 'delete', label: CHAT_LIST_WORDS.delete, isDanger: true }, { value: 'back', label: CHAT_LIST_WORDS.cancel }],
+    });
+    if (chosen === 'rename') setRenaming(chat);
+    if (chosen === 'delete') await onDelete(chat);
   }
 
-  function renderRow({ item }: { item: ChatListRow }) {
-    if (item.kind === 'day') {
-      return (
-        <Text style={styles.day} accessibilityRole="header">
-          {item.label}
-        </Text>
-      );
-    }
-    const chat = item.chat;
+  function renderRow(row: ChatListRow) {
+    if (row.kind === 'day') return <Text style={styles.day} accessibilityRole="header">{row.label}</Text>;
+    const { chat } = row;
     const fromWhatsApp = chat.source === 'whatsapp';
+    const isOpen = chat.id === activeId;
     return (
-      <View style={[styles.row, chat.id === activeId && styles.current]}>
-        <View style={styles.line}>
-          <Pressable style={styles.open} onPress={() => showChat(chat.id)} accessibilityRole="button" accessibilityLabel={chat.title} accessibilityState={{ selected: chat.id === activeId }}>
-            <Text style={styles.title} numberOfLines={2}>
-              {chat.title}
-            </Text>
-            {fromWhatsApp ? <Badge label={CHAT_LIST_WORDS.whatsapp} tone="success" /> : null}
-          </Pressable>
-          {fromWhatsApp || planEnded ? null : (
-            <IconButton icon="ellipsis-vertical" variant="plain" accessibilityLabel={CHAT_LIST_WORDS.actions(chat.title)} onPress={() => setOpen((id) => (id === chat.id ? null : chat.id))} />
-          )}
-        </View>
-        {open === chat.id ? (
-          <View style={styles.actions}>
-            <Button
-              label={CHAT_LIST_WORDS.rename}
-              variant="secondary"
-              size="sm"
-              icon="create-outline"
-              fullWidth={false}
-              disabled={!online}
-              onPress={() => {
-                setTitle(chat.title.slice(0, CHAT_TITLE_MAX));
-                setRenameProblem(null);
-                setRenaming(chat);
-              }}
-            />
-            <Button label={CHAT_LIST_WORDS.delete} variant="danger" size="sm" icon="trash-outline" fullWidth={false} disabled={!online || remove.isPending} onPress={() => void onDelete(chat)} />
-          </View>
-        ) : null}
+      <View style={[styles.row, isOpen && styles.current]}>
+        <Pressable style={({ pressed }) => [styles.open, pressed && styles.pressed]} onPress={() => showChat(chat.id)} accessibilityRole="button" accessibilityLabel={chat.title} accessibilityState={{ selected: isOpen }}>
+          <Text style={styles.title} numberOfLines={2}>{chat.title}</Text>
+          {fromWhatsApp ? <Badge label={CHAT_LIST_WORDS.whatsapp} tone="success" /> : null}
+        </Pressable>
+        {fromWhatsApp || planEnded ? null : <IconButton icon="ellipsis-vertical" variant="plain" accessibilityLabel={CHAT_LIST_WORDS.actions(chat.title)} onPress={() => void askWhat(chat)} />}
       </View>
     );
   }
 
   return (
     <>
-      <View style={styles.top}>
-        <Button label={CHAT_LIST_WORDS.newChat} icon="add" onPress={() => showChat(null)} />
-        <SearchBar placeholder={CHAT_LIST_WORDS.search} onSearch={setSearch} style={styles.search} />
-        <FilterChips options={CHAT_FILTERS} value={filter} onChange={(value) => setFilter(value as ChatFilter)} />
-      </View>
-      {query.isPending ? (
-        <ListSkeleton />
-      ) : query.isError && !query.data ? (
-        <ErrorState message={`${CHAT_LIST_WORDS.failed} ${getApiErrorMessage(query.error)}`} onRetry={() => void query.refetch()} />
-      ) : (
-        <>
-          {query.isRefetchError ? <StaleNotice onRetry={() => void query.refetch()} /> : null}
-          <FlatList
-            data={rows}
-            keyExtractor={(row) => row.key}
-            renderItem={renderRow}
-            contentContainerStyle={styles.list}
-            onEndReached={() => {
-              // After a failed page, only the person asks again.
-              if (query.hasNextPage && !query.isFetchingNextPage && !query.isFetchNextPageError) void query.fetchNextPage();
-            }}
-            onEndReachedThreshold={0.5}
-            refreshControl={<RefreshControl refreshing={query.isRefetching && !query.isFetchingNextPage} onRefresh={() => void query.refetch()} />}
-            ListEmptyComponent={<EmptyState icon="chatbubbles-outline" message={search || filter !== 'all' ? CHAT_LIST_WORDS.noneFound : CHAT_LIST_WORDS.empty} />}
-            ListFooterComponent={
-              query.isFetchNextPageError ? (
-                <View style={styles.more}>
-                  <Muted>{CHAT_LIST_WORDS.moreFailed}</Muted>
-                  <Button label={CHAT_LIST_WORDS.tryAgain} variant="secondary" size="sm" fullWidth={false} onPress={() => void query.fetchNextPage()} />
-                </View>
-              ) : (
-                <ListFooterLoader loading={query.isFetchingNextPage} />
-              )
-            }
-            keyboardShouldPersistTaps="handled"
-          />
-        </>
-      )}
-      <AppModal visible={!!renaming} transparent animationType="fade" onRequestClose={() => setRenaming(null)}>
-        <KeyboardAvoidingView style={styles.dialogWrap} behavior="padding">
-          <Card style={styles.dialog}>
-            <Input
-              label={CHAT_LIST_WORDS.renameLabel}
-              value={title}
-              onChangeText={(next) => {
-                setTitle(next);
-                setRenameProblem(null);
-              }}
-              error={renameProblem}
-              maxLength={CHAT_TITLE_MAX}
-              autoFocus
-              onSubmitEditing={() => void saveName()}
-            />
-            <Button label={CHAT_LIST_WORDS.save} onPress={() => void saveName()} loading={rename.isPending} disabled={!title.trim() || !online} />
-            <Button label={CHAT_LIST_WORDS.cancel} variant="ghost" onPress={() => setRenaming(null)} />
-          </Card>
-        </KeyboardAvoidingView>
-      </AppModal>
+      <ListPage<ChatListRow>
+        list={{ ...chats, rows: chatListRows(chats.rows, Date.now()), rowId: ({ key }) => key }}
+        about="your chats"
+        part={JSON.stringify(asked)}
+        search={{ value: asked.search, placeholder: CHAT_LIST_WORDS.search, onSearch: (search) => change({ search }) }}
+        empty={{ icon: 'chatbubbles-outline', message: CHAT_LIST_WORDS.empty }}
+        add={{ label: CHAT_LIST_WORDS.newChat, onPress: () => showChat(null) }}
+        isFiltered={isFiltered}
+        onShowAll={showAll}
+        renderItem={renderRow}
+      >
+        <FilterChips options={CHAT_FILTERS} value={asked.source ?? 'all'} onChange={(source) => change({ source: source === 'all' ? '' : source })} />
+      </ListPage>
+      {renaming ? <RenameSheet chat={renaming} onClose={() => setRenaming(null)} /> : null}
     </>
+  );
+}
+
+const isSameName = (one: string, other: string) => one.trim() === other.trim();
+
+function RenameSheet({ chat, onClose }: { chat: ChatSummary; onClose: () => void }) {
+  const rename = useRenameChat();
+  const openedOf = (title: string) => ({ version: title, values: { title: title.slice(0, CHAT_TITLE_MAX) } });
+  const form = useEditForm<{ title: string }>({
+    form: `chat-name:${chat.id}`,
+    keepsDraft: false,
+    opened: openedOf(chat.title),
+    read: async () => openedOf(await readChatTitle(chat.id)),
+    send: ({ values }) => rename.mutateAsync({ chatId: chat.id, title: values.title.trim() }),
+    stands: { title: isSameName },
+    what: 'name',
+    saved: CHAT_LIST_WORDS.renamed,
+    onSaved: onClose,
+  });
+  const save = () => void form.submit(form.values.title.trim() ? {} : { title: CHAT_LIST_WORDS.nameNeeded });
+  return (
+    <FormSheet title={CHAT_LIST_WORDS.renameTitle} form={form} foot={<EditFooter {...form.foot} label={CHAT_LIST_WORDS.save} onSave={save} />} onClose={onClose}>
+      <TextField label={CHAT_LIST_WORDS.renameLabel} {...form.field('title')} maxLength={CHAT_TITLE_MAX} autoFocus onSubmitEditing={save} />
+    </FormSheet>
   );
 }
 
@@ -199,18 +137,11 @@ export default function AssistantChatsScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 0 },
-  top: { paddingHorizontal: spacing.base, paddingTop: spacing.base, gap: spacing.sm },
-  search: { marginBottom: 0 },
-  list: { paddingHorizontal: spacing.base, paddingBottom: spacing.xl },
-  day: { color: colors.muted, fontSize: typography.size.xs, fontWeight: typography.weight.semibold, textTransform: 'uppercase', letterSpacing: 0.5, paddingTop: spacing.md, paddingBottom: spacing.xs },
-  row: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, marginBottom: spacing.sm },
+  screen: { paddingBottom: 0 },
+  day: { color: colors.muted, fontSize: typography.size.xs, fontWeight: typography.weight.semibold, textTransform: 'uppercase', letterSpacing: 0.5, paddingTop: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg },
   current: { borderColor: colors.primary },
-  line: { flexDirection: 'row', alignItems: 'center' },
-  open: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  title: { flex: 1, color: colors.text, fontSize: typography.size.base },
-  actions: { flexDirection: 'row', gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
-  dialogWrap: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: colors.overlay },
-  dialog: { marginBottom: 0, gap: spacing.sm },
-  more: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.md },
+  open: { flex: 1, minHeight: 52, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.lg },
+  pressed: { backgroundColor: colors.pressed },
+  title: { flexGrow: 1, flexShrink: 1, flexBasis: 160, color: colors.text, fontSize: typography.size.base },
 });

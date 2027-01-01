@@ -2,7 +2,9 @@
  * The list of saved chats (by day, as counted in India) and the older messages of a long chat. No React Native
  * imports: tested in chat-list.test.ts.
  */
-import type { ChatMessage, ChatSummary } from '@/lib/assistant';
+import type { ChatMessage, ChatPage, ChatSummary } from '@/lib/assistant';
+import { unwrapData } from '@/lib/envelope';
+import type { ListPage } from '@/lib/paged';
 
 export type ChatFilter = 'all' | 'app' | 'whatsapp';
 
@@ -11,6 +13,12 @@ export const CHAT_FILTERS: { value: ChatFilter; label: string }[] = [
   { value: 'app', label: 'App' },
   { value: 'whatsapp', label: 'WhatsApp' },
 ];
+
+/** One page of saved chats, for the `read` of hooks/use-paged-list. */
+export function readChatPage(body: unknown): ListPage<ChatSummary> {
+  const page = unwrapData<Partial<ChatPage> | null>(body);
+  return { items: Array.isArray(page?.chats) ? page.chats : [], next: page?.nextCursor || null, total: null };
+}
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const IST_OFFSET_MS = 330 * 60_000;

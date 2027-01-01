@@ -249,6 +249,9 @@ export function shownDraft(draft: AssistantDraft | null | undefined): AssistantD
   return draft.status === 'FAILED' && draft.list !== undefined ? draft : null;
 }
 
+/** Approved and saved, or cancelled: the card has nothing more to offer. */
+export const isDraftOver = ({ status }: Pick<AssistantDraft, 'status'>): boolean => status === 'COMPLETED' || status === 'CANCELLED';
+
 // ------------------------------------------------------------------------------------------------------ allowance
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

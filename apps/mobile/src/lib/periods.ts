@@ -1,7 +1,7 @@
 /**
- * Report and statement periods on the phone (mobile roadmap 2.2). Dates are plain `YYYY-MM-DD`
- * strings, as the server takes them. The financial year starts in `fyStartMonth` (1–12; India's is
- * April, the default when the workspace's own setting is not readable).
+ * Report and statement periods on the phone. Dates are plain `YYYY-MM-DD` strings, as the server takes
+ * them, and today is the day of the company (lib/kit/clock). The financial year starts in `fyStartMonth`
+ * (1–12; India's is April, the default when the workspace's own setting is not readable).
  */
 export type PeriodKind = 'this-month' | 'last-month' | 'this-quarter' | 'this-fy' | 'custom';
 export type DateRange = { from: string; to: string };
@@ -16,11 +16,6 @@ export function isDate(value: string | null | undefined): value is string {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number);
   return m >= 1 && m <= 12 && d >= 1 && d <= lastDay(y, m);
-}
-
-/** Today on this phone as `YYYY-MM-DD`. */
-export function todayString(now = new Date()): string {
-  return ymd(now.getFullYear(), now.getMonth() + 1, now.getDate());
 }
 
 function parts(date: string): [number, number, number] {
@@ -65,7 +60,7 @@ export function periodRange(kind: Exclude<PeriodKind, 'custom'>, today: string, 
 
 /** A problem with a picked range, in plain words, or null. */
 export function rangeProblem(range: Partial<DateRange>): string | null {
-  if (!isDate(range.from) || !isDate(range.to)) return 'Enter both dates as YYYY-MM-DD.';
+  if (!isDate(range.from) || !isDate(range.to)) return 'Choose both dates.';
   if (range.to < range.from) return 'The end date is before the start date.';
   return null;
 }

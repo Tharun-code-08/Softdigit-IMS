@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { Button } from '@/components/ui';
 import { checkSave } from '@/hooks/use-save-once';
 import { askEarlier } from '@/lib/earlier-save';
@@ -49,11 +50,8 @@ export function EarlierSavePanel({ oldKey, what, onFound, onRelease }: Props) {
     if (online) void check();
   }, [online, check]);
 
-  function release() {
-    Alert.alert(`Is the ${what} not there?`, `Look in the list first. If it was saved after all, saving again records it twice.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'It is not there', style: 'destructive', onPress: onRelease },
-    ]);
+  async function release() {
+    if (await confirmAction({ title: `Is the ${what} not there?`, message: 'Look in the list first. If it was saved after all, saving again records it twice.', confirmLabel: 'It is not there', tone: 'danger' })) onRelease();
   }
 
   return (
@@ -62,7 +60,7 @@ export function EarlierSavePanel({ oldKey, what, onFound, onRelease }: Props) {
       <Text style={styles.text}>{`The last save of this ${what} got no answer. It is held as it was so that it is not saved twice.`}</Text>
       {note ? <Text style={styles.note}>{note}</Text> : null}
       <Button label="Check" onPress={() => void check()} disabled={busy || !online} loading={busy} />
-      <Button label="It is not there, let me save it" variant="ghost" size="sm" onPress={release} disabled={busy} />
+      <Button label="It is not there, let me save it" variant="ghost" size="sm" onPress={() => void release()} disabled={busy} />
     </View>
   );
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { APPROVAL_TYPES, approvalLabel, approvalTitle, approveHint, boxParams, canApproveFromList, commentProblem, decisionFor, documentNote, documentRoute, isMoneyApproval, needsCountReview, isOverdue, pendingFor, rejectionReasonProblem, waitingLabel, waitingLabelWithoutMoney } from './approval-rules';
+import { APPROVAL_TYPES, approvalLabel, approvalStatuses, approvalTitle, approveHint, boxParams, canApproveFromList, commentProblem, decisionFor, documentNote, documentRoute, isMoneyApproval, needsCountReview, isOverdue, pendingFor, waitingLabel, waitingLabelWithoutMoney } from './approval-rules';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
-describe('Approvals on the phone (mobile P14)', () => {
+describe('Approvals on the phone', () => {
   it('names every type the server has in plain words', () => {
     for (const type of APPROVAL_TYPES) expect(approvalLabel(type)).not.toMatch(/_/);
     expect(approvalLabel('JOURNAL_ENTRY')).toBe('Journal entry');
@@ -90,10 +90,14 @@ describe('Approvals on the phone (mobile P14)', () => {
     expect(pendingFor('2026-11-29T11:50:00Z', now)).toBe('Just now');
   });
 
-  it('needs a reason to reject and text to comment', () => {
-    expect(rejectionReasonProblem('  ')).toMatch(/why/);
-    expect(rejectionReasonProblem('Wrong supplier')).toBeNull();
-    expect(rejectionReasonProblem('x'.repeat(501))).toMatch(/500/);
+  it('says how one stands, that it is about money, and that it is late while it waits', () => {
+    const now = Date.parse('2026-02-01');
+    const late = { status: 'PENDING', approvalType: 'PAYMENT_ENTRY', requiredAt: '2026-01-01T00:00:00Z' } as const;
+    expect(approvalStatuses(late, now).map(({ label }) => label)).toEqual(['Pending', 'Money', 'Overdue']);
+    expect(approvalStatuses({ ...late, status: 'APPROVED', approvalType: 'PURCHASE_ORDER' }, now).map(({ label }) => label)).toEqual(['Approved']);
+  });
+
+  it('needs text to comment', () => {
     expect(commentProblem('')).toMatch(/comment/);
     expect(commentProblem('Please attach the bill')).toBeNull();
   });

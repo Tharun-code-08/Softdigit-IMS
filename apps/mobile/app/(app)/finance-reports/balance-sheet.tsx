@@ -1,24 +1,25 @@
 import { useState } from 'react';
-import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { AccountTree } from '@/components/AccountTree';
 import { BooksGate } from '@/components/BooksGate';
-import { DateField } from '@/components/DateField';
-import { ErrorState } from '@/components/ErrorState';
+import { AccountsSection, BooksReport } from '@/components/BooksReport';
+import { FigureRow } from '@/components/FigureRow';
 import { FilterChips } from '@/components/FilterChips';
-import { Card, Muted, Screen, Subtitle } from '@/components/ui';
+import { DayField } from '@/components/kit/Fields';
+import { Section } from '@/components/kit/Parts';
+import { Muted } from '@/components/ui';
 import { useBalanceSheet } from '@/hooks/use-finance-reports';
 import { useFiscalYearStart, useMoney } from '@/hooks/use-party-money';
-import { buildTree, combine, isBalanced, isZero } from '@/lib/report-rules';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { formatDate } from '@/lib/format';
-import { fiscalYear, todayString, type DateRange } from '@/lib/periods';
+import { companyToday } from '@/lib/kit/clock';
+import { formatDate } from '@/lib/kit/dates';
+import { fiscalYear } from '@/lib/periods';
+import { combine, isBalanced, isZero } from '@/lib/report-rules';
 import { colors, spacing, typography } from '@/theme';
 
-/**
- * Balance sheet (mobile roadmap 2.2, N2): assets, liabilities and equity as of today or a picked
- * date, by account group, from the server's report; "Balanced" when they agree.
- */
+const CHIPS = [{ value: 'today', label: 'Today' }, { value: 'date', label: 'Pick a date' }];
+const NOTHING = 'Nothing here.';
+
+/** Balance sheet: assets, liabilities and equity as of today or a picked day, by account group; "Balanced" when they agree. */
 export default function BalanceSheetScreen() {
   return (
     <BooksGate>
@@ -30,84 +31,52 @@ export default function BalanceSheetScreen() {
 function BalanceSheet() {
   const fyStart = useFiscalYearStart();
   const money = useMoney();
-  const [mode, setMode] = useState<'today' | 'date'>('today');
-  const [asOf, setAsOf] = useState(todayString());
-  const range: DateRange = { from: fiscalYear(asOf, fyStart).from, to: asOf };
-  const query = useBalanceSheet(range);
-  const bs = query.data;
-
-  const tree = (rows: Parameters<typeof buildTree>[0]) => {
-    const nodes = buildTree(rows, 'last');
-    return nodes.length ? <AccountTree nodes={nodes} money={money} /> : <Muted style={styles.none}>Nothing here.</Muted>;
-  };
+  /** Null: today, whichever day that is by now. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const asOf = picked ?? companyToday();
+  const query = useBalanceSheet({ from: fiscalYear(asOf, fyStart).from, to: asOf });
 
   return (
-    <Screen style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
-        <FilterChips
-          options={[{ value: 'today', label: 'Today' }, { value: 'date', label: 'Pick a date' }]}
-          value={mode}
-          onChange={(v) => {
-            setMode(v as 'today' | 'date');
-            if (v === 'today') setAsOf(todayString());
-          }}
-        />
-        {mode === 'date' ? <DateField label="As of" value={asOf} onChange={setAsOf} /> : null}
-        <Muted>{`As of ${formatDate(asOf)}`}</Muted>
-
-        {query.isPending ? (
-          <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
-        ) : query.isError ? (
-          <ErrorState message={getApiErrorMessage(query.error, 'Could not load the balance sheet.')} onRetry={() => query.refetch()} />
-        ) : bs ? (
+    <BooksReport
+      query={query}
+      about="the balance sheet"
+      head={
+        <>
+          <FilterChips options={CHIPS} value={picked === null ? 'today' : 'date'} onChange={(next) => setPicked(next === 'today' ? null : asOf)} />
+          {picked === null ? null : <DayField label="As of" value={picked} onChange={setPicked} />}
+          <Muted>{`As of ${formatDate(asOf)}`}</Muted>
+        </>
+      }
+    >
+      {(sheet) => {
+        const { asset, liability, equity, provisionalProfit, totalLiabilitiesAndEquity, difference } = sheet;
+        const last = (values: string[]) => combine(values, 'last');
+        const agrees = isBalanced(sheet);
+        return (
           <>
-            <Card style={styles.card}>
-              <Row label="Assets" value={money(combine(bs.asset.total, 'last'))} strong />
-              <Row label="Liabilities" value={money(combine(bs.liability.total, 'last'))} />
-              <Row label="Equity" value={money(combine(bs.equity.total, 'last'))} />
-              {!isZero(combine(bs.provisionalProfit, 'last')) ? <Row label="Profit this year (not yet closed)" value={money(combine(bs.provisionalProfit, 'last'))} /> : null}
-              <Row label="Liabilities and equity" value={money(combine(bs.totalLiabilitiesAndEquity, 'last'))} strong />
+            <Section>
+              <FigureRow label="Assets" value={money(last(asset.total))} isMain />
+              <FigureRow label="Liabilities" value={money(last(liability.total))} />
+              <FigureRow label="Equity" value={money(last(equity.total))} />
+              {isZero(last(provisionalProfit)) ? null : <FigureRow label="Profit this year (not yet closed)" value={money(last(provisionalProfit))} />}
+              <FigureRow label="Liabilities and equity" value={money(last(totalLiabilitiesAndEquity))} isMain />
               <View style={styles.status}>
-                <Ionicons name={isBalanced(bs) ? 'checkmark-circle' : 'alert-circle'} size={18} color={isBalanced(bs) ? colors.success : colors.danger} />
-                <Text style={[styles.statusText, !isBalanced(bs) && styles.danger]}>
-                  {isBalanced(bs) ? 'Balanced' : `Out by ${money(Math.abs(Number(combine(bs.difference, 'last'))))}. Check the books on the website.`}
-                </Text>
+                <Ionicons name={agrees ? 'checkmark-circle' : 'alert-circle'} size={18} color={agrees ? colors.success : colors.danger} />
+                <Text style={[styles.statusText, !agrees && styles.wrong]}>{agrees ? 'Balanced' : `Out by ${money(Math.abs(Number(last(difference))))}. Check the books on the website.`}</Text>
               </View>
-            </Card>
-            <Subtitle>Assets</Subtitle>
-            <Card style={styles.tree}>{tree(bs.asset.rows)}</Card>
-            <Subtitle>Liabilities</Subtitle>
-            <Card style={styles.tree}>{tree(bs.liability.rows)}</Card>
-            <Subtitle>Equity</Subtitle>
-            <Card style={styles.tree}>{tree(bs.equity.rows)}</Card>
+            </Section>
+            <AccountsSection title="Assets" rows={asset.rows} how="last" money={money} empty={NOTHING} />
+            <AccountsSection title="Liabilities" rows={liability.rows} how="last" money={money} empty={NOTHING} />
+            <AccountsSection title="Equity" rows={equity.rows} how="last" money={money} empty={NOTHING} />
           </>
-        ) : null}
-      </ScrollView>
-    </Screen>
-  );
-}
-
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <View style={styles.row}>
-      <Muted style={styles.rowLabel}>{label}</Muted>
-      <Text style={[styles.rowValue, strong && styles.strong]}>{value}</Text>
-    </View>
+        );
+      }}
+    </BooksReport>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  content: { gap: spacing.md, paddingBottom: spacing.xl },
-  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
-  card: { gap: spacing.xs },
-  tree: { paddingVertical: spacing.xs, paddingHorizontal: 0 },
-  none: { padding: spacing.md },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minHeight: 28, alignItems: 'center' },
-  rowLabel: { fontSize: typography.size.sm, flexShrink: 1 },
-  rowValue: { fontSize: typography.size.base, color: colors.text },
-  strong: { fontWeight: '700' },
-  status: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
-  statusText: { color: colors.success, fontSize: typography.size.sm, fontWeight: '600', flex: 1 },
-  danger: { color: colors.danger },
+  status: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  statusText: { flex: 1, fontSize: typography.size.sm, fontWeight: '600', color: colors.success },
+  wrong: { color: colors.danger },
 });
