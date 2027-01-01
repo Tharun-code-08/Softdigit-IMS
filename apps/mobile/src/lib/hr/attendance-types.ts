@@ -115,6 +115,11 @@ export type Day = {
 
 export type Person = { employeeId: string; name: string; employeeCode: string; designation: string | null; shop: Shop | null };
 
+/** Where somebody stands on a day, each day in one place. The server says it, and HR home counts these. */
+export type DayPlace = 'IN' | 'ON_LEAVE' | 'OFF' | 'NOT_IN' | 'STARTS_LATER' | 'NO_SHIFT' | 'HR_MARKS';
+/** One person of the list of a day. `waiting`: as in PersonDay. `place`: null while attendance has not started for them. */
+export type PlacedRow = Person & { day: Day; waiting: boolean; place: DayPlace | null };
+
 export type DayRef = { employeeId: string; date: string };
 /** One day of one person, and what whoever asks may do about it. */
 export type PersonDay = Person & {
@@ -138,6 +143,9 @@ export type MonthDay =
   & Pick<Day, 'date' | 'state' | 'first' | 'second' | 'kind' | 'holiday' | 'checkIn' | 'checkOut' | 'closedAt' | 'lateMinutes' | 'workedMinutes' | 'leave'>
   & { waiting: boolean; corrected: boolean };
 
+/** One person with every day of a month. `absent` and the two of leave count each half as 0.5. */
+export type MonthRow = Person & { waiting: number; late: number; absent: number; leave?: number; unpaidLeave?: number; days: MonthDay[] };
+
 /** What HR enters by hand for a day. */
 export type Change =
   | { kind: 'TIMES'; checkIn?: string; checkOut?: string }
@@ -146,6 +154,8 @@ export type Change =
 
 /** One line for each day or check-in: done, or why not. `before` and `after` only for corrections, `seen` only in a preview. */
 export type ResultLine = { employeeId: string; date: string; name: string; ok: boolean; problem: string | null; before: MonthDay | null; after: MonthDay | null; seen?: string };
+/** `done`: how many of the lines are ok. */
+export type Results = { done: number; results: ResultLine[] };
 
 export type ExtraPart = 'DAY' | 'WEEK';
 export type ExtraWarning = 'DAY_TOO_LONG' | 'WEEK_TOO_LONG' | 'UNDER_18';

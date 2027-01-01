@@ -54,15 +54,23 @@ export function HrFormPage({ form, label, danger = false, disabled = false, onSa
   );
 }
 
+type SheetProps = Props & {
+  title: string;
+  subtitle?: string;
+  /** What came to stand below the fields, such as what a change would take: it scrolls into view. */
+  endIsNew?: string;
+  onClose: () => void;
+};
+
 /** The window of a form, over the page it was opened from. */
-export function HrFormSheet({ title, subtitle, form, label, danger = false, disabled = false, onSave, onClose, children }: Props & { title: string; subtitle?: string; onClose: () => void }) {
+export function HrFormSheet({ title, subtitle, form, label, danger = false, disabled = false, endIsNew = '', onSave, onClose, children }: SheetProps) {
   const close = () => void form.close(onClose);
   return (
     <HrSheet
       title={title}
       subtitle={subtitle}
       busy={form.sending}
-      endIsNew={form.changed ?? form.problem.window}
+      endIsNew={form.changed ?? (form.problem.window || endIsNew)}
       problem={marksText(form)}
       onClose={close}
       footer={

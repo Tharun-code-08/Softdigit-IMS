@@ -1,9 +1,10 @@
 import { addDays, formatDate, formatRange, monthName } from '@/lib/hr/dates';
 import { EMPLOYMENT_TYPES } from '@/lib/hr/employee-status';
 import { labelOf } from '@/lib/hr/job-text';
-import type { Decider, LeaveCount, LeaveDetail, LeavePart, LeavePeriod, LeaveStatus, LeaveStep, LeaveType, NotCounted, RecordAs, SeenDays } from '@/lib/hr/leave-types';
+import type { Away, Decider, LeaveCount, LeaveDetail, LeaveLine, LeaveListed, LeavePart, LeavePeriod, LeaveStatus, LeaveStep, LeaveType, NotCounted, RecordAs, SeenDays } from '@/lib/hr/leave-types';
+import type { StatusName } from '@/lib/hr/status-words';
 
-/** The words for leave: what of the website's features/hr/leave/leave-text this app needs so far. */
+/** The words for leave: what of the website's features/hr/leave/leave-text this app needs so far. leave-words.test.ts holds them to it. */
 
 export const LEAVE_KINDS = [
   { value: 'EARNED', label: 'Earned leave' },
@@ -18,11 +19,26 @@ export const CREDITS = [{ value: 'YEARLY', label: 'Yearly' }, { value: 'MONTHLY'
 export const JOINING = [{ value: 'ALL', label: 'All days of the year' }, { value: 'MONTHS_LEFT', label: 'A share for the months that are left' }] as const;
 export const forWhomText = (types: readonly string[]) => (types.length ? types.map((type) => labelOf(EMPLOYMENT_TYPES, type)).join(', ') : 'Everybody');
 
+const LINE: Record<LeaveLine['kind'], string> = {
+  OPENING: 'Opening balance', CREDIT: 'Given', TAKEN: 'Taken', RETURNED: 'Given back', ADJUSTED: 'Changed by hand', CARRIED_OVER: 'From last year', LAPSED: 'Lapsed', PAID_OUT: 'Paid out',
+};
+/** What ends a year stands on its last day, and comes over on the first day of the next one. */
+export const lineText = ({ kind, day }: Pick<LeaveLine, 'kind' | 'day'>): string => (kind === 'CARRIED_OVER' && !day.endsWith('-01') ? 'Into the next leave year' : LINE[kind] ?? 'Changed');
+
 /** "1 day", "0.5 days" */
 export const daysText = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
+/** "+2", "-0.5" */
+export const signed = (days: number) => (days > 0 ? `+${days}` : String(days));
 
 /** "2027", and "April 2027 to March 2028" when the leave year starts in April. */
-const yearText = (year: number, yearStart: number) => (yearStart === 1 ? String(year) : `${monthName(yearStart)} ${year} to ${monthName(yearStart - 1)} ${year + 1}`);
+export const yearText = (year: number, yearStart: number) => (yearStart === 1 ? String(year) : `${monthName(yearStart)} ${year} to ${monthName(yearStart - 1)} ${year + 1}`);
+
+/** What the opening balance of somebody is. */
+export function openingText(who: string, from: string, yearStart: number): string {
+  const isFirstDay = Number(from.slice(5, 7)) === yearStart;
+  return `What ${who} has left at the start of ${formatDate(from)}, before the days given on that day.${isFirstDay ? ` Without the days of ${yearText(Number(from.slice(0, 4)), yearStart)}.` : ''}`;
+}
+export const beforeStartText = (from: string) => `Leave starts on ${formatDate(from)}. The numbers are those of that day.`;
 
 export const PARTS: { value: LeavePart; label: string }[] = [{ value: 'WHOLE', label: 'The whole day' }, { value: 'FIRST', label: 'The first half' }, { value: 'SECOND', label: 'The second half' }];
 /** "Casual leave", "Leave, first half" */
@@ -47,6 +63,10 @@ export function datesText(dates: readonly string[]): string {
 
 /** "6 days, 1.5 unpaid" */
 export const takenText = ({ days, unpaidDays }: SeenDays) => `${daysText(days)}${!unpaidDays ? '' : unpaidDays === days ? ', unpaid' : `, ${unpaidDays} unpaid`}`;
+
+/** The days that can still be taken out. `ownFrom`: of the own leave only later ones than this day; null for everybody else. */
+export const openDays = ({ halves, firstOpenDay }: Pick<LeaveDetail, 'halves' | 'firstOpenDay'>, ownFrom: string | null): string[] =>
+  [...new Set(halves.map(({ date }) => date))].filter((date) => date >= firstOpenDay && (ownFrom === null || date > ownFrom));
 
 const MOST_NAMED = 10;
 /** "25 Dec (Christmas), 27 Dec (day off)". Of long leave only how many. */
@@ -75,6 +95,15 @@ export const noticeText = (until: string) => `In the notice period. The last wor
 
 /** For the middle of a sentence. */
 export const STATUS_WORD: Record<LeaveStatus, string> = { WAITING: 'waiting', APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled' };
+export const LEAVE_STATUS: Record<LeaveStatus, StatusName> = { WAITING: 'waiting', APPROVED: 'approved', REJECTED: 'rejected', CANCELLED: 'cancelled' };
+
+/** What a line of the list says beside the dates and the type. */
+export const listedDays = (row: Pick<LeaveListed, 'status' | 'days' | 'unpaidDays'>) => (row.status === 'CANCELLED' ? null : takenText(row));
+export const listedBy = ({ by, waitingFor }: Pick<LeaveListed, 'by' | 'waitingFor'>) => (waitingFor ? `Waits for ${deciderText(waitingFor)}` : by ?? 'A former user');
+
+const WHY: Record<Away['why'], string> = { LEAVE: 'Leave', HOLIDAY: 'Holiday', OFF: 'Day off' };
+/** "Leave, first half" */
+export const awayText = ({ why, part }: Pick<Away, 'why' | 'part'>) => withPart(WHY[why], part);
 
 /** For somebody in HR who is not the Owner. */
 export const OWN_LEAVE = 'You can plan your own leave only from tomorrow on. The days up to today are for the Owner.';
@@ -118,3 +147,8 @@ export function leaveDays({ halves }: Pick<LeaveDetail, 'halves'>): { date: stri
     return { date, text: first === second ? first.charAt(0).toUpperCase() + first.slice(1) : `First half ${first}, second half ${second}` };
   });
 }
+
+/** A number as people type it; null when it is none. */
+export const numberOf = (typed: string): number | null => (/^\d*\.?\d+$/.test(typed.trim()) ? Number(typed) : null);
+/** What a line can hold: up to 365, with at most two decimals. */
+export const isDays = (days: number | null): days is number => days !== null && days <= 365 && Math.round(days * 100) / 100 === days;

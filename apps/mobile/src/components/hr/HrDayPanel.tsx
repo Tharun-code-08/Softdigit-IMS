@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { router } from 'expo-router';
 import { DetailField } from '@/components/DetailField';
 import { HrDayLine } from '@/components/hr/HrDayLine';
+import { HrDayResults } from '@/components/hr/HrDayResults';
 import { HrExtraSection } from '@/components/hr/HrExtraSection';
 import { HrButtons, HrItem, HrLocked, HrSection, HrStatuses, HrText } from '@/components/hr/HrParts';
 import { HrPunchItem } from '@/components/hr/HrPunchItem';
@@ -14,10 +15,10 @@ import { companyToday, stampText, timeOn } from '@/lib/hr/clock';
 import { formatDay, formatMonth } from '@/lib/hr/dates';
 import { leavesOf, minutesRows, toKeep, whyFixed, type DayAsk } from '@/lib/hr/day-panel';
 import { dayLineOf } from '@/lib/hr/day-line';
-import { canKeepDay, canKeepLeave, faceProblem, flagsOf, handText, leaveName, lengthText, REASON, reasonsOf, resultOf, shiftText, workedText } from '@/lib/hr/day-text';
+import { canKeepDay, canKeepLeave, faceProblem, flagsOf, handText, leaveName, lengthText, REASON, reasonsOf, shiftText, workedText } from '@/lib/hr/day-text';
 import { EXTRA_FROM } from '@/lib/hr/extra-text';
 import { employeePath } from '@/lib/hr/hr-links';
-import { leavePage, permissionPage } from '@/lib/hr/hr-pages';
+import { leavePage, monthPage, permissionPage, rosterPage } from '@/lib/hr/hr-pages';
 import { OWN_LEAVE, withPart } from '@/lib/hr/leave-text';
 import { openHrAddress } from '@/lib/hr/open-page';
 
@@ -51,6 +52,8 @@ export function HrDayPanel({ person, mayChange, busy, onAsk, onAccept, onConfirm
   // A day off and a holiday take no leave.
   const mayMarkLeave = canChange && leaveFrom !== null && day.date >= leaveFrom && !day.leave && (day.kind === 'SHIFT' || day.kind === 'NO_SHIFT') && !day.holiday;
   const line = dayLineOf(day);
+  /** Its month is closed, and something about the day came since. */
+  const closedMonth = day.locked?.changed ? day.locked.month : null;
 
   function decide(punch: Punch, yes: boolean) {
     // The others may have been refused at first, and then the server asks for a reason.
@@ -64,7 +67,7 @@ export function HrDayPanel({ person, mayChange, busy, onAsk, onAccept, onConfirm
         <HrText tone="strong">{formatDay(day.date)}</HrText>
         {/* Also the name: the bar on top cuts a long one off. */}
         <HrText tone="muted">{[name, person.employeeCode, person.designation, person.shop?.name ?? 'No shop'].filter(Boolean).join(' · ')}</HrText>
-        <Results day={day} />
+        <HrDayResults day={day} />
         {isLookedAt ? <HrStatuses statuses={flagsOf(person)} /> : null}
         {line ? <HrDayLine line={line} /> : null}
       </HrSection>
@@ -117,10 +120,13 @@ export function HrDayPanel({ person, mayChange, busy, onAsk, onAccept, onConfirm
         <Corrections day={day} busy={busy} onUndo={canChange ? (correction, text) => onAsk({ what: 'UNDO', correction, text }) : undefined} />
       </HrSection>
 
-      {day.locked?.changed ? (
+      {closedMonth ? (
         <HrSection title="Something came after this day was closed" warning>
-          <HrText>It changes nothing by itself. Keep the day as it was closed. Or open the month again, or change the paid day where it is paid: that is under Month close on the website.</HrText>
-          {!person.isOwn && mayChange ? <Button label="Keep the day" size="sm" fullWidth={false} disabled={busy} onPress={() => onAsk({ what: 'KEEP_LOCKED' })} /> : null}
+          <HrText>It changes nothing by itself. Under Month close you open the month again, or change the paid day where it is paid. Or keep the day as it was closed.</HrText>
+          <HrButtons>
+            {!person.isOwn && mayChange ? <Button label="Keep the day" size="sm" fullWidth={false} disabled={busy} onPress={() => onAsk({ what: 'KEEP_LOCKED' })} /> : null}
+            <Button label="Month close" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Open the month close of ${formatMonth(closedMonth)}`} onPress={() => openHrAddress(`/hr/month-close?month=${closedMonth}`)} />
+          </HrButtons>
         </HrSection>
       ) : null}
       {!person.canChange ? <HrLocked>{day.locked ? `${formatMonth(day.locked.month)} is closed. This is the day as it was then.` : isOwnToCome ? OWN_LEAVE : whyFixed(day.date, companyToday())}</HrLocked> : null}
@@ -128,23 +134,10 @@ export function HrDayPanel({ person, mayChange, busy, onAsk, onAccept, onConfirm
       {person.canChange && !mayChange ? <HrLocked>Your workspace is read-only, so this day cannot be changed.</HrLocked> : null}
 
       <Facts day={day} withTimes={line === null} hasExtra={Boolean(person.extra && (person.extra.exempt || day.date >= EXTRA_FROM))} />
+      {/* A month that has not begun has nothing to show. */}
+      {day.date.slice(0, 7) <= companyToday().slice(0, 7) ? <Button label="Open the month" icon="calendar-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open the month of ${name}`} onPress={() => router.push(monthPage({ employeeId: person.employeeId, date: day.date }))} /> : null}
+      <Button label="Open the roster" icon="calendar-number-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open the roster of ${name}`} onPress={() => router.push(rosterPage({ employeeCode: person.employeeCode, date: day.date }))} />
       <Button label="Change history" icon="time-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Change history of ${name}`} onPress={() => openHrAddress(employeePath(person.employeeId, 'history'))} />
-    </>
-  );
-}
-
-/** The result of the day, with both halves when they differ, and how late. */
-function Results({ day }: { day: Day }) {
-  const results = resultOf(day);
-  return (
-    <>
-      {results.length === 1 ? <HrStatuses statuses={results} /> : results.map((status, index) => (
-        <HrButtons key={index}>
-          <HrText tone="muted">{index === 0 ? 'First half' : 'Second half'}</HrText>
-          <HrStatuses statuses={[status]} />
-        </HrButtons>
-      ))}
-      {day.lateMinutes > 0 ? <HrText>{`Late ${lengthText(day.lateMinutes)}`}</HrText> : null}
     </>
   );
 }

@@ -43,7 +43,7 @@ export class AttendanceController {
   }
 
   @Get('month')
-  @ApiOperation({ summary: 'Each day of a month for everybody who works here on at least one of them, by name, in pages' })
+  @ApiOperation({ summary: 'Each day of a month for everybody who works here on at least one of them, or for one person, by name, in pages' })
   @ApiQuery({ type: ListAttendanceMonthDto })
   @ApiResponse({ status: 200, type: AttendanceMonthAnswerDto })
   @ApiResponse({ status: 400, description: 'details.field names the field that is wrong.' })

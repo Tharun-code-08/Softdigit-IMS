@@ -115,6 +115,7 @@ export function HrApprovalsList({ tab, list, asked, sender, hasExtra, onShowAll 
         return ask ? setAsking({ what: 'EXTRA', line, ask }) : undefined;
       }
       case 'DAY':
+      case 'LOGIN':
         return open(line);
       case 'WEBSITE':
         return openHrWebsite(websitePath(line));

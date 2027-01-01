@@ -34,6 +34,76 @@ its test), requests in `src/hooks/use-hr-*.ts`, what is drawn here, and the page
 | A list from Excel | `useHrImport` (`hooks/use-hr-import`) with `HrFileBox` and `HrImportProblems` |
 | How something stands | `HrStatus` with a name from `lib/hr/status-words`, which has every one of the website |
 
+Staff records:
+
+| For | Use |
+|---|---|
+| A page about one person | `HrEmployeePage` with `HrEmployeeHead` (`HrEmployeePage`): it reads `id` from the address, loads the record and scrolls. The bar on top says what the page is (the title in `_layout`), and the head below it who it is about. Its addresses: `employeePage`, `employeeFormPage` and `loginPage` (`lib/hr/hr-pages`), and `employeePath` for one of its tabs |
+| What somebody may see and do in a record | `recordRights` (`lib/hr/employee-record`): the own record, hidden pay, and who may edit |
+| Leave of one person, how they check in, their face check, and their answer to the privacy notice | `HrEmployeeLeave`, `HrCheckInWay`, `HrFaceCheck` (each `{ employeeId, name }`) and `HrNoticeAnswer`. They ask for their own rights and have no scrolling of their own |
+| What a change brings, before it is saved | `HrWhatHappens` |
+| A number that is saved encrypted | `HrHiddenNumber` to show it, `HrNumberField` to type another one |
+| After a change of a record, a job or a login | `useHrSender(STAFF_CHANGED)` (`hooks/use-hr-employees`): names, shops and days of the staff stand in nearly every list |
+| The papers of one person | `HrDocuments` with `HrDocumentSheets`. A key goes with a new one (`requestKeyFor`, `lib/request-key`): anything else in the window needs another key, as the server gives back what it has for one that it knows |
+| Who sees the pay of one person | `HrPayHidden`, for the Owner, on the record |
+
+Settings:
+
+| For | Use |
+|---|---|
+| A page of the settings | `HrSettingsPage` with its `tab` (`settingsTabs`, `lib/hr/company-settings`): it has the chips, and says when the company has no settings |
+| Settings with what they are, what comes and what they were | `HrSettingCards` with their `keys`. What each is about and how it is changed are one line each in `lib/hr/setting-forms`. Those of the company stand in `lib/hr/company-settings`, and the contact person has a window of its own (`HrContactSheet`) |
+| Who works for HR and who sees salaries | `HrRoles`; what the Owner can do about somebody is worked out in `personView` (`lib/hr/role-text`) |
+| Whether the Owner has the page of the roles | `useNeedsRolesPage()` (`hooks/use-hr-roles`) |
+
+Attendance:
+
+| For | Use |
+|---|---|
+| A page of attendance | `HrAttendanceOnly` around it: the Owner and HR, once the company has attendance |
+| Everybody on one day, or a month | `useHrAttendanceDay`, `useHrAttendanceMonth` (`hooks/use-hr-attendance`). With `employeeId` the month has one person |
+| A list that the server sends all at once | `useWholeList` (`hooks/use-whole-list`), which makes of it what `HrList` shows |
+| A list page by page whose rows are changed on the page itself | `useChangingList` around `usePagedList` (`hooks/use-changing-list`): the next page waits for the refresh after a change |
+| A photo of the staff in a window | `<HrNoScreenshots />` stands on the page or the card that opens it: a window has what the page has at that moment |
+| The day, the month or the week of a person, and a report | `dayPage`, `monthPage`, `rosterPage`, `reportPage` (`lib/hr/hr-pages`) |
+| Times or a result by hand | `HrCorrectSheet` for one day, `HrEnterByHandSheet` with the person and the day to choose, `HrCorrectManySheet` for many days |
+| How a person checks in, on their page | `<HrCheckInWay employeeId name />`. It asks for its own rights and shows nothing without attendance |
+| The face check of a person, on their page | `<HrFaceCheck employeeId name />`. The same, and nothing while the company has no face check |
+| What a new line does to the others, such as of a shift or a way of checking in | `otherLinesText` (`lib/hr/roster-text`) |
+| A page of the roster | `HrRosterTabs` on top of it, and `useHrRosterWeek`, `useHrShifts`, `useHrHolidays` (`hooks/use-hr-roster`). What is read again after a change: `ROSTER_CHANGES`, and `SETUP_CHANGES` for shifts, holidays and shops |
+| Giving shifts to one person or many | `HrAssignSheet` with what it starts from: `startEmpty`, `startUsual`, `startDay` (`lib/hr/assign-form`) |
+| A reason that is asked for only when a day is over | `useHrReasonAsked` (`hooks/use-hr-reason`) around what is sent: the server can have the next day already |
+| A report about a period | `HrReportList`, a line in `REPORTS` (`lib/hr/report-text`) and its columns to sort by. The website has the reports about pay as tabs beside these: their chips belong into `app/(app)/hr/reports` |
+| The shop of a list | `useHrShopText` (`hooks/use-hr-setup`) says which one, in the line above the rows, and `HrShopSheet` changes it. What stands above the rows does not scroll, so a search, one stepper or chips and that line are enough on a small phone |
+| Sorting a list that is there as a whole | `sortRows` (`lib/hr/sort-rows`) |
+| What one does on a page, in the bar on top | `HrTopButton`, which is only an icon with large text |
+
+### Leave, month close and the privacy notice
+
+- A page stands inside `HrLeaveSwitch` (the company has leave, and the person may see it) or `HrLeaveStarted` (leave also has a
+  first day, which it hands on), and one about permission also inside `HrPermissionOnly`. The lists have `HrLeaveTabs` on top.
+- A page about the privacy notice stands inside `HrNoticeOnly`. Month close is there once the company has the setting `CLOSE_FROM`.
+- The way to a month that is closed: `openHrAddress('/hr/month-close?month=…')` (`lib/hr/open-page`).
+- `HrEmployeeLeave` is the leave of one person for the page of an employee. It stands inside the scrolling of that page and has no
+  list that scrolls by itself. It opens a window with fields: `onWindow` says when, for the `resetKey` of a page with a button at its
+  foot.
+- What is read again after a change: `LEAVE_CHANGES` and `PERMISSION_CHANGES` (`lib/hr/leave-requests`), for `useHrSender`.
+- `leave-words.test.ts`, `month-words.test.ts` and `notice-words.test.ts` hold the words to those of the website.
+
+Pieces that came with it, for other pages too:
+
+| For | Use |
+|---|---|
+| A row that opens its page | `HrOpenCard` |
+| Any number of a few things, such as days | `HrCheckList` |
+| What a change would take, before it is saved | In a window: `HrFormSheet` with `endIsNew`, as `HrNewDatesSheet` (`HrLeaveChangeSheets`) does. From a page: a window over the form with the button that saves, as in `leave-record` |
+| Cancelling something that has a version | `HrCancelSheet` |
+| A list that comes in one piece, or without its rows in `data` | `wholeList` (`hooks/use-hr-leave`) makes one of it for `HrList` |
+| A list whose pages have numbers, beside sums of all of it | `useHrNumbered` (`hooks/use-hr-numbered`): `usePagedList` reads neither |
+| A list below what can be done with all of it, such as a month | `HrHeadedList`: its head stays while the rows load, are empty or fail |
+| Settings with their window | `<HrSettingCards keys={…} />`. Another setting is a line in both tables of `lib/hr/setting-forms` |
+| What follows, with a reason or without one | `HrReasonSheet`. Unlike `HrActionSheet` it says after a lost answer that the button can be pressed again |
+
 ### A form
 
 ```tsx

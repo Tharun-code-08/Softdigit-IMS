@@ -16,12 +16,58 @@ export default function HrLayout() {
       <Stack key={zone} screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="approvals" options={{ ...sectionRootOptions, title: 'Approvals' }} />
+        {/* Attendance. */}
+        <Stack.Screen name="attendance" options={{ ...sectionRootOptions, title: 'Attendance' }} />
+        <Stack.Screen name="attendance-month" options={{ ...sectionRootOptions, title: 'Attendance by month' }} />
+        <Stack.Screen name="attendance-selfies" options={{ ...sectionRootOptions, title: 'Selfie check' }} />
+        {/* The roster. */}
+        <Stack.Screen name="roster" options={{ ...sectionRootOptions, title: 'Roster' }} />
+        <Stack.Screen name="roster-shifts" options={{ ...sectionRootOptions, title: 'Shifts' }} />
+        <Stack.Screen name="roster-holidays" options={{ ...sectionRootOptions, title: 'Holidays' }} />
+        <Stack.Screen name="roster-shops" options={{ ...sectionRootOptions, title: 'Shops and check-in rules' }} />
+        {/* This one puts the name of the report in place of the title. */}
+        <Stack.Screen name="reports" options={{ ...sectionRootOptions, title: 'Reports' }} />
         <Stack.Screen name="history" options={{ ...sectionRootOptions, title: 'Change history' }} />
         <Stack.Screen name="setup" options={{ ...sectionRootOptions, title: 'Setup list' }} />
         {/* These put the name of the person in place of the title. */}
         <Stack.Screen name="day" options={{ ...sectionRootOptions, title: 'One day' }} />
         <Stack.Screen name="leave-request" options={{ ...sectionRootOptions, title: 'Leave' }} />
         <Stack.Screen name="permission-request" options={{ ...sectionRootOptions, title: 'Permission' }} />
+
+        {/* Staff records. */}
+        <Stack.Screen name="employees" options={{ ...sectionRootOptions, title: 'Employees' }} />
+        <Stack.Screen name="employee" options={{ ...sectionRootOptions, title: 'Employee' }} />
+        <Stack.Screen name="employee-form" options={{ ...sectionRootOptions, title: 'Employee' }} />
+        <Stack.Screen name="employee-job" options={{ ...sectionRootOptions, title: 'Job history' }} />
+        <Stack.Screen name="employee-leave" options={{ ...sectionRootOptions, title: 'Leave' }} />
+        <Stack.Screen name="employee-login" options={{ ...sectionRootOptions, title: 'Login and phones' }} />
+        <Stack.Screen name="employee-documents" options={{ ...sectionRootOptions, title: 'Documents' }} />
+        <Stack.Screen name="employee-import" options={{ ...sectionRootOptions, title: 'Import employees' }} />
+
+        {/* Settings. */}
+        <Stack.Screen name="company-settings" options={{ ...sectionRootOptions, title: 'Settings' }} />
+        <Stack.Screen name="departments" options={{ ...sectionRootOptions, title: 'Departments' }} />
+        <Stack.Screen name="roles" options={{ ...sectionRootOptions, title: 'Roles' }} />
+
+        {/* Leave and permission. */}
+        <Stack.Screen name="leave-requests" options={{ ...sectionRootOptions, title: 'Leave requests' }} />
+        <Stack.Screen name="leave-record" options={{ ...sectionRootOptions, title: 'Record leave' }} />
+        <Stack.Screen name="leave-calendar" options={{ ...sectionRootOptions, title: 'Leave calendar' }} />
+        <Stack.Screen name="leave-away" options={{ ...sectionRootOptions, title: 'Who is away' }} />
+        <Stack.Screen name="leave-balances" options={{ ...sectionRootOptions, title: 'Leave balances' }} />
+        <Stack.Screen name="leave-person" options={{ ...sectionRootOptions, title: 'Leave' }} />
+        <Stack.Screen name="permission" options={{ ...sectionRootOptions, title: 'Permission' }} />
+        <Stack.Screen name="permission-record" options={{ ...sectionRootOptions, title: 'Record permission' }} />
+        <Stack.Screen name="leave-types" options={{ ...sectionRootOptions, title: 'Leave types' }} />
+        <Stack.Screen name="leave-type-new" options={{ ...sectionRootOptions, title: 'Add leave type' }} />
+        <Stack.Screen name="leave-type-rules" options={{ ...sectionRootOptions, title: 'Change the rules' }} />
+        <Stack.Screen name="leave-year-end" options={{ ...sectionRootOptions, title: 'Leave year end' }} />
+        <Stack.Screen name="leave-import" options={{ ...sectionRootOptions, title: 'Import opening balances' }} />
+        <Stack.Screen name="leave-settings" options={{ ...sectionRootOptions, title: 'Leave settings' }} />
+        {/* Month close and the privacy notice. */}
+        <Stack.Screen name="month-close" options={{ ...sectionRootOptions, title: 'Month close' }} />
+        <Stack.Screen name="privacy-notice" options={{ ...sectionRootOptions, title: 'Privacy notice' }} />
+        <Stack.Screen name="privacy-notice-edit" options={{ ...sectionRootOptions, title: 'Draft of the notice' }} />
       </Stack>
     </HrGate>
   );

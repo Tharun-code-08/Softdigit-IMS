@@ -2,9 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { hrKeys } from '@/lib/hr/hr-keys';
-import type { LeaveOn, LeaveType } from '@/lib/hr/leave-types';
+import type { HrContact } from '@/lib/hr/company-settings';
+import type { LeaveOn, LeaveTypeFull } from '@/lib/hr/leave-types';
 import type { HrSetting } from '@/lib/hr/settings-types';
-import type { HrShop, ShopRef } from '@/lib/hr/shop-types';
+import { NO_SHOP, type HrShop, type ShopRef } from '@/lib/hr/shop-types';
 import type { SetupLine } from '@/lib/hr/setup-text';
 import { isSwitchedOff } from '@/lib/hr/switched-off';
 
@@ -14,13 +15,14 @@ const NOW_AND_THEN = 5 * 60_000;
 
 /**
  * The shops for every page of attendance, leave and the roster, with their rules. Refused to a company without attendance.
- * Not hooks/use-shops, which is refused to somebody who works only for HR.
+ * Not hooks/use-shops, which is refused to somebody who works only for HR. `freshFor`: shorter for the page that changes the rules,
+ * as a save sends all of them.
  */
-export function useHrShops(enabled = true) {
+export function useHrShops(enabled = true, freshFor = NOW_AND_THEN) {
   return useQuery({
     queryKey: hrKeys.shops,
     enabled,
-    staleTime: NOW_AND_THEN,
+    staleTime: freshFor,
     queryFn: async () => unwrapData<HrShop[]>((await api.get('/hr-shops')).data),
   });
 }
@@ -33,6 +35,16 @@ export function useEmployeeShops(enabled = true) {
     staleTime: NOW_AND_THEN,
     queryFn: async () => unwrapData<{ id: string; shopName: string }[]>((await api.get('/employees/shops')).data).map(({ id, shopName }): ShopRef => ({ id, name: shopName })),
   });
+}
+
+/** The words for the shop that a list is filtered by, or for all of them. `area`: as in components/hr/HrShopField. */
+export function useHrShopText(area: 'attendance' | 'employees', shopId: string | undefined): string {
+  const isOfAttendance = area === 'attendance';
+  const ofAttendance = useHrShops(isOfAttendance);
+  const ofEmployees = useEmployeeShops(!isOfAttendance);
+  if (!shopId) return 'All shops';
+  if (shopId === NO_SHOP) return 'No shop';
+  return (isOfAttendance ? ofAttendance : ofEmployees).data?.find(({ id }) => id === shopId)?.name ?? 'One shop';
 }
 
 /** Whether leave is switched on, since when it is kept here, and the month with which the leave year starts. */
@@ -57,7 +69,7 @@ export function useHrLeaveOn(enabled = true) {
 export function useHrLeaveTypes() {
   return useQuery({
     queryKey: hrKeys.leaveTypes,
-    queryFn: async () => unwrapData<LeaveType[]>((await api.get('/hr-leave/types')).data),
+    queryFn: async () => unwrapData<LeaveTypeFull[]>((await api.get('/hr-leave/types')).data),
   });
 }
 
@@ -79,6 +91,11 @@ const keysOf = (all: HrSetting[]): string[] => all.map(({ key }) => key);
 export const useHrSettings = (enabled = true) => useQuery({ ...settings, enabled });
 /** The settings this company has: one that belongs to a part of HR is there only while that part is switched on. */
 export const useHrSettingKeys = (enabled = true) => useQuery({ ...settings, enabled, select: keysOf });
+
+/** Who can be named as the contact person for HR: the Owners, and who works for HR. Needs `employee:write`. */
+export function useHrContacts() {
+  return useQuery({ queryKey: hrKeys.contacts, queryFn: async () => unwrapData<HrContact[]>((await api.get('/hr-settings/contacts')).data) });
+}
 
 /**
  * What HR has entered and what is missing. Null while the company does not have it. People come back from the page where they

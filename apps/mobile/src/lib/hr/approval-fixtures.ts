@@ -69,7 +69,7 @@ export const leaveDetail = (patch: Partial<LeaveDetail> = {}): LeaveDetail => ({
 
 /** The same of `permission()`. */
 export const permissionDetail = (patch: Partial<PermissionDetail> = {}): PermissionDetail => ({
-  id: 'm1', person: asha, date: '2026-12-24', from: '16:00', to: '18:30', status: 'WAITING', waitingFor: { as: 'HR', name: 'Meena', designation: null }, reason: 'Bank', canChange: false, onlyOwner: false, firstOpenDay: '2026-11-01',
+  id: 'm1', person: asha, date: '2026-12-24', from: '16:00', to: '18:30', status: 'WAITING', waitingFor: { as: 'HR', name: 'Meena', designation: null }, reason: 'Bank', version: 1, canChange: false, onlyOwner: false, firstOpenDay: '2026-11-01',
   count: { minutes: 150, used: 1, usedAfter: 2, perMonth: 2, longestMinutes: 120, over: { why: 'TOO_LONG', minutes: 30 } },
   steps: [{ kind: 'SENT', at: at('10:00', '2026-12-22'), by: null, as: null, inPlaceOf: null, comment: null, days: null, before: null }], ...patch,
 });

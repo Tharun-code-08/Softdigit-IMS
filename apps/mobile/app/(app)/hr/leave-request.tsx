@@ -1,29 +1,56 @@
 import { useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { DetailField } from '@/components/DetailField';
-import { HrAnswersOnly } from '@/components/hr/HrAnswersOnly';
+import { HrCancelSheet } from '@/components/hr/HrCancelSheet';
 import { HrLeaveAnswerSheet } from '@/components/hr/HrLeaveAnswerSheet';
-import { HrItem, HrSection, HrText } from '@/components/hr/HrParts';
+import { HrNewDatesSheet, HrTakeOutSheet } from '@/components/hr/HrLeaveChangeSheets';
+import { HrLeaveSwitch } from '@/components/hr/HrLeaveSwitch';
+import { HrButtons, HrItem, HrSection, HrText } from '@/components/hr/HrParts';
 import { HrRequestPage, HrSteps } from '@/components/hr/HrRequestPage';
-import { EmptyState } from '@/components/ui';
-import { useHrAnswers } from '@/hooks/use-hr-answers';
+import { Button, EmptyState } from '@/components/ui';
+import { useHrRights } from '@/hooks/use-hr-access';
+import { answersBy, useHrSender } from '@/hooks/use-hr-answers';
 import { useHrLeaveRequest } from '@/hooks/use-hr-day';
+import { readAgain } from '@/hooks/use-hr-leave';
 import { useHrLeaveOn } from '@/hooks/use-hr-setup';
-import { stampText } from '@/lib/hr/clock';
+import { lineKey } from '@/lib/hr/approval-line';
+import { companyToday, stampText } from '@/lib/hr/clock';
 import { formatDay } from '@/lib/hr/dates';
+import { aboutLeave, CHANGE_WORDS, hasSingleDays, whyLeaveIsFixed } from '@/lib/hr/leave-changes';
+import { cancelLeaveRequest, LEAVE_CHANGES } from '@/lib/hr/leave-requests';
 import { countText, datesText, daysText, deciderText, leaveDays, notCountedText, noticeText, periodText, STATUS_WORD, stepBy, stepText, takenText } from '@/lib/hr/leave-text';
 import type { LeaveDetail } from '@/lib/hr/leave-types';
 
-/** One request for leave, by its `id`: its days, what happened to it, who else is away, and the answer while it waits. */
+/** One leave, by its `id`: its days, what happened to it, who else is away, the answer while it waits, and every change once it is approved. */
 export default function HrLeaveRequestScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
-  return <HrAnswersOnly>{id ? <Leave key={id} id={id} /> : <EmptyState icon="sunny-outline" message="This link does not name a leave. Open it from Approvals." />}</HrAnswersOnly>;
+  return <HrLeaveSwitch>{() => (id ? <Leave key={id} id={id} /> : <EmptyState icon="sunny-outline" message="This link does not name a leave. Open it from the list of leave." />)}</HrLeaveSwitch>;
 }
+
+/** The window over the page. It keeps the leave it was opened with. */
+type Asking = { what: 'ANSWER'; yes: boolean } | { what: 'DATES' | 'TAKE_OUT' | 'CANCEL'; leave: LeaveDetail };
 
 function Leave({ id }: { id: string }) {
   const query = useHrLeaveRequest(id);
-  const answers = useHrAnswers();
-  const [yes, setYes] = useState<boolean | null>(null);
+  const sender = useHrSender(LEAVE_CHANGES);
+  const { isOwnRecord } = useHrRights();
+  const [asking, setAsking] = useState<Asking | null>(null);
+  // An answer and a change are never under way together.
+  const sendAs = lineKey({ kind: 'LEAVE', id });
+  const busy = sender.isBusy(sendAs);
+  /** Of the own leave only days to come can change. */
+  const ownFrom = (employeeId: string) => (isOwnRecord(employeeId) ? companyToday() : null);
+
+  function windowOf(open: Asking) {
+    const onClose = () => setAsking(null);
+    if (open.what === 'ANSWER') return <HrLeaveAnswerSheet id={id} name={query.data?.name ?? 'Leave'} yes={open.yes} answers={answersBy(sender)} onClose={onClose} />;
+    const { leave } = open;
+    const shared = { read: () => readAgain(query), sendAs, sender, onClose };
+    if (open.what === 'DATES') return <HrNewDatesSheet leave={leave} {...shared} />;
+    if (open.what === 'TAKE_OUT') return <HrTakeOutSheet leave={leave} ownFrom={ownFrom(leave.employeeId)} {...shared} />;
+    return <HrCancelSheet record={leave} about={aboutLeave} words={CHANGE_WORDS.CANCEL} request={cancelLeaveRequest} {...shared} />;
+  }
+
   return (
     <HrRequestPage
       title="Leave"
@@ -31,11 +58,18 @@ function Leave({ id }: { id: string }) {
       failed="Could not load this leave."
       headOf={(leave) => ({
         person: leave, text: `${leave.type.name}, ${periodText(leave)}`, status: leave.status, onlyOwner: leave.onlyOwner,
-        changing: leave.status === 'APPROVED' && leave.canChange ? 'New dates, taking days out and cancelling are on the website for now.' : null,
+        fixed: whyLeaveIsFixed(leave, isOwnRecord(leave.employeeId)),
       })}
-      busy={answers.isBusy({ kind: 'LEAVE', id })}
-      onAnswer={setYes}
-      sheet={yes === null ? null : <HrLeaveAnswerSheet id={id} name={query.data?.name ?? 'Leave'} yes={yes} answers={answers} onClose={() => setYes(null)} />}
+      busy={busy}
+      onAnswer={(yes) => setAsking({ what: 'ANSWER', yes })}
+      actions={(leave) => (leave.canChange ? (
+        <HrButtons>
+          <Button label="New dates" icon="create-outline" size="sm" fullWidth={false} disabled={busy} onPress={() => setAsking({ what: 'DATES', leave })} />
+          {hasSingleDays(leave, ownFrom(leave.employeeId)) ? <Button label="Take days out" variant="secondary" size="sm" fullWidth={false} disabled={busy} onPress={() => setAsking({ what: 'TAKE_OUT', leave })} /> : null}
+          <Button label="Cancel leave" variant="danger" size="sm" fullWidth={false} disabled={busy} onPress={() => setAsking({ what: 'CANCEL', leave })} />
+        </HrButtons>
+      ) : null)}
+      sheet={asking ? windowOf(asking) : null}
     >
       {(leave) => (
         <>

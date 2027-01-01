@@ -43,6 +43,13 @@ export function monthsBetween(first: string, last: string): string[] {
 /** The first day that can still be changed: that of last month. */
 export const firstOpenDay = (today: string) => `${addMonths(today.slice(0, 7), -1)}-01`;
 export const weekdayOf = (iso: string) => parse(iso).getUTCDay();
+export const mondayOf = (iso: string) => addDays(iso, -((weekdayOf(iso) + 6) % 7));
+/** From the first to the last, both included. */
+export function eachDay(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let day = from; day <= to; day = addDays(day, 1)) days.push(day);
+  return days;
+}
 
 /** 24 to 26 Dec, or 31 Dec for one day. */
 export function formatRange(from: string, to: string): string {
@@ -50,6 +57,9 @@ export function formatRange(from: string, to: string): string {
   if (from === to) return end;
   return from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8))} to ${end}` : `${formatDate(from).slice(0, -5)} to ${end}`;
 }
+
+/** 21 to 27 Dec 2026 */
+export const formatWeek = (monday: string) => `${formatRange(monday, addDays(monday, 6))} ${addDays(monday, 6).slice(0, 4)}`;
 
 /** Of a time like 09:30. */
 export const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));

@@ -1,23 +1,25 @@
-import { useState } from 'react';
-import { HrReasonField, HrTimeField } from '@/components/hr/HrFields';
-import { HrFacts, HrSheet, HrSheetText } from '@/components/hr/HrSheet';
-import { SelectField } from '@/components/SelectField';
+import { useState, type ReactNode } from 'react';
+import { HrCorrectFields } from '@/components/hr/HrCorrectFields';
+import { HrSheet, HrSheetText } from '@/components/hr/HrSheet';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
 import type { HrSender } from '@/hooks/use-hr-answers';
 import { useHrWindow } from '@/hooks/use-hr-window';
-import type { Change, Day, DayRef, HandResult, ResultLine } from '@/lib/hr/attendance-types';
-import { changeOf, correctProblems, fieldsOf, RESULTS, startForm, withFirstHalf, type CorrectForm } from '@/lib/hr/correct-form';
+import type { Change, Day, DayRef, ResultLine } from '@/lib/hr/attendance-types';
+import { changeOf, correctProblems, fieldsOf, startForm } from '@/lib/hr/correct-form';
 import { correctRequest } from '@/lib/hr/day-requests';
-import { leaveName, monthDayText } from '@/lib/hr/day-text';
+import { monthDayText } from '@/lib/hr/day-text';
 import { NOT_DONE } from '@/lib/hr/save-problem';
 
 type Props = {
   about: string;
-  day: DayRef;
+  /** Null: nobody is chosen yet in the fields of `who`. */
+  day: DayRef | null;
   kind: Change['kind'];
   /** The day as it is known: a half on leave has no result to choose, and the clocks start at the times of the shift. */
   known?: Pick<Day, 'leave' | 'shift'> | null;
+  /** The fields for the person and the day, when they are chosen in this window. */
+  who?: (error: string | undefined) => ReactNode;
   /** The name under which the sender knows this line or day. */
   sendAs: string;
   sender: HrSender;
@@ -28,27 +30,26 @@ const TITLE: Record<Change['kind'], string> = { TIMES: 'Enter attendance by hand
 
 /**
  * Times or a result by hand for one day. The server first says what the day would be, and nothing is saved before that was on
- * screen. After a change of the times or the result it is asked again.
+ * screen. After a change of the day, the times or the result it is asked again. Many days at once: HrCorrectManySheet.
  */
-export function HrCorrectSheet({ about, day, kind, known, sendAs, sender, onClose }: Props) {
+export function HrCorrectSheet({ about, day, kind, known, who, sendAs, sender, onClose }: Props) {
   const leave = known?.leave;
   const [form, setForm] = useState(() => startForm(kind));
   const { problem, sending, submit } = useHrWindow(fieldsOf(form));
   const [preview, setPreview] = useState<{ of: string; line: ResultLine | undefined } | null>(null);
-  const set = (patch: Partial<CorrectForm>) => setForm((now) => ({ ...now, ...patch }));
 
   // The day is what it is with the times or the result, not with the reason.
   const change = changeOf(form, leave);
-  const asked = JSON.stringify(change);
+  const asked = JSON.stringify([day, change]);
   const shown = preview?.of === asked ? preview : null;
   const saving = shown?.line?.ok === true;
 
-  const ask = async () => {
-    const answer = await sender.send<{ results?: ResultLine[] }>([sendAs], correctRequest(day, change));
+  const ask = async (of: DayRef) => {
+    const answer = await sender.send<{ results?: ResultLine[] }>([sendAs], correctRequest(of, change));
     if (answer) setPreview({ of: asked, line: answer.data.results?.[0] });
   };
-  const save = async () => {
-    const answer = await sender.send<{ results?: ResultLine[] }>([sendAs], correctRequest(day, change, { seen: shown?.line?.seen, reason: form.reason.trim() }));
+  const save = async (of: DayRef) => {
+    const answer = await sender.send<{ results?: ResultLine[] }>([sendAs], correctRequest(of, change, { seen: shown?.line?.seen, reason: form.reason.trim() }));
     if (!answer) return;
     const line = answer.data.results?.[0];
     if (!line?.ok) {
@@ -59,7 +60,10 @@ export function HrCorrectSheet({ about, day, kind, known, sendAs, sender, onClos
     showToast('1 day changed');
     onClose();
   };
-  const press = () => void submit(correctProblems(form, { saving, leave }), saving ? save : ask, { changes: saving });
+  const press = () =>
+    void submit({ ...correctProblems(form, { saving, leave }), ...(!day && { person: 'Choose a person.' }) }, async () => {
+      if (day) return saving ? save(day) : ask(day);
+    }, { changes: saving });
 
   return (
     <HrSheet
@@ -75,29 +79,8 @@ export function HrCorrectSheet({ about, day, kind, known, sendAs, sender, onClos
         </>
       }
     >
-      {kind === 'TIMES' ? (
-        <>
-          <HrSheetText>Leave a time empty if it stays as it is. Breaks in the middle stay as the phone sent them, and are not worked time.</HrSheetText>
-          <HrTimeField label="Check-in time" value={form.checkIn} start={known?.shift?.starts ?? '09:00'} onChange={(checkIn) => set({ checkIn })} error={problem.fields.checkIn} />
-          <HrTimeField label="Check-out time" value={form.checkOut} start={known?.shift?.ends ?? '18:00'} onChange={(checkOut) => set({ checkOut })} error={problem.fields.checkOut} />
-          <HrSheetText>A check-out time before the check-in is on the next day.</HrSheetText>
-        </>
-      ) : (
-        <>
-          <HrSheetText>The times stay as they are. The result does not settle a check-out time that is still open.</HrSheetText>
-          {leave?.first ? (
-            <HrFacts heading lines={['First half', leaveName(leave.first)]} />
-          ) : (
-            <SelectField label="First half" placeholder="Choose" options={RESULTS} value={form.first} onChange={(value) => setForm((now) => withFirstHalf(now, value as HandResult, leave))} error={problem.fields.first} />
-          )}
-          {leave?.second ? (
-            <HrFacts heading lines={['Second half', leaveName(leave.second)]} />
-          ) : (
-            <SelectField label="Second half" placeholder="Choose" options={RESULTS} value={form.second} onChange={(value) => set({ second: value as HandResult })} error={problem.fields.second} />
-          )}
-        </>
-      )}
-      <HrReasonField hint="Required. The person can read it, and it stands in the change history." value={form.reason} onChange={(reason) => set({ reason })} error={problem.fields.reason} />
+      {who?.(problem.fields.person)}
+      <HrCorrectFields form={form} known={known} errors={problem.fields} onChange={setForm} />
       {shown ? <WhatChanges line={shown.line} /> : null}
       {problem.window ? <HrSheetText tone="problem">{problem.window}</HrSheetText> : null}
     </HrSheet>

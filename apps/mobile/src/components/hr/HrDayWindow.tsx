@@ -14,7 +14,6 @@ import { formatDay } from '@/lib/hr/dates';
 import { KEEP, missedPart, type DayAsk } from '@/lib/hr/day-panel';
 import { keepClosedDayRequest, keepDayRequest, takeLeaveBackRequest, undoRequest } from '@/lib/hr/day-requests';
 import { punchName } from '@/lib/hr/day-text';
-import { leavePage } from '@/lib/hr/hr-pages';
 import { REASON_HELP } from '@/lib/hr/leave-text';
 
 const IN_HISTORY = 'Required. It stands in the change history.';
@@ -49,7 +48,7 @@ export function HrDayWindow({ ask, person, sendAs, sender, onClose }: Props) {
     case 'EXTRA':
       return <HrExtraSheet ask={ask.ask} {...sending} />;
     case 'RECORD_LEAVE':
-      return <HrRecordLeaveSheet person={person} day={day.date} part={missedPart(day)} onOpenLeave={(id) => { onClose(); router.push(leavePage(id)); }} {...sending} />;
+      return <HrRecordLeaveSheet person={person} day={day.date} part={missedPart(day)} onOpenLeave={(page) => { onClose(); router.push(page); }} {...sending} />;
     case 'DECIDE':
       return <DecideSheet punch={ask.punch} yes={ask.yes} about={`${about}, ${ask.punch.kind === 'IN' ? 'in' : 'out'} ${timeOn(day.date, ask.punch.time)}`} busy={shared.busy} send={send} onClose={onClose} />;
     case 'KEEP':

@@ -57,13 +57,13 @@ export class AttendanceService {
     });
   }
 
-  async ofMonth(user: RequestUser, { month, shopId, cursor, take: asked }: ListAttendanceMonthDto) {
+  async ofMonth(user: RequestUser, { month, shopId, employeeId, cursor, take: asked }: ListAttendanceMonthDto) {
     const { companyId, now, timeZone } = await this.open(user);
     const [from, to] = monthOf(parseDay(`${month}-01`));
     const today = businessDate(now, timeZone);
     const shopDay = to < today ? to : today;
     const take = clampTake(asked ?? MONTH_PAGE);
-    const { items, meta } = buildMeta(await listPeople(this.prisma, companyId, { from, to, shopId, shopDay, cursor, take: take + 1 }), take);
+    const { items, meta } = buildMeta(await listPeople(this.prisma, companyId, { from, to, ids: employeeId ? [employeeId] : undefined, shopId, shopDay, cursor, take: take + 1 }), take);
     const daysOf = await this.shown({ companyId, employeeIds: items.map(({ id }) => id), from, to, now, timeZone });
     const data = items.flatMap((listed): MonthRow[] => {
       const theirs = daysOf.get(listed.id);

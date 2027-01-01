@@ -20,6 +20,8 @@ export type LineAction =
   | { do: 'EXTRA'; step: ExtraStep; label: string }
   /** Opens the page of the day, where it is settled. */
   | { do: 'DAY'; label: string }
+  /** Opens the login of the person, where one changes how they check in. */
+  | { do: 'LOGIN'; label: string }
   /** What it needs has no page in this app yet. */
   | { do: 'WEBSITE'; label: string };
 /** `note`: why there is no button. The main button comes last. */
@@ -32,6 +34,7 @@ const TEXT = {
   readOnlyPhone: 'Your workspace is read-only, so this phone cannot be approved.',
 };
 const WEBSITE: LineAction = { do: 'WEBSITE', label: 'Open on the website' };
+const OTHER_WAY: LineAction = { do: 'LOGIN', label: 'Choose another way' };
 const OPEN_DAY: LineAction = { do: 'DAY', label: 'Open the day' };
 /** Settled on the page of the day when they have no answer of their own. */
 const ABOUT_A_DAY: ReadonlySet<string> = new Set(['CHECK_IN', 'CHECK_OUT', 'DAY', 'EXTRA_TIME', 'HOLIDAY_WORK', 'AFTER_LOCK']);
@@ -65,6 +68,9 @@ export function lineActions(line: HrApproval, { readOnly = false }: { /** The pl
     const steps = holidaySteps(holidayWork);
     return steps.length > 0 ? buttons(...steps.map(({ step, label }): LineAction => ({ do: 'EXTRA', step, label }))) : buttons(OPEN_DAY);
   }
+
+  // Who does not agree to the privacy notice cannot go on checking in by phone.
+  if (kind === 'NOTICE') return buttons(OTHER_WAY);
 
   const punch = punchOf(line);
   if (kind === 'CHECK_IN' && punch && punchId) {

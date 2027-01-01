@@ -1,6 +1,11 @@
-import { DAY, ID, PERSON_AND_DAY } from '@/lib/hr/address';
+import { DAY, ID, MONTH, PERSON_AND_DAY } from '@/lib/hr/address';
 import { HR_APPROVAL_KINDS } from '@/lib/hr/approval-counts';
+import { GROUP_NAMES } from '@/lib/hr/attendance-day';
 import { HR_HISTORY_KINDS } from '@/lib/hr/history-types';
+import { OPEN_KINDS } from '@/lib/hr/month-types';
+import { NOTICE_STATES } from '@/lib/hr/notice-types';
+import type { ReportName } from '@/lib/hr/report-text';
+import { SELFIE_SHOWS } from '@/lib/hr/selfie-check';
 
 /**
  * The HR pages of this app, by their address on the website. The cards of HR home, the setup list, the notices and every
@@ -14,6 +19,20 @@ type Page = {
 /** What the address says under a name, when it is one of the values this app knows, so that a link can never say anything else to a page. */
 type Ask = (name: string, known: RegExp | readonly string[]) => string | undefined;
 
+/** A leave year. */
+const YEAR = /^20\d\d$/;
+/** What somebody has typed into a search. It can be anything, so it is the one value that has to be written out for an address. */
+const TYPED = /^[^\ud800-\udfff]{1,100}$/u;
+const typedIn = (ask: Ask, name: string) => {
+  const typed = ask(name, TYPED);
+  return typed && encodeURIComponent(typed);
+};
+/** The reports are one page here, which begins with the first one the company has. A day that is open over one is a page of its own. */
+const reportRoute = (report?: ReportName) => (ask: Ask) => {
+  const [person, date] = (ask('open', PERSON_AND_DAY) ?? '').split(':');
+  return only('/hr/day', { person, date }) ?? withQuery('/hr/reports', { report, from: ask('from', DAY), to: ask('to', DAY), shop: ask('shop', ID), search: typedIn(ask, 'search') });
+};
+
 const PAGES: readonly Page[] = [
   { address: /^\/hr$/, route: () => '/hr' },
   {
@@ -23,17 +42,70 @@ const PAGES: readonly Page[] = [
       open: ask('open', PERSON_AND_DAY), leave: ask('leave', ID), permission: ask('permission', ID),
     }),
   },
-  { address: /^\/hr\/attendance$/, route: (ask) => only('/hr/day', { person: ask('open', ID) }, { date: ask('date', DAY) }) },
-  { address: /^\/hr\/leave\/requests$/, route: (ask) => only('/hr/leave-request', { id: ask('open', ID) }) },
-  { address: /^\/hr\/leave\/permission$/, route: (ask) => only('/hr/permission-request', { id: ask('open', ID) }) },
-  // Of the record of a person this app has what was changed.
-  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})$/, route: (ask, id) => (ask('tab', ['history']) ? withQuery('/hr/history', { person: id }) : null) },
+  // Attendance. A day that is open there is a page of its own here.
+  {
+    address: /^\/hr\/attendance$/,
+    route: (ask) => only('/hr/day', { person: ask('open', ID) }, { date: ask('date', DAY) }) ?? withQuery('/hr/attendance', { date: ask('date', DAY), shop: ask('shop', ID), show: ask('show', GROUP_NAMES), q: typedIn(ask, 'q') }),
+  },
+  {
+    address: /^\/hr\/attendance\/month$/,
+    route: (ask) => only('/hr/day', { person: ask('open', ID), date: ask('day', DAY) }) ?? withQuery('/hr/attendance-month', { month: ask('month', MONTH), shop: ask('shop', ID) }),
+  },
+  { address: /^\/hr\/attendance\/selfies$/, route: (ask) => withQuery('/hr/attendance-selfies', { date: ask('date', DAY), show: ask('show', SELFIE_SHOWS) }) },
+  // The roster, and the reports about attendance and the job histories.
+  { address: /^\/hr\/roster$/, route: (ask) => withQuery('/hr/roster', { week: ask('week', DAY), shop: ask('shop', ID), assign: ask('assign', ['yes']) }) },
+  { address: /^\/hr\/roster\/shifts$/, route: (ask) => withQuery('/hr/roster-shifts', { edit: ask('edit', ID), archived: ask('archived', ['yes']) }) },
+  { address: /^\/hr\/roster\/holidays$/, route: (ask) => withQuery('/hr/roster-holidays', { year: ask('year', /^20\d\d$/), edit: ask('edit', ID) }) },
+  { address: /^\/hr\/roster\/shops$/, route: (ask) => withQuery('/hr/roster-shops', { edit: ask('edit', ID) }) },
+  { address: /^\/hr\/reports$/, route: reportRoute() },
+  { address: /^\/hr\/reports\/late$/, route: reportRoute('late') },
+  { address: /^\/hr\/reports\/absent$/, route: reportRoute('absent') },
+  { address: /^\/hr\/reports\/joiners-and-leavers$/, route: reportRoute('joiners-and-leavers') },
+  // Leave. `open` names one leave, or one person in the balances.
+  {
+    address: /^\/hr\/leave(?:\/requests)?$/,
+    route: (ask) => only('/hr/leave-request', { id: ask('open', ID) })
+      ?? withQuery('/hr/leave-requests', { status: ask('status', ['WAITING', 'APPROVED', 'REJECTED', 'CANCELLED']), type: ask('type', ID), shop: ask('shop', ID) }),
+  },
+  { address: /^\/hr\/leave\/calendar$/, route: (ask) => only('/hr/leave-request', { id: ask('open', ID) }) ?? withQuery('/hr/leave-calendar', { month: ask('month', MONTH), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/away$/, route: (ask) => withQuery('/hr/leave-away', { date: ask('date', DAY), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/balances$/, route: (ask) => only('/hr/leave-person', { person: ask('open', ID) }, { year: ask('year', YEAR) }) ?? withQuery('/hr/leave-balances', { shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/permission$/, route: (ask) => only('/hr/permission-request', { id: ask('open', ID) }) ?? withQuery('/hr/permission', { month: ask('month', MONTH), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/leave\/balances\/import$/, route: () => '/hr/leave-import' },
+  { address: /^\/hr\/leave\/types$/, route: (ask) => withQuery('/hr/leave-types', { archived: ask('archived', ['yes']) }) },
+  { address: /^\/hr\/leave\/year-end$/, route: (ask) => withQuery('/hr/leave-year-end', { year: ask('year', YEAR), type: ask('type', ID) }) },
+  { address: /^\/hr\/settings\/leave$/, route: () => '/hr/leave-settings' },
+  // Month close and the privacy notice.
+  { address: /^\/hr\/month-close$/, route: (ask) => withQuery('/hr/month-close', { month: ask('month', MONTH), kind: ask('kind', OPEN_KINDS), shop: ask('shop', ID) }) },
+  { address: /^\/hr\/settings\/privacy-notice$/, route: (ask) => withQuery('/hr/privacy-notice', { view: ask('view', ['Who has read it']) && 'people', show: ask('show', NOTICE_STATES) }) },
   { address: /^\/hr\/history$/, route: (ask) => withQuery('/hr/history', { kind: ask('kind', HR_HISTORY_KINDS), from: ask('from', DAY), to: ask('to', DAY) }) },
   { address: /^\/hr\/setup$/, route: (ask) => withQuery('/hr/setup', { show: ask('show', ['Still open']) && 'open' }) },
+
+  // Staff records. The form and the import come before the record: their addresses look like one.
+  { address: /^\/hr\/employees$/, route: (ask) => withQuery('/hr/employees', { status: ask('status', ['ACTIVE', 'ON_NOTICE', 'EXITED']), department: ask('department', ID), rows: ask('rows', ['inactive', 'all']) }) },
+  { address: /^\/hr\/employees\/new$/, route: () => '/hr/employee-form' },
+  { address: /^\/hr\/employees\/import$/, route: () => '/hr/employee-import' },
+  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})\/edit$/, route: (_ask, id) => withQuery('/hr/employee-form', { id }) },
+  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})$/, route: (ask, id) => employeeRoute(ask('tab', /^[a-z]+$/), id) },
+
+  // The settings of HR. Those of leave and the privacy notice stand with their parts.
+  { address: /^\/hr\/settings(?:\/company)?$/, route: () => '/hr/company-settings' },
+  { address: /^\/hr\/settings\/departments$/, route: (ask) => withQuery('/hr/departments', { archived: ask('archived', ['yes']) }) },
+  { address: /^\/hr\/settings\/roles$/, route: () => '/hr/roles' },
 ];
 
+/** The tabs of a record are pages of their own here. Pay has none yet. Any other tab is the record itself, as on the website. */
+function employeeRoute(tab: string | undefined, id: string): string | null {
+  switch (tab) {
+    case 'job': case 'leave': case 'login': case 'documents': return withQuery(`/hr/employee-${tab}`, { id });
+    case 'history': return withQuery('/hr/history', { person: id });
+    case 'salary': case 'payslips': case 'bank': return null;
+    default: return withQuery('/hr/employee', { id });
+  }
+}
+
 type Asked = Record<string, string | undefined>;
-/** Every value is one of those above, so none has a sign with a meaning of its own in an address. */
+/** Every value is one of those above or written out for an address, so none has a sign with a meaning of its own there. */
 function withQuery(path: string, asked: Asked): string {
   const query = Object.entries(asked).flatMap(([name, value]) => (value ? [`${name}=${value}`] : [])).join('&');
   return query ? `${path}?${query}` : path;

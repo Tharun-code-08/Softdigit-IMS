@@ -53,11 +53,12 @@ describe('the buttons of a line', () => {
     expect(lineActions(line)).toEqual({ note: null, actions: [{ do: 'DAY', label: 'Open the day' }] });
   });
 
-  it.each<[string, HrApproval]>([
-    ['the privacy notice', notice()],
-    ['a kind of a newer server', openDay({ kind: 'HOME_OFFICE' as HrApprovalKind })],
-  ])('only %s is settled on the website', (_name, line) => {
-    expect(labels(line)).toEqual(['Open on the website']);
+  it('who does not agree to the privacy notice gets another way of checking in, with their login', () => {
+    expect(lineActions(notice())).toEqual({ note: null, actions: [{ do: 'LOGIN', label: 'Choose another way' }] });
+  });
+
+  it('only a kind of a newer server is settled on the website', () => {
+    expect(labels(openDay({ kind: 'HOME_OFFICE' as HrApprovalKind }))).toEqual(['Open on the website']);
   });
 
   it('what only the Owner can decide has none, whatever it is', () => {
