@@ -23,6 +23,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'crm-follow-ups': { retry: true, why: 'Reminds of follow-ups that are due. Each is marked with its reminder, so a second run sends nothing twice.' },
   'crm-report-sends': { retry: false, why: 'Emails reports that are due: the next run, five minutes later, looks again.' },
   'crm-campaign-sends': { retry: false, why: 'Sends campaign messages a few at a time: the next run, a minute later, goes on where it stopped.' },
+  'crm-marketplaces': { retry: false, why: 'Asks marketplaces for new enquiries, and each allows few calls: the next run, a minute later, goes on.' },
   'crm-care': { retry: false, why: 'Looks for customers to remind and writes to a few at a time: the next run, five minutes later, goes on.' },
   'hr-faces': { retry: false, why: 'Compares photos of check-ins that are left over, which asks a provider: the next run, ten minutes later, goes on.' },
   'hr-faces-clean-up': { retry: true, why: 'Deletes registered pictures of faces that nobody needs any more. A second run finds only what is left.' },

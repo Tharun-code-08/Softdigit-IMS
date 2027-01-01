@@ -18,6 +18,7 @@ import { clearStepUp, registerStepUpKey } from '@/lib/auth/step-up';
 import { needsSetup } from '@/lib/auth/start-route';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { removePersonalData } from '@/lib/auth/sign-out-data';
+import { loadWorkingShop } from '@/lib/working-shop-storage';
 import type { UnsentChoice } from '@/lib/auth/sign-out-rules';
 import { useSignInStore } from '@/store/signInStore';
 
@@ -59,6 +60,7 @@ async function runBootstrap(): Promise<void> {
     useAuthStore.getState().setInitialized(true);
     return;
   }
+  await loadWorkingShop(user);
   useAuthStore.getState().setSession(accessToken, refreshToken, user);
   applyAccessToken(accessToken);
   try {
@@ -88,6 +90,7 @@ export type PhoneSignInResult = LoginResult | { status: 'email-code'; step: Emai
 async function storeSignedInSession(payload: unknown, options: { fresh?: boolean } = {}): Promise<void> {
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
+  await loadWorkingShop(auth.user);
   useWorkspaceChoice.getState().setPending(options.fresh !== false);
   // A new sign-in opens behind the phone's own unlock (where the app lock is on), set before the
   // session appears so that nothing shows first. Moving workspace leaves the lock as it is.

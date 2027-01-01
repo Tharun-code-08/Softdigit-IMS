@@ -6,6 +6,7 @@ import { Phone, Plus, Users } from '@/components/ui/icons';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { useCrmAccess } from '../access';
 import { Facts, Notice, Panel } from '../components/bits';
+import { moreFacts } from '../components/MoreFields';
 import { isNotFound, usePerson, useSetup } from '../hooks';
 import { PermissionList } from '../lead/PersonCard';
 import type { PersonDetail } from '../types';
@@ -61,6 +62,7 @@ function View({ person }: { person: PersonDetail }) {
               { label: 'Open now', value: inShort(person.parts) },
               { label: 'Added by', value: person.owner?.name ?? '' },
               { label: 'Shop', value: access.shops.length > 1 || access.company ? (person.shop?.name ?? 'No shop yet') : '' },
+              ...moreFacts(setup?.document, 'person', person.answers),
             ]} />
             <section aria-label="May we contact?" className="mt-5 border-t border-border pt-4"><h3 className="mb-2 text-sm font-semibold">May we contact?</h3><PermissionList permissions={person.permissions} /></section>
           </Panel>

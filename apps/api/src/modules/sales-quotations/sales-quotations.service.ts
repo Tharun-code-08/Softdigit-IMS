@@ -581,13 +581,19 @@ export class SalesQuotationsService {
     );
   }
 
-  /** A draft that was never sent, thrown away. A CRM deal or lead it was made for is told it is cancelled. */
   /** The lead or deal a quotation was made for is gone: the quotation stays, without the way to it. */
   async forgetCrm(tx: Prisma.TransactionClient, { leadIds, dealIds }: { leadIds: string[]; dealIds: string[] }): Promise<void> {
     await tx.salesQuotationHeader.updateMany({ where: { crmLeadId: { in: leadIds } }, data: { crmLeadId: null } });
     await tx.salesQuotationHeader.updateMany({ where: { crmDealId: { in: dealIds } }, data: { crmDealId: null } });
   }
 
+  /** Two leads or two deals became one: the quotations of the other go to the one that stays. */
+  async moveCrm(tx: Prisma.TransactionClient, from: { leadId: string } | { dealId: string }, to: { leadId: string } | { dealId: string }): Promise<void> {
+    if ('leadId' in from && 'leadId' in to) await tx.salesQuotationHeader.updateMany({ where: { crmLeadId: from.leadId }, data: { crmLeadId: to.leadId } });
+    if ('dealId' in from && 'dealId' in to) await tx.salesQuotationHeader.updateMany({ where: { crmDealId: from.dealId }, data: { crmDealId: to.dealId } });
+  }
+
+  /** A draft that was never sent, thrown away. A CRM deal or lead it was made for is told it is cancelled. */
   async remove(user: RequestUser, id: string) {
     const row = await this.get(user, id);
     if (row.status !== SalesQuotationStatus.DRAFT) {

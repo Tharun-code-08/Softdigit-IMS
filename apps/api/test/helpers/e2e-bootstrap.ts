@@ -10,6 +10,8 @@ import { AllExceptionsFilter } from '../../src/common/filters/all-exceptions.fil
 import { RequestValidationPipe } from '../../src/common/pipes/request-validation.pipe';
 import { ResponseEnvelopeInterceptor } from '../../src/common/interceptors/response-envelope.interceptor';
 import { requestContextMiddleware } from '../../src/common/context/request-context.middleware';
+import { MarketplaceRefusal } from '../../src/modules/crm/marketplaces/connector';
+import { MarketplaceWeb } from '../../src/modules/crm/marketplaces/marketplace-web';
 import { TenantContext } from '../../src/common/tenant/tenant-context';
 
 export const E2E_DB_ENABLED = HAS_EXPLICIT_DATABASE_URL;
@@ -58,6 +60,9 @@ async function buildE2eApp(options: { throttler?: Record<string, unknown> } = {}
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(getOptionsToken())
     .useValue(options.throttler ?? { throttlers: [{ name: 'global', ttl: 60_000, limit: 1 }], skipIf: () => true })
+    // No test ever asks a real marketplace, whatever connection another suite left behind. A suite that needs answers spies on it.
+    .overrideProvider(MarketplaceWeb)
+    .useValue({ ask: async () => { throw new MarketplaceRefusal('DOWN'); } })
     .compile();
   // rawBody as in main.ts, so signed webhooks (Razorpay) verify in e2e too.
   const app = moduleRef.createNestApplication({ rawBody: true });

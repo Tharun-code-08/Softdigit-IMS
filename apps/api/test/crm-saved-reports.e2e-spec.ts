@@ -136,6 +136,69 @@ describe('saved reports (e2e)', () => {
     await crm.call(crm.owner.token, 'post', '/crm/saved-reports', 400, { name: 'Bad', definition: list({ columns: [] }) });
   });
 
+  it('reads calls, tasks, and leads with their deals by the rules of their pages', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { crm, priya, arun } = await company({ features: { ...ON, deals: true } });
+    const [hers, his] = [await leadFor(crm, priya, 'Priya lead', { sourceKey: 'referral' }), await leadFor(crm, arun, 'Arun lead')];
+    const deal = (who: Person, leadId: string, value: number) => crm.call(who.token, 'post', `/crm/leads/${leadId}/deals`, 201, { title: `Deal of ${value}`, value });
+    const won = await deal(priya, hers.id, 700);
+    await crm.call(priya.token, 'post', `/crm/deals/${won.id}/stage`, 200, { stageKey: 'won' });
+    await deal(priya, hers.id, 50);
+    // A deal of hers on a lead that is his now: she sees the deal, and not the lead it came from.
+    const lent = await deal(arun, his.id, 900);
+    await crm.call(crm.owner.token, 'post', `/crm/deals/${lent.id}/owner`, 200, { ownerId: priya.id });
+    for (const [who, lead] of [[priya, hers], [arun, his]] as const) await crm.call(who.token, 'post', `/crm/leads/${lead.id}/calls`, 200, { outcome: 'INTERESTED', note: `Call by ${who.name}` });
+    await crm.call(crm.owner.token, 'post', '/crm/tasks', 201, { title: 'About the lead of Priya', dueAt: '2027-02-01T05:00:00Z', assigneeId: arun.id, leadId: hers.id });
+
+    const saved = async (definition: Json) => (await save(crm, { name: definition.dataset, definition, sharedRoles: ['SALES'] })).id;
+    const sources = await saved(list({ dataset: 'leads_deals', columns: [], group: 'source', measure: { how: 'sum', of: 'deal_won' }, period: { field: 'deal_closed', range: 'all' } }));
+    expect((await run(crm, crm.owner.token, sources)).rows).toEqual([['Referral', 700], ['Walk-in', 0]]);
+    const pairs = await saved(list({ dataset: 'leads_deals', columns: ['name', 'deal_title'] }));
+    expect(JSON.stringify((await run(crm, crm.owner.token, pairs)).rows)).toContain('Deal of 900');
+    expect((await run(crm, priya.token, pairs)).rows.map((row: string[]) => row[1]).sort()).toEqual(['Deal of 50', 'Deal of 700']);
+    // He sees his lead, and not the deal that is hers.
+    expect((await run(crm, arun.token, pairs)).rows).toEqual([['Arun lead', null]]);
+
+    const called = await saved(list({ dataset: 'calls', columns: ['by', 'name', 'note'], period: { field: 'called', range: 'today' } }));
+    expect((await run(crm, crm.owner.token, called)).lines).toBe(2);
+    expect((await run(crm, arun.token, called)).rows).toEqual([['Arun', 'Arun lead', 'Call by Arun']]);
+    const work = await saved(list({ dataset: 'tasks', columns: ['title', 'assignee', 'state'], period: { field: 'due', range: 'all' } }));
+    const task = await run(crm, arun.token, work);
+    expect(task.rows).toHaveLength(1);
+    expect(JSON.stringify(task)).not.toContain('Priya lead');
+    expect((await run(crm, priya.token, work)).rows).toEqual([]);
+    await crm.call(crm.owner.token, 'post', '/crm/saved-reports/preview', 400, { definition: list({ dataset: 'leads_deals', columns: [], group: 'source', measure: { how: 'sum', of: 'budget' } }) });
+  });
+
+  it('reads campaigns only for who manages a shop, complaints of the own shops, and neither while it is off', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { crm, companyId, priya, meera } = await company({ features: { ...ON, care: true, campaigns: true } });
+    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
+      const campaign = (shopId: string, name: string) => crm.prisma.crmCampaign.create({ data: { companyId, shopId, name, state: 'DONE', people: 2, approvedAt: new Date() } });
+      const first = await campaign(crm.shopA, 'Diwali here');
+      await campaign(crm.shopB, 'Diwali there');
+      await crm.prisma.crmCampaignRecipient.createMany({ data: [{ state: 'SENT', address: '+919811100001', readAt: new Date() }, { state: 'FAILED', address: '+919811100002' }].map((one) => ({ ...one, companyId, campaignId: first.id, shopId: crm.shopA, name: 'Somebody' })) });
+      await crm.prisma.crmComplaint.create({ data: { companyId, shopId: crm.shopA, customerId: crm.owner.customerId, text: 'The chair is broken' } });
+    });
+    // From a chat of somebody who is no customer yet, and whom only the owner knows.
+    const stranger = await leadFor(crm, { ...crm.owner.user, name: 'Owner', token: crm.owner.token }, 'Stranger');
+    await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await crm.prisma.crmComplaint.create({ data: { companyId, shopId: crm.shopA, contactId: stranger.contactId, text: 'A private matter' } }));
+    const save2 = (dataset: string, columns: string[]) => save(crm, { name: dataset, definition: list({ dataset, columns }), sharedRoles: ['SALES'] });
+    const campaigns = await save2('campaigns', ['name', 'sent', 'read', 'failed']);
+    const complaints = await save2('complaints', ['text', 'state']);
+    expect((await run(crm, crm.owner.token, campaigns.id)).rows.sort()).toEqual([['Diwali here', 1, 1, 1], ['Diwali there', 0, 0, 0]]);
+    expect((await run(crm, crm.owner.token, complaints.id)).rows).toHaveLength(2);
+    expect((await run(crm, priya.token, complaints.id)).rows).toEqual([['The chair is broken', 'Open']]);
+    // A salesperson does not even find the campaigns in her list; the complaints of another shop are not there.
+    await run(crm, priya.token, campaigns.id, 403);
+    expect((await crm.call(priya.token, 'get', '/crm/saved-reports', 200)).map((one: Json) => one.name)).not.toContain('campaigns');
+    const seen = await crm.send(meera.token, 'get', `/crm/saved-reports/${complaints.id}/run`);
+    expect(JSON.stringify(seen.body)).not.toContain('broken');
+    await crm.publish({ features: { ...ON, care: false, campaigns: false } });
+    for (const report of [campaigns, complaints]) expect((await run(crm, crm.owner.token, report.id, 403)).code).toBe('CRM_FEATURE_OFF');
+    expect(await crm.call(crm.owner.token, 'get', '/crm/saved-reports', 200)).toEqual([]);
+  });
+
   it('never shows a field its reader may not see: not as a column, a figure, a filter or in a file', async () => {
     if (!E2E_DB_ENABLED) return;
     const margin: CrmSetup['fields'][number] = { key: 'margin', label: 'Margin asked', type: 'text', choices: [], active: true };

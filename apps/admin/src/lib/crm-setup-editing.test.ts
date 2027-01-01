@@ -127,6 +127,8 @@ describe('in words', () => {
     expect(ruleConditions(rule(), SHOPS)).toBe('Every lead');
     expect(ruleConditions(rule({ shopIds: ['chennai'], cities: ['Madurai', 'Trichy'] }), SHOPS)).toBe('Shop is Chennai branch, and city is Madurai or Trichy');
     expect(ruleConditions(rule({ shopIds: ['gone'] }), SHOPS)).toBe('Shop is a closed shop');
+    expect(ruleConditions(rule({ sources: ['referral', 'gone'], cities: ['Madurai'] }), SHOPS, setupFixture().sources)).toBe('Source is Referral or gone, and city is Madurai');
+    expect(ruleConditions(rule({ sources: [] }), SHOPS)).toBe('Every lead');
     expect(ruleReceivers(rule({ userIds: ['priya', 'arun'] }), SHOPS)).toBe('Priya S and Arun M, in turn');
     expect(ruleReceivers(rule({ userIds: ['gone'] }), SHOPS)).toBe('somebody who left');
     expect(ruleReceivers(rule({ userIds: [] }), SHOPS)).toBe('Nobody chosen yet');
@@ -178,6 +180,7 @@ describe('checks before saving', () => {
   it('leaves empty values out of a sample lead', () => {
     const sample = { shopId: '', city: ' Chennai ', productGroup: '', need: '20 chairs', budget: '', neededBy: '', answers: {} };
     expect(sampleToSend(sample, setupFixture().questions)).toEqual({ city: 'Chennai', need: '20 chairs' });
+    expect(sampleToSend({ ...sample, source: 'referral' }, setupFixture().questions)).toMatchObject({ source: 'referral' });
   });
 
   it('sends answers only to the questions that are needed and have no box of their own', () => {

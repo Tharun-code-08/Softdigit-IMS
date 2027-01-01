@@ -1,7 +1,8 @@
 import { Prisma } from '@prisma/client';
-import type { SegmentCondition, SegmentDefinition } from './segment-definition';
+import { CrmStatusKind } from '@prisma/client';
+import type { CustomerSegment, LeadCondition, LeadSegment, SegmentCondition } from './segment-definition';
 
-export type SegmentCustomer = { id: string; name: string; phone: string | null };
+export type SegmentPerson = { id: string; name: string; phone: string | null; email: string | null };
 
 /** What counts as a sale: issued, not taken over from an old system, and not credited in full. */
 const SALE = Prisma.sql`i.customer_id = c.id AND i.status NOT IN ('DRAFT', 'VOID') AND i.kind = 'INVOICE' AND NOT i.is_opening AND i.credited_value < i.total_value`;
@@ -38,12 +39,44 @@ function condition(one: SegmentCondition, companyId: string, today: Date): Prism
 }
 
 /** The customers of a shop who fit all conditions, at most `most`. Never the walk-in customer, who is nobody. */
-export function segmentCustomers(tx: Prisma.TransactionClient, at: { companyId: string; shopId: string; today: Date; most: number }, { all }: SegmentDefinition): Promise<SegmentCustomer[]> {
-  return tx.$queryRaw<SegmentCustomer[]>`
-    SELECT c.id, c.customer_name AS name, c.phone
+export function segmentCustomers(tx: Prisma.TransactionClient, at: { companyId: string; shopId: string; today: Date; most: number }, { all }: CustomerSegment): Promise<SegmentPerson[]> {
+  return tx.$queryRaw<SegmentPerson[]>`
+    SELECT c.id, c.customer_name AS name, c.phone, c.email
     FROM customers c
     WHERE c.shop_id = ${at.shopId}::uuid AND c.is_active AND c.customer_code <> 'WALK-IN'
       AND ${Prisma.join(all.map((one) => condition(one, at.companyId, at.today)), ' AND ')}
     ORDER BY c.created_at, c.id
     LIMIT ${at.most}`;
+}
+
+/** A lead somebody still works on. Also asked right before each message: the list may be a day old. */
+export const OPEN_LEAD = { deletedAt: null, statusKind: { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] } } satisfies Prisma.CrmLeadWhereInput;
+
+function leadCondition(one: LeadCondition, now: Date): Prisma.CrmLeadWhereInput {
+  switch (one.kind) {
+    case 'source':
+      return { sourceKey: { in: one.anyOf } };
+    case 'status':
+      return { statusKey: { in: one.anyOf } };
+    case 'temperature':
+      return { temperature: { in: one.anyOf } };
+    case 'city':
+      return { contact: { OR: one.anyOf.map((city) => ({ city: { equals: city, mode: 'insensitive' as const } })) } };
+    case 'label':
+      return { labels: { hasSome: one.anyOf } };
+    case 'added': {
+      const since = new Date(now.getTime() - one.days * 86_400_000);
+      return { createdAt: one.not ? { lt: since } : { gte: since } };
+    }
+  }
+}
+
+/** The open leads that fit all conditions, of those `seen` allows, at most `most`. */
+export async function segmentLeads(tx: Prisma.TransactionClient, at: { seen: Prisma.CrmLeadWhereInput; shopId: string; now: Date; most: number }, { all }: LeadSegment): Promise<SegmentPerson[]> {
+  const rows = await tx.crmLead.findMany({
+    where: { AND: [at.seen, { shopId: at.shopId, ...OPEN_LEAD }, ...all.map((one) => leadCondition(one, at.now))] },
+    select: { id: true, contact: { select: { name: true, phone: true, email: true } } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: at.most,
+  });
+  return rows.map(({ id, contact }) => ({ id, ...contact }));
 }

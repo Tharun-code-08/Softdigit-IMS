@@ -58,13 +58,14 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   CRM_MENTION: 'A colleague named you in a comment',
   CRM_TASK: 'You have a task to do',
   CRM_MEETING: 'News of a meeting',
+  CRM_TICKET: 'A service ticket needs you',
 };
 
 /**
- * Notices about leads belong to the website. The phone app gets no push for them and does not list them
- * (notification.service.ts), also when one asks for an approval.
+ * Notices of the CRM. In the phone app they are for a build that has the CRM pages, and for people who may open the CRM of
+ * that company. Their own words name customers, and a push has only the phrases here.
  */
-export const NOT_IN_PHONE_APP: readonly AlertType[] = [
+const CRM_NOTICES: readonly AlertType[] = [
   AlertType.LEAD_ASSIGNED,
   AlertType.LEAD_FOLLOW_UP_DUE,
   AlertType.LEAD_CHAT_WAITING,
@@ -72,7 +73,9 @@ export const NOT_IN_PHONE_APP: readonly AlertType[] = [
   AlertType.CRM_MENTION,
   AlertType.CRM_TASK,
   AlertType.CRM_MEETING,
+  AlertType.CRM_TICKET,
 ];
+export const isCrmNotice = (type: AlertType): boolean => CRM_NOTICES.includes(type);
 
 /**
  * Notices about HR. In the phone app they are for a build that has the HR pages, and for people who may open HR. Their own
@@ -87,8 +90,8 @@ export const waitsForMorning = (type: AlertType): boolean => isHrNotice(type) &&
 /** A change of pay that waits for the Owner's yes. Nothing takes its notice away when they have decided. */
 export const asksAboutPay = ({ module, type }: { module: NotificationModule; type: AlertType }): boolean => module === NotificationModule.APPROVAL && type === AlertType.HR_PAY_CHANGED;
 
-/** What the phone app does not list, count or mark read. `showsHr`: this build has the HR pages, and the person may open them. */
-export const hiddenInPhoneApp = ({ showsHr }: { showsHr: boolean }): AlertType[] => [...NOT_IN_PHONE_APP, ...(showsHr ? [] : HR_NOTICES)];
+/** What the phone app does not list, count or mark read. `showsHr`, `showsCrm`: this build has those pages, and the person may open them. */
+export const hiddenInPhoneApp = ({ showsHr, showsCrm }: { showsHr: boolean; showsCrm: boolean }): AlertType[] => [...(showsCrm ? [] : CRM_NOTICES), ...(showsHr ? [] : HR_NOTICES)];
 
 /**
  * Approval notifications reuse the purchase-order types: created = waiting on you, approved and
@@ -128,17 +131,15 @@ const PREFERENCE: Partial<Record<AlertType, PreferenceKey>> = {
 };
 
 /**
- * Whether this notification is pushed to the phone app. The kinds that do not belong to it never are. Otherwise the
- * person's settings decide: "Push" off stops all of them. Approvals are always pushed (someone is waiting on the
- * answer); other kinds follow their switch; kinds with no switch, such as those of HR, are pushed. No saved settings
- * means the defaults (everything on). Which phones and people a notice of HR is for is asked in push.service.
+ * Whether this notification is pushed to the phone app. The person's settings decide: "Push" off stops all of them.
+ * Approvals are always pushed (someone is waiting on the answer); other kinds follow their switch; kinds with no switch,
+ * such as those of HR and of the CRM, are pushed. No saved settings means the defaults (everything on). Which phones and
+ * people a notice of HR or of the CRM is for is asked in push.service.
  */
 export function pushAllowed(
   prefs: Pick<NotificationPreference, 'pushEnabled' | PreferenceKey> | null,
   n: { module: NotificationModule; type: AlertType },
 ): boolean {
-  // First: also without saved settings, and for an approval.
-  if (NOT_IN_PHONE_APP.includes(n.type)) return false;
   if (!prefs) return true;
   if (!prefs.pushEnabled) return false;
   if (n.module === NotificationModule.APPROVAL) return true;

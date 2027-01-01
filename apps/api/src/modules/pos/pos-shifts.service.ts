@@ -139,7 +139,7 @@ export class PosShiftsService {
   /** The shift's sales, the money taken and handed back, and the cash the drawer should hold. */
   async totals(db: Db, shift: { id: string; companyId: string; openingCash: Prisma.Decimal }) {
     const sales = await db.invoiceHeader.aggregate({ where: { posShiftId: shift.id }, _count: { _all: true }, _sum: { totalValue: true } });
-    const receipts = await db.paymentReceipt.findMany({ where: { invoice: { posShiftId: shift.id } }, select: { method: true, amount: true } });
+    const receipts = await db.paymentReceipt.findMany({ where: { reversedAt: null, invoice: { posShiftId: shift.id } }, select: { method: true, amount: true } });
     // Money handed back for returns while this shift was open.
     const refunds = await db.customerRefund.findMany({ where: { posShiftId: shift.id }, select: { method: true, amount: true } });
     // Cash: CASH, or a mode of payment of the cash type (the method names once the books are active).
@@ -172,7 +172,7 @@ export class PosShiftsService {
     const ids = shifts.map((shift) => shift.id);
     const [sales, receipts, cashMethods, refunds] = await Promise.all([
       this.prisma.invoiceHeader.groupBy({ by: ['posShiftId'], where: { posShiftId: { in: ids } }, _count: { _all: true }, _sum: { totalValue: true } }),
-      this.prisma.paymentReceipt.findMany({ where: { invoice: { posShiftId: { in: ids } } }, select: { method: true, amount: true, invoice: { select: { posShiftId: true } } } }),
+      this.prisma.paymentReceipt.findMany({ where: { reversedAt: null, invoice: { posShiftId: { in: ids } } }, select: { method: true, amount: true, invoice: { select: { posShiftId: true } } } }),
       this.billing.cashPaymentMethods(this.prisma, shifts[0].companyId),
       this.prisma.customerRefund.findMany({ where: { posShiftId: { in: ids } }, select: { method: true, amount: true, posShiftId: true } }),
     ]);

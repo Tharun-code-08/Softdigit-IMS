@@ -4,6 +4,7 @@ import type { Queue } from 'bullmq';
 import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { CareSweep } from './care-sweep.service';
+import { TicketDeadlines } from './ticket-deadlines.service';
 
 export const CARE_QUEUE = 'crm-care';
 const JOB_ID = 'crm-care-sweep';
@@ -27,12 +28,18 @@ export class CareScheduler implements OnApplicationBootstrap {
 
 @Processor(CARE_QUEUE, { concurrency: 1 })
 export class CareProcessor extends WorkerHost {
-  constructor(private readonly care: CareSweep) {
+  constructor(
+    private readonly care: CareSweep,
+    private readonly tickets: TicketDeadlines,
+  ) {
     super();
   }
 
   process() {
     // To find the companies. Each company is then worked on as that company.
-    return TenantContext.runWithSystemAccess(() => this.care.sweep());
+    return TenantContext.runWithSystemAccess(async () => {
+      await this.tickets.sweep();
+      await this.care.sweep();
+    });
   }
 }

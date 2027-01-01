@@ -1,6 +1,7 @@
 import { CrmStatusKind, type CrmLead, type Prisma } from '@prisma/client';
 import { heardAlready, originRunId } from '../automations/automation-origin';
 import type { CrmSetup } from '../setup/crm-setup.schema';
+import { tellOthers } from '../tell-others';
 import { FACT_RULE, isQualified, statusAfter, statusOf, type Answers, type LeadFact } from './lead-status';
 
 type Tx = Prisma.TransactionClient;
@@ -16,8 +17,17 @@ let last = 0;
 /** Later than the one before, also within one millisecond: the history is read in the order of its times. */
 const nextMoment = () => new Date((last = Math.max(Date.now(), last + 1)));
 
-export function addEvent(tx: Tx, lead: Pick<CrmLead, 'id' | 'companyId'>, type: string, actorId: string | null, more: { fromStatusKey?: string; toStatusKey?: string; rule?: string; data?: EventData } = {}) {
-  return tx.crmLeadEvent.create({ data: { companyId: lead.companyId, leadId: lead.id, type, actorId, createdAt: nextMoment(), runId: originRunId(), ...heardAlready(), ...more } });
+export async function addEvent(tx: Tx, lead: Pick<CrmLead, 'id' | 'companyId'>, type: string, actorId: string | null, more: { fromStatusKey?: string; toStatusKey?: string; rule?: string; data?: EventData } = {}) {
+  const written = await tx.crmLeadEvent.create({ data: { companyId: lead.companyId, leadId: lead.id, type, actorId, createdAt: nextMoment(), runId: originRunId(), ...heardAlready(), ...more } });
+  if (type === 'CREATED') await tellOthers(tx, lead.companyId, 'crm.lead-created', lead.id, () => stateOf(tx, lead.id));
+  if (more.toStatusKey && type !== 'CREATED') await tellOthers(tx, lead.companyId, 'crm.lead-status-changed', lead.id, async () => { const state = await stateOf(tx, lead.id); return state && { ...state, ...(more.fromStatusKey ? { fromStatusKey: more.fromStatusKey } : {}) }; });
+  return written;
+}
+
+/** What another system is told of a lead. */
+async function stateOf(tx: Tx, id: string): Promise<Record<string, unknown> | null> {
+  const lead = await tx.crmLead.findUnique({ where: { id }, select: { shopId: true, ownerId: true, contactId: true, statusKey: true, statusKind: true, sourceKey: true } });
+  return lead && { leadId: id, ...Object.fromEntries(Object.entries(lead).filter(([, value]) => value !== null)) };
 }
 
 /** Writes a status and its event. Every change of a status goes through here. */

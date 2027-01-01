@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf } from 'class-validator';
+import { PRIORITIES, type Priority } from '../setup/crm-setup.schema';
 import { KINDS, type CareKind } from './care-kinds';
+import { TICKET_KINDS, type TicketKind } from './tickets';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 export const COMPLAINT_STATES = ['OPEN', 'WORKING', 'SOLVED'] as const;
@@ -30,14 +32,25 @@ export class CustomerSearchDto {
   @ApiProperty() @IsUUID() shopId!: string;
 }
 
+const KINDS_OF_TICKETS = Object.keys(TICKET_KINDS) as TicketKind[];
+export class ComplaintListDto {
+  @ApiPropertyOptional({ description: 'Only those made from this chat' }) @IsOptional() @IsUUID() chatId?: string;
+}
+
+/** About a customer, or, with the service desk, about whoever writes in a chat or by email. */
 export class ComplaintDto {
-  @ApiProperty() @IsUUID() customerId!: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() customerId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() chatId?: string;
+  @ApiPropertyOptional({ enum: KINDS_OF_TICKETS }) @IsOptional() @IsIn(KINDS_OF_TICKETS) kind?: TicketKind;
+  @ApiPropertyOptional({ enum: PRIORITIES }) @IsOptional() @IsIn(PRIORITIES) priority?: Priority;
   @ApiProperty() @Transform(trimmed) @IsString() @IsNotEmpty() @MaxLength(2000) text!: string;
 }
 
 export class ComplaintChangeDto {
   @ApiPropertyOptional({ enum: COMPLAINT_STATES }) @IsOptional() @IsIn(COMPLAINT_STATES) state?: ComplaintState;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @ValidateIf((_, value) => value !== null) @IsUUID() ownerId?: string | null;
+  @ApiPropertyOptional({ enum: KINDS_OF_TICKETS }) @IsOptional() @IsIn(KINDS_OF_TICKETS) kind?: TicketKind;
+  @ApiPropertyOptional({ enum: PRIORITIES }) @IsOptional() @IsIn(PRIORITIES) priority?: Priority;
   @ApiPropertyOptional() @IsOptional() @Transform(trimmed) @IsString() @MaxLength(2000) solution?: string;
 }
 

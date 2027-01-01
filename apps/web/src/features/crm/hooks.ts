@@ -6,7 +6,7 @@ import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
   Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BatchResult, BinOf, BinRow, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Duplicate, DuplicatesOf, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, DealRole, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportKind, ImportResult, Lead,
-  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, ManyDeals, ManyLeads, MyDay, Named, NewLead, OrganisationDetail, OrganisationInput, OrganisationRow, Page, Permission, PersonDetail, PersonInput, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
+  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, ManyDeals, ManyLeads, MyDay, Named, NewLead, OrganisationDetail, OrganisationInput, OrganisationRow, Page, Permission, PersonDetail, PersonInput, PersonRow, ReadFile, Setup, SetupChanges, SetupVersion, Summary, VerifyResult,
 } from './types';
 
 /** Not `crm`: that is the customer groups' (hooks/use-crm.ts), which refreshes and patches everything under it. */
@@ -77,6 +77,12 @@ export function useCheckPerson(typed: { phone: string; email: string; shopId: st
 export function useStaff(shopId: string | null, enabled = true) {
   const key = useCrmKey();
   return useQuery({ queryKey: key('staff', shopId), queryFn: () => get<Named[]>(`/crm/shops/${shopId}/staff`), staleTime: 60_000, enabled: enabled && shopId !== null });
+}
+
+/** What the price lists ask for these products, for this person. Asked by sending a list, but it changes nothing. */
+export function useDealPrices(of: { shopId: string; contactId: string; items: { productId: string; quantity: number }[] }) {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('deal-prices', of), queryFn: () => post<{ productId: string; quantity: number; listPrice: number | null }[]>('/crm/deals/prices', of), enabled: of.items.length > 0, staleTime: 60_000, placeholderData: keepPreviousData });
 }
 
 export function useMyDay() {
@@ -259,6 +265,8 @@ export const useAddOrganisation = () => useWrite((company: OrganisationInput & {
 export const useChangeOrganisation = (id: string) => useWrite((changes: OrganisationInput) => patch<{ id: string }>(`/crm/organisations/${id}`, changes));
 export const useMergeOrganisations = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/organisations/merge', two));
 export const useNotSame = () => useWrite((two: { of: DuplicatesOf; aId: string; bId: string }) => post<{ ok: boolean }>('/crm/duplicates/not-same', two));
+export const useMergeLeads = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/leads/merge', two));
+export const useMergeDeals = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/deals/merge', two));
 export const useMergePeople = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/people/merge', two));
 export const useConvertLead = (id: string) => useWrite((customer: { customerId?: string; customerName?: string; gstin?: string }) => post<LeadDetail>(`/crm/leads/${id}/convert`, customer), ['customers']);
 export type QuotationInput = { validUntil?: string; remarks?: string; idempotencyKey: string; items: { productId: string; quantity: number; uom?: string; unitPrice: number }[] };
@@ -275,6 +283,19 @@ export function useChangeSetup() {
     // asks for it, because the new version would throw away what is typed.
     onSuccess: () => qc.invalidateQueries({ queryKey: key() }),
   });
+}
+
+/** Both work at once and make a new version, as a saved change does. */
+function useVersionWrite<I, O>(url: string) {
+  const qc = useQueryClient();
+  const key = useCrmKey();
+  return useMutation({ mutationFn: (input: I) => post<O>(url, input as object), onSuccess: () => qc.invalidateQueries({ queryKey: key() }) });
+}
+export const useMergeStage = () => useVersionWrite<{ version: number; pipelineKey: string; from: string; into: string }, { version: number; moved: number }>('/crm/setup/merge-stage');
+export const useGoBack = () => useVersionWrite<{ version: number; to: number }, { version: number; moved: number }>('/crm/setup/go-back');
+export function useSetupVersions() {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('setup-versions'), queryFn: () => get<SetupVersion[]>('/crm/setup/versions') });
 }
 
 // ── import: the file stays in the browser and goes along with each step ─────
@@ -320,6 +341,16 @@ export function useRunAction(leadId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: ({ id, action, sent }: { id: string; action: 'stop' | 'retry'; sent?: boolean }) => post<AutomationRun>(`/crm/automation-runs/${id}/${action}`, sent ? { sent } : {}),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: key('runs') }), client.invalidateQueries({ queryKey: key('lead', leadId) })]),
+  });
+}
+
+/** Puts a lead into a series. Its first step may go at once. */
+export function usePutInSeries(leadId: string) {
+  const key = useCrmKey();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (series: string) => post<AutomationRun>(`/crm/leads/${leadId}/series`, { key: series }),
     onSettled: () => Promise.all([client.invalidateQueries({ queryKey: key('runs') }), client.invalidateQueries({ queryKey: key('lead', leadId) })]),
   });
 }

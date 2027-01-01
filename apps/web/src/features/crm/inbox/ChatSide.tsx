@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
+import { ChatTickets } from '../care/ChatTickets';
 import { Facts, Panel, StatusPill } from '../components/bits';
 import { useSetup, useShopPeople } from '../hooks';
 import type { Chat } from '../types';
@@ -101,6 +102,7 @@ export function ChatSide({ chat }: { chat: Chat }) {
         ) : <p className="text-sm text-muted-foreground">{chat.isCustomer ? 'A customer writing about their order stays a chat.' : 'This chat made no lead.'}</p>}
         {!openLead && access.write && !chat.handedOver && chat.shop ? <Button type="button" size="sm" className="mt-3" loading={makeLead.isPending} onClick={() => makeLead.mutate(undefined, { onError: failed('Could not make the lead') })}>Make it a lead</Button> : null}
       </Panel>
+      <ChatTickets chat={chat} />
       <Panel title="Labels"><Labels chat={chat} /></Panel>
       <Panel title="May we contact?">
         <Facts rows={[{ label: 'This enquiry', value: calls ? MAY[calls.state] : null }, { label: 'Offers', value: offers ? MAY[offers.state] : null }]} />

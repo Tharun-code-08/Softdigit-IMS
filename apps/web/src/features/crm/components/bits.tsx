@@ -1,11 +1,13 @@
 import { useId, type ReactNode } from 'react';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
+import type { TicketKind } from '../care/hooks';
 import { useSetup } from '../hooks';
-import type { Lead, Setup, StatusKind, Temperature } from '../types';
+import type { Lead, Priority, Setup, StatusKind, Temperature } from '../types';
 import { isOverdue, whenText } from '../when';
-import { initials, statusName, temperatureName, toVerify } from '../words';
+import { initials, PRIORITIES, statusName, temperatureName, TICKET_KINDS, toVerify } from '../words';
 
 const TONE: Record<StatusKind, BadgeProps['variant']> = { NEW: 'info', WORKING: 'secondary', QUALIFIED: 'success', CONVERTED: 'success', CLOSED: 'outline' };
 
@@ -112,5 +114,15 @@ export function Notice({ title, children, warn }: { title?: string; children?: R
       {title ? <p className="font-semibold">{title}</p> : null}
       {children}
     </div>
+  );
+}
+
+/** The kind and the priority of a ticket. */
+export function KindAndPriority({ kind, priority, name, onChange }: { kind: TicketKind; priority: Priority; name: string; onChange: (next: { kind?: TicketKind; priority?: Priority }) => void }) {
+  return (
+    <>
+      <ChoiceSelect className="w-full sm:w-44" aria-label={`Kind, ${name}`} value={kind} onValueChange={(next) => onChange({ kind: next as TicketKind })} options={TICKET_KINDS} />
+      <ChoiceSelect className="w-full sm:w-36" aria-label={`Priority, ${name}`} value={priority} onValueChange={(next) => onChange({ priority: next as Priority })} options={PRIORITIES} />
+    </>
   );
 }

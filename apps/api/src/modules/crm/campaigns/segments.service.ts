@@ -9,11 +9,13 @@ import { LeadsService } from '../leads/leads.service';
 import { assertFeature } from '../setup/crm-features';
 import { AudienceService, type Audience } from './audience.service';
 import { CAMPAIGN_LIMITS } from './campaign-limits';
+import type { CrmSetup } from '../setup/crm-setup.schema';
 import type { CountSegmentDto, SegmentDto } from './campaigns.dto';
-import { readSegment, type SegmentDefinition } from './segment-definition';
+import { ofLeads, readSegment, type LeadCondition, type SegmentCondition, type SegmentDefinition } from './segment-definition';
 
 const FIRST = 10;
-const uses = (row: CrmSegment, fields: ReadonlySet<string>) => (row.definition as SegmentDefinition).all.some((one) => one.kind === 'field' && fields.has(one.key));
+const conditions = (definition: SegmentDefinition): (SegmentCondition | LeadCondition)[] => definition.all;
+const uses = (row: CrmSegment, fields: ReadonlySet<string>) => conditions(row.definition as SegmentDefinition).some((one) => one.kind === 'field' && fields.has(one.key));
 const json = (row: CrmSegment) => ({ id: row.id, name: row.name, shopId: row.shopId, definition: row.definition as SegmentDefinition });
 
 /** Groups of customers that update themselves (#1098). They are of one shop, and for whoever manages it. */
@@ -83,16 +85,18 @@ export class SegmentsService {
 
   /** How many are in it, and how many of them may be written to. */
   async count(user: RequestUser, dto: CountSegmentDto) {
-    const { scope } = await this.open(user);
+    const { scope, setup } = await this.open(user);
     await this.shop(scope, dto.shopId);
-    const definition = await this.usable(user, scope.companyId, dto.definition);
-    return summary(await this.audience.of(scope.companyId, dto.shopId, definition));
+    const definition = await this.usable(user, scope.companyId, setup, dto.definition);
+    if (dto.channel === 'EMAIL') assertFeature(setup, 'emailCampaigns');
+    return summary(await this.audience.of(scope, dto.shopId, definition, dto.channel ?? 'WHATSAPP'));
   }
 
   /** A field that is kept from this person must not be found out by counting. */
-  private async usable(user: RequestUser, companyId: string, input: unknown): Promise<SegmentDefinition> {
+  private async usable(user: RequestUser, companyId: string, setup: CrmSetup, input: unknown): Promise<SegmentDefinition> {
     const definition = readSegment(input);
-    const used = definition.all.flatMap((one) => (one.kind === 'field' ? [one.key] : []));
+    if (ofLeads(definition)) assertFeature(setup, 'leadCampaigns');
+    const used = conditions(definition).flatMap((one) => (one.kind === 'field' ? [one.key] : []));
     if (used.length > 0) {
       const known = new Set((await this.fields(user, companyId)).map((one) => one.fieldKey));
       if (used.some((key) => !known.has(key))) throw new BadRequestException('One of the customer fields does not exist');
@@ -101,9 +105,9 @@ export class SegmentsService {
   }
 
   async create(user: RequestUser, dto: SegmentDto) {
-    const { scope } = await this.open(user);
+    const { scope, setup } = await this.open(user);
     await this.shop(scope, dto.shopId);
-    const definition = await this.usable(user, scope.companyId, dto.definition);
+    const definition = await this.usable(user, scope.companyId, setup, dto.definition);
     if ((await this.prisma.crmSegment.count({ where: { companyId: scope.companyId } })) >= CAMPAIGN_LIMITS.segments) throw new BadRequestException(`There are ${CAMPAIGN_LIMITS.segments} groups already. Delete one first.`);
     const row = await this.prisma.crmSegment.create({ data: { companyId: scope.companyId, shopId: dto.shopId, name: dto.name, definition, createdById: user.id } });
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'crm_segment', entityId: row.id, metadata: { name: row.name } });
@@ -113,7 +117,7 @@ export class SegmentsService {
   async change(user: RequestUser, id: string, dto: SegmentDto) {
     const before = await this.one(user, id);
     if (before.shopId !== dto.shopId) throw new BadRequestException('A group stays with its shop');
-    const definition = await this.usable(user, before.companyId, dto.definition);
+    const definition = await this.usable(user, before.companyId, (await this.open(user)).setup, dto.definition);
     const row = await this.prisma.crmSegment.update({ where: { id }, data: { name: dto.name, definition } });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_segment', entityId: id, metadata: { name: row.name } });
     return json(row);

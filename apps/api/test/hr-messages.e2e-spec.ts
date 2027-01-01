@@ -441,7 +441,8 @@ const RIGHTS = ['employee:read', 'employee:write'];
       await ask(asha, '22');
       isMailBroken = true;
       await run('23 09:00');
-      expect(warn).toHaveBeenCalledTimes(1);
+      // On a slow machine the database warns too, of a query that took long.
+      expect(warn.mock.calls.filter(([said]) => !String(said).includes('[slow-query]'))).toHaveLength(1);
       isMailBroken = false;
       await run('23 09:15');
       expect(await mailed()).toEqual([['The Owner', 'This waits for you in HR']]);

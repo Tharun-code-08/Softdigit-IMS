@@ -15,10 +15,16 @@ import { BookingController } from '../src/modules/crm/booking/booking.controller
 import { LoyaltyController } from '../src/modules/crm/loyalty/loyalty.controller';
 import { VisitsController } from '../src/modules/crm/visits/visits.controller';
 import { MeetingsController } from '../src/modules/crm/meetings/meetings.controller';
+import { MyDashboardController } from '../src/modules/crm/dashboards/my-dashboard.controller';
+import { TargetsController } from '../src/modules/crm/targets/targets.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
+import { MergeController } from '../src/modules/crm/merge/merge.controller';
+import { MarketplacesController } from '../src/modules/crm/marketplaces/marketplaces.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
+import { ArticlesController } from '../src/modules/crm/articles/articles.controller';
+import { SiteChatsController } from '../src/modules/crm/site-chat/site-chats.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
-import { DealCommentsController, LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
+import { DealCommentsController, LeadCommentsController, TicketCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
@@ -80,6 +86,9 @@ const ELSEWHERE: Record<string, string> = {
   'POST leads': 'crm-leads: a shop the person does not work in',
   'GET setup': 'holds no lead',
   'PATCH setup': 'crm-setup',
+  'GET setup/versions': 'crm-pipelines',
+  'POST setup/go-back': 'crm-pipelines',
+  'POST setup/merge-stage': 'crm-pipelines',
   'GET imports': 'crm-import',
   'POST imports/read': 'crm-import: reads the file only',
   'POST imports/check': 'crm-import',
@@ -89,7 +98,7 @@ const ELSEWHERE: Record<string, string> = {
 };
 
 /** The automations (#1095) have their own controller: whoever may see a run's lead sees the run. Tested in crm-automations. */
-const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GET leads/:id/automation-runs', 'POST automation-runs/:id/retry', 'POST automation-runs/:id/stop', 'POST automations/test'];
+const AUTOMATION_ROUTES = ['GET automation-runs', 'GET automations/choices', 'GET leads/:id/automation-runs', 'POST automation-runs/:id/retry', 'POST automation-runs/:id/stop', 'POST automations/test', 'POST leads/:id/series'];
 
 /** Saved reports (#1097) are read with the reader's own rights. Tested in crm-saved-reports. */
 const SAVED_REPORT_ROUTES = ['DELETE :id', 'GET /', 'GET :id/export', 'GET :id/run', 'GET fields', 'GET recipients', 'PATCH :id', 'POST /', 'POST preview'];
@@ -126,6 +135,9 @@ const VISIT_ROUTES = ['DELETE visits/:id', 'GET visits', 'PATCH visits/:id', 'PO
 
 /** Mail that staff start, and its templates (#1171). Tested in crm-email-start. */
 const EMAIL_ROUTES = ['DELETE email-templates/:id', 'GET email-templates', 'GET email-templates/:id/filled', 'PATCH email-templates/:id', 'POST email-templates', 'POST emails'];
+
+/** The shop's accounts at marketplaces (#1174): only for who may change the setup, in the shops they work in. Tested in crm-marketplaces. */
+const MARKETPLACE_ROUTES = ['DELETE :id', 'DELETE :id/keys', 'GET /', 'POST /', 'POST :id/address', 'PUT :id', 'PUT :id/keys'];
 
 /** With the features on whose routes are in the table: a switched-off one answers 403 before anything is looked up. */
 const WITH_SCORING = { ...STARTER_SETUP.features, aiScore: true };
@@ -170,13 +182,26 @@ describe('who reaches which lead (e2e)', () => {
     // Of the customers of the shops a person works in. Tested in crm-loyalty.
     expect(routesOf(LoyaltyController).sort()).toEqual(['GET customers/:id', 'POST customers/:id/correct', 'POST customers/:id/used']);
     expect(routesOf(EmailController).sort()).toEqual(EMAIL_ROUTES);
+    // Everybody who works with leads reads the articles, managers write them. Tested in crm-articles.
+    expect(routesOf(ArticlesController).sort()).toEqual(['DELETE :id', 'GET /', 'POST /', 'PUT :id']);
+    // The chat boxes of the website: only who may change the setup. Tested in crm-site-chat.
+    expect(routesOf(SiteChatsController).sort()).toEqual(['GET /', 'POST /', 'PUT :id']);
+    expect(routesOf(MarketplacesController).sort()).toEqual(MARKETPLACE_ROUTES);
     // Only the Owner. Tested in crm-erasure.
     expect(routesOf(ErasureController).sort()).toEqual(['GET erasures', 'GET people/:id/erase', 'POST people/:id/erase']);
     // Tested in crm-import-more.
     expect(routesOf(ListExportsController).sort()).toEqual(['GET deals/export', 'GET people/export']);
     // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.
     expect(routesOf(DealCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
+    // And over `visibleTickets`. Tested in crm-service-desk.
+    expect(routesOf(TicketCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
+    // Only whoever manages the shop. Tested in crm-merge.
+    expect(routesOf(MergeController).sort()).toEqual(['POST deals/merge', 'POST leads/merge']);
+    // Targets and who stands where (#1173). Tested in crm-targets.
+    expect(routesOf(TargetsController).sort()).toEqual(['GET performance', 'GET targets', 'PUT targets']);
+    // Only names of boxes, each person's own. Tested in crm-targets.
+    expect(routesOf(MyDashboardController).sort()).toEqual(['GET /', 'PUT /']);
     // Figures of one shop, for whoever manages it. Tested in crm-insights.
     expect(routesOf(InsightsController)).toEqual(['GET /']);
   });

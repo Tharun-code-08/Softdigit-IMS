@@ -202,4 +202,45 @@ describe('the AI in a chat', () => {
     expect(screen.queryByRole('button', { name: 'Translate' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Let the AI answer' })).not.toBeInTheDocument();
   });
+
+  it('shows a chat from the website as one, without a file button and with its own words after a stop', async () => {
+    now = chat({ channel: 'WEBSITE', phone: '', windowEndsAt: null });
+    open();
+    await thread();
+    expect(screen.getByText(`Website · ${SHOP.name}`)).toBeInTheDocument();
+    expect(screen.getByText(/They read it on your website/)).toBeInTheDocument();
+    expect(screen.queryByText('File to send')).toBeNull();
+    now = chat({ channel: 'WEBSITE', phone: '', windowEndsAt: null, blocked: 'STOPPED' });
+    open();
+    expect(await screen.findByText(/This visitor asked for no more messages/)).toBeInTheDocument();
+  });
+
+  it('puts a help article under the words that are there already', async () => {
+    answerGet(api.get, {
+      '/crm/setup': setup({ features: { ...setup().document.features, inbox: true, articles: true } }), '/crm/inbox': () => page([chat()]), '/crm/inbox/summary': { mine: 1, unassigned: 0, waiting: 1, sentThisMonth: 4 }, '/crm/inbox/p1': () => now, '/crm/inbox/quick-replies': [],
+      '/crm/articles': { items: [{ id: 'a1', title: 'Warranty', body: 'Two years on the frame.', labels: ['Chairs'], updatedAt: '2026-12-29T05:00:00.000Z' }], labels: ['Chairs'] },
+    });
+    open();
+    await thread();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Yes.' } });
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Help articles' })).at(-1)!);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('button', { name: 'New article' })).toBeNull();
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Use Warranty' }));
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('Yes.\n\nTwo years on the frame.');
+  });
+
+  it('lets a manager write an article', async () => {
+    signIn({ role: 'OWNER', permissions: ['crm_lead:read', 'crm_lead:write', 'crm_lead:manage'] });
+    answerGet(api.get, { '/crm/setup': setup({ features: { ...setup().document.features, inbox: true, articles: true } }), '/crm/inbox': () => page([]), '/crm/inbox/summary': { mine: 0, unassigned: 0, waiting: 0, sentThisMonth: 0 }, '/crm/articles': { items: [], labels: [] } });
+    api.post.mockResolvedValue(ok({ id: 'a1' }));
+    open('/crm/inbox');
+    fireEvent.click(await screen.findByRole('button', { name: 'Help articles' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New article' }));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: ' Warranty ' } });
+    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'Two years.' } });
+    fireEvent.change(screen.getByLabelText('Labels'), { target: { value: 'Chairs, , Tables' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/articles', { title: 'Warranty', body: 'Two years.', labels: ['Chairs', 'Tables'] }));
+  });
 });

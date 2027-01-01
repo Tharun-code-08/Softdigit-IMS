@@ -1,6 +1,6 @@
 import { STARTER_SETUP, type CrmSetup } from '../setup/crm-setup.schema';
 import { type Definition, daysOf, readDefinition, tabulate } from './report-definition';
-import { dealRecord, leadRecord, type ReportRecord, reportFields } from './report-fields';
+import { campaignRecord, complaintRecord, dealRecord, leadDealRecord, leadRecord, taskRecord, type ReportRecord, reportFields } from './report-fields';
 import { nextSend } from './report-schedule';
 
 const NOTHING = new Set<string>();
@@ -76,6 +76,44 @@ describe('the records of a report', () => {
     const stage = pipeline.stages[0]!;
     const record = dealRecord(STARTER_SETUP, { title: 'Order', value: '7000.00', expectedOn: new Date('2027-01-05'), pipelineKey: pipeline.key, stageKey: stage.key, stageKind: 'OPEN', lostReason: null, createdAt: new Date('2027-01-01T04:00:00Z'), closedAt: null, contact: { name: 'Ravi', organisation: { name: 'Ravi Traders' } }, owner: { name: null, email: 'a@b.test' }, shop: { shopName: 'Main' } }, 'Asia/Kolkata');
     expect(record).toMatchObject({ title: 'Order', value: 7000, stage: stage.name, pipeline: pipeline.name, state: 'Open', expected: '2027-01-05', company: 'Ravi Traders', owner: 'a@b.test' });
+  });
+});
+
+describe('leads with their deals, and the other lists', () => {
+  const mine = reportFields(STARTER_SETUP, 'leads_deals', NOTHING);
+  const lead = (name: string, source: string, budget: number): ReportRecord => ({ name, source, budget, added: '2026-12-01' });
+  const deal = (value: number): ReportRecord => ({ title: 'Chairs', value, state: 'Won', closed: '2026-12-20' });
+  const lines = [leadDealRecord(lead('Ravi', 'Walk-in', 900), deal(700), true), leadDealRecord(lead('Ravi', 'Walk-in', 900), deal(50), false), leadDealRecord(lead('Meena', 'Referral', 10), null, false)];
+  const worked = (more: Partial<Definition>) => tabulate(definition({ dataset: 'leads_deals', ...more }), lines, mine, NOTHING, '2026-12-31');
+
+  it('adds up what each source brought, counting only what was won', () => {
+    expect(worked({ group: 'source', measure: { how: 'sum', of: 'deal_won' } })).toMatchObject({ rows: [['Walk-in', 700], ['Referral', 0]], total: ['All', 700] });
+    expect(worked({ columns: ['name', 'deal_title', 'deal_value'] }).rows).toEqual([['Ravi', 'Chairs', 700], ['Ravi', 'Chairs', 50], ['Meena', null, null]]);
+    expect(worked({ columns: ['name'], period: { field: 'deal_closed', range: 'this_month' } }).rows).toHaveLength(2);
+  });
+  it('does not add up a figure of the lead, which would count once for each deal', () => {
+    expect(() => worked({ group: 'source', measure: { how: 'sum', of: 'budget' } })).toThrow(/once for each of its deals/);
+    expect(() => worked({ group: 'source', measure: { how: 'sum', of: 'deal_value' } })).not.toThrow();
+  });
+  it('keeps a hidden budget hidden there too', () => {
+    const hidden = new Set(['budget']);
+    const fields = reportFields(STARTER_SETUP, 'leads_deals', hidden);
+    expect(fields.map((one) => one.key)).not.toContain('budget');
+    expect(() => tabulate(definition({ dataset: 'leads_deals', filters: [{ field: 'budget', op: 'filled', value: '' }] }), lines, fields, hidden, '2026-12-31')).toThrow(/does not see/);
+  });
+  it('has no field of its own twice in any list', () => {
+    for (const dataset of ['leads', 'deals', 'leads_deals', 'calls', 'tasks', 'campaigns', 'complaints'] as const) {
+      const keys = reportFields(STARTER_SETUP, dataset, NOTHING).map((one) => one.key);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+  it('reads a task, a campaign and a complaint as their pages tell them', () => {
+    const at = new Date('2026-12-30T05:00:00Z');
+    const task = { title: 'Call', note: null, dueAt: at, doneAt: null, createdAt: at, assignee: null, createdBy: null, shop: { shopName: 'Main' } };
+    expect([taskRecord(task, 'Asia/Kolkata', '2026-12-30').state, taskRecord(task, 'Asia/Kolkata', '2026-12-31').state, taskRecord({ ...task, doneAt: at }, 'Asia/Kolkata', '2026-12-31').state]).toEqual(['Open', 'Late', 'Done']);
+    const none = { deliveredAt: 0, readAt: 0, answeredAt: 0, stoppedAt: 0 };
+    expect(campaignRecord({ name: 'Diwali', state: 'DONE', people: 5, createdAt: at, approvedAt: at, finishedAt: at, shop: { shopName: 'Main' } }, [{ state: 'SENT', _all: 3, deliveredAt: 3, readAt: 2, answeredAt: 1, stoppedAt: 0 }, { state: 'SKIPPED', _all: 2, ...none }], 'Asia/Kolkata')).toMatchObject({ state: 'Finished', sent: 3, read: 2, failed: 2 });
+    expect(complaintRecord({ text: 'Broken', state: 'SOLVED', solution: 'Replaced', createdAt: at, solvedAt: new Date('2027-01-02T05:00:00Z'), customer: { customerName: 'Ravi' }, contact: null, feedback: null }, { owner: null, shop: null }, 'Asia/Kolkata')).toMatchObject({ state: 'Solved', days: 3 });
   });
 });
 

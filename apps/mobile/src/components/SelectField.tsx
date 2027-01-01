@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useMarkedSpot } from '@/components/kit/MarkedSpots';
 import { SelectSheet, type SelectOption } from '@/components/SelectSheet';
-import { colors } from '@/theme';
+import { colors, radius, spacing, typography } from '@/theme';
 
 /**
  * A labelled dropdown, like the web's select: the label above, the chosen option in a box, a sheet of options on
@@ -34,8 +35,9 @@ export function SelectField({
 }) {
   const [open, setOpen] = useState(false);
   const chosen = options.find((o) => o.value === value);
+  const spot = useMarkedSpot(Boolean(error));
   return (
-    <View style={styles.field}>
+    <View ref={spot} collapsable={false} style={styles.field}>
       <Text style={styles.label}>{required ? `${label} *` : label}</Text>
       <Pressable
         onPress={() => setOpen(true)}
@@ -57,15 +59,16 @@ export function SelectField({
   );
 }
 
+// The label, the height and the corners are those of Input (components/ui), so that the fields of a form line up.
 const styles = StyleSheet.create({
-  field: { marginBottom: 12 },
-  label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 4 },
+  field: { marginBottom: spacing.md },
+  label: { fontSize: typography.size.sm, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
   box: {
-    minHeight: 44,
+    minHeight: 48,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
     backgroundColor: colors.card,
     flexDirection: 'row',
     alignItems: 'center',
@@ -74,7 +77,7 @@ const styles = StyleSheet.create({
   boxPressed: { borderColor: colors.primary },
   boxError: { borderColor: colors.danger },
   boxDisabled: { opacity: 0.6 },
-  value: { flex: 1, fontSize: 16, color: colors.text },
+  value: { flex: 1, fontSize: typography.size.md, color: colors.text },
   placeholder: { color: colors.muted },
   error: { fontSize: 12, color: colors.danger, marginTop: 4 },
   hint: { fontSize: 12, color: colors.muted, marginTop: 4 },

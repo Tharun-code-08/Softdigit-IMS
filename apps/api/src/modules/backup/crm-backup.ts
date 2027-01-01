@@ -51,8 +51,12 @@ export const CRM_LIMITS = {
   crmMeetingPeople: 200_000,
   crmVisits: 100_000,
   crmLoyaltyEntries: 300_000,
+  crmTargets: 100_000,
+  crmDashboards: 5_000,
   crmAutomationRuns: 50_000,
   crmAutomationSteps: 100_000,
+  crmSiteChats: 500,
+  crmArticles: 5_000,
 } as const;
 /**
  * Lists that only grow. Of these the newest rows go into the file, so that a shop with many chats still gets a backup;
@@ -68,7 +72,7 @@ type Table = { count(args: unknown): Promise<number>; findFirst(args: unknown): 
 const table = (db: object, entity: CrmEntity): Table => {
   const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport',
     crmConversations: 'crmConversation', crmPeriods: 'crmPeriod', crmMessages: 'crmMessage', crmQuickReplies: 'crmQuickReply', crmWaTemplates: 'crmWaTemplate', crmEmailTemplates: 'crmEmailTemplate', crmForms: 'crmForm', crmFormVersions: 'crmFormVersion', crmSubmissions: 'crmSubmission', crmSegments: 'crmSegment', crmCampaigns: 'crmCampaign',
-    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmBookingPages: 'crmBookingPage', crmMeetings: 'crmMeeting', crmMeetingPeople: 'crmMeetingPerson', crmVisits: 'crmVisit', crmLoyaltyEntries: 'crmLoyaltyEntry', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep' }[entity];
+    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmBookingPages: 'crmBookingPage', crmMeetings: 'crmMeeting', crmMeetingPeople: 'crmMeetingPerson', crmVisits: 'crmVisit', crmLoyaltyEntries: 'crmLoyaltyEntry', crmTargets: 'crmTarget', crmDashboards: 'crmDashboard', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep', crmSiteChats: 'crmSiteChat', crmArticles: 'crmArticle' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
@@ -134,8 +138,9 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   })));
 
   // A saved report comes back without its emails: nothing is sent until somebody sets it again.
+  const reports = newIds('crmReports');
   await add('crmReports', list('crmReports').map((row) => ({
-    name: row.name, definition: row.definition, sharedRoles: row.sharedRoles ?? [], onDashboard: row.onDashboard === true, createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    id: reports.get(String(row.id)), name: row.name, definition: row.definition, sharedRoles: row.sharedRoles ?? [], onDashboard: row.onDashboard === true, createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
 
   await add('crmPeople', list('crmPeople').map((row) => ({ id: people.get(String(row.id)), createdAt: day(row.createdAt) ?? new Date() })));
@@ -154,13 +159,13 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
 
   /** What belonged to a shop that did not come back does not become the company's. */
   const lostShop = (row: Row) => Boolean(row.shopId) && !shops.has(String(row.shopId));
-  await add('crmOrganisations', list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => ({ id: organisations.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, gstin: row.gstin ?? null, city: row.city ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date() })));
+  await add('crmOrganisations', list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => ({ id: organisations.get(String(row.id)), shopId: to(shops, row.shopId), name: row.name, gstin: row.gstin ?? null, city: row.city ?? null, answers: row.answers ?? {}, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date() })));
   const keptOrganisations = new Set(list('crmOrganisations').filter((row) => !lostShop(row)).map((row) => String(row.id)));
   for (const row of list('crmOrganisations')) if (row.parentId && keptOrganisations.has(String(row.id)) && keptOrganisations.has(String(row.parentId))) await tx.crmOrganisation.update({ where: { id: organisations.get(String(row.id)) }, data: { parentId: to(organisations, row.parentId) } });
   const keptContacts = list('crmContacts').filter((row) => !lostShop(row) && people.has(String(row.personId)));
   await add('crmContacts', keptContacts.map((row) => ({
     id: contacts.get(String(row.id)), shopId: to(shops, row.shopId), personId: to(people, row.personId), organisationId: to(organisations, row.organisationId), customerId: to(customers, row.customerId),
-    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, birthDay: row.birthDay ?? null, birthMonth: row.birthMonth ?? null, birthYear: row.birthYear ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, birthDay: row.birthDay ?? null, birthMonth: row.birthMonth ?? null, birthYear: row.birthYear ?? null, answers: row.answers ?? {}, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   await add('crmImports', list('crmImports').filter((row) => !lostShop(row)).map((row) => ({
     id: imports.get(String(row.id)), shopId: to(shops, row.shopId), key: row.key, checksum: row.checksum, fileName: row.fileName, what: row.what ?? 'leads', rows: Number(row.rows), added: Number(row.added), known: Number(row.known), skipped: Number(row.skipped),
@@ -193,24 +198,24 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
     };
   }));
   await add('crmLeadScores', list('crmLeadScores').filter(ofLead).map((row) => ({
-    leadId: to(leadIds, row.leadId), temperature: row.temperature, points: Number(row.points), reason: row.reason, signals: row.signals, facts: row.facts, marks: row.marks ?? [], model: row.model, promptVersion: row.promptVersion, createdAt: day(row.createdAt) ?? new Date(),
+    leadId: to(leadIds, row.leadId), temperature: row.temperature, points: Number(row.points), reason: row.reason, nextStep: row.nextStep ?? null, signals: row.signals, facts: row.facts, marks: row.marks ?? [], model: row.model, promptVersion: row.promptVersion, createdAt: day(row.createdAt) ?? new Date(),
   })));
 
   const keptDeals = list('crmDeals').filter((row) => to(shops, row.shopId) && contactIds.has(String(row.contactId)));
   const dealIds = new Map(keptDeals.map((row) => [String(row.id), randomUUID() as string]));
   await add('crmDeals', keptDeals.map((row) => ({
     id: dealIds.get(String(row.id)), shopId: to(shops, row.shopId), contactId: to(contacts, row.contactId), leadId: to(leadIds, row.leadId), ownerId: member(row.ownerId), title: row.title,
-    pipelineKey: row.pipelineKey, stageKey: row.stageKey, stageKind: row.stageKind, value: row.value ?? null, expectedOn: day(row.expectedOn), lostReason: row.lostReason ?? null, lostNote: row.lostNote ?? null,
+    pipelineKey: row.pipelineKey, stageKey: row.stageKey, stageKind: row.stageKind, value: row.value ?? null, expectedOn: day(row.expectedOn), answers: row.answers ?? {}, lostReason: row.lostReason ?? null, lostNote: row.lostNote ?? null,
     stageAt: day(row.stageAt) ?? new Date(), closedAt: day(row.closedAt), deletedAt: day(row.deletedAt), deletedById: member(row.deletedById), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   const ofDeal = (row: Row) => dealIds.has(String(row.dealId));
-  await add('crmDealItems', list('crmDealItems').filter(ofDeal).map((row) => ({ dealId: to(dealIds, row.dealId), productId: to(products, row.productId), name: row.name, quantity: row.quantity, price: row.price ?? null, position: Number(row.position ?? 0) })));
+  await add('crmDealItems', list('crmDealItems').filter(ofDeal).map((row) => ({ dealId: to(dealIds, row.dealId), productId: to(products, row.productId), name: row.name, quantity: row.quantity, price: row.price ?? null, listPrice: row.listPrice ?? null, position: Number(row.position ?? 0) })));
   await add('crmDealEvents', list('crmDealEvents').filter((row) => ofDeal(row) && to(shops, row.shopId)).map((row) => ({
     dealId: to(dealIds, row.dealId), type: row.type, pipelineKey: row.pipelineKey, fromStageKey: row.fromStageKey ?? null, stageKey: row.stageKey, stageName: row.stageName, stageKind: row.stageKind, chance: Number(row.chance),
     value: row.value ?? null, shopId: to(shops, row.shopId), ownerId: member(row.ownerId), data: row.data ?? {}, actorId: member(row.actorId), sourceKey: row.sourceKey ?? null, createdAt: day(row.createdAt) ?? new Date(), autoSeenAt: seen,
   })));
   const present = (ids: Ids, rows: Row[]) => new Map(rows.map((row) => [String(row.id), ids.get(String(row.id))!]));
-  await restoreMore({ list, add, to, member, shops, customers, people, leads: leadIds, deals: dealIds, contacts: present(contacts, keptContacts), organisations: present(organisations, list('crmOrganisations').filter((row) => keptOrganisations.has(String(row.id)))) });
+  await restoreMore({ list, add, to, member, shops, customers, reports, people, leads: leadIds, deals: dealIds, contacts: present(contacts, keptContacts), organisations: present(organisations, list('crmOrganisations').filter((row) => keptOrganisations.has(String(row.id)))) });
   return { leads: leadIds, deals: dealIds };
 }
 
@@ -245,6 +250,11 @@ function movedSetup(document: Row, shops: Ids, members: ReadonlySet<string>): Ro
     const [shopIds, userIds] = [rule.shopIds.flatMap((id) => shops.get(id) ?? []), rule.userIds.filter((id) => members.has(id))];
     return userIds.length === 0 || (rule.shopIds.length > 0 && shopIds.length === 0) ? [] : [{ ...rule, shopIds, userIds }];
   });
+  // Nobody can say yes who is not here; a rule with nobody left would hold every deal for ever.
+  const dealRules = ((document.dealRules ?? []) as { approverIds: string[] }[]).flatMap((rule) => {
+    const approverIds = rule.approverIds.filter((id) => members.has(id));
+    return approverIds.length > 0 ? [{ ...rule, approverIds }] : [];
+  });
   // Customer groups are not in the file.
   // Points that were counted come with the file. Older sales do not count again: of what came back, and of balances taken
   // on from another system, the file says too little.
@@ -253,5 +263,5 @@ function movedSetup(document: Row, shops: Ids, members: ReadonlySet<string>): Ro
   const whatsapp = document.whatsapp as { shopId: string | null } | undefined;
   // Automations come back switched off: they name people, messages and connections, and they act by themselves.
   const automations = document.automations as Row[] | undefined;
-  return { ...document, assignment, ...(loyalty?.startsOn && loyalty.startsOn < today ? { loyalty: { ...loyalty, startsOn: today } } : {}), ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
+  return { ...document, assignment, ...(loyalty?.startsOn && loyalty.startsOn < today ? { loyalty: { ...loyalty, startsOn: today } } : {}), ...(document.dealRules ? { dealRules } : {}), ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
 }

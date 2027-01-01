@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CrmDealRole } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested } from 'class-validator';
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const MOST_MONEY = 1_000_000_000_000;
@@ -16,12 +16,23 @@ export class ChangeDealDto {
   @ApiPropertyOptional() @ValidateIf((_, value) => value !== undefined) @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(200) title?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(MOST_MONEY) value?: number | null;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsDateString({ strict: true }) expectedOn?: string | null;
+  @ApiPropertyOptional({ description: "Answers to the shop's own fields of a deal, by their key; null clears one" }) @IsOptional() @IsObject() answers?: Record<string, unknown>;
   @ApiPropertyOptional({ type: [DealItemDto] }) @ValidateIf((_, value) => value !== undefined) @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => DealItemDto) items?: DealItemDto[];
 }
 
 export class CreateDealDto extends ChangeDealDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) pipelineKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() ownerId?: string;
+}
+
+export class DealPriceLineDto {
+  @ApiProperty() @IsUUID() productId!: string;
+  @ApiProperty() @IsNumber({ maxDecimalPlaces: 3 }) @Min(0.001) @Max(1_000_000_000) quantity!: number;
+}
+export class DealPricesDto {
+  @ApiProperty() @IsUUID() shopId!: string;
+  @ApiProperty({ description: 'The person the deal is for: their customer may have a price list' }) @IsUUID() contactId!: string;
+  @ApiProperty({ type: [DealPriceLineDto] }) @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => DealPriceLineDto) items!: DealPriceLineDto[];
 }
 
 export class QuoteDealDto {

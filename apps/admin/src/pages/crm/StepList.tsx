@@ -7,7 +7,7 @@ import { ConditionList } from './ConditionList';
 import { inputClass, MoveButtons, RemoveButton } from './parts';
 
 /** Names to choose from, besides what the setup itself holds. */
-export type Choices = { people: { id: string; name: string }[]; templates: { id: string; title: string }[]; connections: string[] };
+export type Choices = { people: { id: string; name: string }[]; templates: { id: string; title: string }[]; connections: string[]; emailTemplates: { id: string; name: string }[] };
 
 const UNITS = [
   [1440, 'days'],
@@ -87,6 +87,16 @@ function Action({ step, name, setup, choices, onChange }: { step: CrmActionStep;
       </>
     );
   if (step.action === 'message') return <Pick label={`${name}: message`} value={step.templateId} empty="Choose an approved message" options={choices.templates.map((one) => [one.id, one.title])} onChange={(templateId) => onChange({ ...step, templateId })} />;
+  if (step.action === 'email')
+    return (
+      <>
+        <Pick label={`${name}: email`} value={step.templateId} empty="Choose an email text" options={choices.emailTemplates.map((one) => [one.id, one.name])} onChange={(templateId) => onChange({ ...step, templateId })} />
+        <Select aria-label={`${name}: what it is`} value={step.purpose} onChange={(event) => onChange({ ...step, purpose: event.target.value as 'PROMOTION' | 'SERVICE' })} className="w-full sm:w-64">
+          <option value="PROMOTION">An offer</option>
+          <option value="SERVICE">About their enquiry or order</option>
+        </Select>
+      </>
+    );
   return (
     <>
       <Pick label={`${name}: connection`} value={step.connection} empty="Choose a saved connection" options={choices.connections.map((one) => [one, one])} onChange={(connection) => onChange({ ...step, connection })} />

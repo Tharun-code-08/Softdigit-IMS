@@ -18,14 +18,19 @@ function setup(over: { sendInvoiceCreated?: jest.Mock; renderPdf?: jest.Mock; su
     emailDeliveryLog: { createMany: jest.fn() },
     customer: { findFirst: jest.fn().mockResolvedValue({ email: 'Buyer@Acme.test' }) },
     partyContact: { findMany: jest.fn().mockResolvedValue([{ email: 'accounts@acme.test' }, { email: 'buyer@acme.test' }]) },
+    paymentReceipt: { findUnique: jest.fn().mockResolvedValue({ reversedAt: null }) },
   };
   const queue = { add: jest.fn().mockResolvedValue(undefined) };
   const mail = {
+    sendPaymentReceived: jest.fn().mockResolvedValue({ messageId: '<pay@x>', providerMessageId: 'ses-pay', sentVia: 'relay' }),
     sendInvoiceCreated: over.sendInvoiceCreated ?? jest.fn().mockResolvedValue({ messageId: '<inv@x>', providerMessageId: 'ses-inv', sentVia: 'relay' }),
     sendTenantMail: jest.fn(),
     describeBusinessSender: jest.fn().mockResolvedValue({ mode: 'relay', fromName: 'Acme', fromEmail: 'no-reply@x.test', replyTo: 'shop@acme.test' }),
   };
-  const documentPdf = { renderInvoicePdfByIdWithRetry: over.renderPdf ?? jest.fn().mockResolvedValue({ buffer: Buffer.from('pdf'), filename: 'INV-1.pdf' }) };
+  const documentPdf = {
+    renderInvoicePdfByIdWithRetry: over.renderPdf ?? jest.fn().mockResolvedValue({ buffer: Buffer.from('pdf'), filename: 'INV-1.pdf' }),
+    renderPaymentReceiptPdfByIdWithRetry: jest.fn().mockResolvedValue({ buffer: Buffer.from('pdf'), filename: 'RCPT-1.pdf' }),
+  };
   const emailNotifications = { logDelivery: jest.fn().mockResolvedValue(undefined) };
   const audit = { log: jest.fn().mockResolvedValue(undefined) };
   const businessMail = new BusinessMailService(prisma as never, mail as never, queue as never);
@@ -124,6 +129,28 @@ describe('DocumentEmailService: sending a document', () => {
     expect(result.queued).toBe(true);
     expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.PENDING_PDF, lastError: 'browser busy' });
     expect(mail.sendInvoiceCreated).not.toHaveBeenCalled();
+  });
+
+  it('does not send the receipt of a payment that was reversed while its email waited', async () => {
+    const { service, outbox, prisma, mail, documentPdf } = setup();
+    mail.sendPaymentReceived.mockRejectedValueOnce(new Error('connect ECONNRESET'));
+    const first = await service.sendPaymentEmail(user, {
+      paymentId: INVOICE,
+      companyId: COMPANY,
+      shopId: '44444444-4444-4444-8444-444444444444',
+      recipient: 'Buyer@Acme.test',
+      content: {} as never,
+      prepared: { subject: 's', text: 't', html: '<p>t</p>' },
+      documentNumber: 'RCPT-1',
+      trigger: DocumentEmailTrigger.MANUAL,
+    });
+    expect(first).toMatchObject({ sent: false, queued: true });
+    prisma.paymentReceipt.findUnique.mockResolvedValue({ reversedAt: new Date() });
+    const message = 'The receipt was reversed, so this email is not sent.';
+    await expect(service.processOutbox(outbox.rows[0].id)).rejects.toThrow(message);
+    expect(outbox.rows[0]).toMatchObject({ status: DocumentEmailStatus.FAILED, lastError: message, nextRetryAt: null });
+    expect(mail.sendPaymentReceived).toHaveBeenCalledTimes(1);
+    expect(documentPdf.renderPaymentReceiptPdfByIdWithRetry).toHaveBeenCalledTimes(1);
   });
 
   it('notes on the document, once, when a send fails for good after every retry', async () => {

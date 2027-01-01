@@ -18,6 +18,8 @@ export const AUTOMATION_TRIGGERS = {
   quotation_accepted: 'A quotation is accepted',
   quotation_expired: 'A quotation runs out',
   order_created: 'An order is made',
+  /** A series (#1175): it ends by itself as soon as the person answers or asks for no more. */
+  by_hand: 'Staff put a lead into it',
 } as const;
 export type TriggerType = keyof typeof AUTOMATION_TRIGGERS;
 
@@ -42,7 +44,7 @@ const uuid = z.string().uuid();
 /** A wait of up to 60 days. */
 const minutes = z.number().int().min(1).max(86_400);
 
-export const ACTIONS = ['assign', 'status', 'task', 'notify', 'label', 'points', 'approval', 'message', 'webhook'] as const;
+export const ACTIONS = ['assign', 'status', 'task', 'notify', 'label', 'points', 'approval', 'message', 'email', 'webhook'] as const;
 export const actionSchema = z.discriminatedUnion('action', [
   /** To the person the assignment rules name, or to this person. */
   z.strictObject({ kind: z.literal('do'), action: z.literal('assign'), to: z.union([z.literal('rule'), uuid]) }),
@@ -54,6 +56,8 @@ export const actionSchema = z.discriminatedUnion('action', [
   z.strictObject({ kind: z.literal('do'), action: z.literal('approval'), approverId: uuid, text: z.string().trim().min(1).max(200) }),
   /** An approved WhatsApp message without blanks. */
   z.strictObject({ kind: z.literal('do'), action: z.literal('message'), templateId: uuid }),
+  /** One of the company's email texts. An offer needs a yes to offers by email, anything else a yes to service messages. */
+  z.strictObject({ kind: z.literal('do'), action: z.literal('email'), templateId: uuid, purpose: z.enum(['PROMOTION', 'SERVICE']) }),
   /** Calls another system, through a saved connection. */
   z.strictObject({ kind: z.literal('do'), action: z.literal('webhook'), connection: z.string().trim().min(1).max(80), path: z.string().trim().max(200).default('') }),
 ]);
@@ -76,6 +80,9 @@ export const stepSchema: z.ZodType<Step> = z.lazy(() =>
     actionSchema,
   ]),
 ) as z.ZodType<Step>;
+
+/** A series is an automation that only staff start. */
+export const isSeries = (automation: Pick<Automation, 'trigger'>): boolean => automation.trigger.type === 'by_hand';
 
 export const MOST_STEPS = 30;
 export const MOST_DEPTH = 3;

@@ -61,10 +61,12 @@ export function useSuppliersInfinite(search?: string) {
   });
 }
 
+export const readSupplier = async (id: string): Promise<Supplier> => toSupplier(unwrapData<Record<string, unknown>>((await api.get(`/suppliers/${id}`)).data));
+
 export function useSupplier(id: string) {
   return useQuery({
     queryKey: supplierKeys.detail(id),
-    queryFn: async () => toSupplier(unwrapData<Record<string, unknown>>((await api.get(`/suppliers/${id}`)).data)),
+    queryFn: () => readSupplier(id),
     enabled: !!id,
   });
 }

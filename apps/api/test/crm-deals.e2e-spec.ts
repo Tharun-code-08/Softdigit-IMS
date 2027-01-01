@@ -50,7 +50,8 @@ describe('CRM deals (e2e)', () => {
     const verbs = { [RequestMethod.GET]: 'GET', [RequestMethod.POST]: 'POST', [RequestMethod.PATCH]: 'PATCH', [RequestMethod.PUT]: 'PUT', [RequestMethod.DELETE]: 'DELETE' } as Record<number, string>;
     const proto = DealsController.prototype as unknown as Record<string, object>;
     const routes = Object.getOwnPropertyNames(proto).filter((name) => name !== 'constructor' && Reflect.hasMetadata(PATH_METADATA, proto[name])).map((name) => `${verbs[Reflect.getMetadata(METHOD_METADATA, proto[name])]} ${Reflect.getMetadata(PATH_METADATA, proto[name])}`);
-    expect(routes.sort()).toEqual([...Object.keys(ONE), ...Object.keys(LISTS)].sort());
+    // Prices name a person, not a deal. Tested in crm-own-fields.
+    expect(routes.sort()).toEqual([...Object.keys(ONE), ...Object.keys(LISTS), 'POST deals/prices'].sort());
   });
 
   it('is refused on every route while the feature is off', async () => {

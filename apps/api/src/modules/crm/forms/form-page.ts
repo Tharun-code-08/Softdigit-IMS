@@ -62,20 +62,29 @@ export function sendPage(res: Response, status: number, language: string, title:
 export const sendMessagePage = (res: Response, status: number, language: string, title: string, message: string) =>
   sendPage(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
 
-export type FeedbackView = { shop: string; error?: string; rating?: string; words?: string };
-const STARS = ['Very bad', 'Bad', 'All right', 'Good', 'Very good'];
+/** `solved`: whether a ticket was solved, instead of how a sale was. */
+export type FeedbackView = { shop: string; asks?: 'sale' | 'solved'; error?: string; rating?: string; words?: string };
+const STARS = ['Very bad', 'Bad', 'All right', 'Good', 'Very good'].map((label, i) => ({ value: String(i + 1), label }));
+const YES_NO = [{ value: '5', label: 'Yes, it is solved' }, { value: '1', label: 'No, not yet' }];
 /** A question after a sale: one choice, and words if somebody wants to write some. */
-export function sendFeedbackPage(res: Response, status: number, { shop, error, rating, words }: FeedbackView) {
-  const title = `How was it at ${shop}?`;
+export function sendFeedbackPage(res: Response, status: number, { shop, asks, error, rating, words }: FeedbackView) {
+  const title = asks === 'solved' ? `${shop}: was it solved?` : `How was it at ${shop}?`;
   return sendPage(res, status, 'en', title, () => `
 <h1>${escapeHtml(title)}</h1>
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 <form method="post" accept-charset="utf-8">
-${STARS.map((label, i) => `<label class="tick"><input type="radio" name="rating" value="${i + 1}" required${rating === String(i + 1) ? ' checked' : ''}><span>${label}</span></label>`).join('')}
+${(asks === 'solved' ? YES_NO : STARS).map(({ value, label }) => `<label class="tick"><input type="radio" name="rating" value="${value}" required${rating === value ? ' checked' : ''}><span>${label}</span></label>`).join('')}
 <label>What should we know? (optional)<textarea name="words" rows="4" maxlength="1000">${escapeHtml(words ?? '')}</textarea></label>
 <button type="submit">Send</button>
 </form>`);
 }
+
+/** One button: the emails stop only when somebody presses it. */
+export const sendStopPage = (res: Response, company: string) =>
+  send(res, 200, 'en', 'No more emails', () => `
+<h1>No more offers by email?</h1>
+<p>${escapeHtml(company)} will send you no more offers by email. You still get bills and answers to your questions.</p>
+<form method="post"><button type="submit">Stop these emails</button></form>`);
 
 /**
  * Shows a conditional question only while its answer is chosen, without any script. Only positions go into the style,

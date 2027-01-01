@@ -148,7 +148,7 @@ export class CrmReadToolsService implements OnModuleInit {
     this.register({
       name: 'sales_report',
       description:
-        'One CRM report, counted over what the person asking may see. funnel: deals reaching each stage. money: open deals by stage. won_lost. lost_reasons. expected: money expected by month. sources: where leads come from. conversion: leads that became customers, by month. salesperson. first_answer. lead_age. followups: due today and overdue, by salesperson. Days are the company calendar; without them, this month so far.',
+        'One CRM report, counted over what the person asking may see. funnel: deals reaching each stage. money: open deals by stage. won_lost. lost_reasons. expected: money expected by month. sources: where leads come from. conversion: leads that became customers, by month. salesperson. first_answer. lead_age. followups: due today and overdue, by salesperson. forecast: won, still expected and the target, by salesperson. revenue_source: worth of won deals by lead source. Days are the company calendar; without them, this month so far.',
       inputSchema: {
         type: 'object',
         properties: {

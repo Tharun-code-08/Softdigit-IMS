@@ -114,7 +114,7 @@ export class CrmJudgeService {
       await tx.$queryRaw`SELECT id FROM crm_leads WHERE id = ${leadId}::uuid FOR UPDATE`;
       const lead = await tx.crmLead.findUniqueOrThrow({ where: { id: leadId }, select: { verify: true, addedPoints: true } });
       await tx.crmLeadScore.create({
-        data: { companyId, leadId, ...scored, reason: judgement.reason, signals: judgement.signals, facts: judgement.facts, model, promptVersion: PROMPT_VERSION },
+        data: { companyId, leadId, ...scored, reason: judgement.reason, nextStep: judgement.nextStep, signals: judgement.signals, facts: judgement.facts, model, promptVersion: PROMPT_VERSION },
       });
       // What a person found on a call is not undone by the AI.
       const unchecked = lead.verify === null || lead.verify === 'PENDING';

@@ -1,6 +1,7 @@
 import { Select } from '@/components/ui/Select';
 import type { CrmPipeline, CrmStage, CrmStageNeed } from '@/lib/crm-setup-api';
 import { keyFromName, MOST, moved, NAME_LENGTH, peopleOf, removedAt, replacedAt } from '@/lib/crm-setup-editing';
+import { DealRules } from './DealRules';
 import { AddByName, inputClass, MoveButtons, RemoveButton, Row, Rows, Switch, type EditorProps } from './parts';
 
 const KIND = { OPEN: 'Being worked on', WON: 'The sale is won', LOST: 'The sale is lost' } as const;
@@ -43,6 +44,8 @@ export function StagesEditor({ setup, live, shops, change }: EditorProps) {
           </Select>
         </label>
       )}
+
+      <DealRules rules={setup.dealRules} pipelines={pipelines} people={people} onChange={(next) => change('dealRules', next)} />
 
       <h3 className="mb-1 mt-6 text-sm font-semibold text-slate-900">Why can a sale be lost?</h3>
       <Rows>

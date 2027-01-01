@@ -1,5 +1,5 @@
 import { automationProblems } from './crm-automation-words';
-import type { AiSignal, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+import type { AiSignal, CrmCheckOf, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmSource, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
 /** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
@@ -7,7 +7,7 @@ export type SetupEdits = Partial<CrmSetup>;
 export type SetupProblem = { part: SetupPart; message: string };
 
 /** As in the API's schema. */
-export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
+export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, moreFields: 20, checks: 30, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, dealRules: 20, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
 export const NAME_LENGTH = 60;
 export const REASON_LENGTH = { min: 3, max: 500 } as const;
 
@@ -24,6 +24,12 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
   { part: 'loyalty', label: 'Points for purchases' },
   { part: 'visits', label: 'How long the place of a visit is kept' },
+  { part: 'service', label: 'By when a ticket is solved' },
+  { part: 'moreFields', label: 'Fields of deals, people and companies' },
+  { part: 'checks', label: 'Rules for what may be saved' },
+  { part: 'pipelines', label: 'Sales stages and their chances' },
+  { part: 'lostReasons', label: 'Why a sale is lost' },
+  { part: 'dealRules', label: 'Which deals need an approval' },
 ];
 
 /** As the server titles them. */
@@ -40,6 +46,10 @@ export const REPORTS: { key: CrmReportKey; name: string }[] = [
   { key: 'first_answer', name: 'First answer' },
   { key: 'lead_age', name: 'How old the open leads are' },
   { key: 'followups', name: 'Follow-ups' },
+  { key: 'tickets', name: 'Service tickets now' },
+  { key: 'ticket_kinds', name: 'Service by kind' },
+  { key: 'forecast', name: 'Forecast against target' },
+  { key: 'revenue_source', name: 'Revenue by source' },
 ];
 
 /** As the server names them for the model. */
@@ -68,11 +78,19 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'hooks', label: 'Leads from other systems', note: 'A secret address per form that another program sends leads to. Off until you switch it on' },
   { key: 'googleLeads', label: 'Leads from Google Ads forms', note: 'Google sends the leads of its ad forms. Off until you switch it on' },
   { key: 'metaLeads', label: 'Leads from Facebook and Instagram forms', note: 'The company connects its Facebook Page. Needs Lead forms on. Off until you switch it on' },
+  { key: 'marketplaces', label: 'Leads from IndiaMART, TradeIndia and JustDial', note: 'The shop connects its own seller account, and each enquiry becomes a lead. Off until you switch it on' },
   { key: 'deals', label: 'Deals and sales stages', note: 'Staff follow each sale stage by stage, from offer to won or lost. Off until you switch it on' },
   { key: 'automations', label: 'Automations', note: 'The program follows up, gives leads away and sends approved messages by itself. Off until you switch it on' },
   { key: 'reportBuilder', label: 'Report builder', note: 'Managers build their own reports, put them on the dashboard and have them emailed. Off until you switch it on' },
   { key: 'campaigns', label: 'WhatsApp campaigns', note: 'Groups of customers, and one approved message to those of them who agreed to offers. Needs the inbox and the price of a message. Off until you switch it on' },
   { key: 'care', label: 'After the sale', note: 'Reminders of warranty, service, renewal and buying again, feedback, complaints and referrals. Off until you switch it on' },
+  { key: 'serviceDesk', label: 'Service desk', note: 'Complaints get a number, a kind, a priority and a deadline, a late one is told to the manager, and a ticket can be made from a chat or an email. Needs After the sale. Off until you switch it on' },
+  { key: 'articles', label: 'Help articles for staff', note: 'Texts that staff look up and put into an answer. Needs the inbox. Off until you switch it on' },
+  { key: 'leadCampaigns', label: 'Campaigns to open leads', note: 'Campaigns also go to open leads who agreed to offers, not only to customers. Needs campaigns. Off until you switch it on' },
+  { key: 'emailCampaigns', label: 'Offers by email', note: 'Campaigns can go by email, from the company’s own mail server or domain, to people who agreed to offers by email. SoftDigit’s owner has to allow this for a company first. Needs campaigns and Email in the inbox. Off until you switch it on' },
+  { key: 'automationEmails', label: 'Emails in automations and series', note: 'An automation or a series can send one of the company’s email texts. An offer needs Offers by email too. Off until you switch it on' },
+  { key: 'series', label: 'Series that staff start', note: 'Staff put a lead into a few steps by hand: messages, waits and tasks. It ends when the person answers. Needs Automations. Off until you switch it on' },
+  { key: 'siteChat', label: 'Chat box for the website', note: 'Visitors of the company’s website write in a small chat box, and staff answer in the inbox. Needs the inbox. Off until you switch it on' },
   { key: 'insights', label: 'Estimates from past sales', note: 'Sales of the month, customers who may be leaving and what a new one is worth, each beside how good the estimate was. Off until you switch it on' },
   { key: 'meetings', label: 'Meetings', note: 'Staff plan meetings with customers, send invitations by email and see them in their own calendar. Off until you switch it on' },
   { key: 'booking', label: 'Booking page', note: 'A public page where a customer picks a free time. Needs Meetings on, and the spam protection of the lead forms. Off until you switch it on' },
@@ -87,6 +105,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   sources: 'Lead sources',
   questions: 'When a lead is qualified',
   fields: 'Fields',
+  moreFields: 'Fields of deals, people and companies',
+  checks: 'Rules for what may be saved',
   hidden: 'Who must not see a field',
   layouts: 'The lead page of each role',
   assignment: 'Who receives which lead',
@@ -96,6 +116,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   cleanup: 'Cleaning up old closed leads',
   loyalty: 'Points for purchases',
   visits: 'Visits at customers',
+  service: 'By when a ticket is solved',
+  emailOffers: 'Offers by email in a day',
   ownerMay: 'What the shop owner may change',
   features: 'Which features are on',
   whatsapp: 'New WhatsApp chats',
@@ -104,6 +126,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   pipelines: 'Sales stages',
   lostReasons: 'Why a sale is lost',
   dealApproverId: 'Who approves deals',
+  dealRules: 'Which deals need an approval',
   staffReports: 'Which reports staff see',
   dashboardBoxes: 'Dashboard boxes',
   automations: 'Automations',
@@ -182,6 +205,20 @@ export function keyFromName(name: string, taken: Iterable<string>, fallback: str
 /** Answers to questions and to fields are stored side by side on a lead, so both draw from one set of keys. */
 export const answerKeys = (setup: CrmSetup): string[] => ['need', 'budget', 'needed_by', ...setup.questions.map((one) => one.key), ...setup.fields.map((one) => one.key)];
 
+/** What can be checked besides the shop's own fields, as in the API (crm/setup/checks.ts). */
+export const BUILTIN_FIELDS: Record<CrmCheckOf, { key: string; label: string; number?: true }[]> = {
+  lead: [{ key: 'budget', label: 'Budget', number: true }, { key: 'quantity', label: 'Quantity' }, { key: 'product_group', label: 'Product group' }, { key: 'needed_by', label: 'Needed by' }],
+  deal: [{ key: 'discount', label: 'Discount (%)', number: true }, { key: 'value', label: 'Worth', number: true }, { key: 'expected_on', label: 'Expected by' }],
+  person: [{ key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' }, { key: 'city', label: 'City' }],
+  company: [{ key: 'gstin', label: 'GSTIN' }, { key: 'city', label: 'City' }],
+};
+
+/** Everything a rule can look at. `number`: it can have a limit. */
+export function checkedFields(setup: CrmSetup, of: CrmCheckOf): { key: string; label: string; number?: boolean }[] {
+  const own = of === 'lead' ? setup.fields.filter((one) => one.type !== 'calculated') : setup.moreFields[of];
+  return [...BUILTIN_FIELDS[of], ...own.filter((one) => one.active).map((one) => ({ key: one.key, label: one.label, number: one.type === 'number' || one.type === 'money' }))];
+}
+
 /** Why this name cannot be added, or null. */
 export function nameProblem(name: string, existing: string[]): string | null {
   const wanted = name.trim().toLowerCase();
@@ -229,6 +266,11 @@ export function withLiveEntries(document: CrmSetup, live: CrmSetup): CrmSetup {
     sources: complete(document.sources, live.sources),
     questions: complete(document.questions, live.questions),
     fields: complete(document.fields, live.fields, (row, liveRow) => (row.type === liveRow.type ? row : { ...row, type: liveRow.type, choices: liveRow.choices })),
+    moreFields: {
+      deal: complete(document.moreFields.deal, live.moreFields.deal, (row, liveRow) => ({ ...row, type: liveRow.type })),
+      person: complete(document.moreFields.person, live.moreFields.person, (row, liveRow) => ({ ...row, type: liveRow.type })),
+      company: complete(document.moreFields.company, live.moreFields.company, (row, liveRow) => ({ ...row, type: liveRow.type })),
+    },
     pipelines: complete(document.pipelines, live.pipelines, (row, liveRow) => ({ ...row, stages: complete(row.stages, liveRow.stages, (stage, liveStage) => (stage.kind === liveStage.kind ? stage : { ...stage, kind: liveStage.kind })) })),
     lostReasons: complete(document.lostReasons, live.lostReasons),
   };
@@ -264,13 +306,14 @@ export function packName(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export const isCatchAll = (rule: CrmRule) => rule.shopIds.length + rule.cities.length + rule.productGroups.length === 0;
+export const isCatchAll = (rule: CrmRule) => rule.shopIds.length + (rule.sources?.length ?? 0) + rule.cities.length + rule.productGroups.length === 0;
 
-export function ruleConditions(rule: CrmRule, shops: CrmShop[]): string {
+export function ruleConditions(rule: CrmRule, shops: CrmShop[], sources: CrmSource[] = []): string {
   if (isCatchAll(rule)) return 'Every lead';
   const shopNames = rule.shopIds.map((id) => shops.find((one) => one.id === id)?.name ?? 'a closed shop');
   const parts = [
     shopNames.length > 0 && `shop is ${inWords(shopNames, 'or')}`,
+    Boolean(rule.sources?.length) && `source is ${inWords(rule.sources!.map((key) => sources.find((one) => one.key === key)?.name ?? key), 'or')}`,
     rule.cities.length > 0 && `city is ${inWords(rule.cities, 'or')}`,
     rule.productGroups.length > 0 && `product group is ${inWords(rule.productGroups, 'or')}`,
   ].filter((one) => one !== false);
@@ -315,6 +358,16 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (blank(setup.fields.map((one) => one.label))) add('fields', 'Give every field a name.');
   for (const field of setup.fields) if (field.type === 'choice' && field.choices.length === 0) add('fields', `Give "${field.label}" at least one choice.`);
   for (const field of setup.fields) if (field.type === 'calculated' && !field.formula?.trim()) add('fields', `Say how "${field.label}" is worked out.`);
+  for (const field of Object.values(setup.moreFields).flat()) {
+    if (field.label.trim() === '') add('moreFields', 'Give every field a name.');
+    if (field.type === 'choice' && field.choices.length === 0) add('moreFields', `Give "${field.label}" at least one choice.`);
+  }
+  setup.checks.forEach((check, i) => {
+    if (!check.active) return;
+    const field = checkedFields(setup, check.of).find((one) => one.key === check.field);
+    if (!field) add('checks', `Rule ${i + 1} is about a field that is not there or switched off.`);
+    else if (check.is !== 'filled' && check.value === null) add('checks', `Rule ${i + 1}: type the limit.`);
+  });
   // The owner added a field that got the key of a question added here meanwhile.
   for (const field of setup.fields) if (setup.questions.some((one) => one.key === field.key)) add('fields', `"${field.label}" is a question and a field at once. Remove the new one and add it under another name.`);
   setup.assignment.forEach((rule, i) => {
@@ -324,6 +377,12 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (blank(setup.pipelines.flatMap((one) => [one.name, ...one.stages.map((stage) => stage.name)]))) add('pipelines', 'Give every pipeline and stage a name.');
   if (!setup.pipelines.some((one) => one.active)) add('pipelines', 'Keep at least one pipeline on.');
   if (!setup.dealApproverId && setup.pipelines.some((one) => one.active && one.stages.some((stage) => stage.active && stage.needs.approval))) add('dealApproverId', 'Name who approves deals.');
+  const people = new Set(peopleOf(shops).map((one) => one.id));
+  setup.dealRules.forEach((rule, i) => {
+    if (!Number.isFinite(rule.from) || rule.from <= 0 || (rule.by === 'discount' && rule.from > 100)) add('dealRules', `Approval rule ${i + 1}: type the limit.`);
+    if (rule.approverIds.length === 0) add('dealRules', `Approval rule ${i + 1}: choose who approves.`);
+    if (rule.approverIds.some((id) => !people.has(id))) add('dealRules', `Approval rule ${i + 1} names somebody who cannot work leads any more. Choose another.`);
+  });
   for (const pipeline of setup.pipelines) {
     for (const [kind, word] of [['OPEN', 'open'], ['WON', 'won'], ['LOST', 'lost']] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) add('pipelines', `Keep a stage on in "${pipeline.name}" for a deal that is ${word}.`);
     for (const stage of pipeline.stages) if (!Number.isInteger(stage.chance) || stage.chance < 0 || stage.chance > 100) add('pipelines', `Type the chance of "${stage.name}" as a whole number up to 100.`);
@@ -338,6 +397,8 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (!whole(setup.ai.monthlyRuns, 0, 100_000)) add('ai', 'Type the AI checks a month as a whole number up to 100000.');
   if (!whole(setup.ai.askLimit, 1, 20)) add('ai', 'Type the questions before a person takes over as a number from 1 to 20.');
   if (!whole(setup.ai.quietHours, 1, 22)) add('ai', 'Type the hours without an answer as a number from 1 to 22.');
+  if (!Object.values(setup.service.hours).every((one) => whole(one, 1, 720))) add('service', 'Type the hours until a ticket is solved as whole numbers from 1 to 720.');
+  if (!whole(setup.emailOffers.aDay, 1, 5_000)) add('emailOffers', 'Type the offers by email in a day as a whole number up to 5000.');
   for (const problem of automationProblems(setup.automations)) add('automations', problem);
   const { days, from, to } = setup.workingHours;
   if (days.length === 0) add('workingHours', 'Tick at least one working day.');
@@ -350,10 +411,10 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
 /** Questions a sample lead must answer besides the need, the budget and the delivery date, which have their own box. */
 export const extraQuestions = (questions: CrmQuestion[]) => questions.filter((one) => one.needed && !(one.key in BUILTIN_WORDS));
 
-const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ''));
+const filled = (values: Record<string, string | undefined>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value?.trim() ?? '']).filter(([, value]) => value !== ''));
 
 /** A sample as the API takes it: what is empty is left out, because an empty shop is not a shop. */
-export function sampleToSend({ answers, ...sample }: Required<SampleLead>, questions: CrmQuestion[]): SampleLead {
+export function sampleToSend({ answers, ...sample }: Required<Omit<SampleLead, 'source'>> & Pick<SampleLead, 'source'>, questions: CrmQuestion[]): SampleLead {
   const asked = extraQuestions(questions).map((one) => one.key);
   const given = filled(Object.fromEntries(Object.entries(answers).filter(([key]) => asked.includes(key))));
   return { ...filled(sample), ...(Object.keys(given).length > 0 ? { answers: given } : {}) };

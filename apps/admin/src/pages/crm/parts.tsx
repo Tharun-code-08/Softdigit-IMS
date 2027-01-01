@@ -9,6 +9,8 @@ export type EditorProps = {
   companyId: string;
   /** Names of the customer's saved connections. */
   connections: string[];
+  /** The customer's own email texts. */
+  emailTemplates: { id: string; name: string }[];
   setup: CrmSetup;
   live: CrmSetup;
   shops: CrmShop[];

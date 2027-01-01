@@ -3,9 +3,11 @@ import { CrmTaskRepeat, type CrmTask, type Prisma } from '@prisma/client';
 import { OutboxService } from '../../../common/event-platform/outbox.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { DEFAULT_TIME_ZONE, businessDate, startOfDayIn } from '../../../common/utils/business-date';
+import { holdSave, rememberSave, savedId, saveSlot } from '../../../common/utils/saves';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { assertCrmShop, managesShop, visibleContacts, visibleDeals, visibleLeads, visibleOrganisations, visibleTasks, type CrmScope } from '../access/crm-access';
+import { holdStep, rememberStep, stepSlot, wasTaken } from '../access/one-step';
 import { assignees } from '../leads/lead-assignment';
 import { LeadsService } from '../leads/leads.service';
 import { dayOfMonth, nextDue } from './task-repeat';
@@ -73,8 +75,12 @@ export class TasksService {
     return assignees(this.prisma, scope.companyId, shopId);
   }
 
-  async add(user: RequestUser, dto: AddTaskDto) {
+  /** With a key, a send again gives back the task the first one made. */
+  async add(user: RequestUser, dto: AddTaskDto, key?: string) {
     const { scope } = await this.leads.open(user);
+    const slot = saveSlot('crm-task', user, key);
+    const before = await savedId(this.prisma, slot);
+    if (before) return this.getIfStillSeen(scope, before);
     const linked = Object.fromEntries(RECORDS.flatMap((key) => (dto[key] ? [[key, dto[key]]] : []))) as Linked;
     if (Object.keys(linked).length > 1) throw new BadRequestException('A task belongs to one record');
     const shopId = await this.shopFor(scope, linked, dto.shopId);
@@ -84,20 +90,27 @@ export class TasksService {
     const repeat = dto.repeat ?? CrmTaskRepeat.NONE;
     const monthDay = repeat === CrmTaskRepeat.MONTHLY ? dayOfMonth(dueAt, await this.zone(scope.companyId)) : null;
     const made = await this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return held;
       const task = await tx.crmTask.create({ data: { companyId: scope.companyId, shopId, title: dto.title, note: dto.note || null, dueAt, repeat, repeatDay: monthDay, assigneeId, createdById: scope.userId, ...linked } });
       await this.tell(tx, task, scope.userId);
-      return task;
+      await rememberSave(tx, slot, task.id);
+      return task.id;
     });
-    return this.get(scope, made.id);
+    return this.getIfStillSeen(scope, made);
   }
 
-  async change(user: RequestUser, id: string, dto: ChangeTaskDto) {
+  async change(user: RequestUser, id: string, dto: ChangeTaskDto, key?: string) {
     const { scope } = await this.leads.open(user);
+    const slot = stepSlot(user, key);
+    if (await wasTaken(this.prisma, slot, id)) return this.getIfStillSeen(scope, id);
     const timeZone = await this.zone(scope.companyId);
     const before = await this.prisma.crmTask.findFirst({ where: { AND: [visibleTasks(scope), { id }] }, select: { shopId: true, assigneeId: true } });
     if (!before) throw notFound();
     if (dto.assigneeId && dto.assigneeId !== before.assigneeId) await this.assertWorksIn(scope.companyId, before.shopId, dto.assigneeId);
     await this.prisma.$transaction(async (tx) => {
+      if (await holdStep(tx, slot, id)) return;
+      await rememberStep(tx, slot, id);
       const task = await this.locked(tx, scope, id);
       const dueAt = dto.dueAt ? new Date(dto.dueAt) : task.dueAt;
       const repeat = dto.repeat ?? task.repeat;
@@ -114,11 +127,7 @@ export class TasksService {
       if (dto.done === true && !task.doneAt) await this.finish(tx, now, scope.userId, timeZone);
       if (dto.done === false && task.doneAt) await this.reopen(tx, id);
     });
-    // Given to a colleague, it may no longer be this person's to see.
-    return this.get(scope, id).catch((error: unknown) => {
-      if (error instanceof NotFoundException) return { id, givenAway: true };
-      throw error;
-    });
+    return this.getIfStillSeen(scope, id);
   }
 
   async remove(user: RequestUser, id: string) {
@@ -132,6 +141,14 @@ export class TasksService {
   }
 
   // ── inside ────────────────────────────────────────────────────────────────
+
+  /** Given to a colleague, it may no longer be this person's to see. */
+  private async getIfStillSeen(scope: CrmScope, id: string) {
+    return this.get(scope, id).catch((error: unknown) => {
+      if (error instanceof NotFoundException) return { id, givenAway: true };
+      throw error;
+    });
+  }
 
   private async get(scope: CrmScope, id: string) {
     const row = await this.prisma.crmTask.findFirst({ where: { AND: [visibleTasks(scope), { id }] }, include: TASK_ROW });

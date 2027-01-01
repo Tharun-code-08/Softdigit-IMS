@@ -93,8 +93,8 @@ export function approveHint(type: string): string | null {
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
-/** The phone screen for the approval's document, when the phone has one. */
-export function documentRoute(approval: Pick<ApprovalRequest, 'approvalType' | 'referenceId'>): string | null {
+/** The phone screen for the approval's document, when the phone has one. `opensCrm`: this person has the CRM on the phone. */
+export function documentRoute(approval: Pick<ApprovalRequest, 'approvalType' | 'referenceId'>, opensCrm = false): string | null {
   if (!ID.test(approval.referenceId ?? '')) return null;
   switch (approval.approvalType) {
     case 'GOODS_RECEIPT':
@@ -116,14 +116,16 @@ export function documentRoute(approval: Pick<ApprovalRequest, 'approvalType' | '
       return `/journal-entries/${approval.referenceId}`;
     case 'PAYMENT_ENTRY':
       return `/payment-entries/${approval.referenceId}`;
+    case 'CRM_DEAL':
+      return opensCrm ? `/crm/deal?id=${approval.referenceId}` : null;
     default:
       return null;
   }
 }
 
 /** Said in place of "Open the document" when the phone has no screen for it. */
-export function documentNote(approval: Pick<ApprovalRequest, 'approvalType'>): string | null {
-  return ['RFQ', 'CRM_DEAL', 'CRM_AUTOMATION'].includes(approval.approvalType) ? 'This document opens on the website.' : null;
+export function documentNote(approval: Pick<ApprovalRequest, 'approvalType'>, opensCrm = false): string | null {
+  return ['RFQ', 'CRM_AUTOMATION', ...(opensCrm ? [] : ['CRM_DEAL'])].includes(approval.approvalType) ? 'This document opens on the website.' : null;
 }
 
 export type Decision =

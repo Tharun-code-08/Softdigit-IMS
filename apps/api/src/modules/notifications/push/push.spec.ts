@@ -1,7 +1,7 @@
 import { AlertType, NotificationModule, NotificationStatus, RoleName } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { ExpoPushClient, isExpoPushToken, type ExpoMessage } from './expo-push.client';
-import { hiddenInPhoneApp, NOT_IN_PHONE_APP, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
+import { hiddenInPhoneApp, isCrmNotice, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
 import { PushProcessor, PushService, RECEIPT_DELAY_MS, pushEnabled } from './push.service';
 
 const TOKEN_A = 'ExponentPushToken[aaaaaaaaaaaaaaaaaaaa]';
@@ -50,13 +50,11 @@ describe('push settings (mobile A12)', () => {
 
   const ofTheCrm = [...kindsOf('CRM_'), ...kindsOf('LEAD_')];
 
-  it('never pushes CRM notices, with or without saved settings, approvals included', () => {
-    expect([...NOT_IN_PHONE_APP].sort()).toEqual(ofTheCrm);
+  it('knows every notice of the CRM, and pushes them unless "push" is off', () => {
+    expect(Object.values(AlertType).filter(isCrmNotice).sort()).toEqual([...ofTheCrm].sort());
     for (const type of ofTheCrm) {
-      for (const module of [NotificationModule.SYSTEM, NotificationModule.CRM, NotificationModule.APPROVAL]) {
-        expect(pushAllowed(null, { module, type })).toBe(false);
-        expect(pushAllowed(on, { module, type })).toBe(false);
-      }
+      const notice = { module: NotificationModule.CRM, type };
+      expect([pushAllowed(null, notice), pushAllowed(on, notice), pushAllowed({ ...on, pushEnabled: false }, notice)]).toEqual([true, true, false]);
     }
   });
 
@@ -68,9 +66,11 @@ describe('push settings (mobile A12)', () => {
     }
   });
 
-  it('hides HR notices from a build without the HR pages and from who may not open HR, and CRM notices from every build', () => {
-    expect(hiddenInPhoneApp({ showsHr: false }).sort()).toEqual([...kindsOf('HR_'), ...ofTheCrm].sort());
-    expect(hiddenInPhoneApp({ showsHr: true }).sort()).toEqual(ofTheCrm);
+  it('hides the notices of HR and of the CRM from a build without their pages and from who may not open them', () => {
+    expect(hiddenInPhoneApp({ showsHr: false, showsCrm: false }).sort()).toEqual([...kindsOf('HR_'), ...ofTheCrm].sort());
+    expect(hiddenInPhoneApp({ showsHr: true, showsCrm: false }).sort()).toEqual([...ofTheCrm].sort());
+    expect(hiddenInPhoneApp({ showsHr: false, showsCrm: true }).sort()).toEqual(kindsOf('HR_'));
+    expect(hiddenInPhoneApp({ showsHr: true, showsCrm: true })).toEqual([]);
   });
 
   it('of HR only a changed bank account rings at night; nothing else waits', () => {
@@ -394,5 +394,54 @@ describe('pushes about HR', () => {
     client.send.mockClear();
     await processor.send(['first', 'second', 'made'], client, { waited: true });
     expect(sent().map(([, , id]) => id)).toEqual(['made']);
+  });
+});
+
+describe('pushes about the CRM', () => {
+  const notice = (id: string, more: Record<string, unknown> = {}) => ({ id, userId: 'seller', companyId: 'co', module: NotificationModule.CRM, type: AlertType.LEAD_FOLLOW_UP_DUE, title: 'Follow up: Ravi Kumar', message: 'Send the price first', deepLink: '/crm/leads/l1', ...more });
+  const phone = (deviceId: string, pushToken: string, capabilities: string[]) => ({ userId: 'seller', deviceId, pushToken, capabilities });
+  const sales = (permissions: string[]) => ({ companyId: 'co', userId: 'seller', defaultShopId: 's1', role: { name: RoleName.SALES, permissions } });
+
+  function setup({ member = sales(['crm_lead:read']), on = true, devices = [phone('new', TOKEN_A, ['onboarding', 'hr', 'crm'])], notices = [notice('f')] }: { member?: unknown; on?: boolean; devices?: ReturnType<typeof phone>[]; notices?: unknown[] } = {}) {
+    const prisma = {
+      notification: { findMany: jest.fn().mockResolvedValue(notices) },
+      notificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
+      deviceRegistration: { findMany: jest.fn().mockResolvedValue(devices), updateMany: jest.fn() },
+      session: { findMany: jest.fn().mockResolvedValue(devices.map(({ userId, deviceId }) => ({ userId, deviceId }))) },
+      companyMembership: { findMany: jest.fn().mockResolvedValue(member ? [member] : []) },
+      systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    const modules = { isEnabled: jest.fn().mockResolvedValue(on) };
+    const client = { send: jest.fn(async (messages: ExpoMessage[]) => messages.map((m) => ({ token: m.to, ok: true, gone: false }))) };
+    const processor = new PushProcessor(prisma as never, new ConfigService({}), undefined, undefined, modules as never);
+    return { prisma, modules, client, processor };
+  }
+
+  it('open the lead, and never say who the customer is or what was planned', async () => {
+    const { processor, client, modules } = setup();
+    expect(await processor.send(['f'], client)).toMatchObject({ sent: 1, skipped: 0 });
+    expect(client.send.mock.calls[0][0]).toEqual([
+      { to: TOKEN_A, title: 'A follow-up is due', body: 'Open SoftdigitIMS to see it.', data: { notificationId: 'f', companyId: 'co', deepLink: '/crm/leads/l1' }, sound: 'default', priority: 'high' },
+    ]);
+    expect(modules.isEnabled).toHaveBeenCalledWith('co', 's1', 'crm');
+  });
+
+  it('reach only the phones whose app has the CRM pages', async () => {
+    const { processor, client } = setup({ devices: [phone('new', TOKEN_A, ['onboarding', 'crm']), phone('old', TOKEN_B, ['onboarding', 'hr'])] });
+    await processor.send(['f'], client);
+    expect(client.send.mock.calls[0][0].map(({ to }) => to)).toEqual([TOKEN_A]);
+  });
+
+  it('go to nobody without the right, who left, or once the CRM is switched off', async () => {
+    for (const refused of [setup({ member: sales(['shop:read']) }), setup({ member: null }), setup({ on: false })]) {
+      expect(await refused.processor.send(['f'], refused.client)).toMatchObject({ sent: 0, skipped: 1 });
+      expect(refused.client.send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('ask nothing about the CRM for other notices', async () => {
+    const { processor, client, prisma, modules } = setup({ notices: [notice('s', { type: AlertType.LOW_STOCK, module: NotificationModule.INVENTORY })] });
+    expect(await processor.send(['s'], client)).toMatchObject({ sent: 1 });
+    expect([prisma.companyMembership.findMany, modules.isEnabled].map((asked) => asked.mock.calls)).toEqual([[], []]);
   });
 });

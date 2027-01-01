@@ -69,6 +69,8 @@ describe('the CRM tab of a customer', () => {
       '1Which lead sources are on?',
       'Which statuses are there?',
       'Which fields does a lead have?',
+      'Which fields do deals, people and companies have?',
+      'What must be right before something is saved?',
       'What does the lead page show to each role?',
       '2How does the AI score a lead?',
       '3When is a lead qualified?',
@@ -263,7 +265,7 @@ describe('editing and saving', () => {
 
   it('does not save what the API would refuse, and leads to the question', async () => {
     const { u } = await open();
-    await u.click(question(/Which fields/));
+    await u.click(question(/Which fields does a lead have/));
     await choose(screen.getByLabelText('Type'), 'choice');
     await u.type(screen.getByLabelText('New field'), 'Wood');
     await u.click(button('Add a field'));
@@ -276,6 +278,24 @@ describe('editing and saving', () => {
     fireEvent.blur(screen.getByLabelText('Choices of Wood'));
     await u.click(button('Save draft'));
     expect(save.mock.calls[0][2].fields).toEqual([{ key: 'wood', label: 'Wood', type: 'choice', choices: ['Teak', 'Oak'], active: true }]);
+  });
+
+  it('adds a field to a deal, and a rule about it that has to be finished first', async () => {
+    const { u } = await open();
+    const save = vi.spyOn(crmSetupApi, 'saveDraft').mockImplementation(async (_id, _revision, document) => written(overviewFixture({ draft: drafted(document) })));
+    await u.click(question(/Which fields do deals/));
+    await choose(within(screen.getByRole('region', { name: 'Deals' })).getByLabelText('Type'), 'money');
+    await u.type(screen.getByLabelText('New field of a deal'), 'Deposit{Enter}');
+    await u.click(question(/What must be right/));
+    await u.click(button('Add a rule'));
+    await choose(screen.getByLabelText('Field of rule 1'), 'deposit');
+    await choose(screen.getByLabelText('Test of rule 1'), 'at_least');
+    expect(button('Save draft')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Limit of rule 1'), { target: { value: '500' } });
+    await u.click(button('Save draft'));
+    const document = save.mock.calls[0][2];
+    expect(document.moreFields).toEqual({ deal: [{ key: 'deposit', label: 'Deposit', type: 'money', choices: [], active: true }], person: [], company: [] });
+    expect(document.checks).toEqual([{ key: 'rule', of: 'deal', field: 'deposit', is: 'at_least', value: 500, message: '', active: true }]);
   });
 
   it('offers a rule only the people of its shops, and shows who left', async () => {
@@ -329,7 +349,7 @@ describe('editing and saving', () => {
     expect(toggle('Leads, follow-ups and new customers')).toBeChecked();
     await u.click(toggle('Export leads to a file'));
     await u.click(button('Save draft'));
-    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false, meetings: false, booking: false, loyalty: false, visits: false });
+    expect(save.mock.calls[0][2].features).toEqual({ import: true, export: false, aiScore: false, aiChat: false, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, marketplaces: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false, meetings: false, booking: false, loyalty: false, visits: false, serviceDesk: false, articles: false, leadCampaigns: false, emailCampaigns: false, automationEmails: false, series: false, siteChat: false });
   });
 
   it('changes the sales stages and why a sale is lost', async () => {

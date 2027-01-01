@@ -85,7 +85,7 @@ describe('app-session rules', () => {
 
     it('knows a build with the HR pages by what it says, whatever its version is', () => {
       const build = { ...app, 'x-app-version': '1.0.0+4' };
-      expect(readNativeClient({ ...build, 'x-client-capabilities': 'onboarding,stocktake-reasons,hr' }).capabilities).toEqual(['onboarding', 'hr']);
+      expect(readNativeClient({ ...build, 'x-client-capabilities': 'onboarding,stocktake-reasons,hr,crm' }).capabilities).toEqual(['onboarding', 'hr', 'crm']);
       expect(readNativeClient({ ...build, 'x-client-capabilities': 'onboarding,stocktake-reasons' }).capabilities).toEqual(['onboarding']);
       expect(readNativeClient({ 'x-client-capabilities': 'hr' }).capabilities).toEqual([]);
     });

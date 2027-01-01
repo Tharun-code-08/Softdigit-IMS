@@ -14,7 +14,7 @@ export function draftPrompt(words: string, setup: CrmSetup, choices: DraftChoice
   const system = [
     'You turn a description of a sales follow-up into one automation of a CRM. Answer with JSON only, no other words.',
     'Either {"automation":{"name":"a short name","trigger":{"type":T,"to":""},"when":[C],"steps":[S]}} or {"cannot":"one short sentence saying why"}.',
-    `T is one of: ${Object.entries(AUTOMATION_TRIGGERS).map(([type, label]) => `${type} (${label})`).join('; ')}.`,
+    `T is one of: ${Object.entries(AUTOMATION_TRIGGERS).filter(([type]) => type !== 'by_hand').map(([type, label]) => `${type} (${label})`).join('; ')}.`,
     'trigger.to: for status_changed a status key or ""; for deal_stage a stage key or ""; for date_reached "needed_by" or "expected_on"; otherwise "".',
     'C, the conditions a lead must fit (usually none): {"field":F,"is":I,"value":"text"}. F: source, status, temperature, city, product_group, budget, owner, label, replied.',
     'I: equals, not, at_least (budget only, value a number), empty, filled. temperature values: HOT, WARM, COLD. source and status values are keys; an owner value is a person code.',
@@ -72,6 +72,8 @@ function namesWhatExists(automation: Automation, setup: CrmSetup, choices: Draft
     if (step.action === 'notify') return step.who === 'owner' || people.has(step.who);
     if (step.action === 'approval') return people.has(step.approverId);
     if (step.action === 'message') return choices.templates.some((one) => one.id === step.templateId);
+    // Which email texts there are is not told to the model.
+    if (step.action === 'email') return false;
     if (step.action === 'webhook') return choices.connections.includes(step.connection);
     if (step.action === 'status') return setup.statuses.some((one) => one.key === step.statusKey);
     return true;

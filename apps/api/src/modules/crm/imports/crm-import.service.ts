@@ -187,7 +187,7 @@ export class CrmImportService {
       const leads = quiet.filter((one) => !commented.has(one.id) && !one.deals.some((deal) => talked.has(deal.id)));
       await tx.crmDeal.deleteMany({ where: { leadId: { in: leads.map((one) => one.id) } } });
       await tx.crmLead.deleteMany({ where: { id: { in: leads.map((one) => one.id) } } });
-      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, tasks: { none: {} }, meetings: { none: {} }, meetingPlaces: { none: {} }, visits: { none: {} }, periods: { none: {} } };
+      const alone: Prisma.CrmContactWhereInput = { id: { in: leads.map((one) => one.contactId) }, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, tasks: { none: {} }, meetings: { none: {} }, meetingPlaces: { none: {} }, visits: { none: {} }, periods: { none: {} }, complaints: { none: {} } };
       await tx.crmContact.deleteMany({ where: alone });
       await this.removePersons(tx, leads.map((one) => one.personId), id);
       await tx.crmImport.update({ where: { id }, data: { takenBackAt: new Date() } });
@@ -241,7 +241,7 @@ export class CrmImportService {
     if (what === 'deals' && !pipeline) throw new BadRequestException('There is no sales pipeline to put the deals into');
     return rows.map(({ cells, row }) => {
       const read = readRow(cells, columns, row, what);
-      return read.problem ? read : { ...read, problem: this.ownProblem(setup, read) ?? (pipeline ? dealProblem(pipeline, read) : null) };
+      return read.problem ? read : { ...read, problem: this.ownProblem(setup, read) ?? (pipeline ? dealProblem(setup, pipeline, read) : null) };
     });
   }
 
@@ -290,7 +290,7 @@ export class CrmImportService {
     const same = { importId: id, updatedAt: createdAt, tasks: { none: {} } };
     if (what === 'companies') return (await tx.crmOrganisation.deleteMany({ where: { ...same, contacts: { none: {} }, parts: { none: {} } } })).count;
     await tx.$queryRaw`SELECT 1 FROM crm_people WHERE id IN (SELECT person_id FROM crm_contacts WHERE import_id = ${id}::uuid) ORDER BY id FOR UPDATE`;
-    const alone = { ...same, customerId: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, meetings: { none: {} }, meetingPlaces: { none: {} }, visits: { none: {} }, periods: { none: {} } };
+    const alone = { ...same, customerId: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, meetings: { none: {} }, meetingPlaces: { none: {} }, visits: { none: {} }, periods: { none: {} }, complaints: { none: {} } };
     const persons = (await tx.crmContact.findMany({ where: alone, select: { personId: true } })).map((one) => one.personId);
     const { count } = await tx.crmContact.deleteMany({ where: alone });
     await this.removePersons(tx, persons, id);
@@ -333,7 +333,7 @@ export class CrmImportService {
     // (see `reusable`), so a list never opens a colleague's words to somebody else.
     const assigner = new Assigner(tx, companyId, setup);
     const given = new Map<number, { userId: string; rule?: string } | null>();
-    for (const one of rows) given.set(one.row, dto.owner === 'rule' ? await assigner.ownerFor({ shopId, city: one.city, productGroup: one.productGroup }) : dto.owner === 'none' ? null : { userId: dto.owner });
+    for (const one of rows) given.set(one.row, dto.owner === 'rule' ? await assigner.ownerFor({ shopId, city: one.city, productGroup: one.productGroup, sourceKey: dto.sourceKey }) : dto.owner === 'none' ? null : { userId: dto.owner });
     const contactKey = (personId: string, ownerId: string | null) => (setup.shopSeesAll ? personId : `${personId}:${ownerId ?? ''}`);
     const contacts = new Map<string, { id: string; personId: string; customerId: string | null }>();
     for (const { leads: theirs, ...contact } of await tx.crmContact.findMany({ where: { companyId, shopId, personId: { in: [...new Set(persons.values())] } }, orderBy: { createdAt: 'asc' }, select: { id: true, personId: true, customerId: true, ownerId: true, leads: { distinct: ['ownerId'], select: { ownerId: true } } } })) {

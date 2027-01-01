@@ -205,8 +205,8 @@ async function bootstrap() {
     }),
   );
   const cors = corsOptions();
-  // The pages of lead forms, of feedback and of bookings post to this server itself: no other site is let in, and our own address is not refused.
-  app.enableCors((req: { url?: string }, done: (error: Error | null, options: CorsOptions) => void) => done(null, /^\/api\/v1\/public\/crm\/(forms|feedback|book)\//.test(req.url ?? '') ? { origin: false } : cors));
+  // The pages of lead forms, of feedback, of bookings, of the stop link in emails and of the chat box post to this server itself: no other site is let in, and our own address is not refused.
+  app.enableCors((req: { url?: string }, done: (error: Error | null, options: CorsOptions) => void) => done(null, /^\/api\/v1\/public\/crm\/(forms|feedback|book|mail-stop|chat)\//.test(req.url ?? '') ? { origin: false } : cors));
   app.useGlobalPipes(new RequestValidationPipe());
   app.useGlobalFilters(new AllExceptionsFilter());
   const reflector = app.get(Reflector);

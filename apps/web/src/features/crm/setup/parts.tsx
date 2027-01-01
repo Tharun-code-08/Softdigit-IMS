@@ -13,9 +13,9 @@ import { AI_SIGNALS } from '../words';
 import { MOST_FIELDS, moved, newKey, wordsOf } from './draft';
 
 type Editor<T> = { value: T; onChange: (value: T) => void };
-const replace = <T,>(list: readonly T[], at: number, change: Partial<T>): T[] => list.map((one, i) => (i === at ? { ...one, ...change } : one));
+export const replace = <T,>(list: readonly T[], at: number, change: Partial<T>): T[] => list.map((one, i) => (i === at ? { ...one, ...change } : one));
 
-function Order({ name, at, last, onMove }: { name: string; at: number; last: number; onMove: (by: -1 | 1) => void }) {
+export function Order({ name, at, last, onMove }: { name: string; at: number; last: number; onMove: (by: -1 | 1) => void }) {
   return (
     <span className="flex shrink-0">
       <Button type="button" variant="ghost" size="icon" aria-label={`Move ${name} up`} disabled={at === 0} onClick={() => onMove(-1)}><ArrowUp aria-hidden="true" /></Button>
@@ -24,7 +24,7 @@ function Order({ name, at, last, onMove }: { name: string; at: number; last: num
   );
 }
 
-function AddByName({ label, button, disabled, onAdd }: { label: string; button: string; disabled?: boolean; onAdd: (name: string) => void }) {
+export function AddByName({ label, button, disabled, onAdd }: { label: string; button: string; disabled?: boolean; onAdd: (name: string) => void }) {
   const id = useId();
   const [name, setName] = useState('');
   const add = (event: FormEvent) => {
@@ -78,7 +78,8 @@ const TYPES: { value: FieldType; label: string }[] = [
 ];
 
 /** `live`: keys that are published. Their type stays, because leads hold answers of it. */
-export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<SetupField[]> & { live: readonly string[]; questionKeys: readonly string[] }) {
+export function FieldsEditor({ value, onChange, live, questionKeys, plain }: Editor<SetupField[]> & { live: readonly string[]; questionKeys: readonly string[]; /** Without the kinds that only a lead has. */ plain?: boolean }) {
+  const types = plain ? TYPES.slice(0, 9) : TYPES;
   return (
     <>
       {value.length === 0 ? <p className="text-sm text-muted-foreground">No fields of your own yet.</p> : null}
@@ -87,7 +88,7 @@ export function FieldsEditor({ value, onChange, live, questionKeys }: Editor<Set
           <li key={one.key} className="space-y-2 rounded-lg border border-border p-3">
             <div className="flex flex-wrap items-center gap-3">
               <Input aria-label={`Name of field ${i + 1}`} className="max-w-xs" value={one.label} maxLength={60} onChange={(e) => onChange(replace(value, i, { label: e.target.value }))} />
-              <ChoiceSelect aria-label={`Kind of ${one.label || `field ${i + 1}`}`} className="w-40" value={one.type} disabled={live.includes(one.key)} onValueChange={(type) => onChange(replace(value, i, { type: type as FieldType }))} options={TYPES} />
+              <ChoiceSelect aria-label={`Kind of ${one.label || `field ${i + 1}`}`} className="w-40" value={one.type} disabled={live.includes(one.key)} onValueChange={(type) => onChange(replace(value, i, { type: type as FieldType }))} options={types} />
               <Switch aria-label={`${one.label} is on`} checked={one.active} onCheckedChange={(active) => onChange(replace(value, i, { active }))} />
               {live.includes(one.key) ? null : <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${one.label}`} onClick={() => onChange(value.filter((other) => other.key !== one.key))}><Trash2 aria-hidden="true" /></Button>}
             </div>
@@ -144,7 +145,7 @@ export function ScoringEditor({ value, onChange }: { value: Scoring; onChange: (
   );
 }
 
-export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule[]> & { shops: Named[]; people: Named[] }) {
+export function RulesEditor({ value, onChange, shops, sources, people }: Editor<SetupRule[]> & { shops: Named[]; sources: SetupSource[]; people: Named[] }) {
   // The text boxes of a rule must move and go with it, so each rule keeps an id of its own while the page is open.
   const [ids, setIds] = useState(() => value.map((_, i) => i));
   const [next, setNext] = useState(value.length);
@@ -168,6 +169,7 @@ export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-3">
                   {shops.length > 1 ? <CheckList label={`Rule ${i + 1} shops`} caption="Shop is (none ticked: any)" options={names(shops)} chosen={rule.shopIds} onChange={(shopIds) => change(i, { shopIds })} /> : null}
+                  <CheckList label={`Rule ${i + 1} sources`} caption="Source is (none ticked: any)" options={sources.filter((one) => one.active || rule.sources?.includes(one.key)).map((one) => ({ value: one.key, label: one.name }))} chosen={rule.sources ?? []} onChange={(chosen) => change(i, { sources: chosen })} />
                   <WordsField label="City is" value={rule.cities} placeholder="Any city. Example: Madurai, Trichy" onChange={(cities) => change(i, { cities })} />
                   <WordsField label="Product group is" value={rule.productGroups} placeholder="Any product. Example: Furniture" onChange={(productGroups) => change(i, { productGroups })} />
                 </div>

@@ -10,6 +10,7 @@ import { RecordAccess } from './record-access';
 import { CommentMentions } from './mentions.service';
 import {
   DealCommentsController,
+  TicketCommentsController,
   DeliveryNoteCommentsController,
   GoodsIssueCommentsController,
   GoodsReceiptCommentsController,
@@ -42,6 +43,7 @@ import { RecordCommentsService } from './record-comments.service';
     DeliveryNoteCommentsController,
     LeadCommentsController,
     DealCommentsController,
+    TicketCommentsController,
   ],
   providers: [
     RecordCommentsService,

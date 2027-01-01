@@ -9,6 +9,11 @@ describe('who receives a lead', () => {
     expect(ruleFor(setup, { shopId: 'chennai', city: ' madurai ' })).toEqual({ index: 1, userIds: ['karthik'] });
     expect(ruleFor(setup, { shopId: 'chennai', city: 'Salem' })).toBeNull();
   });
+  it('can ask for the source, and a rule from before it could fits every source', () => {
+    const marketplace = { assignment: [rule({ sources: ['indiamart', 'justdial'], cities: ['Madurai'] }, 'priya'), rule({ sources: [] }, 'karthik')] };
+    expect(ruleFor(marketplace, { shopId: 'chennai', city: 'Madurai', sourceKey: 'indiamart' })?.userIds).toEqual(['priya']);
+    for (const place of [{ city: 'Madurai', sourceKey: 'walk_in' }, { city: 'Madurai' }, { city: 'Salem', sourceKey: 'justdial' }]) expect(ruleFor(marketplace, { shopId: 'chennai', ...place })?.userIds).toEqual(['karthik']);
+  });
   it('goes round, a new person first', () => {
     const last = new Map([['a', 30], ['b', 10]]);
     expect(nextInTurn(['a', 'b'], last)).toBe('b');

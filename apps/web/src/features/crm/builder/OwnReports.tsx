@@ -8,22 +8,22 @@ import { useCrmAccess } from '../access';
 import { Chips, Panel } from '../components/bits';
 import { downloadReport, useRemoveReport, useSaved, useWorked } from './hooks';
 import { ReportForm } from './ReportForm';
-import type { Format, SavedReport } from './types';
+import type { Dataset, Format, SavedReport } from './types';
 import { WorkedTable } from './WorkedTable';
 
 const FILES: { format: Format; label: string }[] = [{ format: 'xlsx', label: 'Excel' }, { format: 'csv', label: 'CSV' }, { format: 'pdf', label: 'PDF' }];
 
 /** Reports the company built for itself. */
-export function OwnReports({ deals, mayExport }: { deals: boolean; mayExport: boolean }) {
+export function OwnReports({ datasets, mayExport }: { datasets: Dataset[]; mayExport: boolean }) {
   const list = useSaved();
   return (
     <QueryState query={list} what="reports" rows={5} cols={3} isEmpty={() => false}>
-      {(reports) => <Builder reports={reports} deals={deals} mayExport={mayExport} />}
+      {(reports) => <Builder reports={reports} datasets={datasets} mayExport={mayExport} />}
     </QueryState>
   );
 }
 
-function Builder({ reports, deals, mayExport }: { reports: SavedReport[]; deals: boolean; mayExport: boolean }) {
+function Builder({ reports, datasets, mayExport }: { reports: SavedReport[]; datasets: Dataset[]; mayExport: boolean }) {
   const access = useCrmAccess();
   const [params, setParams] = useSearchParams();
   /** null: looking; 'new' or an id: writing that one. */
@@ -33,7 +33,7 @@ function Builder({ reports, deals, mayExport }: { reports: SavedReport[]; deals:
   const pick = (id: string) => setParams({ view: 'own', report: id }, { replace: true });
   const show = (id?: string) => { setEditing(null); if (id) pick(id); };
 
-  if (editing) return <ReportForm key={editing} report={editing === 'new' ? null : (reports.find((one) => one.id === editing) ?? null)} deals={deals} maySchedule={exports} onDone={show} />;
+  if (editing) return <ReportForm key={editing} report={editing === 'new' ? null : (reports.find((one) => one.id === editing) ?? null)} datasets={datasets} maySchedule={exports} onDone={show} />;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">

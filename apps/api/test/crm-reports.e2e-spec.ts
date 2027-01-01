@@ -9,7 +9,7 @@ import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
-const on = { ...STARTER_SETUP.features, deals: true };
+const on = { ...STARTER_SETUP.features, deals: true, serviceDesk: true };
 
 /** CRM step 4C (#1094): every figure opens the records behind it, and nobody is shown what they may not see. */
 describe('CRM reports (e2e)', () => {
@@ -68,7 +68,8 @@ describe('CRM reports (e2e)', () => {
             const of = column.behind ?? column.key;
             const list = await records(who, key, row.key, of);
             const figure = row.values[of];
-            if (!column.money && !row.money) expect({ key, row: row.key, column: of, total: list.total }).toEqual({ key, row: row.key, column: of, total: figure });
+            const money = found.columns.find((one: Json) => one.key === of).money;
+            if (!money && !row.money) expect({ key, row: row.key, column: of, total: list.total }).toEqual({ key, row: row.key, column: of, total: figure });
             else if (column.key !== 'weighted') expect(list.items.reduce((sum: number, one: Json) => sum + Number(one.value ?? 0), 0)).toBe(figure);
             opened += list.total;
           }

@@ -1,8 +1,7 @@
 /** Reading the rows of a list a page at a time, and the numbers in them, for the hooks that do not use `usePagedList`. */
 import { api } from '@/api/client';
+import { PAGE_SIZE } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
-
-const PAGE_SIZE = 30;
 
 type CursorMeta = { nextCursor?: string | null; hasMore?: boolean };
 type Page<T> = { items: T[]; nextCursor: string | undefined };

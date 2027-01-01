@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { usePreventRemove } from 'expo-router';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { NOT_REFUSED, useHrWindow, type HrSubmitOptions, type HrWork } from '@/hooks/use-hr-window';
+import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { useScreenOpen } from '@/hooks/use-screen-open';
 import { hasChanges, onNewerRecord, valuesOf, withTyped } from '@/lib/hr/form-values';
 import { noAnswerText, saveProblem } from '@/lib/hr/save-problem';
-import { useAuthStore } from '@/store/authStore';
 
 /** `mayBeSaved`: the last press got no answer, so nobody can say that it is not saved. */
 const askToDiscard = (mayBeSaved: boolean) =>
@@ -47,15 +46,10 @@ export function useHrForm<T extends object>({ start, isTakenOnce, read, fields =
   const values = valuesOf(record, typed);
   const isChanged = !isDone && hasChanges(typed);
 
-  // A sign-out takes the page away without a question.
-  const isSignedIn = useAuthStore((s) => s.accessToken !== null);
-  const letGo = usePreventRemove(isSignedIn && (isChanged || sending), ({ repeat }) => {
-    if (sending) return;
-    void askToDiscard(unknown).then((isSure) => {
-      if (!isSure) return;
-      setDone(true);
-      repeat();
-    });
+  const letGo = useLeaveGuard(sending ? 'wait' : isChanged ? 'discard' : 'none', async () => {
+    const isSure = await askToDiscard(unknown);
+    if (isSure) setDone(true);
+    return isSure;
   });
 
   /** What was typed in a field takes its mark away. */

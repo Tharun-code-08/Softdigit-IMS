@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DRAFT_MAX_AGE_MS, clearDraft, draftKey, loadDraft, saveDraft, takesEarlierDraft, type DraftStorage } from './form-draft';
+import { DRAFT_MAX_AGE_MS, clearDraft, draftKey, loadDraft, readDraft, saveDraft, takesEarlierDraft, type DraftStorage } from './form-draft';
 
 function memoryStorage() {
   const data = new Map<string, string>();
@@ -104,4 +104,13 @@ describe('form drafts', () => {
     await clearDraft(storage, 'k');
     expect(data.has('k')).toBe(false);
   });
+});
+
+it('a draft says when it was written last', async () => {
+  const { storage } = memoryStorage();
+  const at = Date.parse('2026-12-31T05:12:00Z');
+  await saveDraft(storage, 'form-draft:c1:sales-order-new:u1', { remarks: 'Call first' }, at);
+  expect(await readDraft(storage, 'form-draft:c1:sales-order-new:u1', at + 1000)).toEqual({ data: { remarks: 'Call first' }, savedAt: at });
+  expect(await readDraft(storage, 'form-draft:c1:sales-order-new:u1', at + DRAFT_MAX_AGE_MS + 1)).toBeNull();
+  expect(await readDraft(storage, 'form-draft:c1:other:u1', at)).toBeNull();
 });

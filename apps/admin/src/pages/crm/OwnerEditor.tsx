@@ -1,8 +1,10 @@
 import { OWNER_PARTS } from '@/lib/crm-setup-editing';
 import { inputClass, Row, Rows, Switch, type EditorProps } from './parts';
 
+const PRIORITIES = [{ key: 'URGENT', name: 'Urgent' }, { key: 'HIGH', name: 'High' }, { key: 'NORMAL', name: 'Normal' }, { key: 'LOW', name: 'Low' }] as const;
+
 export function OwnerEditor({ setup, change }: EditorProps) {
-  const { ownerMay, shopSeesAll, customerMoney, cleanup, loyalty, visits } = setup;
+  const { ownerMay, shopSeesAll, customerMoney, cleanup, loyalty, visits, service } = setup;
   const points = (more: Partial<typeof loyalty>) => change('loyalty', { ...loyalty, ...more });
   return (
     <>
@@ -39,6 +41,11 @@ export function OwnerEditor({ setup, change }: EditorProps) {
         <Row title="The place of a visit is kept" note="Days, 1 to 365. Then only the time of the visit stays">
           <input type="number" min={1} max={365} aria-label="Days the place of a visit is kept" value={visits.keepPlaceDays} onChange={(event) => change('visits', { keepPlaceDays: Number(event.target.value) })} className={`${inputClass} !w-20`} />
         </Row>
+        {PRIORITIES.map(({ key, name }) => (
+          <Row key={key} title={`${name} tickets are solved within`} note={key === 'URGENT' ? 'Hours the company is at work. A late ticket is told to the manager' : undefined}>
+            <input type="number" min={1} max={720} aria-label={`Working hours for ${name.toLowerCase()} tickets`} value={service.hours[key] || ''} onChange={(event) => change('service', { hours: { ...service.hours, [key]: Number(event.target.value) } })} className={`${inputClass} !w-20`} />
+          </Row>
+        ))}
       </Rows>
     </>
   );

@@ -6,11 +6,14 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { assertCrmShop, managesShop, visibleContacts, visibleOrganisations, type CrmScope } from '../access/crm-access';
 import { ContactPermissionService } from '../contact/contact-permission.service';
+import { cleanAnswers } from '../leads/answers';
 import { LeadsService } from '../leads/leads.service';
 import { businessDate } from '../../../common/utils/business-date';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { NO_BIRTHDAY, birthdayText, birthdaysOn, readBirthday } from '../loyalty/birthday';
 import { assertFeature } from '../setup/crm-features';
+import { assertChecks } from '../setup/checks';
+import type { CrmSetup } from '../setup/crm-setup.schema';
 import { CustomerPartsService } from './customer-parts.service';
 import type { AddOrganisationDto, AddPersonDto, ChangeOrganisationDto, ChangePersonDto, MergeOrganisationsDto } from './people.dto';
 import { changePoints, digitsOf, findOrMakePerson, lockPerson, organisationOf, pointsOf } from './same-person';
@@ -58,7 +61,7 @@ export class PeopleService {
       row.organisation ? this.prisma.crmOrganisation.count({ where: { AND: [visibleOrganisations(scope), { id: row.organisation.id }] } }) : 0,
     ]);
     return {
-      id: row.id, name: row.name, phone: row.phone, email: row.email, city: row.city, createdAt: row.createdAt,
+      id: row.id, name: row.name, phone: row.phone, email: row.email, city: row.city, answers: row.answers, createdAt: row.createdAt,
       organisation: row.organisation && { ...row.organisation, mayOpen: company > 0 },
       // The same right as for the customer's own page.
       customer: row.customer && parts.orders !== null ? { id: row.customer.id, code: row.customer.customerCode, name: row.customer.customerName } : null,
@@ -81,6 +84,8 @@ export class PeopleService {
     assertCrmShop(scope, dto.shopId);
     if (dto.birthday) assertFeature(setup, 'loyalty');
     const birthday = dto.birthday ? readBirthday(dto.birthday) : NO_BIRTHDAY;
+    const answers = ownAnswers(setup, 'person', dto.answers);
+    assertChecks(setup, 'person', { ...answers, phone: dto.phone, email: dto.email, city: dto.city });
     const phone = dto.phone?.trim() || null;
     const id = await this.prisma.$transaction(async (tx) => {
       const personId = await findOrMakePerson(tx, scope.companyId, pointsOf(dto));
@@ -90,7 +95,7 @@ export class PeopleService {
       if (dto.organisationId && (await tx.crmOrganisation.count({ where: { AND: [visibleOrganisations(scope), { id: dto.organisationId, shopId: dto.shopId }] } })) === 0) throw organisationNotFound();
       const organisationId = dto.organisationId ?? (await organisationOf(tx, scope.companyId, dto.shopId, dto));
       const made = await tx.crmContact.create({
-        data: { companyId: scope.companyId, shopId: dto.shopId, personId, organisationId, name: dto.name, phone, phoneDigits: digitsOf(phone), email: dto.email?.toLowerCase() ?? null, city: dto.city ?? null, ...birthday, ownerId: user.id, createdById: user.id },
+        data: { companyId: scope.companyId, shopId: dto.shopId, personId, organisationId, name: dto.name, phone, phoneDigits: digitsOf(phone), email: dto.email?.toLowerCase() ?? null, city: dto.city ?? null, ...birthday, answers, ownerId: user.id, createdById: user.id },
         select: { id: true },
       });
       await this.permissions.record(tx, { companyId: scope.companyId, shopId: dto.shopId, personId, actorId: user.id }, dto.agreed ?? [], { given: true, basis: 'PERMISSION', text: 'Agreed when the person was added', source: 'Person page' });
@@ -103,7 +108,8 @@ export class PeopleService {
   async changePerson(user: RequestUser, id: string, dto: ChangePersonDto) {
     const { scope, setup } = await this.leads.open(user);
     if (dto.birthday !== undefined) assertFeature(setup, 'loyalty');
-    const fields = (['name', 'phone', 'email', 'city', 'organisation', 'birthday'] as const).filter((one) => dto[one] !== undefined);
+    const answers = ownAnswers(setup, 'person', dto.answers);
+    const fields = [...(['name', 'phone', 'email', 'city', 'organisation', 'birthday'] as const).filter((one) => dto[one] !== undefined), ...Object.keys(answers)];
     await this.prisma.$transaction(async (tx) => {
       const find = () => tx.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { id }] } });
       const before = await find();
@@ -120,7 +126,9 @@ export class PeopleService {
       if (dto.city !== undefined) data.city = dto.city;
       if (dto.birthday !== undefined) Object.assign(data, dto.birthday ? readBirthday(dto.birthday) : NO_BIRTHDAY);
       if (dto.organisation !== undefined) data.organisationId = await organisationOf(tx, scope.companyId, row.shopId, { organisation: dto.organisation, city: dto.city ?? row.city });
-      await tx.crmContact.update({ where: { id }, data });
+      if (dto.answers) data.answers = { ...(row.answers as object), ...answers };
+      const changed = await tx.crmContact.update({ where: { id }, data });
+      assertChecks(setup, 'person', { ...(changed.answers as object), phone: changed.phone, email: changed.email, city: changed.city });
     });
     if (fields.length > 0) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_contact', entityId: id, metadata: { fields } });
     return this.person(user, id);
@@ -146,7 +154,7 @@ export class PeopleService {
       row.parent ? this.prisma.crmOrganisation.count({ where: { AND: [visibleOrganisations(scope), { id: row.parent.id }] } }) : 0,
     ]);
     return {
-      id: row.id, name: row.name, gstin: row.gstin, gstinWrong: Boolean(row.gstin) && !isValidGstin(row.gstin), city: row.city, createdAt: row.createdAt,
+      id: row.id, name: row.name, gstin: row.gstin, gstinWrong: Boolean(row.gstin) && !isValidGstin(row.gstin), city: row.city, answers: row.answers, createdAt: row.createdAt,
       shop: shopJson(row.shop), parent: row.parent && parent > 0 ? row.parent : null, branches: row.parts,
       people: row.contacts.map(({ id: contactId, name, phone, email, customerId }) => ({ id: contactId, name, phone, email, isCustomer: customerId !== null })),
       manages: managesShop(scope, row.shopId), parts,
@@ -154,28 +162,33 @@ export class PeopleService {
   }
 
   async addOrganisation(user: RequestUser, dto: AddOrganisationDto) {
-    const { scope } = await this.leads.open(user);
+    const { scope, setup } = await this.leads.open(user);
     assertCrmShop(scope, dto.shopId);
+    const answers = ownAnswers(setup, 'company', dto.answers);
+    assertChecks(setup, 'company', { ...answers, gstin: dto.gstin, city: dto.city });
     const id = await this.prisma.$transaction(async (tx) => {
       const known = await tx.crmOrganisation.findFirst({ where: { AND: [visibleOrganisations(scope), { shopId: dto.shopId, name: { equals: dto.name, mode: 'insensitive' } }] }, select: { id: true, name: true } });
       if (known) throw new ConflictException({ code: 'KNOWN_ORGANISATION', message: `You have this company already: ${known.name}`, details: { id: known.id } });
       if (dto.parentId) await this.parentIn(tx, scope, { id: null, shopId: dto.shopId }, dto.parentId);
-      return (await tx.crmOrganisation.create({ data: { companyId: scope.companyId, shopId: dto.shopId, name: dto.name, gstin: dto.gstin ?? null, city: dto.city ?? null, parentId: dto.parentId ?? null, ownerId: user.id, createdById: user.id }, select: { id: true } })).id;
+      return (await tx.crmOrganisation.create({ data: { companyId: scope.companyId, shopId: dto.shopId, name: dto.name, gstin: dto.gstin ?? null, city: dto.city ?? null, parentId: dto.parentId ?? null, answers, ownerId: user.id, createdById: user.id }, select: { id: true } })).id;
     });
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'crm_organisation', entityId: id, metadata: {} });
     return this.organisation(user, id);
   }
 
   async changeOrganisation(user: RequestUser, id: string, dto: ChangeOrganisationDto) {
-    const { scope } = await this.leads.open(user);
+    const { scope, setup } = await this.leads.open(user);
+    const answers = ownAnswers(setup, 'company', dto.answers);
     const fields = (['name', 'gstin', 'city', 'parentId'] as const).filter((one) => dto[one] !== undefined);
     await this.prisma.$transaction(async (tx) => {
-      const row = await tx.crmOrganisation.findFirst({ where: { AND: [visibleOrganisations(scope), { id }] }, select: { id: true, shopId: true } });
+      const row = await tx.crmOrganisation.findFirst({ where: { AND: [visibleOrganisations(scope), { id }] }, select: { id: true, shopId: true, answers: true } });
       if (!row) throw organisationNotFound();
       if (dto.parentId) await this.parentIn(tx, scope, row, dto.parentId);
-      await tx.crmOrganisation.update({ where: { id }, data: Object.fromEntries(fields.map((one) => [one, dto[one]])) });
+      const changed = await tx.crmOrganisation.update({ where: { id }, data: { ...Object.fromEntries(fields.map((one) => [one, dto[one]])), ...(dto.answers ? { answers: { ...(row.answers as object), ...answers } } : {}) } });
+      assertChecks(setup, 'company', { ...(changed.answers as object), gstin: changed.gstin, city: changed.city });
     });
-    if (fields.length > 0) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_organisation', entityId: id, metadata: { fields } });
+    const said = [...fields, ...Object.keys(answers)];
+    if (said.length > 0) await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_organisation', entityId: id, metadata: { fields: said } });
     return this.organisation(user, id);
   }
 
@@ -197,7 +210,7 @@ export class PeopleService {
       // The one that stays takes the other's place above it, and never stands below its own parts.
       const below = (await this.above(tx, otherId)).includes(keepId);
       const parentId = above.includes(otherId) ? other.parentId : (keep.parentId ?? (below ? null : other.parentId));
-      await tx.crmOrganisation.update({ where: { id: keepId }, data: { parentId, gstin: keep.gstin ?? other.gstin, city: keep.city ?? other.city, ownerId: keep.ownerId ?? other.ownerId, createdById: keep.createdById ?? other.createdById } });
+      await tx.crmOrganisation.update({ where: { id: keepId }, data: { parentId, gstin: keep.gstin ?? other.gstin, city: keep.city ?? other.city, answers: { ...(other.answers as object), ...Object.fromEntries(Object.entries(keep.answers as object).filter(([, value]) => value !== null)) }, ownerId: keep.ownerId ?? other.ownerId, createdById: keep.createdById ?? other.createdById } });
       await tx.crmTask.updateMany({ where: { organisationId: otherId }, data: { organisationId: keepId } });
       await tx.crmOrganisation.delete({ where: { id: otherId } });
     });
@@ -232,6 +245,9 @@ export class PeopleService {
     return found;
   }
 }
+
+/** What was typed into the shop's own fields of a person or a company, checked by their type. */
+const ownAnswers = (setup: CrmSetup, of: 'person' | 'company', given: Record<string, unknown> = {}) => cleanAnswers({ questions: [], fields: setup.moreFields[of] }, given);
 
 /** Stands for "no person": a company without people has no leads, but its parts are still allowed or not. */
 const NOBODY = '00000000-0000-0000-0000-000000000000';

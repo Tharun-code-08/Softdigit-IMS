@@ -8,9 +8,12 @@ import { stripSubjectPrefixes } from '../../mail-inbox/mail-inbound.rules';
 import { MailRepliesService } from '../../mail-inbox/mail-replies.service';
 import { MAIL_FILE } from './email-capture.service';
 
-const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export type MailReply = { companyId: string; to: string; text: string; attachment?: { filename: string; content: Buffer; contentType: string } };
+
+/** What stands under a mail that nobody wrote by hand: why it came and how to stop it. Not part of what staff read later. */
+export type MailFooter = { text: string; html: string; headers: Record<string, string> };
 
 /** Sends mail of the inbox from the company's own sender: an answer in the thread of what it answers, or a first mail. */
 @Injectable()
@@ -26,8 +29,8 @@ export class EmailSendService {
   ) {}
 
   /** A first mail, not an answer. Its conversation in Mail is made once it has gone, so that their answer finds it. */
-  async start({ companyId, to, toName, subject, text, attachment }: Pick<MailReply, 'companyId' | 'to' | 'text' | 'attachment'> & { toName: string; subject: string }): Promise<string | null> {
-    const sent = await this.post(companyId, { to, subject, text, attachment });
+  async start({ companyId, to, toName, subject, text, attachment, footer }: Pick<MailReply, 'companyId' | 'to' | 'text' | 'attachment'> & { toName: string; subject: string; footer?: MailFooter }): Promise<string | null> {
+    const sent = await this.post(companyId, { to, subject, text, attachment, footer });
     await this.replies
       .start({ companyId, toName, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null })
       .catch((error) => this.logger.warn(`A mail started by company ${companyId} was not filed in Mail: ${error instanceof Error ? error.message : String(error)}`));
@@ -35,17 +38,17 @@ export class EmailSendService {
   }
 
   /** From the company's own sender. Whatever that is, their answer has to come back into this inbox. */
-  private async post(companyId: string, { to, subject, text, headers, attachment }: Pick<MailReply, 'to' | 'text' | 'attachment'> & { subject: string; headers?: Record<string, string> }) {
+  async post(companyId: string, { to, subject, text, headers, attachment, footer }: Pick<MailReply, 'to' | 'text' | 'attachment'> & { subject: string; headers?: Record<string, string>; footer?: MailFooter }) {
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: companyId }, select: { companyName: true } });
     const replyTo = await this.addresses.receivingAddress(companyId);
     return this.mail.sendTenantMail(companyId, {
       ...(replyTo ? { replyTo } : {}),
       to,
       subject,
-      text,
-      html: `<div style="white-space:pre-wrap;font:14px sans-serif">${escape(text)}</div>`,
+      text: `${text}${footer?.text ?? ''}`,
+      html: `<div style="white-space:pre-wrap;font:14px sans-serif">${escape(text)}</div>${footer?.html ?? ''}`,
       fromName: company.companyName,
-      ...(headers ? { headers } : {}),
+      ...(headers || footer ? { headers: { ...headers, ...footer?.headers } } : {}),
       ...(attachment ? { attachments: [attachment] } : {}),
     });
   }

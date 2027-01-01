@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { showToast } from '@/components/Toast';
 import { Button, Card, Input, Muted } from '@/components/ui';
 import { useSendWhatsApp, useSetWhatsAppConsent, useWhatsAppConsent, useWhatsAppHistory } from '@/hooks/use-whatsapp';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
@@ -35,9 +34,13 @@ const TICKS: Record<Tick, { name: keyof typeof Ionicons.glyphMap; color: string 
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+/** What the last tap came to. `sent`: the send it is about, whose own line says how it goes on once it has left. */
+type Said = { text: string; isProblem: boolean; sent?: string };
+
 /**
  * A document's sends on WhatsApp: each with its ticks or why it did not go, a button to send it now or again, and the
- * customer's choice to get messages. Hidden where the workspace cannot send and never did.
+ * customer's choice to get messages. Hidden where the workspace cannot send and never did. It says everything itself, as it
+ * also stands in a window (components/kit/HandOver), which a message of the page would lie under.
  */
 export function WhatsAppSend({
   kind,
@@ -70,6 +73,7 @@ export function WhatsAppSend({
   const send = useSendWhatsApp(kind, documentId);
   const [mobile, setMobile] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  const [said, setSaid] = useState<Said | null>(null);
 
   const data = query.data;
   if (panelHidden(data) || !data) return null;
@@ -84,6 +88,7 @@ export function WhatsAppSend({
           ? 'Add the customer’s mobile number to send on WhatsApp.'
           : null
       : null;
+  const hasLeft = said?.sent !== undefined && data.history.some(({ id, status }) => id === said.sent && status !== 'QUEUED');
   const offer = data.available && canSend && sendable && !blocked && !(!walkIn && !!customerId && consentQuery.isLoading);
 
   async function onSend() {
@@ -93,12 +98,16 @@ export function WhatsAppSend({
       if (found) return;
     }
     if (before && !(await before())) return;
+    setSaid(null);
     send.mutate(typed && mobile.trim() ? mobile.trim() : undefined, {
-      onSuccess: (row) => showToast(row?.status === 'SKIPPED' ? (row.lastError ?? statusWords(row.status)) : WHATSAPP_WORDS.queued, row?.status === 'SKIPPED' ? 'error' : 'success'),
+      onSuccess: (row) => {
+        const isSkipped = row?.status === 'SKIPPED';
+        setSaid(isSkipped ? { text: row.lastError ?? statusWords(row.status), isProblem: true } : { text: WHATSAPP_WORDS.queued, isProblem: false, sent: row?.id });
+      },
       onError: (err) => {
         const refusal = describeError(err);
-        if (refusal.noAnswer || (refusal.status ?? 0) >= 500) Alert.alert('Not known yet', WHATSAPP_WORDS.unknown);
-        else Alert.alert('Not sent', refusal.message);
+        const isUnknown = refusal.noAnswer || (refusal.status ?? 0) >= 500;
+        setSaid({ text: isUnknown ? WHATSAPP_WORDS.unknown : refusal.message, isProblem: true });
       },
     });
   }
@@ -106,6 +115,7 @@ export function WhatsAppSend({
   return (
     <Card>
       <Text style={styles.title}>{WHATSAPP_WORDS.title}</Text>
+      {said && !hasLeft ? <Text style={[styles.said, said.isProblem && styles.failed]} accessibilityLiveRegion="polite">{said.text}</Text> : null}
       {data.history.length === 0 ? (
         <Muted>{WHATSAPP_WORDS.notYet}</Muted>
       ) : (
@@ -159,7 +169,7 @@ export function WhatsAppSend({
             value={consent.allowed}
             disabled={setConsent.isPending}
             accessibilityLabel={WHATSAPP_WORDS.consent}
-            onValueChange={(allowed) => setConsent.mutate(allowed, { onError: (err) => showToast(describeError(err).message, 'error') })}
+            onValueChange={(allowed) => setConsent.mutate(allowed, { onError: (err) => setSaid({ text: describeError(err).message, isProblem: true }) })}
           />
         </View>
       ) : null}
@@ -172,6 +182,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
   rowText: { flex: 1 },
   line: { fontSize: typography.size.base, color: colors.text },
+  said: { fontSize: typography.size.base, lineHeight: 20, color: colors.text, marginBottom: spacing.sm },
   failed: { color: colors.danger },
   consent: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md, minHeight: 44 },
 });

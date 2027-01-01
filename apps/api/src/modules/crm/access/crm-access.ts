@@ -162,6 +162,28 @@ export const visibleVisits = (scope: CrmScope): Prisma.CrmVisitWhereInput => ({
 /** Where somebody was is for themselves and for whoever manages the shop. Not for a team leader, nor for colleagues who see all leads. */
 export const seesPlace = (scope: CrmScope, visit: { userId: string; shopId: string }): boolean => visit.userId === scope.userId || managesShop(scope, visit.shopId);
 
+/**
+ * Tickets of the service desk. One about a customer is the whole shop's, as complaints always were. One about somebody who
+ * is no customer yet came from a chat or a lead, and those are not everybody's: whoever has it, wrote it, or may see the person.
+ */
+export const visibleTickets = (scope: CrmScope): Prisma.CrmComplaintWhereInput => (scope.company ? { companyId: scope.companyId } : {
+  companyId: scope.companyId,
+  shopId: { in: scope.shopIds },
+  OR: [{ customerId: { not: null } }, { ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, { createdById: scope.userId }, { shopId: { in: scope.seenShopIds } }, { contact: visibleContacts(scope) }],
+});
+
+/**
+ * Whose figures a person may read by name, as in a list of who stands where: their own and those of the team they lead, in
+ * the shops they work in, and everybody's of a shop where they see all leads.
+ */
+export const seesLine = (scope: CrmScope, shopId: string, userId: string): boolean =>
+  scope.company || scope.seenShopIds.includes(shopId) || (scope.shopIds.includes(shopId) && (userId === scope.userId || scope.teamUserIds.includes(userId)));
+/** The same rule for the targets set for them. */
+export const visibleTargets = (scope: CrmScope): Prisma.CrmTargetWhereInput => (scope.company ? { companyId: scope.companyId } : {
+  companyId: scope.companyId,
+  OR: [{ shopId: { in: scope.seenShopIds } }, { shopId: { in: scope.shopIds }, userId: { in: [scope.userId, ...scope.teamUserIds] } }],
+});
+
 /** What is in the Bin of the shops this person manages. The same condition fits leads and deals. */
 export const binned = (scope: CrmScope) => ({ companyId: scope.companyId, deletedAt: { not: null }, ...(scope.company ? {} : { shopId: { in: scope.managedShopIds } }) });
 

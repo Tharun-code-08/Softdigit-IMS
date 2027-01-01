@@ -65,6 +65,25 @@ export function pageQuery(at: PageAt): Record<string, string | number> {
   return at ? { cursor: at } : {};
 }
 
+export type ListFilters = Record<string, string | number | boolean | undefined>;
+export type ListAsked = {
+  /** Empty ones are left out. */
+  params?: ListFilters;
+  /** Filters that only a server with pages for this list knows, such as `search`. Others refuse them, or send every row as if it had been found. */
+  pagedParams?: ListFilters;
+  /** False: this server sends the whole list at once, and is asked for no page of it. */
+  paged?: boolean;
+  /** The route's name for the page size. */
+  sizeParam: 'limit' | 'take';
+  pageSize: number;
+};
+
+/** What is sent for a page of a list. */
+export function listQuery({ params, pagedParams, paged = true, sizeParam, pageSize }: ListAsked, at: PageAt): Record<string, string | number | boolean> {
+  const filters = Object.entries({ ...params, ...(paged ? pagedParams : {}) }).filter((entry): entry is [string, string | number | boolean] => entry[1] !== undefined && entry[1] !== '');
+  return { ...Object.fromEntries(filters), ...(paged ? { [sizeParam]: pageSize, ...pageQuery(at) } : {}) };
+}
+
 /** All rows so far, each once: a record added meanwhile can shift one onto two pages. */
 export function mergeRows<T>(pages: readonly ListPage<T>[], id: (row: T) => string): T[] {
   const seen = new Set<string>();

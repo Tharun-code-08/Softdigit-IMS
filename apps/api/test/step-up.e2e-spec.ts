@@ -101,6 +101,7 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
       await http().post('/api/v1/auth/mfa/settings/disable').set(phone.auth()).send({}),
       await http().post('/api/v1/payments').set(phone.auth()).send({}),
       await http().post('/api/v1/supplier-payments').set(phone.auth()).send({}),
+      await http().post(`/api/v1/payments/${randomUUID()}/reverse`).set(phone.auth()).send({}),
       await http().post('/api/v1/accounting/payment-entries').set(phone.auth()).send({}),
       await http().post(`/api/v1/invoices/${randomUUID()}/void`).set(phone.auth()).send({}),
       await http().post(`/api/v1/supplier-bills/${randomUUID()}/void`).set(phone.auth()).send({}),

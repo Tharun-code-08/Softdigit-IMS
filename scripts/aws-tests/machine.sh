@@ -3,6 +3,7 @@
 # Started as root by run.mjs. Needs: RUN (its folder in the bucket), BUCKET, GROUPS_E2E.
 # REAL_AI (all or few) sends the WhatsApp messages of the tests to the real chat model, through this machine's own role.
 # ONLY (job names with commas) and SPECS (part of a spec file's path) make it a quick look at some of the checks.
+# BUILD_FOR (a web address) makes it no test at all: it only builds the code for the practice server at that address.
 #
 # Each job sees its own copy of the code at the same path (an overlay in memory), so no job disturbs another.
 # Each group of the API e2e suite has its own PostgreSQL and Redis, as on GitHub.
@@ -95,13 +96,35 @@ CI=true
 TURBO_TELEMETRY_DISABLED=1
 ENV
 : >/jobs/none.env
-databases main 5500 6500
+[ -n "${BUILD_FOR:-}" ] || databases main 5500 6500
 if [ "$(sha256sum "$CODE/package-lock.json" | cut -d' ' -f1)" = "$(cat /image/lock)" ]; then
   zstd -dc /image/node_modules.tar.zst | tar -xf - -C "$CODE"
 else
   phase 'installing packages (the lock file is newer than the image)'
 fi
 chown -R runner:runner /work
+
+if [ -n "${BUILD_FOR:-}" ]; then
+  [ ! -d "$CODE/node_modules" ] || phase 'building'
+  start=$SECONDS passed=true
+  cat >/jobs/practice-build.sh <<JOB
+set -ea
+. /jobs/path.env
+cd $CODE
+[ -d node_modules ] || npm ci --strict-allow-scripts --no-audit --no-fund
+npm run prisma:generate --workspace=api
+bash /jobs/build.sh server
+bash /jobs/build.sh website $BUILD_FOR
+tar -czf /work/built.tar.gz apps/api/dist apps/web/dist
+JOB
+  {
+    aws s3 cp --only-show-errors "s3://$BUCKET/input/$RUN/build.sh" /jobs/build.sh &&
+      runuser -u runner -- env -i bash /jobs/practice-build.sh &&
+      aws s3 cp --only-show-errors /work/built.tar.gz "s3://$BUCKET/runs/$RUN/built.tar.gz"
+  } >"$OUT/practice-build.log" 2>&1 || passed=false
+  record practice-build "$passed" "$((SECONDS - start))"
+  exit 0
+fi
 
 phase 'preparing the code and the database'
 env_file main 5500 6500
