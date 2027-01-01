@@ -33,6 +33,12 @@ export const balancePage = (employeeId: string) => ({ pathname: '/hr/leave-perso
 export const typeRulesPage = (id: string) => ({ pathname: '/hr/leave-type-rules', params: { id } }) as unknown as Href;
 export const awayPage = (date: string, shop?: string) => ({ pathname: '/hr/leave-away', params: { date, ...(shop && { shop }) } }) as unknown as Href;
 
+/** What is typed for a run, or for one person of it. `of`: the month, where a run pays several. `search`: what was searched for in the list, whose order "Save and next" follows. */
+export const inputsPage = (run: { id: string }, { person, of, search }: { person?: string; of?: string; search?: string } = {}) =>
+  ({ pathname: '/hr/payroll-run', params: { id: run.id, part: 'Inputs', ...(person && { person }), ...(of && { of }), ...(search && { search }) } }) as unknown as Href;
+/** An extra run that is being started. The website has it as a window without an address. */
+export const extraRunPage = '/hr/payroll-extra' as Href;
+
 /** What a line opens, and the words for it. Null for one without a page, such as a kind of a newer server that has no day. */
 export function linePage({ kind, id, employeeId, date }: Pick<HrApproval, 'kind' | 'id' | 'employeeId' | 'date'>): { href: Href; label: string } | null {
   if (kind === 'LEAVE') return { href: leavePage(id), label: 'Open the leave' };

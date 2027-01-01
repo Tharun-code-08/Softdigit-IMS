@@ -122,6 +122,15 @@ describe('HR addresses of the website', () => {
     }
   });
 
+  it('open a run with its parts, a payslip of it, and what is typed for one person', () => {
+    expect([`/hr/payroll/runs/${ID}`, '/hr/payroll/runs/2026-12?part=Check', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/payroll/runs/2026-12?part=Payments', `/hr/payroll/runs/2026-12?part=Payslips&open=${ID}`].map(hrRouteFor)).toEqual([
+      `/hr/payroll-run?id=${ID}`, '/hr/payroll-run?id=2026-12&part=Check', '/hr/payroll-run?id=2026-12&part=Payslips', '/hr/payroll-run?id=2026-12&part=Payments', `/hr/payslip?run=2026-12&person=${ID}`,
+    ]);
+    expect([`/hr/payroll/runs/2026-12?part=Inputs&open=${ID}`, `/hr/payroll/runs/${ID}?part=Inputs&open=${ID}&of=2026-11`, '/hr/payroll/trial?month=2026-12'].map(hrRouteFor)).toEqual([
+      `/hr/payroll-run?id=2026-12&part=Inputs&person=${ID}`, `/hr/payroll-run?id=${ID}&part=Inputs&person=${ID}&of=2026-11`, '/hr/payroll-trial?month=2026-12',
+    ]);
+  });
+
   it('name for payroll what the website and the server ask for', () => {
     expect([
       '/hr/payroll?leaver=choose', `/hr/payroll?leaver=${ID}`, '/hr/payroll?leaver=../x', `/hr/payroll/runs/${ID}?part=Inputs&open=${ID}&of=2026-12`, '/hr/payroll/runs/2026-12?part=Everything&open=a%20b', `/hr/payroll/structures?employee=${ID}&month=2026-12`,

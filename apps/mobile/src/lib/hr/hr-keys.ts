@@ -109,6 +109,8 @@ export const hrKeys = {
   // The rest of staff records: the papers, hidden pay, who works for HR, and what somebody answered to the privacy notice.
   documents: (employeeId: string) => [...EMPLOYEES, 'documents', employeeId] as const,
   payInBooks: (employeeId: string) => [...EMPLOYEES, 'pay-in-books', employeeId] as const,
+  /** Everybody whose pay is hidden, for the Owner alone. */
+  hiddenPeople: [...EMPLOYEES, 'pay-hidden'] as const,
   roles: [...HR, 'roles'] as const,
   /** Who can stand for HR. */
   contacts: [...HR, 'settings', 'contacts'] as const,
@@ -122,11 +124,12 @@ export const hrKeys = {
   paySetup: (month = '') => [...PAYROLL, 'setup', month] as const,
   /** MONTHLY: those of HR, at most one a month. ALL: also leaver and extra runs, and for the Owner their own. */
   payRuns: (kind: 'MONTHLY' | 'ALL') => [...RUNS, 'list', kind] as const,
-  /** One run: itself, its check and its payments, so that one call reads them again together. What is typed for its month stands apart. */
+  /** One run: itself, its check, its payments and the bank they can be paid from, so that one call reads them again together. What is typed for its month stands apart. */
   payRun: (id: string) => [...RUNS, 'one', id] as const,
   payRunDetails: (id: string) => [...RUNS, 'one', id, 'run'] as const,
   payRunCheck: (id: string) => [...RUNS, 'one', id, 'check'] as const,
   payRunPayments: (id: string) => [...RUNS, 'one', id, 'payments'] as const,
+  payRunBank: (id: string) => [...RUNS, 'one', id, 'bank'] as const,
   payInputs: ({ month, ownerOnly = false, runId = '' }: { month: string; ownerOnly?: boolean; runId?: string }) => [...PAYROLL, 'inputs', month, ownerOnly, runId] as const,
   /** The pay of one person: with PF, ESI and tax, or the pay lines of a company without the new payroll. */
   payOf: (employeeId: string, month = '') => [...PAYROLL, 'pay', employeeId, month] as const,

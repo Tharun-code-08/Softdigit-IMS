@@ -19,7 +19,7 @@ its test), requests in `src/hooks/use-hr-*.ts`, what is drawn here, and the page
 |---|---|
 | A step that needs the 6-digit code | Nothing: send the request. `HrCodeWindow` stands once in `app/(app)/_layout`, asks for the code while a page of HR is in front, and the same request goes on. After "Cancel" the page gets a refusal with the code `HR_CODE_REQUIRED` and a sentence to show. "Confirm it's you" comes before it where the server asks for both |
 | Sending a change | `useHrSender(changed)` (`hooks/use-hr-answers`): `send(about, { method, path, body, preview, timeoutMs })`. `changed` are the keys that are read again after it |
-| A form | `useHrForm` (`hooks/use-hr-form`) with `HrFormPage` or `HrFormSheet` (`HrForm`) |
+| A form | `useHrForm` (`hooks/use-hr-form`) with `HrFormPage` or `HrFormSheet` (`HrForm`), and with `HrFormArea` on a page that has its `Screen` already, such as below the gate of payroll, or that has more than one button |
 | A window with one question and a reason | `HrActionSheet`, or `HrSheet` with `useHrWindow` |
 | Fields | `HrFields`: `HrTextField`, `HrReasonField`, `HrMoneyField`, `HrDateField`, `HrTimeField`, `HrYesNoField`, `HrChoiceField` (the choice cards of the website). A long list: `components/SelectField` |
 | One person, or many | `HrPersonField`, `HrPeopleField` (`HrPeople`) |
@@ -29,7 +29,7 @@ its test), requests in `src/hooks/use-hr-*.ts`, what is drawn here, and the page
 | A wide table of the website | `HrFoldedRow` (`HrList`): the column that matters most, and the others after a tap |
 | What can be done with chosen rows | `HrListBar` (`HrList`) |
 | A list as a file | `useHrExport().exportList` (`hooks/use-hr-export`). The server writes it down before there is a file |
-| A file of the server | `useHrFiles()` (`hooks/use-hr-files`) with `fetchHrFile` (`lib/hr/fetch-file`). `open` gives a picture back, for `HrPictureSheet` (`HrPicture`). It reads nothing again: where the server records the file, invalidate `hrKeys.histories` after it |
+| A file of the server | `useHrFiles()` (`hooks/use-hr-files`) with `fetchHrFile` (`lib/hr/fetch-file`), which takes a name for when that of the server cannot be read (`otherwise`). `open` gives a picture back, for `HrPictureSheet` (`HrPicture`). It reads nothing again: where the server records the file, invalidate `hrKeys.histories` after it |
 | A scan for the server | `useHrScan(form.field('file'))` (`hooks/use-hr-scan`) with `HrScanField` (`HrFileField`), sent with `await formWith(file, fields)` and `UPLOAD_MS` (`lib/hr/pick-file`) |
 | A list from Excel | `useHrImport` (`hooks/use-hr-import`) with `HrFileBox` and `HrImportProblems` |
 | How something stands | `HrStatus` with a name from `lib/hr/status-words`, which has every one of the website |
@@ -121,7 +121,7 @@ of them needs is there already:
 | A field for an amount | `HrMoneyField` (`HrFields`), with `wrongAmount(typed)` before and `sentAmount(typed)` in what is sent (`lib/hr/amounts`) |
 | A month | `HrMonthField` to go from one to the next, `HrMonthChoice` (`HrPayFields`) for one of a few |
 | The month that a page is about before the start | `useAskedMonth(setup.firstMonth)`: `months` to choose from, `asked` for the server, `setMonth`. It stands in the address as `month` |
-| From which account of the books something was paid | `useHrMoneyAccount({ how, date, isNeeded })` (`hooks/use-hr-money-account`) with `HrMoneyAccountField` (`HrPayFields`). `how: 'ANY'` where nobody says how. What else has to be confirmed about the books stands with the page |
+| From which account of the books something was paid | `useHrMoneyAccount({ how, date, isNeeded })` (`hooks/use-hr-money-account`) with `HrMoneyAccountField` (`HrPayFields`). It also hands on `startsOn`, the first day of the books. `how: 'ANY'` where nobody says how. What else has to be confirmed about the books stands with the page |
 | A change that waits for the Owner | `<HrWaitsNote what="amount" />` in the window before it is saved, and `HrChangeList` for what waits or was refused. After a save `isWaiting(answer)` (`lib/hr/pay-types`) with `CHANGE_WORDS.sent` (`lib/hr/change-words`) in place of what was done |
 | A name with its amount, a line of a payslip, totals | `HrAmountRow`, `HrAmountLine`, `HrTotals` (`HrAmounts`) |
 | Names and states of a run | `titleOfRun`, `runInWords`, `runStatus`, `runMarks`, `isLateRun` (`lib/hr/payroll-format`). A run of the server gets its `month` with `withMonth` |
@@ -132,10 +132,11 @@ The pages, with the file in `app/(app)/hr` and the helper for a link (`lib/hr/hr
 
 | Part | File | Asked for | Link |
 |---|---|---|---|
-| Runs | `payroll` | | `PAYROLL_PATH` |
-| | `payroll-run` | `id` (a month, or the id of a run), `part` (`RUN_PARTS`), `person`, `of` (month) | `runPath`, `runPartPath` |
+| Runs | `payroll` | `show` (`RUN_SHOWS`) | `PAYROLL_PATH` |
+| | `payroll-run` | `id` (a month, or the id of a run), `part` (`RUN_PARTS`), and for the part Inputs `of` (the month, where a run pays several), `person` (then it is the page of what is typed for them) and `search` | `runPath`, `runPartPath`, and `inputsPage` from the list itself |
 | | `payslip` | `run` (as `id` above), `person` (or the id of the payslip, where somebody has more than one in the run) | `payslipPath` |
 | | `payroll-leaver` | `person`, or nobody yet | `leaverRunPath` |
+| | `payroll-extra` | Nothing: only the list of the runs opens it, as the website has a window there | `extraRunPage` |
 | | `payroll-trial` | `month` | `trialPath` |
 | Pay | `employee-salary` | `id`, `month`. Without the new payroll it has the pay lines of the website's Pay structures | `salaryPath` |
 | | `employee-payslips` | `id` | `payslipsPath` |
@@ -170,7 +171,36 @@ The pages, with the file in `app/(app)/hr` and the helper for a link (`lib/hr/hr
 - What a page says in the words of the website is held to its source in `payroll-words.test.ts`, or in a test of the part.
 - The windows of the website that are pages here and have no address there, such as giving an advance or starting an extra run, belong to
   one part alone. Their names begin like the others (`payroll-extra`, `pay-advance-give`), and only their own part opens them.
-- `/hr/payroll` shows the list of the runs in its simplest form. Starting one, and the filters, are still to come there.
+
+The runs, for whoever goes on with them:
+
+| For | Use |
+|---|---|
+| A run by its address, for a page about it | `HrRunLoaded` inside `HrPayrollGate page="run"`: it hands on the run and `isFresh`, which is false while the newest version could not be read. No step goes by an old one |
+| Which payroll made it | `isFullRun(run)` (`lib/hr/run-types`, with every type of a run, its payslips, its check and its payments): `HrFullRun` is the page of the new payroll, `HrOldRun` that of the one before |
+| What somebody may do with it | `may(run, 'approve', usePayRights().changes)` (`lib/hr/run-view`): the `actions` of the server, and none once the plan has ended |
+| A step of it | A function in `lib/hr/run-requests`, sent with the one `useHrSender(PAYROLL_CHANGES)` of the page as `send([run.id], …)`. So nothing else can be sent about the run until it is read again. What came of it goes to `HrStepNotice` over the page (`stepProblem`), because the window closes: it never says that something was refused when it may have gone through |
+| A window of a step | It keeps what it was opened with and sends that back (`HrRunSheets`). The page closes it for good when the server no longer offers the step |
+| The check and the run together | `useRunCheck` (`hooks/use-hr-pay-runs`): `isReady` only while both are about the same payslips and the same review. The ticks stand in `lib/hr/run-ticks`, as hashes and in the memory only |
+| What a line of a payslip comes from | `noteOfLine`, and `companyRows` for what the company pays (`lib/hr/line-text`) |
+| Starting the run of a month | `useStartMonth` (`hooks/use-hr-run-start`) in `HrStartRunSheet` and `HrOwnRunButton` (`HrRunStart`). The run opens by its id (`runByIdPath`): a month is looked up in the list, which does not have it yet |
+| Starting a leaver or an extra run | `useStartOther` (`hooks/use-hr-run-start`) around a form (`HrOtherRuns`), with the rules in `lib/hr/run-start` |
+| Calculating a draft, or building its payslips | `hasToCalculate` (`lib/hr/run-view`) says whether that comes first. Then its button stands at the foot of every part, in place of any other step, and what it did stands over the run (`builtNotice`) |
+| What is typed for a month | `useRunInputs` (`hooks/use-hr-pay-inputs`): the run's own month, and the one that is shown of a run that pays several. Types in `lib/hr/input-types`, words in `input-text`, the numbers of a person in `number-form`, an amount in `amount-form`, unused leave in `leave-pay-form`. No window that adds something opens while the list is not `isFresh`: a window that is opened anew sends another key, so what is there already after a lost answer could be added twice |
+| Several numbers that the server takes one by one | `useSaveInTurn` (`hooks/use-hr-pay-inputs`) with `saveInTurn` (`lib/hr/save-in-turn`): in turn, with a key each, and the first that does not go through stops the others. After a lost answer, or when somebody else was faster, what is stored is read before anybody can go on. The stored numbers are one of the values of the form, as a version would be |
+| A month on trial | `HrTrial` with `lib/hr/trial-form`. What is typed and what comes out are in the memory of the page only: no query, no key |
+| Paying from a connected bank | `useRunBank` (`hooks/use-hr-pay-runs`), `HrPayFromBankSheet` and `HrSettleSheet` (`HrBankPaySheets`), and `lib/hr/bank-pay`. Here money moves. The server offers it only to the Owner and only with a bank, and both windows close after a lost answer |
+| Who is paid by it | `HrRunPayments`, the part Payments. `useRunPayments` (`hooks/use-hr-pay-runs`) has the list: `isCurrent` for a page whose buttons go by it, `isFresh` where nothing newer may be on its way. Its words and rules are `lib/hr/payment-text`, and what is sent `lib/hr/payment-requests` |
+| The bank files that people stand in, before they leave one | `filesOf`, `isSaid` and `SAY_FIRST` (`lib/hr/payment-text`) with `HrNotPaidTicks` (`HrPaymentParts`). What is sent is `filesOf` itself once all of it is ticked, never the ticks: some can be about people who are not meant any more |
+| A refusal about payments | `usePaymentRefusal` (`HrPaymentSheets`): the window closes only when the list was another one or the step may have gone through, and the sentence then stands over the page. After "Cancel" in the window for the code what was typed stays |
+| A step that is answered with a file | `sender.around([run.id], () => fetchHrFile(…))`, as in `HrBankFileSheet`: nothing else can be sent about the run meanwhile. The server makes a bank file once and keeps no copy, so its bytes stay in the window until that is closed |
+| From which account of the books a payment of a run left | `useHrRunMoney` (`hooks/use-hr-run-money`) with `HrRunMoneyField` (`HrPaymentParts`), around `useHrMoneyAccount` |
+| Giving out payslips, and their PDFs | `HrReleaseCard` over the list and `HrSlipFile` on the page of one (`HrSlipRelease`), with `lib/hr/slip-release`. Ticked are people and not payslips, as the server gives out all those of a person together. Both stand still while the new payroll is switched off, unlike the payments |
+| The salaries of a paid run as a file | `HrRunExport`, for both payrolls |
+
+- On the website the numbers of a person wait for "Reload" when somebody else has typed one meanwhile. Here they are read again at once, and what
+  stands there now is said at the field, beside what is typed.
+- A payment that a bank has is shown with what the bank says, and the list is read again every 15 seconds until it has answered.
 
 ### A form
 

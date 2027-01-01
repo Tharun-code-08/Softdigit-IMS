@@ -26,13 +26,13 @@ const OTHER_ANSWERS = [
   hrKeys.personDay('e1', '2026-12-23'), hrKeys.leaveRequest('l1'), hrKeys.leaveTypes, hrKeys.permissionRequest('m1'),
   hrKeys.employeeList({}), hrKeys.employeeList({ search: 'asha', status: 'EXITED', rows: 'all' }), hrKeys.employeeSummary, hrKeys.departments, hrKeys.employee('e1'), hrKeys.employeeForm('e1'), hrKeys.employeeJob('e1'),
   hrKeys.loginsOn, hrKeys.login('e1'), hrKeys.loginPhones('e1'), hrKeys.loginsOf(['e1', 'e2']), hrKeys.accountsOfPerson('e1'), hrKeys.noticeOn, hrKeys.bankYesOf('e1'),
-  hrKeys.documents('e1'), hrKeys.payInBooks('e1'), hrKeys.roles, hrKeys.contacts, hrKeys.allOfNotice, hrKeys.noticeAnswer('e1'), hrKeys.noticesPublished,
+  hrKeys.documents('e1'), hrKeys.payInBooks('e1'), hrKeys.hiddenPeople, hrKeys.roles, hrKeys.contacts, hrKeys.allOfNotice, hrKeys.noticeAnswer('e1'), hrKeys.noticesPublished,
   hrKeys.leaveRequests({}), hrKeys.leaveRequests({ status: 'WAITING', search: 'asha' }), hrKeys.leaveCalendar('2026-12'), hrKeys.leaveAway('2026-12-23', 'shop-1'), hrKeys.leaveBalances({}), hrKeys.personLeave('e1', '2026'), hrKeys.permissionMonth('2026-12'),
   hrKeys.leaveYears, hrKeys.leaveYear(2026, 'casual'), hrKeys.monthList, hrKeys.monthOpen({ month: '2026-12', kind: 'DAY' }), hrKeys.monthPeople('2026-12'), hrKeys.notice, hrKeys.noticeAvailable, hrKeys.noticeVersions, hrKeys.noticePeople({ state: 'NOT_YET' }),
 ];
 /** Everything of payroll. */
 const PAY_ANSWERS = [
-  hrKeys.paySetup(), hrKeys.paySetup('2027-01'), hrKeys.payRuns('MONTHLY'), hrKeys.payRuns('ALL'), hrKeys.payRunDetails('r1'), hrKeys.payRunCheck('r1'), hrKeys.payRunPayments('r1'),
+  hrKeys.paySetup(), hrKeys.paySetup('2027-01'), hrKeys.payRuns('MONTHLY'), hrKeys.payRuns('ALL'), hrKeys.payRunDetails('r1'), hrKeys.payRunCheck('r1'), hrKeys.payRunPayments('r1'), hrKeys.payRunBank('r1'),
   hrKeys.payInputs({ month: '2027-01' }), hrKeys.payInputs({ month: '2027-01', ownerOnly: true }), hrKeys.payInputs({ month: '2027-01', runId: 'r1' }), hrKeys.payOf('e1'), hrKeys.payOf('e1', '2027-01'), hrKeys.payLinesOf('e1'),
   hrKeys.payslipsOf('e1'), hrKeys.payAccounts('e1'), hrKeys.accountsOfPerson('e1'), hrKeys.payCovers({}), hrKeys.payCovers({ month: '2027-01', onlyOpen: true }), hrKeys.payChanges, hrKeys.payChangesCount,
   hrKeys.payAdvances('open'), hrKeys.payAdvances('all'), hrKeys.payAdvanceLimits('e1', '2027-01-04'), hrKeys.payDues, hrKeys.payDueCheck('PF-2027-01', { what: 'MONTH', ownerOnly: false }), hrKeys.payDueCorrections('PF-2027-01'),
@@ -105,6 +105,6 @@ describe('the answers of payroll', () => {
 
   it('of one run are read again together, and not those of another', async () => {
     await queryClient.invalidateQueries({ queryKey: hrKeys.payRun('r1') });
-    expect([hrKeys.payRunDetails('r1'), hrKeys.payRunCheck('r1'), hrKeys.payRunPayments('r1'), hrKeys.payRuns('ALL')].map(isStale)).toEqual([true, true, true, false]);
+    expect([hrKeys.payRunDetails('r1'), hrKeys.payRunCheck('r1'), hrKeys.payRunPayments('r1'), hrKeys.payRunBank('r1'), hrKeys.payRuns('ALL')].map(isStale)).toEqual([true, true, true, true, false]);
   });
 });

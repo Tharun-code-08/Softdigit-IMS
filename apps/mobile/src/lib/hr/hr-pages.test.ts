@@ -3,7 +3,7 @@ import type { HrApprovalKind } from './approval-counts';
 import { checkIn, correction, leave, newPhone, notice, permission } from './approval-fixtures';
 import { agreedRouteFor } from './hr-links';
 import {
-  advancePath, ADVANCES_PATH, awayPage, balancePage, bankPath, CHANGES_PATH, coversPath, duePath, DUES_PATH, isHrPage, linePage, linkedPage, monthPage, openingImportPath, openingPath, PAY_PARTS_PATH, payReportPath, PAYROLL_PATH, paySetupPath,
+  advancePath, ADVANCES_PATH, awayPage, balancePage, bankPath, CHANGES_PATH, coversPath, duePath, DUES_PATH, inputsPage, isHrPage, linePage, linkedPage, monthPage, openingImportPath, openingPath, PAY_PARTS_PATH, payReportPath, PAYROLL_PATH, paySetupPath,
   payslipPath, payslipsPath, reportPage, rosterPage, runPartPath, salaryPath, trialPath, typeRulesPage,
 } from './hr-pages';
 import { leaverRunPath, runPath } from './payroll-format';
@@ -55,6 +55,12 @@ it('what somebody has left, who is away and the rules of a leave type have pages
   expect(typeRulesPage('casual')).toEqual({ pathname: '/hr/leave-type-rules', params: { id: 'casual' } });
   expect(balancePage('e1')).toEqual({ pathname: '/hr/leave-person', params: { person: 'e1' } });
   expect([awayPage('2027-01-04'), awayPage('2027-01-04', 'none')]).toEqual([{ pathname: '/hr/leave-away', params: { date: '2027-01-04' } }, { pathname: '/hr/leave-away', params: { date: '2027-01-04', shop: 'none' } }]);
+});
+
+it('what is typed for a run opens by its id, with the person, the month and the search only where there are some', () => {
+  expect([inputsPage({ id: 'r1' }), inputsPage({ id: 'r1' }, { person: 'e1', of: '2026-12', search: 'asha' }), inputsPage({ id: 'r1' }, { person: 'e1', search: '' })]).toEqual([
+    { pathname: '/hr/payroll-run', params: { id: 'r1', part: 'Inputs' } }, { pathname: '/hr/payroll-run', params: { id: 'r1', part: 'Inputs', person: 'e1', of: '2026-12', search: 'asha' } }, { pathname: '/hr/payroll-run', params: { id: 'r1', part: 'Inputs', person: 'e1' } },
+  ]);
 });
 
 it('every page of payroll has an address of the website, and one that is agreed for this app', () => {

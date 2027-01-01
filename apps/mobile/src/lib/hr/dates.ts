@@ -8,6 +8,12 @@ export const monthName = (month: number) => MONTHS[month - 1];
 /** December 2026 */
 export const formatMonth = (month: string) => `${monthName(Number(month.slice(5, 7)))} ${month.slice(0, 4)}`;
 
+/** "September to November 2026", from the first and the last month. */
+export function monthsText(from: string, to: string): string {
+  if (from.slice(0, 7) === to.slice(0, 7)) return formatMonth(from);
+  return `${from.slice(0, 4) === to.slice(0, 4) ? monthName(Number(from.slice(5, 7))) : formatMonth(from)} to ${formatMonth(to)}`;
+}
+
 /** 23 Dec 2026 */
 export function formatDate(iso: string): string {
   const date = parse(iso);

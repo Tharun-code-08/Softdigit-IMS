@@ -132,11 +132,6 @@ const PAGES: readonly Page[] = [
  * line out, and every link to it opens here. hr-links.test.ts holds this list to the files in app/(app)/hr.
  */
 export const NOT_BUILT: ReadonlySet<string> = new Set([
-  // The runs.
-  '/hr/payroll-run',
-  '/hr/payslip',
-  '/hr/payroll-leaver',
-  '/hr/payroll-trial',
   // The pay of people.
   '/hr/employee-salary',
   '/hr/employee-payslips',

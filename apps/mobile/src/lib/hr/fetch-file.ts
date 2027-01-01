@@ -19,16 +19,18 @@ export type HrFileAsked = {
   body?: object;
   /** With its ending. Left out: the name the server gives it. */
   name?: string;
+  /** Its name when that of the server cannot be read. */
+  otherwise?: string;
 };
 
 /**
  * A file that the HR server makes, as bytes in the memory. It goes through the API client, so a step that asks who it is or
  * for the code works as with every other request, and a refusal has the words of the server.
  */
-export async function fetchHrFile({ path, method, params, body, name }: HrFileAsked): Promise<HrFile> {
+export async function fetchHrFile({ path, method, params, body, name, otherwise }: HrFileAsked): Promise<HrFile> {
   if (!isOnline()) throw new NotSentError(NO_SIGNAL_WORDS);
   const { data, headers } = await api.request<ArrayBuffer>({ url: path, method: method ?? 'GET', params, data: method ? body ?? {} : undefined, responseType: 'arraybuffer', timeout: FILE_MS });
-  return fileOf(name ?? nameInHeader(headers['content-disposition']) ?? 'file', new Uint8Array(data));
+  return fileOf(name ?? nameInHeader(headers['content-disposition']) ?? otherwise ?? 'file', new Uint8Array(data));
 }
 
 /** Everybody or everything that the search and the filters find, not only the rows that a page has loaded so far. */

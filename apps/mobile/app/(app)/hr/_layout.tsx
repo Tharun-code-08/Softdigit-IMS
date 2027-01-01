@@ -66,6 +66,11 @@ export default function HrLayout() {
         <Stack.Screen name="leave-settings" options={{ ...sectionRootOptions, title: 'Leave settings' }} />
         {/* Payroll: the runs. */}
         <Stack.Screen name="payroll" options={{ ...sectionRootOptions, title: 'Payroll' }} />
+        <Stack.Screen name="payroll-run" options={{ ...sectionRootOptions, title: 'Payroll run' }} />
+        <Stack.Screen name="payslip" options={{ ...sectionRootOptions, title: 'Payslip' }} />
+        <Stack.Screen name="payroll-leaver" options={{ ...sectionRootOptions, title: 'Leaver run' }} />
+        <Stack.Screen name="payroll-extra" options={{ ...sectionRootOptions, title: 'Extra run' }} />
+        <Stack.Screen name="payroll-trial" options={{ ...sectionRootOptions, title: 'Try a month' }} />
         {/* Payroll: the pay of people. */}
 
         {/* Payroll: the setup, the dues and the reports. */}

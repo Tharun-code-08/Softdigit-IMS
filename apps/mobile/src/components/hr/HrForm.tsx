@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HrSheet, HrSheetText } from '@/components/hr/HrSheet';
-import { Button, Screen } from '@/components/ui';
+import { Button, KeyboardAvoider, Screen } from '@/components/ui';
 import type { useHrForm } from '@/hooks/use-hr-form';
-import { spacing } from '@/theme';
+import { colors, spacing } from '@/theme';
 
 /** A form of HR as a page or as a window, for hooks/use-hr-form. */
 type Form = Pick<ReturnType<typeof useHrForm>, 'values' | 'problem' | 'changed' | 'unknown' | 'sending' | 'reading' | 'readProblem' | 'reload' | 'close'>;
@@ -54,6 +55,24 @@ export function HrFormPage({ form, label, danger = false, disabled = false, onSa
   );
 }
 
+/** The same inside a page that has its Screen already, such as below the gate of payroll, and for more than one button. `buttons`: left out, the form has nothing to save. */
+export function HrFormArea({ form, buttons, children }: { form: Form; buttons?: ReactNode; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const marks = marksText(form);
+  return (
+    <KeyboardAvoider resetKey={form.values}>
+      <ScrollView contentContainerStyle={[styles.area, { paddingBottom: (buttons ? 0 : insets.bottom) + spacing.xl }]} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      {buttons ? (
+        <View style={[styles.foot, { paddingBottom: insets.bottom + spacing.md }]}>
+          <HrFormProblem form={form} />
+          {marks ? <HrSheetText tone="problem">{marks}</HrSheetText> : null}
+          <View style={styles.buttons}>{buttons}</View>
+        </View>
+      ) : null}
+    </KeyboardAvoider>
+  );
+}
+
 type SheetProps = Props & {
   title: string;
   subtitle?: string;
@@ -89,4 +108,8 @@ export function HrFormSheet({ title, subtitle, form, label, danger = false, disa
 const styles = StyleSheet.create({
   page: { paddingBottom: spacing.xl },
   problem: { gap: spacing.sm },
+  area: { gap: spacing.md },
+  // To both edges of a page with the usual room around it.
+  foot: { gap: spacing.sm, marginHorizontal: -spacing.base, paddingHorizontal: spacing.base, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, backgroundColor: colors.card },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.sm },
 });
