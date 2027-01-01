@@ -1,5 +1,6 @@
 import type { CheckAnswer, Lead } from '@/lib/crm/types';
 import { planProblem, toMoment, type DayTime } from '@/lib/crm/when';
+import { isSame } from '@/lib/kit/form-values';
 
 /** Adding a lead by hand: what is typed, what is wrong with it, and what is sent. The website's AddLeadSheet. */
 
@@ -22,6 +23,9 @@ export type TypedLead = {
   followUp: DayTime;
 };
 export const emptyLead = (followUp: DayTime): TypedLead => ({ phone: '', name: '', need: '', sourceKey: '', organisation: '', email: '', city: '', budget: '', agreed: CONSENT.map(() => false), followUp });
+
+/** Whether leaving would lose something: not while there is only what the form has suggested itself. */
+export const isLeadTyped = (typed: TypedLead, start: TypedLead): boolean => (Object.keys(start) as (keyof TypedLead)[]).some((name) => !isSame(typed[name], start[name]));
 
 /** An amount as it is typed, "1,20,000" or "₹ 1200.50". Null when it is no amount, undefined when nothing was typed. */
 export function amountOf(typed: string): number | null | undefined {

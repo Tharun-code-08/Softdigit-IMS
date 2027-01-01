@@ -8,9 +8,10 @@ export type UnsentChoice = 'keep' | 'delete';
 
 /**
  * `unsent`: queued documents not sent. `unconfirmed`: saves that got no answer. Of the unsent ones,
- * `maybeThere` may already be on the server, and `elsewhere` wait in another of the person's companies.
+ * `maybeThere` may already be on the server, `elsewhere` wait in another of the person's companies, and
+ * `steps` were done in the CRM and are no documents.
  */
-export type HeldWork = { unsent: number; unconfirmed: number; maybeThere?: number; elsewhere?: number };
+export type HeldWork = { unsent: number; unconfirmed: number; maybeThere?: number; elsewhere?: number; steps?: number };
 
 /** What is kept for the convenience of one person: the shop they work in, and whom they have picked lately. It goes as a draft does. */
 const THEIR_OWN = new Set(['form-draft', 'working-shop', 'recent-picks']);
@@ -75,10 +76,13 @@ export function removedAtSignOut(row: QueuedRow, userId: string, choice: UnsentC
   return isTheirs(row, userId) && (row.state === 'done' || choice === 'delete');
 }
 
+/** What the unsent ones are called together: a call or a note of the CRM is no document. */
+export const unsentNoun = ({ steps = 0 }: Pick<HeldWork, 'steps'>): string => (steps > 0 ? 'thing' : 'document');
+
 /** "2 documents not sent yet and 1 save without an answer"; empty when nothing is held. */
-export function heldWords({ unsent, unconfirmed }: HeldWork): string {
+export function heldWords({ unsent, unconfirmed, steps }: HeldWork): string {
   const parts: string[] = [];
-  if (unsent > 0) parts.push(`${unsent} document${unsent === 1 ? '' : 's'} not sent yet`);
+  if (unsent > 0) parts.push(`${unsent} ${unsentNoun({ steps })}${unsent === 1 ? '' : 's'} not sent yet`);
   if (unconfirmed > 0) parts.push(`${unconfirmed} save${unconfirmed === 1 ? '' : 's'} without an answer`);
   return parts.join(' and ');
 }

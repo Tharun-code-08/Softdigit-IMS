@@ -75,7 +75,7 @@ describe('Invitations in the phone app', () => {
   });
 });
 
-describe('documents waiting on the phone', () => {
+describe('what waits on the phone', () => {
   it("are counted by the workspace they were made in, and only this person's", () => {
     const rows = [
       { owner: 'u1:s1', state: 'pending', companyId: 'A' },
@@ -84,7 +84,9 @@ describe('documents waiting on the phone', () => {
       { owner: 'u1:s2', state: 'pending', companyId: 'B' },
       { owner: 'u2:s1', state: 'pending', companyId: 'A' },
       { owner: 'u1:s1', state: 'pending' },
+      // A call or a note of the CRM: it stands under the person and the company.
+      { owner: 'u1:B', state: 'conflict', companyId: 'B' },
     ];
-    expect(waitingByCompany(rows, 'u1')).toEqual({ A: 2, B: 1 });
+    expect(waitingByCompany(rows, 'u1')).toEqual({ A: 2, B: 2 });
   });
 });

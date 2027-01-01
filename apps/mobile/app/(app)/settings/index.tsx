@@ -13,6 +13,7 @@ import { useLockStore } from '@/store/lockStore';
 import { lockActive } from '@/lib/auth/app-lock-rules';
 import { switchWorkspace } from '@/lib/session';
 import { waitingByCompany } from '@/lib/auth/workspace-rules';
+import { crmSteps } from '@/lib/crm/send-steps';
 import { warehouseQueue } from '@/lib/warehouse-queue';
 import { requestSignOut } from '@/components/SignOutSheet';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -38,19 +39,18 @@ export default function SettingsScreen() {
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const hrAlone = worksOnlyForHr(user);
   const workspaces = user?.workspaces ?? [];
-  // Unsent documents stay with their workspace: each one says how many wait there.
+  // What is not sent yet stays with its workspace, documents and what was done in the CRM: each one says how much waits there.
   const [waiting, setWaiting] = useState<Record<string, number>>({});
   useEffect(() => {
     if (!user?.id) return;
-    void warehouseQueue
-      .list()
-      .then((rows) => setWaiting(waitingByCompany(rows, user.id)))
+    void Promise.all([warehouseQueue.list(), crmSteps.list()])
+      .then(([documents, steps]) => setWaiting(waitingByCompany([...documents, ...steps], user.id)))
       .catch(() => undefined);
   }, [user?.id, user?.companyId]);
 
   function handleSwitch(companyId: string, companyName: string) {
     const here = user?.companyId ? (waiting[user.companyId] ?? 0) : 0;
-    const left = here > 0 ? ` ${here} document${here === 1 ? '' : 's'} not sent yet ${here === 1 ? 'waits' : 'wait'} until you come back here.` : '';
+    const left = here > 0 ? ` ${here} not sent yet: ${here === 1 ? 'it waits' : 'they wait'} until you come back here.` : '';
     confirmAlert('Switch workspace', `Open ${companyName}? You will see its products, stock and documents.${left}`, [
       { text: 'Cancel', style: 'cancel' },
       {

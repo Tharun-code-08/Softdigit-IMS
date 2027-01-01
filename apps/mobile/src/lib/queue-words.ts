@@ -64,8 +64,12 @@ export function correctionRoute(row: Pick<OfflineOperation, 'id' | 'path' | 'pay
   return `/goods-receipts/new?${queued}${purchaseOrderId ? `&poId=${encodeURIComponent(purchaseOrderId)}` : ''}`;
 }
 
-/** How many wait here, and in the other companies of this person. */
-export const waitingText = (waiting: number): string =>
-  waiting === 0 ? 'Everything entered on this device for this company has been sent.' : `${waiting} document${waiting === 1 ? '' : 's'} not sent yet.`;
+const counted = (many: number, noun: string): string => `${many} ${noun}${many === 1 ? '' : 's'}`;
+/** How many documents wait here, and how many things that were done in the CRM. */
+export function waitingText(documents: number, steps: number): string {
+  if (documents + steps === 0) return 'Everything entered on this device for this company has been sent.';
+  return `${[documents > 0 ? counted(documents, 'document') : '', steps > 0 ? `${counted(steps, 'thing')} from the CRM` : ''].filter(Boolean).join(' and ')} not sent yet.`;
+}
+/** How many wait in the other companies of this person. */
 export const elsewhereText = (elsewhere: number): string | null =>
   elsewhere === 0 ? null : `${elsewhere} more ${elsewhere === 1 ? 'is' : 'are'} waiting in another company. Switch to it to send ${elsewhere === 1 ? 'it' : 'them'}.`;

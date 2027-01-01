@@ -10,12 +10,14 @@ import { Button, Input, Muted, Screen } from '@/components/ui';
 import { useCheckPerson, useCrmAccess, useCrmSetup } from '@/hooks/use-crm';
 import { useTakeStep } from '@/hooks/use-crm-steps';
 import { useDebounce } from '@/hooks/use-debounce';
+import { askToLeave, useLeaveGuard } from '@/hooks/use-leave-guard';
 import { useScreenOpen } from '@/hooks/use-screen-open';
 import { leadPage } from '@/lib/crm/crm-links';
-import { checkHint, checkOf, CONSENT, emptyLead, knownPerson, leadBody, leadProblems, type LeadProblems, type TypedLead } from '@/lib/crm/lead-form';
+import { checkHint, checkOf, CONSENT, emptyLead, isLeadTyped, knownPerson, leadBody, leadProblems, type LeadProblems, type TypedLead } from '@/lib/crm/lead-form';
 import { isGivenAway, type GivenAway, type LeadDetail } from '@/lib/crm/types';
 import { dayFromToday, plannedFor } from '@/lib/crm/when';
 import { sourcesByHand } from '@/lib/crm/words';
+import { leaveQuestion } from '@/lib/kit/leave-rules';
 import { colors, spacing } from '@/theme';
 
 /** For the list of the company, which gives it to a shop later. Chosen on purpose, so it is another value than "not chosen". */
@@ -27,11 +29,15 @@ export default function NewLeadScreen() {
   const setup = useCrmSetup();
   const step = useTakeStep();
   const screenOpen = useScreenOpen();
-  const [typed, setTyped] = useState<TypedLead>(() => emptyLead(plannedFor(dayFromToday(1))));
+  const [start] = useState<TypedLead>(() => emptyLead(plannedFor(dayFromToday(1))));
+  const [typed, setTyped] = useState(start);
   const [chosenShop, setChosenShop] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [problems, setProblems] = useState<LeadProblems>({});
   const set = (change: Partial<TypedLead>) => setTyped((now) => ({ ...now, ...change }));
+  // While it is being sent the page stays: a lead that is refused then is nowhere but in this form.
+  const question = leaveQuestion({ isTyped: isLeadTyped(typed, start), stage: step.busy ? 'sending' : 'open', keepsDraft: false, keepsSent: false });
+  const letGo = useLeaveGuard(question, () => askToLeave(question, () => undefined));
 
   const chosen = chosenShop ?? access.homeShopId;
   const shopId = chosen === NO_SHOP ? '' : chosen;
@@ -50,7 +56,10 @@ export default function NewLeadScreen() {
     const name = typed.name.trim();
     let made: LeadDetail | GivenAway | undefined;
     const done = await step.take<LeadDetail | GivenAway>({ kind: 'lead', about: name, method: 'post', path: '/crm/leads', body: leadBody(typed, shopId) }, { saved: `${name} was added`, onAnswer: (lead) => { made = lead; } });
-    if (!done || !screenOpen()) return;
+    if (!done) return;
+    // Another page is in front by now. The form stays behind it, and takes the next lead.
+    if (!screenOpen()) return setTyped(start);
+    letGo();
     if (made && !isGivenAway(made)) router.replace(leadPage(made.id) as Href);
     else if (router.canGoBack()) router.back();
     else router.replace('/crm' as Href);

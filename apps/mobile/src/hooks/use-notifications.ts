@@ -33,7 +33,7 @@ function toPage(payload: unknown): NotificationPage {
 export function useNotificationList(unreadOnly: boolean) {
   return useInfiniteQuery({
     queryKey: notificationKeys.list(unreadOnly),
-    subscribed: useInFront(),
+    subscribed: useInFront(notificationKeys.list(unreadOnly)),
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const res = await api.get('/notifications', { params: { page: pageParam, limit: PAGE, ...(unreadOnly ? { isRead: false } : {}) } });

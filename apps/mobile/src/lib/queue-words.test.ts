@@ -43,7 +43,11 @@ describe('a document that waits on this phone', () => {
   });
 
   it('is counted', () => {
-    expect([waitingText(0), waitingText(1)]).toEqual(['Everything entered on this device for this company has been sent.', '1 document not sent yet.']);
+    expect([waitingText(0, 0), waitingText(1, 0), waitingText(3, 0)]).toEqual(['Everything entered on this device for this company has been sent.', '1 document not sent yet.', '3 documents not sent yet.']);
     expect([elsewhereText(0), elsewhereText(2)]).toEqual([null, '2 more are waiting in another company. Switch to it to send them.']);
+  });
+
+  it('is not all that can wait: what was done in the CRM is counted with it', () => {
+    expect([waitingText(0, 1), waitingText(2, 3)]).toEqual(['1 thing from the CRM not sent yet.', '2 documents and 3 things from the CRM not sent yet.']);
   });
 });

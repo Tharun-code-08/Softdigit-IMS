@@ -70,6 +70,31 @@ describe('going on in another shop', () => {
   });
 });
 
+describe('another home shop, given by the office', () => {
+  const moved = { ...user, shopId: 'town', homeShopId: 'town' };
+
+  it('has settings at once for somebody who has chosen no shop, which are read anew', () => {
+    queryClient.setQueryData(mobileConfigKey(user, null), settings(1));
+    const say = vi.fn();
+    const stop = watchChosenShop(say);
+    signIn(moved);
+    expect(settingsOf(null, moved)).toEqual(settings(1));
+    expect(queryClient.getQueryState(mobileConfigKey(moved, null))?.dataUpdatedAt).toBe(0);
+    expect(say).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('lends nothing to somebody else, nor to another company', () => {
+    queryClient.setQueryData(mobileConfigKey(user, null), settings(1));
+    const stop = watchChosenShop(vi.fn());
+    signIn({ ...moved, companyId: 'B' });
+    expect(settingsOf(null, { ...moved, companyId: 'B' })).toBeUndefined();
+    signIn({ ...moved, id: 'u2' });
+    expect(settingsOf(null, { ...moved, id: 'u2' })).toBeUndefined();
+    stop();
+  });
+});
+
 describe('a shop that is taken away', () => {
   const withoutTown = { ...user, shops: [shop('main')] };
 

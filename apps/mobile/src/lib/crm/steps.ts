@@ -6,7 +6,7 @@
  * Like the queue of receipts and issues (lib/offline-queue), without their rules about settings and posting, and a step can
  * be added while another one is on its way. No native imports: tested in steps.test.ts. The app uses lib/crm/send-steps.
  */
-import { describeError } from '@/lib/errors';
+import { describeError, NotSentError } from '@/lib/errors';
 import { sendFate, type QueueStorage } from '@/lib/offline-queue';
 
 export type StepKind = 'lead' | 'call' | 'note' | 'follow-up' | 'follow-up-change' | 'task' | 'task-change';
@@ -121,6 +121,8 @@ export class StepQueue {
           done += 1;
         } catch (error) {
           const fate = sendFate(error);
+          // It never left, and no send before it went without an answer.
+          if (error instanceof NotSentError && !row.unanswered) await this.set(row.id, { unanswered: undefined });
           if (fate === 'stop') return done;
           if (fate === 'wait') continue;
           this.tell(row.id, { refused: error });

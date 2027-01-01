@@ -1,4 +1,5 @@
 import { mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
+import { ownerOf } from '@/lib/auth/session-rules';
 import { queryClient } from '@/lib/query-client';
 import { afterLostShop, type ShopChoice } from '@/lib/working-shop';
 import { keepWorkingShop } from '@/lib/working-shop-storage';
@@ -12,7 +13,7 @@ import { currentChoice } from '@/store/workingShopStore';
  * person stand in for a shop whose own were never read, until they are: also without a signal. They count as the oldest there are, so that they are
  * read anew at once, and that nothing takes them for the settings of this shop meanwhile (`rulesToSaveUnder`, lib/offline-queue).
  */
-function lendSettings(user: AuthUser, choice: ShopChoice): void {
+function lendSettings(user: AuthUser, choice: ShopChoice | null): void {
   const key = mobileConfigKey(user, choice);
   if (queryClient.getQueryData<MobileConfig>(key) !== undefined) return;
   const [kind, person] = key;
@@ -35,7 +36,10 @@ export function moveToShop(user: AuthUser, choice: ShopChoice): void {
   setTimeout(() => void queryClient.invalidateQueries(), DRAWN_MS);
 }
 
-/** Looks now, and whenever the sign-in is renewed, whether the chosen shop is still theirs. `say` gets the words when it is not. Answers how to stop. */
+/**
+ * Looks now, and whenever the sign-in is renewed, whether the chosen shop is still theirs. `say` gets the words when it is not. Somebody who has chosen none goes
+ * along with their home shop: when that is another one, its settings are lent too, so that the page that is open stays. Answers how to stop.
+ */
 export function watchChosenShop(say: (words: string) => void): () => void {
   const look = (user: AuthUser | null) => {
     const lost = afterLostShop(user, currentChoice(user));
@@ -45,6 +49,8 @@ export function watchChosenShop(say: (words: string) => void): () => void {
   };
   look(useAuthStore.getState().user);
   return useAuthStore.subscribe((now, before) => {
-    if (now.user !== before.user) look(now.user);
+    if (now.user === before.user) return;
+    if (now.user && ownerOf(now.user) === ownerOf(before.user)) lendSettings(now.user, currentChoice(now.user));
+    look(now.user);
   });
 }

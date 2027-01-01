@@ -7,6 +7,8 @@ import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
 import { SheetText } from '@/components/kit/Sheet';
 import { showToast } from '@/components/Toast';
 import { Button, Muted, Screen } from '@/components/ui';
+import { useStepsElsewhere, useUnsentSteps } from '@/hooks/use-crm-steps';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useQueuedDocuments } from '@/hooks/use-queued-documents';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useShops } from '@/hooks/use-shops';
@@ -15,15 +17,16 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { useIsOnline } from '@/lib/network';
 import { isUnsent, type OfflineOperation } from '@/lib/offline-queue';
 import { correctionRoute, elsewhereText, inOrder, isReceipt, queuedAbout, queuedAs, queuedProblems, QUEUED_STATUS, queuedTitle, waitingText } from '@/lib/queue-words';
-import { discardQueued, sendQueuedAgain, settleStuck, syncWarehouseQueue } from '@/lib/warehouse-queue';
+import { sendAllThatWaits } from '@/lib/send-waiting';
+import { discardQueued, sendQueuedAgain, settleStuck } from '@/lib/warehouse-queue';
 
-const OFFLINE = 'You are offline. Queued documents will be sent when the connection is back.';
+const OFFLINE = 'You are offline. What waits here is sent when the connection is back.';
 const CONNECT_FIRST = 'An earlier send got no answer, so this may already be on the server. Connect, then try again.';
 const NO_COMPANY = 'Saved by an earlier version for a shop that is not in this company. Open the company it was made in.';
 
 const documentPage = (row: OfflineOperation, id: string) => `${row.path}/${id}` as Href;
 
-/** The receipts and issues that were entered on this phone: what waits, what was refused, and what has been sent. */
+/** The receipts and issues that were entered on this phone: what waits, what was refused, and what has been sent. What was done in the CRM has a page of its own. */
 export default function SyncStatusScreen() {
   const online = useIsOnline();
   const [problem, setProblem] = useState('');
@@ -34,6 +37,11 @@ export default function SyncStatusScreen() {
   // A shop that the person may not act in any more is named too. The server is asked only for that.
   const { data: listed } = useShops({ enabled: online && rows.some(({ shopId }) => !shops.some(({ id }) => id === shopId)) });
   const list = useWholeList(query, rows, ({ id }) => id);
+  const inCrm = useUnsentSteps().data;
+  const steps = inCrm?.length ?? 0;
+  const stepsInOthers = useStepsElsewhere();
+  // Its pages are closed then, also the one with the list.
+  const isCrmClosed = useMobileConfig({ passive: true }).data?.modules?.crm?.usable === false;
 
   /** The words for a failure stand on top, and the row that was tapped can be far below them. */
   function fail(text: string) {
@@ -54,7 +62,7 @@ export default function SyncStatusScreen() {
       setBusy(null);
     }
   }
-  const sync = () => run('sync', syncWarehouseQueue);
+  const sync = () => run('sync', sendAllThatWaits);
 
   /**
    * Before a refused document is changed or deleted: whether the server holds it after all. True when
@@ -115,7 +123,7 @@ export default function SyncStatusScreen() {
     );
   }
 
-  const elsewhere = elsewhereText(query.data?.elsewhere ?? 0);
+  const elsewhere = elsewhereText((query.data?.elsewhere ?? 0) + stepsInOthers);
   return (
     <Screen style={styles.screen}>
       <HeadedList
@@ -127,7 +135,11 @@ export default function SyncStatusScreen() {
         renderItem={renderRow}
         head={
           <>
-            <Words>{waitingText(rows.filter(isUnsent).length)}</Words>
+            {/* Not before both are known: it would say that everything has been sent. */}
+            {query.data && inCrm ? <Words>{waitingText(rows.filter(isUnsent).length, steps)}</Words> : null}
+            {steps === 0 ? null : isCrmClosed ? <Muted>What you did in the CRM waits here until the CRM is open to you again.</Muted> : (
+              <Button label="Show what waits in the CRM" variant="secondary" onPress={() => router.push('/crm/unsent' as Href)} />
+            )}
             {elsewhere ? <Muted>{elsewhere}</Muted> : null}
             {problem ? <SheetText tone="problem">{problem}</SheetText> : null}
             <Button label="Sync now" icon="sync" onPress={() => void sync()} loading={busy === 'sync'} disabled={busy !== null} />

@@ -6,7 +6,7 @@ import { useCrmAccess } from '@/hooks/use-crm';
 import { dealPage, leadCallPage, leadPage } from '@/lib/crm/crm-links';
 import type { Deal, Lead, Setup } from '@/lib/crm/types';
 import { agoText, isOverdue, plainDayText, whenText } from '@/lib/crm/when';
-import { canDial, companyLine, money, stageName, stageTone, statusName, statusTone } from '@/lib/crm/words';
+import { canDial, companyLine, money, shopOfRow, stageName, stageTone, statusName, statusTone } from '@/lib/crm/words';
 import { colors, radius, spacing } from '@/theme';
 
 type Doc = Setup['document'] | undefined;
@@ -25,14 +25,16 @@ export function LeadRow({ lead, doc, when, late, text }: { lead: Lead; doc: Doc;
   const line = when ?? (next ? `Follow up ${whenText(next)}` : `Added ${agoText(lead.createdAt)}`);
   const isLate = late ?? (next !== null && isOverdue(next));
   const need = text ?? lead.need;
+  const shop = shopOfRow(access.shops, lead.shop);
+  const from = [companyLine(lead), shop].filter(Boolean).join(' · ');
   return (
     <View style={styles.card}>
-      <Pressable onPress={() => router.push(leadPage(lead.id) as Href)} style={({ pressed }) => [styles.main, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`${lead.name}, ${statusName(doc, lead.statusKey)}, ${line}`}>
+      <Pressable onPress={() => router.push(leadPage(lead.id) as Href)} style={({ pressed }) => [styles.main, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={[lead.name, statusName(doc, lead.statusKey), line, shop].filter(Boolean).join(', ')}>
         <View style={styles.head}>
           <View style={styles.name}><Words tone="strong">{lead.name}</Words></View>
           <Badge label={statusName(doc, lead.statusKey)} tone={statusTone(lead.statusKind)} />
         </View>
-        {companyLine(lead) ? <Words tone="muted">{companyLine(lead)}</Words> : null}
+        {from ? <Words tone="muted">{from}</Words> : null}
         {need ? <Words>{need.length > 140 ? `${need.slice(0, 140)}…` : need}</Words> : null}
         <Words tone={isLate ? 'late' : 'muted'}>{line}</Words>
       </Pressable>
@@ -42,16 +44,17 @@ export function LeadRow({ lead, doc, when, late, text }: { lead: Lead; doc: Doc;
 }
 
 export function DealRow({ deal, doc }: { deal: Deal; doc: Doc }) {
+  const shop = shopOfRow(useCrmAccess().shops, deal.shop);
   const who = deal.contact.organisation ?? deal.contact.name;
   const facts = [money(deal.value), deal.expectedOn && deal.stageKind === 'OPEN' ? `by ${plainDayText(deal.expectedOn)}` : ''].filter(Boolean).join(' · ');
   return (
-    <Pressable onPress={() => router.push(dealPage(deal.id) as Href)} style={({ pressed }) => [styles.card, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`${deal.title}, ${who}, ${stageName(doc, deal, deal.stageKey)}`}>
+    <Pressable onPress={() => router.push(dealPage(deal.id) as Href)} style={({ pressed }) => [styles.card, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={[deal.title, who, stageName(doc, deal, deal.stageKey), shop].filter(Boolean).join(', ')}>
       <View style={styles.main}>
         <View style={styles.head}>
           <View style={styles.name}><Words tone="strong">{deal.title}</Words></View>
           <Badge label={stageName(doc, deal, deal.stageKey)} tone={stageTone(deal.stageKind)} />
         </View>
-        <Words tone="muted">{[who, deal.owner?.name].filter(Boolean).join(' · ')}</Words>
+        <Words tone="muted">{[who, deal.owner?.name, shop].filter(Boolean).join(' · ')}</Words>
         {facts ? <Words>{facts}</Words> : null}
       </View>
     </Pressable>

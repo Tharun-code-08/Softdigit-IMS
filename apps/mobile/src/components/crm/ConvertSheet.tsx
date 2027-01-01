@@ -6,6 +6,7 @@ import { Button, Input, Muted } from '@/components/ui';
 import { useCrmAction, useCustomerMatches } from '@/hooks/use-crm';
 import type { CustomerMatch, LeadDetail } from '@/lib/crm/types';
 import { describeError, refusalDetails } from '@/lib/errors';
+import { customerKeys } from '@/lib/query-keys';
 
 /** The customers a refusal names: the server found them with the GSTIN, or they were made a moment ago. */
 function customersOf(error: unknown): CustomerMatch[] {
@@ -30,6 +31,7 @@ export function ConvertSheet({ lead, askGstin, onClose }: { lead: LeadDetail; as
     if (wrong) return action.setProblem(wrong);
     const body = known ? { customerId: chosen } : { customerName: name.trim(), ...(gstin.trim() ? { gstin: gstin.trim().toUpperCase() } : {}) };
     const done = await action.run({ path: `/crm/leads/${lead.id}/convert`, body }, {
+      also: [customerKeys.all],
       onDone: () => showToast(`${lead.name} is a customer now`),
       onRefused: (error) => {
         const found = customersOf(error);

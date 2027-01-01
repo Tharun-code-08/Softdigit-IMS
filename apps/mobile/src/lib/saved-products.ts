@@ -1,5 +1,6 @@
 import type { InfiniteData, QueryClient } from '@tanstack/react-query';
 import type { Product, ProductListResult } from '@/hooks/use-products';
+import type { FoundProduct } from '@/lib/persisted-keys';
 
 /**
  * Products already on the device, for searching and scanning while offline.
@@ -18,27 +19,30 @@ export function isNetworkError(err: unknown): boolean {
 /** A list of one shop says nothing about what there is in another one, or in all of them. */
 const withoutStock = ({ stockByShop: _byShop, totalStock: _total, currentStock: _current, ...product }: Product): Product => product;
 
-/** `shopId`: whose stock will be shown, '' for that of all shops. A product that is only known from the list of another shop comes without a figure. */
+/**
+ * `shopId`: whose stock will be shown, '' for that of all shops. A product that is only known from the list of another shop comes without a figure. Of several
+ * answers that know the stock the latest counts.
+ */
 export function savedProducts(client: QueryClient, shopId = ''): Product[] {
-  const byId = new Map<string, Product>();
-  const lists = client
-    .getQueriesData<ProductListResult | InfiniteData<ProductListResult>>({ queryKey: ['products', 'list'] })
-    .map(([key, data]) => {
-      const { shopId: of = '' } = (key[2] ?? {}) as { shopId?: string };
-      // One that was put together here, without an answer, has its figures from the others.
-      const isFromServer = !(data && 'fromSaved' in data && data.fromSaved);
-      return { data, knowsStock: isFromServer && (of === '' || of === shopId) };
-    });
-  for (const { data, knowsStock } of [...lists.filter((list) => list.knowsStock), ...lists.filter((list) => !list.knowsStock)]) {
+  const byId = new Map<string, { product: Product; knowsStock: boolean; at: number }>();
+  for (const { queryKey, state } of client.getQueryCache().findAll({ queryKey: ['products', 'list'] })) {
+    const data = state.data as ProductListResult | InfiniteData<ProductListResult> | undefined;
     if (!data) continue;
+    const { shopId: of = '' } = (queryKey[2] ?? {}) as { shopId?: string };
+    // One that was put together here, without an answer, has its figures from the others.
+    const isFromServer = !('fromSaved' in data && data.fromSaved);
+    const knowsStock = isFromServer && (of === '' || of === shopId);
     const pages = 'pages' in data ? data.pages : [data];
-    for (const page of pages) {
-      for (const product of page?.items ?? []) {
-        if (product?.id && !byId.has(product.id)) byId.set(product.id, knowsStock ? product : withoutStock(product));
-      }
+    for (const row of pages.flatMap((page): FoundProduct[] => page?.items ?? [])) {
+      if (!row?.id) continue;
+      const { readAt, ...product } = row;
+      const at = readAt ?? state.dataUpdatedAt;
+      const before = byId.get(row.id);
+      if (before && (before.knowsStock === knowsStock ? before.at >= at : before.knowsStock)) continue;
+      byId.set(row.id, { product, knowsStock, at });
     }
   }
-  return [...byId.values()];
+  return [...byId.values()].map(({ product, knowsStock }) => (knowsStock ? product : withoutStock(product)));
 }
 
 /** Saved products whose code or description contains `term`. */

@@ -1,4 +1,4 @@
-import type { Blocked, Chat, ChatMessage, ChatRow, MessageStatus, Template } from '@/lib/crm/types';
+import type { Blocked, Chat, ChatCounts, ChatMessage, ChatRow, MessageStatus, Template } from '@/lib/crm/types';
 
 /** The rules of a chat on the phone, in the words of the website (features/crm/inbox). */
 
@@ -30,6 +30,12 @@ export function lastText({ last }: Pick<ChatRow, 'last'>): string {
   const said = last.body.replace(/\s+/g, ' ').trim() || kindText(last.kind);
   return last.direction === 'IN' ? said : last.direction === 'NOTE' ? `Note: ${said}` : `You: ${said}`;
 }
+
+/** Whether the counts of the inbox tell of every new message. An older server does not: a second message in a chat that waits already changes none of them. */
+export const tellsChatNews = (counts: ChatCounts | undefined): boolean => counts?.messagesThisMonth !== undefined;
+/** Whether the chats have changed since the counts were read last. Not the first time: the list is read by itself then. */
+export const hasChatNews = (before: ChatCounts | undefined, now: ChatCounts): boolean =>
+  before !== undefined && (['mine', 'unassigned', 'waiting', 'messagesThisMonth'] as const).some((name) => before[name] !== now[name]);
 
 /** The messages that may go to this person now: approved ones, and offers only when they agreed to offers. */
 export const usableTemplates = (templates: readonly Template[], chat: Pick<Chat, 'permissions'>): Template[] => {

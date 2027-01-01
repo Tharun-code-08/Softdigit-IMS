@@ -58,6 +58,15 @@ describe('saved products', () => {
     expect([stockIn('town')[0][0], stockIn()[0][1]]).toEqual([{ main: 7, town: 2 }, 9]);
   });
 
+  it('takes the latest answer about a product, whichever was there first', () => {
+    const client = new QueryClient();
+    const at = (search: string, totalStock: number, updatedAt: number) => client.setQueryData(['products', 'list', { search }], page([{ ...product('TEA-001', 'Ceylon Tea 500g'), totalStock }]), { updatedAt });
+    at('te', 25, 10);
+    at('tea', 4, 20);
+    at('ceylon', 30, 5);
+    expect(savedProducts(client).map(({ totalStock }) => totalStock)).toEqual([4]);
+  });
+
   it('finds a product by exact code, case-insensitive', () => {
     const client = clientWithSavedLists();
     expect(findSavedProductByCode(client, ' tea-001 ')?.id).toBe('id-TEA-001');

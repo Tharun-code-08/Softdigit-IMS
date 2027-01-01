@@ -218,8 +218,12 @@ async function renewSession(): Promise<string | null> {
   let isOpened = isStillOpen();
   if (isOpened && ownerOf(renewed.user) !== ownerOf(user)) isOpened = await moveToCompany(renewed.user, open, isStillOpen);
   else if (isOpened) {
+    const choice = currentChoice(user);
     open();
-    if (user && hasOtherRights(user, renewed.user)) readAllAnew();
+    // The chosen shop was taken from them, and they have been moved to another one just now (lib/working-shop-move). That reads everything anew itself, once the
+    // pages are drawn for it: at once, the answers about the new shop would be put down under the name of the old one.
+    const isMoved = currentChoice(renewed.user) !== choice;
+    if (!isMoved && user && hasOtherRights(user, renewed.user)) readAllAnew();
   }
   if (!isOpened) throw new Error('This sign-in is not open any more.');
   // A phone that cannot write goes on with it.

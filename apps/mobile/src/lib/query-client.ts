@@ -3,9 +3,10 @@ import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persi
 import type { Persister } from '@tanstack/react-query-persist-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LIST_KEPT_MS, QUERY_STALE_TIME } from '@/lib/constants';
+import { CRM_ON_THE_WAY } from '@/lib/crm/crm-keys';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { openCopy, signCopy } from '@/lib/kept-copy';
-import { KEPT_ON_PHONE } from '@/lib/persisted-keys';
+import { joinSearches, KEPT_ON_PHONE } from '@/lib/persisted-keys';
 import { barcodeKeys, poKeys, supplierKeys } from '@/lib/query-keys';
 import { mayTryAgain, waitBeforeTry } from '@/lib/retry-rule';
 import { forgetTaggedSettings } from '@/lib/settings-tag';
@@ -37,6 +38,7 @@ export const RECORD_KINDS = [
 ] as const;
 // Of two that fit the later one counts.
 for (const kind of RECORD_KINDS) queryClient.setQueryDefaults([kind, 'detail'], { gcTime: RECORD_KEPT_MS });
+for (const queryKey of CRM_ON_THE_WAY) queryClient.setQueryDefaults(queryKey, { gcTime: RECORD_KEPT_MS });
 /** What is written to the phone, and what receiving without a signal lives on besides while the app is open. */
 for (const queryKey of [...KEPT_ON_PHONE.map((kind) => [kind]), poKeys.all, supplierKeys.all, barcodeKeys.all]) queryClient.setQueryDefaults(queryKey, { gcTime: OFFLINE_KEPT_MS });
 
@@ -52,6 +54,8 @@ queryClient.setQueryDefaults(hrKeys.histories, { gcTime: PAY_KEPT_MS });
 const onPhone = createAsyncStoragePersister({
   storage: AsyncStorage,
   key: 'ims-query-cache',
+  // Here, as it is written once a second at most, and handed in at every change.
+  serialize: (copy) => JSON.stringify(joinSearches(copy)),
 });
 
 /**

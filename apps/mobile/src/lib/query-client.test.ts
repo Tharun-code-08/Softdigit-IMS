@@ -10,10 +10,12 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 
+import { crmKeys } from '@/lib/crm/crm-keys';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { filesIn, read } from '@/lib/kit/source-files';
+import { isKeptOnPhone } from '@/lib/persisted-keys';
 import { barcodeKeys, customerKeys, invoiceKeys, poKeys, productKeys, supplierKeys } from '@/lib/query-keys';
-import { OFFLINE_KEPT_MS, queryClient, RECORD_KINDS } from './query-client';
+import { asyncStoragePersister, OFFLINE_KEPT_MS, queryClient, RECORD_KINDS } from './query-client';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -31,6 +33,21 @@ describe('how long an answer stays in the memory', () => {
     expect([invoiceKeys.detail('i1'), customerKeys.detail('c1')].map(keptFor)).toEqual([DAY, DAY]);
   });
 
+  it('is a day for what a salesperson needs on the way, and half an hour for the chats and everything else of the CRM', () => {
+    const keyOf = (name: string): QueryKey => {
+      const key: unknown = crmKeys[name as keyof typeof crmKeys];
+      return typeof key === 'function' ? (key as (...of: string[]) => QueryKey)('x', 'y') : (key as QueryKey);
+    };
+    // Every name of the CRM stands in one of the two, so that nobody adds one without saying how long it stays.
+    const aDay = ['setup', 'myDay', 'leads', 'lead', 'dealsOf', 'deals', 'deal'];
+    const asAList = ['all', 'check', 'customers', 'tasks', 'staff', 'comments', 'chats', 'chatCounts', 'chat', 'quickReplies', 'templates'];
+    expect([...aDay, ...asAList].sort()).toEqual(Object.keys(crmKeys).sort());
+    expect(aDay.filter((name) => keptFor(keyOf(name)) !== DAY)).toEqual([]);
+    expect(asAList.filter((name) => keptFor(keyOf(name)) !== 30 * MINUTE)).toEqual([]);
+    // In the memory only.
+    expect(Object.keys(crmKeys).filter((name) => isKeptOnPhone(keyOf(name)))).toEqual([]);
+  });
+
   it('is a week for what is written to the phone, and for what receiving without a signal needs', () => {
     const keys = [productKeys.list({ search: 'rice' }), productKeys.detail('p1'), ['dashboard', 'summary', ''], ['shops', 'list'], ['storage-locations', 's1'], ['mobile-config', 'u1', null, 'A'], poKeys.list({}), poKeys.detail('o1'), supplierKeys.list({}), barcodeKeys.list({})];
     expect(new Set(keys.map(keptFor))).toEqual(new Set([OFFLINE_KEPT_MS]));
@@ -43,6 +60,14 @@ describe('how long an answer stays in the memory', () => {
     queryClient.clear();
     hydrate(queryClient, copy);
     expect(queryClient.getQueryCache().find({ queryKey: productKeys.detail('p1') })?.gcTime).toBe(OFFLINE_KEPT_MS);
+  });
+
+  it('is written without the searches, and with what they have found', async () => {
+    queryClient.setQueryData(productKeys.list({ search: 'ric', limit: 15 }), { items: [{ id: 'p1', productCode: 'RICE-25' }] });
+    await asyncStoragePersister.persistClient({ timestamp: 1, buster: '', clientState: dehydrate(queryClient) });
+    const written = h.stored.get('ims-query-cache');
+    expect(written).toContain('RICE-25');
+    expect(written).not.toContain('"search"');
   });
 
   it('is minutes for HR, and one for pay', () => {

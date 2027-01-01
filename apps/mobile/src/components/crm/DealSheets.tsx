@@ -11,6 +11,7 @@ import { amountOf } from '@/lib/crm/lead-form';
 import type { Deal, DealDetail, LeadDetail, Setup } from '@/lib/crm/types';
 import { plainDayText } from '@/lib/crm/when';
 import { stagesOf } from '@/lib/crm/words';
+import { approvalKeys } from '@/lib/query-keys';
 
 /** The windows of a deal: another stage, why it was lost, and what it is about. Moving needs the server there and then: it knows what a stage asks for. */
 
@@ -18,7 +19,7 @@ type Action = ReturnType<typeof useCrmAction>;
 
 /** Moves the deal and says what came of it: a stage that somebody has to approve keeps it where it is. */
 export const moveDeal = (action: Action, deal: Pick<Deal, 'id'>, to: { stageKey: string; lostReason?: string; lostNote?: string }, onRefused?: (error: unknown) => void) =>
-  action.run<DealDetail>({ path: `/crm/deals/${deal.id}/stage`, body: to }, { onDone: (now) => showToast(now?.approval?.stageKey === to.stageKey ? 'Sent for approval' : 'Deal moved'), onRefused });
+  action.run<DealDetail>({ path: `/crm/deals/${deal.id}/stage`, body: to }, { onDone: (now) => showToast(now?.approval?.stageKey === to.stageKey ? 'Sent for approval' : 'Deal moved'), onRefused, also: [approvalKeys.all] });
 
 /** Every stage of the deal. `to`: chosen already, such as by "Lost". */
 export function StageSheet({ deal, doc, to, onClose }: { deal: Deal; doc: Setup['document'] | undefined; to?: string; onClose: () => void }) {

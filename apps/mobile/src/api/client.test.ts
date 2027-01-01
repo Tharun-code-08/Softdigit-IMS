@@ -294,6 +294,41 @@ describe('the shop that somebody works in', () => {
   });
 });
 
+describe('a renewal that changes what they may do', () => {
+  const shop = (id: string) => ({ id, shopNumber: id, shopName: id });
+  const keeper: AuthUser = { ...user, companyId: 'A', shopId: 'main', homeShopId: 'main', shops: [shop('main'), shop('town')] };
+  const renewAs = async (now: AuthUser) => {
+    serve(() => ({ status: 200, data: { ...refreshed, user: now } }));
+    await refreshSessionOnce();
+  };
+  beforeEach(() => {
+    mocks.readAllAnew.mockClear();
+    useWorkingShopStore.getState().clear();
+    useAuthStore.getState().setSession('old-access', 'old-refresh', keeper);
+    useWorkingShopStore.getState().set(choiceOwner(keeper), { shopId: 'town', across: false });
+  });
+
+  it('has everything read again, and one that changes nothing does not', async () => {
+    await renewAs({ ...keeper, name: 'Another name' });
+    expect(mocks.readAllAnew).not.toHaveBeenCalled();
+    await renewAs({ ...keeper, permissions: ['product:write'] });
+    expect(mocks.readAllAnew).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves it to the move when the chosen shop is taken away, and does it itself when nobody moves them', async () => {
+    const withoutTown = { ...keeper, shops: [shop('main')] };
+    // As lib/working-shop-move does while the pages are there.
+    const stop = useAuthStore.subscribe(() => useWorkingShopStore.getState().set(choiceOwner(keeper), { shopId: 'main', across: false }));
+    await renewAs(withoutTown);
+    stop();
+    expect(mocks.readAllAnew).not.toHaveBeenCalled();
+    useAuthStore.getState().setSession('old-access', 'old-refresh', keeper);
+    useWorkingShopStore.getState().set(choiceOwner(keeper), { shopId: 'town', across: false });
+    await renewAs(withoutTown);
+    expect(mocks.readAllAnew).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('phone-app identity and account states', () => {
   beforeEach(() => {
     useAccessStore.setState({ readOnlySince: null, signedOutReason: null });

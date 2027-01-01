@@ -117,6 +117,16 @@ describe('the CRM inbox (e2e)', () => {
       expect(chat).toMatchObject({ name: 'Ravi Kumar', phone: `+${from}`, blocked: null, owner: { id: priya.id }, lead: { id: leads[0].id } });
     });
 
+    it('tells in the counts of another message in a chat that waits already', async () => {
+      if (!E2E_DB_ENABLED) return;
+      const from = somebody();
+      const counts = () => crm.call(crm.owner.token, 'get', '/crm/inbox/summary', 200);
+      await writes(from, 'Do you have chairs?');
+      const before = await counts();
+      await writes(from, 'Twenty of them');
+      expect(await counts()).toEqual({ ...before, messagesThisMonth: before.messagesThisMonth + 1 });
+    });
+
     it('loses nothing when the work fails: the sweep takes it up', async () => {
       if (!E2E_DB_ENABLED) return;
       const from = somebody();

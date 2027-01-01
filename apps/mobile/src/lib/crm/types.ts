@@ -159,6 +159,8 @@ export type ChatRow = {
   lead: { id: string; need: string } | null;
   last: { direction: 'IN' | 'OUT' | 'NOTE'; kind: string; body: string } | null;
 };
+/** `messagesThisMonth`: everything that was written in the chats, by either side. An older server does not say it. */
+export type ChatCounts = { mine: number; unassigned: number; waiting: number; messagesThisMonth?: number };
 export type MessageStatus = 'RECEIVED' | 'SENDING' | 'SENT' | 'DELIVERED' | 'READ' | 'FAILED' | 'UNKNOWN';
 export type ChatMessage = {
   id: string;
