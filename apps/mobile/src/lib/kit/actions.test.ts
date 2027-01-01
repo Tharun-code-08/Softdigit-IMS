@@ -19,7 +19,7 @@ import { STOCK_COUNT_ACTIONS } from './actions/stock-count';
 import { STOCK_TRANSFER_ACTIONS } from './actions/stock-transfer';
 import { STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
 import { SUPPLIER_ACTIONS } from './actions/supplier';
-import { SUPPLIER_BILL_ACTIONS, voidHint } from './actions/supplier-bill';
+import { SUPPLIER_BILL_ACTIONS, voidHint as supplierBillHint } from './actions/supplier-bill';
 import { SUPPLIER_PAYMENT_ACTIONS, supplierPaymentHint } from './actions/supplier-payment';
 import { SUPPLIER_RETURN_ACTIONS } from './actions/supplier-return';
 import { filesIn } from './source-files';
@@ -336,9 +336,9 @@ describe('other documents', () => {
 
   it('a supplier bill that cannot be voided says what comes first, to whoever could do it', () => {
     const paid = { id: 'b1', billNumber: 'SB-1', status: 'PAID', toPay: 0, paidValue: 10, debitedValue: 0 };
-    expect(voidHint(paid, person())).toMatch(/reverse its payment/);
-    expect(voidHint({ ...paid, status: 'ISSUED', paidValue: 0, debitedValue: 3 }, person())).toMatch(/went back/);
-    expect([voidHint({ ...paid, status: 'ISSUED', paidValue: 0 }, person()), voidHint({ ...paid, status: 'VOID' }, person()), voidHint(paid, withRights()), voidHint(paid, person({ isReadOnly: true }))]).toEqual([null, null, null, null]);
+    expect(supplierBillHint(paid, person())).toMatch(/reverse its payment/);
+    expect(supplierBillHint({ ...paid, status: 'ISSUED', paidValue: 0, debitedValue: 3 }, person())).toMatch(/went back/);
+    expect([supplierBillHint({ ...paid, status: 'ISSUED', paidValue: 0 }, person()), supplierBillHint({ ...paid, status: 'VOID' }, person()), supplierBillHint(paid, withRights()), supplierBillHint(paid, person({ isReadOnly: true }))]).toEqual([null, null, null, null]);
   });
 
   it('a customer is billed, ordered for and quoted to while in use', () => {

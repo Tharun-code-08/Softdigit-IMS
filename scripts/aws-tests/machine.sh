@@ -214,7 +214,9 @@ job shellcheck "$CODE" /jobs/none.env "find scripts -name '*.sh' -print0 | xargs
 pids+=($!)
 job lint "$CODE" /jobs/none.env 'npm run lint' &
 pids+=($!)
-job mobile "$CODE" /jobs/none.env 'npm run test --workspace=mobile && npm run typecheck --workspace=mobile && npm run check:bundle --workspace=mobile' &
+# All three, whatever the first ones find: one run then shows everything there is to repair.
+# shellcheck disable=SC2016 # the variables belong to the job
+job mobile "$CODE" /jobs/none.env 'failed=0; for step in test typecheck check:bundle; do npm run "$step" --workspace=mobile || failed=1; done; exit $failed' &
 pids+=($!)
 # With the memory GitHub's build step has: the API's type check no longer fits in Node's own limit.
 job build "$CODE" /jobs/none.env 'NODE_OPTIONS=--max-old-space-size=6144 npm run build'
