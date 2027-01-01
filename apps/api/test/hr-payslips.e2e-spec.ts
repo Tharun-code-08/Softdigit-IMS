@@ -153,6 +153,23 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(downloaded.map(({ employeeId }) => employeeId)).toEqual([asha.employeeId]);
   });
 
+  it('in one file have a name that says whether pay stands in it that only the Owner sees', async () => {
+    const withFiles = async (more?: Partial<Prisma.PayrollRunUncheckedCreateInput>) => {
+      const made = await approved(more);
+      await service().release(made.owner, made.run.id);
+      for (const { id } of await versionsOf(made.run.id)) await fileFor(id, made.companyId);
+      return made;
+    };
+    const nameFor = async (user: RequestUser, runId: string) => (await service().all(user, runId)).name;
+    const { run, asha, owner, hr } = await withFiles();
+    expect([await nameFor(owner, run.id), await nameFor(hr, run.id)]).toEqual(['payslips-2027-01.zip', 'payslips-2027-01.zip']);
+    // That of HR leaves her out.
+    await prisma.employee.update({ where: { id: asha.employeeId }, data: { payHiddenAt: new Date() } });
+    expect([await nameFor(owner, run.id), await nameFor(hr, run.id)]).toEqual(['payslips-2027-01-with-hidden-pay.zip', 'payslips-2027-01.zip']);
+    const own = await withFiles({ ownerOnly: true });
+    expect(await nameFor(own.owner, own.run.id)).toBe('payslips-2027-01-own.zip');
+  });
+
   it('go by email only to the address that was confirmed, and the text has no amount', async () => {
     const { companyId, run, asha, bala, owner } = await approved();
     await service().release(owner, run.id);

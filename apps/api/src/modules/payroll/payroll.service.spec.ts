@@ -209,6 +209,19 @@ describe('payroll runs', () => {
     await expect(svc.approve(user, 'run-9', { expectedNetTotal: '6400' })).rejects.toEqual(code('RUN_STATUS_CHANGED'));
   });
 
+  it('approves a run for which something changed since its review only when the approver says that they know it', async () => {
+    const { svc, user, run, tx } = setup({ status: 'REVIEW' });
+    tx.employeeSalaryStructureLine.findMany.mockResolvedValue([payLine('e1', 'basic', '7500'), payLine('e1', 'pf', '600', 'DEDUCTION')]);
+    const refused = svc.approve(user, 'run-9', { expectedNetTotal: '6400' });
+    await expect(refused).rejects.toEqual(code('CHANGED_SINCE_REVIEW'));
+    await expect(refused).rejects.toThrow(/send the run back to draft and build the payslips again/);
+    expect(run.status).toBe('REVIEW');
+    expect(tx.hrHistory.create).not.toHaveBeenCalled();
+    await svc.approve(user, 'run-9', { expectedNetTotal: '6400', knowsOutOfDate: true });
+    expect(run.status).toBe('APPROVED');
+    expect(tx.hrHistory.create.mock.calls[0][0].data.changes).toContainEqual({ field: 'outOfDate', to: 'true' });
+  });
+
   it('loses the race when the status changes between the read and the save', async () => {
     const { svc, tx, user } = setup({ status: 'REVIEW' });
     tx.payrollRun.updateMany.mockResolvedValueOnce({ count: 0 });

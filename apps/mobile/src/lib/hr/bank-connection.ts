@@ -23,7 +23,7 @@ export const BANK_WORDS = {
   isOn: 'Pay salaries through this connection',
   saved: 'Saved. Test the connection before you pay.',
 } as const;
-/** Words of this app alone. */
+/** While a window about it is open. */
 export const BANK_NOTES = {
   changed: 'The bank connection is another one than when you opened this window. Close it and look at the connection again.',
   /** After a lost answer, beside the one above. */

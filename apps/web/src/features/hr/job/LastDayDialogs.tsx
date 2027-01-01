@@ -14,8 +14,9 @@ import { Button } from '../ui/basics';
 import { CancelButton, Modal } from '../ui/dialogs';
 import { DateField, SelectField, TextArea } from '../ui/fields';
 import { leaverDraftText } from './leaver-draft';
-import { firstOpenDay, isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, LEAVING_KINDS } from './job-text';
+import { isOpenDay, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, LEAVING_KINDS } from './job-text';
 import { useJobWindow, WhatHappens } from './job-window';
+import { useFirstDay } from './use-first-day';
 
 export type Person = Pick<Employee, 'id' | 'name' | 'status' | 'isActive' | 'dateOfBirth'>;
 type DialogProps = { person: Person; today: string; job: EmployeeJob; onClose: () => void };
@@ -36,6 +37,7 @@ export function LastDayDialog({ person, today, job: openedWith, onClose }: Dialo
   const known = useWhatIsKnown(person, today);
   const { job, errors, show, clear, refused, banner } = useJobWindow(person.id, openedWith, ['day', 'kind', 'reason']);
   const old = job.lastDay;
+  const firstDay = useFirstDay(today);
   // Only what was typed is kept, so that "Reload" brings in what somebody else has saved.
   const [typedDay, setDay] = useState<string>();
   const [typedKind, setKind] = useState<LeavingKind>();
@@ -44,11 +46,11 @@ export function LastDayDialog({ person, today, job: openedWith, onClose }: Dialo
   const [reason, setReason] = useState('');
   const needsReason = Boolean(old) || kind === 'OTHER' || kind === 'DISMISSED';
   // The day that is saved already may always be confirmed. While a year is typed, the browser gives days such as in the year 2.
-  const isPossible = isOpenDay(day, today) || day === old?.day;
+  const isPossible = isOpenDay(day, { firstDay, today }) || day === old?.day;
 
   async function submit() {
     const fields = {
-      ...(!day ? { day: 'Choose the last working day.' } : day < firstOpenDay(today) && day !== old?.day && { day: `Choose ${formatDay(firstOpenDay(today))} or later.` }),
+      ...(!day ? { day: 'Choose the last working day.' } : day < firstDay && day !== old?.day && { day: `Choose ${formatDay(firstDay)} or later.` }),
       ...(!kind && { kind: 'Choose how the job ends.' }),
       ...(needsReason && !reason.trim() && { reason: old ? 'Write why it changes.' : 'Write what happened.' }),
     };

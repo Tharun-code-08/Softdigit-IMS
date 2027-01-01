@@ -94,6 +94,9 @@ export const percentText = (percent: string, of: string | null | undefined) => `
 export const monthOf = (run: Pick<PayrollRun, 'periodYear' | 'periodMonth'>) => `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
 /** What tells the files of a month apart: nothing for the monthly run. */
 export const kindInName = ({ id, type }: { id: string; type?: RunType }) => (!type || type === 'MONTHLY' ? '' : `-${type.toLowerCase()}-${id.slice(0, 4)}`);
+/** Of a file with everybody of a run: which run it is, and whether pay stands in it that only the Owner sees. Not each file of a month is for others. */
+export const markInName = (run: Parameters<typeof kindInName>[0] & { ownerOnly?: boolean; hiddenSinceCount?: number }, isOwner: boolean) =>
+  `${kindInName(run)}${run.ownerOnly ? '-own' : isOwner && run.hiddenSinceCount ? '-with-hidden-pay' : ''}`;
 /** A month like "2026-12", as the server names the period of a run. */
 export const periodOf = (month: string) => ({ periodYear: Number(month.slice(0, 4)), periodMonth: Number(month.slice(5, 7)) });
 /** A month in the address is the monthly run of HR. Every other run has its id there. */

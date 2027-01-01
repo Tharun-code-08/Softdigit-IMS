@@ -23,7 +23,10 @@ const MOST_MONTHS = 12;
 const ZERO = new Prisma.Decimal(0);
 const APPROVED = { status: { in: ['APPROVED', 'PAID'] } } satisfies Prisma.PayrollRunWhereInput;
 type Answer<T> = { data: T; meta: PayReportAboutDto };
-type Read = { companyId: string; slips: ReportSlip[]; inOwnersRun: number; adminCharge: Prisma.Decimal | null };
+/** `isHidden`: nobody but the Owner sees this payslip. */
+type Read = { companyId: string; slips: ReportSlip[]; inOwnersRun: number; adminCharge: Prisma.Decimal | null; isHidden: (slip: ReportSlip) => boolean };
+/** Nobody else is told of it: what they do not see is counted in `inOwnersRun`. */
+const aboutOf = ({ role }: RequestUser, { inOwnersRun, isHidden }: Read, slips: readonly ReportSlip[]): PayReportAboutDto => ({ inOwnersRun, ...(role === RoleName.OWNER && { holdsHidden: slips.some(isHidden) }) });
 
 /** Every month from the first to the last one. */
 function monthsOf({ from, to }: Pick<PayReportDto, 'from' | 'to'>): PayMonth[] {
@@ -51,21 +54,23 @@ export class PayReportsService {
   ) {}
 
   async register(user: RequestUser, asked: PayReportDto): Promise<Answer<Register>> {
-    const { slips, inOwnersRun } = await this.read(user, asked);
-    return { data: registerOf(slips), meta: { inOwnersRun } };
+    const read = await this.read(user, asked);
+    return { data: registerOf(read.slips), meta: aboutOf(user, read, read.slips) };
   }
 
   async costs(user: RequestUser, asked: PayReportDto): Promise<Answer<Costs>> {
-    const { slips, inOwnersRun, adminCharge } = await this.read(user, asked);
-    return { data: costsOf(slips, adminCharge), meta: { inOwnersRun } };
+    const read = await this.read(user, asked);
+    return { data: costsOf(read.slips, read.adminCharge), meta: aboutOf(user, read, read.slips) };
   }
 
   /** The lines in the history and the log come first: without them, no file. */
   async file(user: RequestUser, report: PayReport, { format, search: typed, ...asked }: PayReportFileDto): Promise<TableFile> {
     const search = report === 'salary-register' ? (typed?.trim() ?? '') : '';
-    const { companyId, slips, adminCharge, inOwnersRun } = await this.read(user, asked);
-    const shown = slips.filter((slip) => isSearched(slip, search));
-    const table: Table = report === 'salary-register' ? registerTable(registerOf(shown), { inOwnersRun }) : costsTable(costsOf(shown, adminCharge), { inOwnersRun });
+    const read = await this.read(user, asked);
+    const { companyId, adminCharge } = read;
+    const shown = read.slips.filter((slip) => isSearched(slip, search));
+    const about = aboutOf(user, read, shown);
+    const table: Table = report === 'salary-register' ? registerTable(registerOf(shown), about) : costsTable(costsOf(shown, adminCharge), about);
     // The page is only for a PDF, which is not offered.
     const content = await contentOf(table, format, PAY_TITLES[report], async () => '');
     const period = asked.from === asked.to ? asked.from : `${asked.from} to ${asked.to}`;
@@ -88,10 +93,10 @@ export class PayReportsService {
       this.prisma.payslip.findMany({
         where: { AND: [inMonths, seenPayslips(user)] },
         select: {
-          id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true, run: { select: { type: true, method: true } },
+          id: true, employeeId: true, forYear: true, forMonth: true, gross: true, deductions: true, net: true, printed: true, run: { select: { type: true, method: true, ownerOnly: true } },
           lines: { select: { name: true, type: true, kind: true, amount: true, detail: true }, orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { name: 'asc' }] },
           statutory: { select: { pfEmployer: true, pension: true, insurance: true, esiEmployer: true, welfareEmployer: true } },
-          employee: { select: { name: true, employeeCode: true, joiningDate: true, exitDate: true, shopId: true, homeShops: { select: { validFrom: true, shopId: true } } } },
+          employee: { select: { name: true, employeeCode: true, joiningDate: true, exitDate: true, payHiddenAt: true, shopId: true, homeShops: { select: { validFrom: true, shopId: true } } } },
         },
       }),
       isOwner ? [] : this.prisma.payslip.findMany({ where: { AND: [inMonths, ownersPayslips] }, select: { employeeId: true }, distinct: ['employeeId'] }),
@@ -123,12 +128,15 @@ export class PayReportsService {
       };
     });
     slips.sort((a, b) => a.month.localeCompare(b.month) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+    // As ownersPayslips says it in the database.
+    const hidden = new Set(payslips.filter(({ run, employee }) => run.ownerOnly || employee.payHiddenAt !== null).map(({ id }) => id));
     // The older payroll knows no admin charge.
     const charged = runs.filter(({ method }) => method === 'FULL');
     return {
       companyId, inOwnersRun: owners.length, slips: slips.filter(({ shop }) => !shopId || (shopId === NO_SHOP ? !shop : shop?.id === shopId)),
       // It is for the whole company, and from it anybody could work out the wages of the people who are left out.
       adminCharge: owners.length || shopId || !charged.length ? null : charged.reduce((all, { pfAdmin }) => all.plus(pfAdmin), ZERO),
+      isHidden: ({ id }) => hidden.has(id),
     };
   }
 }

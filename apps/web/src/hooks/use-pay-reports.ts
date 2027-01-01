@@ -28,8 +28,9 @@ export type Register = {
 export type ShopCost = { shop: Shop; people: number; gross: string; /** Pay of earlier months that was too much. An older server leaves it out. */ takenBack?: string; pf: string | null; pension: string | null; insurance: string | null; esi: string | null; welfareFund: string | null; total: string };
 /** `adminCharge`: null when it would tell the pay of somebody hidden, for one shop alone, and when only the older payroll paid these months. */
 export type Costs = { rows: ShopCost[]; withoutCompanyPart: number; adminCharge: string | null; total: string };
-/** `inOwnersRun`: people who are left out. Always 0 for the Owner. */
-type Answer<T> = { report: T; inOwnersRun: number };
+/** `inOwnersRun`: people who are left out. Always 0 for the Owner. `holdsHidden`: only for the Owner, whether pay is in it that nobody else sees. An older server leaves it out. */
+type About = { inOwnersRun: number; holdsHidden?: boolean };
+type Answer<T> = { report: T } & About;
 
 /** Under "payroll", so that a run that is approved or sent back reads it again. Needs `payroll:read` and the switch `hr-payroll`. */
 const useReport = <T>(name: PayReport, asked: PayReportAsked) =>
@@ -37,7 +38,8 @@ const useReport = <T>(name: PayReport, asked: PayReportAsked) =>
     queryKey: ['payroll', 'report', name, asked.from, asked.to, asked.shopId ?? ''],
     queryFn: async (): Promise<Answer<T>> => {
       const res = await api.get(`/payroll/reports/${name}`, { params: asked });
-      return { report: apiData(res) as T, inOwnersRun: (res.data.meta as { inOwnersRun: number }).inOwnersRun };
+      const { inOwnersRun, holdsHidden } = res.data.meta as About;
+      return { report: apiData(res) as T, inOwnersRun, holdsHidden };
     },
   });
 export const useSalaryRegister = (asked: PayReportAsked) => useReport<Register>('salary-register', asked);

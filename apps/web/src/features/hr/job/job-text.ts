@@ -1,4 +1,5 @@
 import type { EmployeeJob, JobFacts, JobField, LeavingKind, LegalGroup } from '@/hooks/use-employee-job';
+import type { ClosingMonth } from '@/hooks/use-hr-months';
 import type { ListedRun } from '@/hooks/use-payroll';
 import type { StaffLoginState } from '@/hooks/use-staff-logins';
 import { getApiErrorCode } from '@/lib/api-error';
@@ -50,9 +51,13 @@ export function under18Text(dateOfBirth: string | null | undefined, day: string,
   return `This person is under 18 on ${formatDay(day)}.${hrMarks ? ' HR always marks their days until the 18th birthday.' : ''}`;
 }
 
-/** Days HR may choose: from the first day of last month to one year ahead. */
+/** The first day of last month, back to which days can always change while their month is open. */
 export const firstOpenDay = (today: string) => `${addMonths(today.slice(0, 7), -1)}-01`;
-export const isOpenDay = (day: string, today: string) => day >= firstOpenDay(today) && day <= `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
+/** The first day that can still change: that one, or the first day of an older month that waits to be closed. `months`: none where nobody closes them. */
+export const firstDayToChange = (today: string, months: readonly Pick<ClosingMonth, 'month' | 'status'>[] = []): string =>
+  months.reduce((first, { month, status }) => (status === 'OPEN' && `${month}-01` < first ? `${month}-01` : first), firstOpenDay(today));
+/** Days HR may choose: from the first one that can still change (`useFirstDay`) to one year ahead. */
+export const isOpenDay = (day: string, { firstDay, today }: { firstDay: string; today: string }) => day >= firstDay && day <= `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
 
 /** "October 2026", "October 2026 and November 2026" */
 export const inOneLine = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]);

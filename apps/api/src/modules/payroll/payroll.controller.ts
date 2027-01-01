@@ -189,6 +189,7 @@ export class PayrollController {
   @RequireHrCode()
   @Post('runs/:id/approve')
   @ApiOperation({ summary: 'Sign a reviewed run off, naming the net total and the review that were shown' })
+  @ApiResponse({ status: 409, description: 'RUN_STATUS_CHANGED. RUN_TOTAL_CHANGED: another total or another review than the page showed. CHANGED_SINCE_REVIEW: the run is out of date, and the request does not say that the approver knows it. BOOKS_SHOW_PAY: as with knowsBooks. LAST_DAY_CHANGED, LEAVE_CHANGED: of a leaver run, which has to go back to draft.' })
   approve(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto: ApproveRunDto) {
     return this.payroll.approve(user, id, dto);
   }

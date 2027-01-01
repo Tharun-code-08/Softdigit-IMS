@@ -40,7 +40,7 @@ const Gone = () => (
 export function HrOwedEntry({ id }: { id: string }) {
   const { query, entry, isMissing, isGone } = useOwedEntry(id);
   const { isOwner, changes, readOnly, isOwn } = usePayRights();
-  // What is taken does not say how far its run is. Without the list it is said as before.
+  // For an older server: what is taken does not say there how far its run is. Without the list it is said as before.
   const runs = useHrRuns('ALL').data ?? [];
   const sender = useHrSender(PAYROLL_CHANGES);
   const tries = useSentTries();

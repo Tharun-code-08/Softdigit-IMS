@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  COST_COLUMNS, costAbout, costId, costLines, leftOutText, MOST_PAY_MONTHS, olderPayrollText, PAY_REPORT_WORDS, PAY_REPORTS, payPeriodIn, payPeriodProblem, payPeriodText, payReportFile, registerAbout, registerColumns, registerLines, reportMonths,
+  COST_COLUMNS, costAbout, costId, costLines, holdsHiddenText, leftOutText, MOST_PAY_MONTHS, olderPayrollText, ownersFileText, PAY_REPORT_WORDS, PAY_REPORTS, payPeriodIn, payPeriodProblem, payPeriodText, payReportFile, registerAbout, registerColumns, registerLines, reportMonths,
   shopOf,
 } from './pay-report-text';
 import type { Register, RegisterRow, ShopCost } from './pay-report-types';
@@ -16,9 +16,9 @@ const cost = (name: string | null, more: Partial<ShopCost> = {}): ShopCost => ({
 
 it('the reports about pay have the words of the website', () => {
   const page = website('features/hr/reports/PayReportPage.tsx');
-  const { nothing, homeShop, leftOut, exportFailed, totals, adminCharge, cost: costs } = PAY_REPORT_WORDS;
+  const { nothing, homeShop, leftOut, holdsHidden, exportFailed, totals, adminCharge, cost: costs } = PAY_REPORT_WORDS;
   const words = [
-    nothing.title, nothing.body, homeShop, leftOut, exportFailed, ...[...Object.values(totals), adminCharge, costs].flatMap(({ label, caption }) => [`title="${label}"`, `caption="${caption}"`]),
+    nothing.title, nothing.body, homeShop, leftOut, holdsHidden.title, holdsHidden.body, exportFailed, ...[...Object.values(totals), adminCharge, costs].flatMap(({ label, caption }) => [`title="${label}"`, `caption="${caption}"`]),
     payPeriodProblem({ from: '2027-02', to: '2027-01' }) ?? '-', 'Choose at most ${MOST_PAY_MONTHS} months.', ...[1, 2].map((count) => (olderPayrollText(count) ?? '-').slice(2)).flatMap((text) => [text.split(' of ')[0], text.slice(text.indexOf(' of '))]),
     ...costLines(cost('A', { takenBack: '1.00' }), [cost('A', { takenBack: '1.00' })]).map(({ label }) => `header: '${label}'`), ...COST_COLUMNS.map(({ label }) => `header: '${label}'`), `'${shopOf({ shop: null })}'`,
   ];
@@ -26,6 +26,12 @@ it('the reports about pay have the words of the website', () => {
   const text = website('features/hr/reports/pay-report-text.ts');
   for (const { title, subtitle } of Object.values(PAY_REPORTS)) expect(text).toContain(`{ title: '${title}', subtitle: '${subtitle}'`);
   expect(website('hooks/use-pay-reports.ts')).toContain(`MOST_PAY_MONTHS = ${MOST_PAY_MONTHS};`);
+});
+
+it('tells the Owner of pay that nobody else sees, and says "if" only with a server that does not know', () => {
+  const said = 'Pay that only you see is in this report. It is in the file too. Nobody else gets it in theirs.';
+  expect([true, false, undefined].map((holdsHidden) => holdsHiddenText({ holdsHidden }))).toEqual([said, null, null]);
+  expect([true, false, undefined].map((holdsHidden) => ownersFileText({ holdsHidden }))).toEqual([said, null, 'If you hid the pay of somebody in these months, it is in this file too. Nobody else gets it in theirs.']);
 });
 
 describe('the months', () => {

@@ -131,6 +131,7 @@ describe('Month close', () => {
     expect(await screen.findByText('Nothing is open')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close the month' }));
     const box = await window_('Close December 2026?');
+    expect(box.getByText('Where the days for the pay come from attendance, payroll takes them from the closed month. Where they are typed, type them as before.')).toBeTruthy();
     press(box, 'Close the month');
     expect(await box.findByText('Try again.')).toBeTruthy();
     press(box, 'Close the month');
