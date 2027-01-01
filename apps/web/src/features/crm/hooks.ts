@@ -80,10 +80,10 @@ export function useDashboard(enabled = true) {
   return useQuery({ queryKey: key('dashboard'), queryFn: () => get<Dashboard>('/crm/dashboard'), enabled });
 }
 
-export function usePeople(q: string, page: number) {
+export function usePeople(q: string, page: number, enabled = true) {
   const key = useCrmKey();
   const params = { ...(q ? { q } : {}), page, limit: 25 };
-  return useQuery({ queryKey: key('people', params), queryFn: () => get<Page<PersonRow>>('/crm/people', params), placeholderData: keepPreviousData });
+  return useQuery({ queryKey: key('people', params), queryFn: () => get<Page<PersonRow>>('/crm/people', params), placeholderData: keepPreviousData, enabled });
 }
 
 export function useOrganisations(q: string, page: number, enabled = true) {
