@@ -108,6 +108,18 @@ the shop (`CommentMentions`); each gets a notice. `CrmDealContact` keeps what a 
 that person visible to whoever sees the deal. `CHANGED` events carry `data.changes` (`{ field, from, to }`), written by
 `leads/changes.ts` and cut for hidden fields by `shownChanges`; older events only have `data.fields`.
 
+## Email that staff start, and lists
+
+`email/start-mail.service.ts` (#1171) writes first: it checks the stop list, finds or makes the chat of the address, sends
+through `InboxService.sendOwn` (one key, one mail), files the mail in Mail so that the answer finds it, and writes an
+`EMAIL` line into the lead's history. It never takes a chat from a colleague or out of the company list, and a company
+starts at most 200 a day. Templates (`CrmEmailTemplate`) know the blanks of `email-blanks.ts` only.
+
+An import is of `leads`, `people`, `companies` or `deals` (`CrmImport.what`); a deal always comes with its lead, and only
+into an open stage whose rules the row meets. Columns can go to the shop's own fields (`field:<key>`). "Update" changes the
+details of the people the importer works with and never a phone number or email; what was there before is kept in
+`old_values` for 30 days. Deals and people can be exported as leads are (`reports/list-exports.*`).
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.
