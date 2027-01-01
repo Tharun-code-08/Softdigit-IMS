@@ -48,7 +48,7 @@ async function isCrmOpen(readAfter: number): Promise<boolean> {
   const choice = currentChoice(user);
   const queryKey = mobileConfigKey(user, choice);
   const kept = queryClient.getQueryState<MobileConfig>(queryKey);
-  const settings = (kept && kept.dataUpdatedAt > readAfter ? kept.data : undefined) ?? (await queryClient.fetchQuery({ queryKey, queryFn: () => fetchMobileConfig(user, choice), staleTime: 0, retry: false }));
+  const settings = (kept && kept.dataUpdatedAt > readAfter ? kept.data : undefined) ?? (await queryClient.fetchQuery<MobileConfig>({ queryKey, queryFn: () => fetchMobileConfig(user, choice), staleTime: 0, retry: false }));
   return settings.modules.crm?.usable !== false;
 }
 
