@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { useSectionLinks } from '@/hooks/use-apps';
 import { recentActivity } from '@/lib/activity';
 import { useDashboard } from '@/hooks/use-dashboard';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { spacing } from '@/theme';
@@ -15,6 +16,7 @@ import { spacing } from '@/theme';
 /** Transactions tab: every stock movement type, with a direct "New" where allowed, then recent activity. */
 export default function TransactionsScreen() {
   const user = useAuthStore((s) => s.user);
+  const readOnly = useReadOnlyPlan();
   const items = useSectionLinks('inventory', 'transactions');
   const dashboard = useDashboard();
   const activity = useMemo(() => recentActivity(dashboard.data, 6), [dashboard.data]);
@@ -34,7 +36,7 @@ export default function TransactionsScreen() {
               title={item.label}
               subtitle={item.description}
               right={
-                item.createRoute && (!item.createPermission || hasPermission(user, item.createPermission)) ? (
+                !readOnly && item.createRoute && (!item.createPermission || hasPermission(user, item.createPermission)) ? (
                   <Button
                     label="New"
                     icon="add"

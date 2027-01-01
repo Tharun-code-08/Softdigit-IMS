@@ -26,6 +26,8 @@ export type Shift = {
   salesCount: number;
   paymentTotals: Record<string, number>;
   cashSales: string;
+  /** Cash handed back for returns; already taken off `expectedCash`. */
+  cashRefunds?: string;
   expectedCash: string;
   actualCash: string | null;
   variance: string;

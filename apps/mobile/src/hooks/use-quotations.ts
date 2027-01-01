@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { soKeys } from '@/lib/query-keys';
+import { whatsAppKeys } from '@/hooks/use-whatsapp';
+import type { QuoteSendBy } from '@/lib/quotation-actions';
 
 export type QuotationStatus = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'USER_REQUESTED' | 'CANCELLED' | 'CONVERTED';
 
@@ -16,6 +18,8 @@ export type Quotation = {
   shopId: string;
   salesOrderId: string | null;
   customer: { id: string; customerName: string; email?: string | null } | null;
+  /** One quote only: how it can reach the customer. */
+  sendBy?: QuoteSendBy;
   items?: { id: string; quantity: string | number; uom: string; unitPrice: string | number; lineValue: string | number; product?: { productCode: string; description: string } | null }[];
 };
 
@@ -55,15 +59,38 @@ export function useCreateQuotation() {
   });
 }
 
-/** Send (email to the customer), accept, cancel, or turn into a sales order. */
+export type QuotationAction = 'send' | 'resend' | 'accept' | 'cancel' | 'convert-to-sales-order';
+/** What a send answers with, when something carried it at once. */
+export type QuotationReply = Quotation & { emailDelivery?: { to?: string } | null; whatsappDelivery?: { to?: string } | null };
+
+/**
+ * Send, send again, accept, cancel, or turn into a sales order. The answer is not kept as the quote: it is read again,
+ * as only that says how it can be sent.
+ */
 export function useQuotationAction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: 'send' | 'accept' | 'cancel' | 'convert-to-sales-order' }) =>
-      unwrapData<Quotation>((await api.post(`/sales-quotations/${id}/${action}`)).data),
+    mutationFn: async ({ id, action, agreedInPerson }: { id: string; action: QuotationAction; agreedInPerson?: boolean }) =>
+      unwrapData<QuotationReply>((await api.post(`/sales-quotations/${id}/${action}`, agreedInPerson ? { agreedInPerson } : undefined)).data),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: quoteKeys.all });
       void qc.invalidateQueries({ queryKey: soKeys.all });
+      // A send may have gone on WhatsApp: its history must show it before anyone sends another.
+      void qc.invalidateQueries({ queryKey: whatsAppKeys.sends });
+    },
+  });
+}
+
+/** Deletes a draft. Its own page is not read again: there is nothing left to read. */
+export function useDeleteQuotation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/sales-quotations/${id}`);
+    },
+    onSuccess: (_, id) => {
+      qc.removeQueries({ queryKey: quoteKeys.detail(id) });
+      void qc.invalidateQueries({ queryKey: quoteKeys.list() });
     },
   });
 }

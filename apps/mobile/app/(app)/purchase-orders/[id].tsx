@@ -19,6 +19,7 @@ import { showToast } from '@/components/Toast';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { parsePoRemarks } from '@/lib/po-document';
 import { lineAmounts, savedOrderTotals, taxPercentForLine } from '@/lib/po-form';
+import { emailedWords, purchaseOrderActions } from '@/lib/purchase-order-actions';
 
 export default function PurchaseOrderDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -28,10 +29,10 @@ export default function PurchaseOrderDetailScreen() {
   const cancelPO = useCancelPO();
   const canWrite = hasPermission(user, 'purchase_order:create');
   // Confirming commits spend: the server needs purchase_order:approve (and a step-up on the phone, mobile 3.3).
-  const canConfirm = hasPermission(user, 'purchase_order:approve');
-  const canSend = canWrite || canConfirm;
+  const canApprove = hasPermission(user, 'purchase_order:approve');
   const sendPO = useSendPO();
   const po = query.data;
+  const can = purchaseOrderActions(po?.status ?? '', { create: canWrite, approve: canApprove });
   // The web keeps payment terms, shipping, per-line GST and the like inside the remarks; show them, not the raw text.
   const parsed = parsePoRemarks(po?.remarks);
   const doc = parsed.document;
@@ -45,8 +46,7 @@ export default function PurchaseOrderDetailScreen() {
         text: 'Send',
         onPress: async () => {
           try {
-            await sendPO.mutateAsync(po.id);
-            showToast('Purchase order emailed');
+            showToast(emailedWords(await sendPO.mutateAsync(po.id)));
           } catch (err) {
             Alert.alert('Not sent', getApiErrorMessage(err));
           }
@@ -177,9 +177,9 @@ export default function PurchaseOrderDetailScreen() {
                   url={`/purchase-orders/${po.id}/export-pdf`}
                   filename={`${po.poNumber}.pdf`}
                 />
-                {po.status === 'DRAFT' && canConfirm ? <Button label="Confirm" onPress={onConfirm} loading={confirmPO.isPending} /> : null}
-                {po.status === 'DRAFT' && canWrite ? <Button label="Cancel PO" variant="secondary" onPress={onCancel} loading={cancelPO.isPending} /> : null}
-                {po.status !== 'CANCELLED' && canSend ? <Button label="Email to the supplier" icon="mail-outline" variant="secondary" onPress={onSend} loading={sendPO.isPending} /> : null}
+                {can.confirm ? <Button label="Confirm" onPress={onConfirm} loading={confirmPO.isPending} /> : null}
+                {can.cancel ? <Button label="Cancel PO" variant="secondary" onPress={onCancel} loading={cancelPO.isPending} /> : null}
+                {can.email ? <Button label="Email to the supplier" icon="mail-outline" variant="secondary" onPress={onSend} loading={sendPO.isPending} /> : null}
                 {(po.lifecycleStatus === 'CONFIRMED' || po.lifecycleStatus === 'PARTIALLY_RECEIVED') &&
                 hasPermission(user, 'goods_receipt:create') ? (
                   <Button

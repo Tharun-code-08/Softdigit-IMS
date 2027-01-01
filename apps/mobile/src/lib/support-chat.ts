@@ -32,6 +32,14 @@ export type PendingMessage = { clientKey: string; body: string; state: 'sending'
 
 /** The server's limit (support-config MESSAGE_MAX). */
 export const SUPPORT_MESSAGE_MAX = 4000;
+/** The longest note kept with a "Not helpful". */
+export const SUPPORT_NOTE_MAX = 500;
+export const SUPPORT_NOTE_WORDS = {
+  placeholder: 'What was wrong? (optional)',
+  label: 'What was wrong with this reply',
+  send: 'Send note',
+  skip: 'Skip',
+};
 /** The open screen polls every 3 seconds, as the web panel does. */
 export const OPEN_POLL_MS = 3_000;
 /** The unread badge on the More tab, while the app is in front. */
@@ -66,6 +74,19 @@ export function statusLine(conv: SupportConversation | null): string {
     default:
       return 'Ask a question. The SoftDigit assistant, an AI, answers first; a person can take over.';
   }
+}
+
+/** The request's number and team, to quote, once the chat is with the team. */
+export function requestLine(conv: SupportConversation | null): string | null {
+  if (!conv?.ticketRef) return null;
+  return conv.teamName ? `Your request is ${conv.ticketRef} · ${conv.teamName}` : `Your request is ${conv.ticketRef}`;
+}
+
+/** A reply that arrived since `heardId` was the newest message, to be read aloud; the person's own lines are not. */
+export function replyToSay(messages: SupportMessage[], heardId: string | null): SupportMessage | null {
+  const newest = messages.at(-1);
+  if (!newest || newest.id === heardId) return null;
+  return newest.sender === 'BOT' || newest.sender === 'AGENT' ? newest : null;
 }
 
 export function senderLabel(sender: SupportSender): string {

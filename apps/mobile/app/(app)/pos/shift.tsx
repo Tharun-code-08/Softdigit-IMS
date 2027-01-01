@@ -7,6 +7,8 @@ import { DetailField } from '@/components/DetailField';
 import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { posKeys, refreshTillPreview, useShifts, useTills } from '@/hooks/use-pos';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
 import { formatMoney } from '@/lib/format';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
@@ -21,6 +23,7 @@ import { colors, typography } from '@/theme';
  */
 export default function ShiftScreen() {
   const user = useAuthStore((s) => s.user);
+  const readOnly = useReadOnlyPlan();
   const params = useLocalSearchParams<{ shopId?: string; tillId?: string }>();
   const shopId = params.shopId ?? '';
   const tillId = params.tillId || null;
@@ -94,22 +97,35 @@ export default function ShiftScreen() {
                 {Object.entries(shift.paymentTotals ?? {}).map(([method, amount]) => (
                   <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(Number(amount))} />
                 ))}
+                {Number(shift.cashRefunds ?? 0) > 0 ? <DetailField label="Handed back in cash" value={formatMoney(Number(shift.cashRefunds))} /> : null}
                 <DetailField label="Cash expected in the drawer" value={formatMoney(Number(shift.expectedCash))} />
               </Card>
-              <Subtitle>Close the shift</Subtitle>
-              <Input label="Cash counted in the drawer" keyboardType="decimal-pad" value={counted} onChangeText={setCounted} />
-              {difference !== null ? (
-                <Muted style={difference ? styles.problem : undefined}>{difference === 0 ? 'Matches the expected cash.' : `${difference > 0 ? 'Over' : 'Short'} by ${formatMoney(Math.abs(difference))}.`}</Muted>
-              ) : null}
-              {needsReason ? <Input label="Why it differs" value={reason} onChangeText={setReason} placeholder="e.g. Change given wrongly" maxLength={300} /> : null}
-              <Button label="Close shift" onPress={confirmClose} loading={close.isPending} disabled={difference === null || (needsReason && !reason.trim()) || close.isPending} />
+              {readOnly ? (
+                <Muted>{READ_ONLY_MESSAGE}</Muted>
+              ) : (
+                <>
+                  <Subtitle>Close the shift</Subtitle>
+                  <Input label="Cash counted in the drawer" keyboardType="decimal-pad" value={counted} onChangeText={setCounted} />
+                  {difference !== null ? (
+                    <Muted style={difference ? styles.problem : undefined}>{difference === 0 ? 'Matches the expected cash.' : `${difference > 0 ? 'Over' : 'Short'} by ${formatMoney(Math.abs(difference))}.`}</Muted>
+                  ) : null}
+                  {needsReason ? <Input label="Why it differs" value={reason} onChangeText={setReason} placeholder="e.g. Change given wrongly" maxLength={300} /> : null}
+                  <Button label="Close shift" onPress={confirmClose} loading={close.isPending} disabled={difference === null || (needsReason && !reason.trim()) || close.isPending} />
+                </>
+              )}
             </>
           ) : (
             <>
               <Subtitle>No shift open</Subtitle>
               <Muted>{till?.requiresShift ? 'This till sells only during a shift.' : 'A shift is optional on this till; it keeps the drawer’s cash in step.'}</Muted>
-              <Input label="Cash in the drawer now" keyboardType="decimal-pad" value={opening} onChangeText={setOpening} placeholder="0" />
-              <Button label="Open shift" onPress={() => (isOnline() ? open.mutate() : Alert.alert('You’re offline', 'Shifts are opened only while connected.'))} loading={open.isPending} disabled={open.isPending || (opening.trim() !== '' && !(Number(opening) >= 0))} />
+              {readOnly ? (
+                <Muted>{READ_ONLY_MESSAGE}</Muted>
+              ) : (
+                <>
+                  <Input label="Cash in the drawer now" keyboardType="decimal-pad" value={opening} onChangeText={setOpening} placeholder="0" />
+                  <Button label="Open shift" onPress={() => (isOnline() ? open.mutate() : Alert.alert('You’re offline', 'Shifts are opened only while connected.'))} loading={open.isPending} disabled={open.isPending || (opening.trim() !== '' && !(Number(opening) >= 0))} />
+                </>
+              )}
             </>
           )}
         </ScrollView>

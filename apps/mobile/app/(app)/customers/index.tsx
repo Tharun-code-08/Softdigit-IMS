@@ -11,13 +11,15 @@ import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { useCustomersInfinite } from '@/hooks/use-master-data';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { colors } from '@/theme';
 
 export default function CustomersScreen() {
   const [search, setSearch] = useState('');
   const query = useCustomersInfinite(search);
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
-  const canCreate = hasPermission(useAuthStore((s) => s.user), 'shop:write');
+  const readOnly = useReadOnlyPlan();
+  const canCreate = hasPermission(useAuthStore((s) => s.user), 'shop:write') && !readOnly;
 
   return (
     <PermissionGate permission="shop:read">

@@ -23,6 +23,11 @@ export function needsFreshToken(token: string | null | undefined, nowMs = Date.n
   return exp === null ? false : exp * 1000 - nowMs < 60_000;
 }
 
+/** A document number may hold a slash ("INV/26/001"), which a file name cannot. */
+export function safeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.-]+/, '') || 'document.pdf';
+}
+
 /** The download was refused for the sign-in (not for a missing file or a network fault). */
 export function isAuthRefusal(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');

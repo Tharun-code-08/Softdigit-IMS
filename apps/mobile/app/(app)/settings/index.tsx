@@ -1,8 +1,11 @@
 import { humanizeCode } from '@/lib/format';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
+import { getWebOrigin } from '@/api/client';
+import { PlanCard } from '@/components/PlanCard';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
 import { lockActive } from '@/lib/auth/app-lock-rules';
@@ -24,6 +27,7 @@ import { reportError } from '@/lib/error-reporting';
 
 export default function SettingsScreen() {
   const user = useAuthStore((s) => s.user);
+  const readOnly = useReadOnlyPlan();
   const lockOn = useLockStore((s) => lockActive(s.settings, s.canLock));
   const lockAfter = useLockStore((s) => s.settings.lockAfterMinutes);
   const canLock = useLockStore((s) => s.canLock);
@@ -105,12 +109,14 @@ export default function SettingsScreen() {
           </>
         ) : null}
 
+        <PlanCard />
+
         <Subtitle>Preferences</Subtitle>
         <View style={styles.group}>
           <ListRow
             left={<IconCircle name="notifications-outline" tone="default" size={36} />}
             title="Notifications"
-            subtitle="What to be told about, and how often"
+            subtitle="Which pushes you get"
             onPress={() => router.push('/settings/notifications' as Href)}
           />
           <ListRow
@@ -126,6 +132,14 @@ export default function SettingsScreen() {
             subtitle="Where you’re signed in, number, Google, password"
             onPress={() => router.push('/settings/security' as Href)}
           />
+          {!readOnly && hasPermission(user, 'company:write') && hasPermission(user, 'shop:write') ? (
+            <ListRow
+              left={<IconCircle name="storefront-outline" tone="default" size={36} />}
+              title="Business details"
+              subtitle="Name, GSTIN and address on your bills"
+              onPress={() => router.push('/settings/business' as Href)}
+            />
+          ) : null}
           {hasPermission(user, 'product:read') ? (
             <ListRow
               left={<IconCircle name="barcode-outline" tone="default" size={36} />}
@@ -146,6 +160,30 @@ export default function SettingsScreen() {
             </Card>
           </>
         ) : null}
+
+        <Subtitle>Help and your account</Subtitle>
+        <View style={styles.group}>
+          <ListRow
+            left={<IconCircle name="help-buoy-outline" tone="default" size={36} />}
+            title="Help and support"
+            onPress={() => router.push('/support' as Href)}
+          />
+          <ListRow
+            left={<IconCircle name="document-text-outline" tone="default" size={36} />}
+            title="Terms of Service"
+            onPress={() => void Linking.openURL(`${getWebOrigin()}/terms`)}
+          />
+          <ListRow
+            left={<IconCircle name="shield-outline" tone="default" size={36} />}
+            title="Privacy Policy"
+            onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}
+          />
+          <ListRow
+            left={<IconCircle name="trash-outline" tone="danger" size={36} />}
+            title="Delete my account"
+            onPress={() => router.push('/settings/delete-account' as Href)}
+          />
+        </View>
 
         <Subtitle>About</Subtitle>
         <Card>

@@ -3,14 +3,18 @@ import { methodLabel } from '@/lib/pos/till';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { DetailField } from '@/components/DetailField';
+import { confirmWithoutEinvoice, EinvoiceNoticeCard } from '@/components/EinvoiceNotice';
 import { InvoiceChase } from '@/components/InvoiceChase';
+import { PrintReceiptButton } from '@/components/PrintReceiptButton';
+import { WhatsAppSend } from '@/components/WhatsAppSend';
 import { Button, Card, Muted, Screen } from '@/components/ui';
 import { useInvoicePayments } from '@/hooks/use-invoice-payments';
 import { useInvoice } from '@/hooks/use-master-data';
 import { formatMoney } from '@/lib/format';
+import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
 import { colors, spacing, typography } from '@/theme';
 
-/** After a till sale: the invoice number, the change, and the receipt to share or email. */
+/** After a till sale: the invoice number, the change, and the receipt to print, send or share. */
 export default function ReceiptScreen() {
   const params = useLocalSearchParams<{ invoiceId?: string; change?: string }>();
   const invoiceId = params.invoiceId ?? '';
@@ -20,6 +24,7 @@ export default function ReceiptScreen() {
   // Only the server's bill says what was sold and for how much: a link brings the id alone.
   const number = invoice?.invoiceNumber ?? '';
   const total = invoice?.totalValue;
+  const walkIn = invoice?.customer?.customerCode === WALK_IN_CUSTOMER_CODE;
 
   return (
     <Screen>
@@ -32,6 +37,7 @@ export default function ReceiptScreen() {
         </Card>
         {invoice ? (
           <>
+            <EinvoiceNoticeCard einvoice={invoice.einvoice} />
             <Card>
               <DetailField label="Customer" value={invoice.walkInName ?? invoice.customer?.customerName ?? '—'} />
               {invoice.walkInPhone ? <DetailField label="Mobile" value={invoice.walkInPhone} /> : null}
@@ -41,7 +47,17 @@ export default function ReceiptScreen() {
                   <DetailField key={p.id} label={[p.method ? methodLabel(p.method) : 'Payment', p.reference].filter(Boolean).join(' · ')} value={formatMoney(p.amount, invoice.currency)} />
                 ))}
             </Card>
-            <InvoiceChase invoice={{ id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status }} balance={0} />
+            <PrintReceiptButton invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} variant="primary" before={() => confirmWithoutEinvoice(invoice.einvoice)} />
+            {/* The shop may send till bills by itself: the history says so before anyone sends a second one. */}
+            <WhatsAppSend
+              kind="pos-bill"
+              documentId={invoice.id}
+              customerId={walkIn ? null : (invoice.customer?.id ?? null)}
+              walkIn={walkIn}
+              walkInPhone={invoice.walkInPhone}
+              before={() => confirmWithoutEinvoice(invoice.einvoice)}
+            />
+            <InvoiceChase invoice={invoice} balance={0} />
           </>
         ) : (
           <Muted>Loading the receipt…</Muted>

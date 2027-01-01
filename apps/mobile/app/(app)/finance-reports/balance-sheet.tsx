@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { AccountTree } from '@/components/AccountTree';
+import { BooksGate } from '@/components/BooksGate';
+import { DateField } from '@/components/DateField';
 import { ErrorState } from '@/components/ErrorState';
 import { FilterChips } from '@/components/FilterChips';
-import { Button, Card, Input, Muted, Screen, Subtitle, KeyboardAvoider } from '@/components/ui';
+import { Card, Muted, Screen, Subtitle } from '@/components/ui';
 import { useBalanceSheet } from '@/hooks/use-finance-reports';
 import { useFiscalYearStart, useMoney } from '@/hooks/use-party-money';
 import { buildTree, combine, isBalanced, isZero } from '@/lib/report-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate } from '@/lib/format';
-import { fiscalYear, isDate, todayString, type DateRange } from '@/lib/periods';
+import { fiscalYear, todayString, type DateRange } from '@/lib/periods';
 import { colors, spacing, typography } from '@/theme';
 
 /**
@@ -18,21 +20,21 @@ import { colors, spacing, typography } from '@/theme';
  * date, by account group, from the server's report; "Balanced" when they agree.
  */
 export default function BalanceSheetScreen() {
+  return (
+    <BooksGate>
+      <BalanceSheet />
+    </BooksGate>
+  );
+}
+
+function BalanceSheet() {
   const fyStart = useFiscalYearStart();
   const money = useMoney();
   const [mode, setMode] = useState<'today' | 'date'>('today');
-  const [picked, setPicked] = useState('');
   const [asOf, setAsOf] = useState(todayString());
-  const [error, setError] = useState<string | null>(null);
   const range: DateRange = { from: fiscalYear(asOf, fyStart).from, to: asOf };
   const query = useBalanceSheet(range);
   const bs = query.data;
-
-  function show() {
-    if (!isDate(picked.trim())) return setError('Enter the date as YYYY-MM-DD.');
-    setError(null);
-    setAsOf(picked.trim());
-  }
 
   const tree = (rows: Parameters<typeof buildTree>[0]) => {
     const nodes = buildTree(rows, 'last');
@@ -41,7 +43,6 @@ export default function BalanceSheetScreen() {
 
   return (
     <Screen style={styles.screen}>
-      <KeyboardAvoider>
       <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
         <FilterChips
           options={[{ value: 'today', label: 'Today' }, { value: 'date', label: 'Pick a date' }]}
@@ -51,13 +52,7 @@ export default function BalanceSheetScreen() {
             if (v === 'today') setAsOf(todayString());
           }}
         />
-        {mode === 'date' ? (
-          <View style={styles.pick}>
-            <View style={styles.flex}><Input label="As of" placeholder="YYYY-MM-DD" value={picked} onChangeText={setPicked} keyboardType="numbers-and-punctuation" maxLength={10} /></View>
-            <Button label="Show" size="sm" variant="secondary" fullWidth={false} onPress={show} />
-          </View>
-        ) : null}
-        {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
+        {mode === 'date' ? <DateField label="As of" value={asOf} onChange={setAsOf} /> : null}
         <Muted>{`As of ${formatDate(asOf)}`}</Muted>
 
         {query.isPending ? (
@@ -88,7 +83,6 @@ export default function BalanceSheetScreen() {
           </>
         ) : null}
       </ScrollView>
-      </KeyboardAvoider>
     </Screen>
   );
 }
@@ -106,9 +100,6 @@ const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
   content: { gap: spacing.md, paddingBottom: spacing.xl },
   loading: { paddingVertical: spacing.xl, alignItems: 'center' },
-  pick: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' },
-  flex: { flex: 1 },
-  error: { color: colors.dangerSolid, fontSize: 14 },
   card: { gap: spacing.xs },
   tree: { paddingVertical: spacing.xs, paddingHorizontal: 0 },
   none: { padding: spacing.md },

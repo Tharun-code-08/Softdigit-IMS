@@ -1,5 +1,8 @@
 import { create } from 'zustand';
+import type { TaskRecord } from '@/lib/assistant-draft';
+import type { HeldField } from '@/lib/assistant-fields';
 import type { Outgoing } from '@/lib/assistant-turn';
+import type { LocalPhoto } from '@/lib/chat-photos';
 import { useAuthStore } from '@/store/authStore';
 
 /**
@@ -16,6 +19,18 @@ type AssistantState = {
   outgoing: Outgoing | null;
   /** The key each turn sent from this phone went with, for Try again. */
   keys: Record<string, string>;
+  /** The pages each photo turn sent from this phone went with, for Try again. */
+  photos: Record<string, LocalPhoto[]>;
+  /** Answers to the company's required fields, by draft. Nothing is kept on the server until all are there. */
+  fields: Record<string, HeldField[]>;
+  /** What the server last said about a draft that is still there: a refusal, or that it did not answer. */
+  notes: Record<string, string>;
+  /** What became of a draft decided in a chat that gets no line for it (a WhatsApp chat), by chat. */
+  finished: Record<string, { reply: string; record: TaskRecord | null }>;
+  setFinished: (chatId: string, done: { reply: string; record: TaskRecord | null }) => void;
+  rememberPhotos: (turnId: string, photos: LocalPhoto[]) => void;
+  setFields: (draftId: string, update: (held: HeldField[]) => HeldField[]) => void;
+  setNote: (draftId: string, note: string | null) => void;
   setDraftText: (text: string) => void;
   openChat: (chatId: string | null) => void;
   setOutgoing: (outgoing: Outgoing | null) => void;
@@ -36,6 +51,18 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   draftText: '',
   outgoing: null,
   keys: {},
+  photos: {},
+  fields: {},
+  notes: {},
+  finished: {},
+  setFinished: (chatId, done) => set((s) => ({ finished: { ...s.finished, [chatId]: done } })),
+  rememberPhotos: (turnId, photos) => set((s) => ({ photos: { ...s.photos, [turnId]: photos } })),
+  setFields: (draftId, update) => set((s) => ({ fields: { ...s.fields, [draftId]: update(s.fields[draftId] ?? []) } })),
+  setNote: (draftId, note) =>
+    set((s) => {
+      const { [draftId]: _old, ...rest } = s.notes;
+      return { notes: note ? { ...rest, [draftId]: note } : rest };
+    }),
   setDraftText: (draftText) => set({ draftText }),
   openChat: (activeId) => set({ activeId, resumed: true }),
   setOutgoing: (outgoing) => set({ outgoing }),
@@ -44,7 +71,7 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   clear: () => {
     generation += 1;
     // Another workspace or person starts with an empty chat.
-    set({ activeId: null, resumed: true, draftText: '', outgoing: null, keys: {} });
+    set({ activeId: null, resumed: true, draftText: '', outgoing: null, keys: {}, photos: {}, fields: {}, notes: {}, finished: {} });
   },
 }));
 

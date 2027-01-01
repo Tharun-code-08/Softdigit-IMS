@@ -26,6 +26,8 @@ export type CreditNote = {
   status: string;
   amount: number;
   appliedAmt: number;
+  /** Of the credit used, what went back to the customer as money. */
+  handedBack: number;
   taxableValue: number;
   cgstAmount: number;
   sgstAmount: number;
@@ -52,6 +54,7 @@ function toCreditNote(r: Record<string, unknown>): CreditNote {
     status: String(r.status ?? ''),
     amount: num(r.amount),
     appliedAmt: num(r.appliedAmt),
+    handedBack: num(r.handedBack),
     taxableValue: num(r.taxableValue),
     cgstAmount: num(r.cgstAmount),
     sgstAmount: num(r.sgstAmount),

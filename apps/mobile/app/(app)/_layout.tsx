@@ -3,6 +3,8 @@ import { AppState } from 'react-native';
 import { Redirect, Stack, type Href } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
+import { useAccessStore } from '@/store/accessStore';
+import { HrOnlyScreen } from '@/components/HrOnlyScreen';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
 import { colors } from '@/theme';
@@ -54,6 +56,7 @@ function useQueuedDocumentSync() {
 export default function AppLayout() {
   const accessToken = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
+  const staffCompanyId = useAccessStore((s) => s.staffCompanyId);
   useQueryLifecycle();
 
   if (!accessToken) {
@@ -62,6 +65,10 @@ export default function AppLayout() {
   // A set-up step is pending: the server refuses the workspace until it is done.
   if (needsSetup(user)) {
     return <Redirect href={setupRoute(user?.onboardingStage) as Href} />;
+  }
+  // A login kept to HR: the server refuses everything here, so no page is shown.
+  if (user?.role === 'STAFF' || (!!user?.companyId && staffCompanyId === user.companyId)) {
+    return <HrOnlyScreen />;
   }
 
   return (

@@ -6,6 +6,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button, EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
 import { useQuotations } from '@/hooks/use-quotations';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { formatDate, formatMoney } from '@/lib/format';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
@@ -13,7 +14,8 @@ import { useAuthStore } from '@/store/authStore';
 /** Sales › Price quotes (mobile 3.2, R2). */
 export default function QuotationsScreen() {
   const query = useQuotations();
-  const canCreate = hasPermission(useAuthStore((s) => s.user), 'shop:write');
+  const readOnly = useReadOnlyPlan();
+  const canCreate = hasPermission(useAuthStore((s) => s.user), 'shop:write') && !readOnly;
   return (
     <PermissionGate permission="shop:read">
       <Stack.Screen

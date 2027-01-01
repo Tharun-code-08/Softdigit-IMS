@@ -213,6 +213,11 @@ async function applyAccessState(status: number | undefined, body: unknown): Prom
     useAccessStore.getState().markReadOnly();
     return;
   }
+  if (state.kind === 'staff-only') {
+    const companyId = useAuthStore.getState().user?.companyId;
+    if (companyId) useAccessStore.getState().markStaffOnly(companyId);
+    return;
+  }
   if (state.kind === 'onboarding') {
     const auth = useAuthStore.getState();
     if (!auth.user || auth.user.onboardingStage === state.stage) return;

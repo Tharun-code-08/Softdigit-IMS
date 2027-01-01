@@ -19,6 +19,8 @@ export default function SettingsLayout() {
       <Stack.Screen name="app-lock" options={{ title: 'App lock' }} />
       <Stack.Screen name="phone" options={{ title: 'Mobile number' }} />
       <Stack.Screen name="notifications" options={{ title: 'Notification preferences' }} />
+      <Stack.Screen name="business" options={{ title: 'Business details' }} />
+      <Stack.Screen name="delete-account" options={{ title: 'Delete my account' }} />
     </Stack>
   );
 }

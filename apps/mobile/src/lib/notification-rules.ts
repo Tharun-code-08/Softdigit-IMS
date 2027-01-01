@@ -35,6 +35,10 @@ const DETAIL_SCREENS: Record<string, string> = {
   warehouses: '/warehouses',
   products: '/products',
   approvals: '/approvals',
+  'journal-entries': '/journal-entries',
+  'payment-entries': '/payment-entries',
+  'material-requests': '/material-requests',
+  quotations: '/quotations',
 };
 
 /** Phone screens that open as a list (the server's path has no id, or the phone has no detail screen). */
@@ -68,6 +72,43 @@ export function phoneRouteFor(deepLink: string | null | undefined): string | nul
   return base ? `${base}/${id}` : (LIST_SCREENS[section] ?? null);
 }
 
+/** The records a notification can name (`referenceType`) that the phone has a page for. */
+const RECORD_SCREENS: Record<string, string> = {
+  product: '/products',
+  invoice: '/invoices',
+  purchase_order: '/purchase-orders',
+  goods_receipt: '/goods-receipts',
+  approval: '/approvals',
+};
+
+/** Notices that name something without a page of its own, and the page where it is looked after. */
+const RECORD_PAGES: Record<string, string> = {
+  whatsappdevice: '/settings/security',
+  supportconversation: '/support',
+};
+
+const own = (table: Record<string, string>, key: string): string | null => (Object.prototype.hasOwnProperty.call(table, key) ? table[key] : null);
+
+/** The page of the record a notification is about, or null when the phone has none. */
+export function recordRoute(referenceType: unknown, referenceId: unknown): string | null {
+  const type = typeof referenceType === 'string' ? referenceType.trim().toLowerCase() : '';
+  const page = own(RECORD_PAGES, type);
+  if (page) return page;
+  const base = own(RECORD_SCREENS, type);
+  return base && typeof referenceId === 'string' && ID.test(referenceId) ? `${base}/${referenceId}` : null;
+}
+
+/**
+ * Where a notification leads, in the inbox and from a tapped push: the record its link names, else
+ * the record it is about, else the list its link names. The link comes first because an escalated
+ * approval names the document's kind beside the approval's id, while its link names the approval.
+ */
+export function notificationRoute(notice: { deepLink?: unknown; referenceType?: unknown; referenceId?: unknown } | null | undefined): string | null {
+  const link = typeof notice?.deepLink === 'string' ? phoneRouteFor(notice.deepLink) : null;
+  if (link && link.split('/').filter(Boolean).length > 1) return link;
+  return recordRoute(notice?.referenceType, notice?.referenceId) ?? link;
+}
+
 /** What a tapped push asks for: which notification, in which workspace, and where to go. */
 export type PushTarget = { notificationId: string | null; companyId: string | null; route: string | null };
 
@@ -78,13 +119,39 @@ export function pushTarget(data: Record<string, unknown> | null | undefined): Pu
   return {
     notificationId: id && ID.test(id) ? id : null,
     companyId: companyId && ID.test(companyId) ? companyId : null,
-    route: phoneRouteFor(str(data?.deepLink)),
+    route: notificationRoute(data),
   };
+}
+
+/** For a notice whose record the phone has no screen for. */
+export const OPENS_ON_WEBSITE = 'Opens on the website.';
+
+/** What a tapped push says once it has opened: the other workspace it went to, and a record that is not on the phone. */
+export function afterTapWords(route: string | null, switchedTo: string | null): string | null {
+  return [switchedTo ? `Now in ${switchedTo}.` : '', route ? '' : OPENS_ON_WEBSITE].filter(Boolean).join(' ') || null;
 }
 
 /** A push from another workspace needs a switch before its screen can open. */
 export function needsWorkspaceSwitch(target: PushTarget, currentCompanyId: string | null | undefined): boolean {
   return !!target.companyId && !!currentCompanyId && target.companyId !== currentCompanyId;
+}
+
+/**
+ * Whether a push belongs to a workspace this person is not in: its record is not looked for in the
+ * one that is open. With no list of workspaces yet, the switch is tried and the server answers.
+ */
+export function pushFromElsewhere(target: PushTarget, currentCompanyId: string | null | undefined, workspaces: ReadonlyArray<{ companyId: string }> | undefined): boolean {
+  if (!needsWorkspaceSwitch(target, currentCompanyId) || !workspaces?.length) return false;
+  return !workspaces.some((w) => w.companyId === target.companyId);
+}
+
+/** How long "Not now" to the notification question is kept before it is asked again. */
+export const PUSH_ASK_AGAIN_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** Whether to say why notifications are wanted, before the phone's own permission question. */
+export function shouldExplainPush(permission: { granted: boolean; canAskAgain: boolean }, declinedAt: number | null, now: number): boolean {
+  if (permission.granted || !permission.canAskAgain) return false;
+  return declinedAt === null || !Number.isFinite(declinedAt) || now - declinedAt >= PUSH_ASK_AGAIN_MS;
 }
 
 export type Tone = 'danger' | 'warning' | 'info' | 'default';
@@ -108,46 +175,26 @@ export function countLabel(count: number): string {
   return count > 99 ? '99+' : String(count);
 }
 
-/** The server's notification settings, in the order Settings › Notifications shows them. */
-export type PreferenceKey =
-  | 'pushEnabled'
-  | 'grCreated'
-  | 'grApproved'
-  | 'grRejected'
-  | 'poApprovalRequired'
-  | 'poApproved'
-  | 'poRejected'
-  | 'lowStockAlert'
-  | 'transferCompleted'
-  | 'inventoryAdjustment'
-  | 'loginAlert'
-  | 'deviceAlert';
+/**
+ * The switches the phone shows: only those that decide a push the server sends. The others the
+ * server keeps (the website shows them) control nothing on a phone.
+ */
+export type PreferenceKey = 'pushEnabled' | 'lowStockAlert' | 'grCreated' | 'poApprovalRequired' | 'deviceAlert';
 
 export type NotificationPreferences = Record<PreferenceKey, boolean>;
 
 export const PREFERENCE_GROUPS: Array<{ title: string; items: Array<{ key: PreferenceKey; label: string }> }> = [
-  { title: 'Goods receipts', items: [
-    { key: 'grCreated', label: 'Goods received' },
-    { key: 'grApproved', label: 'Approved' },
-    { key: 'grRejected', label: 'Rejected' },
-  ] },
-  { title: 'Purchase orders', items: [
-    { key: 'poApprovalRequired', label: 'New purchase orders' },
-    { key: 'poApproved', label: 'Approved' },
-    { key: 'poRejected', label: 'Rejected' },
-  ] },
-  { title: 'Stock', items: [
+  { title: 'Stock and buying', items: [
     { key: 'lowStockAlert', label: 'Low stock' },
-    { key: 'transferCompleted', label: 'Transfers completed' },
-    { key: 'inventoryAdjustment', label: 'Stock adjustments' },
+    { key: 'grCreated', label: 'Goods received' },
+    { key: 'poApprovalRequired', label: 'New purchase orders' },
   ] },
   { title: 'Security', items: [
-    { key: 'loginAlert', label: 'Failed sign-in attempts' },
-    { key: 'deviceAlert', label: 'Sign-ins on a new device' },
+    { key: 'deviceAlert', label: 'A WhatsApp number linked to your account' },
   ] },
 ];
 
-/** Only the switches the server knows, as booleans (missing ones stay on, the server's default). */
+/** Only the switches shown here, as booleans (missing ones stay on, the server's default). */
 export function toPreferences(raw: Record<string, unknown> | null | undefined): NotificationPreferences {
   const keys: PreferenceKey[] = ['pushEnabled', ...PREFERENCE_GROUPS.flatMap((g) => g.items.map((i) => i.key))];
   return Object.fromEntries(keys.map((k) => [k, raw?.[k] !== false])) as NotificationPreferences;

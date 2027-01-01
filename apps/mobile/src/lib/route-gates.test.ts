@@ -55,6 +55,12 @@ describe('gateFor', () => {
     expect(gateFor('pos', input({ refused: true }))).toEqual({ kind: 'blocked' });
   });
 
+  it('lets a report say for itself why it has no figures', () => {
+    const config = { modules: { accounting: { usable: false, blockedBy: 'plan' } } };
+    expect(gateFor('finance-reports', input({ config }))).toEqual({ kind: 'open' });
+    expect(gateFor('journal-entries', input({ config }))).toMatchObject({ kind: 'blocked' });
+  });
+
   it('closes the till of a guest house', () => {
     const config = { modules: {}, businessTemplate: 'guest-house' };
     expect(gateFor('pos', input({ config }))).toEqual({ kind: 'no-till' });

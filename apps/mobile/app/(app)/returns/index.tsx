@@ -6,13 +6,15 @@ import { ErrorState } from '@/components/ErrorState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { EmptyState, ListRow, Screen, IconCircle, Button } from '@/components/ui';
 import { useCustomerReturns } from '@/hooks/use-customer-returns';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { formatCurrency, formatDate } from '@/lib/format';
 
 export default function CustomerReturnsScreen() {
   const user = useAuthStore((s) => s.user);
-  const canCreate = hasPermission(user, 'shop:write');
+  const readOnly = useReadOnlyPlan();
+  const canCreate = !readOnly && hasPermission(user, 'shop:write');
   const query = useCustomerReturns();
 
   return (

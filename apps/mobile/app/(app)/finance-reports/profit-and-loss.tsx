@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AccountTree } from '@/components/AccountTree';
+import { BooksGate } from '@/components/BooksGate';
 import { ErrorState } from '@/components/ErrorState';
 import { PeriodPicker } from '@/components/PeriodPicker';
 import { Card, Muted, Screen, Subtitle } from '@/components/ui';
@@ -17,6 +18,14 @@ import { colors, spacing, typography } from '@/theme';
  * by account group, from the server's report. Groups open to their accounts.
  */
 export default function ProfitAndLossScreen() {
+  return (
+    <BooksGate>
+      <ProfitAndLoss />
+    </BooksGate>
+  );
+}
+
+function ProfitAndLoss() {
   const fyStart = useFiscalYearStart();
   const money = useMoney();
   const [range, setRange] = useState<DateRange | null>(null);

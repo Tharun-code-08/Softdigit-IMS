@@ -26,6 +26,8 @@ import { postSale, refreshTillPreview, useRefreshAfterSale, useShifts, useTills,
 import { usePaymentModes } from '@/hooks/use-record-payment';
 import { useSaveOnce } from '@/hooks/use-save-once';
 import { useShops } from '@/hooks/use-shops';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
 import { draftKey, saveDraft } from '@/lib/form-draft';
 import { formatMoney } from '@/lib/format';
 import { useIsOnline } from '@/lib/network';
@@ -50,6 +52,7 @@ const freshSale = (shopId: string, tillId = '', method = ''): TillDraft => ({ sh
  */
 export default function TillScreen() {
   const user = useAuthStore((s) => s.user);
+  const readOnly = useReadOnlyPlan();
   const online = useIsOnline();
   const guestHouse = isGuestHouse(useMobileConfig().data);
   const shopsQuery = useShops();
@@ -300,6 +303,14 @@ export default function TillScreen() {
     return (
       <Screen>
         <EmptyState icon="lock-closed-outline" message="Your role can’t sell at the till in this workspace." />
+      </Screen>
+    );
+  }
+  // A sale still waiting for its answer keeps the till open: that is the way to settle it.
+  if (readOnly && !save.unknown && !parked.forms.length) {
+    return (
+      <Screen>
+        <EmptyState icon="lock-closed-outline" message={READ_ONLY_MESSAGE} />
       </Screen>
     );
   }

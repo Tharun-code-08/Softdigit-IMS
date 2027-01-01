@@ -3,8 +3,15 @@
  * tested: the server's shapes, how an answer is drawn, what a draft card allows, and the words for the allowance.
  */
 
-export type ChatSummary = { id: string; title: string; updatedAt: string; source?: 'app' | 'whatsapp' };
-export type ChatPage = { chats: ChatSummary[]; nextCursor: string | null };
+import type { MissingField } from '@/lib/assistant-fields';
+import { confirmKind, type TaskRecord } from '@/lib/assistant-draft';
+import type { DraftView } from '@/lib/list-draft';
+
+export type ChatSource = 'app' | 'whatsapp';
+export type ChatSummary = { id: string; title: string; updatedAt: string; source?: ChatSource };
+/** The one draft of the person's that waits, whichever chat made it; `chatId` is null when no saved chat holds it. */
+export type WaitingDraft = { id: string; type: string; taskNumber: number; chatId: string | null };
+export type ChatPage = { chats: ChatSummary[]; nextCursor: string | null; waitingDraft?: WaitingDraft | null };
 
 /** How a turn ended; `pending` is still being answered. */
 export type ChatOutcome = 'pending' | 'complete' | 'blocked' | 'failed' | 'stopped';
@@ -25,6 +32,14 @@ export type ChatMessage = {
   feedback?: ReplyFeedback | null;
   /** Answered without the AI: nothing came out of the allowance. */
   instant?: boolean;
+  /** Photos the reply read: the reading's number and how many are still kept. */
+  photos?: { reading: number; count: number }[];
+  /** A WhatsApp question that came as a picture or a file. */
+  attachment?: 'image' | 'document';
+  /** On a decision: the record the approved draft made. */
+  record?: TaskRecord | null;
+  delivery?: 'failed';
+  fromWeb?: boolean;
 };
 
 /** A draft the assistant made: nothing happens until the person approves it. */
@@ -37,14 +52,21 @@ export type AssistantDraft = {
   stepUp?: boolean;
   status: 'WAITING_APPROVAL' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdAt: string;
-  /** Present for a list read from a photo, a file or words. The phone does not show its lines yet. */
-  list?: unknown;
+  /** It stopped, and whether its last step saved is not known: the server will not run it again. */
+  outcomeUnknown?: boolean;
+  /** Present for a list read from a photo, a file or words. */
+  list?: DraftView;
 };
 
 export type ChatDetail = {
-  chat: { id: string; title: string; readOnly?: boolean };
+  chat: { id: string; title: string; source?: ChatSource; readOnly?: boolean };
   messages: ChatMessage[];
+  /** The draft of this chat. */
   draft: AssistantDraft | null;
+  hasMore?: boolean;
+  /** Asks for the page before this one; opaque. */
+  olderCursor?: string | null;
+  waitingDraft?: WaitingDraft | null;
 };
 
 /** The person's own monthly AI allowance, as a share. Never money. */
@@ -61,10 +83,19 @@ export type ChatTurnReply = {
   /** Null when the chat was deleted while the question was being answered. */
   message: ChatMessage | null;
   draft: AssistantDraft | null;
+  /** The waiting draft this question's new draft dropped. */
+  replacedDraft?: { taskNumber: number; type: string };
   usage?: AssistantUsage;
 };
 
-export type AssistantDecision = { status: AssistantDraft['status']; reply: string; message?: ChatMessage | null };
+export type AssistantDecision = {
+  status: AssistantDraft['status'];
+  reply: string;
+  message?: ChatMessage | null;
+  record?: TaskRecord | null;
+  /** The company's required fields that have no value yet: nothing was decided. */
+  missingFields?: MissingField[];
+};
 
 export const QUESTION_MAX = 2000;
 
@@ -162,36 +193,60 @@ export function websitePage(from: string | string[] | undefined): string | undef
 
 // --------------------------------------------------------------------------------------------------- draft cards
 
-/** Drafts that issue an invoice, write stock off or remove a product are approved on the website for now. */
-const WEBSITE_ONLY_TYPES = new Set(['sales.create_invoice', 'inventory.write_off', 'catalog.remove_product']);
+/** A file import is checked on its own pages, which the phone does not have. */
 const FILE_IMPORT_TYPE = 'data_import.confirm';
-// A product change that switches the product off counts as removing it. The card carries only the words, so this is the
-// server's line in catalog-write-tools.service.ts: change it there too.
-const SWITCHES_PRODUCT_OFF = /^- Deactivate the product$/m;
 
-export type DraftGate = { approve: boolean; cancel: boolean; note: string };
+export type DraftGate = {
+  approve: boolean;
+  cancel: boolean;
+  /** A list that can be checked line by line here. */
+  review: boolean;
+  note: string;
+};
 
-/** What the phone lets a person do with a draft, and the one sentence under its buttons. */
-export function draftGate(draft: Pick<AssistantDraft, 'type' | 'status' | 'stepUp' | 'list' | 'summary'>): DraftGate {
-  if (draft.status === 'FAILED') return { approve: false, cancel: false, note: 'This list stopped part way. Carry it on from the website.' };
-  if (draft.list !== undefined || draft.type.startsWith('reading.')) {
-    return { approve: false, cancel: true, note: 'Lists are checked line by line and approved on the website.' };
+const NO_BUTTONS = { approve: false, cancel: false, review: false };
+
+const isList = (draft: Pick<AssistantDraft, 'type' | 'list'>) => draft.list !== undefined || draft.type.startsWith('reading.');
+
+const approveNote = (draft: Pick<AssistantDraft, 'type' | 'stepUp' | 'list'>): string => {
+  const how = confirmKind(draft);
+  if (how === 'fingerprint') return 'You’ll confirm it’s you before it’s saved.';
+  if (how === 'hold') return 'Press and hold Approve for a second.';
+  return isList(draft) ? 'Nothing is saved until you approve.' : 'Nothing is saved until you approve. Ask in the chat to change it.';
+};
+
+/** What a person may do with a draft here, and the one sentence under its buttons. `listsOff`: switched off by the office. */
+export function draftGate(draft: Pick<AssistantDraft, 'type' | 'status' | 'stepUp' | 'list' | 'outcomeUnknown'>, { listsOff = false, planEnded = false }: { listsOff?: boolean; planEnded?: boolean } = {}): DraftGate {
+  if (draft.status === 'RUNNING') return { ...NO_BUTTONS, note: 'Saving…' };
+  if (draft.status === 'FAILED') {
+    const note = draft.outcomeUnknown
+      ? 'This stopped part way, and it is not known what was saved. Check your records before making it again.'
+      : 'This stopped part way. What was saved stays saved.';
+    return { ...NO_BUTTONS, note };
   }
-  if (draft.type === FILE_IMPORT_TYPE) return { approve: false, cancel: true, note: 'File imports are approved on the website.' };
-  if (WEBSITE_ONLY_TYPES.has(draft.type) || (draft.type === 'catalog.update_product' && SWITCHES_PRODUCT_OFF.test(draft.summary))) {
-    return { approve: false, cancel: true, note: 'This one is approved on the website, not on the phone yet.' };
+  if (draft.status !== 'WAITING_APPROVAL') return { ...NO_BUTTONS, note: '' };
+  if (planEnded) return { ...NO_BUTTONS, note: 'Your plan has ended, so this cannot be approved or cancelled.' };
+  if (isList(draft)) {
+    if (listsOff || !draft.list) return { approve: false, cancel: true, review: false, note: 'Lists are checked line by line and approved on the website for now.' };
+    const blocked = draft.list.blockers.length > 0;
+    return { approve: !blocked, cancel: true, review: true, note: blocked ? 'Check the lines before you approve.' : approveNote(draft) };
   }
-  return {
-    approve: true,
-    cancel: true,
-    note: draft.stepUp ? 'This records money. You’ll confirm it’s you before it’s saved.' : 'Nothing is saved until you approve. Ask in the chat to change it.',
-  };
+  if (draft.type === FILE_IMPORT_TYPE) return { approve: false, cancel: true, review: false, note: 'File imports are approved on the website.' };
+  return { approve: true, cancel: true, review: false, note: approveNote(draft) };
 }
 
-/** A card is on screen while the draft waits, and for a list that stopped part way. */
+/** The words beside a draft's number. */
+export function draftState(draft: Pick<AssistantDraft, 'status' | 'list'>): string {
+  if (draft.status === 'RUNNING') return 'saving';
+  if (draft.status === 'FAILED') return 'stopped part way';
+  return draft.list?.blockers.length ? 'needs fixing' : 'waiting for you';
+}
+
+/** A card is on screen while the draft waits or is being saved, and for a list that stopped part way. */
 export function shownDraft(draft: AssistantDraft | null | undefined): AssistantDraft | null {
   if (!draft) return null;
-  return draft.status === 'WAITING_APPROVAL' || (draft.status === 'FAILED' && draft.list !== undefined) ? draft : null;
+  if (draft.status === 'WAITING_APPROVAL' || draft.status === 'RUNNING') return draft;
+  return draft.status === 'FAILED' && draft.list !== undefined ? draft : null;
 }
 
 // ------------------------------------------------------------------------------------------------------ allowance

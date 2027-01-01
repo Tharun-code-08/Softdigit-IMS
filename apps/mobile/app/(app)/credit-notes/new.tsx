@@ -14,7 +14,7 @@ import { Card, EmptyState, Input, ListRow, Muted, Screen, Subtitle } from '@/com
 import { useCreateCreditNote, type CreditNote, type CreditNoteBody, type CreditNotePreview } from '@/hooks/use-credit-notes';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
 import { useFormDraft } from '@/hooks/use-form-draft';
-import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
+import { invoiceBalance, invoiceLines, useInvoice } from '@/hooks/use-master-data';
 import { useSaveOnce } from '@/hooks/use-save-once';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { lineFromInvoice, saleItems, type SaleLineDraft } from '@/lib/documents/sale-lines';
@@ -158,10 +158,10 @@ export default function GiveCreditScreen() {
         <Input label="Why the credit is given" value={draft.reason} editable={editable} onChangeText={(r) => set({ reason: r })} placeholder="e.g. Price agreed lower after delivery" maxLength={300} />
         <DateField label="Credit date" value={draft.creditDate} onChange={(creditDate) => editable && set({ creditDate })} />
 
-        {editable && invoice.items?.length ? (
+        {editable && invoiceLines(invoice).length ? (
           <>
             <Subtitle>From the invoice</Subtitle>
-            {invoice.items.map((line) => {
+            {invoiceLines(invoice).map((line) => {
               const key = `inv-${line.lineNo}`;
               return (
                 <ListRow

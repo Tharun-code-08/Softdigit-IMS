@@ -11,6 +11,7 @@ import { useGoodsReceipt, usePostGoodsReceipt } from '@/hooks/use-goods-receipts
 import { useAuthStore } from '@/store/authStore';
 import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { useSectionLinks } from '@/hooks/use-apps';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
@@ -31,7 +32,8 @@ export default function GoodsReceiptDetailScreen() {
   const canBill = billsOn && canMakeBills(user) && gr?.status === 'POSTED' && (gr.supplierBills?.length ?? 0) === 0;
   // Mobile 3.4: send goods of a posted receipt back to the supplier (the server checks again).
   const returnsOn = useSectionLinks('inventory', 'procurement').some((l) => l.id === 'supplier-returns');
-  const canReturn = returnsOn && hasPermission(user, 'shop:write') && gr?.status === 'POSTED';
+  const readOnly = useReadOnlyPlan();
+  const canReturn = !readOnly && returnsOn && hasPermission(user, 'shop:write') && gr?.status === 'POSTED';
 
   function onPost() {
     if (!id) return;

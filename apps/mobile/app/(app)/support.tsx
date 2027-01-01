@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, AppState, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect } from 'expo-router';
 import * as Crypto from 'expo-crypto';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
-import { Card, KeyboardAvoider, Muted, Screen } from '@/components/ui';
+import { Button, Card, Input, KeyboardAvoider, Muted, Screen } from '@/components/ui';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { SUPPORT_UNREAD_KEY, supportApi } from '@/hooks/use-support';
+import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
 import { onReconnect, useIsOnline } from '@/lib/network';
 import {
   botIsWriting,
@@ -16,11 +18,15 @@ import {
   mergeMessages,
   messageToMarkRead,
   OPEN_POLL_MS,
+  replyToSay,
+  requestLine,
   senderLabel,
   settlePending,
   statusLine,
   SUPPORT_DISCLOSURE,
   SUPPORT_MESSAGE_MAX,
+  SUPPORT_NOTE_MAX,
+  SUPPORT_NOTE_WORDS,
   supportErrorMessage,
   toRetry,
   type PendingMessage,
@@ -51,6 +57,8 @@ export default function SupportScreen() {
   const wantPerson = useSupportStore((s) => s.wantPerson);
   const setWantPerson = useSupportStore((s) => s.setWantPerson);
   const online = useIsOnline();
+  // The server takes no message or rating while the plan is read-only.
+  const readOnly = useReadOnlyPlan();
   const queryClient = useQueryClient();
 
   const [conversation, setConversation] = useState<SupportConversation | null>(null);
@@ -143,13 +151,19 @@ export default function SupportScreen() {
   );
 
   // Back online: send what failed, with the same keys.
-  useEffect(() => onReconnect(() => toRetry(useSupportStore.getState().pending).forEach((p) => void deliver(p))), [deliver]);
+  useEffect(
+    () =>
+      onReconnect(() => {
+        if (!readOnly) toRetry(useSupportStore.getState().pending).forEach((p) => void deliver(p));
+      }),
+    [deliver, readOnly],
+  );
 
   // Seen on the phone means seen on the website too: the read marker lives on the server.
   useEffect(() => {
     const conv = convRef.current;
     const messageId = messageToMarkRead({ visible, conversation, messages, alreadyMarked: markedRef.current });
-    if (!conv || !messageId) return;
+    if (!conv || !messageId || readOnly) return;
     markedRef.current = messageId;
     supportApi
       .read(conv.id, messageId)
@@ -160,7 +174,18 @@ export default function SupportScreen() {
       .catch(() => {
         markedRef.current = null;
       });
-  }, [visible, conversation, messages, queryClient]);
+  }, [visible, conversation, messages, queryClient, readOnly]);
+
+  // A reply that arrives while the screen is open is read aloud; the history of the chat is not.
+  const heardRef = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!loaded || !visible) return;
+    if (heardRef.current !== undefined) {
+      const reply = replyToSay(messages, heardRef.current);
+      if (reply) AccessibilityInfo.announceForAccessibility(`${senderLabel(reply.sender)}: ${reply.body}`);
+    }
+    heardRef.current = messages.at(-1)?.id ?? null;
+  }, [messages, loaded, visible]);
 
   useEffect(() => {
     const t = setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
@@ -212,6 +237,11 @@ export default function SupportScreen() {
         <Text style={styles.statusText} accessibilityRole="header">
           {statusLine(conversation)}
         </Text>
+        {requestLine(conversation) ? (
+          <Text style={styles.request} selectable>
+            {requestLine(conversation)}
+          </Text>
+        ) : null}
       </Card>
       {!loaded && !loadError ? (
         <View style={styles.inline}>
@@ -227,7 +257,7 @@ export default function SupportScreen() {
   const footer = (
     <View style={styles.footerArea}>
       {botIsWriting(conversation, messages, pending) ? <Muted style={styles.small}>The assistant is writing…</Muted> : null}
-      {status === 'RESOLVED' && conversation ? (
+      {status === 'RESOLVED' && conversation && !readOnly ? (
         <Card style={styles.resolved}>
           {conversation.rating ? (
             <Muted style={styles.small}>Thanks for rating this conversation.</Muted>
@@ -274,6 +304,8 @@ export default function SupportScreen() {
                   </View>
                   {p.state === 'sending' ? (
                     <Muted style={styles.small}>{online ? 'Sending…' : 'Waiting for a connection…'}</Muted>
+                  ) : readOnly ? (
+                    <Text style={styles.failed}>Not sent</Text>
                   ) : (
                     <Pressable onPress={() => void deliver(p)} accessibilityRole="button" accessibilityLabel="Not sent. Retry">
                       <Text style={styles.failed}>Not sent. Tap to retry</Text>
@@ -293,7 +325,7 @@ export default function SupportScreen() {
                     {m.body}
                   </Text>
                 </View>
-                {m.sender === 'BOT' ? <ThumbsRow conversationId={convRef.current?.id} messageId={m.id} helpful={m.helpful} onRate={(value) => setMessages((prev) => prev.map((row2) => (row2.id === m.id ? { ...row2, helpful: value } : row2)))} /> : null}
+                {m.sender === 'BOT' && !readOnly ? <ThumbsRow conversationId={convRef.current?.id} messageId={m.id} helpful={m.helpful} onRate={(value) => setMessages((prev) => prev.map((row2) => (row2.id === m.id ? { ...row2, helpful: value } : row2)))} /> : null}
               </View>
             );
           }}
@@ -303,41 +335,47 @@ export default function SupportScreen() {
             {notice}
           </Text>
         ) : null}
-        <View style={styles.actions}>
-          {status === null || status === 'BOT' || status === 'RESOLVED' ? (
-            <Pressable
-              disabled={busy}
-              onPress={() => (status === 'BOT' && conversation ? void act(() => supportApi.human(conversation.id)) : setWantPerson(!wantPerson))}
-              style={[styles.chip, wantPerson && status !== 'BOT' && styles.chipOn]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: status !== 'BOT' ? wantPerson : undefined }}
-            >
-              <Ionicons name="person-outline" size={14} color={colors.text} />
-              <Text style={styles.chipText}>{status !== 'BOT' && wantPerson ? 'Your next message goes to a person' : 'Talk to a person'}</Text>
-            </Pressable>
-          ) : null}
-          {isActive(conversation) && conversation ? (
-            <Pressable disabled={busy} onPress={() => void act(() => supportApi.resolve(conversation.id))} style={styles.chip} accessibilityRole="button">
-              <Text style={styles.chipText}>My question is answered</Text>
-            </Pressable>
-          ) : null}
-        </View>
-        <View style={styles.composer}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Describe what you need help with"
-            placeholderTextColor={colors.muted}
-            multiline
-            maxLength={SUPPORT_MESSAGE_MAX}
-            style={styles.input}
-            accessibilityLabel="Message to support"
-          />
-          <Pressable onPress={submit} disabled={!canSend} style={[styles.send, !canSend && styles.disabled]} accessibilityRole="button" accessibilityLabel="Send">
-            <Ionicons name="send" size={18} color={colors.onPrimary} />
-          </Pressable>
-        </View>
-        {problem ? <Text style={styles.error}>{problem}</Text> : null}
+        {readOnly ? (
+          <Muted style={styles.readOnly}>{READ_ONLY_MESSAGE}</Muted>
+        ) : (
+          <>
+            <View style={styles.actions}>
+              {status === null || status === 'BOT' || status === 'RESOLVED' ? (
+                <Pressable
+                  disabled={busy}
+                  onPress={() => (status === 'BOT' && conversation ? void act(() => supportApi.human(conversation.id)) : setWantPerson(!wantPerson))}
+                  style={[styles.chip, wantPerson && status !== 'BOT' && styles.chipOn]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: status !== 'BOT' ? wantPerson : undefined }}
+                >
+                  <Ionicons name="person-outline" size={14} color={colors.text} />
+                  <Text style={styles.chipText}>{status !== 'BOT' && wantPerson ? 'Your next message goes to a person' : 'Talk to a person'}</Text>
+                </Pressable>
+              ) : null}
+              {isActive(conversation) && conversation ? (
+                <Pressable disabled={busy} onPress={() => void act(() => supportApi.resolve(conversation.id))} style={styles.chip} accessibilityRole="button">
+                  <Text style={styles.chipText}>My question is answered</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.composer}>
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Describe what you need help with"
+                placeholderTextColor={colors.muted}
+                multiline
+                maxLength={SUPPORT_MESSAGE_MAX}
+                style={styles.input}
+                accessibilityLabel="Message to support"
+              />
+              <Pressable onPress={submit} disabled={!canSend} style={[styles.send, !canSend && styles.disabled]} accessibilityRole="button" accessibilityLabel="Send">
+                <Ionicons name="send" size={18} color={colors.onPrimary} />
+              </Pressable>
+            </View>
+            {problem ? <Text style={styles.error}>{problem}</Text> : null}
+          </>
+        )}
       </KeyboardAvoider>
     </Screen>
   );
@@ -345,30 +383,58 @@ export default function SupportScreen() {
 
 /**
  * Was this reply helpful? Under an assistant reply: two taps, then a quiet marker. The rating goes to the same
- * endpoint the web uses; a 👎 with a note is a wrong-answer report the support team reads in its dashboard.
+ * endpoint the web uses; a "Not helpful" can carry a note, which the support team reads as a wrong-answer report.
  */
 function ThumbsRow({ conversationId, messageId, helpful, onRate }: { conversationId?: string; messageId: string; helpful: boolean | null; onRate: (value: boolean) => void }) {
   const [busy, setBusy] = useState(false);
-  if (helpful !== null || !conversationId) return <Muted style={styles.small}>{helpful ? 'Marked helpful' : 'Marked not helpful'}</Muted>;
-  const rate = async (value: boolean) => {
+  const note = useSupportStore((s) => (s.note?.messageId === messageId ? s.note.text : null));
+  const setNote = useSupportStore((s) => s.setNote);
+
+  const rate = async (value: boolean, said?: string) => {
+    if (!conversationId) return;
     setBusy(true);
     try {
-      await supportApi.helpful(conversationId, messageId, value);
+      await supportApi.helpful(conversationId, messageId, value, said);
       onRate(value);
+      setNote(value || said ? null : { messageId, text: '' });
     } catch {
-      // The rating is optional; on a failure the taps simply stay for the next try.
+      // The rating is optional; on a failure the taps and the note stay for the next try.
     } finally {
       setBusy(false);
     }
   };
+
+  if (helpful === null && conversationId) {
+    return (
+      <View style={styles.thumbs}>
+        <Pressable disabled={busy} onPress={() => void rate(true)} accessibilityRole="button" accessibilityLabel="This reply was helpful" hitSlop={6}>
+          <Muted style={styles.small}>Helpful</Muted>
+        </Pressable>
+        <Pressable disabled={busy} onPress={() => void rate(false)} accessibilityRole="button" accessibilityLabel="This reply was not helpful" hitSlop={6}>
+          <Muted style={styles.small}>Not helpful</Muted>
+        </Pressable>
+      </View>
+    );
+  }
   return (
-    <View style={styles.thumbs}>
-      <Pressable disabled={busy} onPress={() => void rate(true)} accessibilityRole="button" accessibilityLabel="This reply was helpful" hitSlop={6}>
-        <Muted style={styles.small}>Helpful</Muted>
-      </Pressable>
-      <Pressable disabled={busy} onPress={() => void rate(false)} accessibilityRole="button" accessibilityLabel="This reply was not helpful" hitSlop={6}>
-        <Muted style={styles.small}>Not helpful</Muted>
-      </Pressable>
+    <View style={styles.noteBox}>
+      <Muted style={styles.small}>{helpful ? 'Marked helpful' : 'Marked not helpful'}</Muted>
+      {note !== null && helpful === false ? (
+        <>
+          <Input
+            value={note}
+            onChangeText={(text) => setNote({ messageId, text })}
+            placeholder={SUPPORT_NOTE_WORDS.placeholder}
+            accessibilityLabel={SUPPORT_NOTE_WORDS.label}
+            maxLength={SUPPORT_NOTE_MAX}
+            multiline
+          />
+          <View style={styles.thumbs}>
+            <Button label={SUPPORT_NOTE_WORDS.send} size="sm" fullWidth={false} disabled={!note.trim()} loading={busy} onPress={() => void rate(false, note.trim())} />
+            <Button label={SUPPORT_NOTE_WORDS.skip} size="sm" variant="ghost" fullWidth={false} onPress={() => setNote(null)} />
+          </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -379,6 +445,8 @@ const styles = StyleSheet.create({
   intro: { gap: spacing.sm, marginBottom: spacing.sm },
   statusCard: { marginBottom: 0, backgroundColor: colors.primaryLight, borderColor: colors.primaryLight },
   statusText: { color: colors.primaryText, fontSize: typography.size.sm },
+  request: { color: colors.primaryText, fontSize: typography.size.sm, fontWeight: typography.weight.semibold, marginTop: spacing.xs },
+  noteBox: { alignSelf: 'stretch', gap: spacing.xs },
   inline: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   disclosure: { fontSize: typography.size.sm },
   rowUser: { alignItems: 'flex-end', gap: 2 },
@@ -409,4 +477,5 @@ const styles = StyleSheet.create({
   input: { flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: typography.size.base, backgroundColor: colors.bg },
   send: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.5 },
+  readOnly: { padding: spacing.base, textAlign: 'center' },
 });

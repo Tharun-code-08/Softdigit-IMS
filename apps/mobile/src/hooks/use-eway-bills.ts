@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useSectionLinks } from '@/hooks/use-apps';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { unwrapData } from '@/lib/envelope';
-import type { CancelReason, TransportBody } from '@/lib/eway-bill';
+import type { CancelReason, EwayLine, FixBody, TransportBody } from '@/lib/eway-bill';
 
 export type EwayBillStatus = 'DRAFT' | 'GENERATED' | 'CANCELLED' | 'EXPIRED';
 
@@ -21,6 +22,10 @@ export type EwayBill = {
   fromName: string;
   fromPlace: string | null;
   fromStateCode: string | null;
+  fromGstin?: string | null;
+  fromPincode?: string | null;
+  toStateCode?: string | null;
+  transportMode?: string | null;
   toName: string;
   toPlace: string | null;
   toPincode: string | null;
@@ -35,9 +40,9 @@ export type EwayBill = {
   cancelledAt: string | null;
   cancelReason: string | null;
   invoice?: { invoiceNumber: string } | null;
-  items?: { id: string; productName: string; hsnCode: string; quantity: string | number; unit: string; total: string | number }[];
+  items?: (EwayLine & { id: string })[];
   /** Whether the shop's GSTIN generates e-way bills through the GST portal. */
-  portal: { enabled: boolean; gstin: string | null; provider: string | null; testOnly: boolean } | null;
+  portal: { enabled: boolean; gstin: string | null; provider: string | null; testOnly: boolean; abilities?: string[] } | null;
 };
 
 export const ewayKeys = {
@@ -74,9 +79,9 @@ export function useCreateEwayBill() {
 }
 
 type EwayAction =
-  | { kind: 'edit'; body: { vehicleNumber?: string; distanceKm?: number; transporterName?: string; transporterGstin?: string } }
+  | { kind: 'edit'; body: Omit<TransportBody, 'transportMode'> | FixBody }
   | { kind: 'portal-generate' }
-  | { kind: 'record'; ewayBillNumber: string }
+  | { kind: 'record'; ewayBillNumber: string; validUpto?: string }
   | { kind: 'cancel'; reason: string }
   | { kind: 'portal-cancel'; reason: CancelReason; remark: string }
   | { kind: 'portal-vehicle'; body: Record<string, string> };
@@ -93,7 +98,7 @@ export function useEwayBillAction() {
           : action.kind === 'portal-generate'
             ? await api.post(`${base}/portal/generate`)
             : action.kind === 'record'
-              ? await api.post(`${base}/generate`, { ewayBillNumber: action.ewayBillNumber })
+              ? await api.post(`${base}/generate`, { ewayBillNumber: action.ewayBillNumber, ...(action.validUpto ? { validUpto: action.validUpto } : {}) })
               : action.kind === 'cancel'
                 ? await api.post(`${base}/cancel`, { reason: action.reason })
                 : action.kind === 'portal-cancel'
@@ -109,5 +114,6 @@ export function useEwayBillAction() {
 export function useCanMakeEwayBill(): boolean {
   const user = useAuthStore((s) => s.user);
   const on = useSectionLinks('inventory', 'sales').some((l) => l.id === 'eway-bills');
-  return on && (hasPermission(user, 'shop:write') || hasPermission(user, 'eway_bill:write'));
+  const readOnly = useReadOnlyPlan();
+  return !readOnly && on && (hasPermission(user, 'shop:write') || hasPermission(user, 'eway_bill:write'));
 }

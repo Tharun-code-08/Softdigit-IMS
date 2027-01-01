@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
-import { Button, Card, IconCircle, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, IconCircle, KeyboardAvoider, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { TrialByNumber } from '@/components/TrialByNumber';
 import { getWebOrigin } from '@/api/client';
-import { getWelcomePlan, refreshStage, startTrialWithGoogle, startTrialWithVerifiedNumber } from '@/lib/welcome';
+import { getWelcomePlan, markBusinessPending, refreshStage, startTrialWithGoogle, startTrialWithVerifiedNumber } from '@/lib/welcome';
 import { trialPath, type WelcomePlan } from '@/lib/welcome-rules';
 import { setupRoute } from '@/lib/auth/start-route';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -15,8 +16,9 @@ import { spacing } from '@/theme';
 
 /**
  * Sign-up set-up, step 2 (mobile roadmap P6): the free trial in the app, with the number proved
- * at sign-up as the proof (no second code), or the linked Google account. Nothing is sold here:
- * no button or link leads to the paid plans (lib/plan-wording).
+ * at sign-up as the proof (no second code), a number proved here with a code (after a Google
+ * sign-up), or the linked Google account. Nothing is sold here: no button or link leads to the
+ * paid plans (lib/plan-wording).
  */
 export default function PlanScreen() {
   const [plan, setPlan] = useState<WelcomePlan | null>(null);
@@ -33,13 +35,19 @@ export default function PlanScreen() {
 
   const goOn = () => router.replace(setupRoute(useAuthStore.getState().user?.onboardingStage) as Href);
   const done = () => router.replace('/' as Href);
+  /** After a trial started here, the business details are asked for next. */
+  const started = async () => {
+    await markBusinessPending();
+    done();
+  };
+  const termsMissing = 'Accept the terms and privacy policy to start the trial.';
 
   async function startTrial() {
     if (!plan) return;
     // Accepted at sign-up already (same terms): no second checkbox on the number path.
     const askTerms = !(plan.termsAccepted && trialPath(plan) === 'verified-number');
     if (askTerms && !agreed) {
-      setError('Accept the terms and privacy policy to start the trial.');
+      setError(termsMissing);
       return;
     }
     setBusy(true);
@@ -47,7 +55,7 @@ export default function PlanScreen() {
     try {
       if (trialPath(plan) === 'verified-number') await startTrialWithVerifiedNumber(false, askTerms);
       else await startTrialWithGoogle(false);
-      done();
+      await started();
     } catch (err) {
       setError(getApiErrorMessage(err, 'Could not start the trial. Try again.'));
     } finally {
@@ -88,10 +96,21 @@ export default function PlanScreen() {
 
   const path = trialPath(plan);
   const inAppTrial = path === 'verified-number' || path === 'google';
+  const terms = (
+    <Pressable style={styles.check} onPress={() => setAgreed(!agreed)} accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} testID="plan-terms">
+      <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.primary : colors.muted} />
+      <Text style={styles.checkText}>
+        I agree to the{' '}
+        <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/terms`)}>Terms of Service</Text> and the{' '}
+        <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}>Privacy Policy</Text>.
+      </Text>
+    </Pressable>
+  );
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.body}>
+      <KeyboardAvoider>
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Title style={styles.center}>Choose how to start</Title>
         <Muted style={styles.center}>{plan.firstName ? `${plan.firstName}, your` : 'Your'} workspace is ready to be set up.</Muted>
 
@@ -108,19 +127,16 @@ export default function PlanScreen() {
                 </Muted>
               </View>
             </View>
-            {plan.termsAccepted && path === 'verified-number' ? null : (
-            <Pressable style={styles.check} onPress={() => setAgreed(!agreed)} accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} testID="plan-terms">
-              <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.primary : colors.muted} />
-              <Text style={styles.checkText}>
-                I agree to the{' '}
-                <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/terms`)}>Terms of Service</Text> and the{' '}
-                <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}>Privacy Policy</Text>.
-              </Text>
-            </Pressable>
-            )}
+            {plan.termsAccepted && path === 'verified-number' ? null : terms}
             {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
             <Button label="Start free trial" size="lg" onPress={() => void startTrial()} loading={busy} />
           </Card>
+        ) : path === 'number' ? (
+          <TrialByNumber
+            terms={plan.termsAccepted ? null : terms}
+            termsProblem={plan.termsAccepted || agreed ? null : termsMissing}
+            onStarted={() => void started()}
+          />
         ) : (
           <Card style={styles.card}>
             <Subtitle>{path === 'used' ? 'Your free trial has been used' : 'Free trial'}</Subtitle>
@@ -140,7 +156,9 @@ export default function PlanScreen() {
         </Card>
 
         <Button label="Sign out" variant="ghost" onPress={() => void logoutSession().then(() => router.replace('/(auth)/sign-in' as Href))} />
+        <Button label="Delete my account" variant="ghost" onPress={() => router.push('/welcome/delete-account' as Href)} />
       </ScrollView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

@@ -9,12 +9,19 @@ import { Badge, Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/
 import { useInvoicePayments } from '@/hooks/use-invoice-payments';
 import { canMakeBills } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
+import { invoiceBalance, invoiceLines, useInvoice } from '@/hooks/use-master-data';
 import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
 import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
 import { isPayable } from '@/lib/payment-form';
 import { methodLabel } from '@/lib/pos/till';
 import { InvoiceChase } from '@/components/InvoiceChase';
+import { confirmWithoutEinvoice, EinvoiceNoticeCard } from '@/components/EinvoiceNotice';
+import { PrintReceiptButton } from '@/components/PrintReceiptButton';
+import { WhatsAppSend } from '@/components/WhatsAppSend';
+import { useCanReturnGoods } from '@/hooks/use-customer-returns';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { returnableStatus } from '@/lib/bill-return';
+import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
 import { formatDate, formatMoney } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
 
@@ -26,12 +33,18 @@ export default function InvoiceDetailScreen() {
   const paymentsQuery = useInvoicePayments(id);
   const payments = paymentsQuery.data ?? [];
   const user = useAuthStore((s) => s.user);
+  const readOnly = useReadOnlyPlan();
   // Mobile 2.4: credit on an issued invoice (the server refuses what it cannot credit, e.g. a foreign-currency one).
-  const canCredit = canMakeBills(user) && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
+  const canCredit = !readOnly && canMakeBills(user) && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
   const money = (value: number | undefined) => formatMoney(value ?? 0, invoice?.currency);
   const canReceive = useCanRecordPayment('customer');
   // Mobile 3.4: an e-way bill for an issued invoice's goods.
   const canEway = useCanMakeEwayBill() && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
+  const canReturn = useCanReturnGoods() && !!invoice && returnableStatus(invoice.status);
+  // Neither a draft nor a voided bill is handed to the customer.
+  const issued = !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
+  const walkIn = invoice?.customer?.customerCode === WALK_IN_CUSTOMER_CODE;
+  const lines = invoice ? invoiceLines(invoice) : [];
   const overdue =
     !!invoice?.dueDate &&
     invoice.status !== 'PAID' &&
@@ -59,6 +72,7 @@ export default function InvoiceDetailScreen() {
           >
             <Title>{invoice.invoiceNumber}</Title>
             <StatusBadge status={invoice.status} />
+            {issued ? <EinvoiceNoticeCard einvoice={invoice.einvoice} /> : null}
 
             <Card>
               <DetailField label="Invoice date" value={formatDate(invoice.invoiceDate)} />
@@ -76,11 +90,11 @@ export default function InvoiceDetailScreen() {
               <DetailField label="Balance due" value={money(invoiceBalance(invoice))} />
             </Card>
 
-            {invoice.items?.length ? (
+            {lines.length ? (
               <>
-                <Subtitle>{`Lines (${invoice.items.length})`}</Subtitle>
+                <Subtitle>{`Lines (${lines.length})`}</Subtitle>
                 <Card>
-                  {invoice.items.map((line, index) => (
+                  {lines.map((line, index) => (
                     <View key={line.lineNo} style={[styles.line, index > 0 && styles.lineDivider]}>
                       <View style={styles.lineText}>
                         <Text style={styles.lineTitle}>{line.description || 'Line'}</Text>
@@ -123,6 +137,10 @@ export default function InvoiceDetailScreen() {
               />
             ) : null}
             <InvoiceChase invoice={invoice} balance={invoiceBalance(invoice)} />
+            {issued ? <PrintReceiptButton invoiceId={invoice.id} invoiceNumber={invoice.invoiceNumber} before={() => confirmWithoutEinvoice(invoice.einvoice)} /> : null}
+            {canReturn ? (
+              <Button label="Return goods" icon="arrow-undo-outline" variant="secondary" onPress={() => router.push(`/returns/new?invoiceId=${invoice.id}` as Href)} />
+            ) : null}
             {canCredit ? (
               <Button label="Give credit" icon="return-down-back-outline" variant="secondary" onPress={() => router.push(`/credit-notes/new?invoiceId=${invoice.id}` as Href)} />
             ) : null}
@@ -130,6 +148,16 @@ export default function InvoiceDetailScreen() {
             {canEway ? (
               <Button label="Make e-way bill" icon="car-outline" variant="secondary" onPress={() => router.push(`/eway-bills/new?invoiceId=${invoice.id}` as Href)} />
             ) : null}
+
+            <WhatsAppSend
+              kind="invoice"
+              documentId={invoice.id}
+              customerId={walkIn ? null : (invoice.customer?.id ?? null)}
+              walkIn={walkIn}
+              walkInPhone={invoice.walkInPhone}
+              sendable={issued}
+              before={() => confirmWithoutEinvoice(invoice.einvoice)}
+            />
 
             {invoice.creditNotes && invoice.creditNotes.length > 0 ? (
               <>

@@ -2,21 +2,30 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { api, refreshSessionOnce } from '@/api/client';
 import { clientIdentityHeaders } from '@/lib/auth/client-identity';
-import { isAuthRefusal, needsFreshToken } from '@/lib/pdf-rules';
+import { isAuthRefusal, needsFreshToken, safeFileName } from '@/lib/pdf-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import { currentAppLockHeader } from '@/store/lockStore';
 
+/** Downloads a PDF and opens the share sheet. */
+export async function downloadAndSharePdf(url: string, filename: string): Promise<void> {
+  const uri = await downloadPdfFile(url, filename);
+  if (!(await Sharing.isAvailableAsync())) {
+    throw new Error('Sharing is not available on this device');
+  }
+  await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
+}
+
 /**
- * Downloads a PDF and opens the share sheet. The file goes straight to disk, outside the API
- * client, so this does the client's sign-in work itself (mobile P15): the phone's own headers, a
+ * Downloads a PDF to the phone and answers where it is. The file goes straight to disk, outside the
+ * API client, so this does the client's sign-in work itself (mobile P15): the phone's own headers, a
  * refresh first when the access token has (nearly) run out, and one retry after a refresh when the
  * server still refuses the sign-in.
  */
-export async function downloadAndSharePdf(url: string, filename: string): Promise<void> {
+export async function downloadPdfFile(url: string, filename: string): Promise<string> {
   const baseURL = api.defaults.baseURL ?? '';
   const fullUrl = url.startsWith('http') ? url : `${baseURL}${url}`;
-  const destination = new File(Paths.cache, filename);
+  const destination = new File(Paths.cache, safeFileName(filename));
 
   const attempt = async () => {
     if (destination.exists) destination.delete();
@@ -38,11 +47,7 @@ export async function downloadAndSharePdf(url: string, filename: string): Promis
       throw await explain(url, failed);
     }
   }
-
-  if (!(await Sharing.isAvailableAsync())) {
-    throw new Error('Sharing is not available on this device');
-  }
-  await Sharing.shareAsync(file.uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
+  return file.uri;
 }
 
 /**

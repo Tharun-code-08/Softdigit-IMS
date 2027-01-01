@@ -202,7 +202,9 @@ export function useCreatePO() {
   });
 }
 
-/** Emails the purchase order to the supplier (with its PDF). */
+/** Emails the purchase order to the supplier (with its PDF). The answer says whether it went or is queued. */
 export function useSendPO() {
-  return useMutation({ mutationFn: async (id: string) => (await api.post(`/purchase-orders/${id}/send`)).data });
+  return useMutation({
+    mutationFn: async (id: string) => unwrapData<{ sent?: boolean; queued?: boolean; to?: string }>((await api.post(`/purchase-orders/${id}/send`)).data),
+  });
 }

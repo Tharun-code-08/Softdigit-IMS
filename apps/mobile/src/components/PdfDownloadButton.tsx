@@ -8,14 +8,18 @@ export function PdfDownloadButton({
   url,
   filename,
   label = 'Download PDF',
+  before,
 }: {
   url: string;
   filename: string;
   label?: string;
+  /** Asked first; false stops it (a warning the person did not go past). */
+  before?: () => Promise<boolean>;
 }) {
   const [loading, setLoading] = useState(false);
 
   async function onPress() {
+    if (before && !(await before())) return;
     setLoading(true);
     try {
       await downloadAndSharePdf(url, filename);

@@ -14,6 +14,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useCustomer, useFieldVisibility, useInvoicesInfinite } from '@/hooks/use-master-data';
 import { MoneyCard } from '@/components/MoneyCard';
 import { usePartyFinance } from '@/hooks/use-party-money';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { formatCurrency, formatDate } from '@/lib/format';
 
 export default function CustomerDetailScreen() {
@@ -29,11 +30,12 @@ export default function CustomerDetailScreen() {
   // Mobile 2.4: an invoice for this customer, where the person may make invoices.
   const invoicesOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
   const user = useAuthStore((s) => s.user);
-  const canInvoice = invoicesOn && canMakeBills(user);
+  const readOnly = useReadOnlyPlan();
+  const canInvoice = !readOnly && invoicesOn && canMakeBills(user);
   // Mobile 3.2: an order for this customer, and changing their details.
   const ordersOn = useSectionLinks('inventory', 'sales').some((l) => l.id === 'sales-orders');
-  const canOrder = ordersOn && hasPermission(user, 'shop:write');
-  const canWriteCustomer = hasPermission(user, 'shop:write');
+  const canOrder = !readOnly && ordersOn && hasPermission(user, 'shop:write');
+  const canWriteCustomer = !readOnly && hasPermission(user, 'shop:write');
 
   const address = customer
     ? [customer.street, customer.city, customer.state, customer.postalCode, customer.country].filter(Boolean).join(', ')

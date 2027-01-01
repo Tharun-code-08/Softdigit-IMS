@@ -86,6 +86,9 @@ export default function StoreClosingScreen() {
                 {Object.entries(summary.data.takings.byMethod).map(([method, amount]) => (
                   <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
                 ))}
+                {Object.entries(summary.data.handedBack?.byMethod ?? {}).map(([method, amount]) => (
+                  <DetailField key={method} label={`Handed back by ${methodLabel(method)}`} value={formatMoney(amount)} />
+                ))}
               </Card>
             </>
           ) : null}
@@ -164,6 +167,7 @@ function CurrentDay({
         {Object.entries(closing.paymentTotals ?? {}).map(([method, amount]) => (
           <DetailField key={method} label={`Taken by ${methodLabel(method)}`} value={formatMoney(amount)} />
         ))}
+        {n(closing.cashRefunds) > 0 ? <DetailField label="Handed back in cash" value={formatMoney(n(closing.cashRefunds))} /> : null}
         <DetailField label="Cash expected in the drawer" value={formatMoney(n(closing.expectedCash))} />
         {closing.actualCash !== null ? <DetailField label="Counted" value={formatMoney(n(closing.actualCash))} /> : null}
         {closing.actualCash !== null && n(closing.variance) !== 0 ? <DetailField label={n(closing.variance) > 0 ? 'Over' : 'Short'} value={formatMoney(Math.abs(n(closing.variance)))} /> : null}

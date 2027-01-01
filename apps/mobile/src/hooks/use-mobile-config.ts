@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
+import type { MePlan } from '@/lib/plan-facts';
 import { useAuthStore } from '@/store/authStore';
 
 /** `blockedBy` / `requiredPlan` say why a module is not usable (plan, config, role, permission). */
@@ -15,6 +16,8 @@ export type MobileConfig = {
   phoneOff?: string[];
   /** The kind of business the company is set up as ("guest-house"). */
   businessTemplate?: string | null;
+  /** The workspace's plan, said in words only (lib/plan-facts). Left out of comparisons of the settings. */
+  plan?: MePlan | null;
 };
 export async function fetchMobileConfig(): Promise<MobileConfig> {
   return unwrapData<MobileConfig>((await api.get('/me/config')).data);

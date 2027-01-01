@@ -1,5 +1,6 @@
 import { Alert, RefreshControl, ScrollView } from 'react-native';
 import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { DetailField } from '@/components/DetailField';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
@@ -7,16 +8,26 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { StatusBadge } from '@/components/StatusBadge';
 import { showToast } from '@/components/Toast';
 import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { useQuotation, useQuotationAction } from '@/hooks/use-quotations';
+import { PdfDownloadButton } from '@/components/PdfDownloadButton';
+import { WhatsAppSend } from '@/components/WhatsAppSend';
+import { useDeleteQuotation, useQuotation, useQuotationAction, type QuotationAction } from '@/hooks/use-quotations';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatDate, formatMoney } from '@/lib/format';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
+import { quoteActions, SEND_LABEL, sentWords, wasSentElsewhere } from '@/lib/quotation-actions';
 import { useAuthStore } from '@/store/authStore';
 
-type Action = 'send' | 'accept' | 'cancel' | 'convert-to-sales-order';
+const WORDS = {
+  offline: 'This works only while connected.',
+  alreadySent: 'This quote was already sent.',
+  unreachable: 'Add the customer’s email or mobile number to send this quote.',
+} as const;
 
-/** A price quote (mobile 3.2, R2): email it to the customer, mark it accepted, cancel it, or turn it into an order. */
+type Ask = { title: string; message: string; confirmLabel: string; tone?: 'danger' };
+
+/** A price quote (mobile 3.2, R2): send it to the customer, record that they agreed, cancel it, or turn it into an order. */
 export default function QuotationScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
   const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
@@ -24,25 +35,45 @@ export default function QuotationScreen() {
   const query = useQuotation(id);
   const quote = query.data;
   const act = useQuotationAction();
-  const canWrite = hasPermission(user, 'shop:write');
+  const remove = useDeleteQuotation();
+  const readOnly = useReadOnlyPlan();
+  const canWrite = !readOnly && hasPermission(user, 'shop:write');
+  const can = quote ? quoteActions(quote) : null;
+  const busy = act.isPending || remove.isPending;
 
-  function run(action: Action, done: string, ask?: { title: string; message: string }) {
+  async function run(action: QuotationAction, options: { done?: string; ask?: Ask; agreedInPerson?: boolean } = {}) {
     if (!quote) return;
-    const go = async () => {
-      if (!isOnline()) return void Alert.alert('You’re offline', 'This works only while connected.');
-      try {
-        const updated = await act.mutateAsync({ id: quote.id, action });
-        showToast(done);
-        if (action === 'convert-to-sales-order' && updated.salesOrderId) router.push(`/sales-orders/${updated.salesOrderId}` as Href);
-      } catch (err) {
-        Alert.alert('Not done', getApiErrorMessage(err));
+    if (options.ask && !(await confirmAction(options.ask))) return;
+    if (!isOnline()) return Alert.alert('You’re offline', WORDS.offline);
+    const sending = action === 'send' || action === 'resend';
+    try {
+      const reply = await act.mutateAsync({ id: quote.id, action, agreedInPerson: options.agreedInPerson });
+      showToast(sending ? sentWords(quote.sendBy, reply) : (options.done ?? 'Done'));
+      if (action === 'convert-to-sales-order' && reply.salesOrderId) router.push(`/sales-orders/${reply.salesOrderId}` as Href);
+    } catch (err) {
+      // Sent already (a second press, or from another device): that is not a failure.
+      if (sending) {
+        const now = (await query.refetch()).data?.status;
+        if (wasSentElsewhere(now)) return showToast(WORDS.alreadySent);
       }
-    };
-    if (!ask) return void go();
-    Alert.alert(ask.title, ask.message, [
-      { text: 'Back', style: 'cancel' },
-      { text: 'Yes', onPress: () => void go() },
-    ]);
+      Alert.alert('Not done', getApiErrorMessage(err));
+    }
+  }
+
+  async function onDelete() {
+    if (!quote) return;
+    const yes = await confirmAction({ title: 'Delete this draft?', message: 'It was never sent. It can’t be brought back.', confirmLabel: 'Delete', tone: 'danger' });
+    if (!yes) return;
+    if (!isOnline()) return Alert.alert('You’re offline', WORDS.offline);
+    try {
+      await remove.mutateAsync(quote.id);
+      showToast('Draft deleted');
+      if (router.canGoBack()) router.back();
+      else router.replace('/quotations' as Href);
+    } catch (err) {
+      void query.refetch();
+      Alert.alert('Not deleted', getApiErrorMessage(err));
+    }
   }
 
   return (
@@ -51,7 +82,7 @@ export default function QuotationScreen() {
         {query.isLoading ? (
           <DetailSkeleton />
         ) : query.isError || !quote ? (
-          <ErrorState message="Could not load this quote." onRetry={() => query.refetch()} />
+          <ErrorState message={getApiErrorMessage(query.error, 'Could not load this quote.')} onRetry={() => query.refetch()} />
         ) : (
           <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
             <Title>{quote.quoteNumber}</Title>
@@ -68,20 +99,67 @@ export default function QuotationScreen() {
             ))}
             {quote.remarks ? <Muted>{quote.remarks}</Muted> : null}
 
-            {canWrite && quote.status === 'DRAFT' ? (
-              quote.customer?.email ? (
-                <Button label="Email to the customer" icon="mail-outline" loading={act.isPending} onPress={() => run('send', 'Quote emailed')} />
-              ) : (
-                <Muted>Add the customer’s email to send this quote.</Muted>
-              )
+            {canWrite && can ? (
+              <>
+                {(can.send || can.resend) && quote.sendBy && quote.sendBy !== 'none' ? (
+                  <Button
+                    label={can.resend ? `${SEND_LABEL[quote.sendBy]} again` : SEND_LABEL[quote.sendBy]}
+                    icon={quote.sendBy === 'whatsapp' ? 'logo-whatsapp' : 'mail-outline'}
+                    loading={act.isPending}
+                    disabled={busy}
+                    onPress={() => void run(can.resend ? 'resend' : 'send')}
+                  />
+                ) : null}
+                {can.unreachable ? <Muted>{WORDS.unreachable}</Muted> : null}
+                {can.agree === 'sent' ? (
+                  <Button label="Customer accepted" icon="checkmark" variant="secondary" disabled={busy} onPress={() => void run('accept', { done: 'Marked accepted' })} />
+                ) : null}
+                {can.agree === 'in-person' ? (
+                  <Button
+                    label="Customer agreed face to face"
+                    icon="checkmark"
+                    variant="secondary"
+                    disabled={busy}
+                    onPress={() =>
+                      void run('accept', {
+                        done: 'Marked accepted',
+                        agreedInPerson: true,
+                        ask: { title: 'Customer agreed?', message: 'The quote is marked accepted without being sent.', confirmLabel: 'Yes, they agreed' },
+                      })
+                    }
+                  />
+                ) : null}
+                {can.convert ? (
+                  <Button
+                    label="Turn into a sales order"
+                    icon="cart-outline"
+                    disabled={busy}
+                    onPress={() =>
+                      void run('convert-to-sales-order', {
+                        done: 'Sales order made',
+                        ask: { title: 'Make the sales order?', message: 'Its lines and prices become a draft order to confirm.', confirmLabel: 'Make the order' },
+                      })
+                    }
+                  />
+                ) : null}
+                {can.cancel ? (
+                  <Button
+                    label="Cancel quote"
+                    variant="danger"
+                    disabled={busy}
+                    onPress={() =>
+                      void run('cancel', {
+                        done: 'Quote cancelled',
+                        ask: { title: 'Cancel this quote?', message: 'It can’t be sent or turned into an order afterwards.', confirmLabel: 'Cancel the quote', tone: 'danger' },
+                      })
+                    }
+                  />
+                ) : null}
+                {can.remove ? <Button label="Delete draft" icon="trash-outline" variant="ghost" loading={remove.isPending} disabled={busy} onPress={() => void onDelete()} /> : null}
+              </>
             ) : null}
-            {canWrite && quote.status === 'SENT' ? <Button label="Customer accepted" icon="checkmark" variant="secondary" onPress={() => run('accept', 'Marked accepted')} /> : null}
-            {canWrite && (quote.status === 'SENT' || quote.status === 'ACCEPTED') ? (
-              <Button label="Turn into a sales order" icon="cart-outline" onPress={() => run('convert-to-sales-order', 'Sales order made', { title: 'Make the sales order?', message: 'Its lines and prices become a draft order to confirm.' })} />
-            ) : null}
-            {canWrite && (quote.status === 'DRAFT' || quote.status === 'SENT' || quote.status === 'USER_REQUESTED') ? (
-              <Button label="Cancel quote" variant="danger" onPress={() => run('cancel', 'Quote cancelled', { title: 'Cancel this quote?', message: 'It can’t be sent or turned into an order afterwards.' })} />
-            ) : null}
+            <PdfDownloadButton url={`/documents/sales-quotation/${quote.id}/pdf`} filename={`${quote.quoteNumber}.pdf`} label="Share as PDF" />
+            {can?.whatsapp ? <WhatsAppSend kind="sales-quotation" documentId={quote.id} customerId={quote.customer?.id ?? null} /> : null}
             {quote.salesOrderId ? (
               <Link href={`/sales-orders/${quote.salesOrderId}` as Href} asChild>
                 <ListRow title="Its sales order" subtitle="Open the order made from this quote" />

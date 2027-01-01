@@ -5,7 +5,7 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { notificationKeys } from '@/lib/query-keys';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
-import { needsWorkspaceSwitch, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
+import { afterTapWords, needsWorkspaceSwitch, pushFromElsewhere, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
 import { switchWorkspace } from '@/lib/session';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { useAuthStore } from '@/store/authStore';
@@ -118,8 +118,16 @@ export function useNotificationListener() {
           const target = pushTarget(notification.request.content.data as Record<string, unknown>);
           // The tap is kept while the app is locked, and dropped if the person signs out instead.
           if (!(await whenUnlocked())) return;
-          const current = useAuthStore.getState().user?.companyId;
-          if (needsWorkspaceSwitch(target, current)) {
+          const user = useAuthStore.getState().user;
+          // A push for a workspace this person is not in (the phone changed hands) opens the inbox.
+          if (pushFromElsewhere(target, user?.companyId, user?.workspaces)) {
+            router.push('/notifications' as Href);
+            return;
+          }
+          let switchedTo: string | null = null;
+          if (needsWorkspaceSwitch(target, user?.companyId)) {
+            const name = user?.workspaces?.find((w) => w.companyId === target.companyId)?.companyName;
+            if (name) showToast(`Switching to ${name}`, 'info');
             try {
               await switchWorkspace(target.companyId!);
             } catch (err) {
@@ -128,12 +136,13 @@ export function useNotificationListener() {
             }
             // Pages opened before belong to the other workspace.
             if (router.canDismiss()) router.dismissAll();
-            const name = useAuthStore.getState().user?.workspaces?.find((w) => w.companyId === target.companyId)?.companyName;
-            if (name) showToast(`Now in ${name}`, 'info');
+            switchedTo = name ?? useAuthStore.getState().user?.workspaces?.find((w) => w.companyId === target.companyId)?.companyName ?? null;
           }
           if (target.notificationId) await api.patch(`/notifications/${target.notificationId}/read`).catch(() => undefined);
           refresh();
           router.push((target.route ?? '/notifications') as Href);
+          const words = afterTapWords(target.route, switchedTo);
+          if (words) showToast(words, 'info');
         })();
       },
     });
