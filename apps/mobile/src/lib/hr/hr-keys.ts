@@ -51,6 +51,35 @@ export const hrKeys = {
   leaveTypes: [...LEAVE, 'types'] as const,
   permission: PERMISSION,
   permissionRequest: (id: string) => [...PERMISSION, 'request', id] as const,
+
+  // Staff records: the list, one of them with its job and its login, and what a record has to know of the payroll and the privacy notice.
+  employeeList: ({ search = '', status = '', department = '', shop = '', rows = '' }: { search?: string; status?: string; department?: string; shop?: string; rows?: string }) => [...EMPLOYEES, 'list', search, status, department, shop, rows] as const,
+  employeeSummary: [...EMPLOYEES, 'summary'] as const,
+  departments: [...EMPLOYEES, 'departments'] as const,
+  employee: (id: string) => [...EMPLOYEES, 'one', id] as const,
+  /** The record behind the form, which is never the one that is kept. */
+  employeeForm: (id: string) => [...EMPLOYEES, 'form', id] as const,
+  employeeJob: (id: string) => [...EMPLOYEES, 'job', id] as const,
+  loginsOn: [...HR, 'logins', 'on'] as const,
+  login: (employeeId: string) => [...HR, 'logins', 'one', employeeId] as const,
+  loginPhones: (employeeId: string) => [...HR, 'logins', 'phones', employeeId] as const,
+  loginsOf: (employeeIds: readonly string[]) => [...HR, 'logins', 'many', employeeIds] as const,
+  payStart: [...HR, 'payroll', 'start'] as const,
+  runsOfMonths: (kind: 'MONTHLY' | 'ALL') => [...HR, 'payroll', 'runs-of-months', kind] as const,
+  accountsOfPerson: (employeeId: string) => [...HR, 'payroll', 'accounts-of', employeeId] as const,
+  noticeOn: [...HR, 'notice', 'on'] as const,
+  bankYesOf: (employeeId: string) => [...HR, 'notice', 'bank-yes', employeeId] as const,
+
+  // The rest of staff records: the papers, hidden pay, who works for HR, and what somebody answered to the privacy notice.
+  documents: (employeeId: string) => [...EMPLOYEES, 'documents', employeeId] as const,
+  payInBooks: (employeeId: string) => [...EMPLOYEES, 'pay-in-books', employeeId] as const,
+  roles: [...HR, 'roles'] as const,
+  /** Who can stand for HR. */
+  contacts: [...HR, 'settings', 'contacts'] as const,
+  /** Everything about the privacy notice. */
+  allOfNotice: [...HR, 'notice'] as const,
+  noticeAnswer: (employeeId: string) => [...HR, 'notice', 'person', employeeId] as const,
+  noticesPublished: [...HR, 'notice', 'published'] as const,
 };
 
 /** How the door stands. Not below `hr`: a door that closes takes the data away, and has to remember why it closed. */

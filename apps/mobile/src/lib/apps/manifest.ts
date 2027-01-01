@@ -158,9 +158,16 @@ export const PHONE_APPS: PhoneApp[] = [
         id: 'hr-people',
         title: 'People',
         links: [
+          // First, as on the website: whoever has no HR home comes to it.
+          { id: 'hr-employees', webId: 'employees', label: 'Employees', description: 'Your staff and their details', icon: 'people-outline', route: r('/hr/employees'), module: 'employees', permission: 'employee:read', phoneSwitch: 'hr' },
+
           // No webId: the website has this page in the menu of HR, not in its page list.
           { id: 'hr-approvals', label: 'Approvals', description: 'Check-ins, leave, corrections and new phones', icon: 'checkmark-done-outline', route: r('/hr/approvals'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
           { id: 'hr-history', webId: 'hr-history', label: 'Change history', description: 'Who changed what in staff and pay', icon: 'time-outline', route: r('/hr/history'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          // Settings of HR. The website has them only in the menu of HR too.
+          { id: 'hr-roles', label: 'Roles', description: 'Who works for HR, and who sees salaries', icon: 'key-outline', route: r('/hr/roles'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+          { id: 'hr-settings', label: 'Settings', description: 'The rules of HR for the company, and the departments', icon: 'settings-outline', route: r('/hr/company-settings'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+
           // The website has this one only in the menu of HR too.
           { id: 'hr-setup', label: 'Setup list', description: 'What is entered, and what is still missing', icon: 'list-outline', route: r('/hr/setup'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
         ],

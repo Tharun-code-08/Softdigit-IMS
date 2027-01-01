@@ -26,11 +26,31 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/attendance$/, route: (ask) => only('/hr/day', { person: ask('open', ID) }, { date: ask('date', DAY) }) },
   { address: /^\/hr\/leave\/requests$/, route: (ask) => only('/hr/leave-request', { id: ask('open', ID) }) },
   { address: /^\/hr\/leave\/permission$/, route: (ask) => only('/hr/permission-request', { id: ask('open', ID) }) },
-  // Of the record of a person this app has what was changed.
-  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})$/, route: (ask, id) => (ask('tab', ['history']) ? withQuery('/hr/history', { person: id }) : null) },
   { address: /^\/hr\/history$/, route: (ask) => withQuery('/hr/history', { kind: ask('kind', HR_HISTORY_KINDS), from: ask('from', DAY), to: ask('to', DAY) }) },
   { address: /^\/hr\/setup$/, route: (ask) => withQuery('/hr/setup', { show: ask('show', ['Still open']) && 'open' }) },
+
+  // Staff records. The form and the import come before the record: their addresses look like one.
+  { address: /^\/hr\/employees$/, route: (ask) => withQuery('/hr/employees', { status: ask('status', ['ACTIVE', 'ON_NOTICE', 'EXITED']), department: ask('department', ID), rows: ask('rows', ['inactive', 'all']) }) },
+  { address: /^\/hr\/employees\/new$/, route: () => '/hr/employee-form' },
+  { address: /^\/hr\/employees\/import$/, route: () => '/hr/employee-import' },
+  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})\/edit$/, route: (_ask, id) => withQuery('/hr/employee-form', { id }) },
+  { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})$/, route: (ask, id) => employeeRoute(ask('tab', /^[a-z]+$/), id) },
+
+  // The settings of HR. Those of leave and the privacy notice belong to other parts.
+  { address: /^\/hr\/settings(?:\/company)?$/, route: () => '/hr/company-settings' },
+  { address: /^\/hr\/settings\/departments$/, route: (ask) => withQuery('/hr/departments', { archived: ask('archived', ['yes']) }) },
+  { address: /^\/hr\/settings\/roles$/, route: () => '/hr/roles' },
 ];
+
+/** The tabs of a record are pages of their own here. Pay has none yet. Any other tab is the record itself, as on the website. */
+function employeeRoute(tab: string | undefined, id: string): string | null {
+  switch (tab) {
+    case 'job': case 'leave': case 'login': case 'documents': return withQuery(`/hr/employee-${tab}`, { id });
+    case 'history': return withQuery('/hr/history', { person: id });
+    case 'salary': case 'payslips': case 'bank': return null;
+    default: return withQuery('/hr/employee', { id });
+  }
+}
 
 type Asked = Record<string, string | undefined>;
 /** Every value is one of those above, so none has a sign with a meaning of its own in an address. */

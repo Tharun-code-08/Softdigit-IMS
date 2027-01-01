@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import type { LeaveOn, LeaveType } from '@/lib/hr/leave-types';
+import type { HrContact } from '@/lib/hr/company-settings';
 import type { HrSetting } from '@/lib/hr/settings-types';
 import type { HrShop, ShopRef } from '@/lib/hr/shop-types';
 import type { SetupLine } from '@/lib/hr/setup-text';
@@ -79,6 +80,11 @@ const keysOf = (all: HrSetting[]): string[] => all.map(({ key }) => key);
 export const useHrSettings = (enabled = true) => useQuery({ ...settings, enabled });
 /** The settings this company has: one that belongs to a part of HR is there only while that part is switched on. */
 export const useHrSettingKeys = (enabled = true) => useQuery({ ...settings, enabled, select: keysOf });
+
+/** Who can be named as the contact person for HR: the Owners, and who works for HR. Needs `employee:write`. */
+export function useHrContacts() {
+  return useQuery({ queryKey: hrKeys.contacts, queryFn: async () => unwrapData<HrContact[]>((await api.get('/hr-settings/contacts')).data) });
+}
 
 /**
  * What HR has entered and what is missing. Null while the company does not have it. People come back from the page where they

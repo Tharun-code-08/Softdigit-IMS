@@ -12,7 +12,7 @@ const TEXT = {
   countFailed: 'Could not load how many wait',
   pagesFailed: 'Could not load every page of HR.',
   website: 'HR on the website',
-  rest: 'Everything else, such as employees, attendance, leave, payroll and settings',
+  rest: 'Everything else, such as attendance, leave and payroll',
 };
 
 /** Every HR page of this app that is for whoever is signed in, with how many wait in Approvals, and the way to the rest. */

@@ -38,11 +38,27 @@ describe('HR addresses of the website', () => {
 
   it('stay with the website for the pages this app does not have yet', () => {
     for (const link of [
-      '/hr/payroll/changes', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/advances?open=d1', '/hr/roster/shops', '/hr/settings/company', '/hr/leave/balances',
-      '/hr/employees', '/hr/employees/new', `/hr/employees/${ID}`, `/hr/employees/${ID}?tab=login`, `/hr/employees/${ID}/edit`,
+      '/hr/payroll/changes', '/hr/payroll/runs/2026-12?part=Payslips', '/hr/advances?open=d1', '/hr/roster/shops', '/hr/settings/leave', '/hr/settings/privacy-notice', '/hr/settings/company/x', '/hr/leave/balances',
+      `/hr/employees/${ID}?tab=bank`, `/hr/employees/${ID}?tab=salary&month=2027-01`, `/hr/employees/${ID}?tab=payslips`, `/hr/employees/${ID}/edit/x`,
       '/hr/attendance', '/hr/attendance?date=2026-12-24&show=in', '/hr/leave/requests', '/hr/leave/permission?month=2026-12',
       '/hr/approvals/1', '/hr/../settings', '/hr/toString', '/hr//approvals', '/hr/employees/../x?tab=history',
     ]) expect(hrRouteFor(link), link).toBeNull();
+  });
+
+  it('open the staff records with their tabs, and the form', () => {
+    expect([
+      '/hr/employees', '/hr/employees?status=ON_NOTICE', '/hr/employees?rows=all&search=asha%20rao', `/hr/employees?department=${ID}&status=SOMETHING`, '/hr/employees/new',
+      `/hr/employees/${ID}`, `/hr/employees/${ID}/edit`, `/hr/employees/${ID}?tab=job`, `/hr/employees/${ID}?tab=login`, `/hr/employees/${ID}?tab=leave`, `/hr/employees/${ID}?tab=documents`, `/hr/employees/${ID}?tab=overview`, `/hr/employees/${ID}?tab=toString`, '/hr/employees/import',
+    ].map(hrRouteFor)).toEqual([
+      '/hr/employees', '/hr/employees?status=ON_NOTICE', '/hr/employees?rows=all', `/hr/employees?department=${ID}`, '/hr/employee-form',
+      `/hr/employee?id=${ID}`, `/hr/employee-form?id=${ID}`, `/hr/employee-job?id=${ID}`, `/hr/employee-login?id=${ID}`, `/hr/employee-leave?id=${ID}`, `/hr/employee-documents?id=${ID}`, `/hr/employee?id=${ID}`, `/hr/employee?id=${ID}`, '/hr/employee-import',
+    ]);
+  });
+
+  it('open the settings of the company, the departments and the roles', () => {
+    expect(['/hr/settings', '/hr/settings/company', '/hr/settings/departments', '/hr/settings/departments?archived=yes', '/hr/settings/departments?archived=no', '/hr/settings/roles'].map(hrRouteFor)).toEqual([
+      '/hr/company-settings', '/hr/company-settings', '/hr/departments', '/hr/departments?archived=yes', '/hr/departments', '/hr/roles',
+    ]);
   });
 
   it('are told from every other link', () => {

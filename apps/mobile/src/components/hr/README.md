@@ -34,6 +34,28 @@ its test), requests in `src/hooks/use-hr-*.ts`, what is drawn here, and the page
 | A list from Excel | `useHrImport` (`hooks/use-hr-import`) with `HrFileBox` and `HrImportProblems` |
 | How something stands | `HrStatus` with a name from `lib/hr/status-words`, which has every one of the website |
 
+Staff records:
+
+| For | Use |
+|---|---|
+| A page about one person | `HrEmployeePage` with `HrEmployeeHead` (`HrEmployeePage`): it reads `id` from the address, loads the record and scrolls. The bar on top says what the page is (the title in `_layout`), and the head below it who it is about. Its addresses: `employeePage`, `employeeFormPage` and `loginPage` (`lib/hr/hr-pages`), and `employeePath` for one of its tabs |
+| What somebody may see and do in a record | `recordRights` (`lib/hr/employee-record`): the own record, hidden pay, and who may edit |
+| Leave of one person, how they check in, their face check, and their answer to the privacy notice | Name the component in `EMPLOYEE_PLACES` (`HrEmployeePlaces`). Then the page shows it in place of the way to the website |
+| What a change brings, before it is saved | `HrWhatHappens` |
+| A number that is saved encrypted | `HrHiddenNumber` to show it, `HrNumberField` to type another one |
+| After a change of a record, a job or a login | `useHrSender(STAFF_CHANGED)` (`hooks/use-hr-employees`): names, shops and days of the staff stand in nearly every list |
+| The papers of one person | `HrDocuments` with `HrDocumentSheets`. A key goes with a new one (`requestKeyFor`, `lib/request-key`): anything else in the window needs another key, as the server gives back what it has for one that it knows |
+| Who sees the pay of one person | `HrPayHidden`, for the Owner, on the record |
+
+Settings:
+
+| For | Use |
+|---|---|
+| A page of the settings | `HrSettingsPage` with its `tab` (`settingsTabs`, `lib/hr/company-settings`): it has the chips, and says when the company has no settings |
+| Settings with what they are, what comes and what they were | `HrSettingCards` with their `keys`. What each is about and how it is changed are one line each in `lib/hr/setting-forms`. Those of the company stand in `lib/hr/company-settings`, and the contact person has a window of its own (`HrContactSheet`) |
+| Who works for HR and who sees salaries | `HrRoles`; what the Owner can do about somebody is worked out in `personView` (`lib/hr/role-text`) |
+| Whether the Owner has the page of the roles | `useNeedsRolesPage()` (`hooks/use-hr-roles`) |
+
 ### A form
 
 ```tsx

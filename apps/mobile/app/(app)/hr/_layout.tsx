@@ -22,6 +22,21 @@ export default function HrLayout() {
         <Stack.Screen name="day" options={{ ...sectionRootOptions, title: 'One day' }} />
         <Stack.Screen name="leave-request" options={{ ...sectionRootOptions, title: 'Leave' }} />
         <Stack.Screen name="permission-request" options={{ ...sectionRootOptions, title: 'Permission' }} />
+
+        {/* Staff records. */}
+        <Stack.Screen name="employees" options={{ ...sectionRootOptions, title: 'Employees' }} />
+        <Stack.Screen name="employee" options={{ ...sectionRootOptions, title: 'Employee' }} />
+        <Stack.Screen name="employee-form" options={{ ...sectionRootOptions, title: 'Employee' }} />
+        <Stack.Screen name="employee-job" options={{ ...sectionRootOptions, title: 'Job history' }} />
+        <Stack.Screen name="employee-leave" options={{ ...sectionRootOptions, title: 'Leave' }} />
+        <Stack.Screen name="employee-login" options={{ ...sectionRootOptions, title: 'Login and phones' }} />
+        <Stack.Screen name="employee-documents" options={{ ...sectionRootOptions, title: 'Documents' }} />
+        <Stack.Screen name="employee-import" options={{ ...sectionRootOptions, title: 'Import employees' }} />
+
+        {/* Settings. */}
+        <Stack.Screen name="company-settings" options={{ ...sectionRootOptions, title: 'Settings' }} />
+        <Stack.Screen name="departments" options={{ ...sectionRootOptions, title: 'Departments' }} />
+        <Stack.Screen name="roles" options={{ ...sectionRootOptions, title: 'Roles' }} />
       </Stack>
     </HrGate>
   );

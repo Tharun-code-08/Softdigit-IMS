@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import type { HrApprovalKind } from './approval-counts';
 import { checkIn, correction, leave, newPhone, notice, permission } from './approval-fixtures';
 import { isHrPage, linePage, linkedPage } from './hr-pages';
 
@@ -8,14 +9,15 @@ it('knows its own pages by their address', () => {
   expect(['/hr', '/hr/day', '/', '/hrx', '/pos', '/step-up'].map(isHrPage)).toEqual([true, true, false, false, false, false]);
 });
 
-it('a line opens its day, leave or permission, and a phone nothing yet', () => {
+it('a line opens its day, leave, permission or login, and one of a kind without a page nothing', () => {
   expect([correction(), checkIn(), leave(), permission()].map((line) => linePage(line))).toEqual([
     { href: day('e1', '2026-12-21'), label: 'Open the day' },
     { href: day('e1', '2026-12-23'), label: 'Open the day' },
     { href: { pathname: '/hr/leave-request', params: { id: 'l1' } }, label: 'Open the leave' },
     { href: { pathname: '/hr/permission-request', params: { id: 'm1' } }, label: 'Open the permission' },
   ]);
-  expect([newPhone(), notice()].map((line) => linePage(line))).toEqual([null, null]);
+  expect([newPhone(), notice()].map((line) => linePage(line))).toEqual(['e1', 'e2'].map((id) => ({ href: { pathname: '/hr/employee-login', params: { id } }, label: 'Open the login' })));
+  expect(linePage(notice({ kind: 'HOME_OFFICE' as HrApprovalKind }))).toBeNull();
   // Also one that is too old to change.
   expect(linePage(correction({ day: null, alone: 'TOO_OLD' }))?.label).toBe('Open the day');
 });

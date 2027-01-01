@@ -20,6 +20,9 @@ const HR_ANSWERS = [
   hrKeys.home, hrKeys.today, hrKeys.setupList, hrKeys.payChanges, hrKeys.history({}), hrKeys.history({ employeeId: 'e1', kind: 'pay', from: '2026-12-01' }),
   hrKeys.histories, hrKeys.peopleToChoose({}), hrKeys.peopleToChoose({ search: 'asha', state: 'all' }), hrKeys.employeeShops, hrKeys.logins, hrKeys.roster, hrKeys.months, hrKeys.payroll,
   hrKeys.personDay('e1', '2026-12-23'), hrKeys.leaveRequest('l1'), hrKeys.leaveTypes, hrKeys.permissionRequest('m1'),
+  hrKeys.employeeList({}), hrKeys.employeeList({ search: 'asha', status: 'EXITED', rows: 'all' }), hrKeys.employeeSummary, hrKeys.departments, hrKeys.employee('e1'), hrKeys.employeeForm('e1'), hrKeys.employeeJob('e1'),
+  hrKeys.loginsOn, hrKeys.login('e1'), hrKeys.loginPhones('e1'), hrKeys.loginsOf(['e1', 'e2']), hrKeys.payStart, hrKeys.runsOfMonths('ALL'), hrKeys.accountsOfPerson('e1'), hrKeys.noticeOn, hrKeys.bankYesOf('e1'),
+  hrKeys.documents('e1'), hrKeys.payInBooks('e1'), hrKeys.roles, hrKeys.contacts, hrKeys.allOfNotice, hrKeys.noticeAnswer('e1'), hrKeys.noticesPublished,
 ];
 const kept = (keys: ReadonlyArray<readonly unknown[]>) => keys.filter((queryKey) => queryClient.getQueryData(queryKey) !== undefined);
 

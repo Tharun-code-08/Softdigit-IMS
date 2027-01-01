@@ -47,8 +47,9 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     const config = { apps: [{ id: 'inventory', usable: true }, { id: 'hr', usable: true }], modules: { employees: { usable: true } } };
     const person = (can: string[], phoneOff: string[] = []) => ({ visible: (l: PhoneLink) => linkVisible(l, { config, can: (p) => can.includes(p), phoneOff }) });
     expect(usableApps(config, person(['employee:read', 'employee:write']))).toEqual(['inventory', 'hr']);
-    // Somebody who only reads staff records has those on the website.
-    expect(usableApps(config, person(['employee:read', 'payroll:read']))).toEqual(['inventory']);
+    // Somebody who only reads staff records has the list of them, and somebody with pay alone has that on the website.
+    expect(usableApps(config, person(['employee:read', 'payroll:read']))).toEqual(['inventory', 'hr']);
+    expect(usableApps(config, person(['payroll:read']))).toEqual(['inventory']);
     expect(usableApps(config, person(['employee:write'], ['hr']))).toEqual(['inventory']);
     expect(usableApps({ ...config, apps: [{ id: 'hr', usable: false }, { id: 'inventory', usable: true }] }, person(['employee:write']))).toEqual(['inventory']);
   });
