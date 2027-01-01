@@ -18,8 +18,7 @@ import type { BookingView } from './booking-page';
 import { bookingDays, bookingSpan, freeTimes, type BookingRule } from './booking-times';
 
 type Tx = Prisma.TransactionClient;
-/** `name`: as they wrote it themselves. Without one, nothing is shown: what stands for it elsewhere is their email. */
-type Host = { id: string; name: string | null };
+type Host = { id: string; name: string };
 type Opened = { page: CrmBookingPage; form: CrmForm; content: FormContent; rule: BookingRule; hosts: Host[]; shop: string };
 export type Booked = { title: string; text: string };
 
@@ -29,7 +28,8 @@ const MOST_AN_HOUR = 30;
 const MOST_OF_ONE = 3;
 const DAY = 86_400_000;
 const notOpen = () => new NotFoundException('This page is not open.');
-const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || null;
+/** Some people have their email in place of a name. That is nothing for strangers, so then nobody is named. */
+const firstName = (name = '') => (name.includes('@') ? null : name.trim().split(/\s+/)[0] || null);
 const dayText = (day: string) => new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(day));
 
 /**

@@ -147,9 +147,8 @@ describe('CRM booking page (e2e)', () => {
     expect((await meetingsAt(at))[0]).toMatchObject({ people: [{ invite: 'NONE' }] });
     expect(sent.mock.calls.filter(([, args]) => [theirs, strange].includes(args.to))).toEqual([]);
 
-    // Somebody who never typed a name is called by their email elsewhere.
-    const { name } = await crm.prisma.user.update({ where: { id: priya.id }, data: { name: null } });
-    expect(name).toBeNull();
+    // Somebody whose email stands in place of a name.
+    await crm.prisma.user.update({ where: { id: priya.id }, data: { name: 'priya@e2e.local' } });
     const html = await show(page.url);
     expect(html).not.toMatch(/With |e2e\.local/);
     const done = (await book(page.url, timesOf(html)[3]!)).text;
