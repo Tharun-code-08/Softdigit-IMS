@@ -9,6 +9,7 @@ const SRC = join(__dirname, '..', '..', '..');
  */
 const KNOWN: Record<string, string> = {
   'modules/crm/access/crm-access.ts': 'the rule itself',
+  'modules/crm/erasure/erasure.service.ts': 'a person who asks to be deleted is deleted in the Bin too',
   'modules/crm/inbox/chat-desk.service.ts': 'opens a chat for the lead a form made in the same transaction',
   'modules/crm/reports/crm-dashboard.service.ts': 'counts and exports what LeadsService.where gives it',
   'modules/crm/imports/crm-import.service.ts': 'taking an import back: a deleted lead was worked on, so it stays, and its person with it',

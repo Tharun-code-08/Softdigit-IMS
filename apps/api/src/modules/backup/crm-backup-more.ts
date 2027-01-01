@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { ERASURE_SALT } from '../crm/erasure/erased-points';
+import { saysPoint } from '../crm/erasure/says-point';
 import type { CrmEntity } from './crm-backup';
 
 type Row = Record<string, unknown>;
@@ -132,18 +133,13 @@ export function withoutErased<T extends Partial<Record<CrmEntity, Row[]>>>(paylo
     before = gone.size;
     for (const row of payload.crmPeople ?? []) if (row.mergedIntoId && gone.has(String(row.mergedIntoId))) gone.add(String(row.id));
   }
-  const numbers = [...erased].map((one) => (one.includes('@') ? one : one.replace(/\D/g, '').slice(-10)));
-  const says = (data: unknown) => {
-    const text = JSON.stringify(data ?? '').toLowerCase();
-    const digits = text.replace(/[ ().-]/g, '');
-    return numbers.some((one) => (one.includes('@') ? text : digits).includes(one));
-  };
+  const values = [...erased];
   return {
     ...payload,
     crmPeople: (payload.crmPeople ?? []).filter((row) => !gone.has(String(row.id))),
     crmContactPoints: points.filter((row) => !gone.has(String(row.personId))),
     crmConversations: (payload.crmConversations ?? []).filter((row) => !erased.has(String(row.address))),
-    crmSubmissions: (payload.crmSubmissions ?? []).filter((row) => !gone.has(String(row.personId)) && !says(row.data)),
+    crmSubmissions: (payload.crmSubmissions ?? []).filter((row) => !gone.has(String(row.personId)) && !saysPoint(row.data, values)),
     crmCampaignRecipients: (payload.crmCampaignRecipients ?? []).filter((row) => !erased.has(String(row.address))),
   };
 }

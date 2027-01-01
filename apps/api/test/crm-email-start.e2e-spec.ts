@@ -47,9 +47,14 @@ describe('starting an email (e2e)', () => {
     expect(now.timeline.filter((one: Json) => one.type === 'EMAIL')).toMatchObject([{ data: { subject: 'Your enquiry' }, by: 'Priya' }]);
     expect(now.statusKey).toBe('attempting');
 
+    // Written again from the chat before they answered: it follows the first one.
+    await crm.call(priya.token, 'post', `/crm/inbox/${first.chatId}/messages`, 200, { text: 'Still interested?', key: randomUUID() });
+    const ours = await db(() => crm.prisma.mailMessage.findFirstOrThrow({ where: { toEmails: { has: email }, direction: 'OUTBOUND' }, orderBy: { receivedAt: 'asc' } }));
+    expect(sent.mock.calls[1][1]).toMatchObject({ to: email, subject: 'Re: Your enquiry', text: 'Still interested?', headers: { 'In-Reply-To': ours.messageIdHeader } });
+
     // Their answer, as the receiving part keeps it: in the conversation in Mail that was made for ours.
-    const thread = await db(() => crm.prisma.mailThread.findFirstOrThrow({ where: { counterpartyEmail: email }, include: { messages: true } }));
-    expect(thread).toMatchObject({ subject: 'Your enquiry', messages: [{ direction: 'OUTBOUND', textBody: 'We have the chairs.' }] });
+    const thread = await db(() => crm.prisma.mailThread.findFirstOrThrow({ where: { counterpartyEmail: email }, include: { messages: { orderBy: { receivedAt: 'asc' } } } }));
+    expect(thread).toMatchObject({ subject: 'Your enquiry', messages: [{ direction: 'OUTBOUND', textBody: 'We have the chairs.' }, { direction: 'OUTBOUND', textBody: 'Still interested?' }] });
     await db(() => crm.prisma.mailMessage.create({ data: { companyId: crm.owner.companyId, threadId: thread.id, direction: 'INBOUND', fromEmail: email, toEmails: ['acme@mail.test'], subject: 'Re: Your enquiry', textBody: 'How much are they?', messageIdHeader: `<${randomUUID()}@mail.test>`, receivedAt: new Date() } }));
     await app.get(EmailCaptureService, { strict: false }).sweep(new Date(Date.now() + 3 * 60_000));
     expect((await crm.call(priya.token, 'get', `/crm/inbox/${first.chatId}`, 200)).messages.at(-1)).toMatchObject({ direction: 'IN', body: expect.stringContaining('How much are they?') });

@@ -51,6 +51,8 @@ export const recordCommentsApi = {
     const rows = apiData<RecordComment[]>(await api.get(comments(kind, recordId)));
     return Array.isArray(rows) ? rows : [];
   },
+  /** Who can be told with an @ on this record. */
+  people: async (kind: RecordKind, recordId: string) => apiData<{ id: string; name: string }[]>(await api.get(`${comments(kind, recordId)}/people`)),
   add: async (kind: RecordKind, recordId: string, comment: NewComment): Promise<RecordComment> =>
     apiData<RecordComment>(await api.post(comments(kind, recordId), comment)),
   upload: async (kind: RecordKind, recordId: string, commentId: string, fileId: string, content: File) => {

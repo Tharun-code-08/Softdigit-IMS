@@ -130,8 +130,8 @@ the shop. It hangs on at most one record, and that record's name is told only to
 given to a colleague who may not see the lead. Ticking a repeating task makes the next one (`previous_id` is unique, so
 it is made once); taking the tick back removes it again. Reminders go out with those of the follow-ups.
 
-Deals carry comments and files like leads (`DEAL` in `record-kinds.ts`). A comment on a lead or a deal can name people of
-the shop (`CommentMentions`); each gets a notice. `CrmDealContact` keeps what a person has to say in a deal, and makes
+Deals carry comments and files like leads (`DEAL` in `record-kinds.ts`). A comment on a lead or a deal can name
+those who may open it (`CommentMentions`, `access/who-can-open.ts`); each gets a notice that opens the record. `CrmDealContact` keeps what a person has to say in a deal, and makes
 that person visible to whoever sees the deal. `CHANGED` events carry `data.changes` (`{ field, from, to }`), written by
 `leads/changes.ts` and cut for hidden fields by `shownChanges`; older events only have `data.fields`.
 
