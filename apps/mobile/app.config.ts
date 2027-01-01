@@ -56,8 +56,9 @@ const config: ExpoConfig = {
   // PNGs are rendered from assets/favicon.svg by scripts/render-icons.mjs.
   icon: './assets/icon.png',
   scheme: 'retailims',
-  // Follows the phone's light/dark setting (expo-system-ui applies it on Android).
-  userInterfaceStyle: 'automatic',
+  // One look, the light one, also on a phone in dark mode. expo-system-ui applies it on Android, and
+  // plugins/with-light-only does what has to come before it. src/theme/light-only.test.ts holds it.
+  userInterfaceStyle: 'light',
   // The New Architecture is the only one from SDK 55 (the newArchEnabled switch was removed).
   ios: {
     supportsTablet: true,
@@ -150,6 +151,9 @@ const config: ExpoConfig = {
     // Continue with Google opens in the phone's secure browser tab (mobile P5).
     'expo-web-browser',
     ['./plugins/with-cleartext-traffic', { enabled: allowCleartext }],
+    './plugins/with-light-only',
+    // Dark signs in the status bar from the first window on: app/_layout.tsx sets them only once the sign-in has been read.
+    ['expo-status-bar', { style: 'dark' }],
     ...sentryPlugin,
   ],
   experiments: {

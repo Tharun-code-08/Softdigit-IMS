@@ -96,6 +96,6 @@ const styles = StyleSheet.create({
   loading: { paddingVertical: spacing.xl },
   card: { gap: spacing.sm, alignItems: 'center', marginBottom: 0 },
   key: { fontSize: typography.size.lg, fontWeight: '700', letterSpacing: 1, color: colors.text, textAlign: 'center' },
-  // White also in the dark colours: a camera needs the contrast.
+  // White, whatever is around it: a camera needs the contrast.
   qr: { width: 200, height: 200, backgroundColor: '#FFFFFF' },
 });

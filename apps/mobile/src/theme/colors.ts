@@ -1,15 +1,11 @@
-import { Appearance } from 'react-native';
-
 /**
- * Colour tokens. The palette follows the phone's light/dark setting when the
- * app starts: screens build their StyleSheets from these values at load time,
- * so a theme change while the app is open applies on the next launch.
+ * Colour tokens. There is one palette, the light one: a phone in dark mode shows it too.
  *
  * Use tokens, not hex values, in screens: `primaryText` for coloured text on
  * the page, `onPrimary` for text on a filled primary surface, `dangerSolid`
- * for a filled danger button (its text stays white in both themes).
+ * for a filled danger button (its text is white).
  */
-const light = {
+export const colors = {
   primary: '#4338CA', // brand indigo
   primaryDark: '#3730A3',
   primaryLight: '#EEF2FF',
@@ -46,47 +42,4 @@ const light = {
   chart4: '#14B8A6',
   chart5: '#EC4899',
   chart6: '#38BDF8',
-} as const;
-
-type Palette = { readonly [K in keyof typeof light]: string };
-
-const dark: Palette = {
-  primary: '#818CF8',
-  primaryDark: '#6366F1',
-  primaryLight: '#1E2550',
-  primaryText: '#A5B4FC',
-  onPrimary: '#0B1220',
-  bg: '#0B1220',
-  card: '#111B2E',
-  cardAlt: '#16223A',
-  pressed: '#1A2742',
-  text: '#E5E7EB',
-  textSecondary: '#CBD5E1',
-  muted: '#94A3B8',
-  border: '#25334A',
-  borderLight: '#1A2740',
-  danger: '#F87171',
-  dangerSolid: '#DC2626',
-  dangerLight: '#3B1A20',
-  success: '#4ADE80',
-  successLight: '#15301F',
-  warning: '#FBBF24',
-  warningLight: '#3A2C10',
-  info: '#60A5FA',
-  infoLight: '#142A4B',
-  overlay: 'rgba(0, 0, 0, 0.6)',
-  shadow: '#000000',
-  hero: '#22206B',
-  accent: '#FBBF24',
-  accentLight: '#3A2E12',
-  chart1: '#818CF8',
-  chart2: '#A7A5FF',
-  chart3: '#FBBF24',
-  chart4: '#2DD4BF',
-  chart5: '#F472B6',
-  chart6: '#7DD3FC',
 };
-
-export const isDark = Appearance.getColorScheme() === 'dark';
-
-export const colors: Palette = isDark ? dark : light;

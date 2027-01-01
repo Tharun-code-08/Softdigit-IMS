@@ -40,7 +40,7 @@ export function HrOneTimeCodeSheet({ shown: { code: { code, phone, qrCodeDataUrl
 
 const styles = StyleSheet.create({
   code: { alignItems: 'center', gap: spacing.sm },
-  // White also in the dark colours: a camera needs the contrast.
+  // White, whatever is around it: a camera needs the contrast.
   picture: { width: 200, height: 200, borderRadius: radius.md, backgroundColor: '#FFFFFF' },
   digits: { fontSize: 34, fontWeight: '700', letterSpacing: 8, fontVariant: ['tabular-nums'], color: colors.text },
 });
