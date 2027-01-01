@@ -1,10 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { useServerCan } from '@/hooks/use-server-can';
+import { supplierBillKeys } from '@/hooks/use-supplier-bills';
 import { unwrapData } from '@/lib/envelope';
 import { NotSentError } from '@/lib/errors';
 import { clearPhotoTags, PHOTO_NOT_CLEARED } from '@/lib/photo-tags';
-import { grKeys, productKeys } from '@/lib/query-keys';
-import { supplierBillKeys } from '@/hooks/use-supplier-bills';
+import { dashboardKeys, grKeys, productKeys, reportKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 export type SupplierReturnStatus = 'DRAFT' | 'SUBMITTED' | 'ACKNOWLEDGED' | 'POSTED' | 'DONE' | 'CANCELLED';
 export type ReturnReason = 'DAMAGED' | 'WRONG_ITEM' | 'EXPIRED' | 'EXCESS';
@@ -16,7 +20,10 @@ export type SupplierReturn = {
   status: SupplierReturnStatus;
   totalValue: string | number;
   remarks: string | null;
+  supplierRef?: string | null;
   shopId: string;
+  updatedAt?: string;
+  shop?: { shopName: string } | null;
   supplier: { id: string; supplierName: string; email?: string | null } | null;
   goodsReceipt: { id: string; grNumber: string } | null;
   images?: { id: string; publicUrl: string | null; originalFilename: string | null }[];
@@ -25,26 +32,31 @@ export type SupplierReturn = {
 
 export const srKeys = {
   all: ['supplier-returns'] as const,
-  list: () => [...srKeys.all, 'list'] as const,
+  lists: () => [...srKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...srKeys.lists(), filters] as const,
   detail: (id: string) => [...srKeys.all, 'detail', id] as const,
 };
 
-export function useSupplierReturns() {
-  return useQuery({
-    queryKey: srKeys.list(),
-    queryFn: async () => {
-      const rows = unwrapData<SupplierReturn[] | { data?: SupplierReturn[] }>((await api.get('/returns/supplier')).data);
-      return Array.isArray(rows) ? rows : (rows.data ?? []);
-    },
+/** The list of supplier returns. An older server sends the newest 200 at once, and knows neither a search nor a shop in them. */
+export function useSupplierReturnList({ shopId, search }: { shopId?: string; search?: string }) {
+  const paged = useServerCan('document-search');
+  const pagedParams = { shop_id: shopId, search };
+  return usePagedList<SupplierReturn>({
+    queryKey: [...srKeys.list(pagedParams), 'pages'],
+    path: '/returns/supplier',
+    pagedParams,
+    paged,
+    sizeParam: 'take',
+    map: (raw) => raw as SupplierReturn,
+    rowId: (one) => one.id,
   });
 }
 
+/** One return as it is now. */
+export const readSupplierReturn = async (id: string): Promise<SupplierReturn> => unwrapData<SupplierReturn>((await api.get(`/returns/supplier/${id}`)).data);
+
 export function useSupplierReturn(id: string) {
-  return useQuery({
-    queryKey: srKeys.detail(id),
-    queryFn: async () => unwrapData<SupplierReturn>((await api.get(`/returns/supplier/${id}`)).data),
-    enabled: !!id,
-  });
+  return useQuery({ queryKey: srKeys.detail(id), queryFn: () => readSupplierReturn(id), enabled: !!id });
 }
 
 export type SupplierReturnBody = {
@@ -56,50 +68,33 @@ export type SupplierReturnBody = {
   items: { goodsReceiptItemId: string; returnQty: number; reasonCode: ReturnReason; serialNumbers?: string[] }[];
 };
 
-/** Saves a draft return; the key makes a retry return the one it already made (A18). */
-export function useCreateSupplierReturn() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: SupplierReturnBody }) =>
-      unwrapData<SupplierReturn>((await api.post('/returns/supplier', body, { headers: { 'x-idempotency-key': key } })).data),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: srKeys.all }),
-  });
-}
+/** Saves a draft return; the key makes a retry return the one it already made. */
+export const postSupplierReturnDraft = async (body: SupplierReturnBody, key: string): Promise<SupplierReturn> => unwrapData<SupplierReturn>((await api.post('/returns/supplier', body, { headers: idempotencyHeaders(key) })).data);
 
-/** Submit (emails the supplier), resend the email, the supplier accepted (posts stock), post now, or cancel. */
-export function useSupplierReturnAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: 'submit' | 'send' | 'acknowledge' | 'post' | 'cancel' }) =>
-      unwrapData<SupplierReturn>((await api.post(`/returns/supplier/${id}/${action}`, undefined, action === 'send' ? { params: { resend: 'true' } } : undefined)).data),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: srKeys.all });
-      void qc.invalidateQueries({ queryKey: productKeys.all });
-      void qc.invalidateQueries({ queryKey: grKeys.all });
-      void qc.invalidateQueries({ queryKey: supplierBillKeys.all });
-    },
-  });
+type Headers = Record<string, string>;
+const step = (id: string, name: string, headers: Headers, params?: Record<string, string>) => api.post(`/returns/supplier/${id}/${name}`, undefined, { headers, params });
+/** The steps on a return, for hooks/use-step. */
+export const submitSupplierReturn = (id: string, headers: Headers) => step(id, 'submit', headers);
+export const acknowledgeSupplierReturn = (id: string, headers: Headers) => step(id, 'acknowledge', headers);
+export const postSupplierReturnNow = (id: string, headers: Headers) => step(id, 'post', headers);
+export const cancelSupplierReturn = (id: string, headers: Headers) => step(id, 'cancel', headers);
+/** Once more, also within the minute in which the server would take a second email for the first. */
+export const emailSupplierReturnAgain = (id: string, headers: Headers) => step(id, 'send', headers, { resend: 'true' });
+
+/** After a return was made or has changed: the lists, the stock, and what hangs on the receipt. The page of the return reads itself. */
+export function useRefreshSupplierReturns(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [srKeys.lists(), productKeys.all, grKeys.all, supplierBillKeys.all, dashboardKeys.all, reportKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }
 
 /** Attaches a photo (PNG, JPEG or WebP, up to 5 MB) to a return. */
-export function useAddReturnPhoto() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, uri, name }: { id: string; uri: string; name: string }) => {
-      const cleared = await clearPhotoTags(uri, name);
-      if (!cleared) throw new NotSentError(PHOTO_NOT_CLEARED);
-      const form = new FormData();
-      form.append('file', { uri, ...cleared } as unknown as Blob);
-      return (await api.post(`/returns/supplier/${id}/images`, form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
-    },
-    onSuccess: (_d, v) => void qc.invalidateQueries({ queryKey: srKeys.detail(v.id) }),
-  });
+export async function addReturnPhoto(id: string, uri: string, name: string): Promise<void> {
+  const cleared = await clearPhotoTags(uri, name);
+  if (!cleared) throw new NotSentError(PHOTO_NOT_CLEARED);
+  const form = new FormData();
+  form.append('file', { uri, ...cleared } as unknown as Blob);
+  await api.post(`/returns/supplier/${id}/images`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
 }
-
-export function useRemoveReturnPhoto() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, imageId }: { id: string; imageId: string }) => api.delete(`/returns/supplier/${id}/images/${imageId}`),
-    onSuccess: (_d, v) => void qc.invalidateQueries({ queryKey: srKeys.detail(v.id) }),
-  });
-}
+export const removeReturnPhoto = (id: string, imageId: string) => api.delete(`/returns/supplier/${id}/images/${imageId}`);

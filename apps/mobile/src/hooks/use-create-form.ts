@@ -25,8 +25,8 @@ export type CreateFormOptions<T extends object, B, R> = {
   start: () => T;
   /** Nothing is worth keeping yet, whatever the form has filled in or the person has chosen on the way, such as the shop. */
   isEmpty?: (values: T) => boolean;
-  /** Reads what was kept of the form. Left out: every field that it knows (`restoredValues`). */
-  restore?: (kept: unknown, start: T) => T;
+  /** Reads what was kept of the form: as a draft, or with a save that got no answer (`isSent`). Left out: every field that it knows (`restoredValues`). */
+  restore?: (kept: unknown, start: T, isSent: boolean) => T;
   /** False for a window: it asks before what is typed is lost, and keeps no draft. */
   keepsDraft?: boolean;
   /** Sends it, with the key that stops it from being saved twice (`idempotencyHeaders`, lib/save-once). */
@@ -111,9 +111,9 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
 
   /** Worth keeping: it is no draft that the form has filled in something by itself. */
   const isWorthIt = (values: T) => hasChanges(withTyped(typed.record, {}, values, latest.current.same)) && !latest.current.isEmpty?.(values);
-  function readBack(kept: unknown): T {
+  function readBack(kept: unknown, isSent = false): T {
     const { start, restore } = latest.current;
-    return restore ? restore(kept, start()) : restoredValues(start(), kept);
+    return restore ? restore(kept, start(), isSent) : restoredValues(start(), kept);
   }
 
   const drafts = useFormDraft<T>({
@@ -136,7 +136,7 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
     if (!held) return;
     const { request, shown } = heldForm<B>(held.body);
     const { start, shownFrom } = latest.current;
-    bringBack(restoredValues(start(), shown ?? shownFrom?.(request)));
+    bringBack(shown ? readBack(shown, true) : restoredValues(start(), shownFrom?.(request)));
     setBack(false);
     // Once for each held save.
     // eslint-disable-next-line react-hooks/exhaustive-deps

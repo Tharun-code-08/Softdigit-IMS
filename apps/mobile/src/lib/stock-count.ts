@@ -5,6 +5,7 @@
  * Counting is blind: while a count is DRAFT, COUNTING or REJECTED ("Recount required") the API sends
  * `expectedQty: null` to everyone but the approver. A null system quantity is "hidden", never 0.
  */
+import type { Question } from '@/lib/kit/step-rules';
 
 export type CountStatus =
   | 'DRAFT'
@@ -64,23 +65,6 @@ export type Stocktake = {
   clashes: CountClash[];
 };
 
-export const STATUS_LABEL: Record<string, string> = {
-  DRAFT: 'Draft',
-  COUNTING: 'In progress',
-  REJECTED: 'Recount required',
-  PENDING_APPROVAL: 'Pending approval',
-  APPROVED: 'Approved, not posted',
-  POSTED: 'Posted',
-  CANCELLED: 'Cancelled',
-};
-
-/** A status the app does not know (a newer server) still reads as words. */
-export function statusLabel(status: string): string {
-  if (STATUS_LABEL[status]) return STATUS_LABEL[status];
-  const words = status.toLowerCase().split('_').filter(Boolean).join(' ');
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Unknown';
-}
-
 export const TYPE_LABEL: Record<string, string> = {
   FULL: 'Full count',
   CYCLE: 'Cycle count',
@@ -120,6 +104,15 @@ export function isCountable(status: CountStatus): boolean {
 
 /** Can be sent (or sent again) for approval: the same states that can be counted. */
 export const isSubmittable = isCountable;
+/** It was sent in, and the approver has not decided yet. */
+export const isWaiting = (status: CountStatus): boolean => status === 'PENDING_APPROVAL';
+/** Counting was sent back to be done again. */
+export const isSentBack = (status: CountStatus): boolean => status === 'REJECTED';
+
+/** The server lets nobody else cancel a count than who is on it, or a manager. */
+const MANAGERS: readonly string[] = ['OWNER', 'ADMIN', 'INVENTORY_MANAGER'];
+export const mayCancel = ({ startedById, approvalAssigneeId, assignedCounterIds = [] }: { startedById?: string | null; approvalAssigneeId: string | null; assignedCounterIds?: readonly string[] }, me: { id: string; role: string }): boolean =>
+  MANAGERS.includes(me.role) || [startedById, approvalAssigneeId, ...assignedCounterIds].includes(me.id);
 
 /** Not yet posted or cancelled, so it can still be cancelled (the server decides who may). */
 export function isCancellable(status: CountStatus): boolean {
@@ -218,6 +211,22 @@ export function canEditLine(count: Pick<Stocktake, 'status' | 'items'>, item: Pi
   return inRecount(count.items) ? item.recountRequired : true;
 }
 
+const NO_NUMBER = 'Enter the quantity you counted (0 if there is none)';
+/** What is wrong with a typed quantity, or null. One that is saved already is no mistake. */
+export function quantityProblem(typed: string, item: Pick<StocktakeItem, 'counted' | 'countedQty'>): string | null {
+  return quantityToSave(typed, item) !== null || (item.counted && typed.trim() !== '' && Number(typed.trim().replace(',', '.')) === item.countedQty) ? null : NO_NUMBER;
+}
+
+/** The lines with something typed that is not saved yet, also where it is no number: it is no part of the count. `typed`: by the id of the line. */
+export const unsavedLines = (items: readonly StocktakeItem[], typed: Readonly<Record<string, string>>): StocktakeItem[] =>
+  items.filter((item) => (typed[item.id] ?? '').trim() !== '' && (quantityToSave(typed[item.id], item) !== null || quantityProblem(typed[item.id], item) !== null));
+
+/** What a scan counts on from: what is typed for the line, as that is what the person sees, or else what is saved. */
+export function countedSoFar(item: Pick<StocktakeItem, 'counted' | 'countedQty'>, typed: string | undefined): number {
+  const saved = item.counted ? item.countedQty : 0;
+  return typed === undefined ? saved : (quantityToSave(typed, item) ?? saved);
+}
+
 /** What a typed quantity means: a number to save, or null when there is nothing to save (empty, invalid or unchanged). */
 export function quantityToSave(typed: string, item: Pick<StocktakeItem, 'counted' | 'countedQty'>): number | null {
   const value = String(typed ?? '').trim().replace(',', '.');
@@ -256,6 +265,25 @@ export function linesMissingReason(items: StocktakeItem[], chosen: Record<string
   return differingLines(items).filter((item) => !chosen[item.id]);
 }
 
+/** "3 lines need a reason: A1, B2, C3, …", or null when each has one. */
+export function missingReasonText(items: StocktakeItem[], chosen: Record<string, VarianceReason | undefined>): string | null {
+  const missing = linesMissingReason(items, chosen).map(({ productCode }) => productCode);
+  if (missing.length === 0) return null;
+  return `Give a reason for each difference. ${missing.length} line${missing.length === 1 ? ' needs' : 's need'} one: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ', …' : ''}.`;
+}
+
+/** Asked before the lines that nobody has counted are sent in as 0. */
+export function askRestToZero(uncounted: number): Question {
+  const isOne = uncounted === 1;
+  return {
+    title: 'Set the rest to 0?',
+    message: `${uncounted} item${isOne ? ' has' : 's have'} not been counted. If you carry on, ${isOne ? 'it is' : 'they are'} recorded as 0 on the shelf, and the approver may write that stock off. Count ${isOne ? 'it' : 'them'} first unless there really is none.`,
+    confirmLabel: 'Set the rest to 0 and submit',
+    cancelLabel: 'Keep counting',
+    tone: 'danger',
+  };
+}
+
 /** The body for `POST /stocktakes/:id/approve`: one reason for each differing line. */
 export function reasonsBody(items: StocktakeItem[], chosen: Record<string, VarianceReason | undefined>): LineReason[] {
   return differingLines(items).flatMap((item) => (chosen[item.id] ? [{ itemId: item.id, reason: chosen[item.id]! }] : []));
@@ -275,11 +303,6 @@ export function clashesFromError(body: unknown): CountClash[] | null {
   const b = body as { error?: { details?: { clashes?: unknown } } };
   const clashes = b.error?.details?.clashes;
   return Array.isArray(clashes) ? (clashes as CountClash[]) : [];
-}
-
-/** True when the API refused a submit because some lines are not counted yet. */
-export function isUncountedError(body: unknown): boolean {
-  return apiErrorCode(body) === 'STOCK_COUNT_UNCOUNTED';
 }
 
 /** The clashing product codes, short enough for a message: "A1, B2, C3 and 4 more". */

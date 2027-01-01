@@ -1,21 +1,5 @@
-import { Stack } from 'expo-router';
-import { colors } from '@/theme';
-import { sectionRootOptions } from '@/components/HeaderButtons';
+import { sectionLayout } from '@/components/kit/section-layout';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
-export default function StockCountLayout() {
-  return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.card },
-        headerTintColor: colors.text,
-      }}
-    >
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Stock counts' }} />
-      <Stack.Screen name="new" options={{ title: 'New count' }} />
-      <Stack.Screen name="[sessionId]/index" options={{ title: 'Count' }} />
-      <Stack.Screen name="[sessionId]/review" options={{ title: 'Review' }} />
-    </Stack>
-  );
-}
+export default sectionLayout({ index: 'Stock counts', new: 'New count', '[sessionId]/index': 'Count', '[sessionId]/review': 'Review' });

@@ -1,8 +1,12 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { QUERY_STALE_TIME } from '@/lib/constants';
+import type { DamageBody } from '@/lib/damage-form';
 import { unwrapData } from '@/lib/envelope';
-import { fetchPage, num } from '@/lib/fetch-page';
-import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { num } from '@/lib/fetch-page';
+import { dashboardKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 
 type ShopRef = { id: string; shopName: string; shopNumber?: string };
@@ -16,20 +20,25 @@ export type DamagedStock = {
   shopId: string;
   productId: string;
   damagedQuantity: number;
+  serialNumbers: string[];
   reason: string;
   remarks?: string | null;
   postedAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
   shop?: ShopRef | null;
   product?: ProductRef | null;
 };
 
 export const damageKeys = {
   all: ['damaged-stock'] as const,
-  list: (filters: Record<string, unknown>) => [...damageKeys.all, 'list', filters] as const,
+  lists: () => [...damageKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...damageKeys.lists(), filters] as const,
   detail: (id: string) => [...damageKeys.all, 'detail', id] as const,
 };
 
-function toDamage(r: Record<string, unknown>): DamagedStock {
+function toDamage(raw: unknown): DamagedStock {
+  const r = raw as Record<string, unknown>;
   return {
     id: String(r.id ?? ''),
     damageNumber: String(r.damageNumber ?? ''),
@@ -38,61 +47,48 @@ function toDamage(r: Record<string, unknown>): DamagedStock {
     shopId: String(r.shopId ?? ''),
     productId: String(r.productId ?? ''),
     damagedQuantity: num(r.damagedQuantity),
+    serialNumbers: Array.isArray(r.serialNumbers) ? r.serialNumbers.map(String) : [],
     reason: String(r.reason ?? ''),
     remarks: (r.remarks as string) ?? null,
     postedAt: (r.postedAt as string) ?? null,
+    createdAt: (r.createdAt as string) ?? null,
+    updatedAt: (r.updatedAt as string) ?? null,
     shop: (r.shop as ShopRef) ?? null,
     product: (r.product as ProductRef) ?? null,
   };
 }
 
-export function useDamagedStockInfinite(filters: { shopId?: string } = {}) {
-  return useInfiniteQuery({
-    queryKey: [...damageKeys.list(filters), 'infinite'],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => fetchPage('/damaged-stock', { shop_id: filters.shopId }, pageParam, toDamage),
-    getNextPageParam: (last) => last.nextCursor,
+/** The damage reports, page by page. `search` only for a server that knows it (`document-search`): an older one leaves it out. */
+export function useDamagedStockList({ shopId, search }: { shopId?: string; search?: string }) {
+  const params = { shop_id: shopId, search };
+  return usePagedList<DamagedStock>({
+    queryKey: [...damageKeys.list(params), 'pages'],
+    path: '/damaged-stock',
+    params,
+    sizeParam: 'take',
+    map: toDamage,
+    rowId: (report) => report.id,
+    staleTime: QUERY_STALE_TIME.lists,
   });
 }
+
+/** One report as it is now. */
+export const readDamagedStock = async (id: string): Promise<DamagedStock> => toDamage(unwrapData((await api.get(`/damaged-stock/${id}`)).data));
 
 export function useDamagedStock(id: string) {
-  return useQuery({
-    queryKey: damageKeys.detail(id),
-    queryFn: async () => toDamage(unwrapData<Record<string, unknown>>((await api.get(`/damaged-stock/${id}`)).data)),
-    enabled: !!id,
-  });
+  return useQuery({ queryKey: damageKeys.detail(id), queryFn: () => readDamagedStock(id), enabled: !!id });
 }
 
-export type CreateDamagePayload = {
-  damageDate: string;
-  shopId: string;
-  productId: string;
-  damagedQuantity: number;
-  /** Mobile 3.4: the serials damaged (a serial-numbered product). */
-  serialNumbers?: string[];
-  reason: string;
-  remarks?: string;
-};
+/** Saves a draft; the key makes a retry return the report it already made. */
+export const postDamagedStock = async (body: DamageBody, key: string): Promise<DamagedStock> => toDamage(unwrapData((await api.post('/damaged-stock', body, { headers: idempotencyHeaders(key) })).data));
 
-export function useCreateDamagedStock() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: CreateDamagePayload }) =>
-      toDamage(unwrapData<Record<string, unknown>>((await api.post('/damaged-stock', body, { headers: idempotencyHeaders(key) })).data)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: damageKeys.all }),
-  });
-}
+/** Takes the goods out of stock, for hooks/use-step. The server asks "Confirm it’s you", and the request client sees to that. */
+export const writeOffDamagedStock = (id: string, headers: Record<string, string>) => api.post(`/damaged-stock/${id}/post`, undefined, { headers });
 
-export function usePostDamagedStock() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) =>
-      toDamage(unwrapData<Record<string, unknown>>((await api.post(`/damaged-stock/${id}/post`)).data)),
-    // Also after a failure: a lost answer does not mean nothing was posted.
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: damageKeys.all });
-      void qc.invalidateQueries({ queryKey: productKeys.all });
-      void qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
+/** After a report was made or posted: the lists, the stock and the figures of Home. The page of the report reads itself. */
+export function useRefreshDamagedStock(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [damageKeys.lists(), productKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

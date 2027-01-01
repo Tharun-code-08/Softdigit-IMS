@@ -1,69 +1,61 @@
-import { useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
-import { Link, router, Stack } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { hasPermission } from '@/lib/permissions';
-import { StatusBadge } from '@/components/StatusBadge';
-import { useGoodsReceiptList, type GRFilters } from '@/hooks/use-goods-receipts';
-import { PagedList } from '@/components/PagedList';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId } from '@/lib/shop-scope';
-import { ListRow, Screen, IconCircle, Button } from '@/components/ui';
-import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
-import { spacing } from '@/theme';
+import { router, type Href } from 'expo-router';
 import { FilterChips } from '@/components/FilterChips';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { PermissionGate } from '@/components/PermissionGate';
+import { Screen } from '@/components/ui';
+import { useGoodsReceiptList } from '@/hooks/use-goods-receipts';
+import { useListAddress } from '@/hooks/use-list-address';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
+import { documentStatus, statusChips } from '@/lib/kit/document-status';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 
-const STATUS_TABS = ['ALL', 'DRAFT', 'POSTED'] as const;
+const TABS = ['DRAFT', 'POSTED'] as const;
+const CHIPS = statusChips('goods-receipt', TABS);
 
+/** Purchasing › Goods receipts. */
 export default function GoodsReceiptsScreen() {
   const user = useAuthStore((s) => s.user);
-  const shopId = defaultShopId(user);
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-
-  const filters: GRFilters = useMemo(
-    () => ({
-      shopId: shopId || undefined,
-      status: statusFilter === 'ALL' ? undefined : statusFilter,
-    }),
-    [shopId, statusFilter],
-  );
-  const list = useGoodsReceiptList(filters);
+  const isReadOnly = useReadOnlyPlan();
+  const canCreate = !isReadOnly && hasPermission(user, 'goods_receipt:create');
+  const canSearch = useServerCan('document-search');
+  const { shops, listShopId } = useShopScope();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
+  const list = useGoodsReceiptList({ shopId: listShopId, status: asked.status, search: canSearch ? asked.search : undefined });
+  const namesShops = shops.length > 1 && !listShopId;
 
   return (
     <PermissionGate permission="goods_receipt:read">
-      {/* A labelled header button instead of a floating "+". */}
-      <Stack.Screen
-        options={{
-          headerRight: hasPermission(user, 'goods_receipt:create')
-            ? () => <Button label="New receipt" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/goods-receipts/new')} />
-            : undefined,
-        }}
-      />
       <Screen style={styles.screen}>
-        <FilterChips options={[...STATUS_TABS]} value={statusFilter} onChange={(v) => setStatusFilter(v as typeof statusFilter)} />
-        <PagedList
+        <ListPage
           list={list}
-          failedMessage="Could not load goods receipts."
-          empty={{ message: 'No goods receipts found.', icon: 'enter-outline' }}
-          // Room under the last row.
-          contentContainerStyle={{ paddingBottom: 96 }}
-          renderItem={(item) => (
-            <Link href={`/goods-receipts/${item.id}`} asChild>
-              <ListRow
-                left={<IconCircle name="enter-outline" tone="default" size={40} />}
-                title={`${item.grNumber} · ${item.supplierName}`}
-                subtitle={`${formatDate(item.grDate)} · ${humanizeCode(item.receiptSource)} · ${formatCurrency(item.totalValue)}`}
-                right={<StatusBadge status={item.status} />}
-              />
-            </Link>
+          about="the goods receipts"
+          part={JSON.stringify(asked)}
+          search={canSearch ? { value: asked.search, placeholder: 'Search by number or supplier', onSearch: (search) => change({ search }) } : undefined}
+          empty={{ icon: 'enter-outline', title: 'No goods receipts yet', message: 'A receipt brings goods into stock, from a purchase order or bought outside one.' }}
+          add={canCreate ? { label: 'New receipt', onPress: () => router.push('/goods-receipts/new' as Href) } : null}
+          isFiltered={isFiltered}
+          onShowAll={showAll}
+          renderItem={({ id, grNumber, supplierName, grDate, receiptSource, totalValue, status, shop }) => (
+            <OpenCard
+              title={`${grNumber} · ${supplierName}`}
+              about={[formatDate(grDate), humanizeCode(receiptSource), formatCurrency(totalValue), namesShops ? shop?.shopName : null].filter(Boolean).join(' · ')}
+              statuses={[documentStatus('goods-receipt', status)]}
+              hint="Opens the receipt"
+              onPress={() => router.push(`/goods-receipts/${id}` as Href)}
+            />
           )}
-        />
+        >
+          <FilterChips options={CHIPS} value={asked.status ?? ''} onChange={(status) => change({ status })} />
+        </ListPage>
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  tabs: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md, flexWrap: 'wrap' },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

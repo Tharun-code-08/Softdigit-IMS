@@ -1,24 +1,16 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { mrKeys } from '@/hooks/use-material-requests';
 import { usePagedList } from '@/hooks/use-paged-list';
+import { QUERY_STALE_TIME } from '@/lib/constants';
+import type { PurchaseOrderPatch, SavedOrderLine } from '@/lib/documents/purchase-order-edit';
 import { unwrapData } from '@/lib/envelope';
-import { poKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
-import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
 import type { PurchaseOrderCreateBody } from '@/lib/po-form';
+import { alertKeys, dashboardKeys, poKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 
-export type PurchaseOrderItem = {
-  id: string;
-  productId: string;
-  lineDescription: string | null;
-  lineCategory: string | null;
-  currentStock: number;
-  minStock: number;
-  suggestedQty: number;
-  orderQty: number;
-  rate: number;
-  lineValue: number;
-  product?: { id: string; productCode: string; description: string; uom?: string };
-};
+export type PurchaseOrderItem = SavedOrderLine & { lineValue: number };
 
 export type ReceiptProgress = {
   productId: string;
@@ -28,19 +20,28 @@ export type ReceiptProgress = {
   remainingQty: number;
 };
 
+/** What a list asks for: how much of the orders has come. */
+export type PurchaseOrderLifecycle = 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'FULLY_RECEIVED' | 'CANCELLED';
+
 export type PurchaseOrder = {
   id: string;
   poNumber: string;
   poDate: string;
   shopId: string;
   supplier: string;
+  /** The supplier's record. Null on an older order that only holds the name. */
+  supplierId: string | null;
   /** A one-time supplier's own details (the order is booked to the One Time Supplier record). */
   oneTimeSupplierName: string | null;
   oneTimeSupplierPhone: string | null;
   oneTimeSupplierEmail: string | null;
+  /** The quote request or the contract it was made from. */
+  rfqId: string | null;
+  contractId: string | null;
   status: 'DRAFT' | 'CONFIRMED' | 'CANCELLED';
   lifecycleStatus: string;
   remarks: string | null;
+  customFields: Record<string, unknown> | null;
   currency: string;
   totalValue: number | null;
   createdAt: string;
@@ -52,19 +53,6 @@ export type PurchaseOrder = {
   receiptProgress?: ReceiptProgress[];
 };
 
-export type POFilters = {
-  page?: number;
-  limit?: number;
-  search?: string;
-  shopId?: string;
-  status?: string;
-};
-
-export type POListResult = {
-  items: PurchaseOrder[];
-  meta: { total: number; page: number; limit: number; totalPages: number };
-};
-
 function normalizePO(raw: unknown): PurchaseOrder {
   const p = raw as Record<string, unknown>;
   return {
@@ -73,12 +61,16 @@ function normalizePO(raw: unknown): PurchaseOrder {
     poDate: String(p.poDate ?? ''),
     shopId: String(p.shopId ?? ''),
     supplier: String(p.supplier ?? ''),
+    supplierId: (p.supplierId as string) ?? null,
     oneTimeSupplierName: (p.oneTimeSupplierName as string) ?? null,
     oneTimeSupplierPhone: (p.oneTimeSupplierPhone as string) ?? null,
     oneTimeSupplierEmail: (p.oneTimeSupplierEmail as string) ?? null,
+    rfqId: (p.rfqId as string) ?? null,
+    contractId: (p.contractId as string) ?? null,
     status: (p.status as PurchaseOrder['status']) ?? 'DRAFT',
     lifecycleStatus: String(p.lifecycleStatus ?? p.status ?? ''),
     remarks: (p.remarks as string) ?? null,
+    customFields: (p.customFields as PurchaseOrder['customFields']) ?? null,
     currency: String(p.currency ?? 'INR'),
     totalValue: p.totalValue != null ? Number(p.totalValue) : null,
     createdAt: String(p.createdAt ?? ''),
@@ -91,120 +83,48 @@ function normalizePO(raw: unknown): PurchaseOrder {
   };
 }
 
-function normalizePOList(payload: unknown, filters: POFilters): POListResult {
-  const envelope = unwrapData<Record<string, unknown>>(payload);
-  const rows = Array.isArray(envelope)
-    ? envelope
-    : Array.isArray((envelope as any)?.items)
-      ? (envelope as any).items
-      : [];
-  const items = (rows as unknown[]).map(normalizePO);
-  // Paging sits beside the rows, so it is read from the whole answer.
-  const meta = (payload as any)?.meta ?? (envelope as any)?.meta;
-  const limit = Math.max(1, meta?.limit ?? filters.limit ?? PAGE_SIZE);
-  const total = meta?.total ?? items.length;
-  const page = meta?.page ?? filters.page ?? 1;
-  return {
-    items,
-    meta: {
-      total,
-      page,
-      limit,
-      totalPages: meta?.totalPages ?? Math.max(1, Math.ceil(total / limit)),
-    },
-  };
-}
-
-export function usePurchaseOrders(filters: POFilters = {}) {
-  return useQuery({
-    queryKey: poKeys.list(filters),
-    queryFn: async () => {
-      const params: Record<string, string | number> = {};
-      if (filters.page) params.page = filters.page;
-      params.limit = filters.limit ?? PAGE_SIZE;
-      if (filters.search) params.search = filters.search;
-      if (filters.shopId) params.shop_id = filters.shopId;
-      if (filters.status) params.status = filters.status;
-      const res = await api.get('/purchase-orders', { params });
-      return normalizePOList(res.data, filters);
-    },
-    staleTime: QUERY_STALE_TIME.lists,
-  });
-}
-
 /** The purchase order list, page by page to the end. */
-export function usePurchaseOrderList(filters: Omit<POFilters, 'page'> = {}) {
-  return usePagedList({
-    queryKey: [...poKeys.list(filters), 'pages'],
+export function usePurchaseOrderList({ shopId, lifecycle, search }: { shopId?: string; lifecycle?: PurchaseOrderLifecycle; search?: string }) {
+  const params = { search, shop_id: shopId, lifecycle };
+  return usePagedList<PurchaseOrder>({
+    queryKey: [...poKeys.list(params), 'pages'],
     path: '/purchase-orders',
-    params: { search: filters.search, shop_id: filters.shopId, status: filters.status },
-    pageSize: filters.limit ?? PAGE_SIZE,
+    params,
     map: normalizePO,
     rowId: (po) => po.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
 }
 
-export function usePurchaseOrder(id: string) {
-  return useQuery({
-    queryKey: poKeys.detail(id),
-    queryFn: async () => {
-      const res = await api.get(`/purchase-orders/${id}`);
-      return normalizePO(unwrapData(res.data));
-    },
-    enabled: !!id,
-  });
+/** One order as it is now. */
+export const readPurchaseOrder = async (id: string): Promise<PurchaseOrder> => normalizePO(unwrapData((await api.get(`/purchase-orders/${id}`)).data));
+
+/** `isFresh`: read again when the page opens, whatever the phone has of it. */
+export function usePurchaseOrder(id: string, { isFresh = false }: { isFresh?: boolean } = {}) {
+  return useQuery({ queryKey: poKeys.detail(id), queryFn: () => readPurchaseOrder(id), enabled: !!id, ...(isFresh ? { refetchOnMount: 'always' as const } : {}) });
 }
 
-export function useConfirmPO() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/purchase-orders/${id}/confirm`);
-      return normalizePO(unwrapData(res.data));
-    },
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: poKeys.lists() });
-      qc.invalidateQueries({ queryKey: poKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-      qc.invalidateQueries({ queryKey: alertKeys.all });
-    },
-  });
-}
+type OwnFields = { customFields?: Record<string, unknown> };
 
-export function useCancelPO() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/purchase-orders/${id}/cancel`);
-      return normalizePO(unwrapData(res.data));
-    },
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: poKeys.lists() });
-      qc.invalidateQueries({ queryKey: poKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
-}
+/** Saves a draft purchase order; the key makes a retry return the order it already made. */
+export const postPurchaseOrder = async (body: PurchaseOrderCreateBody & OwnFields, key: string): Promise<PurchaseOrder> => normalizePO(unwrapData((await api.post('/purchase-orders', body, { headers: idempotencyHeaders(key) })).data));
 
-export type { PurchaseOrderCreateBody as PurchaseOrderBody } from '@/lib/po-form';
+type Headers = Record<string, string>;
+/** Changes a draft, when it is still the one of `headers` (`unmodifiedSince`, lib/kit/edit-rules). */
+export const patchPurchaseOrder = (id: string, body: PurchaseOrderPatch & OwnFields, headers: Headers) => api.patch(`/purchase-orders/${id}`, body, { headers });
 
-/** Mobile 3.3: saves a draft purchase order; the key makes a retry return the order it already made. */
-export function useCreatePO() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: PurchaseOrderCreateBody }) =>
-      normalizePO(unwrapData((await api.post('/purchase-orders', body, { headers: { 'x-idempotency-key': key } })).data)),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: poKeys.all });
-      void qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
-}
+/** The steps on a purchase order, for hooks/use-step. */
+export const confirmPurchaseOrder = (id: string, headers: Headers) => api.post(`/purchase-orders/${id}/confirm`, undefined, { headers });
+/** An older server does not look at the reason. */
+export const cancelPurchaseOrder = (id: string, reason: string, headers: Headers) => api.post(`/purchase-orders/${id}/cancel`, { reason }, { headers });
+/** Emails it to the supplier with its PDF. The answer says whether it went or is queued. */
+export const emailPurchaseOrder = async (id: string, headers: Headers): Promise<{ sent?: boolean; queued?: boolean; to?: string }> =>
+  unwrapData<{ sent?: boolean; queued?: boolean; to?: string }>((await api.post(`/purchase-orders/${id}/send`, undefined, { headers })).data);
 
-/** Emails the purchase order to the supplier (with its PDF). The answer says whether it went or is queued. */
-export function useSendPO() {
-  return useMutation({
-    mutationFn: async (id: string) => unwrapData<{ sent?: boolean; queued?: boolean; to?: string }>((await api.post(`/purchase-orders/${id}/send`)).data),
-  });
+/** After an order was made or has changed: the lists, the figures of Home, and the material request it can be from. The page of the order reads itself. */
+export function useRefreshPurchaseOrders(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [poKeys.lists(), dashboardKeys.all, alertKeys.all, mrKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

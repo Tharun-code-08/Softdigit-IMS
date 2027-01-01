@@ -5,26 +5,29 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
-import { useAuthStore } from '@/store/authStore';
-import { currentChoice } from '@/store/workingShopStore';
-import { fetchMobileConfig, mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
+import { useAuthStore, type AuthUser } from '@/store/authStore';
+import { mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
+import { fetchShops } from '@/hooks/use-shops';
 import { describeError } from '@/lib/errors';
 import { unwrapData } from '@/lib/envelope';
 import { worksOnlyForHr } from '@/lib/hr/who';
-import { readCheck } from '@/lib/save-once';
-import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys } from '@/lib/query-keys';
+import { inShop } from '@/lib/in-shop';
+import { newSaveKey } from '@/lib/save-key';
+import { idempotencyHeaders, readCheck } from '@/lib/save-once';
+import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import {
   isUnsent,
   moduleStamp,
   OfflineQueue,
   rowsOf,
+  rulesShop,
+  rulesToSaveUnder,
   unsentElsewhere,
   visibleRows,
   type OfflineOperation,
   type QueuePath,
   type QueueRefusal,
 } from './offline-queue';
-import { newIdempotencyKey } from './idempotency';
 import { queryClient } from './query-client';
 
 /**
@@ -95,9 +98,39 @@ export async function queuedDocument(id: string): Promise<OfflineOperation | nul
   return (await queuedDocuments()).rows.find((row) => row.id === id) ?? null;
 }
 
+const ownShop = ({ homeShopId, shopId }: AuthUser): string | null => homeShopId ?? shopId ?? null;
+
+/** The settings as they are in a shop, or in the person's own. */
+const readSettings = async (shopId: string | null): Promise<MobileConfig> => unwrapData<MobileConfig>((await api.get('/me/config', { headers: inShop(shopId) })).data);
+
+/** The settings of the shops that the rows of one run were saved under, each read once. */
+class SettingsByShop {
+  private read = new Map<string | null, Promise<MobileConfig>>();
+
+  of(shopId: string | null): Promise<MobileConfig> {
+    const known = this.read.get(shopId);
+    return known ?? this.again(shopId);
+  }
+
+  again(shopId: string | null): Promise<MobileConfig> {
+    const reading = readSettings(shopId);
+    this.read.set(shopId, reading);
+    return reading;
+  }
+}
+
+/** The settings that are on the phone for this person, each with the shop it was asked for. */
+function keptSettings(user: AuthUser) {
+  const [kind, person] = mobileConfigKey(user, null);
+  return queryClient.getQueryCache().findAll({ queryKey: [kind, person] }).flatMap(({ queryKey, state }) => {
+    const config = state.data as MobileConfig | undefined;
+    return config ? [{ shopId: typeof queryKey[2] === 'string' ? queryKey[2] : null, readAt: state.dataUpdatedAt, config }] : [];
+  });
+}
+
 /** Lists, products and totals after a queued document reached the server. */
 function refreshAfterSave() {
-  for (const queryKey of [grKeys.all, giKeys.all, poKeys.all, productKeys.all, dashboardKeys.all, alertKeys.all]) {
+  for (const queryKey of [grKeys.all, giKeys.all, poKeys.all, productKeys.all, dashboardKeys.all, alertKeys.all, reportKeys.all]) {
     void queryClient.invalidateQueries({ queryKey });
   }
 }
@@ -108,9 +141,7 @@ let adoptedFor: string | null = null;
 /** Rows of an earlier build do not name their company: the shop they are for does. */
 async function adoptEarlierRows(userId: string, companyId: string): Promise<void> {
   try {
-    const answer = unwrapData<{ id: string }[] | { data?: { id: string }[] }>((await api.get('/shops')).data);
-    const shops = Array.isArray(answer) ? answer : (answer.data ?? []);
-    await warehouseQueue.adopt(userId, companyId, new Set(shops.map((shop) => shop.id)));
+    await warehouseQueue.adopt(userId, companyId, new Set((await fetchShops()).map((shop) => shop.id)));
     adoptedFor = `${userId}:${companyId}`;
   } catch {
     // They stay listed and unsent until the shops can be read.
@@ -126,37 +157,42 @@ export async function syncWarehouseQueue(): Promise<OfflineOperation[]> {
   if (worksOnlyForHr(user)) return before;
   const own = visibleRows(before, userId, companyId);
   const earlier = adoptedFor !== `${userId}:${companyId}` && own.some((row) => !row.companyId && isUnsent(row));
+  const first = own.find((row) => row.companyId && row.state === 'pending');
   // Nothing to send: the server is not asked for anything.
-  if (!earlier && !own.some((row) => row.companyId && row.state === 'pending')) return before;
+  if (!earlier && !first) return before;
 
-  const config = await fetchMobileConfig(); // fail closed when offline or access revoked
+  const home = ownShop(user);
+  const settings = new SettingsByShop();
+  await settings.of(first ? rulesShop(first, home) : home); // fail closed when offline or access revoked
   if (earlier) await adoptEarlierRows(userId, companyId);
   const sameSession = () => {
     const now = signedIn();
     if (now.userId !== userId || now.companyId !== companyId) throw new Error('Session changed');
   };
-  const rows = await warehouseQueue.sync(rowsOf(userId, companyId), config, {
+  const rulesFor = (row: OfflineOperation) => settings.of(rulesShop(row, home));
+  const rows = await warehouseQueue.sync(rowsOf(userId, companyId), rulesFor, {
     create: async (row) => {
       sameSession();
-      const send = async (version: number) =>
-        (await api.post(row.path, row.payload, { headers: { 'x-idempotency-key': row.id, 'x-mobile-config-version': String(version) } })).data;
+      const config = await rulesFor(row);
+      const send = async ({ version }: MobileConfig) =>
+        (await api.post(row.path, row.payload, { headers: { ...inShop(row.shopId), ...idempotencyHeaders(row.id), 'x-mobile-config-version': String(version) } })).data;
       try {
-        return await send(config.version);
+        return await send(config);
       } catch (error) {
         if (describeError(error).code !== 'MOBILE_CONFIG_CHANGED') throw error;
         // Settings were published meanwhile: send again if this section's own rules are as they were.
-        const fresh = await fetchMobileConfig();
+        const fresh = await settings.again(rulesShop(row, home));
         if (moduleStamp(fresh, row.path) !== moduleStamp(config, row.path)) throw error;
-        return send(fresh.version);
+        return send(fresh);
       }
     },
     post: async (row) => {
       sameSession();
-      await api.post(`${row.path}/${row.documentId}/post`, undefined, { headers: { 'x-idempotency-key': `${row.id}:post` } });
+      await api.post(`${row.path}/${row.documentId}/post`, undefined, { headers: { ...inShop(row.shopId), ...idempotencyHeaders(`${row.id}:post`) } });
     },
     isPosted: async (row) => {
       sameSession();
-      return unwrapData<{ status?: string }>((await api.get(`${row.path}/${row.documentId}`)).data).status === 'POSTED';
+      return unwrapData<{ status?: string }>((await api.get(`${row.path}/${row.documentId}`, { headers: inShop(row.shopId) })).data).status === 'POSTED';
     },
   });
   if (progress(rows) !== progress(before)) refreshAfterSave();
@@ -171,7 +207,7 @@ export async function syncWarehouseQueue(): Promise<OfflineOperation[]> {
 export async function settleStuck(row: OfflineOperation): Promise<string | null> {
   let found;
   try {
-    found = readCheck(unwrapData((await api.get(`/saves/${encodeURIComponent(row.id)}`)).data));
+    found = readCheck(unwrapData((await api.get(`/saves/${encodeURIComponent(row.id)}`, { headers: inShop(row.shopId) })).data));
   } catch (error) {
     // The only answer this key ever had was a refusal, so nothing was saved under it. An earlier
     // build did not note its unanswered sends, so its rows are always asked about.
@@ -186,8 +222,8 @@ export async function settleStuck(row: OfflineOperation): Promise<string | null>
 
 /** "Send again": the same document under the same key, as checked against today's settings. */
 export async function sendQueuedAgain(row: OfflineOperation): Promise<void> {
-  const config = await fetchMobileConfig();
-  await warehouseQueue.sendAgain(row.id, actionable(), { config: moduleStamp(config, row.path), stamp: 'module' });
+  const config = await readSettings(row.shopId);
+  await warehouseQueue.sendAgain(row.id, actionable(), { config: moduleStamp(config, row.path), stamp: 'module', rulesOf: row.shopId });
   await syncWarehouseQueue();
 }
 
@@ -233,10 +269,11 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
   // restarts and preserve the original key after an uncertain network outcome.
   const { user, companyId } = signedIn();
   const owner = queueOwner();
-  const config = queryClient.getQueryData<MobileConfig>(mobileConfigKey(user, currentChoice(user)));
-  if (!config) throw new Error('Connect once to load your warehouse configuration');
+  const rules = rulesToSaveUnder(keptSettings(user));
+  if (!rules) throw new Error('Connect once to load your warehouse configuration');
+  const { config } = rules;
   if (!config.modules[path.slice(1)]?.usable) throw new Error('Module unavailable');
-  const operationId = id ?? newIdempotencyKey();
+  const operationId = id ?? newSaveKey();
   const mine = actionable();
   const queued = await warehouseQueue.put(
     {
@@ -246,6 +283,7 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
       shopId: String(payload.shopId),
       config: moduleStamp(config, path),
       stamp: 'module',
+      rulesOf: rules.shopId,
       path,
       payload,
       state: 'pending',

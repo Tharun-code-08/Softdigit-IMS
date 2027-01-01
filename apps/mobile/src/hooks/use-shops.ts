@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { unwrapData } from '@/lib/envelope';
+import { nextPageAt, pageQuery, readPage, type ListPage, type PageAt } from '@/lib/paged';
 
 export type Shop = {
   id: string;
@@ -20,15 +20,21 @@ export const shopKeys = {
   lists: () => [...shopKeys.all, 'list'] as const,
 };
 
-/** The open company's shops, as the server lists them. */
+/** The server gives no more at once. */
+const MOST_AT_ONCE = 100;
+
+/** All shops of the open company, page after page, also those that are switched off or that this person may not act in. `timeout`: for each page. */
 export async function fetchShops(timeout?: number): Promise<Shop[]> {
-  const res = await api.get('/shops', timeout ? { timeout } : undefined);
-  const payload = unwrapData<Shop[] | { data?: Shop[] }>(res.data);
-  if (Array.isArray(payload)) return payload;
-  if (payload && typeof payload === 'object' && Array.isArray((payload as { data?: Shop[] }).data)) {
-    return (payload as { data: Shop[] }).data;
+  const shops: Shop[] = [];
+  const asked: PageAt[] = [];
+  for (let at: PageAt | undefined = null; at !== undefined; ) {
+    const res: { data: unknown } = await api.get('/shops', { params: { take: MOST_AT_ONCE, ...pageQuery(at) }, ...(timeout ? { timeout } : {}) });
+    const page: ListPage<Shop> = readPage(res.data, (raw) => raw as Shop, at);
+    shops.push(...page.items);
+    asked.push(at);
+    at = nextPageAt(page, asked);
   }
-  return [] as Shop[];
+  return shops;
 }
 
 export function useShops({ enabled = true }: { enabled?: boolean } = {}) {

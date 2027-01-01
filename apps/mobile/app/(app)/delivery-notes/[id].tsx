@@ -1,138 +1,121 @@
-import { Alert, RefreshControl, ScrollView } from 'react-native';
-import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { DetailField } from '@/components/DetailField';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { InvoiceFieldsSheet } from '@/components/InvoiceFieldsSheet';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Item, Section, Words } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
 import { PermissionGate } from '@/components/PermissionGate';
-import { StatusBadge } from '@/components/StatusBadge';
-import { showToast } from '@/components/Toast';
-import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { useDeliveryNote, useDeliveryNoteAction, usePickList } from '@/hooks/use-delivery-notes';
-import { useCanMakeEwayBill } from '@/hooks/use-eway-bills';
-import { invoiceFromKey, useInvoiceFrom } from '@/hooks/use-invoice-from';
-import { useMobileConfig } from '@/hooks/use-mobile-config';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { saveOutcome } from '@/lib/documents/save-outcome';
+import { RefusalText } from '@/components/RefusalText';
+import { SectionHeader } from '@/components/SectionHeader';
+import { UnknownSavePanel } from '@/components/UnknownSavePanel';
+import { useActionContext, useActions } from '@/hooks/use-actions';
+import { cancelDeliveryNote, dnKeys, readDeliveryNote, shipDeliveryNote, useDeliveryNote, usePickList, useRefreshDeliveryNotes, type DeliveryNote } from '@/hooks/use-delivery-notes';
+import { useMakeInvoice } from '@/hooks/use-invoice-from';
+import { useStep } from '@/hooks/use-step';
+import { ewayRoute, ewayTitle } from '@/lib/eway-bill';
 import { formatDate } from '@/lib/format';
-import { isOnline } from '@/lib/network';
-import { canMakeBills, hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
+import { appliesTo, withoutAction, type OfferedAction } from '@/lib/kit/actions';
+import { DELIVERY_NOTE_ACTIONS, type DeliveryNoteAction } from '@/lib/kit/actions/delivery-note';
+import { documentStatus } from '@/lib/kit/document-status';
+import { rereadRecord } from '@/lib/kit/reread';
 
-/**
- * A delivery note (mobile 3.2, R3): where to pick its goods, then Post (the goods leave stock), Cancel a draft, and
- * invoice it once delivered. Serial-numbered lines carry the serials chosen when the note was made (mobile 3.4).
- */
+const BILL_TEXT = 'Its lines are billed as they were delivered, at the prices and the GST of the order.';
+/** Its goods are still to be picked. */
+const isToPick = (note: DeliveryNote | undefined) => note !== undefined && appliesTo(DELIVERY_NOTE_ACTIONS, 'post', note);
+const inUnits = (quantity: string | number, uom: string) => `${Number(quantity)} ${uom}`;
+
+/** A delivery note: where to pick its goods, then post it (they leave stock), and bill it once delivered. A draft can be cancelled. */
 export default function DeliveryNoteScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
-  const user = useAuthStore((s) => s.user);
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const queryClient = useQueryClient();
   const query = useDeliveryNote(id);
   const note = query.data;
-  const pick = usePickList(id, note?.status === 'DRAFT');
-  const act = useDeliveryNoteAction();
-  const invoiceFrom = useInvoiceFrom();
-  const modules = useMobileConfig().data?.modules;
-  const usable = (key: string) => modules?.[key]?.usable !== false;
-  // On an ended plan nothing can be saved, so no action is offered.
-  const readOnly = useReadOnlyPlan();
-  const canWrite = !readOnly && hasPermission(user, 'shop:write');
-  const liveInvoices = (note?.invoices ?? []).filter((i) => i.status !== 'VOID');
-  // Mobile 3.4: an e-way bill (delivery challan) for the delivery's goods, before or after they leave (the server refuses a second one).
-  const canEway = useCanMakeEwayBill() && !!note && note.status !== 'CANCELLED';
-  const canInvoice = !readOnly && note?.status === 'POSTED' && liveInvoices.length === 0 && usable('invoices') && canMakeBills(user);
+  const pick = usePickList(id, isToPick(note));
+  const refreshNotes = useRefreshDeliveryNotes();
+  const step = useStep<DeliveryNote>({ record: note, reread: () => rereadRecord(queryClient, dnKeys.detail(id), () => readDeliveryNote(id)), onChanged: refreshNotes });
+  const invoice = useMakeInvoice('dn', id, note?.invoices?.length ?? 0);
+  const can = useActions(DELIVERY_NOTE_ACTIONS, note);
+  const now = useActionContext();
 
-  function run(action: 'post' | 'cancel') {
-    if (!note) return;
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Deliveries are posted only while connected.');
-    Alert.alert(action === 'post' ? 'Post the delivery?' : 'Cancel the draft?', action === 'post' ? 'The goods leave stock now.' : 'Nothing has left stock yet.', [
-      { text: 'Back', style: 'cancel' },
-      {
-        text: action === 'post' ? 'Post' : 'Cancel draft',
-        style: action === 'post' ? 'default' : 'destructive',
-        onPress: async () => {
-          try {
-            await act.mutateAsync({ id: note.id, action });
-            showToast(action === 'post' ? 'Delivered: stock updated' : 'Draft cancelled');
-          } catch (err) {
-            Alert.alert('Not done', getApiErrorMessage(err));
-          }
-        },
-      },
-    ]);
-  }
-
-  async function invoice() {
-    if (!note) return;
-    try {
-      const made = await invoiceFrom.mutateAsync({ key: invoiceFromKey('dn', note.id, (note.invoices ?? []).length), shopId: note.shopId, customerId: note.customerId, deliveryNoteId: note.id });
-      showToast(`Invoice ${made.invoiceNumber} made`);
-      router.push(`/invoices/${made.id}` as Href);
-    } catch (err) {
-      if (saveOutcome(err) === 'refused') return void Alert.alert('No invoice made', getApiErrorMessage(err));
-      // The same key is used again, so asking once more cannot make a second invoice.
-      void query.refetch();
-      Alert.alert('Not confirmed', 'We couldn’t tell whether the invoice was made. Look at the delivery’s invoices, or tap “Invoice this delivery” again: it is not made twice.');
+  function onAction({ id: action, step: rules }: OfferedAction<DeliveryNote, DeliveryNoteAction>, one: DeliveryNote) {
+    invoice.save.clearRefusal();
+    if (action === 'make-eway-bill') return router.push(`/eway-bills/new?deliveryNoteId=${one.id}` as Href);
+    if (action === 'invoice') {
+      step.clear();
+      return void invoice.begin({ shopId: one.shopId, customerId: one.customerId, deliveryNoteId: one.id }, { title: `Invoice ${one.dnNumber}?`, message: BILL_TEXT });
     }
+    if (!rules) return;
+    if (action === 'post') return void step.take(one, { id: action, rules, send: (headers) => shipDeliveryNote(one.id, headers) });
+    return void step.take(one, { id: action, rules, send: (headers) => cancelDeliveryNote(one.id, headers) });
   }
 
   return (
     <PermissionGate permission="shop:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : query.isError || !note ? (
-          <ErrorState message="Could not load this delivery note." onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
-            <Title>{note.dnNumber}</Title>
-            <StatusBadge status={note.status} />
-            <Card>
-              <DetailField label="Customer" value={note.customer?.customerName ?? '—'} />
-              <DetailField label="Date" value={formatDate(note.dnDate)} />
-              {note.notes ? <DetailField label="Notes" value={note.notes} /> : null}
-            </Card>
+      <RecordPage
+        query={query}
+        about="this delivery note"
+        head={({ dnNumber, status, customer }) => ({ title: dnNumber, statuses: [documentStatus('delivery-note', status)], who: customer?.customerName })}
+        // While it is not known whether the bill was made, that is asked about in place of the button.
+        actions={invoice.save.unknown ? withoutAction(can, 'invoice') : can}
+        onAction={onAction}
+        step={step}
+        busyAction={invoice.save.busy ? 'invoice' : null}
+        notes={invoice.save.unknown ? <UnknownSavePanel save={invoice.save} what="invoice" /> : invoice.save.refusal ? <RefusalText refusal={invoice.save.refusal} /> : null}
+        onPull={isToPick(note) ? pick.refetch : undefined}
+      >
+        {(one) => {
+          const { items = [], salesOrder, invoices = [], ewayBills = [] } = one;
+          const places = isToPick(one) ? (pick.data?.locations ?? []) : [];
+          return (
+            <>
+              <Section>
+                <DetailField label="Date" value={formatDate(one.dnDate)} />
+                {one.shop ? <DetailField label="Shop" value={one.shop.shopName} /> : null}
+                {one.notes ? <DetailField label="Notes" value={one.notes} /> : null}
+              </Section>
 
-            <Subtitle>Lines</Subtitle>
-            {(note.items ?? []).map((item) => (
-              <ListRow key={item.id} title={`${item.product.productCode} — ${item.product.description}`} subtitle={`${Number(item.quantity)} ${item.uom}${item.product.isSerialised ? ' · serial-numbered' : ''}`} />
-            ))}
-
-            {note.status === 'DRAFT' && pick.data?.locations.length ? (
-              <>
-                <Subtitle>Where to pick</Subtitle>
-                {pick.data.locations.map((group) => (
-                  <Card key={group.location?.id ?? 'none'}>
-                    <Muted>{group.location ? `${group.location.code} · ${group.location.name}` : 'No storage location set'}</Muted>
-                    {group.lines.map((line) => (
-                      <DetailField key={line.productId} label={`${line.productCode} ${line.description}`} value={`${Number(line.quantity)} ${line.uom}`} />
-                    ))}
-                  </Card>
+              <Section title={`Lines (${items.length})`}>
+                {items.map(({ id: itemId, product, quantity, uom, serialNumbers = [] }, index) => (
+                  <Item key={itemId} first={index === 0}>
+                    <Words tone="strong">{product.description}</Words>
+                    <Words tone="muted">{`${product.productCode} · ${inUnits(quantity, uom)}`}</Words>
+                    {serialNumbers.length > 0 ? <Words tone="muted">{`Serial numbers: ${serialNumbers.join(', ')}`}</Words> : product.isSerialised ? <Words tone="muted">Serial-numbered</Words> : null}
+                  </Item>
                 ))}
-              </>
-            ) : null}
+              </Section>
 
-            {canWrite && note.status === 'DRAFT' ? <Button label="Post (goods leave stock)" icon="checkmark" onPress={() => run('post')} loading={act.isPending} /> : null}
-            {canWrite && note.status === 'DRAFT' ? <Button label="Cancel draft" variant="danger" onPress={() => run('cancel')} /> : null}
-            {canEway ? <Button label="Make e-way bill" icon="car-outline" variant="secondary" onPress={() => router.push(`/eway-bills/new?deliveryNoteId=${note.id}` as Href)} /> : null}
-            {canInvoice ? <Button label="Invoice this delivery" icon="receipt-outline" variant="secondary" onPress={invoice} loading={invoiceFrom.isPending} /> : null}
+              {places.length > 0 ? <SectionHeader title="Where to pick" icon="location-outline" /> : null}
+              {places.map(({ location, lines }) => (
+                <Section key={location?.id ?? 'none'} title={location ? `${location.code} · ${location.name}` : 'No storage location set'}>
+                  {lines.map((line) => <DetailField key={line.productId} label={`${line.productCode} ${line.description}`} value={inUnits(line.quantity, line.uom)} />)}
+                </Section>
+              ))}
 
-            {note.salesOrder ? (
-              <>
-                <Subtitle>Order</Subtitle>
-                <Link href={`/sales-orders/${note.salesOrder.id}` as Href} asChild>
-                  <ListRow title={note.salesOrder.soNumber} subtitle={note.salesOrder.status.toLowerCase()} />
-                </Link>
-              </>
-            ) : null}
-            {(note.invoices ?? []).map((inv) => (
-              <Link key={inv.id} href={`/invoices/${inv.id}` as Href} asChild>
-                <ListRow title={inv.invoiceNumber} subtitle={`Invoice · ${inv.status.toLowerCase()}`} />
-              </Link>
-            ))}
-          </ScrollView>
-        )}
-      </Screen>
+              {salesOrder && now.sees('sales-orders') ? (
+                <OpenCard title={salesOrder.soNumber} about="The order it delivers" statuses={[documentStatus('sales-order', salesOrder.status)]} hint="Opens the order" onPress={() => router.push(`/sales-orders/${salesOrder.id}` as Href)} />
+              ) : null}
+              {invoices.length > 0 ? <SectionHeader title="Invoices" count={invoices.length} icon="receipt-outline" /> : null}
+              {invoices.map(({ id: invoiceId, invoiceNumber, status }) => (
+                <OpenCard key={invoiceId} title={invoiceNumber} statuses={[documentStatus('invoice', status)]} hint="Opens the invoice" onPress={() => router.push(`/invoices/${invoiceId}` as Href)} />
+              ))}
+              {ewayBills.length > 0 && now.sees('eway-bills') ? <SectionHeader title="E-way bills" count={ewayBills.length} icon="car-outline" /> : null}
+              {now.sees('eway-bills') ? ewayBills.map(({ id: ewayId, ewayBillNumber, status }) => (
+                <OpenCard
+                  key={ewayId}
+                  title={ewayTitle({ status, ewayBillNumber })}
+                  statuses={[documentStatus('eway-bill', status)]}
+                  hint="Opens the e-way bill"
+                  onPress={() => router.push(ewayRoute({ id: ewayId, shopId: one.shopId }) as Href)}
+                />
+              )) : null}
+            </>
+          );
+        }}
+      </RecordPage>
+      {invoice.isAsking && note ? (
+        <InvoiceFieldsSheet title={`Invoice ${note.dnNumber}?`} text={BILL_TEXT} from={{ shopId: note.shopId, customerId: note.customerId, deliveryNoteId: note.id }} invoice={invoice} />
+      ) : null}
     </PermissionGate>
   );
 }

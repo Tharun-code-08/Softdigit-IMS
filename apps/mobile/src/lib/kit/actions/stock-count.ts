@@ -1,8 +1,8 @@
 import { needs, type RecordAction } from '@/lib/kit/actions';
 import { inState } from '@/lib/kit/step-rules';
-import { isCancellable, isSubmittable } from '@/lib/stock-count';
+import { isCancellable, isSubmittable, mayCancel } from '@/lib/stock-count';
 
-export type StockCountFacts = { id: string; sessionNumber: string; status: string; approvalAssigneeId: string | null };
+export type StockCountFacts = { id: string; sessionNumber: string; status: string; approvalAssigneeId: string | null; startedById?: string | null; assignedCounterIds?: readonly string[] };
 export type StockCountAction = 'submit' | 'approve' | 'post' | 'send-back' | 'cancel';
 
 const count = needs('shop:write', 'stock_count:write');
@@ -61,7 +61,7 @@ export const STOCK_COUNT_ACTIONS: readonly RecordAction<StockCountFacts, StockCo
     label: 'Cancel this count',
     icon: 'close-circle-outline',
     tone: 'danger',
-    when: ({ status }) => isCancellable(status),
+    when: (record, { me }) => isCancellable(record.status) && mayCancel(record, me),
     may: count,
     step: { done: ({ sessionNumber }) => `${sessionNumber} cancelled`, stands: inState('CANCELLED') },
   },

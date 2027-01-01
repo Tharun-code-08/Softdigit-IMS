@@ -1,12 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
-import { invoiceKeys } from '@/lib/query-keys';
+import { dashboardKeys, invoiceKeys, paymentKeys, soKeys } from '@/lib/query-keys';
 import { canRecord, paymentPath, type PaymentSide } from '@/lib/payment-form';
-import { NotSentError } from '@/lib/errors';
+import { TO_PAYMENT, type PaymentRecord } from '@/lib/payment-record';
 import { idempotencyHeaders } from '@/lib/save-once';
+import { posKeys } from '@/hooks/use-pos';
+import { closingKeys } from '@/hooks/use-store-closing';
 import { supplierBillKeys } from '@/hooks/use-supplier-bills';
-import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
@@ -27,49 +29,24 @@ export function usePaymentModes(side: PaymentSide) {
   });
 }
 
-export class OfflineError extends NotSentError {
-  constructor() {
-    super('You’re offline. Nothing was recorded. Try again when you’re connected.');
-  }
-}
+/**
+ * Records a payment (mobile 2.3). The screen's save key goes in the header and the body, so sending the same one again returns the
+ * payment already recorded instead of a second one: also when that was reversed since. "Confirm it's you" is asked by the API client
+ * when the server requires it (A10/P10).
+ */
+export const postPayment = async (side: PaymentSide, body: Record<string, unknown>, key: string): Promise<PaymentRecord> =>
+  TO_PAYMENT[side](unwrapData((await api.post(paymentPath(side), { ...body, idempotencyKey: key }, { headers: idempotencyHeaders(key) })).data));
 
 /**
- * Records a payment (mobile 2.3). Online only. The screen's save key goes in the header and the
- * body, so sending the same one again returns the payment already recorded instead of a second one.
- * "Confirm it's you" is asked by the API client when the server requires it (A10/P10).
+ * After money was recorded or taken back: the payments, the bills and orders, what is owed, the till, the day's count and the
+ * figures of both homes. The page of the payment reads itself.
  */
-export async function postPayment(side: PaymentSide, body: Record<string, unknown>, key: string): Promise<Record<string, unknown>> {
-  if (!isOnline()) throw new OfflineError();
-  const res = await api.post(paymentPath(side), { ...body, idempotencyKey: key }, { headers: idempotencyHeaders(key) });
-  return unwrapData<Record<string, unknown>>(res.data);
-}
-
-/** A recorded payment, for one found by asking about its key. */
-export async function fetchPayment(side: PaymentSide, id: string): Promise<Record<string, unknown>> {
-  return unwrapData<Record<string, unknown>>((await api.get(`${paymentPath(side)}/${id}`)).data);
-}
-
-/** Everything that shows what is owed, after a payment. */
-export function useRefreshMoney() {
-  const qc = useQueryClient();
-  return () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: invoiceKeys.all }),
-      qc.invalidateQueries({ queryKey: supplierBillKeys.all }),
-      qc.invalidateQueries({ queryKey: ['party-finance'] }),
-      qc.invalidateQueries({ queryKey: ['finance-overview'] }),
-      qc.invalidateQueries({ queryKey: ['statement'] }),
-    ]);
-}
-
-/** Emails the customer their receipt with its PDF (the server's own email). */
-export function useEmailReceipt() {
-  return useMutation({
-    mutationFn: async (paymentId: string) => {
-      if (!isOnline()) throw new OfflineError();
-      await api.post(`/payments/${paymentId}/send`);
-    },
-  });
+export function useRefreshMoney(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    const shown = [paymentKeys.lists(), invoiceKeys.all, supplierBillKeys.all, soKeys.all, posKeys.all, closingKeys.all, dashboardKeys.all, ['customer-returns'], ['party-finance'], ['finance-overview'], ['statement']];
+    for (const queryKey of shown) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }
 
 /** Whether this person may record a payment on this side (the server checks again). */

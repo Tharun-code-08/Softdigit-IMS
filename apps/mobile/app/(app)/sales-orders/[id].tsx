@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { confirmAction } from '@/components/ConfirmSheet';
+import { CompanyFieldValues } from '@/components/CompanyFieldValues';
 import { DetailField } from '@/components/DetailField';
+import { InvoiceFieldsSheet } from '@/components/InvoiceFieldsSheet';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { Item, Section, Words } from '@/components/kit/Parts';
 import { RecordPage } from '@/components/kit/RecordPage';
@@ -11,14 +12,15 @@ import { RefusalText } from '@/components/RefusalText';
 import { SectionHeader } from '@/components/SectionHeader';
 import { SerialLineButton } from '@/components/SerialLineButton';
 import { UnknownSavePanel } from '@/components/UnknownSavePanel';
-import { useActions } from '@/hooks/use-actions';
+import { useActionContext, useActions } from '@/hooks/use-actions';
+import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useMakeInvoice } from '@/hooks/use-invoice-from';
-import { cancelSalesOrder, confirmSalesOrder, deleteSalesOrder, fulfilSalesOrder, readSalesOrder, useRefreshSalesOrders, useSalesOrder, type SalesOrder, type SalesOrderItem } from '@/hooks/use-sales-orders';
+import { cancelSalesOrder, closeSalesOrderShort, confirmSalesOrder, deleteSalesOrder, fulfilSalesOrder, readSalesOrder, useRefreshSalesOrders, useSalesOrder, type SalesOrder, type SalesOrderItem } from '@/hooks/use-sales-orders';
 import { useSerialsOn } from '@/hooks/use-serials';
 import { useStep } from '@/hooks/use-step';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { isOffered, withoutAction, type OfferedAction } from '@/lib/kit/actions';
-import { fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type SalesOrderAction } from '@/lib/kit/actions/sales-order';
+import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type SalesOrderAction } from '@/lib/kit/actions/sales-order';
 import { documentStatus } from '@/lib/kit/document-status';
 import { paperOf, whatsAppOf } from '@/lib/kit/hand-over';
 import { rereadRecord } from '@/lib/kit/reread';
@@ -30,7 +32,9 @@ import { useAuthStore } from '@/store/authStore';
 
 const nameOf = ({ product }: SalesOrderItem) => product?.description ?? 'Item';
 
-/** One sales order: confirm it, deliver or fulfill it, bill it, or end it. */
+const billText = ({ totalValue }: SalesOrder) => `The bill is made for ${formatCurrency(totalValue)}. Its lines, prices and GST are copied from the order.`;
+
+/** One sales order: change or confirm it, deliver or fulfill it, bill it, or end it. */
 export default function SalesOrderScreen() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
@@ -41,6 +45,8 @@ export default function SalesOrderScreen() {
   const step = useStep<SalesOrder>({ record: order, reread: () => rereadRecord(queryClient, soKeys.detail(id), () => readSalesOrder(id)), onChanged: refreshOrders });
   const invoice = useMakeInvoice('so', id, order?.invoices?.length ?? 0);
   const can = useActions(SALES_ORDER_ACTIONS, order);
+  const context = useActionContext();
+  const { own } = useCompanyFields('sales');
 
   // Goods that leave from the order itself: serial-numbered ones are named as they go.
   const serialsOn = useSerialsOn();
@@ -56,13 +62,6 @@ export default function SalesOrderScreen() {
     if (end === 'done') setSerials({});
   }
 
-  async function makeInvoice({ id: salesOrderId, shopId, customerId, soNumber, totalValue }: SalesOrder) {
-    if (!customerId) return;
-    step.clear();
-    const isSure = await confirmAction({ title: `Invoice ${soNumber}?`, message: `The bill is made for ${formatCurrency(totalValue)}. Its lines, prices and GST are copied from the order.`, confirmLabel: 'Make invoice', icon: 'receipt-outline' });
-    if (isSure) await invoice.make({ shopId, customerId, salesOrderId });
-  }
-
   function leave(_result: unknown, isHere: boolean) {
     if (!isHere) return;
     if (router.canGoBack()) router.back();
@@ -71,12 +70,17 @@ export default function SalesOrderScreen() {
 
   function onAction({ id: action, step: rules }: OfferedAction<SalesOrder, SalesOrderAction>, now: SalesOrder) {
     invoice.save.clearRefusal();
+    if (action === 'change') return router.push(`/sales-orders/edit?id=${now.id}` as Href);
     if (action === 'deliver') return router.push(`/delivery-notes/new?orderId=${now.id}` as Href);
-    if (action === 'invoice') return void makeInvoice(now);
+    if (action === 'invoice' && now.customerId) {
+      step.clear();
+      return void invoice.begin({ shopId: now.shopId, customerId: now.customerId, salesOrderId: now.id }, { title: `Invoice ${now.soNumber}?`, message: billText(now) });
+    }
     if (!rules) return;
     if (action === 'fulfil') return void fulfil(now, rules);
     if (action === 'confirm') return void step.take(now, { id: action, rules, send: (headers) => confirmSalesOrder(now.id, headers) });
     if (action === 'cancel') return void step.take(now, { id: action, rules, send: (headers) => cancelSalesOrder(now.id, headers) });
+    if (action === 'close-short') return void step.take(now, { id: action, rules, send: (headers) => closeSalesOrderShort(now.id, headers) });
     return void step.take(now, { id: action, rules, send: (headers) => deleteSalesOrder(now.id, headers), onDone: leave });
   }
 
@@ -92,6 +96,7 @@ export default function SalesOrderScreen() {
         step={step}
         busyAction={invoice.save.busy ? 'invoice' : null}
         notes={invoice.save.unknown ? <UnknownSavePanel save={invoice.save} what="invoice" /> : invoice.save.refusal ? <RefusalText refusal={invoice.save.refusal} /> : null}
+        instead={order ? cancelHint(order, context) : null}
         handOver={({ id: documentId, soNumber: number, status, updatedAt, customerId, customer }) => {
           // The shared walk-in customer has no number of the buyer's to send to.
           const isNamed = customerId !== null && customer?.customerCode !== WALK_IN_CUSTOMER_CODE;
@@ -101,7 +106,7 @@ export default function SalesOrderScreen() {
           };
         }}
       >
-        {({ orderDate, expectedDate, shop, remarks, items, shopId, deliveryNotes = [], invoices = [] }) => (
+        {({ orderDate, expectedDate, shop, remarks, items, shopId, customFields, deliveryNotes = [], invoices = [] }) => (
           <>
             <Section>
               <DetailField label="Order date" value={formatDate(orderDate)} />
@@ -109,6 +114,7 @@ export default function SalesOrderScreen() {
               <DetailField label="Shop" value={shop?.shopName} />
               {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
             </Section>
+            <CompanyFieldValues own={own} stored={customFields} />
 
             <Section title={`Lines (${items.length})`}>
               {items.map((item, index) => (
@@ -144,6 +150,9 @@ export default function SalesOrderScreen() {
           </>
         )}
       </RecordPage>
+      {invoice.isAsking && order?.customerId ? (
+        <InvoiceFieldsSheet title={`Invoice ${order.soNumber}?`} text={billText(order)} from={{ shopId: order.shopId, customerId: order.customerId, salesOrderId: order.id }} invoice={invoice} />
+      ) : null}
     </PermissionGate>
   );
 }

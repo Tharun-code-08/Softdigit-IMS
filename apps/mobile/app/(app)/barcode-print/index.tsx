@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { PermissionGate } from '@/components/PermissionGate';
 import { QuantityStepper } from '@/components/QuantityStepper';
-import { useProducts, type Product } from '@/hooks/use-products';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId } from '@/lib/shop-scope';
+import { useProduct, useProducts, type Product } from '@/hooks/use-products';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useDebounce } from '@/hooks/use-debounce';
 import { generateBarcode } from '@/lib/barcodeGenerator';
@@ -15,6 +15,7 @@ import {
   LABEL_SIZES,
   buildSheetHtml,
   labelsPerPage,
+  mrpText,
   pageCount,
   qrSide,
   totalLabels,
@@ -31,9 +32,10 @@ type PendingAction = 'print' | 'share' | null;
 /** What a code image is kept under: the picture depends only on its kind and the product code it carries. */
 const imageKey = (code: LabelCode, product: Product) => `${code}:${product.productCode}`;
 
+/** Labels on an A4 sheet. `productId`: opened from the page of a product, which then stands in the queue already. */
 export default function BarcodePrintScreen() {
-  const user = useAuthStore((s) => s.user);
-  const shopId = defaultShopId(user);
+  const { productId = '' } = useLocalSearchParams<{ productId?: string }>();
+  const { listShopId: shopId } = useShopScope();
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
 
@@ -44,6 +46,7 @@ export default function BarcodePrintScreen() {
     showName: true,
     showBarcode: true,
     showPrice: true,
+    showMrp: true,
     showSku: false,
   });
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -66,6 +69,16 @@ export default function BarcodePrintScreen() {
 
   const labelTotal = totalLabels(queue);
   const pages = pageCount(queue, options.size);
+
+  // Once, or it would come back after somebody has taken it out.
+  const linked = useProduct(productId);
+  const wasLinked = useRef('');
+  useEffect(() => {
+    const product = linked.data;
+    if (!product || wasLinked.current === product.id) return;
+    wasLinked.current = product.id;
+    setQueue((now) => (now.some((entry) => entry.product.id === product.id) ? now : [...now, { product, quantity: 1 }]));
+  }, [linked.data]);
 
   function addToQueue(product: Product) {
     setActionError(null);
@@ -123,7 +136,9 @@ export default function BarcodePrintScreen() {
     setActionError(null);
     setPending('print');
     try {
-      await Print.printAsync({ html: await buildHtml() });
+      const html = await buildHtml();
+      // Closing the print screen ends here too, so it does not say that anything failed.
+      await Print.printAsync({ html }).catch(() => undefined);
     } catch (e) {
       setActionError(getApiErrorMessage(e, 'Could not print the sheet.'));
     } finally {
@@ -190,6 +205,7 @@ export default function BarcodePrintScreen() {
           {query.isError ? (
             <Muted style={styles.error}>{getApiErrorMessage(query.error, 'Could not load products.')}</Muted>
           ) : null}
+          {linked.isError && !linked.data ? <Muted style={styles.error}>{getApiErrorMessage(linked.error, 'Could not load the product. Search for it here.')}</Muted> : null}
           {debouncedSearch.trim() ? (
             results.length === 0 ? (
               <EmptyState
@@ -198,7 +214,7 @@ export default function BarcodePrintScreen() {
               />
             ) : (
               results.map((item) => (
-                <Pressable key={item.id} style={styles.resultRow} onPress={() => addToQueue(item)}>
+                <Pressable key={item.id} style={styles.resultRow} onPress={() => addToQueue(item)} accessibilityRole="button" accessibilityLabel={`Add ${item.productCode}, ${item.description}`}>
                   <View style={styles.resultText}>
                     <Text style={styles.resultCode}>{item.productCode}</Text>
                     <Muted>{item.description}</Muted>
@@ -224,7 +240,7 @@ export default function BarcodePrintScreen() {
                     min={0}
                     max={999}
                   />
-                  <Pressable onPress={() => setQuantity(entry.product.id, 0)} hitSlop={8}>
+                  <Pressable onPress={() => setQuantity(entry.product.id, 0)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove ${entry.product.productCode}`}>
                     <Text style={styles.remove}>Remove</Text>
                   </Pressable>
                 </View>
@@ -272,6 +288,7 @@ export default function BarcodePrintScreen() {
                     ['showName', 'Product name'],
                     ['showBarcode', options.code === 'qr' ? 'QR code' : 'Barcode'],
                     ['showPrice', 'Price'],
+                    ['showMrp', 'MRP (when set)'],
                     ['showSku', 'SKU (text)'],
                   ] as const
                 ).map(([key, label]) => (
@@ -322,6 +339,7 @@ export default function BarcodePrintScreen() {
                               {formatCurrency(cell.product.sellingPrice)}
                             </Text>
                           ) : null}
+                          {options.showMrp && mrpText(cell.product, formatCurrency) ? <Text style={styles.previewCode}>{mrpText(cell.product, formatCurrency)}</Text> : null}
                         </>
                       );
                       return (
@@ -397,13 +415,17 @@ const styles = StyleSheet.create({
   addLink: { color: colors.primary, fontWeight: '600' },
   queueRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: spacing.sm,
   },
   remove: { color: colors.danger, fontWeight: '500' },
-  sizeRow: { flexDirection: 'row', gap: spacing.sm, marginVertical: spacing.sm },
+  sizeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginVertical: spacing.sm },
   chip: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
@@ -419,7 +441,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: spacing.xs,
   },
-  toggleLabel: { fontSize: typography.size.md, color: colors.text },
+  toggleLabel: { flex: 1, fontSize: typography.size.md, color: colors.text },
   totals: { marginTop: spacing.sm },
   previewSheet: {
     flexDirection: 'row',

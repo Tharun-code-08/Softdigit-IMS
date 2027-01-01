@@ -3,6 +3,7 @@
  * total; the phone checks only what it can see, and never asks for more than a line was billed at. Pure rules, tested
  * in bill-return.test.ts.
  */
+import type { FieldErrors } from '@/lib/errors';
 import { parseAmount } from '@/lib/payment-form';
 import { parseQuantity } from '@/lib/quantity';
 import { serialProblem } from '@/lib/serials';
@@ -88,45 +89,74 @@ export type ReturnItem = {
   serialNumbers?: string[];
 };
 
-export type ReturnItems = { items: ReturnItem[]; problem: null } | { items: null; problem: string };
+/** What `POST /returns/customer` takes, with the bill the goods were sold on or without one. */
+export type CustomerReturnBody = {
+  customerId: string;
+  shopId: string;
+  invoiceId?: string;
+  returnDate: string;
+  reason?: string;
+  items: (ReturnItem | { productId: string; quantity: number; unitPrice: number; uom: string; condition: ReturnCondition; serialNumbers?: string[] })[];
+};
 
-export const NOTHING_CHOSEN = 'Say how many of each item come back.';
+/** The form of a return that starts from a bill. The names of its fields are also those of an unfinished save that an older version of the app kept. */
+export type BillReturnForm = { entries: ReturnEntries; reason: string };
+export const emptyBillReturn = (): BillReturnForm => ({ entries: {}, reason: '' });
+export const isEmptyBillReturn = ({ entries, reason }: BillReturnForm): boolean => !reason.trim() && !Object.values(entries).some(({ quantity }) => quantity.trim());
+
+export const NOTHING_CHOSEN = 'Say how many of each item come back';
+
+type Chosen = { line: ReturnableLine; entry: ReturnEntry };
+/** The lines that something comes back on. One with nothing left has no box on the screen: what was typed on it earlier is left out. */
+const chosenOf = (lines: readonly ReturnableLine[], entries: ReturnEntries): Chosen[] =>
+  lines.flatMap((line) => {
+    const entry = entries[String(line.billLineNo)];
+    return entry && entry.quantity.trim() && parseQuantity(entry.quantity) !== 0 && line.remaining > 0 ? [{ line, entry }] : [];
+  });
+
+function quantityProblem({ line, entry }: Chosen): string | null {
+  const quantity = parseQuantity(entry.quantity);
+  if (!Number.isFinite(quantity) || quantity < 0) return 'Enter the quantity as a number';
+  if (Math.abs(Math.round(quantity * 1000) - quantity * 1000) > 1e-6) return 'Use at most 3 decimals';
+  return quantity > line.remaining + 1e-9 ? `Only ${line.remaining} can still come back` : null;
+}
+
+function priceProblem({ line, entry }: Chosen): string | null {
+  if (!entry.price.trim()) return null;
+  const price = parseAmount(entry.price);
+  if (price === null) return 'Enter the price like 120 or 120.50';
+  return price > line.netUnitPrice + 0.0001 ? `At most ${line.netUnitPrice.toFixed(2)}, what it was billed at` : null;
+}
+
+/** What is missing or wrong, all of it at once: { 'entries.2.price': '…' }, by the number of the line on the bill. */
+export function billReturnProblems(lines: readonly ReturnableLine[], entries: ReturnEntries, serialised: ReadonlySet<string>): FieldErrors {
+  const chosen = chosenOf(lines, entries);
+  if (chosen.length === 0) return { entries: NOTHING_CHOSEN };
+  return Object.fromEntries(chosen.flatMap((one) => {
+    const { line, entry } = one;
+    const quantity = quantityProblem(one);
+    const serials = !quantity && !line.isService && serialised.has(line.productId) ? serialProblem(line.description, parseQuantity(entry.quantity), entry.serials) : null;
+    const found: [string, string | null][] = [['quantity', quantity], ['price', priceProblem(one)], ['serials', serials]];
+    return found.flatMap(([field, said]) => (said ? [[`entries.${line.billLineNo}.${field}`, said]] : []));
+  }));
+}
 
 /**
- * The lines to send, or the first thing to put right. A price is sent only when the person lowered it: left alone, the
+ * The lines to send, or null while something has to be put right. A price is sent only when the person lowered it: left alone, the
  * server credits what the line was billed at.
  */
-export function returnItems(lines: readonly ReturnableLine[], entries: ReturnEntries, serialised: ReadonlySet<string>): ReturnItems {
-  const items: ReturnItem[] = [];
-  const wrong = (problem: string): ReturnItems => ({ items: null, problem });
-  for (const line of lines) {
-    const entry = entries[String(line.billLineNo)];
-    // A line with nothing left has no box on the screen: what was typed on it earlier is left out.
-    if (!entry || !entry.quantity.trim() || line.remaining <= 0) continue;
-    const quantity = parseQuantity(entry.quantity);
-    if (!Number.isFinite(quantity) || quantity < 0) return wrong(`${line.description}: enter the quantity as a number.`);
-    if (quantity === 0) continue;
-    if (Math.abs(Math.round(quantity * 1000) - quantity * 1000) > 1e-6) return wrong(`${line.description}: use at most 3 decimals in the quantity.`);
-    if (quantity > line.remaining + 1e-9) return wrong(`${line.description}: only ${line.remaining} can still come back.`);
-
-    const item: ReturnItem = { productId: line.productId, billLineNo: line.billLineNo, quantity };
-    if (entry.price.trim()) {
-      const price = parseAmount(entry.price);
-      if (price === null) return wrong(`${line.description}: enter the price like 120 or 120.50.`);
-      if (price > line.netUnitPrice + 0.0001) return wrong(`${line.description}: the price can be at most ${line.netUnitPrice.toFixed(2)}, what it was billed at.`);
-      if (price < line.netUnitPrice - 0.0001) item.unitPrice = price;
-    }
-    if (!line.isService) {
-      item.condition = entry.condition;
-      if (serialised.has(line.productId)) {
-        const problem = serialProblem(line.description, quantity, entry.serials);
-        if (problem) return wrong(problem);
-        item.serialNumbers = entry.serials;
-      }
-    }
-    items.push(item);
-  }
-  return items.length ? { items, problem: null } : wrong(NOTHING_CHOSEN);
+export function returnItems(lines: readonly ReturnableLine[], entries: ReturnEntries, serialised: ReadonlySet<string>): ReturnItem[] | null {
+  if (Object.keys(billReturnProblems(lines, entries, serialised)).length > 0) return null;
+  return chosenOf(lines, entries).map(({ line, entry }) => {
+    const price = parseAmount(entry.price);
+    return {
+      productId: line.productId,
+      billLineNo: line.billLineNo,
+      quantity: parseQuantity(entry.quantity),
+      ...(price !== null && price < line.netUnitPrice - 0.0001 ? { unitPrice: price } : {}),
+      ...(line.isService ? {} : { condition: entry.condition, ...(serialised.has(line.productId) ? { serialNumbers: entry.serials } : {}) }),
+    };
+  });
 }
 
 /** The server's credit for a return, before it is saved. A refused one carries the reason and no money. */

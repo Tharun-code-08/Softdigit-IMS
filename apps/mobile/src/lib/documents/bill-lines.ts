@@ -1,3 +1,5 @@
+import type { FieldErrors } from '@/lib/errors';
+
 /**
  * Lines of a supplier bill without a goods receipt (an expense, a service, an asset) as typed on the phone, and the
  * request the server takes (mobile 2.4, Q3). GST, TDS and totals come from the server's preview.
@@ -10,9 +12,12 @@ export type BillLineDraft = {
   accountLabel: string;
   quantity: string;
   unitCost: string;
-  /** GST % the supplier charged (one of GST_RATES). */
+  /** GST % the supplier charged (one of GST_RATES of lib/gst). */
   gstRate: string;
 };
+
+/** What the form marks in a line, in the server's words (`lines` of hooks/use-create-form). */
+export const BILL_LINE_MARKS = ['description', 'accountId', 'quantity', 'unitCost', 'gstRate'] as const;
 
 export type BillItem = { description: string; accountId?: string; quantity: number; unitCost: number; gstRate: number };
 
@@ -25,6 +30,22 @@ const decimal = (value: string): number | null => {
 
 export function newBillLine(key: string): BillLineDraft {
   return { key, description: '', accountId: '', accountLabel: '', quantity: '1', unitCost: '', gstRate: '18' };
+}
+
+/** What is wrong in the lines, all of it at once, for their marks. The same rules as `billItems`. */
+export function billLineProblems(lines: readonly BillLineDraft[], requireAccounts: boolean): FieldErrors {
+  const isBad = (value: number | null) => value === null || !Number.isFinite(value);
+  return Object.fromEntries(lines.flatMap(({ description, accountId, quantity, unitCost, gstRate }, index) => {
+    const count = decimal(quantity);
+    const found: [string, string | false][] = [
+      ['description', !description.trim() && 'Say what it is for'],
+      ['accountId', requireAccounts && !accountId && 'Choose the account it is charged to'],
+      ['quantity', (isBad(count) || Number(count) <= 0) && 'Enter a quantity greater than 0'],
+      ['unitCost', isBad(decimal(unitCost)) && 'Enter the amount'],
+      ['gstRate', isBad(decimal(gstRate)) && 'Choose the GST rate'],
+    ];
+    return found.flatMap(([field, said]) => (said ? [[`lines.${index}.${field}`, said]] : []));
+  }));
 }
 
 /** The items to send, or the first problem to fix. Once the books are active every line names its account. */
@@ -57,17 +78,19 @@ export function billSupplierName(bill: { supplier?: { supplierName: string } | n
   return bill.purchaseOrder?.oneTimeSupplierName?.trim() || bill.supplier?.supplierName || 'Supplier';
 }
 
-/**
- * The supplier's own prices on a bill from a goods receipt: only the lines where one was typed (the rest stay at
- * the receipt's rate), or the first problem.
- */
-export function receiptBillLines(prices: Record<string, string>, labels: Record<string, string> = {}): { lines: { grItemId: string; unitCost: number }[]; problem: null } | { lines: null; problem: string } {
-  const lines: { grItemId: string; unitCost: number }[] = [];
-  for (const [grItemId, typed] of Object.entries(prices)) {
-    const cost = decimal(typed);
-    if (cost === null) continue;
-    if (!Number.isFinite(cost)) return { lines: null, problem: `${labels[grItemId] ?? 'A line'}: enter the supplier’s price as a number.` };
-    lines.push({ grItemId, unitCost: cost });
-  }
-  return { lines, problem: null };
+/** What was typed against the lines of a goods receipt, by their ids: the supplier's price, and the GST rate they charged. */
+export type ReceiptLineEntries = { prices: Record<string, string>; rates: Record<string, string> };
+export type ReceiptBillLine = { grItemId: string; unitCost?: number; gstRate?: number };
+
+/** Only the lines where something was typed: the rest stay at the receipt's rate, and at the GST that the server finds itself. */
+export function receiptBillLines({ prices, rates }: ReceiptLineEntries): ReceiptBillLine[] {
+  const ids = [...new Set([...Object.keys(prices), ...Object.keys(rates)])];
+  return ids.flatMap((grItemId) => {
+    const unitCost = decimal(prices[grItemId] ?? '');
+    const gstRate = decimal(rates[grItemId] ?? '');
+    return unitCost === null && gstRate === null ? [] : [{ grItemId, ...(unitCost === null ? {} : { unitCost }), ...(gstRate === null ? {} : { gstRate }) }];
+  });
 }
+/** The prices that are no number, by the field of the form that holds them: { 'prices.<id>': '…' }. */
+export const receiptPriceProblems = ({ prices }: ReceiptLineEntries): FieldErrors =>
+  Object.fromEntries(Object.entries(prices).filter(([, typed]) => Number.isNaN(decimal(typed))).map(([id]) => [`prices.${id}`, 'Enter the supplier’s price as a number']));

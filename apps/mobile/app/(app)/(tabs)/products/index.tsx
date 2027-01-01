@@ -1,204 +1,154 @@
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { PermissionGate } from '@/components/PermissionGate';
-import { stockStatus, resolveProductStock, useProductsInfinite, type Product } from '@/hooks/use-products';
-import { useProductCategories } from '@/hooks/use-catalogue';
-import { lookupBarcode } from '@/hooks/use-barcodes';
-import { ListFooterLoader } from '@/components/ListFooterLoader';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
 import { AppBar } from '@/components/AppBar';
-import { SearchBar } from '@/components/SearchBar';
-import { FilterChips } from '@/components/FilterChips';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { FilterChips } from '@/components/FilterChips';
+import { ListPage } from '@/components/kit/ListPage';
+import { Statuses } from '@/components/kit/Parts';
+import { PermissionGate } from '@/components/PermissionGate';
 import { ProductImage } from '@/components/ProductImage';
-import { showToast } from '@/components/Toast';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId } from '@/lib/shop-scope';
-import { hasPermission } from '@/lib/permissions';
+import { SearchBar } from '@/components/SearchBar';
+import { Card, IconButton, Muted, Screen } from '@/components/ui';
+import { lookupBarcode } from '@/hooks/use-barcodes';
+import { useProductCategories } from '@/hooks/use-catalogue';
+import { useListAddress } from '@/hooks/use-list-address';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { resolveProductStock, useProductList, type Product } from '@/hooks/use-products';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { Badge, EmptyState, IconButton, Screen, type Tone } from '@/components/ui';
+import { formatCurrency } from '@/lib/format';
+import { hasPermission } from '@/lib/permissions';
+import { productStatuses } from '@/lib/product-stock';
+import { useAuthStore } from '@/store/authStore';
 import { colors, radius, spacing, typography } from '@/theme';
 
-type StockFilter = 'in_stock' | 'low_stock' | 'out_of_stock';
+const LEVELS = ['in_stock', 'low_stock', 'out_of_stock'] as const;
+const SHOWN = [...LEVELS, 'switched_off'] as const;
+const CHIPS = [
+  { value: '', label: 'All' },
+  { value: 'in_stock', label: 'In stock' },
+  { value: 'low_stock', label: 'Low stock' },
+  { value: 'out_of_stock', label: 'Out of stock' },
+  { value: 'switched_off', label: 'Switched off' },
+];
 
-const STATUS: Record<'in' | 'low' | 'out', { label: string; tone: Tone }> = {
-  in: { label: 'In stock', tone: 'success' },
-  low: { label: 'Low stock', tone: 'warning' },
-  out: { label: 'Out of stock', tone: 'danger' },
-};
+const open = (id: string) => router.push(`/products/${id}` as Href);
 
+/** The tab "Products". Its search also finds a brand, and a barcode by how it begins. */
 export default function ProductsScreen() {
   const user = useAuthStore((s) => s.user);
-  const canAdd = hasPermission(user, 'product:write');
-  const shopId = defaultShopId(user);
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [stock, setStock] = useState<'' | StockFilter>('');
-  const [scannerOpen, setScannerOpen] = useState(false);
-  // The company's own category list, as on the product form.
+  const isReadOnly = useReadOnlyPlan();
+  const canAdd = !isReadOnly && hasPermission(user, 'product:write');
+  const { shopId, listShopId } = useShopScope();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', show: SHOWN, category: 'search' });
+  const list = useProductList({
+    search: asked.search,
+    shopId: listShopId || undefined,
+    category: asked.category,
+    isActive: asked.show !== 'switched_off',
+    stockStatus: LEVELS.find((level) => level === asked.show),
+  });
   const categories = useProductCategories(hasPermission(user, 'product:read')).data ?? [];
-  const filters = useMemo(
-    () => ({
-      search: search.trim() || undefined,
-      shopId: shopId || undefined,
-      isActive: true,
-      category: category || undefined,
-      stockStatus: stock || undefined,
-      limit: 30,
-    }),
-    [search, shopId, category, stock],
-  );
-  const query = useProductsInfinite(filters);
-  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
-  const total = query.data?.pages[0]?.meta.total;
 
-  async function onScanned(code: string) {
+  const [isScanning, setScanning] = useState(false);
+  const [scanProblem, setScanProblem] = useState<string | null>(null);
+  // No document says which shop it is about: whoever has several chooses one for a new product.
+  const unknown = useUnknownCode({ shopId: listShopId, where: 'products', onResolved: ({ id }) => open(id) });
+
+  async function onScanned(code: string): Promise<boolean> {
+    setScanProblem(null);
     try {
       const result = await lookupBarcode(code, shopId || undefined);
-      if (result.found) {
-        setScannerOpen(false);
-        router.push(`/products/${result.product.id}` as Href);
-        return true;
-      }
-      showToast(`No product for barcode ${code}`, 'error');
-      return false;
-    } catch (err) {
-      showToast(getApiErrorMessage(err, 'Could not look up the barcode.'), 'error');
+      setScanning(false);
+      if (result.found) open(result.product.id);
+      else unknown.offer(result.barcode, result.policy ?? 'ASK');
+      return true;
+    } catch (error) {
+      setScanProblem(getApiErrorMessage(error, 'Could not look up the barcode.'));
       return false;
     }
   }
 
-  const header = (
-    <View>
-      <View style={styles.toolbar}>
-        <SearchBar placeholder="Search products…" onSearch={setSearch} style={styles.search} />
-        <IconButton icon="barcode-outline" accessibilityLabel="Scan a barcode to open a product" onPress={() => setScannerOpen(true)} />
-      </View>
-      {/* Stock level first (server-side, so counts and paging stay right), then category. */}
-      <FilterChips
-        value={stock}
-        onChange={(v) => setStock(v as '' | StockFilter)}
-        options={[
-          { value: '', label: 'All' },
-          { value: 'in_stock', label: 'In stock' },
-          { value: 'low_stock', label: 'Low stock' },
-          { value: 'out_of_stock', label: 'Out of stock' },
-        ]}
-      />
-      {categories.length > 1 ? (
-        <FilterChips
-          value={category}
-          onChange={setCategory}
-          options={[{ value: '', label: 'All categories' }, ...categories.map((c) => ({ value: c, label: c }))]}
-        />
-      ) : null}
-    </View>
-  );
-
+  const addNew = () => router.push('/products/new' as Href);
+  const { total } = list;
   return (
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
         <AppBar
           title="Products"
-          subtitle={total != null ? `${total} product${total === 1 ? '' : 's'}` : ' '}
-          actions={canAdd ? <IconButton icon="add" accessibilityLabel="New product" onPress={() => router.push('/products/new' as Href)} /> : null}
+          subtitle={total === null ? ' ' : `${total} product${total === 1 ? '' : 's'}`}
+          actions={canAdd ? <IconButton icon="add" accessibilityLabel="New product" onPress={addNew} /> : null}
         />
-        <FlatList
-          style={styles.list}
-          contentContainerStyle={styles.listContent}
-          data={items}
-          keyExtractor={(item) => item.id}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={query.isRefetching && !query.isFetchingNextPage} onRefresh={() => void query.refetch()} />}
-          onEndReached={() => {
-            if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
-          }}
-          onEndReachedThreshold={0.5}
-          ListHeaderComponent={header}
-          ListFooterComponent={
-            <View>
-              <ListFooterLoader loading={query.isFetchingNextPage} />
-              {total != null && items.length > 0 && !query.hasNextPage ? (
-                <Text style={styles.footer}>{`All ${total} products shown`}</Text>
-              ) : null}
+        <View style={styles.page}>
+          <ListPage
+            list={list}
+            about="the products"
+            part={JSON.stringify(asked)}
+            empty={{ icon: 'cube-outline', title: 'No products yet', message: canAdd ? 'Add your first product, or scan its barcode.' : 'Products added by your team appear here.', ...(canAdd ? { actionLabel: 'New product', onAction: addNew } : {}) }}
+            isFiltered={isFiltered}
+            onShowAll={showAll}
+            renderItem={(product) => <ProductRow product={product} shopId={listShopId || undefined} />}
+          >
+            <View style={styles.toolbar}>
+              <SearchBar initial={asked.search ?? ''} placeholder="Search products…" onSearch={(search) => change({ search: search.trim() })} style={styles.search} />
+              <IconButton icon="barcode-outline" accessibilityLabel="Scan a barcode to open a product" onPress={() => { setScanProblem(null); setScanning(true); }} />
             </View>
-          }
-          ListEmptyComponent={
-            query.isLoading ? (
-              <ListSkeleton />
-            ) : query.isError ? (
-              <ErrorState message={getApiErrorMessage(query.error, 'Could not load products.')} onRetry={() => query.refetch()} />
-            ) : (
-              <EmptyState icon="cube-outline" title="No products found" message={search || category || stock ? 'Try another search or filter.' : canAdd ? 'Add your first product with the + button.' : 'Products added by your team appear here.'} />
-            )
-          }
-          renderItem={({ item, index }) => <ProductRow product={item} shopId={shopId} first={index === 0} />}
-        />
-        <BarcodeScanner visible={scannerOpen} title="Scan a product" onClose={() => setScannerOpen(false)} onScanned={onScanned} />
+            <FilterChips options={CHIPS} value={asked.show ?? ''} onChange={(show) => change({ show })} />
+            {categories.length > 1 ? <FilterChips options={[{ value: '', label: 'All categories' }, ...categories.map((name) => ({ value: name, label: name }))]} value={asked.category ?? ''} onChange={(category) => change({ category })} /> : null}
+          </ListPage>
+        </View>
+        <BarcodeScanner visible={isScanning} title="Scan a product" onClose={() => setScanning(false)} onScanned={onScanned} statusMessage={scanProblem} statusTone="error" />
+        {unknown.sheet}
       </Screen>
     </PermissionGate>
   );
 }
 
-function ProductRow({ product, shopId, first }: { product: Product; shopId: string; first: boolean }) {
-  const stock = resolveProductStock(product, shopId || undefined);
-  const status = STATUS[stockStatus(product, shopId || undefined)];
+function ProductRow({ product, shopId }: { product: Product; shopId?: string }) {
+  const { id, productCode, description, uom, category, sellingPrice, thumbnailUrl } = product;
+  const stock = `${resolveProductStock(product, shopId)} ${uom}`;
+  const statuses = productStatuses(product, shopId);
   return (
-    <Pressable
-      onPress={() => router.push(`/products/${product.id}` as Href)}
-      style={({ pressed }) => [styles.row, first && styles.rowFirst, pressed && styles.rowPressed]}
-      accessibilityRole="button"
-      accessibilityLabel={`${product.productCode}, ${product.description}, ${stock} ${product.uom}, ${status.label}`}
-    >
-      <ProductImage uri={product.thumbnailUrl} category={product.category} size={44} />
-      <View style={styles.rowMain}>
-        <Text style={styles.code} numberOfLines={1}>
-          {product.productCode}
-        </Text>
-        <Text style={styles.description} numberOfLines={1}>
-          {product.description}
-        </Text>
-        <Text style={styles.meta} numberOfLines={1}>
-          {[product.uom, product.category].filter(Boolean).join(' · ')}
-        </Text>
-      </View>
-      <View style={styles.rowRight}>
-        <Text style={styles.qty}>{stock}</Text>
-        <Badge label={status.label} tone={status.tone} />
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-    </Pressable>
+    <Card style={styles.card}>
+      <Pressable
+        onPress={() => open(id)}
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        accessibilityRole="button"
+        accessibilityLabel={[description, productCode, stock, ...statuses.map(({ label }) => label)].join(', ')}
+        accessibilityHint="Opens the product"
+      >
+        <ProductImage uri={thumbnailUrl} category={category} size={44} />
+        <View style={styles.main}>
+          <View style={styles.who}>
+            <Text style={styles.name}>{description}</Text>
+            <Muted>{[productCode, category, formatCurrency(sellingPrice)].filter(Boolean).join(' · ')}</Muted>
+          </View>
+          <View style={styles.stock}>
+            {product.isTemplate ? null : <Text style={styles.quantity}>{stock}</Text>}
+            <Statuses statuses={statuses} />
+          </View>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+      </Pressable>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  list: { flex: 1 },
-  listContent: { paddingHorizontal: spacing.base, paddingBottom: spacing['2xl'] },
-  toolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.base, marginBottom: spacing.md },
+  page: { flex: 1, paddingHorizontal: spacing.base, paddingTop: spacing.base },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
   search: { flex: 1, marginBottom: 0 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.md,
-    backgroundColor: colors.card,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderRightWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  rowFirst: { borderTopWidth: StyleSheet.hairlineWidth, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg },
-  rowPressed: { backgroundColor: colors.pressed },
-  rowMain: { flex: 1 },
-  code: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
-  description: { fontSize: typography.size.sm, color: colors.textSecondary, marginTop: 1 },
-  meta: { fontSize: typography.size.xs, color: colors.muted, marginTop: 1 },
-  rowRight: { alignItems: 'flex-end', gap: 4 },
-  qty: { fontSize: typography.size.md, fontWeight: '700', color: colors.text },
-  footer: { textAlign: 'center', color: colors.muted, fontSize: typography.size.xs, marginTop: spacing.md },
+  card: { marginBottom: 0, padding: spacing.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.md },
+  pressed: { backgroundColor: colors.pressed },
+  // With large text the stock goes below the name instead of squeezing it.
+  main: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  who: { flexGrow: 1, flexShrink: 1, flexBasis: 130 },
+  stock: { alignItems: 'flex-start', gap: spacing.xs },
+  name: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
+  quantity: { fontSize: typography.size.md, fontWeight: '700', color: colors.text },
 });

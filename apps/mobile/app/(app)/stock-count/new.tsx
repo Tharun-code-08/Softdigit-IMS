@@ -1,193 +1,105 @@
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { PermissionGate } from '@/components/PermissionGate';
+import type { Href } from 'expo-router';
 import { ErrorState } from '@/components/ErrorState';
+import { ChoiceField, MarkedGroup, TextField } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
+import { PermissionGate } from '@/components/PermissionGate';
+import { SaveFooter } from '@/components/SaveFooter';
 import { SelectField } from '@/components/SelectField';
-import { UnknownSavePanel } from '@/components/UnknownSavePanel';
-import { Button, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { ShopChips } from '@/components/ShopChips';
+import { Muted, Subtitle } from '@/components/ui';
 import { useProductCategories } from '@/hooks/use-catalogue';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import { stockCountKeys, useApprovers, useCreateStocktake, type NewStocktake } from '@/hooks/use-stock-count';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useSoleShop } from '@/hooks/use-shops';
+import { postStocktake, useApprovers, useRefreshStocktakes } from '@/hooks/use-stock-count';
+import { countBody, countedIn, countProblems, emptyCount, isEmptyCount, shownCount, type CountForm, type NewStocktake } from '@/lib/count-form';
+import { describeError } from '@/lib/errors';
+import { humanizeCode } from '@/lib/format';
+import { useIsOnline } from '@/lib/network';
+import { READ_ONLY_MESSAGE } from '@/lib/plan-wording';
 import type { CountType, Stocktake } from '@/lib/stock-count';
 import { useAuthStore } from '@/store/authStore';
-import { haptics } from '@/lib/haptics';
-import { colors, spacing, typography } from '@/theme';
-import { showToast } from '@/components/Toast';
 
-const TYPES: { key: CountType; label: string; hint: string }[] = [
-  { key: 'FULL', label: 'Full count', hint: 'Every product stocked at your shop.' },
-  { key: 'CATEGORY', label: 'One category', hint: 'Only products in the category you choose.' },
-];
+/** More people than this are chosen from a list that opens. */
+const MOST_SHOWN = 5;
 
+/** Stock › New count: what is counted in which shop, and who approves it. The person who starts it counts. */
 export default function NewStockCountScreen() {
   const user = useAuthStore((s) => s.user);
-  const qc = useQueryClient();
-  const [countType, setCountType] = useState<CountType>('FULL');
-  const [category, setCategory] = useState('');
-  const [approverId, setApproverId] = useState('');
-  const [remarks, setRemarks] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const approvers = useApprovers(true);
-  const categories = useProductCategories(countType === 'CATEGORY');
-  const create = useCreateStocktake();
-  // The server lists only people who may approve counts in this shop, and leaves out the person asking.
-  const choices = approvers.data ?? [];
+  const isReadOnly = useReadOnlyPlan();
+  const isOnline = useIsOnline();
+  const scope = useShopScope();
+  const refreshCounts = useRefreshStocktakes();
 
-  const save = useSaveOnce<NewStocktake, Stocktake>({
+  const form = useCreateForm<CountForm, NewStocktake, Stocktake>({
     form: 'stock-count-new',
-    send: (body, key) => create.mutateAsync({ body, key }),
-    onSaved: (saved, screenOpen) => {
-      void qc.invalidateQueries({ queryKey: stockCountKeys.all });
-      showToast('Count started');
-      if (screenOpen()) router.replace(`/stock-count/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
+    start: () => emptyCount(scope.shopId),
+    isEmpty: isEmptyCount,
+    shownFrom: shownCount,
+    send: postStocktake,
+    route: (id) => `/stock-count/${id}` as Href,
+    what: 'count',
+    saved: (count) => (count ? `Count ${count.sessionNumber} started` : 'Count started'),
+    onSaved: refreshCounts,
+    names: { approvalAssigneeId: 'approverId', categoryFilter: 'category' },
   });
-
-  // While the end of a save is not known, the form shows exactly what was sent.
-  useEffect(() => {
-    const body = save.unknown?.body;
-    if (!body) return;
-    setCountType(body.countType);
-    setCategory(body.categoryFilter ?? '');
-    setApproverId(body.approvalAssigneeId);
-    setRemarks(body.remarks ?? '');
-    // Once for each held save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save.unknown?.firstSentAt]);
-
-  function change(apply: () => void) {
-    if (save.locked) return;
-    apply();
-    setProblem(null);
-    save.clearRefusal();
-  }
-
-  async function onStart() {
-    if (!user) return;
-    const found = countType === 'CATEGORY' && !category.trim() ? 'Choose the category to count.' : !approverId ? 'Choose who will approve this count.' : null;
-    setProblem(found);
-    if (found) return haptics.error();
-    await save.submit({
-      countType,
-      ...(countType === 'CATEGORY' ? { categoryFilter: category.trim() } : {}),
-      approvalAssigneeId: approverId,
-      ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
-      counterId: user.id,
-    });
-  }
-
-  function startOver() {
-    setCountType('FULL');
-    setCategory('');
-    setApproverId('');
-    setRemarks('');
-    setProblem(null);
-  }
-
-  const message = save.refusal?.message ?? problem;
+  const { values, set, locked } = form;
+  const { shopId, countType } = values;
+  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+  // A save that an earlier version of the app left unfinished names no shop, and is sent again as it is.
+  const isOfEarlier = form.save.unknown !== null && !shopId;
+  const needsShop = !shopId && !isOfEarlier && scope.shops.length > 0;
+  const approvers = useApprovers(shopId, !needsShop);
+  const categories = useProductCategories(countType === 'CATEGORY');
   const names = categories.data ?? [];
+  const people = approvers.data ?? [];
+  const shopName = scope.shops.find(({ id }) => id === shopId)?.shopName;
+
+  const types: { value: CountType; title: string; body: string }[] = [
+    { value: 'FULL', title: 'Full count', body: `Every product stocked at ${shopName ?? 'your shop'}.` },
+    { value: 'CATEGORY', title: 'One category', body: 'Only products in the category you choose.' },
+  ];
+  const choices = people.map(({ id, name, role }) => ({ id, name, role: humanizeCode(role) }));
+  const save = () => (user ? form.submit(countBody(values, user.id), countProblems(values, approvers.data)) : undefined);
+  const reason = isReadOnly ? READ_ONLY_MESSAGE : isOnline ? null : 'You’re offline. A count is started while connected.';
 
   return (
     <PermissionGate permission={['shop:write', 'stock_count:write']}>
-      <Screen
-        footer={
-          <>
-            {message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : null}
-            {save.unknown ? (
-              <UnknownSavePanel save={save} what="count" onStartOver={startOver} />
-            ) : (
-              <Button label="Start counting" onPress={() => void onStart()} loading={save.busy} disabled={!save.ready || save.locked} />
-            )}
-          </>
-        }
-      >
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          <Muted>The count covers your shop. You count; someone else approves before stock is adjusted.</Muted>
+      <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} label="Start counting" onSave={() => void save()} reason={reason} />}>
+        <Muted>You count; someone else approves before stock is adjusted.</Muted>
 
-          <Subtitle>What to count</Subtitle>
-          <View accessibilityRole="radiogroup">
-            {TYPES.map((t) => {
-              const selected = countType === t.key;
-              return (
-                <Pressable
-                  key={t.key}
-                  onPress={() => change(() => setCountType(t.key))}
-                  style={[styles.option, selected && styles.optionSelected]}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                >
-                  <Text style={[styles.optionTitle, selected && styles.optionTitleSelected]}>{t.label}</Text>
-                  <Muted>{t.hint}</Muted>
-                </Pressable>
-              );
-            })}
-          </View>
-          {countType === 'CATEGORY' ? (
-            names.length ? (
-              <SelectField
-                label="Category"
-                required
-                placeholder="Choose the category"
-                value={category}
-                options={names.map((name) => ({ value: name, label: name }))}
-                disabled={save.locked}
-                onChange={(value) => change(() => setCategory(value))}
-                error={save.refusal?.fields.categoryFilter}
-              />
-            ) : (
-              // The list could not be read: the name is typed, as on the product.
-              <Input label="Category" placeholder={categories.isLoading ? 'Loading categories…' : 'Category name (as on the product)'} value={category} editable={!save.locked} onChangeText={(value) => change(() => setCategory(value))} error={save.refusal?.fields.categoryFilter} />
-            )
-          ) : null}
+        {isOfEarlier ? <Muted>It is a count of the shop you belong to.</Muted> : scope.shops.length > 1 || form.field('shopId').error ? (
+          <MarkedGroup error={form.field('shopId').error}>
+            <Subtitle>Shop</Subtitle>
+            <ShopChips shops={scope.shops} value={shopId} onChange={(id) => (id === shopId ? undefined : set(countedIn(id)))} disabled={locked} />
+          </MarkedGroup>
+        ) : null}
 
-          <Subtitle>Approver</Subtitle>
-          {approvers.isLoading ? (
-            <Muted>Loading users…</Muted>
-          ) : approvers.isError ? (
-            <ErrorState message="Could not load the people who can approve a count." onRetry={() => approvers.refetch()} />
-          ) : choices.length === 0 ? (
-            <Muted>Nobody else can approve a count in this shop yet. Give another user stock permission on the web app first.</Muted>
-          ) : (
-            <View accessibilityRole="radiogroup">
-              {choices.map((a) => {
-                const selected = approverId === a.id;
-                return (
-                  <Pressable
-                    key={a.id}
-                    onPress={() => change(() => setApproverId(a.id))}
-                    style={[styles.option, selected && styles.optionSelected]}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                  >
-                    <Text style={[styles.optionTitle, selected && styles.optionTitleSelected]}>{a.name}</Text>
-                    <Muted>{a.role.replace(/_/g, ' ').toLowerCase()}</Muted>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
+        <Subtitle>What to count</Subtitle>
+        <ChoiceField {...form.field('countType')} choices={types} />
+        {countType !== 'CATEGORY' ? null : names.length > 0 ? (
+          <SelectField label="Category" required placeholder="Choose the category" {...form.field('category')} options={names.map((name) => ({ value: name, label: name }))} />
+        ) : (
+          // The list could not be read: the name is typed, as on the product.
+          <TextField label="Category" placeholder={categories.isLoading ? 'Loading categories…' : 'Category name (as on the product)'} {...form.field('category')} />
+        )}
 
-          <Input placeholder="Remarks (optional)" value={remarks} editable={!save.locked} onChangeText={(value) => change(() => setRemarks(value))} />
-        </ScrollView>
-      </Screen>
+        <Subtitle>Who approves it</Subtitle>
+        {needsShop ? <Muted>Choose the shop first.</Muted> : approvers.isLoading ? <Muted>Loading…</Muted> : approvers.data === undefined ? (
+          <ErrorState message={`Could not load the people who can approve a count. ${describeError(approvers.error).message}`} onRetry={() => void approvers.refetch()} />
+        ) : people.length === 0 ? (
+          <MarkedGroup error={form.field('approverId').error}>
+            <Muted>Nobody else can approve a count in this shop yet. Give a colleague permission to change stock first, on the website.</Muted>
+          </MarkedGroup>
+        ) : people.length > MOST_SHOWN ? (
+          <SelectField label="Approver" required placeholder="Choose approver" {...form.field('approverId')} options={choices.map(({ id, name, role }) => ({ value: id, label: name, description: role }))} />
+        ) : (
+          <ChoiceField {...form.field('approverId')} choices={choices.map(({ id, name, role }) => ({ value: id, title: name, body: role }))} />
+        )}
+
+        <TextField label="Remarks (optional)" multiline maxLength={1000} {...form.field('remarks')} />
+      </FormPage>
     </PermissionGate>
   );
 }
-
-const styles = StyleSheet.create({
-  error: { color: colors.dangerSolid, fontSize: 14 },
-  option: {
-    minHeight: 56,
-    padding: spacing.md,
-    marginBottom: spacing.sm,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  optionSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  optionTitle: { fontSize: typography.size.base, color: colors.text, fontWeight: typography.weight.semibold as '600' },
-  optionTitleSelected: { color: colors.primary },
-});

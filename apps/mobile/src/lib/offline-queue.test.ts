@@ -4,6 +4,8 @@ import {
   moduleStamp,
   OfflineQueue,
   rowsOf,
+  rulesShop,
+  rulesToSaveUnder,
   sameRules,
   unsentElsewhere,
   visibleRows,
@@ -19,6 +21,9 @@ const config = (over: Record<string, unknown> = {}) => ({
   },
   ...over,
 });
+
+/** The settings are as they were, in every shop. */
+const today = () => config();
 
 const intent = (id = 'key', over: Partial<OfflineOperation> = {}): OfflineOperation => ({
   id,
@@ -97,10 +102,10 @@ describe('durable warehouse intent queue', () => {
   it('retains an uncertain request after restart and retries with the same key', async () => {
     const { queue, storage } = setup();
     await queue.enqueue(intent());
-    await queue.sync(mine, config(), io({ create: noAnswer }));
+    await queue.sync(mine, today, io({ create: noAnswer }));
     const restarted = new OfflineQueue(storage, 'q');
     const sent: string[] = [];
-    await restarted.sync(mine, config(), io({ create: async (row) => { sent.push(row.id); return answer; } }));
+    await restarted.sync(mine, today, io({ create: async (row) => { sent.push(row.id); return answer; } }));
     expect(sent).toEqual(['key']);
     expect((await restarted.list())[0]).toMatchObject({ state: 'done', documentId: 'doc-1', documentNumber: 'GI-1' });
   });
@@ -109,8 +114,8 @@ describe('durable warehouse intent queue', () => {
     const { queue } = setup();
     await queue.enqueue(intent('key', { post: true }));
     const posted: string[] = [];
-    await queue.sync(mine, config(), io({ post: async (row) => { posted.push(row.documentId ?? ''); } }));
-    await queue.sync(mine, config(), io({ post: async () => { throw new Error('Must not post again'); } }));
+    await queue.sync(mine, today, io({ post: async (row) => { posted.push(row.documentId ?? ''); } }));
+    await queue.sync(mine, today, io({ post: async () => { throw new Error('Must not post again'); } }));
     expect(posted).toEqual(['doc-1']);
     expect((await queue.list())[0]).toMatchObject({ state: 'done', posted: true });
   });
@@ -120,9 +125,9 @@ describe('durable warehouse intent queue', () => {
     await queue.enqueue(intent('key', { post: true }));
     let creates = 0;
     const create = async () => { creates += 1; return answer; };
-    await queue.sync(mine, config(), io({ create, post: noAnswer }));
+    await queue.sync(mine, today, io({ create, post: noAnswer }));
     expect((await queue.list())[0]).toMatchObject({ state: 'pending', documentId: 'doc-1' });
-    await queue.sync(mine, config(), io({ create }));
+    await queue.sync(mine, today, io({ create }));
     expect(creates).toBe(1);
     expect((await queue.list())[0]).toMatchObject({ state: 'done', posted: true });
   });
@@ -130,7 +135,7 @@ describe('durable warehouse intent queue', () => {
   it('says why a saved document was not posted, and leaves it a draft', async () => {
     const { queue } = setup();
     await queue.enqueue(intent('key', { post: true }));
-    await queue.sync(mine, config(), io({ post: refuses(400, 'Only 1 in stock') }));
+    await queue.sync(mine, today, io({ post: refuses(400, 'Only 1 in stock') }));
     expect((await queue.list())[0]).toMatchObject({ state: 'done', documentId: 'doc-1', postError: 'Only 1 in stock' });
     // A refused post is not a refused save: it can never be corrected into a second document.
     await expect(queue.enqueue(intent('next'), { replaces: 'key' })).rejects.toThrow('saved already');
@@ -140,7 +145,7 @@ describe('durable warehouse intent queue', () => {
   it('does not retry a post for ever when the draft can no longer be read', async () => {
     const { queue } = setup();
     await queue.enqueue(intent('key', { post: true }));
-    await queue.sync(mine, config(), io({ post: refuses(404, 'Goods issue not found'), isPosted: refuses(404, 'Goods issue not found') }));
+    await queue.sync(mine, today, io({ post: refuses(404, 'Goods issue not found'), isPosted: refuses(404, 'Goods issue not found') }));
     expect((await queue.list())[0]).toMatchObject({ state: 'done', postError: 'Goods issue not found' });
   });
 
@@ -148,7 +153,7 @@ describe('durable warehouse intent queue', () => {
     const { queue, storage } = setup();
     await queue.enqueue(intent());
     let stored: OfflineOperation[] = [];
-    await queue.sync(mine, config(), io({ create: async () => { stored = JSON.parse((await storage.getItem('q')) ?? '[]') as OfflineOperation[]; return answer; } }));
+    await queue.sync(mine, today, io({ create: async () => { stored = JSON.parse((await storage.getItem('q')) ?? '[]') as OfflineOperation[]; return answer; } }));
     expect(stored[0]).toMatchObject({ state: 'pending', unanswered: true });
     expect((await queue.list())[0].unanswered).toBeUndefined();
   });
@@ -156,7 +161,7 @@ describe('durable warehouse intent queue', () => {
   it('counts a post the server already has as posted', async () => {
     const { queue } = setup();
     await queue.enqueue(intent('key', { post: true }));
-    await queue.sync(mine, config(), io({ post: refuses(409, 'Document is already posted'), isPosted: async () => true }));
+    await queue.sync(mine, today, io({ post: refuses(409, 'Document is already posted'), isPosted: async () => true }));
     expect((await queue.list())[0]).toMatchObject({ state: 'done', posted: true });
     expect((await queue.list())[0].postError).toBeUndefined();
   });
@@ -165,7 +170,7 @@ describe('durable warehouse intent queue', () => {
     const { queue } = setup();
     await queue.enqueue(intent('bad'));
     await queue.enqueue(intent('good'));
-    await queue.sync(mine, config(), io({ create: async (row) => (row.id === 'bad' ? refuses(400, 'Insufficient stock', 'BAD_REQUEST', [{ path: 'items.0.quantity', message: 'Too many' }])() : answer) }));
+    await queue.sync(mine, today, io({ create: async (row) => (row.id === 'bad' ? refuses(400, 'Insufficient stock', 'BAD_REQUEST', [{ path: 'items.0.quantity', message: 'Too many' }])() : answer) }));
     const rows = await queue.list();
     expect(rows[0]).toMatchObject({ state: 'conflict', error: 'Insufficient stock', payload: intent().payload, refusal: { fields: { 'items.0.quantity': 'Too many' } } });
     expect(rows[0].unanswered).toBeUndefined();
@@ -176,7 +181,7 @@ describe('durable warehouse intent queue', () => {
     for (const create of [refuses(500, 'Something went wrong'), refuses(409, 'Still being saved', 'SAVE_IN_PROGRESS'), refuses(401, 'Sign in'), refuses(426, 'Update the app')]) {
       const { queue } = setup();
       await queue.enqueue(intent());
-      await queue.sync(mine, config(), io({ create }));
+      await queue.sync(mine, today, io({ create }));
       expect((await queue.list())[0]).toMatchObject({ state: 'pending', unanswered: true });
     }
   });
@@ -186,18 +191,18 @@ describe('durable warehouse intent queue', () => {
     await queue.enqueue(intent('one'));
     await queue.enqueue(intent('two'));
     const sent: string[] = [];
-    await queue.sync(mine, config(), io({ create: async (row) => { sent.push(row.id); return refuses(500, 'Fault')(); } }));
+    await queue.sync(mine, today, io({ create: async (row) => { sent.push(row.id); return refuses(500, 'Fault')(); } }));
     expect(sent).toEqual(['one', 'two']);
     sent.length = 0;
-    await queue.sync(mine, config(), io({ create: async (row) => { sent.push(row.id); return noAnswer(); } }));
+    await queue.sync(mine, today, io({ create: async (row) => { sent.push(row.id); return noAnswer(); } }));
     expect(sent).toEqual(['one']);
   });
 
   it('remembers that a refused document may still be on the server after an unanswered send', async () => {
     const { queue } = setup();
     await queue.enqueue(intent());
-    await queue.sync(mine, config(), io({ create: noAnswer }));
-    await queue.sync(mine, config(), io({ create: refuses(403, 'You are not allowed') }));
+    await queue.sync(mine, today, io({ create: noAnswer }));
+    await queue.sync(mine, today, io({ create: refuses(403, 'You are not allowed') }));
     expect((await queue.list())[0]).toMatchObject({ state: 'conflict', unanswered: true });
   });
 
@@ -206,11 +211,11 @@ describe('durable warehouse intent queue', () => {
     await queue.enqueue(intent());
     const changed = config({ modules: { 'goods-issues': { usable: true, config: { requiredFields: [name] } } } });
     let calls = 0;
-    await queue.sync(mine, changed, io({ create: async () => { calls++; return answer; } }));
+    await queue.sync(mine, () => changed, io({ create: async () => { calls++; return answer; } }));
     expect(calls).toBe(0);
     expect((await queue.list())[0]).toMatchObject({ state: 'conflict', refusal: { code: 'RULES_CHANGED' } });
-    await queue.sendAgain('key', mine, { config: moduleStamp(changed, '/goods-issues'), stamp: 'module' });
-    await queue.sync(mine, changed, io({ create: async () => { calls++; return answer; } }));
+    await queue.sendAgain('key', mine, { config: moduleStamp(changed, '/goods-issues'), stamp: 'module', rulesOf: 'shop' });
+    await queue.sync(mine, () => changed, io({ create: async () => { calls++; return answer; } }));
     expect(calls).toBe(1);
   });
 
@@ -221,9 +226,9 @@ describe('durable warehouse intent queue', () => {
   });
 
   it('leaves what is not a rule out of the stamp of an earlier build', () => {
-    const today = configFingerprint(config({ phoneOff: ['pos'], plan: { name: 'Growth' }, serverCan: ['new-thing'] }));
-    expect(today).toBe(configFingerprint(config()));
-    expect(configFingerprint(config({ version: 4 }))).not.toBe(today);
+    const stamp = configFingerprint(config({ phoneOff: ['pos'], plan: { name: 'Growth' }, serverCan: ['new-thing'] }));
+    expect(stamp).toBe(configFingerprint(config()));
+    expect(configFingerprint(config({ version: 4 }))).not.toBe(stamp);
   });
 
   it('reads the stamp of an earlier build by this section’s rules only', () => {
@@ -232,12 +237,57 @@ describe('durable warehouse intent queue', () => {
     expect(sameRules({ ...old, config: 'v1' }, config())).toBe(false);
   });
 
+  describe('with several shops', () => {
+    const serials = (usable: boolean) => config({ modules: { 'goods-issues': { usable: true, config: {} }, serials: { usable, config: {} } } });
+    /** Serial numbers are on in the main shop, and off in the town shop. */
+    const settings: Record<string, object> = { main: serials(true), town: serials(false) };
+    const saved = (id: string, shopId: string, rulesOf: string | undefined) => intent(id, { shopId, rulesOf, config: moduleStamp(settings[rulesOf ?? 'main'], '/goods-issues') });
+    const rulesFor = (row: OfflineOperation) => settings[rulesShop(row, 'main') ?? 'main'];
+
+    it('compares each row with the settings it was saved under, and sends it', async () => {
+      const { queue } = setup();
+      await queue.enqueue(saved('town', 'town', 'town'));
+      await queue.enqueue(saved('main', 'main', 'main'));
+      // Made for the town shop while the person worked in the main one.
+      await queue.enqueue(saved('across', 'town', 'main'));
+      // An earlier build took the settings of the person's own shop, and did not say so.
+      await queue.enqueue(saved('earlier', 'town', undefined));
+      const sent: string[] = [];
+      await queue.sync(mine, rulesFor, io({ create: async (row) => { sent.push(`${row.id} in ${row.shopId}`); return answer; } }));
+      expect(sent).toEqual(['town in town', 'main in main', 'across in town', 'earlier in town']);
+    });
+
+    it('holds only the rows of the shop whose settings have changed', async () => {
+      const { queue } = setup();
+      await queue.enqueue(saved('town', 'town', 'town'));
+      await queue.enqueue(saved('main', 'main', 'main'));
+      await queue.sync(mine, (row) => (row.rulesOf === 'town' ? serials(true) : rulesFor(row)), io());
+      expect((await queue.list()).map((row) => [row.id, row.state])).toEqual([['town', 'conflict'], ['main', 'done']]);
+    });
+
+    it('sends nothing more once the settings of a shop cannot be read, and keeps what was sent', async () => {
+      const { queue } = setup();
+      await queue.enqueue(saved('main', 'main', 'main'));
+      await queue.enqueue(saved('town', 'town', 'town'));
+      await queue.enqueue(saved('later', 'main', 'main'));
+      await queue.sync(mine, (row) => (row.rulesOf === 'town' ? noAnswer() : rulesFor(row)), io());
+      expect((await queue.list()).map((row) => row.state)).toEqual(['done', 'pending', 'pending']);
+    });
+
+    it('saves under the newest settings there are, and remembers of which shop they are', () => {
+      const kept = [{ shopId: 'main', readAt: 1, config: 'of main' }, { shopId: 'town', readAt: 3, config: 'of town' }, { shopId: null, readAt: 2, config: 'of nobody' }];
+      expect(rulesToSaveUnder(kept)).toMatchObject({ shopId: 'town', config: 'of town' });
+      expect(rulesToSaveUnder([])).toBeNull();
+      expect([rulesShop({ rulesOf: 'town' }, 'main'), rulesShop({ rulesOf: null }, 'main'), rulesShop({}, null)]).toEqual(['town', 'main', null]);
+    });
+  });
+
   it('sends nothing of another person or another company', async () => {
     const { queue } = setup();
     await queue.enqueue(intent('other-company', { companyId: 'c2' }));
     await queue.enqueue(intent('other-person', { owner: 'b:shop' }));
     await queue.enqueue(intent('earlier', { companyId: undefined }));
-    await queue.sync(mine, config(), io({ create: async () => { throw new Error('Must not send'); } }));
+    await queue.sync(mine, today, io({ create: async () => { throw new Error('Must not send'); } }));
     const rows = await queue.list();
     expect(rows.map((row) => row.state)).toEqual(['pending', 'pending', 'pending']);
     expect(visibleRows(rows, 'a', 'c1').map((row) => row.id)).toEqual(['earlier']);
@@ -255,7 +305,7 @@ describe('durable warehouse intent queue', () => {
   it('swaps a refused document for its correction in one write', async () => {
     const { queue } = setup();
     await queue.enqueue(intent());
-    await queue.sync(mine, config(), io({ create: refuses(400, 'Bad quantity') }));
+    await queue.sync(mine, today, io({ create: refuses(400, 'Bad quantity') }));
     await queue.enqueue(intent('fixed', { payload: { items: [{ quantity: 1 }] } }), { replaces: 'key' });
     expect((await queue.list()).map((row) => [row.id, row.state])).toEqual([['fixed', 'pending']]);
     await expect(queue.enqueue(intent('again'), { replaces: 'fixed' })).rejects.toThrow('being sent');
@@ -265,7 +315,7 @@ describe('durable warehouse intent queue', () => {
     const { queue } = setup();
     await queue.enqueue(intent());
     await expect(queue.discard('key', mine)).rejects.toThrow();
-    await queue.sync(mine, config(), io({ create: refuses(400, 'No') }));
+    await queue.sync(mine, today, io({ create: refuses(400, 'No') }));
     await queue.discard('key', mine);
     expect((await queue.list())[0]).toMatchObject({ state: 'done' });
     expect((await queue.list())[0].discardedAt).toBeGreaterThan(0);
@@ -274,9 +324,9 @@ describe('durable warehouse intent queue', () => {
   it('marks a document the server turns out to hold, and still posts it if asked', async () => {
     const { queue } = setup();
     await queue.enqueue(intent('key', { post: true }));
-    await queue.sync(mine, config(), io({ create: refuses(409, 'Used', 'IDEMPOTENCY_KEY_REUSED') }));
+    await queue.sync(mine, today, io({ create: refuses(409, 'Used', 'IDEMPOTENCY_KEY_REUSED') }));
     await queue.markSaved('key', mine, 'doc-7');
-    await queue.sync(mine, config(), io({ create: async () => { throw new Error('Must not create'); } }));
+    await queue.sync(mine, today, io({ create: async () => { throw new Error('Must not create'); } }));
     expect((await queue.list())[0]).toMatchObject({ state: 'done', documentId: 'doc-7', posted: true });
   });
 
@@ -285,7 +335,7 @@ describe('durable warehouse intent queue', () => {
     await queue.enqueue(intent());
     let calls = 0;
     const counting = io({ create: async () => { calls++; return answer; } });
-    await Promise.all([queue.sync(mine, config(), counting), queue.sync(mine, config(), counting)]);
+    await Promise.all([queue.sync(mine, today, counting), queue.sync(mine, today, counting)]);
     expect(calls).toBe(1);
   });
 

@@ -12,7 +12,7 @@ import { describeError, type FieldErrors, type Refusal } from '@/lib/errors';
 import { draftKey } from '@/lib/form-draft';
 import { haptics } from '@/lib/haptics';
 import { bothChangedText, checkEdit, draftOver, meanwhileText, saveEdit, type EditChange, type EditDeps, type EditEnd, type KeptEdit, type Opened } from '@/lib/kit/edit-rules';
-import { clashesOf, type SameRules } from '@/lib/kit/form-values';
+import { clashesOf, type JoinRules, type SameRules } from '@/lib/kit/form-values';
 import { DISCARD_DRAFT } from '@/lib/kit/kept-form';
 import { leaveQuestion, type SaveStage } from '@/lib/kit/leave-rules';
 import { marksOf } from '@/lib/kit/marks';
@@ -52,8 +52,15 @@ export type EditFormOptions<T extends object> = {
   lines?: Record<string, readonly string[]>;
   groups?: readonly string[];
   company?: CompanyRules;
-  /** For fields whose values can be the same and written differently, such as lines, which get new ids at each save. Taken once. */
+  /** For fields whose values can be the same and written differently. It also counts while somebody types, so "50." is not the same as "50". Taken once. */
   same?: SameRules<T>;
+  /**
+   * The same for what was sent against the record as it is read again, where that is written otherwise: lines, which get new ids at
+   * each save, and prices that the server has rounded. Left out: `same`.
+   */
+  stands?: SameRules<T>;
+  /** For a field that holds several values, such as the company's own fields: `{ own: joinedAnswers }`. What somebody else has changed beside the person stays. Taken once. */
+  joins?: JoinRules<T>;
 };
 
 type State<T> = {
@@ -87,7 +94,8 @@ export function useEditForm<T extends object>(options: EditFormOptions<T>) {
   const queryClient = useQueryClient();
   /** The record that what is typed lies over. */
   const [opened, setOpened] = useState(options.opened);
-  const typed = useTyped<T>(() => options.opened.values, options.same);
+  const compared = () => latest.current.stands ?? latest.current.same;
+  const typed = useTyped<T>(() => options.opened.values, options.same, options.joins);
   const { set: typeIn, field, mark, bringBack, goOn, restart } = typed;
   const [{ stage, refusal: refused, note, sent }, setState] = useState<State<T>>({ stage: 'open', refusal: null, note: null, sent: null });
   const { company } = options;
@@ -112,9 +120,9 @@ export function useEditForm<T extends object>(options: EditFormOptions<T>) {
   const drafts = useFormDraft<KeptEdit<T>>({
     key: keepsDraft ? draftKey(form, user) : null,
     value: { version: over.version, began: over.values, typed: typed.typed },
-    isEmpty: (kept) => draftOver(kept, opened, latest.current.same) === null,
+    isEmpty: (kept) => draftOver(kept, opened, compared(), options.joins) === null,
     restore: (kept) => {
-      const found = draftOver(kept, opened, latest.current.same);
+      const found = draftOver(kept, opened, compared(), options.joins);
       if (!found) return;
       bringBack(found.typed);
       if (found.since) setMeanwhile({ over: found.since, isDraft: true, isRead: true });
@@ -188,8 +196,8 @@ export function useEditForm<T extends object>(options: EditFormOptions<T>) {
   }
 
   const deps = (): EditDeps<T> => {
-    const { send, read, askFirst, same } = latest.current;
-    return { send, read, askFirst, same, isOnline, offline: keepsDraft ? 'You’re offline. Your changes are kept on this phone.' : NOT_SENT_OFFLINE };
+    const { send, read, askFirst, joins } = latest.current;
+    return { send, read, askFirst, same: compared(), joins, isOnline, offline: keepsDraft ? 'You’re offline. Your changes are kept on this phone.' : NOT_SENT_OFFLINE };
   };
 
   async function run(change: EditChange<T>, now: 'sending' | 'checking', work: () => Promise<EditEnd<T>>): Promise<boolean> {
@@ -229,7 +237,7 @@ export function useEditForm<T extends object>(options: EditFormOptions<T>) {
 
   const locked = stage !== 'open' || meanwhile !== null;
   const rules = { names: options.names, fields: options.fields ?? Object.keys(opened.values), lines: options.lines, groups: options.groups };
-  const clashes = meanwhile?.isRead ? clashesOf(meanwhile.over.values, opened.values, typed.typed, options.same) : [];
+  const clashes = meanwhile?.isRead ? clashesOf(meanwhile.over.values, opened.values, typed.typed, compared(), options.joins) : [];
   return {
     values: typed.values,
     /** Only what was changed. */

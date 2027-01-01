@@ -1,218 +1,138 @@
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { StyleSheet } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { FilterChips } from '@/components/FilterChips';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Statuses, Words } from '@/components/kit/Parts';
 import { PermissionGate } from '@/components/PermissionGate';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { TransferCard } from '@/components/TransferCard';
+import { Card, Muted, Screen, Title } from '@/components/ui';
+import { useListAddress } from '@/hooks/use-list-address';
 import { useShops } from '@/hooks/use-shops';
-import { useStorageLocations } from '@/hooks/use-storage-locations';
-import { useStockLedger } from '@/hooks/use-stock-ledger';
-import { useStockTransfers, useWarehouseInventory } from '@/hooks/use-warehouse';
-import { useAuthStore } from '@/store/authStore';
+import { useStockLedger, type StockMovement } from '@/hooks/use-stock-ledger';
+import { useStockTransferList } from '@/hooks/use-stock-transfers';
+import { useStorageLocations, type StorageLocation } from '@/hooks/use-storage-locations';
+import { useWarehouseInventory, type WarehouseStockRow } from '@/hooks/use-warehouse';
+import { useWholeList } from '@/hooks/use-whole-list';
+import { formatDate, humanizeCode } from '@/lib/format';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
-import { StatusBadge } from '@/components/StatusBadge';
-import { Badge, Card, EmptyState, ListRow, Muted, Screen, Title } from '@/components/ui';
-import { colors, spacing } from '@/theme';
+import { foundIn, isLow, shopStatus, stockText } from '@/lib/warehouses';
+import { useAuthStore } from '@/store/authStore';
+import { spacing } from '@/theme';
 
-const TABS = ['Stock', 'Bins', 'Transfers', 'Movements'] as const;
+const TABS = ['stock', 'places', 'transfers', 'movements'] as const;
 type Tab = (typeof TABS)[number];
+const LABELS: Record<Tab, string> = { stock: 'Stock', places: 'Storage locations', transfers: 'Transfers', movements: 'Movements' };
+/** The latest movements: the whole of them is a report. */
+const MOST_MOVEMENTS = 50;
 
-export default function WarehouseDetailScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+/** One warehouse: what it holds, where things are put, and what moves. */
+export default function WarehouseScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
-  const canViewReports = hasPermission(user, 'report:view');
-  const canViewStock = hasAnyPermission(user, 'report:view', 'stock:read');
-  const [tab, setTab] = useState<Tab>(canViewStock ? 'Stock' : 'Bins');
-
-  const shopsQuery = useShops();
-  const shop = (shopsQuery.data ?? []).find((s) => s.id === id);
-
-  const inventoryQuery = useWarehouseInventory(
-    canViewStock && tab === 'Stock' ? id : undefined,
-  );
-  const binsQuery = useStorageLocations(tab === 'Bins' ? id : undefined);
-  const transfersQuery = useStockTransfers(tab === 'Transfers' ? id : undefined);
-  const ledgerQuery = useStockLedger({
-    shopId: canViewReports && tab === 'Movements' ? id : undefined,
-  });
-
-  const visibleTabs = useMemo(
-    () => TABS.filter((t) => (t === 'Stock' ? canViewStock : t === 'Movements' ? canViewReports : true)),
-    [canViewStock, canViewReports],
-  );
-
-  const stock = inventoryQuery.data ?? [];
-  const lowCount = stock.filter(
-    (r) => r.minStockLevel > 0 && r.currentStock <= r.minStockLevel,
-  ).length;
-  const movements = useMemo(
-    () => [...(ledgerQuery.data ?? [])].reverse().slice(0, 50),
-    [ledgerQuery.data],
-  );
-
-  const header = (
-    <>
-      <Title>{shop?.shopName ?? 'Warehouse'}</Title>
-      {shop ? <Muted>{`#${shop.shopNumber}`}</Muted> : null}
-      {canViewStock && tab === 'Stock' ? (
-        <Card>
-          <View style={styles.kpiRow}>
-            <View style={styles.kpi}>
-              <Text style={styles.kpiValue}>{stock.length}</Text>
-              <Muted>SKUs</Muted>
-            </View>
-            <View style={styles.kpi}>
-              <Text style={[styles.kpiValue, lowCount > 0 && styles.kpiWarn]}>{lowCount}</Text>
-              <Muted>Low stock</Muted>
-            </View>
-          </View>
-        </Card>
-      ) : null}
-      <View style={styles.tabs}>
-        {visibleTabs.map((t) => (
-          <Pressable
-            key={t}
-            onPress={() => setTab(t)}
-            style={[styles.tabChip, tab === t && styles.tabChipActive]}
-          >
-            <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>{t}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </>
-  );
-
-  function renderBody() {
-    switch (tab) {
-      case 'Stock':
-        return {
-          data: stock,
-          loading: inventoryQuery.isLoading,
-          failed: inventoryQuery.isError,
-          refetch: () => inventoryQuery.refetch(),
-          fetching: inventoryQuery.isFetching,
-          empty: 'No stock assignments at this warehouse.',
-          render: (item: (typeof stock)[number]) => (
-            <ListRow
-              title={item.productCode}
-              subtitle={item.description}
-              right={
-                <Badge
-                  label={`${item.currentStock}`}
-                  tone={
-                    item.minStockLevel > 0 && item.currentStock <= item.minStockLevel
-                      ? 'warning'
-                      : 'success'
-                  }
-                />
-              }
-            />
-          ),
-        };
-      case 'Bins': {
-        const bins = binsQuery.data ?? [];
-        return {
-          data: bins,
-          loading: binsQuery.isLoading,
-          failed: binsQuery.isError,
-          refetch: () => binsQuery.refetch(),
-          fetching: binsQuery.isFetching,
-          empty: 'No bin locations configured.',
-          render: (item: (typeof bins)[number]) => (
-            <ListRow
-              title={item.code}
-              subtitle={item.name}
-              right={item.isActive ? <Badge label="ACTIVE" tone="success" /> : <Badge label="INACTIVE" tone="danger" />}
-            />
-          ),
-        };
-      }
-      case 'Transfers': {
-        const transfers = transfersQuery.data ?? [];
-        return {
-          data: transfers,
-          loading: transfersQuery.isLoading,
-          failed: transfersQuery.isError,
-          refetch: () => transfersQuery.refetch(),
-          fetching: transfersQuery.isFetching,
-          empty: 'No transfers touching this warehouse.',
-          render: (item: (typeof transfers)[number]) => (
-            <ListRow
-              title={item.transferNumber}
-              subtitle={`${item.transferDate} · ${item.fromShop?.shopName ?? '?'} → ${item.toShop?.shopName ?? '?'}`}
-              right={<StatusBadge status={item.status} />}
-            />
-          ),
-        };
-      }
-      case 'Movements':
-        return {
-          data: movements,
-          loading: ledgerQuery.isLoading,
-          failed: ledgerQuery.isError,
-          refetch: () => ledgerQuery.refetch(),
-          fetching: ledgerQuery.isFetching,
-          empty: 'No movements in the report window.',
-          render: (item: (typeof movements)[number]) => (
-            <ListRow
-              title={`${item.productCode} · ${item.transactionType}`}
-              subtitle={`${item.transactionDate.slice(0, 10)}${item.referenceNumber ? ` · ${item.referenceNumber}` : ''}`}
-              right={
-                <Badge
-                  label={item.inQty > 0 ? `+${item.inQty}` : `-${item.outQty}`}
-                  tone={item.inQty > 0 ? 'success' : 'danger'}
-                />
-              }
-            />
-          ),
-        };
-    }
-  }
-
-  const body = renderBody();
+  const shop = useShops().data?.find((one) => one.id === id);
+  const { asked, change } = useListAddress({ tab: TABS }, ['tab']);
+  const may: Record<Tab, boolean> = {
+    stock: hasAnyPermission(user, 'report:view', 'stock:read'),
+    places: hasPermission(user, 'storage_location:read'),
+    transfers: hasPermission(user, 'stock_transfer:read'),
+    movements: hasPermission(user, 'report:view'),
+  };
+  const tabs = TABS.filter((tab) => may[tab]);
+  const open = tabs.find((tab) => tab === asked.tab) ?? tabs[0];
 
   return (
     <PermissionGate permission={['shop:read', 'store:read']}>
       <Screen style={styles.screen}>
-        <FlatList
-          data={body.data as Array<{ id: string }>}
-          keyExtractor={(item) => item.id ?? JSON.stringify(item)}
-          refreshControl={
-            <RefreshControl refreshing={body.fetching} onRefresh={() => void body.refetch()} />
-          }
-          ListHeaderComponent={header}
-          ListEmptyComponent={
-            body.loading ? (
-              <ListSkeleton />
-            ) : body.failed ? (
-              <ErrorState message={`Could not load ${tab.toLowerCase()}.`} onRetry={body.refetch} />
-            ) : (
-              <EmptyState message={body.empty} />
-            )
-          }
-          renderItem={({ item }) => (body.render as (i: unknown) => React.ReactElement)(item)}
-        />
+        <Title>{shop?.shopName ?? 'Warehouse'}</Title>
+        {shop ? <Muted style={styles.number}>{[`#${shop.shopNumber}`, shop.isActive ? null : shopStatus(false).label].filter(Boolean).join(' · ')}</Muted> : null}
+        {tabs.length > 1 ? <FilterChips options={tabs.map((tab) => ({ value: tab, label: LABELS[tab] }))} value={open ?? ''} onChange={(tab) => change({ tab })} keepsChosenInView /> : null}
+        {open === 'stock' ? <Stock shopId={id} /> : open === 'places' ? <Places shopId={id} /> : open === 'transfers' ? <Transfers shopId={id} /> : open === 'movements' ? <Movements shopId={id} /> : null}
       </Screen>
     </PermissionGate>
   );
 }
 
+const productOf = ({ productId }: WarehouseStockRow) => productId;
+function Stock({ shopId }: { shopId: string }) {
+  const query = useWarehouseInventory(shopId);
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
+  const rows = query.data ?? [];
+  const list = useWholeList(query, foundIn(rows, asked.search), productOf);
+  return (
+    <ListPage
+      list={list}
+      about="the stock"
+      part={asked.search ?? ''}
+      search={{ value: asked.search, placeholder: 'Search by name or code', onSearch: (search) => change({ search }) }}
+      shown={query.data ? stockText(rows) : undefined}
+      isFiltered={isFiltered}
+      onShowAll={showAll}
+      empty={{ icon: 'cube-outline', message: 'No products are kept at this warehouse.' }}
+      renderItem={(row) => (
+        <OpenCard title={row.description || row.productCode} about={row.productCode} statuses={[{ label: String(row.currentStock), tone: isLow(row) ? 'warning' : 'success' }]} hint="Opens the product" onPress={() => router.push(`/products/${row.productId}` as Href)} />
+      )}
+    />
+  );
+}
+
+const placeOf = ({ id }: StorageLocation) => id;
+function Places({ shopId }: { shopId: string }) {
+  const query = useStorageLocations(shopId);
+  const list = useWholeList(query, query.data ?? [], placeOf);
+  return (
+    <ListPage
+      list={list}
+      about="the storage locations"
+      part=""
+      empty={{ icon: 'grid-outline', message: 'No storage locations yet. They are added on the website.' }}
+      renderItem={({ code, name, isActive }) => (
+        <Card style={styles.card}>
+          <Words tone="strong">{name || code}</Words>
+          <Words tone="muted">{code}</Words>
+          {isActive ? null : <Statuses statuses={[shopStatus(false)]} />}
+        </Card>
+      )}
+    />
+  );
+}
+
+const WAYS = ['out', 'in'] as const;
+/** The server filters by one end of a transfer at a time, so what leaves and what comes are two lists. */
+function Transfers({ shopId }: { shopId: string }) {
+  const { asked, change } = useListAddress({ way: WAYS }, ['way']);
+  const way = asked.way ?? 'out';
+  const list = useStockTransferList(way === 'out' ? { fromShopId: shopId } : { toShopId: shopId });
+  return (
+    <ListPage list={list} about="the transfers" part={way} empty={{ icon: 'swap-horizontal-outline', message: way === 'out' ? 'Nothing was sent from this warehouse.' : 'Nothing was sent to this warehouse.' }} renderItem={(transfer) => <TransferCard transfer={transfer} />}>
+      <FilterChips options={[{ value: 'out', label: 'Going out' }, { value: 'in', label: 'Coming in' }]} value={way} onChange={(next) => change({ way: next })} />
+    </ListPage>
+  );
+}
+
+const movementOf = ({ id }: StockMovement) => id;
+function Movements({ shopId }: { shopId: string }) {
+  const query = useStockLedger({ shopId });
+  const list = useWholeList(query, (query.data ?? []).slice(-MOST_MOVEMENTS).reverse(), movementOf);
+  return (
+    <ListPage
+      list={list}
+      about="the movements"
+      part=""
+      empty={{ icon: 'trending-up-outline', message: 'No movements in the report window.' }}
+      renderItem={({ transactionDate, transactionType, referenceNumber, productCode, description, inQty, outQty, balanceQty }) => (
+        <Card style={styles.card}>
+          <Words tone="strong">{description || productCode}</Words>
+          <Words tone="muted">{[formatDate(transactionDate), humanizeCode(transactionType), referenceNumber].filter(Boolean).join(' · ')}</Words>
+          <Statuses statuses={[{ label: inQty > 0 ? `+${inQty}` : `-${outQty}`, tone: inQty > 0 ? 'success' : 'danger' }, { label: `Balance ${balanceQty}`, tone: 'default' }]} />
+        </Card>
+      )}
+    />
+  );
+}
+
 const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
-  kpiRow: { flexDirection: 'row', gap: spacing.xl },
-  kpi: { alignItems: 'center' },
-  kpiValue: { fontSize: 24, fontWeight: '700', color: colors.text },
-  kpiWarn: { color: colors.warning },
-  tabs: { flexDirection: 'row', gap: spacing.sm, marginVertical: spacing.md, flexWrap: 'wrap' },
-  tabChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  tabChipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  tabText: { fontSize: 14, color: colors.muted },
-  tabTextActive: { color: colors.primary, fontWeight: '600' },
+  number: { marginBottom: spacing.sm },
+  card: { marginBottom: 0, gap: spacing.xs },
 });

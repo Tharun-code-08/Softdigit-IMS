@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   apiErrorCode,
+  askRestToZero,
   canEditLine,
   clashesFromError,
   clashSummary,
+  countedSoFar,
   countingOrder,
   countProgress,
   countTitle,
@@ -13,13 +15,15 @@ import {
   isCancellable,
   isCountable,
   isSubmittable,
-  isUncountedError,
   linesMissingReason,
+  mayCancel,
+  missingReasonText,
+  quantityProblem,
   quantityToSave,
   reasonsBody,
   reviewOrder,
-  statusLabel,
   toStocktake,
+  unsavedLines,
   type StocktakeItem,
 } from './stock-count';
 
@@ -86,14 +90,6 @@ describe('reading a count from the API', () => {
 });
 
 describe('statuses', () => {
-  it('shows REJECTED as Recount required, and names every status in words', () => {
-    expect(statusLabel('REJECTED')).toBe('Recount required');
-    expect(statusLabel('COUNTING')).toBe('In progress');
-    expect(statusLabel('CANCELLED')).toBe('Cancelled');
-    expect(statusLabel('PENDING_APPROVAL')).toBe('Pending approval');
-    expect(statusLabel('SOMETHING_NEW')).toBe('Something new');
-  });
-
   it('lets a count be counted and submitted in draft, in progress and recount', () => {
     for (const s of ['DRAFT', 'COUNTING', 'REJECTED']) {
       expect(isCountable(s)).toBe(true);
@@ -105,6 +101,14 @@ describe('statuses', () => {
   it('lets a count be cancelled until it is posted or already cancelled', () => {
     for (const s of ['DRAFT', 'COUNTING', 'REJECTED', 'PENDING_APPROVAL', 'APPROVED']) expect(isCancellable(s)).toBe(true);
     for (const s of ['POSTED', 'CANCELLED']) expect(isCancellable(s)).toBe(false);
+  });
+
+  it('lets those on the count and managers cancel it, and nobody else', () => {
+    const count = { startedById: 'ravi', approvalAssigneeId: 'asha', assignedCounterIds: ['kumar'] };
+    for (const id of ['ravi', 'asha', 'kumar']) expect(mayCancel(count, { id, role: 'WAREHOUSE_STAFF' })).toBe(true);
+    expect(mayCancel(count, { id: 'me', role: 'WAREHOUSE_STAFF' })).toBe(false);
+    for (const role of ['OWNER', 'ADMIN', 'INVENTORY_MANAGER']) expect(mayCancel(count, { id: 'me', role })).toBe(true);
+    expect(mayCancel({ approvalAssigneeId: null }, { id: 'me', role: 'SALES' })).toBe(false);
   });
 
   it('names a count by its name, else its kind', () => {
@@ -190,6 +194,25 @@ describe('saving a typed quantity', () => {
     expect(quantityToSave('0', line({ counted: false, countedQty: 0 }))).toBe(0);
   });
 
+  it('says what is wrong only with what is no quantity', () => {
+    expect([quantityProblem('8', counted), quantityProblem('7', counted), quantityProblem('0', fresh)]).toEqual([null, null, null]);
+    for (const typed of ['', 'abc', '-2']) expect(quantityProblem(typed, counted)).toMatch(/0 if there is none/);
+  });
+
+  it('knows which lines are typed and not saved yet', () => {
+    const items = [line({ id: 'a' }), line({ id: 'b', counted: true, countedQty: 7 }), line({ id: 'c' }), line({ id: 'd' }), line({ id: 'e' })];
+    expect(unsavedLines(items, { a: '3', b: '7', c: '', e: '1.2.3' }).map((i) => i.id)).toEqual(['a', 'e']);
+  });
+
+  it('counts a scan on from what the person sees', () => {
+    expect([countedSoFar(fresh, undefined), countedSoFar(counted, undefined), countedSoFar(counted, '10'), countedSoFar(counted, 'abc')]).toEqual([0, 7, 10, 7]);
+  });
+
+  it('asks before the lines that nobody counted go in as 0', () => {
+    expect(askRestToZero(1).message).toMatch(/^1 item has not been counted\. If you carry on, it is recorded as 0/);
+    expect(askRestToZero(3)).toMatchObject({ title: 'Set the rest to 0?', tone: 'danger' });
+  });
+
   it('searches the lines of a count by code or description', () => {
     const rows = [line({ id: 'a', productCode: 'RICE1', description: 'Basmati' }), line({ id: 'b', productCode: 'DAL2', description: 'Toor dal' })];
     expect(countingOrder(rows, 'basm').map((i) => i.id)).toEqual(['a']);
@@ -209,6 +232,8 @@ describe('approving with a reason for every difference', () => {
     expect(linesMissingReason(items, {}).map((i) => i.id)).toEqual(['short', 'over']);
     expect(linesMissingReason(items, { short: 'DAMAGE' }).map((i) => i.id)).toEqual(['over']);
     expect(linesMissingReason(items, { short: 'DAMAGE', over: 'UNRECORDED_RECEIPT' })).toEqual([]);
+    expect(missingReasonText(items, { short: 'DAMAGE' })).toBe('Give a reason for each difference. 1 line needs one: A100.');
+    expect(missingReasonText(items, { short: 'DAMAGE', over: 'OTHER' })).toBeNull();
   });
 
   it('sends the reasons the API expects, one per differing line', () => {
@@ -243,11 +268,6 @@ describe('reading the API refusing', () => {
     expect(clashesFromError({ error: { code: 'STOCK_COUNT_CLASH' } })).toEqual([]);
     expect(clashesFromError({ error: { code: 'OTHER', details: { clashes: [clash] } } })).toBeNull();
     expect(clashesFromError(undefined)).toBeNull();
-  });
-
-  it('recognises a submit refused for uncounted lines', () => {
-    expect(isUncountedError({ error: { code: 'STOCK_COUNT_UNCOUNTED' } })).toBe(true);
-    expect(isUncountedError({ error: { code: 'STOCK_COUNT_REASONS' } })).toBe(false);
   });
 
   it('shortens a long list of clashing products', () => {

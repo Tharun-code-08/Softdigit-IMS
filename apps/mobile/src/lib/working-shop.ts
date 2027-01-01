@@ -34,6 +34,20 @@ export function workingShop(user: Person, choice: ShopChoice | null, shops: read
   return homeShop(user, shops) || soleShop(shops);
 }
 
+/** The roles that are bound to shops, as the server has them: everybody else belongs to the whole company. Checked against it in working-shop.test.ts. */
+const SHOP_ROLES: ReadonlySet<string> = new Set(['SHOP_USER', 'WAREHOUSE_STAFF', 'EMPLOYEE', 'SALES', 'VIEWER', 'VENDOR', 'STAFF', 'SUPERVISOR']);
+export const isBoundToShops = (role: string): boolean => SHOP_ROLES.has(role);
+
+/**
+ * The one shop of a list that takes no shop and is narrowed by the server, such as the e-way bills: for somebody of the whole company to
+ * the shop of the request. Null when it holds all the shops they may see, or when there is only one.
+ */
+export function narrowedTo(user: (Person & { role?: string }) | null | undefined, choice: ShopChoice | null, shops: readonly ShopRow[]): ShopRow | null {
+  if (!user || shops.length < 2 || isBoundToShops(user.role ?? '')) return null;
+  const now = shopKey(user, choice);
+  return shops.find(({ id }) => id === now) ?? null;
+}
+
 /** Nobody can choose a shop yet, so the lists show everybody all that they may see. */
 export const looksAcross = (_user: Person, _choice: ShopChoice | null): boolean => true;
 

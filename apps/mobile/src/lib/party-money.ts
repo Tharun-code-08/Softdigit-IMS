@@ -23,7 +23,8 @@ export type PartyFinance = {
   tdsSection: { id: string; code: string; name: string } | null;
 };
 
-export type StatementEntry = { date: string; type: string; reference: string; description: string; debit: number; credit: number; balance: number };
+/** `sourceId`: the record it is from, such as the bill. */
+export type StatementEntry = { date: string; type: string; reference: string; description: string; debit: number; credit: number; balance: number; sourceId?: string };
 export type Statement = { openingBalance: number; closingBalance: number; entries: StatementEntry[] };
 
 export function toPartyFinance(raw: unknown): PartyFinance | null {
@@ -82,6 +83,21 @@ export function documentRoute(partyType: PartyType, doc: Pick<PartyDocument, 'id
   return partyType === 'CUSTOMER' ? `/invoices/${doc.id}` : `/supplier-bills/${doc.id}`;
 }
 
+/**
+ * The pages of the entries whose kind says what they are. A payment can be one that was recorded on a bill, or a payment entry of the
+ * books, and the statement does not say which (hooks/use-open-payment). Money handed back has no page of its own.
+ */
+const ENTRY_PAGES: Record<PartyType, Record<string, string | undefined>> = {
+  CUSTOMER: { INVOICE: '/invoices', CREDIT_NOTE: '/credit-notes' },
+  SUPPLIER: { BILL: '/supplier-bills', RETURN: '/supplier-returns' },
+};
+export function entryRoute(partyType: PartyType, { type, sourceId }: Pick<StatementEntry, 'type' | 'sourceId'>): string | null {
+  const page = ENTRY_PAGES[partyType][type];
+  return page && sourceId && ID.test(sourceId) ? `${page}/${sourceId}` : null;
+}
+/** The record of a payment in a statement, or null for any other entry. */
+export const paymentIn = ({ type, sourceId }: Pick<StatementEntry, 'type' | 'sourceId'>): string | null => (type === 'PAYMENT' && sourceId && ID.test(sourceId) ? sourceId : null);
+
 /** "12 days late", "due today", or "due 3 Dec" style text is left to the screen; this is lateness only. */
 export function lateness(daysOverdue: number): string | null {
   if (daysOverdue > 0) return `${daysOverdue} day${daysOverdue === 1 ? '' : 's'} late`;
@@ -108,13 +124,12 @@ export function statementUrl(partyType: PartyType, partyId: string, range: DateR
 }
 
 /**
- * Which shop a statement is for. A supplier's is worked out for one shop: the person's own, else
- * the one picked. Its PDF is made for the person's own shop only, so without one it is not offered.
+ * Which shop a statement is for. That of a supplier is worked out for one shop, '' while none is chosen. Its PDF is always made for
+ * the home shop of the person, so it is offered only for that one.
  */
-export function statementShop(partyType: PartyType, ownShopId: string | null | undefined, picked: string): { mustPick: boolean; shopId: string | undefined; ready: boolean; pdf: boolean } {
-  if (partyType === 'CUSTOMER') return { mustPick: false, shopId: undefined, ready: true, pdf: true };
-  if (ownShopId) return { mustPick: false, shopId: undefined, ready: true, pdf: true };
-  return { mustPick: true, shopId: picked || undefined, ready: !!picked, pdf: false };
+export function statementShop(partyType: PartyType, shopId: string, homeShopId: string): { asks: boolean; shopId: string | undefined; isReady: boolean; hasPdf: boolean } {
+  if (partyType === 'CUSTOMER') return { asks: false, shopId: undefined, isReady: true, hasPdf: true };
+  return { asks: true, shopId: shopId || undefined, isReady: shopId !== '', hasPdf: shopId !== '' && shopId === homeShopId };
 }
 
 /** The PDF's file name on the phone: plain and safe. */

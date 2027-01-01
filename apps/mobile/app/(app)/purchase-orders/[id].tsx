@@ -1,202 +1,180 @@
-import { Alert, ScrollView, RefreshControl, View, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { StatusBadge } from '@/components/StatusBadge';
-import { DetailField } from '@/components/DetailField';
-import { SectionHeader } from '@/components/SectionHeader';
+import { useEffect, useRef, useState } from 'react';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { AuditInfo } from '@/components/AuditInfo';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { PdfDownloadButton } from '@/components/PdfDownloadButton';
-import { usePurchaseOrder, useConfirmPO, useCancelPO, useSendPO } from '@/hooks/use-purchase-orders';
-import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { CompanyFieldValues } from '@/components/CompanyFieldValues';
+import { DetailField } from '@/components/DetailField';
+import { Item, Section, Words } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
+import { StepSheet } from '@/components/kit/StepSheet';
+import { PermissionGate } from '@/components/PermissionGate';
+import { useActions } from '@/hooks/use-actions';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { cancelPurchaseOrder, confirmPurchaseOrder, emailPurchaseOrder, readPurchaseOrder, usePurchaseOrder, useRefreshPurchaseOrders, type PurchaseOrder } from '@/hooks/use-purchase-orders';
+import { useStep } from '@/hooks/use-step';
+import { isServiceLine, purchaseOrderEntry } from '@/lib/documents/purchase-order-edit';
 import { formatDate, formatMoney } from '@/lib/format';
-import { Button, Card, Muted, Screen, Title } from '@/components/ui';
-import { spacing } from '@/theme';
-import { showToast } from '@/components/Toast';
-import { confirmAlert } from '@/components/ConfirmSheet';
+import type { OfferedAction } from '@/lib/kit/actions';
+import { changeHint, CONFIRM_ORDER, EMAIL_ORDER, isCommitted, PURCHASE_ORDER_ACTIONS, type PurchaseOrderAction } from '@/lib/kit/actions/purchase-order';
+import { documentStatus } from '@/lib/kit/document-status';
+import { paperOf } from '@/lib/kit/hand-over';
+import { rereadRecord } from '@/lib/kit/reread';
+import { hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
-import { lineAmounts, savedOrderTotals, taxPercentForLine } from '@/lib/po-form';
-import { emailedWords, purchaseOrderActions } from '@/lib/purchase-order-actions';
+import { lineAmounts, savedOrderTotals } from '@/lib/po-form';
+import { emailedWords, takeSending } from '@/lib/purchase-order-actions';
+import { poKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/store/authStore';
 
-export default function PurchaseOrderDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+/** One purchase order: confirm it, send it to the supplier, receive goods against it, change it while it is a draft, or cancel it. */
+export default function PurchaseOrderScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
-  const query = usePurchaseOrder(id ?? '');
-  const confirmPO = useConfirmPO();
-  const cancelPO = useCancelPO();
-  const canWrite = hasPermission(user, 'purchase_order:create');
-  // Confirming commits spend: the server needs purchase_order:approve (and a step-up on the phone, mobile 3.3).
-  const canApprove = hasPermission(user, 'purchase_order:approve');
-  const sendPO = useSendPO();
-  const po = query.data;
-  const can = purchaseOrderActions(po?.status ?? '', { create: canWrite, approve: canApprove });
-  // The web keeps payment terms, shipping, per-line GST and the like inside the remarks; show them, not the raw text.
-  const parsed = parsePoRemarks(po?.remarks);
-  const doc = parsed.document;
-  const totals = po ? savedOrderTotals(po.items, doc, po.totalValue) : null;
+  const queryClient = useQueryClient();
+  const query = usePurchaseOrder(id);
+  const order = query.data;
+  const company = useCompanyFields('purchase-orders');
+  const refreshOrders = useRefreshPurchaseOrders();
+  const step = useStep<PurchaseOrder>({ record: order, reread: () => rereadRecord(queryClient, poKeys.detail(id), () => readPurchaseOrder(id)), onChanged: refreshOrders });
+  const can = useActions(PURCHASE_ORDER_ACTIONS, order);
+  const [cancelling, setCancelling] = useState<OfferedAction<PurchaseOrder>['step'] | null>(null);
 
-  function onSend() {
-    if (!po) return;
-    confirmAlert('Email to the supplier', `Send ${po.poNumber} to ${po.oneTimeSupplierName ?? po.supplier} with its PDF?`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Send',
-        onPress: async () => {
-          try {
-            showToast(emailedWords(await sendPO.mutateAsync(po.id)));
-          } catch (err) {
-            Alert.alert('Not sent', getApiErrorMessage(err));
-          }
-        },
-      },
-    ]);
-  }
+  const { take } = step;
+  const confirm = (now: PurchaseOrder, rules: typeof CONFIRM_ORDER) => take(now, { id: 'confirm', rules, send: (headers) => confirmPurchaseOrder(now.id, headers) });
+  const email = (now: PurchaseOrder, rules: typeof EMAIL_ORDER) => take(now, { id: 'email', rules, send: (headers) => emailPurchaseOrder(now.id, headers), said: emailedWords });
 
-  function onConfirm() {
-    if (!id) return;
-    confirmAlert('Confirm PO', 'Mark this purchase order as confirmed?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Confirm',
-        onPress: async () => {
-          try {
-            await confirmPO.mutateAsync(id);
-            showToast('Purchase order confirmed');
-          } catch (err) {
-            Alert.alert('Not confirmed', getApiErrorMessage(err));
-          }
-        },
-      },
-    ]);
-  }
+  // "Save & Send" in the form of a new order, which has asked about both steps at once. What became of each stands here.
+  const isToSend = useRef(false);
+  useEffect(() => {
+    if (takeSending(id)) isToSend.current = true;
+  }, [id]);
+  useEffect(() => {
+    if (!order || !isToSend.current) return;
+    isToSend.current = false;
+    void confirm(order, { ...CONFIRM_ORDER, ask: undefined }).then(({ end }) => (end === 'done' ? email(order, { ...EMAIL_ORDER, ask: undefined }) : undefined));
+    // Once, as soon as the order is there.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order]);
 
-  function onCancel() {
-    if (!id) return;
-    confirmAlert('Cancel PO', 'This cannot be undone. Continue?', [
-      { text: 'Back', style: 'cancel' },
-      {
-        text: 'Cancel PO',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await cancelPO.mutateAsync(id);
-            showToast('Purchase order cancelled');
-          } catch (err) {
-            Alert.alert('Not cancelled', getApiErrorMessage(err));
-          }
-        },
-      },
-    ]);
+  function onAction({ id: action, step: rules }: OfferedAction<PurchaseOrder, PurchaseOrderAction>, now: PurchaseOrder) {
+    if (action === 'change') return router.push(`/purchase-orders/edit?id=${now.id}` as Href);
+    if (action === 'receive') return router.push(`/goods-receipts/new?poId=${now.id}` as Href);
+    if (action === 'confirm') return void confirm(now, CONFIRM_ORDER);
+    if (action === 'email') return void email(now, EMAIL_ORDER);
+    step.clear();
+    setCancelling(rules ?? null);
   }
 
   return (
     <PermissionGate permission="purchase_order:read">
-      <Screen>
-        <ScrollView refreshControl={<RefreshControl refreshing={query.isFetching} onRefresh={() => void query.refetch()} />}>
-          {query.isLoading ? (
-            <DetailSkeleton />
-          ) : query.isError ? (
-            <ErrorState message={getApiErrorMessage(query.error, 'Could not load purchase order.')} onRetry={() => query.refetch()} />
-          ) : !po ? (
-            <ErrorState message="Purchase order not found." />
-          ) : (
-            <>
-              <Title>{po.poNumber}</Title>
-              <View style={styles.badgeRow}>
-                <StatusBadge status={po.status} />
-                {po.lifecycleStatus !== po.status ? (
-                  <StatusBadge status={po.lifecycleStatus} />
-                ) : null}
-              </View>
-
-              <Card>
-                <DetailField label="Supplier" value={po.oneTimeSupplierName ?? po.supplier} />
-                {po.oneTimeSupplierName ? (
-                  <DetailField label="One-time supplier" value={[po.oneTimeSupplierPhone, po.oneTimeSupplierEmail].filter(Boolean).join(' · ') || '—'} />
-                ) : null}
-                <DetailField label="Delivery Plant" value={po.shop?.shopName ?? po.shopId} />
-                {doc.shipToAddress ? <DetailField label="Delivery address" value={doc.shipToAddress} /> : null}
-                <DetailField label="PO Date" value={formatDate(po.poDate)} />
-                {doc.paymentTerms ? <DetailField label="Payment Terms" value={doc.paymentTerms} /> : null}
-                {doc.requisitioner ? <DetailField label="Requested By" value={doc.requisitioner} /> : null}
-                {doc.department ? <DetailField label="Department" value={doc.department} /> : null}
-                {doc.shipVia ? <DetailField label="Ship via" value={doc.shipVia} /> : null}
-                {doc.fob ? <DetailField label="F.O.B." value={doc.fob} /> : null}
-                {doc.shippingTerms ? <DetailField label="Shipping terms" value={doc.shippingTerms} /> : null}
-                <DetailField label="Currency" value={po.currency} />
-                {parsed.humanRemarks ? <DetailField label="Remarks" value={parsed.humanRemarks} /> : null}
-              </Card>
-
-              <SectionHeader title="Line Items" count={po.items.length} icon="list-outline" />
-              {po.items.map((item, index) => {
-                const gst = taxPercentForLine(doc.lineItemTaxes, item, index);
-                const amounts = lineAmounts({ orderQty: String(item.orderQty), rate: String(item.rate), taxPercent: String(gst), nonTaxable: false }, doc.pricesIncludeTax === true);
-                return (
-                  <Card key={item.id}>
-                    <Muted>{`${index + 1}. ${item.product?.productCode ?? item.lineCategory ?? '—'}`}</Muted>
-                    <Muted>{item.lineDescription ?? item.product?.description ?? ''}</Muted>
-                    <DetailField label="Stock" value={`${item.currentStock}`} />
-                    <DetailField label="Order Qty" value={`${item.orderQty}`} />
-                    <DetailField label="Rate" value={formatMoney(item.rate, po.currency)} />
-                    <DetailField label="GST %" value={`${gst}`} />
-                    <DetailField label="Line Total" value={formatMoney(item.lineValue != null && !gst ? item.lineValue : amounts.lineTotal, po.currency)} />
-                  </Card>
-                );
-              })}
-
-              {totals ? (
-                <Card>
-                  <DetailField label="Subtotal (Excl. GST)" value={formatMoney(totals.subtotal, po.currency)} />
-                  <DetailField label="GST / Tax" value={formatMoney(totals.taxTotal, po.currency)} />
-                  {totals.shippingAmount > 0 ? <DetailField label="Shipping" value={formatMoney(totals.shippingAmount, po.currency)} /> : null}
-                  <DetailField label="Gross Amount" value={formatMoney(totals.grossTotal, po.currency)} />
-                </Card>
-              ) : null}
-
-              {po.receiptProgress && po.receiptProgress.length > 0 ? (
-                <>
-                  <SectionHeader title="Receipt Progress" icon="checkmark-done-outline" />
-                  {po.receiptProgress.map((rp) => (
-                    <Card key={rp.productId}>
-                      <Muted>{rp.productCode ?? rp.productId.slice(0, 8)}</Muted>
-                      <DetailField label="Ordered" value={`${rp.orderedQty}`} />
-                      <DetailField label="Received" value={`${rp.receivedQty}`} />
-                      <DetailField label="Remaining" value={`${rp.remainingQty}`} />
-                    </Card>
-                  ))}
-                </>
-              ) : null}
-
-              <AuditInfo createdAt={po.createdAt} updatedAt={po.updatedAt} />
-
-              <View style={styles.actions}>
-                <PdfDownloadButton
-                  url={`/purchase-orders/${po.id}/export-pdf`}
-                  filename={`${po.poNumber}.pdf`}
-                />
-                {can.confirm ? <Button label="Confirm" onPress={onConfirm} loading={confirmPO.isPending} /> : null}
-                {can.cancel ? <Button label="Cancel PO" variant="secondary" onPress={onCancel} loading={cancelPO.isPending} /> : null}
-                {can.email ? <Button label="Email to the supplier" icon="mail-outline" variant="secondary" onPress={onSend} loading={sendPO.isPending} /> : null}
-                {(po.lifecycleStatus === 'CONFIRMED' || po.lifecycleStatus === 'PARTIALLY_RECEIVED') &&
-                hasPermission(user, 'goods_receipt:create') ? (
-                  <Button
-                    label="Receive items"
-                    onPress={() => router.push(`/goods-receipts/new?poId=${po.id}`)}
-                  />
-                ) : null}
-              </View>
-            </>
-          )}
-        </ScrollView>
-      </Screen>
+      <RecordPage
+        query={query}
+        about="this purchase order"
+        head={(po) => ({
+          title: po.poNumber,
+          statuses: [documentStatus('purchase-order', po.lifecycleStatus)],
+          who: po.oneTimeSupplierName ?? po.supplier,
+          amount: formatMoney(totalsOf(po).grossTotal, po.currency),
+        })}
+        actions={can}
+        onAction={onAction}
+        step={step}
+        instead={order && hasPermission(user, 'purchase_order:create') ? changeHint(order) : null}
+        handOver={({ id: documentId, poNumber: number, status, updatedAt }) => ({ paper: paperOf('purchase-order', { id: documentId, number, status, version: updatedAt }, (permission) => hasPermission(user, permission)) })}
+      >
+        {(po) => (
+          <>
+            <Details po={po} />
+            <Lines po={po} />
+            <CompanyFieldValues own={company.own} stored={po.customFields} />
+            <Received po={po} />
+            <AuditInfo createdAt={po.createdAt} updatedAt={po.updatedAt} />
+          </>
+        )}
+      </RecordPage>
+      {order && cancelling ? (
+        <StepSheet
+          title={`Cancel ${order.poNumber}?`}
+          text="No goods can be received against it then. This can’t be undone."
+          warning={isCommitted(order) ? 'The supplier is not told: tell them yourself.' : undefined}
+          reason={{ hint: 'It is kept with the order.' }}
+          isDanger
+          confirmLabel="Cancel PO"
+          step={step}
+          onConfirm={(reason) => take(order, { id: 'cancel', rules: { ...cancelling, isFresh: isCommitted(order) }, send: (headers) => cancelPurchaseOrder(order.id, reason, headers) })}
+          onClose={() => setCancelling(null)}
+        />
+      ) : null}
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  badgeRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
-  actions: { gap: spacing.sm, marginTop: spacing.lg, marginBottom: spacing['2xl'] },
-});
+const totalsOf = ({ items, remarks, totalValue }: PurchaseOrder) => savedOrderTotals(items, parsePoRemarks(remarks).document, totalValue);
+
+/** The web keeps payment terms, shipping and the like inside the remarks: they are shown, and not the raw text. */
+function Details({ po }: { po: PurchaseOrder }) {
+  const { humanRemarks, document } = parsePoRemarks(po.remarks);
+  const facts: [string, string | null | undefined][] = [
+    ['One-time supplier', po.oneTimeSupplierName ? [po.oneTimeSupplierPhone, po.oneTimeSupplierEmail].filter(Boolean).join(' · ') : null],
+    ['Delivery Plant', po.shop?.shopName],
+    ['Delivery address', document.shipToAddress],
+    ['PO Date', formatDate(po.poDate)],
+    ['Payment Terms', document.paymentTerms],
+    ['Requested By', document.requisitioner],
+    ['Department', document.department],
+    ['Ship via', document.shipVia],
+    ['F.O.B.', document.fob],
+    ['Shipping terms', document.shippingTerms],
+    ['Remarks', humanRemarks],
+  ];
+  return <Section>{facts.map(([label, value]) => (value ? <DetailField key={label} label={label} value={value} /> : null))}</Section>;
+}
+
+/** The lines as they were ordered, in their own unit, and the sums of the order. */
+function Lines({ po }: { po: PurchaseOrder }) {
+  const { subtotal, taxTotal, shippingAmount, grossTotal } = totalsOf(po);
+  const { lines, pricesIncludeTax } = purchaseOrderEntry(po, {});
+  const money = (value: number) => formatMoney(value, po.currency);
+  return (
+    <>
+      <Section title={`Line Items (${lines.length})`}>
+        {lines.map((line, index) => {
+          const item = po.items[index];
+          const code = isServiceLine(item) ? 'Service' : item.product?.productCode;
+          return (
+            <Item key={line.key} first={index === 0}>
+              <Words tone="strong">{line.lineDescription || line.label}</Words>
+              <Words tone="muted">{[code, `${line.orderQty}${line.uom ? ` ${line.uom}` : ''} × ${money(Number(line.rate))}`, `GST ${line.taxPercent || 0}%`].filter(Boolean).join(' · ')}</Words>
+              <DetailField label="Line Total" value={money(lineAmounts(line, pricesIncludeTax).lineTotal)} />
+            </Item>
+          );
+        })}
+      </Section>
+      <Section>
+        <DetailField label="Subtotal (Excl. GST)" value={money(subtotal)} />
+        <DetailField label="GST / Tax" value={money(taxTotal)} />
+        {shippingAmount > 0 ? <DetailField label="Shipping" value={money(shippingAmount)} /> : null}
+        <DetailField label="Gross Amount" value={money(grossTotal)} />
+      </Section>
+    </>
+  );
+}
+
+/** How much of each product has come. */
+function Received({ po: { receiptProgress = [], items } }: { po: PurchaseOrder }) {
+  if (receiptProgress.length === 0) return null;
+  const nameOf = (productId: string, code?: string) => {
+    const item = items.find((one) => one.productId === productId);
+    return item && isServiceLine(item) ? 'Service lines' : (item?.product?.description ?? code ?? 'Item');
+  };
+  return (
+    <Section title="Receipt Progress">
+      {receiptProgress.map(({ productId, productCode, orderedQty, receivedQty, remainingQty }, index) => (
+        <Item key={`${productId}-${index}`} first={index === 0}>
+          <Words tone="strong">{nameOf(productId, productCode)}</Words>
+          <Words tone="muted">{`${receivedQty} of ${orderedQty} received${remainingQty > 0 ? `, ${remainingQty} to come` : ''}`}</Words>
+        </Item>
+      ))}
+    </Section>
+  );
+}

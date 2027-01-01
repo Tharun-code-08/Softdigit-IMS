@@ -1,114 +1,93 @@
-import { useMemo } from 'react';
-import { RefreshControl, ScrollView } from 'react-native';
-import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { DetailField } from '@/components/DetailField';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { CompanyFieldValues } from '@/components/CompanyFieldValues';
 import { ContactRow } from '@/components/ContactRow';
-import { StatusBadge } from '@/components/StatusBadge';
-import { Badge, Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { useSectionLinks } from '@/hooks/use-apps';
-import { canMakeBills, hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
-import { useCustomer, useFieldVisibility, useInvoicesInfinite } from '@/hooks/use-master-data';
+import { DetailField } from '@/components/DetailField';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Section } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
 import { MoneyCard } from '@/components/MoneyCard';
+import { PermissionGate } from '@/components/PermissionGate';
+import { SectionHeader } from '@/components/SectionHeader';
+import { Muted } from '@/components/ui';
+import { useActionContext, useActions } from '@/hooks/use-actions';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { useCustomer, type Customer } from '@/hooks/use-customers';
+import { useFieldVisibility } from '@/hooks/use-field-visibility';
+import { useInvoicesInfinite } from '@/hooks/use-invoices';
 import { usePartyFinance } from '@/hooks/use-party-money';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatDate, formatMoney } from '@/lib/format';
+import type { OfferedAction } from '@/lib/kit/actions';
+import { CUSTOMER_ACTIONS, type CustomerAction } from '@/lib/kit/actions/customer';
+import { documentStatus } from '@/lib/kit/document-status';
+import { NOT_IN_USE } from '@/lib/supplier-form';
 
-export default function CustomerDetailScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+const MOST_BILLS = 10;
+const addressOf = ({ street, city, state, postalCode, country }: Customer) => [street, city, state, postalCode, country].filter(Boolean).join(', ');
+const PAGES: Record<CustomerAction, (id: string) => string> = {
+  'new-invoice': (id) => `/invoices/new?customerId=${id}`,
+  'new-order': (id) => `/sales-orders/new?customerId=${id}`,
+  'new-quote': (id) => `/quotations/new?customerId=${id}`,
+  edit: (id) => `/customers/edit?id=${id}`,
+};
+
+/** One customer: how to reach them, what they owe, their last bills, and what is made for them next. */
+export default function CustomerScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
   const query = useCustomer(id);
-  const invoicesQuery = useInvoicesInfinite({ customerId: id || undefined });
-  const shows = useFieldVisibility('customers');
-  const customer = query.data;
-  const invoices = useMemo(() => invoicesQuery.data?.pages.flatMap((p) => p.items) ?? [], [invoicesQuery.data]);
-  // Mobile 2.2: what the customer owes comes from the server (MoneyCard), not from adding up invoices here.
   const finance = usePartyFinance('CUSTOMER', id);
-  // Mobile 2.4: an invoice for this customer, where the person may make invoices.
-  const invoicesOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
-  const user = useAuthStore((s) => s.user);
-  const readOnly = useReadOnlyPlan();
-  const canInvoice = !readOnly && invoicesOn && canMakeBills(user);
-  // Mobile 3.2: an order for this customer, and changing their details.
-  const ordersOn = useSectionLinks('inventory', 'sales').some((l) => l.id === 'sales-orders');
-  const canOrder = !readOnly && ordersOn && hasPermission(user, 'shop:write');
-  const canWriteCustomer = !readOnly && hasPermission(user, 'shop:write');
+  const shows = useFieldVisibility('customers');
+  const company = useCompanyFields('customers');
+  const can = useActions(CUSTOMER_ACTIONS, query.data);
+  const seesBills = useActionContext().sees('invoices');
+  const billsQuery = useInvoicesInfinite({ customerId: id || undefined });
+  const bills = (billsQuery.data?.pages[0]?.items ?? []).slice(0, MOST_BILLS);
 
-  const address = customer
-    ? [customer.street, customer.city, customer.state, customer.postalCode, customer.country].filter(Boolean).join(', ')
-    : '';
+  const onAction = ({ id: action }: OfferedAction<Customer, CustomerAction>, { id: customerId }: Customer) => router.push(PAGES[action](customerId) as Href);
 
   return (
     <PermissionGate permission="shop:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : query.isError || !customer ? (
-          <ErrorState message="Could not load this customer." onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView
-            refreshControl={
-              <RefreshControl
-                refreshing={query.isRefetching}
-                onRefresh={() => {
-                  void query.refetch();
-                  void invoicesQuery.refetch();
-                  void finance.refetch();
-                }}
-              />
-            }
-          >
-            <Title>{customer.customerName}</Title>
-            <Muted style={{ marginBottom: 12 }}>{customer.customerCode}</Muted>
-            {!customer.isActive ? <Badge label="INACTIVE" tone="danger" /> : null}
-
-            <Subtitle>Contact</Subtitle>
-            <Card>
+      <RecordPage
+        query={query}
+        about="this customer"
+        head={({ customerName, customerCode, isActive }) => ({ title: customerName, statuses: isActive ? [] : [NOT_IN_USE], who: customerCode })}
+        actions={can}
+        onAction={onAction}
+        onPull={() => Promise.all([finance.refetch(), seesBills ? billsQuery.refetch() : undefined])}
+      >
+        {(customer) => (
+          <>
+            <Section title="Contact">
               {shows('phone') && customer.phone ? <ContactRow kind="phone" value={customer.phone} /> : null}
               {shows('email') && customer.email ? <ContactRow kind="email" value={customer.email} /> : null}
-              {shows('street') && shows('city') ? <DetailField label="Address" value={address || '—'} /> : null}
+              {shows('street') && shows('city') ? <DetailField label="Address" value={addressOf(customer) || '—'} /> : null}
               {customer.shop?.shopName ? <DetailField label="Shop" value={customer.shop.shopName} /> : null}
-            </Card>
+            </Section>
 
-            <Subtitle>Tax</Subtitle>
-            <Card>
-              {shows('taxId') ? <DetailField label="Tax ID" value={customer.taxId || '—'} /> : null}
-              {shows('pan') ? <DetailField label="PAN" value={customer.pan || '—'} /> : null}
-            </Card>
-
-            <MoneyCard partyType="CUSTOMER" partyId={id} partyName={customer.customerName} />
-            {canInvoice ? (
-              <Button label="New invoice" icon="add" variant="secondary" onPress={() => router.push(`/invoices/new?customerId=${id}` as Href)} />
+            {shows('taxId') || shows('pan') ? (
+              <Section title="Tax">
+                {shows('taxId') ? <DetailField label="GSTIN" value={customer.taxId || '—'} /> : null}
+                {shows('pan') ? <DetailField label="PAN" value={customer.pan || '—'} /> : null}
+              </Section>
             ) : null}
-            {canOrder ? <Button label="New sales order" icon="cart-outline" variant="secondary" onPress={() => router.push(`/sales-orders/new?customerId=${id}` as Href)} /> : null}
-            {canWriteCustomer ? <Button label="Edit customer" icon="create-outline" variant="ghost" onPress={() => router.push(`/customers/edit?id=${id}` as Href)} /> : null}
 
-            <Subtitle>Recent invoices</Subtitle>
-            {invoicesQuery.isError ? (
-              <ErrorState message="Could not load invoices." onRetry={() => invoicesQuery.refetch()} />
-            ) : invoices.length === 0 ? (
-              <Card>
-                <Muted>{invoicesQuery.isLoading ? 'Loading…' : 'No invoices for this customer.'}</Muted>
-              </Card>
-            ) : (
-              <>
-                {invoices.slice(0, 10).map((invoice) => (
-                  <Link key={invoice.id} href={`/invoices/${invoice.id}` as Href} asChild>
-                    <ListRow
-                      title={invoice.invoiceNumber}
-                      subtitle={`${formatDate(invoice.invoiceDate)} · ${formatCurrency(invoice.totalValue)}`}
-                      right={<StatusBadge status={invoice.status} />}
-                    />
-                  </Link>
-                ))}
-              </>
-            )}
-          </ScrollView>
+            <CompanyFieldValues own={company.own} stored={customer.customFields} />
+            <MoneyCard partyType="CUSTOMER" partyId={customer.id} partyName={customer.customerName} />
+
+            {seesBills ? <SectionHeader title="Recent invoices" icon="receipt-outline" /> : null}
+            {seesBills && bills.length === 0 ? <Muted>{billsQuery.isError ? 'Could not load the invoices. Pull down to try again.' : billsQuery.isLoading ? 'Loading…' : 'No invoices for this customer.'}</Muted> : null}
+            {seesBills ? bills.map(({ id: billId, invoiceNumber, invoiceDate, totalValue, currency, status }) => (
+              <OpenCard
+                key={billId}
+                title={invoiceNumber}
+                about={`${formatDate(invoiceDate)} · ${formatMoney(totalValue, currency)}`}
+                statuses={[documentStatus('invoice', status)]}
+                hint="Opens the invoice"
+                onPress={() => router.push(`/invoices/${billId}` as Href)}
+              />
+            )) : null}
+          </>
         )}
-      </Screen>
+      </RecordPage>
     </PermissionGate>
   );
 }

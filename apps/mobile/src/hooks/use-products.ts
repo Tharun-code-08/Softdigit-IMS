@@ -1,39 +1,20 @@
-import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
+import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
+import { NO_SIGNAL_WORDS, NotSentError, SLOW_WORDS } from '@/lib/errors';
+import { levelsRow, refusedRow, type LevelChanges, type ProductChanges } from '@/lib/product-changes';
+import type { ProductBody } from '@/lib/product-form';
+import { normalizeOneProduct, normalizeProduct, type Product } from '@/lib/product-record';
 import { queryClient } from '@/lib/query-client';
-import { dashboardKeys } from '@/lib/query-keys';
-import { isNetworkError, savedProductList } from '@/lib/saved-products';
+import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { isNetworkError, savedProductList, searchSavedProducts } from '@/lib/saved-products';
 import { idempotencyHeaders } from '@/lib/save-once';
 
-export type Product = {
-  id: string;
-  productCode: string;
-  description: string;
-  uom: string;
-  category: string;
-  purchasePrice: number;
-  sellingPrice: number;
-  imageUrl?: string | null;
-  thumbnailUrl?: string | null;
-  /** Mobile 3.4: stock moves one serial number per unit (with the serials module on). */
-  isSerialised?: boolean;
-  isActive: boolean;
-  /** Only groups its sizes or colours: it is not sold or stocked itself. */
-  isTemplate?: boolean;
-  stockByShop?: Record<string, number>;
-  totalStock?: number;
-  currentStock?: number;
-  plants?: Array<{ shopId: string; minStockLevel: number }>;
-  /** GST: the product's own rate, and the effective one (its HSN code's rate first). */
-  gstRate?: number;
-  effectiveGstRate?: number;
-  /** NON_TAXABLE products charge no GST. */
-  taxPreference?: string | null;
-  hsnCode?: string | null;
-  /** Whether its stock needs expiry dates. */
-  expiryTracking?: 'NONE' | 'OPTIONAL' | 'MANDATORY';
-};
+export { resolveProductStock, stockStatus, type Product } from '@/lib/product-record';
+export { productKeys } from '@/lib/query-keys';
 
 export type ProductFilters = {
   page?: number;
@@ -60,52 +41,6 @@ const productListStaleTime = (query: { state: { data?: ProductListResult | { pag
   const fromSaved = data && ('pages' in data ? data.pages?.[0]?.fromSaved : (data as ProductListResult).fromSaved);
   return fromSaved ? 0 : 60_000;
 };
-
-export const productKeys = {
-  all: ['products'] as const,
-  lists: () => [...productKeys.all, 'list'] as const,
-  list: (filters: ProductFilters) => [...productKeys.lists(), filters] as const,
-  details: () => [...productKeys.all, 'detail'] as const,
-  detail: (id: string) => [...productKeys.details(), id] as const,
-};
-
-function normalizeNumber(value: unknown): number {
-  if (typeof value === 'number') return value;
-  if (typeof value === 'string') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  return 0;
-}
-
-function normalizeProduct(raw: unknown): Product {
-  const p = raw as Record<string, unknown>;
-  return {
-    id: String(p.id ?? ''),
-    productCode: String(p.productCode ?? ''),
-    description: String(p.description ?? ''),
-    uom: String(p.uom ?? ''),
-    category: String(p.category ?? ''),
-    purchasePrice: normalizeNumber(p.purchasePrice),
-    sellingPrice: normalizeNumber(p.sellingPrice),
-    imageUrl: (p.imageUrl as string) ?? null,
-    thumbnailUrl: (p.thumbnailUrl as string) ?? null,
-    isActive: Boolean(p.isActive ?? true),
-    isSerialised: Boolean(p.isSerialised),
-    isTemplate: Boolean(p.isTemplate),
-    stockByShop: p.stockByShop as Record<string, number> | undefined,
-    totalStock: p.totalStock != null ? normalizeNumber(p.totalStock) :
-        p.availableQty != null ? normalizeNumber(p.availableQty) :
-        p.availableQuantity != null ? normalizeNumber(p.availableQuantity) : undefined,
-    currentStock: p.currentStock != null ? normalizeNumber(p.currentStock) : undefined,
-    plants: Array.isArray(p.plants) ? (p.plants as Product['plants']) : [],
-    gstRate: p.gstRate != null ? normalizeNumber(p.gstRate) : undefined,
-    effectiveGstRate: p.effectiveGstRate != null ? normalizeNumber(p.effectiveGstRate) : undefined,
-    taxPreference: (p.taxPreference as string) ?? null,
-    hsnCode: (p.hsnCode as string) ?? null,
-    expiryTracking: (p.expiryTracking as Product['expiryTracking']) ?? undefined,
-  };
-}
 
 function extractListRows(payload: unknown): unknown[] {
   if (Array.isArray(payload)) return payload;
@@ -184,7 +119,7 @@ export function useProducts(filters: ProductFilters = {}) {
   });
 }
 
-/** Paged product list: each page asks for the next page number until the last one. */
+/** Paged product list of the search page: each page asks for the next page number until the last one. */
 export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) {
   return useInfiniteQuery({
     queryKey: [...productKeys.list(filters), 'infinite'],
@@ -211,9 +146,34 @@ export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) 
   });
 }
 
+/** What is looked for among the products that are on the phone: more than this nobody scrolls through. */
+const MOST_SAVED = 100;
+
+/**
+ * The list of products, page by page. Without an answer a search goes through the products that are on the phone, and the list
+ * says that it is not up to date.
+ */
+export function useProductList({ search, shopId, category, stockStatus: level, isActive = true }: Omit<ProductFilters, 'page' | 'limit'>): PagedList<Product> {
+  const list = usePagedList<Product>({
+    queryKey: [...productKeys.list({ search, shopId, category, level, isActive }), 'pages'],
+    path: '/products',
+    params: { search, shop_id: shopId, category, stock_status: level, is_active: isActive },
+    map: normalizeProduct,
+    rowId: (product) => product.id,
+    staleTime: QUERY_STALE_TIME.products,
+  });
+  // How much of it there is hangs on figures that only the server has.
+  const isUnanswered = list.view === 'error' && !level && (list.error === NO_SIGNAL_WORDS || list.error === SLOW_WORDS);
+  const saved = useMemo(() => {
+    if (!isUnanswered || !search) return [];
+    return searchSavedProducts(queryClient, search, { activeOnly: isActive, limit: MOST_SAVED }).filter((product) => product.isActive === isActive && (!category || product.category === category));
+  }, [isUnanswered, search, category, isActive]);
+  return saved.length === 0 ? list : { ...list, rows: saved, total: saved.length, view: 'rows', refreshFailed: true };
+}
+
+/** One product as it is now, with its stock in each shop. */
 export async function fetchProduct(id: string): Promise<Product> {
-  const res = await api.get(`/products/${id}`);
-  return normalizeProduct(unwrapData(res.data));
+  return normalizeOneProduct(unwrapData((await api.get(`/products/${id}`)).data));
 }
 
 export function useProduct(id: string) {
@@ -224,32 +184,27 @@ export function useProduct(id: string) {
   });
 }
 
-/** Stock status against the minimum level (the shop's, or all shops' together). */
-export function stockStatus(product: Product, shopId?: string): 'in' | 'low' | 'out' {
-  const stock = resolveProductStock(product, shopId);
-  if (stock <= 0) return 'out';
-  const plants = product.plants ?? [];
-  const min = shopId
-    ? (plants.find((p) => p.shopId === shopId)?.minStockLevel ?? 0)
-    : plants.reduce((sum, p) => sum + (Number(p.minStockLevel) || 0), 0);
-  return min > 0 && stock <= min ? 'low' : 'in';
-}
-
-export function resolveProductStock(product: Product, shopId?: string): number {
-  if (shopId && product.stockByShop) return product.stockByShop[shopId] ?? 0;
-  return product.totalStock ?? product.currentStock ?? 0;
-}
-
-export type CreatedProduct = { id: string; productCode: string; gstRate?: number | string };
-
 /** Adds a product. The key makes a resend return the product the first try made. */
-export function useCreateProduct() {
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: import('@/lib/product-form').ProductBody }) =>
-      unwrapData<CreatedProduct>((await api.post('/products', body, { headers: idempotencyHeaders(key) })).data),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: productKeys.all });
-      void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
+export const postProduct = async (body: ProductBody, key: string): Promise<Product> =>
+  normalizeOneProduct(unwrapData((await api.post('/products', body, { headers: idempotencyHeaders(key) })).data));
+
+/** Changes what is named and nothing else. The server asks "Confirm it’s you" before a price, and the request client sees to that. */
+export const patchProduct = (id: string, changes: ProductChanges) => api.patch(`/products/${id}`, changes);
+
+/** Sets the stock levels of a product in one shop. `hasRoute` false: an older server, which takes them as a row of a list. */
+export async function saveLevels({ id, productCode }: Product, shop: { id: string; shopNumber: string }, changes: LevelChanges, hasRoute: boolean): Promise<void> {
+  if (hasRoute) {
+    await api.patch(`/products/${id}/shops/${shop.id}/levels`, changes);
+    return;
+  }
+  const answer = await api.post('/products/bulk-inventory', { rows: [levelsRow(productCode, shop.shopNumber, changes)] });
+  const problem = refusedRow(unwrapData(answer.data));
+  // Nothing of it was saved, as if it had not been sent.
+  if (problem) throw new NotSentError(problem);
+}
+
+/** After a product was made or has changed: the lists, its page and the figures of Home. Answers once what is on the screen was read again. */
+export async function refreshProducts(): Promise<void> {
+  void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+  await queryClient.invalidateQueries({ queryKey: productKeys.all });
 }

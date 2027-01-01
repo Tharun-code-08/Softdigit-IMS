@@ -1,16 +1,23 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { useSectionLinks } from '@/hooks/use-apps';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
-import type { CancelReason, EwayLine, FixBody, TransportBody } from '@/lib/eway-bill';
+import { digitsOnly, ewayRequest, type CancelReason, type EwayLine, type FixBody, type KeptEwayBill, type TransportChange, type VehicleBody } from '@/lib/eway-bill';
+import { invoiceKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
+import { narrowedTo, shopKey } from '@/lib/working-shop';
+import { useAuthStore, type ShopRow } from '@/store/authStore';
+import { choiceOf, useWorkingShopStore } from '@/store/workingShopStore';
 
 export type EwayBillStatus = 'DRAFT' | 'GENERATED' | 'CANCELLED' | 'EXPIRED';
 
 export type EwayBill = {
   id: string;
+  /** The portal's number. A draft has one of its own. */
   ewayBillNumber: string;
   status: EwayBillStatus;
   shopId: string;
@@ -19,6 +26,8 @@ export type EwayBill = {
   documentNumber: string;
   documentDate: string;
   documentType: string;
+  /** OUTWARD, or INWARD for goods that come in. */
+  supplyType?: string;
   fromName: string;
   fromPlace: string | null;
   fromStateCode: string | null;
@@ -39,6 +48,7 @@ export type EwayBill = {
   generatedAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  updatedAt?: string;
   invoice?: { invoiceNumber: string } | null;
   items?: (EwayLine & { id: string })[];
   /** Whether the shop's GSTIN generates e-way bills through the GST portal. */
@@ -47,73 +57,85 @@ export type EwayBill = {
 
 export const ewayKeys = {
   all: ['eway-bills'] as const,
-  list: () => [...ewayKeys.all, 'list'] as const,
+  lists: () => [...ewayKeys.all, 'list'] as const,
+  /** `shop`: the list takes none and hangs on that of the request. */
+  list: (shop: string | null | undefined, filters: Record<string, unknown>) => [...ewayKeys.lists(), shop, filters] as const,
   detail: (id: string) => [...ewayKeys.all, 'detail', id] as const,
 };
 
-export function useEwayBills() {
-  return useQuery({
-    queryKey: ewayKeys.list(),
-    queryFn: async () => unwrapData<EwayBill[]>((await api.get('/eway-bills')).data),
+type Headers = Record<string, string>;
+/** The server looks for an e-way bill, and for what it is made from, in the shop of the request: somebody who works in another one would not find it. */
+const inShop = (shopId: string | null | undefined): Headers => (shopId ? { 'X-Shop-Id': shopId } : {});
+
+function useShopOfRequest() {
+  const user = useAuthStore((state) => state.user);
+  return { user, choice: useWorkingShopStore((state) => choiceOf(state, user)) };
+}
+
+/** The one shop whose e-way bills the list holds, for a page that has to say so. Null: all that this person may see, or there is only one. */
+export function useEwayShop(): ShopRow | null {
+  const { user, choice } = useShopOfRequest();
+  const { shops } = useShopScope();
+  return narrowedTo(user, choice, shops);
+}
+
+/** The list of e-way bills. An older server sends all of them at once, and knows no search there. */
+export function useEwayBillList({ status, search }: { status?: EwayBillStatus; search?: string }) {
+  const paged = useServerCan('document-search');
+  const { user, choice } = useShopOfRequest();
+  return usePagedList<EwayBill>({
+    queryKey: [...ewayKeys.list(shopKey(user, choice), { status, ...(paged ? { search } : {}) }), 'pages'],
+    path: '/eway-bills',
+    params: { status },
+    pagedParams: { search },
+    paged,
+    sizeParam: 'take',
+    map: (raw) => raw as EwayBill,
+    rowId: (bill) => bill.id,
+    staleTime: QUERY_STALE_TIME.lists,
   });
 }
 
-export function useEwayBill(id: string) {
+/** One e-way bill as it is now. `shopId`: its shop, as far as the page knows it. */
+export const readEwayBill = async (id: string, shopId?: string): Promise<EwayBill> => unwrapData<EwayBill>((await api.get(`/eway-bills/${id}`, { headers: inShop(shopId) })).data);
+
+export function useEwayBill(id: string, shopId?: string) {
   return useQuery({
     queryKey: ewayKeys.detail(id),
-    queryFn: async () => unwrapData<EwayBill>((await api.get(`/eway-bills/${id}`)).data),
+    queryFn: () => readEwayBill(id, shopId),
     enabled: !!id,
   });
 }
 
-/** A draft made from an invoice or a delivery note; the key makes a retry return the one it already made (A18). */
-export function useCreateEwayBill() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, from, body }: { key: string; from: { invoiceId: string } | { deliveryNoteId: string }; body: TransportBody }) => {
-      const path = 'invoiceId' in from ? '/eway-bills/from-invoice' : '/eway-bills/from-delivery-note';
-      return unwrapData<EwayBill>((await api.post(path, { ...from, ...body }, { headers: { 'x-idempotency-key': key } })).data);
-    },
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ewayKeys.all }),
-  });
+/** A draft made from an invoice or a delivery note; the key makes a retry return the one it already made. */
+export async function postEwayBill(bill: KeptEwayBill, key: string): Promise<EwayBill> {
+  const { path, sent } = ewayRequest(bill);
+  return unwrapData<EwayBill>((await api.post(path, sent, { headers: { ...inShop(bill.shopId), ...idempotencyHeaders(key) } })).data);
 }
 
-type EwayAction =
-  | { kind: 'edit'; body: Omit<TransportBody, 'transportMode'> | FixBody }
-  | { kind: 'portal-generate' }
-  | { kind: 'record'; ewayBillNumber: string; validUpto?: string }
-  | { kind: 'cancel'; reason: string }
-  | { kind: 'portal-cancel'; reason: CancelReason; remark: string }
-  | { kind: 'portal-vehicle'; body: Record<string, string> };
+type Which = Pick<EwayBill, 'id' | 'shopId'>;
+const at = ({ id }: Which, step = '') => `/eway-bills/${id}${step}`;
+const sentAs = ({ shopId }: Which, headers: Headers = {}) => ({ headers: { ...headers, ...inShop(shopId) } });
 
-/** Every step on a bill. Cancelling needs the fingerprint again (the phone asks, then retries). */
-export function useEwayBillAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, action }: { id: string; action: EwayAction }) => {
-      const base = `/eway-bills/${id}`;
-      const res =
-        action.kind === 'edit'
-          ? await api.patch(base, action.body)
-          : action.kind === 'portal-generate'
-            ? await api.post(`${base}/portal/generate`)
-            : action.kind === 'record'
-              ? await api.post(`${base}/generate`, { ewayBillNumber: action.ewayBillNumber, ...(action.validUpto ? { validUpto: action.validUpto } : {}) })
-              : action.kind === 'cancel'
-                ? await api.post(`${base}/cancel`, { reason: action.reason })
-                : action.kind === 'portal-cancel'
-                  ? await api.post(`${base}/portal/cancel`, { reason: action.reason, remark: action.remark })
-                  : await api.patch(`${base}/portal/vehicle`, action.body);
-      return unwrapData<EwayBill>(res.data);
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: ewayKeys.all }),
-  });
+/** Changes a draft. */
+export const patchEwayBill = (bill: Which, body: TransportChange | FixBody) => api.patch(at(bill), body, sentAs(bill));
+/** The steps on an e-way bill, for hooks/use-step. */
+export const generateEwayBill = (bill: Which, headers: Headers) => api.post(at(bill, '/portal/generate'), undefined, sentAs(bill, headers));
+/** The number that somebody got on the portal's own page. What the draft still lacks goes first, as the server refuses the number without it. */
+export async function recordEwayNumber(bill: Which, { number, validUpto, fixes }: { number: string; validUpto?: string; fixes: FixBody | null }, headers: Headers): Promise<unknown> {
+  if (fixes) await patchEwayBill(bill, fixes);
+  return api.post(at(bill, '/generate'), { ewayBillNumber: digitsOnly(number), ...(validUpto ? { validUpto } : {}) }, sentAs(bill, headers));
 }
+export const changeEwayVehicle = (bill: Which, body: VehicleBody, headers: Headers) => api.patch(at(bill, '/portal/vehicle'), body, sentAs(bill, headers));
+/** A draft, or one whose number was typed. */
+export const cancelEwayBill = (bill: Which, reason: string, headers: Headers) => api.post(at(bill, '/cancel'), { reason }, sentAs(bill, headers));
+/** One that was generated through the portal is taken back there. */
+export const cancelEwayOnPortal = (bill: Which, body: { reason: CancelReason; remark: string }, headers: Headers) => api.post(at(bill, '/portal/cancel'), body, sentAs(bill, headers));
 
-/** Whether to offer making an e-way bill: the module is on for the shop and the role may make them (the server checks again). */
-export function useCanMakeEwayBill(): boolean {
-  const user = useAuthStore((s) => s.user);
-  const on = useSectionLinks('inventory', 'sales').some((l) => l.id === 'eway-bills');
-  const readOnly = useReadOnlyPlan();
-  return !readOnly && on && (hasPermission(user, 'shop:write') || hasPermission(user, 'eway_bill:write'));
+/** After an e-way bill was made or has changed: the lists, and the bill and the delivery that name it. Its own page reads itself. */
+export function useRefreshEwayBills(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [ewayKeys.lists(), invoiceKeys.details(), ['delivery-notes', 'detail']]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

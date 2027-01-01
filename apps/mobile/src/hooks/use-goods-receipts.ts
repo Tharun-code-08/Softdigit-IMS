@@ -1,13 +1,11 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
-import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
+import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys, reportKeys } from '@/lib/query-keys';
 import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
 import type { CursorPageMeta } from '@/types/documents';
-import { createWarehouseIntent, type IntentOptions } from '@/lib/warehouse-queue';
-import { documentOf } from '@/lib/offline-queue';
-import type { ReceiptBody } from '@/lib/receipt-form';
 
 export type GoodsReceiptItem = {
   id: string;
@@ -28,6 +26,7 @@ export type GoodsReceipt = {
   grDate: string;
   shopId: string;
   purchaseOrderId?: string | null;
+  purchaseOrder?: { poNumber: string } | null;
   receiptType: 'FULL' | 'PARTIAL';
   receiptSource: 'PURCHASE_ORDER' | 'OUTSIDE';
   supplierName: string;
@@ -40,6 +39,8 @@ export type GoodsReceipt = {
   updatedAt: string;
   shop?: { shopName: string };
   items: GoodsReceiptItem[];
+  /** The company's own fields. Only on a receipt that was read by itself. */
+  customFields?: Record<string, unknown> | null;
   /** Detail only: bills raised on this receipt (void ones left out), mobile 2.4. */
   supplierBills?: { id: string; billNumber: string; billDate: string; status: string; totalValue: number }[];
 };
@@ -66,6 +67,7 @@ function normalizeGR(raw: unknown): GoodsReceipt {
     grDate: String(r.grDate ?? ''),
     shopId: String(r.shopId ?? ''),
     purchaseOrderId: (r.purchaseOrderId as string) ?? null,
+    purchaseOrder: (r.purchaseOrder as GoodsReceipt['purchaseOrder']) ?? null,
     receiptType: (r.receiptType as GoodsReceipt['receiptType']) ?? 'FULL',
     receiptSource: (r.receiptSource as GoodsReceipt['receiptSource']) ?? 'PURCHASE_ORDER',
     supplierName: String(r.supplierName ?? ''),
@@ -124,13 +126,13 @@ export function useGoodsReceipts(filters: GRFilters = {}) {
   });
 }
 
-/** The receipt list, page by page to the end. */
-export function useGoodsReceiptList(filters: Omit<GRFilters, 'cursor'> = {}) {
-  return usePagedList({
-    queryKey: [...grKeys.list(filters), 'pages'],
+/** The receipt list, page by page to the end. `search` only for a server that knows it (`document-search`): an older one leaves it out. */
+export function useGoodsReceiptList({ shopId, status, search }: { shopId?: string; status?: string; search?: string }) {
+  const params = { shop_id: shopId, status, search };
+  return usePagedList<GoodsReceipt>({
+    queryKey: [...grKeys.list(params), 'pages'],
     path: '/goods-receipts',
-    params: { shop_id: filters.shopId, status: filters.status, date_from: filters.dateFrom, date_to: filters.dateTo },
-    pageSize: filters.take ?? PAGE_SIZE,
+    params,
     sizeParam: 'take',
     map: normalizeGR,
     rowId: (gr) => gr.id,
@@ -138,15 +140,14 @@ export function useGoodsReceiptList(filters: Omit<GRFilters, 'cursor'> = {}) {
   });
 }
 
+/** One receipt as it is now. */
+export async function readGoodsReceipt(id: string): Promise<GoodsReceipt> {
+  const raw = unwrapData<Record<string, unknown>>((await api.get(`/goods-receipts/${id}`)).data);
+  return { ...normalizeGR(raw), customFields: (raw.customFields as GoodsReceipt['customFields']) ?? null };
+}
+
 export function useGoodsReceipt(id: string) {
-  return useQuery({
-    queryKey: grKeys.detail(id),
-    queryFn: async () => {
-      const res = await api.get(`/goods-receipts/${id}`);
-      return normalizeGR(unwrapData(res.data));
-    },
-    enabled: !!id,
-  });
+  return useQuery({ queryKey: grKeys.detail(id), queryFn: () => readGoodsReceipt(id), enabled: !!id });
 }
 
 /** Sum of quantity x rate over the lines; used when the header total is missing or zero. */
@@ -159,36 +160,13 @@ function sumLineValues(items: unknown): number {
   }, 0);
 }
 
-/** Saves a receipt through the phone's queue, and posts it when asked (see lib/warehouse-queue). */
-export function useCreateGoodsReceipt() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ idempotencyKey, post, form, replaces, ...payload }: ReceiptBody & IntentOptions & { idempotencyKey?: string }) => {
-      const saved = await createWarehouseIntent('/goods-receipts', payload, idempotencyKey, { post, form, replaces });
-      return { ...saved, documentNumber: documentOf(saved.answer).number };
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: grKeys.lists() });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
-}
+/** Posts a draft, for hooks/use-step. New ones are saved by the queue (hooks/use-queue-form). */
+export const postGoodsReceipt = (id: string, headers: Record<string, string>) => api.post(`/goods-receipts/${id}/post`, undefined, { headers });
 
-export function usePostGoodsReceipt() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/goods-receipts/${id}/post`);
-      return normalizeGR(unwrapData(res.data));
-    },
-    // Also after a failure: a lost answer does not mean nothing was posted.
-    onSettled: (_data, _error, id) => {
-      qc.invalidateQueries({ queryKey: grKeys.lists() });
-      qc.invalidateQueries({ queryKey: grKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: productKeys.all });
-      qc.invalidateQueries({ queryKey: poKeys.lists() });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-      qc.invalidateQueries({ queryKey: alertKeys.all });
-    },
-  });
+/** After a receipt was made or posted: the lists, the stock, what the orders still wait for, and the figures of Home. The page of the receipt reads itself. */
+export function useRefreshGoodsReceipts(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [grKeys.lists(), productKeys.all, poKeys.all, dashboardKeys.all, alertKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

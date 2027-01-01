@@ -1,37 +1,49 @@
-import { useMemo, useRef, useState } from 'react';
-import { Alert, FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { useQueryClient } from '@tanstack/react-query';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { chooseAction, confirmAction } from '@/components/ConfirmSheet';
+import { CountLineCard } from '@/components/CountLineCard';
+import { BroughtBack } from '@/components/kit/BroughtBack';
+import { ListPage } from '@/components/kit/ListPage';
+import { Section, Statuses, Words } from '@/components/kit/Parts';
+import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
-import { Badge, Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
-import { useCountItem, useCountSerials, useStartStocktake, useStocktake } from '@/hooks/use-stock-count';
+import { showToast } from '@/components/Toast';
+import { Button, IconButton, Muted, Screen } from '@/components/ui';
 import { scanForDocument } from '@/hooks/use-barcodes';
-import { addQuantity } from '@/lib/scan-add';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { parseQuantity } from '@/lib/quantity';
+import { useDropDraft, useFormDraft } from '@/hooks/use-form-draft';
+import { askToLeave, useLeaveGuard } from '@/hooks/use-leave-guard';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { readStocktake, startWithoutClashes, stockCountKeys, useSaveCountLine, useStocktake } from '@/hooks/use-stock-count';
+import { useUnknownCode } from '@/hooks/use-unknown-code';
+import { useWholeList } from '@/hooks/use-whole-list';
+import { describeError } from '@/lib/errors';
+import { draftKey } from '@/lib/form-draft';
+import { DISCARD_DRAFT } from '@/lib/kit/kept-form';
+import { leaveQuestion } from '@/lib/kit/leave-rules';
+import { rereadRecord } from '@/lib/kit/reread';
 import { hasAnyPermission } from '@/lib/permissions';
+import { addQuantity } from '@/lib/scan-add';
 import {
-  canEditLine,
-  clashesFromError,
-  clashSummary,
-  countingOrder,
-  countProgress,
-  countTitle,
-  inRecount,
-  isCountable,
-  type StocktakeItem,
+  canEditLine, clashesFromError, clashSummary, countedSoFar, countingOrder, countProgress, countTitle, inRecount, isCountable, quantityProblem, quantityToSave, unsavedLines, type CountClash, type Stocktake, type StocktakeItem,
 } from '@/lib/stock-count';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing, typography } from '@/theme';
-import { SerialLineButton } from '@/components/SerialLineButton';
-import { useSerialsOn } from '@/hooks/use-serials';
-import { countSerials } from '@/lib/serials';
-import { showToast } from '@/components/Toast';
+import { spacing } from '@/theme';
 
-type ScanStatus = { message: string; tone: 'success' | 'error' | 'info' } | null;
+/** What is typed and not saved yet, by the id of the line. */
+type Typed = { quantities: Record<string, string>; serials: Record<string, string[]> };
+const NOTHING: Typed = { quantities: {}, serials: {} };
+const isNothing = ({ quantities, serials }: Typed) => Object.keys(quantities).length === 0 && Object.keys(serials).length === 0;
+const without = <T,>(all: Record<string, T>, id: string): Record<string, T> => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
+const idOf = ({ id }: StocktakeItem) => id;
+const SAID_MS = 2500;
+/** A full count has thousands of lines, and each letter that is typed draws those on the page anew. */
+const DRAWN_SCREENS = 7;
+type Said = { message: string; tone: 'success' | 'error' | 'info' };
+type Scanned = { id: string; productCode: string };
 
 /**
  * Counting a stock count. It is blind: the system quantity and any difference are never shown while counting,
@@ -39,315 +51,302 @@ type ScanStatus = { message: string; tone: 'success' | 'error' | 'info' } | null
  * quantity takes a new system figure on the server.
  */
 export default function StockCountScreen() {
-  const params = useLocalSearchParams<{ sessionId: string | string[] }>();
-  const id = (Array.isArray(params.sessionId) ? params.sessionId[0] : params.sessionId) ?? '';
-  const query = useStocktake(id);
-  const countItem = useCountItem();
-  const countSerialsMutation = useCountSerials();
-  const start = useStartStocktake();
-  const serialsOn = useSerialsOn();
-  const [serialDrafts, setSerialDrafts] = useState<Record<string, string[]>>({});
-  const stocktake = query.data;
+  const { sessionId: id = '' } = useLocalSearchParams<{ sessionId: string }>();
   const user = useAuthStore((s) => s.user);
-  // The API needs shop:write or stock_count:write to count; the assigned approver must not count their own approval.
-  const canCount = hasAnyPermission(user, 'shop:write', 'stock_count:write') && stocktake?.approvalAssigneeId !== user?.id;
+  const isReadOnly = useReadOnlyPlan();
+  const queryClient = useQueryClient();
+  const query = useStocktake(id);
+  const count = query.data;
+  const saveLine = useSaveCountLine(id);
+  const usesSerials = useSerialsOn();
+  const isApprover = count !== undefined && count.approvalAssigneeId === user?.id;
+  const canCount = !isReadOnly && !isApprover && hasAnyPermission(user, 'shop:write', 'stock_count:write');
+  const isOpen = count !== undefined && isCountable(count.status);
+
+  const [typed, setTyped] = useState<Typed>(NOTHING);
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  const [isStarting, setStarting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  // Typed-but-unsaved quantities, by item id.
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [scannerOpen, setScannerOpen] = useState(false);
-  const [scanStatus, setScanStatus] = useState<ScanStatus>(null);
-  const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const items = useMemo(() => stocktake?.items ?? [], [stocktake]);
-  const recount = inRecount(items);
-  const progress = stocktake ? countProgress(stocktake) : { total: 0, counted: 0, uncounted: 0 };
+  const items = useMemo(() => count?.items ?? [], [count]);
+  const isRecount = inRecount(items);
   // In a recount only the lines sent back are shown: those are the only ones that can change.
-  const visible = useMemo(() => countingOrder(recount ? items.filter((i) => i.recountRequired) : items, search), [items, recount, search]);
-  const recountLeft = items.filter((i) => i.recountRequired && !i.counted).length;
-  const clashes = stocktake?.status === 'DRAFT' ? stocktake.clashes : [];
+  const open = useMemo(() => (isRecount ? items.filter(({ recountRequired }) => recountRequired) : items), [items, isRecount]);
+  const shown = useMemo(() => countingOrder(open, search), [open, search]);
+  const list = useWholeList(query, shown, idOf);
+  const unsaved = unsavedLines(open, typed.quantities);
+  const unnamed = open.filter(({ id: itemId }) => typed.serials[itemId] !== undefined);
+  const unsavedCount = unsaved.length + unnamed.length;
 
-  /** Starts the count without the products another count is counting. */
-  async function leaveOutClashes(): Promise<boolean> {
+  // What is typed stays on the phone until it is saved, and goes once the count can no longer be changed.
+  const draftName = `stock-count:${id}`;
+  const drafts = useFormDraft<Typed>({ key: isOpen && canCount ? draftKey(draftName, user) : null, value: typed, isEmpty: isNothing, restore: (kept) => setTyped({ ...NOTHING, ...kept }) });
+  const isOver = count !== undefined && !isOpen;
+  useDropDraft(draftName, isOver);
+  // This page stays below the review: a recount starts without what was left typed in the count before.
+  useEffect(() => {
+    if (!isOver) return;
+    setTyped(NOTHING);
+    setProblems({});
+  }, [isOver]);
+  const question = leaveQuestion({ isTyped: isOpen && canCount && unsavedCount > 0, stage: 'open', keepsDraft: true, keepsSent: false });
+  useLeaveGuard(question, () => askToLeave(question, drafts.clear));
+  const discard = () => void confirmAction(DISCARD_DRAFT).then(async (isSure) => {
+    if (!isSure) return;
+    await drafts.clear();
+    setTyped(NOTHING);
+    setProblems({});
+  });
+
+  function typeIn(item: StocktakeItem, text: string) {
+    setTyped((now) => ({ ...now, quantities: { ...now.quantities, [item.id]: text } }));
+    setProblems((now) => without(now, item.id));
+  }
+  const forget = (itemId: string) => setTyped((now) => ({ ...now, quantities: without(now.quantities, itemId) }));
+  const mark = (itemId: string, problem: string) => setProblems((now) => ({ ...now, [itemId]: problem }));
+  async function whileSaving(itemId: string, work: () => Promise<boolean>): Promise<boolean> {
+    setSaving((now) => new Set([...now, itemId]));
     try {
-      await start.mutateAsync({ id, excludeClashes: true });
-      // The products left out are gone from the count: load it again.
-      await query.refetch();
+      return await work();
+    } finally {
+      setSaving((now) => new Set([...now].filter((one) => one !== itemId)));
+    }
+  }
+
+  /** Starts the count without the products that another count holds. */
+  async function leaveOutClashes(): Promise<boolean> {
+    setStarting(true);
+    setNotice(null);
+    try {
+      await startWithoutClashes(id);
+      // They are gone from the count: it is read again.
+      await rereadRecord(queryClient, stockCountKeys.detail(id), () => readStocktake(id));
       showToast('Those products were left out of this count');
       return true;
-    } catch (err) {
-      Alert.alert('Could not start', getApiErrorMessage(err, 'Could not start this count.'));
-      return false;
-    }
-  }
-
-  async function save(item: StocktakeItem, quantity: number): Promise<boolean> {
-    setSavingId(item.id);
-    try {
-      await countItem.mutateAsync({ stocktakeId: id, itemId: item.id, countedQty: quantity });
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[item.id];
-        return next;
-      });
-      return true;
-    } catch (err) {
-      const refused = clashesFromError((err as { response?: { data?: unknown } }).response?.data);
-      if (refused) {
-        // Another count holds some of these products. Nothing was saved; the person decides.
-        Alert.alert('Being counted elsewhere', `${getApiErrorMessage(err)}\n\nYou can leave those products out of this count and carry on with the rest.`, [
-          { text: 'Not now', style: 'cancel' },
-          {
-            text: 'Leave them out',
-            onPress: () => {
-              void (async () => {
-                if (!(await leaveOutClashes())) return;
-                if (refused.some((c) => c.productId === item.productId)) return;
-                await save(item, quantity);
-              })();
-            },
-          },
-        ]);
-      } else {
-        Alert.alert('Not saved', getApiErrorMessage(err, 'Could not save this count.'));
-      }
+    } catch (error) {
+      setNotice(`Could not start counting. ${describeError(error).message}`);
       return false;
     } finally {
-      setSavingId(null);
+      setStarting(false);
     }
   }
-
-  function onSaveTyped(item: StocktakeItem) {
-    const text = drafts[item.id];
-    const quantity = parseQuantity(text ?? '');
-    if (!(quantity >= 0)) {
-      Alert.alert('Check quantity', 'Enter the quantity you counted (0 if there is none).');
-      return;
-    }
-    if (item.counted && quantity === item.countedQty) {
-      // Nothing changed: saving again would only take a new system figure.
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[item.id];
-        return next;
-      });
-      return;
-    }
-    void save(item, quantity);
+  /** Another count holds some of these products. Nothing was saved, and the person decides. */
+  async function askAboutClashes(item: StocktakeItem, quantity: number, clashes: CountClash[], message: string): Promise<void> {
+    setScanning(false);
+    const isSure = await confirmAction({ title: 'Being counted elsewhere', message: `${message} You can leave those products out of this count and carry on with the rest.`, confirmLabel: 'Leave them out', cancelLabel: 'Not now' });
+    if (!isSure || !(await leaveOutClashes()) || clashes.some(({ productId }) => productId === item.productId)) return;
+    await saveQuantity(item, quantity);
   }
 
-  function flash(message: string, tone: 'success' | 'error' | 'info') {
-    if (scanTimer.current) clearTimeout(scanTimer.current);
-    setScanStatus({ message, tone });
-    scanTimer.current = setTimeout(() => setScanStatus(null), 2500);
+  function saveQuantity(item: StocktakeItem, quantity: number): Promise<boolean> {
+    return whileSaving(item.id, async () => {
+      try {
+        await saveLine(item.id, { countedQty: quantity });
+        forget(item.id);
+        setProblems((now) => without(now, item.id));
+        return true;
+      } catch (error) {
+        const { message } = describeError(error);
+        const clashes = clashesFromError((error as { response?: { data?: unknown } }).response?.data);
+        // What was scanned stays on the line, to be saved once more.
+        setTyped((now) => ({ ...now, quantities: { ...now.quantities, [item.id]: String(quantity) } }));
+        if (clashes) void askAboutClashes(item, quantity, clashes, message);
+        else mark(item.id, `Not saved. ${message}`);
+        return false;
+      }
+    });
   }
-
-  /** Each scan adds one to that product's count, or the pieces in a scanned pack. */
-  async function onScanned(code: string) {
+  async function saveTyped(item: StocktakeItem): Promise<boolean> {
+    const text = typed.quantities[item.id] ?? '';
+    const problem = quantityProblem(text, item);
+    if (problem) {
+      mark(item.id, problem);
+      return false;
+    }
+    const quantity = quantityToSave(text, item);
+    if (quantity !== null) return saveQuantity(item, quantity);
+    // It is the number that is saved already: saving it again would only take a new system figure.
+    forget(item.id);
+    return true;
+  }
+  const saveSerials = (item: StocktakeItem, serialNumbers: string[]) => whileSaving(item.id, async () => {
     try {
-      const result = await scanForDocument(code, stocktake?.shopId);
-      if (result.kind === 'repeat') return;
-      if (result.kind === 'unknown') {
-        flash(`Unknown barcode: ${code}`, 'error');
-        return;
-      }
-      if (result.kind === 'refused') {
-        flash(result.message, 'error');
-        return;
-      }
-      const item = items.find((i) => i.productId === result.product.id);
-      if (!item) {
-        flash(`${result.product.productCode} is not part of this count`, 'error');
-        return;
-      }
-      if (stocktake && !canEditLine(stocktake, item)) {
-        flash(`${item.productCode} was not sent back for a recount`, 'error');
-        return;
-      }
-      const next = addQuantity(item.counted ? item.countedQty : 0, result.quantity);
-      if (await save(item, next)) flash(`✓ ${item.productCode}: ${next}${result.pack ? ` (${result.pack})` : ''}`, 'success');
-    } catch (err) {
-      flash(getApiErrorMessage(err, 'Could not look up the barcode.'), 'error');
+      await saveLine(item.id, { serialNumbers });
+      setTyped((now) => ({ ...now, serials: without(now.serials, item.id) }));
+      return true;
+    } catch (error) {
+      mark(item.id, `The serials were not saved. ${describeError(error).message}`);
+      return false;
     }
+  });
+
+  const [isScanning, setScanning] = useState(false);
+  const [said, setSaid] = useState<Said | null>(null);
+  const saidTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  function say(message: string, tone: Said['tone']) {
+    if (saidTimer.current) clearTimeout(saidTimer.current);
+    setSaid({ message, tone });
+    saidTimer.current = setTimeout(() => setSaid(null), SAID_MS);
+  }
+  /** Adds to the count of a product, or answers why it cannot. */
+  async function countOn(product: Scanned, quantity: number): Promise<{ next: number | null; problem: string | null }> {
+    const item = items.find(({ productId }) => productId === product.id);
+    if (!count || !item) return { next: null, problem: `${product.productCode} is not part of this count` };
+    if (!canEditLine(count, item)) return { next: null, problem: `${item.productCode} was not sent back for a recount` };
+    const next = addQuantity(countedSoFar(item, typed.quantities[item.id]), quantity);
+    return (await saveQuantity(item, next)) ? { next, problem: null } : { next: null, problem: `${item.productCode}: not saved` };
+  }
+  const unknown = useUnknownCode({
+    shopId: count?.shopId ?? '',
+    where: 'count',
+    onResolved: (product, by) => {
+      // The lines are made when the count is.
+      if (by === 'new') return showToast(`${product.productCode} is not part of this count. Count it next time, or receive it.`, 'info', 5000);
+      void countOn(product, 1).then(({ next, problem }) => showToast(problem ?? `${product.productCode}: ${next}`, problem ? 'error' : 'success', 4000));
+    },
+  });
+  /** Each scan adds one to that product's count, or the pieces in a scanned pack. */
+  async function onScanned(code: string): Promise<boolean> {
+    try {
+      const result = await scanForDocument(code, count?.shopId);
+      if (result.kind === 'unknown') {
+        setScanning(false);
+        unknown.offer(result.barcode, result.policy);
+      } else if (result.kind === 'refused') say(result.message, 'error');
+      else if (result.kind === 'add') {
+        const { next, problem } = await countOn(result.product, result.quantity);
+        say(problem ?? `✓ ${result.product.productCode}: ${next}${result.pack ? ` (${result.pack})` : ''}`, problem ? 'error' : 'success');
+      }
+    } catch (error) {
+      say(describeError(error, 'Could not look up the barcode.').message, 'error');
+    }
+    // It stays open for the next one.
+    return false;
   }
 
+  async function goToReview() {
+    if (unsavedCount > 0) {
+      const many = unsavedCount === 1 ? '1 entry is' : `${unsavedCount} entries are`;
+      const chosen = await chooseAction({
+        title: `${many} not saved`,
+        message: 'What is typed is no part of the count until it is saved.',
+        icon: 'clipboard-outline',
+        choices: [{ value: 'save', label: 'Save and go on' }, { value: 'go', label: 'Go on without' }, { value: 'stay', label: 'Stay here' }],
+      });
+      if (chosen !== 'save' && chosen !== 'go') return;
+      // One after the other. Of thousands of lines, the first one that is refused is then the one on the screen.
+      if (chosen === 'save') {
+        for (const item of unsaved) if (!(await saveTyped(item))) return setSearch(item.productCode);
+        for (const item of unnamed) if (!(await saveSerials(item, typed.serials[item.id]))) return setSearch(item.productCode);
+      }
+    }
+    router.push(`/stock-count/${id}/review` as Href);
+  }
+
+  if (count && (!isOpen || !canCount)) {
+    return (
+      <PermissionGate permission={['shop:read', 'stock:read']}>
+        <Screen style={styles.notice}>
+          <Words>{!isOpen ? 'This count has been submitted, so it can no longer be changed here.' : isApprover ? 'You approve this count, so you cannot count it.' : isReadOnly ? 'Your plan has ended, so counting is off.' : 'Counting needs stock permissions.'}</Words>
+          <Button label="Open review" onPress={() => router.replace(`/stock-count/${id}/review` as Href)} />
+        </Screen>
+      </PermissionGate>
+    );
+  }
+
+  const clashes = count?.clashes ?? [];
+  const isBusy = isStarting || !drafts.ready;
   return (
     <PermissionGate permission={['shop:read', 'stock:read']}>
-      <Screen style={styles.screen}>
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message={getApiErrorMessage(query.error, 'Could not load this stock count.')} onRetry={() => query.refetch()} />
-        ) : !stocktake ? (
-          <EmptyState icon="clipboard-outline" message="This stock count was not found." />
-        ) : !isCountable(stocktake.status) || !canCount ? (
-          <View style={styles.notice}>
-            <Muted>
-              {!isCountable(stocktake.status)
-                ? 'This count has been submitted, so it can no longer be changed here.'
-                : stocktake.approvalAssigneeId === user?.id
-                  ? 'You approve this count, so you cannot count it.'
-                  : 'Counting needs stock permissions.'}
-            </Muted>
-            <Button label="Open review" onPress={() => router.replace(`/stock-count/${id}/review` as Href)} />
+      <Screen
+        resetKey={isScanning || unknown.isOpen}
+        footer={
+          count ? (
+            <>
+              {notice ? <Words>{notice}</Words> : null}
+              {unsavedCount > 0 ? <Muted>{`${unsavedCount} typed and not saved yet.`}</Muted> : null}
+              <Button label="Review and submit" onPress={() => void goToReview()} disabled={saving.size > 0 || isBusy} />
+            </>
+          ) : null
+        }
+      >
+        <ListPage
+          list={list}
+          about="this stock count"
+          part={search}
+          windowSize={DRAWN_SCREENS}
+          empty={{ icon: 'clipboard-outline', title: 'Nothing to count', message: 'This count has no products.' }}
+          isFiltered={search !== ''}
+          onShowAll={() => setSearch('')}
+          header={count ? <CountHead count={count} isRecount={isRecount} clashes={clashes} isStarting={isStarting} onLeaveOut={() => void leaveOutClashes()} broughtBack={drafts.restored && drafts.savedAt !== null && !isNothing(typed) ? { savedAt: drafts.savedAt, discard } : null} /> : undefined}
+          renderItem={(item) => (
+            <CountLineCard
+              item={item}
+              shopId={count?.shopId ?? ''}
+              typed={typed.quantities[item.id]}
+              serials={typed.serials[item.id]}
+              usesSerials={usesSerials}
+              isSaving={saving.has(item.id)}
+              problem={problems[item.id]}
+              disabled={isBusy || saving.has(item.id)}
+              onType={(text) => typeIn(item, text)}
+              onSave={() => void saveTyped(item)}
+              onSerials={(serials) => setTyped((now) => ({ ...now, serials: { ...now.serials, [item.id]: serials } }))}
+              onSaveSerials={() => void saveSerials(item, typed.serials[item.id] ?? [])}
+            />
+          )}
+        >
+          <View style={styles.toolbar}>
+            <SearchBar initial={search} placeholder="Find a product in this count…" onSearch={(text) => setSearch(text.trim())} style={styles.search} />
+            <IconButton icon="barcode-outline" accessibilityLabel="Scan items to count" onPress={() => { setSaid(null); setScanning(true); }} />
           </View>
-        ) : (
-          <KeyboardAvoider resetKey={scannerOpen}>
-            <View style={styles.header}>
-              <Text style={styles.title} numberOfLines={1}>{countTitle(stocktake)}</Text>
-              <Badge
-                label={recount ? `${recountLeft} to recount` : `${progress.counted}/${progress.total} counted`}
-                tone={(recount ? recountLeft : progress.uncounted) === 0 ? 'success' : 'warning'}
-              />
-            </View>
-            <Muted>{stocktake.sessionNumber}. Count what is on the shelf: the system quantity stays hidden.</Muted>
-
-            {recount ? (
-              <Card style={styles.card}>
-                <Subtitle>Recount required</Subtitle>
-                {stocktake.rejectionReason ? <Text style={styles.text}>{stocktake.rejectionReason}</Text> : null}
-                <Muted>Count again only the products below. The others keep the figures you gave.</Muted>
-              </Card>
-            ) : null}
-
-            {clashes.length > 0 ? (
-              <Card style={styles.card}>
-                <Subtitle>Being counted elsewhere</Subtitle>
-                <Text style={styles.text}>
-                  {`${clashes.length} product${clashes.length === 1 ? ' is' : 's are'} already in another count (${clashSummary(clashes)}). Leave them out to start counting the rest.`}
-                </Text>
-                <Button label="Leave them out and start" variant="secondary" size="sm" loading={start.isPending} onPress={() => void leaveOutClashes()} />
-              </Card>
-            ) : null}
-
-            <SearchBar placeholder="Find a product in this count…" onSearch={setSearch} />
-            <Button
-              label="Scan barcode"
-              variant="secondary"
-              onPress={() => {
-                setScanStatus(null);
-                setScannerOpen(true);
-              }}
-            />
-            <FlatList
-              style={styles.list}
-              data={visible}
-              keyExtractor={(item) => item.id}
-              keyboardShouldPersistTaps="handled"
-              initialNumToRender={12}
-              windowSize={7}
-              refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-              ListEmptyComponent={<EmptyState message={search.trim() ? 'No product in this count matches.' : 'This count has no products.'} />}
-              renderItem={({ item }) => {
-                const draft = drafts[item.id];
-                const dirty = draft !== undefined;
-                return (
-                  <Card>
-                    <View style={styles.rowHeader}>
-                      <View style={styles.rowText}>
-                        <Text style={styles.code}>{item.productCode}</Text>
-                        <Muted>{item.description}</Muted>
-                      </View>
-                      <Badge label={item.counted ? `Counted ${item.countedQty}` : item.recountRequired ? 'Recount' : 'Not counted'} tone={item.counted ? 'success' : 'warning'} />
-                    </View>
-                    <View style={styles.entry}>
-                      <View style={styles.qty}>
-                        <Input
-                          keyboardType="decimal-pad"
-                          placeholder="Quantity"
-                          value={dirty ? draft : item.counted ? String(item.countedQty) : ''}
-                          onChangeText={(text) => setDrafts((prev) => ({ ...prev, [item.id]: text }))}
-                          accessibilityLabel={`Counted quantity for ${item.productCode}`}
-                        />
-                      </View>
-                      <Button
-                        label="Save"
-                        size="sm"
-                        variant={dirty ? 'primary' : 'secondary'}
-                        loading={savingId === item.id}
-                        onPress={() => onSaveTyped(item)}
-                      />
-                    </View>
-                    {(() => {
-                      // Mobile 3.4: a serial-numbered product names the serials missing or found. The API
-                      // returns its system quantity once the line is counted, so the units to name are known.
-                      const need = serialsOn && item.isSerialised && item.counted ? countSerials(item.expectedQty, item.countedQty) : null;
-                      if (!need) return null;
-                      const value = serialDrafts[item.id] ?? item.serialNumbers;
-                      const changed = serialDrafts[item.id] !== undefined;
-                      return (
-                        <>
-                          <Muted>{need.mode === 'out' ? `Short by ${need.quantity}: which serials are missing?` : `Over by ${need.quantity}: which serials were found?`}</Muted>
-                          <SerialLineButton
-                            label={item.productCode}
-                            quantity={need.quantity}
-                            mode={need.mode}
-                            productId={item.productId}
-                            shopId={stocktake.shopId}
-                            value={value}
-                            onChange={(serials) => setSerialDrafts((prev) => ({ ...prev, [item.id]: serials }))}
-                          />
-                          {changed ? (
-                            <Button
-                              label="Save serials"
-                              size="sm"
-                              loading={countSerialsMutation.isPending}
-                              onPress={async () => {
-                                try {
-                                  await countSerialsMutation.mutateAsync({ stocktakeId: id, itemId: item.id, serialNumbers: value });
-                                  setSerialDrafts((prev) => {
-                                    const next = { ...prev };
-                                    delete next[item.id];
-                                    return next;
-                                  });
-                                } catch (err) {
-                                  Alert.alert('Not saved', getApiErrorMessage(err, 'Could not save the serials.'));
-                                }
-                              }}
-                            />
-                          ) : null}
-                        </>
-                      );
-                    })()}
-                  </Card>
-                );
-              }}
-            />
-            <View style={styles.footer}>
-              <Button label="Review and submit" onPress={() => router.push(`/stock-count/${id}/review` as Href)} />
-            </View>
-          </KeyboardAvoider>
-        )}
-
-        <BarcodeScanner
-          visible={scannerOpen}
-          continuous
-          title="Scan items to count"
-          statusMessage={scanStatus?.message}
-          statusTone={scanStatus?.tone}
-          onClose={() => setScannerOpen(false)}
-          onScanned={async (code) => {
-            await onScanned(code);
-            return false;
-          }}
-        />
+        </ListPage>
       </Screen>
+      <BarcodeScanner visible={isScanning} continuous title="Scan items to count" statusMessage={said?.message} statusTone={said?.tone} onClose={() => setScanning(false)} onScanned={onScanned} />
+      {unknown.sheet}
     </PermissionGate>
   );
 }
 
+/** What is being counted, how far it is, and what there is to know before. */
+function CountHead({ count, isRecount, clashes, isStarting, onLeaveOut, broughtBack }: {
+  count: Stocktake;
+  isRecount: boolean;
+  clashes: CountClash[];
+  isStarting: boolean;
+  onLeaveOut: () => void;
+  broughtBack: { savedAt: number; discard: () => void } | null;
+}) {
+  const { counted, total, uncounted } = countProgress(count);
+  const toRecount = count.items.filter((item) => item.recountRequired && !item.counted).length;
+  const left = isRecount ? toRecount : uncounted;
+  return (
+    <View style={styles.head}>
+      {broughtBack ? <BroughtBack {...broughtBack} /> : null}
+      <Words tone="strong">{`${count.sessionNumber} · ${countTitle(count)}`}</Words>
+      <Statuses statuses={[{ label: isRecount ? `${toRecount} to recount` : `${counted}/${total} counted`, tone: left === 0 ? 'success' : 'warning' }]} />
+      <Muted>Count what is on the shelf: the system quantity stays hidden.</Muted>
+      {isRecount ? (
+        <Section title="Recount required" warning>
+          {count.rejectionReason ? <Words>{count.rejectionReason}</Words> : null}
+          <Words tone="muted">Count again only the products below. The others keep the figures you gave.</Words>
+        </Section>
+      ) : null}
+      {clashes.length > 0 ? (
+        <Section title="Being counted elsewhere" warning>
+          <Words>{`${clashes.length} product${clashes.length === 1 ? ' is' : 's are'} already in another count (${clashSummary(clashes)}). Leave them out to start counting the rest.`}</Words>
+          <Button label="Leave them out and start" variant="secondary" size="sm" loading={isStarting} onPress={onLeaveOut} />
+        </Section>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
   notice: { gap: spacing.md },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
-  title: { flex: 1, fontSize: typography.size.lg, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  card: { gap: spacing.sm, marginTop: spacing.sm },
-  text: { color: colors.text, fontSize: typography.size.base, lineHeight: 20 },
-  list: { flex: 1, marginTop: spacing.sm },
-  rowHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-  rowText: { flex: 1 },
-  code: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  entry: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm },
-  qty: { flex: 1 },
-  footer: { paddingVertical: spacing.sm },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
+  search: { flex: 1, marginBottom: 0 },
+  head: { gap: spacing.sm, marginBottom: spacing.sm },
 });

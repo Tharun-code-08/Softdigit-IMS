@@ -1,16 +1,13 @@
 import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppModal } from '@/components/AppModal';
 import { Button, Input, Muted } from '@/components/ui';
 import { PHOTO_WORDS } from '@/lib/assistant-words';
-import { MAX_PHOTOS, PHOTO_NOTE_MAX, usablePhoto, type LocalPhoto } from '@/lib/chat-photos';
-import { clearPhotoTags, PHOTO_NOT_CLEARED } from '@/lib/photo-tags';
+import { MAX_PHOTOS, PHOTO_NOTE_MAX, type LocalPhoto } from '@/lib/chat-photos';
+import { pickPhotos, type PhotoSource } from '@/lib/pick-photos';
 import { colors, radius, spacing, typography } from '@/theme';
-
-const OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, exif: false };
 
 /**
  * Picks the pages of one paper, from the camera or the gallery, with an optional note. What is chosen is kept until it
@@ -25,39 +22,14 @@ export function PhotoSheet({ visible, onClose, onSend }: { visible: boolean; onC
   const [adding, setAdding] = useState(false);
   const full = photos.length >= MAX_PHOTOS;
 
-  async function add(source: 'camera' | 'gallery') {
+  async function add(source: PhotoSource) {
     setProblem(null);
     // From the start: the picker is gone from the screen before it has handed its photos over.
     setAdding(true);
-    try {
-      const permission = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        setProblem(source === 'camera' ? PHOTO_WORDS.cameraDenied : PHOTO_WORDS.galleryDenied);
-        return;
-      }
-      const result =
-        source === 'camera'
-          ? await ImagePicker.launchCameraAsync(OPTIONS)
-          : await ImagePicker.launchImageLibraryAsync({ ...OPTIONS, allowsMultipleSelection: true, selectionLimit: MAX_PHOTOS - photos.length });
-      if (result.canceled) return;
-      const picked: LocalPhoto[] = [];
-      for (const asset of result.assets) {
-        const checked = usablePhoto(asset);
-        if ('problem' in checked) {
-          setProblem(checked.problem);
-          continue;
-        }
-        // One at a time, to hold only one in memory.
-        const cleared = await clearPhotoTags(checked.photo.uri, checked.photo.name);
-        if (cleared) picked.push({ ...checked.photo, ...cleared });
-        else setProblem(PHOTO_NOT_CLEARED);
-      }
-      setPhotos((held) => [...held, ...picked].slice(0, MAX_PHOTOS));
-    } catch {
-      setProblem(PHOTO_WORDS.pickFailed);
-    } finally {
-      setAdding(false);
-    }
+    const picked = await pickPhotos(source, { most: MAX_PHOTOS - photos.length });
+    setAdding(false);
+    setProblem(picked.problem);
+    setPhotos((held) => [...held, ...picked.photos].slice(0, MAX_PHOTOS));
   }
 
   function send() {

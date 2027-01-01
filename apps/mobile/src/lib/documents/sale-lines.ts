@@ -24,7 +24,18 @@ export type SaleLineDraft = {
   fromInvoice?: boolean;
   /** The product's usual selling price, sent when no price is typed on a document that needs one (an order). */
   defaultPrice?: string;
+  /** What a pricing rule gives away: it has no price. */
+  isFree?: boolean;
+  /** A saved line that was entered in another unit than the one the product is kept in, such as 2 BOX at 600. */
+  isOtherUnit?: boolean;
+  /** The GST of a saved line, which goes back as it was. Without it the server takes that of the product. */
+  taxes?: LineTaxes;
+  /** How many decimals the saved quantity has, where that is more than can be typed elsewhere. */
+  decimals?: number;
 };
+
+/** As percentages, and the cess of one unit in money. */
+export type LineTaxes = { cgstRate: number; sgstRate: number; igstRate: number; cessRate: number; cessPerUnit: number };
 
 export type SaleItem = {
   productId?: string;
@@ -49,6 +60,13 @@ const decimal = (value: string): number | null => {
   return Number(text);
 };
 
+const USUAL_DECIMALS = 3;
+/** By a hair, as 2.01 times 1000 is not quite 2010 for a computer. */
+function hasTooManyDecimals(quantity: number, { decimals = USUAL_DECIMALS }: SaleLineDraft): boolean {
+  const moved = quantity * 10 ** decimals;
+  return Math.abs(moved - Math.round(moved)) > 1e-6;
+}
+
 /** The items to send, or the first problem to fix (in plain words, naming the line). */
 export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem: null } | { items: null; problem: string } {
   if (lines.length === 0) return { items: null, problem: 'Add at least one line.' };
@@ -57,7 +75,7 @@ export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem:
     const at = `Line ${index + 1} (${line.label || 'no description'})`;
     const quantity = decimal(line.quantity);
     if (quantity === null || !Number.isFinite(quantity) || quantity <= 0) return { items: null, problem: `${at}: enter a quantity greater than 0.` };
-    if (Math.round(quantity * 1000) !== quantity * 1000) return { items: null, problem: `${at}: use at most 3 decimals in the quantity.` };
+    if (hasTooManyDecimals(quantity, line)) return { items: null, problem: `${at}: use at most ${line.decimals ?? USUAL_DECIMALS} decimals in the quantity.` };
     const price = decimal(line.unitPrice);
     if (price !== null && !Number.isFinite(price)) return { items: null, problem: `${at}: enter the price as a number.` };
     const discount = decimal(line.discount);
@@ -97,7 +115,7 @@ export function lineProblems(lines: readonly SaleLineDraft[], { needsPrice = fal
     const isFree = !line.productId;
     const found: [string, string | false][] = [
       ['description', isFree && !line.label.trim() && 'Say what it is for'],
-      ['quantity', quantity === null || !Number.isFinite(quantity) || quantity <= 0 ? 'Enter a quantity greater than 0' : Math.round(quantity * 1000) !== quantity * 1000 && 'Use at most 3 decimals'],
+      ['quantity', quantity === null || !Number.isFinite(quantity) || quantity <= 0 ? 'Enter a quantity greater than 0' : hasTooManyDecimals(quantity, line) && `Use at most ${line.decimals ?? USUAL_DECIMALS} decimals`],
       ['unitPrice', price === null ? (isFree || (needsPrice && line.defaultPrice === undefined)) && 'Enter the price' : !Number.isFinite(price) && 'Enter the price as a number'],
       ['discountAmount', discount !== null && !Number.isFinite(discount) && 'Enter the discount as a number'],
       ['gstRate', isFree && (rate === null || !Number.isFinite(rate)) && 'Choose the GST rate'],
@@ -106,7 +124,10 @@ export function lineProblems(lines: readonly SaleLineDraft[], { needsPrice = fal
   }));
 }
 
-/** Adds a product, or one more of it when it is already on the document. */
+/**
+ * Adds a product, or one more of it when it is already on the document. A line that is given away, or that counts in another unit,
+ * is not one more of it.
+ */
 export function addProductLine(
   lines: SaleLineDraft[],
   product: { id: string; productCode: string; description: string; uom: string; sellingPrice?: number | null; purchasePrice?: number | null },
@@ -114,7 +135,7 @@ export function addProductLine(
   priceKind: 'selling' | 'purchase' = 'selling',
 ): SaleLineDraft[] {
   const usual = priceKind === 'purchase' ? product.purchasePrice : product.sellingPrice;
-  const existing = lines.find((l) => l.productId === product.id);
+  const existing = lines.find((l) => l.productId === product.id && !l.isFree && !l.isOtherUnit);
   if (existing) {
     return lines.map((l) => {
       if (l !== existing) return l;
@@ -160,20 +181,26 @@ export function lineFromInvoice(line: InvoiceLine): SaleLineDraft {
   };
 }
 
+/** A line of an order as it is sent. */
+export type OrderItem = { productId: string; quantity: number; unitPrice: number; uom?: string; discountAmount?: number; isFree?: boolean } & Partial<LineTaxes>;
+
 /**
  * Lines of a sales order or quotation: products only, each with a price (typed, else the product's usual price; the
- * server's pricing rules may still set it). GST is left to the server.
+ * server's pricing rules may still set it). GST is left to the server, but for a line that was saved with its own.
  */
-export function orderItems(lines: SaleLineDraft[]): { items: { productId: string; quantity: number; unitPrice: number; uom?: string; discountAmount?: number }[]; problem: null } | { items: null; problem: string } {
+export function orderItems(lines: SaleLineDraft[]): { items: OrderItem[]; problem: null } | { items: null; problem: string } {
   const checked = saleItems(lines);
   if (!checked.items) return checked;
-  const items = [];
+  const items: OrderItem[] = [];
   for (const [index, item] of checked.items.entries()) {
     const line = lines[index];
     if (!item.productId) return { items: null, problem: `Line ${index + 1}: pick a product.` };
-    const price = item.unitPrice ?? (line.defaultPrice !== undefined ? Number(line.defaultPrice) : null);
+    const price = line.isFree ? 0 : (item.unitPrice ?? (line.defaultPrice !== undefined ? Number(line.defaultPrice) : null));
     if (price === null || !Number.isFinite(price)) return { items: null, problem: `${line.label}: enter the price.` };
-    items.push({ productId: item.productId, quantity: item.quantity, unitPrice: price, ...(item.uom ? { uom: item.uom } : {}), ...(item.discountAmount ? { discountAmount: item.discountAmount } : {}) });
+    items.push({
+      productId: item.productId, quantity: item.quantity, unitPrice: price, ...(item.uom ? { uom: item.uom } : {}), ...(item.discountAmount ? { discountAmount: item.discountAmount } : {}),
+      ...(line.isFree ? { isFree: true } : {}), ...line.taxes,
+    });
   }
   return { items, problem: null };
 }

@@ -1,16 +1,6 @@
-import { Stack } from 'expo-router';
-import { colors } from '@/theme';
-import { sectionRootOptions } from '@/components/HeaderButtons';
+import { sectionLayout } from '@/components/kit/section-layout';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
-/** Credit notes (mobile 2.4, Q2): part of customer bills (the invoices module). */
-export default function CreditNotesLayout() {
-  return (
-    <Stack screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }}>
-      <Stack.Screen name="index" options={{ ...sectionRootOptions, title: 'Credit notes' }} />
-      <Stack.Screen name="[id]" options={{ title: 'Credit note' }} />
-      <Stack.Screen name="new" options={{ title: 'Give credit' }} />
-    </Stack>
-  );
-}
+/** Credit notes: part of customer bills (the invoices module). */
+export default sectionLayout({ index: 'Credit notes', id: 'Credit note', new: 'Give credit' });

@@ -5,6 +5,8 @@
  * works out every total; the phone checks only what it can see. Pure rules, tested in
  * payment-form.test.ts.
  */
+import type { FieldErrors } from '@/lib/errors';
+
 export type PaymentSide = 'customer' | 'supplier';
 
 export type PaymentForm = {
@@ -14,8 +16,6 @@ export type PaymentForm = {
   reference: string;
   remarks: string;
 };
-
-export type PaymentProblems = Partial<Record<keyof PaymentForm, string>>;
 
 export const QUICK_METHODS = ['Cash', 'UPI', 'Bank transfer', 'Cheque'];
 
@@ -39,11 +39,6 @@ export function accountText(method: string, modes: readonly { name: string; acco
   return account ? `Account: ${account.code} ${account.name}` : null;
 }
 
-/** Nothing typed beyond what the form starts with: no draft is kept. */
-export function isUntouched(form: PaymentForm, start: Pick<PaymentForm, 'amount' | 'date'>): boolean {
-  return form.amount === start.amount && form.date === start.date && !form.method && !form.reference.trim() && !form.remarks.trim();
-}
-
 /** The amount as a number, or null when it isn't a plain money amount (up to two decimals). */
 export function parseAmount(raw: string): number | null {
   const text = raw.replace(/,/g, '').trim();
@@ -56,13 +51,13 @@ export function parseAmount(raw: string): number | null {
  * What is wrong with the form, by field, in plain words. `balance` is what the server says is open on
  * the bill; the server checks again when it records the payment.
  */
-export function paymentProblems(form: PaymentForm, balance: number, today: string): PaymentProblems {
-  const problems: PaymentProblems = {};
+export function paymentProblems(form: PaymentForm, balance: number, today: string): FieldErrors {
+  const problems: FieldErrors = {};
   const amount = parseAmount(form.amount);
   if (amount === null) problems.amount = 'Enter the amount, like 1500 or 1500.50.';
   else if (amount <= 0) problems.amount = 'The amount must be more than zero.';
   else if (amount > balance + 0.004) problems.amount = `That is more than is open on this bill (${balance.toFixed(2)}).`;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) problems.date = 'Enter the date as YYYY-MM-DD.';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) problems.date = 'Choose a date.';
   else if (form.date > today) problems.date = 'The date can’t be in the future.';
   if (!form.method.trim()) problems.method = 'Choose how it was paid.';
   if (form.reference.length > 100) problems.reference = 'Keep the reference under 100 characters.';
@@ -70,29 +65,8 @@ export function paymentProblems(form: PaymentForm, balance: number, today: strin
   return problems;
 }
 
-/** The first thing wrong with the form, or null. */
-export function paymentProblem(form: PaymentForm, balance: number, today: string): string | null {
-  return Object.values(paymentProblems(form, balance, today))[0] ?? null;
-}
-
-/** The server's field names that the form shows under its own fields. */
-const SERVER_FIELDS: Record<string, keyof PaymentForm> = {
-  amount: 'amount',
-  method: 'method',
-  reference: 'reference',
-  remarks: 'remarks',
-  receiptDate: 'date',
-  paymentDate: 'date',
-};
-
-export function paymentFieldProblems(fields: Record<string, string>): PaymentProblems {
-  const problems: PaymentProblems = {};
-  for (const [path, message] of Object.entries(fields)) {
-    const field = SERVER_FIELDS[path];
-    if (field) problems[field] = message;
-  }
-  return problems;
-}
+/** What the server calls something else, for the marks of the form. */
+export const PAYMENT_NAMES = { receiptDate: 'date', paymentDate: 'date' };
 
 /** What the server takes for each kind of payment; the save's key is added when it is sent. */
 export function paymentBody(side: PaymentSide, documentId: string, form: PaymentForm): Record<string, unknown> {
@@ -121,16 +95,10 @@ export function formFromBody(body: Record<string, unknown>): PaymentForm {
 
 export const paymentPath = (side: PaymentSide) => (side === 'customer' ? '/payments' : '/supplier-payments');
 
-/** The recorded payment's PDF: the customer's receipt, or the supplier payment voucher. */
-export function paymentPdfUrl(side: PaymentSide, paymentId: string): string | null {
-  if (!/^[A-Za-z0-9-]{1,64}$/.test(paymentId)) return null;
-  return `/documents/${side === 'customer' ? 'payment' : 'supplier-payment'}/${paymentId}/pdf`;
-}
-
-/** The number the server gave the payment (receipts and supplier payments name it differently). */
-export function paymentNumber(saved: Record<string, unknown> | null | undefined): string {
-  const value = saved?.receiptNumber ?? saved?.paymentNumber ?? saved?.number;
-  return typeof value === 'string' && value ? value : 'Payment';
+/** What is said once it is saved. Sending it again after a lost answer gives back the payment of the first time. Null: it was found by asking. */
+export function recordedText(saved: { number: string; reversedAt: string | null } | null): string {
+  if (!saved) return 'The payment you sent before was saved';
+  return saved.reversedAt ? `${saved.number} was recorded before, and has been reversed since` : `${saved.number} recorded`;
 }
 
 /**

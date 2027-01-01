@@ -1,5 +1,6 @@
 ﻿import { NotFoundException } from '@nestjs/common';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { shopToday } from '../../utils/tenant-today';
 import {
   documentPdfFilename,
   formatDocumentCurrency,
@@ -35,11 +36,13 @@ export async function buildSupplierPaymentPdfViewModel(
   const billTotal = Number(bill.totalValue);
   // Paid total as of this payment (it and every earlier one), not today's
   // running total, so a reprint shows what was true when it was issued.
+  // Reversed payments count for nothing, this one among them.
   const paidUpTo = await prisma.supplierPayment.aggregate({
     where: { supplierBillId: bill.id, createdAt: { lte: payment.createdAt }, reversedAt: null },
     _sum: { amount: true },
   });
-  const paidAfter = Number(paidUpTo._sum.amount ?? payment.amount);
+  const reversedOn = payment.reversedAt ? formatDocumentDate(await shopToday(prisma, payment.shopId, payment.reversedAt)) : null;
+  const paidAfter = Number(paidUpTo._sum.amount ?? (reversedOn ? 0 : payment.amount));
   const amount = Number(payment.amount);
   const balance = Math.max(billTotal - paidAfter, 0);
   const paymentType = balance <= 0 ? 'Full' : 'Partial';
@@ -47,16 +50,16 @@ export async function buildSupplierPaymentPdfViewModel(
   const metaRows = [
     { label: 'Supplier Bill', value: bill.billNumber },
     { label: 'Payment Date', value: formatDocumentDate(payment.paymentDate) },
-    { label: 'Payment Type', value: paymentType },
+    reversedOn ? { label: 'Status', value: `REVERSED on ${reversedOn}` } : { label: 'Payment Type', value: paymentType },
     ...(payment.method ? [{ label: 'Method', value: payment.method }] : []),
     ...(payment.reference ? [{ label: 'Reference', value: payment.reference }] : []),
     { label: 'Bill Total', value: formatDocumentCurrency(billTotal) },
-    { label: 'Amount Paid', value: formatDocumentCurrency(amount) },
+    { label: reversedOn ? 'Amount Reversed' : 'Amount Paid', value: formatDocumentCurrency(amount) },
     { label: 'Balance Due', value: formatDocumentCurrency(balance) },
   ];
 
   return {
-    documentTitle: 'SUPPLIER PAYMENT',
+    documentTitle: reversedOn ? 'REVERSED SUPPLIER PAYMENT' : 'SUPPLIER PAYMENT',
     documentNumber: payment.paymentNumber,
     documentDate: formatDocumentDate(payment.paymentDate),
     companyName: ctx.companyName,
@@ -78,7 +81,7 @@ export async function buildSupplierPaymentPdfViewModel(
     extraColumnHeader: '',
     padRowCount: 7,
     totals: [
-      { label: 'Amount Paid', value: formatDocumentCurrency(amount), bold: true },
+      { label: reversedOn ? 'Amount Reversed' : 'Amount Paid', value: formatDocumentCurrency(amount), bold: true },
       { label: 'Balance on Bill', value: formatDocumentCurrency(balance), bold: true },
     ],
     notes: payment.remarks ?? undefined,

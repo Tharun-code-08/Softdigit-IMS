@@ -1,11 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { unwrapData } from '@/lib/envelope';
-import { invoiceKeys } from '@/lib/query-keys';
-import type { SaleItem } from '@/lib/documents/sale-lines';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
-
-export type InvoiceBody = { shopId: string; customerId: string; invoiceDate: string; items: SaleItem[] };
+import type { BillBody } from '@/lib/documents/bill-form';
+import { unwrapData } from '@/lib/envelope';
+import { dashboardKeys, invoiceKeys, soKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 /** POST /invoices/preview (mobile 2.4, A14): the invoice as the server would save it. */
 export type InvoicePreview = {
@@ -14,22 +14,21 @@ export type InvoicePreview = {
   placeOfSupply: string | null;
   pricesIncludeTax: boolean;
   currency: string | null;
+  /** By its payment terms. Not from an older server. */
+  dueDate?: string | null;
   /** Set when saving would take the customer over their credit limit (the server then refuses it). */
   creditLimitWarning: string | null;
 };
 
+export type SavedInvoice = { id: string; invoiceNumber: string };
+
 /** Saves the invoice; the key makes a retry return the invoice it already made. */
-export function useCreateInvoice() {
+export const postInvoice = async (body: BillBody, key: string): Promise<SavedInvoice> => unwrapData<SavedInvoice>((await api.post('/invoices', body, { headers: idempotencyHeaders(key) })).data);
+
+/** After a bill was made or voided: the lists, the figures that count what is owed, and what it was made of. The page of the bill reads itself. */
+export function useRefreshInvoices(): () => void {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: InvoiceBody }) =>
-      unwrapData<{ id: string; invoiceNumber: string; totalValue: string | number }>(
-        (await api.post('/invoices', body, { headers: { 'x-idempotency-key': key } })).data,
-      ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
-      void queryClient.invalidateQueries({ queryKey: ['finance-overview'] });
-      void queryClient.invalidateQueries({ queryKey: ['party-finance'] });
-    },
-  });
+  return useCallback(() => {
+    for (const queryKey of [invoiceKeys.lists(), ['finance-overview'], ['party-finance'], ['statement'], dashboardKeys.all, soKeys.all, ['delivery-notes']]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

@@ -24,7 +24,7 @@ export const CUSTOMER_RETURN_ACTIONS: readonly RecordAction<CustomerReturnFacts,
       stands: inState('POSTED'),
     },
   },
-  // Its window has a key of its own (components/HandBackForm).
+  // Its window has a save of its own (hooks/use-hand-back).
   { id: 'hand-back', label: 'Hand money back', icon: 'cash-outline', when: ({ status, canHandBack }) => canOfferHandBack(status, canHandBack), may: needs('shop:write') },
   {
     id: 'cancel',

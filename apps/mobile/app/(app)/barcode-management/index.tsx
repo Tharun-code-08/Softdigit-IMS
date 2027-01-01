@@ -1,129 +1,73 @@
 import { useState } from 'react';
-import { View, StyleSheet, Alert, Pressable } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { FoldedRow, ListPage } from '@/components/kit/ListPage';
 import { PermissionGate } from '@/components/PermissionGate';
-import { PagedList } from '@/components/PagedList';
-import { SearchBar } from '@/components/SearchBar';
-import { useDeleteBarcode } from '@/hooks/use-barcodes';
-import { usePagedList } from '@/hooks/use-paged-list';
-import { Screen, ListRow, Badge, colors } from '@/components/ui';
-import { spacing } from '@/theme';
 import { showToast } from '@/components/Toast';
-import { confirmAlert } from '@/components/ConfirmSheet';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { Button, Screen } from '@/components/ui';
+import { refreshBarcodes, removeBarcode, useBarcodeList, type BarcodeRow } from '@/hooks/use-barcodes';
+import { useListAddress } from '@/hooks/use-list-address';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { barcodeKind } from '@/lib/barcode-words';
+import { describeError } from '@/lib/errors';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
-type BarcodeRow = {
-  id: string;
-  barcode: string;
-  barcodeType: string;
-  isPrimary: boolean;
-  product: { productCode: string; description: string };
-  supplier?: { supplierName: string } | null;
-};
-
+/** Every barcode of the company with its product. They are added on the page of the product. */
 export default function BarcodeManagementScreen() {
-  const [search, setSearch] = useState('');
-  // Removing a link needs the right to change products.
-  const canRemove = hasPermission(useAuthStore((s) => s.user), 'product:write');
-  const term = search.trim();
-  const list = usePagedList<BarcodeRow>({
-    queryKey: ['barcodes', 'list', term, 'pages'],
-    path: '/barcodes',
-    params: { search: term || undefined },
-    pageSize: 50,
-    map: (raw) => raw as BarcodeRow,
-    rowId: (row) => row.id,
-  });
+  const user = useAuthStore((s) => s.user);
+  const isReadOnly = useReadOnlyPlan();
+  // Removing one needs the right to change products.
+  const canRemove = !isReadOnly && hasPermission(user, 'product:write');
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
+  const list = useBarcodeList(asked.search);
+  const [removing, setRemoving] = useState<string | null>(null);
 
-  const deleteBarcode = useDeleteBarcode();
-
-  const confirmDelete = (item: BarcodeRow) => {
-    confirmAlert(
-      'Delete barcode mapping',
-      `Are you sure you want to delete the barcode ${item.barcode} mapped to ${item.product.description}?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteBarcode.mutateAsync(item.id);
-              showToast('Barcode removed');
-              list.refresh();
-            } catch (err) {
-              Alert.alert('Not deleted', getApiErrorMessage(err, 'Failed to delete barcode mapping.'));
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  const renderItem = (item: BarcodeRow) => {
-    const subtitle = [
-      `${item.product.productCode} — ${item.product.description}`,
-      item.supplier?.supplierName ? `Supplier: ${item.supplier.supplierName}` : null
-    ].filter(Boolean).join('\n');
-
-    const rightElement = (
-      <View style={styles.rightContainer}>
-        {item.isPrimary && (
-          <Ionicons name="star" size={16} color={colors.warning} style={{ marginRight: spacing.sm }} />
-        )}
-        <Badge label={item.barcodeType} tone={item.barcodeType === 'INTERNAL' ? 'default' : 'primary'} />
-        {canRemove ? (
-          <Pressable
-            onPress={() => confirmDelete(item)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`Delete barcode ${item.barcode}`}
-            style={styles.deleteBtn}
-            disabled={deleteBarcode.isPending}
-          >
-            <Ionicons name="trash-outline" size={20} color={colors.danger} />
-          </Pressable>
-        ) : null}
-      </View>
-    );
-
-    return (
-      <ListRow
-        title={item.barcode}
-        subtitle={subtitle}
-        right={rightElement}
-      />
-    );
-  };
+  async function remove({ id, barcode, product }: BarcodeRow): Promise<void> {
+    const isSure = await confirmAction({ title: `Remove barcode ${barcode}?`, message: `A scan of it then no longer finds ${product.description}.`, confirmLabel: 'Remove', tone: 'danger', icon: 'trash-outline' });
+    if (!isSure) return;
+    setRemoving(id);
+    try {
+      await removeBarcode(id);
+      showToast('Barcode removed');
+    } catch (error) {
+      const { status, message } = describeError(error);
+      // It is gone already, such as after an answer that got lost.
+      if (status === 404) showToast('Barcode removed');
+      else showToast(message, 'error', 4000);
+    } finally {
+      setRemoving(null);
+      void refreshBarcodes();
+    }
+  }
 
   return (
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
-        <SearchBar placeholder="Search barcode or product..." onSearch={setSearch} />
-        <PagedList
+        <ListPage
           list={list}
-          failedMessage="Could not load the barcode registry."
-          empty={{ message: term ? 'No matching barcodes found.' : 'No registered barcodes.', icon: 'barcode-outline' }}
-          renderItem={renderItem}
-          contentContainerStyle={styles.listContent}
+          about="the barcodes"
+          part={JSON.stringify(asked)}
+          search={{ value: asked.search, placeholder: 'Search barcode or product…', onSearch: (search) => change({ search }) }}
+          empty={{ icon: 'barcode-outline', title: 'No registered barcodes', message: 'Barcodes are added on the page of a product, or when a scan finds none.' }}
+          isFiltered={isFiltered}
+          onShowAll={showAll}
+          renderItem={(row) => (
+            <FoldedRow
+              title={row.barcode}
+              text={`${row.product.productCode} · ${row.product.description}`}
+              statuses={[...(row.isPrimary ? [{ label: 'Main', tone: 'primary' as const }] : []), { label: barcodeKind(row.barcodeType), tone: 'default' as const }]}
+              facts={row.supplier ? [{ label: 'Supplier', value: row.supplier.supplierName }] : []}
+              open={{ label: 'Open the product', onPress: () => router.push(`/products/${row.product.id}` as Href) }}
+            >
+              {canRemove ? <Button label="Remove" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Remove barcode ${row.barcode}`} onPress={() => void remove(row)} loading={removing === row.id} disabled={removing !== null} /> : null}
+            </FoldedRow>
+          )}
         />
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-  listContent: { paddingBottom: spacing.lg },
-  rightContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  deleteBtn: {
-    padding: spacing.xs,
-    marginLeft: spacing.sm,
-  },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

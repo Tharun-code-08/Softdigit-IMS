@@ -43,8 +43,8 @@ const ROWS = {
 export type HandOverKind = keyof typeof ROWS;
 export const HAND_OVER: Readonly<Record<HandOverKind, Row>> = ROWS;
 
-/** A PDF of the server. `version`: it is made anew once the record is another one. */
-export type Paper = { url: string; filename: string; version: string };
+/** A PDF of the server. `version`: it is made anew once the record is another one. `shopId`: for a document that the server finds only in its own shop. */
+export type Paper = { url: string; filename: string; version: string; shopId?: string };
 export type GivenDocument = {
   id: string;
   number: string;

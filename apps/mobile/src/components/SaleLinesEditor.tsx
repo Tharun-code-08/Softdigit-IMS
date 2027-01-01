@@ -4,14 +4,22 @@ import { ChoiceChips } from '@/components/ShopChips';
 import { LineHeader } from '@/components/LineHeader';
 import { ProductPicker } from '@/components/ProductPicker';
 import { Button, Card, Input, Muted, Subtitle } from '@/components/ui';
+import { useGstRates } from '@/hooks/use-catalogue';
 import { useUndo } from '@/hooks/use-undo';
-import { addProductLine, freeLine, GST_RATES, type SaleLineDraft } from '@/lib/documents/sale-lines';
+import { addProductLine, freeLine, type SaleLineDraft } from '@/lib/documents/sale-lines';
 import type { FieldErrors } from '@/lib/errors';
 import { putBack, withoutLine } from '@/lib/kit/lines';
 import { colors, spacing } from '@/theme';
 
 /** A field keeps this much room, times the size of the text: with large text they stand below each other. */
 const FIELD_WIDTH = 90;
+
+/** Where the GST of a line with a product comes from. */
+function gstWords({ fromInvoice, gstRate, isFree, taxes }: SaleLineDraft): string {
+  if (fromInvoice) return `GST ${gstRate}% as on the invoice.`;
+  const gst = taxes ? `GST ${Number((taxes.cgstRate + taxes.sgstRate + taxes.igstRate).toFixed(4))}% as it was saved.` : 'GST as set for this product.';
+  return isFree ? `A free line a pricing rule gives. ${gst}` : gst;
+}
 
 /**
  * The lines of an invoice or credit note: products found by search, or lines without a product (a service, a
@@ -92,13 +100,13 @@ export function SaleLinesEditor({
                   keyboardType="decimal-pad"
                   value={line.unitPrice}
                   error={wrong.unitPrice}
-                  editable={editable}
+                  editable={editable && !line.isFree}
                   placeholder={line.productId ? (rates?.[line.key] !== undefined ? String(rates[line.key]) : (line.defaultPrice ?? 'Usual price')) : ''}
                   onChangeText={(unitPrice) => update(line.key, { unitPrice })}
                   accessibilityLabel={`Price for ${line.label || 'line'}`}
                 />
               </View>
-              {discounts ? (
+              {discounts && !line.isFree ? (
                 <View style={[styles.field, basis]}>
                   <Input
                     label="Discount"
@@ -113,20 +121,10 @@ export function SaleLinesEditor({
                 </View>
               ) : null}
             </View>
-            {line.productId ? (
-              <Muted>{line.fromInvoice ? `GST ${line.gstRate}% as on the invoice.` : 'GST as set for this product.'}</Muted>
-            ) : line.fromInvoice ? (
-              <Muted>{`GST ${line.gstRate}% as on the invoice.`}</Muted>
+            {line.productId || line.fromInvoice ? (
+              <Muted>{gstWords(line)}</Muted>
             ) : (
-              <>
-                <Muted>GST rate</Muted>
-                <ChoiceChips
-                  options={GST_RATES.map((rate) => ({ value: rate, label: `${rate}%` }))}
-                  value={line.gstRate as (typeof GST_RATES)[number] | ''}
-                  onChange={(gstRate) => update(line.key, { gstRate })}
-                  disabled={!editable}
-                />
-              </>
+              <GstRate value={line.gstRate} onChange={(gstRate) => update(line.key, { gstRate })} disabled={!editable} />
             )}
             {gst ? <Muted style={styles.wrong}>{gst}</Muted> : null}
           </Card>
@@ -144,6 +142,17 @@ export function SaleLinesEditor({
         </>
       ) : null}
     </View>
+  );
+}
+
+/** For a line without a product: every rate that the server takes. */
+function GstRate({ value, onChange, disabled }: { value: string; onChange: (rate: string) => void; disabled: boolean }) {
+  const rates = useGstRates();
+  return (
+    <>
+      <Muted>GST rate</Muted>
+      <ChoiceChips options={rates.map((rate) => ({ value: rate, label: `${rate}%` }))} value={value} onChange={onChange} disabled={disabled} />
+    </>
   );
 }
 

@@ -1,11 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { unwrapData } from '@/lib/envelope';
-import { soKeys } from '@/lib/query-keys';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { useServerCan } from '@/hooks/use-server-can';
 import { whatsAppKeys } from '@/hooks/use-whatsapp';
+import { savedParts, type QuotePatch, type SavedLine } from '@/lib/documents/edit-draft';
+import type { QuoteBody } from '@/lib/documents/quote-form';
+import { unwrapData } from '@/lib/envelope';
+import { dashboardKeys, quoteKeys, soKeys } from '@/lib/query-keys';
 import type { QuoteSendBy } from '@/lib/quotation-actions';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 export type QuotationStatus = 'DRAFT' | 'SENT' | 'ACCEPTED' | 'USER_REQUESTED' | 'CANCELLED' | 'CONVERTED';
+export type QuotationItem = SavedLine & { uom: string; lineValue: number };
 
 export type Quotation = {
   id: string;
@@ -13,84 +20,108 @@ export type Quotation = {
   quoteDate: string;
   validUntil: string | null;
   status: QuotationStatus;
-  totalValue: string | number;
+  totalValue: number;
   remarks: string | null;
   shopId: string;
+  /** The order that was made of it. */
   salesOrderId: string | null;
-  customer: { id: string; customerName: string; email?: string | null } | null;
+  customer: { id: string; customerCode?: string; customerName: string; email?: string | null } | null;
+  items: QuotationItem[];
+  updatedAt?: string;
+  /** What the customer wants to pay, and what they wrote to it. */
+  customerRequestedTotal: number | null;
+  customerRequestNote: string | null;
   /** One quote only: how it can reach the customer. */
   sendBy?: QuoteSendBy;
-  items?: { id: string; quantity: string | number; uom: string; unitPrice: string | number; lineValue: string | number; product?: { productCode: string; description: string } | null }[];
 };
 
-export const quoteKeys = {
-  all: ['sales-quotations'] as const,
-  list: () => [...quoteKeys.all, 'list'] as const,
-  detail: (id: string) => [...quoteKeys.all, 'detail', id] as const,
+const text = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+const amount = (value: unknown): number => {
+  const number = Number(value ?? 0);
+  return Number.isFinite(number) ? number : 0;
 };
 
-export function useQuotations() {
-  return useQuery({
-    queryKey: quoteKeys.list(),
-    queryFn: async () => {
-      const rows = unwrapData<Quotation[]>((await api.get('/sales-quotations')).data);
-      return Array.isArray(rows) ? rows : [];
-    },
+function normalizeItem(raw: Record<string, unknown>): QuotationItem {
+  return {
+    id: String(raw.id ?? ''),
+    productId: String(raw.productId ?? ''),
+    quantity: amount(raw.quantity),
+    uom: String(raw.uom ?? ''),
+    unitPrice: amount(raw.unitPrice),
+    lineValue: amount(raw.lineValue),
+    product: (raw.product as QuotationItem['product']) ?? null,
+    ...savedParts(raw),
+  };
+}
+
+export function normalizeQuotation(raw: unknown): Quotation {
+  const quote = raw as Record<string, unknown>;
+  return {
+    id: String(quote.id ?? ''),
+    quoteNumber: String(quote.quoteNumber ?? ''),
+    quoteDate: String(quote.quoteDate ?? ''),
+    validUntil: text(quote.validUntil),
+    status: (quote.status as QuotationStatus) ?? 'DRAFT',
+    totalValue: amount(quote.totalValue),
+    remarks: text(quote.remarks),
+    shopId: String(quote.shopId ?? ''),
+    salesOrderId: text(quote.salesOrderId),
+    customer: (quote.customer as Quotation['customer']) ?? null,
+    items: Array.isArray(quote.items) ? (quote.items as Record<string, unknown>[]).map(normalizeItem) : [],
+    updatedAt: text(quote.updatedAt) ?? undefined,
+    customerRequestedTotal: quote.customerRequestedTotal == null ? null : amount(quote.customerRequestedTotal),
+    customerRequestNote: text(quote.customerRequestNote),
+    sendBy: quote.sendBy as QuoteSendBy | undefined,
+  };
+}
+
+/** The list of quotes. An older server sends its newest ones all at once, and knows neither a search nor a shop there. */
+export function useQuotationList({ shopId, search }: { shopId?: string; search?: string }) {
+  const paged = useServerCan('document-search');
+  const pagedParams = { shop_id: shopId, search };
+  return usePagedList<Quotation>({
+    queryKey: [...quoteKeys.list(paged ? pagedParams : {}), 'pages'],
+    path: '/sales-quotations',
+    pagedParams,
+    paged,
+    sizeParam: 'take',
+    map: normalizeQuotation,
+    rowId: (quote) => quote.id,
   });
 }
 
-export function useQuotation(id: string) {
+/** One quote as it is now. */
+export const readQuotation = async (id: string): Promise<Quotation> => normalizeQuotation(unwrapData((await api.get(`/sales-quotations/${id}`)).data));
+
+/** `isAnew`: read from the server when the page opens, whatever the phone has of it: for a form that changes it. */
+export function useQuotation(id: string, { isAnew = false }: { isAnew?: boolean } = {}) {
   return useQuery({
     queryKey: quoteKeys.detail(id),
-    queryFn: async () => unwrapData<Quotation>((await api.get(`/sales-quotations/${id}`)).data),
+    queryFn: () => readQuotation(id),
     enabled: !!id,
+    ...(isAnew ? { refetchOnMount: 'always' as const } : {}),
   });
 }
 
-export type QuotationBody = { customerId: string; quoteDate: string; validUntil?: string; items: { productId: string; quantity: number; unitPrice: number; uom?: string }[] };
+/** Saves a draft quote; the key makes a retry return the quote it already made. */
+export const postQuotation = async (body: QuoteBody, key: string): Promise<Quotation> => normalizeQuotation(unwrapData((await api.post('/sales-quotations', body, { headers: idempotencyHeaders(key) })).data));
 
-/** Saves a draft quotation; the key makes a retry return the quotation it already made (A16). */
-export function useCreateQuotation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: QuotationBody }) =>
-      unwrapData<Quotation>((await api.post('/sales-quotations', body, { headers: { 'x-idempotency-key': key } })).data),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: quoteKeys.all }),
-  });
-}
+type Headers = Record<string, string>;
+/** Changes a draft, or one that the customer wants at another price. The headers name the version that was changed (`unmodifiedSince`). */
+export const patchQuotation = (id: string, body: QuotePatch, headers: Headers) => api.patch(`/sales-quotations/${id}`, body, { headers });
+export const deleteQuotation = (id: string, headers: Headers) => api.delete(`/sales-quotations/${id}`, { headers });
 
-export type QuotationAction = 'send' | 'resend' | 'accept' | 'cancel' | 'convert-to-sales-order';
-/** What a send answers with, when something carried it at once. */
-export type QuotationReply = Quotation & { emailDelivery?: { to?: string } | null; whatsappDelivery?: { to?: string } | null };
+/** What a step answers with: after a send also what has carried it. */
+export type QuotationReply = { salesOrderId?: string | null; emailDelivery?: { to?: string } | null; whatsappDelivery?: { to?: string } | null };
+export type QuotationStepPath = 'send' | 'resend' | 'accept' | 'cancel' | 'convert-to-sales-order';
+/** The steps on a quote, for hooks/use-step. `agreedInPerson`: a draft is accepted without being sent. */
+export const stepQuotation = async (id: string, step: QuotationStepPath, headers: Headers, body?: { agreedInPerson: true }): Promise<QuotationReply> =>
+  unwrapData<QuotationReply>((await api.post(`/sales-quotations/${id}/${step}`, body, { headers })).data);
 
-/**
- * Send, send again, accept, cancel, or turn into a sales order. The answer is not kept as the quote: it is read again,
- * as only that says how it can be sent.
- */
-export function useQuotationAction() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, action, agreedInPerson }: { id: string; action: QuotationAction; agreedInPerson?: boolean }) =>
-      unwrapData<QuotationReply>((await api.post(`/sales-quotations/${id}/${action}`, agreedInPerson ? { agreedInPerson } : undefined)).data),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: quoteKeys.all });
-      void qc.invalidateQueries({ queryKey: soKeys.all });
-      // A send may have gone on WhatsApp: its history must show it before anyone sends another.
-      void qc.invalidateQueries({ queryKey: whatsAppKeys.sends });
-    },
-  });
-}
-
-/** Deletes a draft. Its own page is not read again: there is nothing left to read. */
-export function useDeleteQuotation() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      await api.delete(`/sales-quotations/${id}`);
-    },
-    onSuccess: (_, id) => {
-      qc.removeQueries({ queryKey: quoteKeys.detail(id) });
-      void qc.invalidateQueries({ queryKey: quoteKeys.list() });
-    },
-  });
+/** After a quote was made or has changed: the lists, the orders made of it and what went on WhatsApp. The page of the quote reads itself. */
+export function useRefreshQuotations(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [quoteKeys.lists(), soKeys.lists(), dashboardKeys.all, whatsAppKeys.sends]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

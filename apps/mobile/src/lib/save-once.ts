@@ -32,6 +32,8 @@ const ROUTES: Partial<Record<SaveKind, string>> = {
   'goods-receipt': '/goods-receipts',
   'stock-transfer': '/stock-transfers',
   'goods-issue': '/goods-issues',
+  payment: '/payments',
+  'supplier-payment': '/supplier-payments',
   'credit-note': '/credit-notes',
   'delivery-note': '/delivery-notes',
   'eway-bill': '/eway-bills',

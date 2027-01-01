@@ -1,11 +1,16 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
-import { fetchPage, num } from '@/lib/fetch-page';
-import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { num } from '@/lib/fetch-page';
+import { dashboardKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
+import type { StockTransferBody } from '@/lib/stock-transfer-form';
 
 type ShopRef = { id: string; shopName: string; shopNumber?: string };
+type PlaceRef = { id: string; code: string; name: string };
 type ProductRef = { id: string; productCode: string; description: string; uom: string };
 
 export type StockTransfer = {
@@ -18,18 +23,25 @@ export type StockTransfer = {
   toShopId: string;
   fromShop?: ShopRef | null;
   toShop?: ShopRef | null;
+  /** Only on a transfer that was read by itself. */
+  fromStorageLocation?: PlaceRef | null;
+  toStorageLocation?: PlaceRef | null;
   itemCount?: number;
   postedAt?: string | null;
-  items: Array<{ id: string; productId: string; quantity: number; uom: string; product?: ProductRef | null }>;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  items: Array<{ id: string; productId: string; quantity: number; uom: string; serialNumbers: string[]; product?: ProductRef | null }>;
 };
 
 export const transferKeys = {
   all: ['stock-transfers'] as const,
-  list: (filters: Record<string, unknown>) => [...transferKeys.all, 'list', filters] as const,
+  lists: () => [...transferKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...transferKeys.lists(), filters] as const,
   detail: (id: string) => [...transferKeys.all, 'detail', id] as const,
 };
 
-function toTransfer(r: Record<string, unknown>): StockTransfer {
+function toTransfer(raw: unknown): StockTransfer {
+  const r = raw as Record<string, unknown>;
   return {
     id: String(r.id ?? ''),
     transferNumber: String(r.transferNumber ?? ''),
@@ -40,73 +52,59 @@ function toTransfer(r: Record<string, unknown>): StockTransfer {
     toShopId: String(r.toShopId ?? ''),
     fromShop: (r.fromShop as ShopRef) ?? null,
     toShop: (r.toShop as ShopRef) ?? null,
+    fromStorageLocation: (r.fromStorageLocation as PlaceRef) ?? null,
+    toStorageLocation: (r.toStorageLocation as PlaceRef) ?? null,
     itemCount: r.itemCount != null ? num(r.itemCount) : undefined,
     postedAt: (r.postedAt as string) ?? null,
+    createdAt: (r.createdAt as string) ?? null,
+    updatedAt: (r.updatedAt as string) ?? null,
     items: Array.isArray(r.items)
       ? (r.items as Record<string, unknown>[]).map((item) => ({
           id: String(item.id ?? ''),
           productId: String(item.productId ?? ''),
           quantity: num(item.quantity),
           uom: String(item.uom ?? ''),
+          serialNumbers: Array.isArray(item.serialNumbers) ? item.serialNumbers.map(String) : [],
           product: (item.product as ProductRef) ?? null,
         }))
       : [],
   };
 }
 
-export function useStockTransfersInfinite(filters: { status?: string } = {}) {
-  return useInfiniteQuery({
-    queryKey: [...transferKeys.list(filters), 'infinite'],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => fetchPage('/stock-transfers', { status: filters.status }, pageParam, toTransfer),
-    getNextPageParam: (last) => last.nextCursor,
+/**
+ * The transfers of all shops that somebody may see, page by page, or only those out of a shop or into it: the server takes both
+ * together for transfers between these two. `search` only for a server that knows it (`document-search`): an older one refuses it.
+ */
+export function useStockTransferList({ status, search, fromShopId, toShopId }: { status?: string; search?: string; fromShopId?: string; toShopId?: string }) {
+  const params = { status, search, from_shop_id: fromShopId, to_shop_id: toShopId };
+  return usePagedList<StockTransfer>({
+    queryKey: [...transferKeys.list(params), 'pages'],
+    path: '/stock-transfers',
+    params,
+    sizeParam: 'take',
+    map: toTransfer,
+    rowId: (transfer) => transfer.id,
+    staleTime: QUERY_STALE_TIME.lists,
   });
 }
+
+/** One transfer as it is now. */
+export const readStockTransfer = async (id: string): Promise<StockTransfer> => toTransfer(unwrapData((await api.get(`/stock-transfers/${id}`)).data));
 
 export function useStockTransfer(id: string) {
-  return useQuery({
-    queryKey: transferKeys.detail(id),
-    queryFn: async () => toTransfer(unwrapData<Record<string, unknown>>((await api.get(`/stock-transfers/${id}`)).data)),
-    enabled: !!id,
-  });
+  return useQuery({ queryKey: transferKeys.detail(id), queryFn: () => readStockTransfer(id), enabled: !!id });
 }
 
-export type CreateTransferPayload = {
-  fromShopId: string;
-  toShopId: string;
-  fromStorageLocationId?: string;
-  toStorageLocationId?: string;
-  transferDate: string;
-  notes?: string;
-  items: Array<{ productId: string; quantity: number; uom: string; serialNumbers?: string[] }>;
-};
+/** Saves a draft; the key makes a retry return the transfer it already made. */
+export const postStockTransfer = async (body: StockTransferBody, key: string): Promise<StockTransfer> => toTransfer(unwrapData((await api.post('/stock-transfers', body, { headers: idempotencyHeaders(key) })).data));
 
-export function useCreateStockTransfer() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ idempotencyKey, ...payload }: CreateTransferPayload & { idempotencyKey: string }) => {
-      const res = await api.post(
-        '/stock-transfers',
-        { ...payload, idempotencyKey },
-        { headers: idempotencyHeaders(idempotencyKey) },
-      );
-      return toTransfer(unwrapData<Record<string, unknown>>(res.data));
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: transferKeys.all }),
-  });
-}
+/** Moves the stock, for hooks/use-step. */
+export const moveStockTransfer = (id: string, headers: Record<string, string>) => api.post(`/stock-transfers/${id}/post`, undefined, { headers });
 
-export function usePostStockTransfer() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) =>
-      toTransfer(unwrapData<Record<string, unknown>>((await api.post(`/stock-transfers/${id}/post`)).data)),
-    // Also after a failure: a lost answer does not mean nothing was posted.
-    onSettled: () => {
-      // Posting moves stock between shops: product and dashboard figures change too.
-      void qc.invalidateQueries({ queryKey: transferKeys.all });
-      void qc.invalidateQueries({ queryKey: productKeys.all });
-      void qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
+/** After a transfer was made or posted: the lists, the stock in both shops and the figures of Home. The page of the transfer reads itself. */
+export function useRefreshStockTransfers(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [transferKeys.lists(), productKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

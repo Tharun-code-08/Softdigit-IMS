@@ -1,44 +1,54 @@
-import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, type Href } from 'expo-router';
-import { ErrorState } from '@/components/ErrorState';
-import { ListSkeleton } from '@/components/ListSkeleton';
+import { StyleSheet } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
-import { StatusBadge } from '@/components/StatusBadge';
-import { EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
-import { useSupplierReturns } from '@/hooks/use-supplier-returns';
-import { formatDate, formatMoney } from '@/lib/format';
+import { Screen } from '@/components/ui';
+import { useListAddress } from '@/hooks/use-list-address';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useSupplierReturnList } from '@/hooks/use-supplier-returns';
+import { formatCurrency, formatDate } from '@/lib/format';
+import { documentStatus } from '@/lib/kit/document-status';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 
-/** Procurement › Supplier returns (mobile 3.4, V3). A return is made from a posted goods receipt. */
+/** Procurement › Supplier returns. A return is made from a posted goods receipt. */
 export default function SupplierReturnsScreen() {
-  const query = useSupplierReturns();
+  const user = useAuthStore((s) => s.user);
+  const isReadOnly = useReadOnlyPlan();
+  const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
+  const canSearch = useServerCan('document-search');
+  const { shops, listShopId } = useShopScope();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
+  const list = useSupplierReturnList({ shopId: listShopId, search: canSearch ? asked.search : undefined });
+
   return (
     <PermissionGate permission="shop:read">
       <Screen style={styles.screen}>
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message="Could not load supplier returns." onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={query.data ?? []}
-            keyExtractor={(item) => item.id}
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
-            ListEmptyComponent={<EmptyState icon="arrow-undo-outline" message="No supplier returns. Return goods from a posted goods receipt." />}
-            renderItem={({ item }) => (
-              <Link href={`/supplier-returns/${item.id}` as Href} asChild>
-                <ListRow
-                  left={<IconCircle name="arrow-undo-outline" tone="default" size={40} />}
-                  title={`${item.returnNumber} · ${item.supplier?.supplierName ?? 'Supplier'}`}
-                  subtitle={[formatDate(item.returnDate), formatMoney(Number(item.totalValue)), item.goodsReceipt?.grNumber].filter(Boolean).join(' · ')}
-                  right={<StatusBadge status={item.status} />}
-                />
-              </Link>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the supplier returns"
+          part={JSON.stringify(asked)}
+          search={canSearch ? { value: asked.search, placeholder: 'Search by number, supplier or receipt', onSearch: (search) => change({ search }) } : undefined}
+          empty={{ icon: 'arrow-undo-outline', title: 'No supplier returns yet', message: 'Goods go back to a supplier from the goods receipt that brought them in.' }}
+          add={canCreate ? { label: 'New return', onPress: () => router.push('/supplier-returns/new' as Href) } : null}
+          isFiltered={isFiltered}
+          onShowAll={showAll}
+          renderItem={({ id, returnNumber, returnDate, totalValue, status, supplier, goodsReceipt, shop }) => (
+            <OpenCard
+              title={`${returnNumber} · ${supplier?.supplierName ?? 'Supplier'}`}
+              about={[formatDate(returnDate), formatCurrency(totalValue), goodsReceipt?.grNumber, shops.length > 1 ? shop?.shopName : null].filter(Boolean).join(' · ')}
+              statuses={[documentStatus('supplier-return', status)]}
+              hint="Opens the return"
+              onPress={() => router.push(`/supplier-returns/${id}` as Href)}
+            />
+          )}
+        />
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({ screen: { padding: 0 } });
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

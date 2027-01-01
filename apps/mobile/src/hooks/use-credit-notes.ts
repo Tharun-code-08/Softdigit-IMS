@@ -1,12 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import { useServerCan } from '@/hooks/use-server-can';
+import type { CreditBody } from '@/lib/documents/credit-form';
 import { unwrapData } from '@/lib/envelope';
-import { invoiceKeys } from '@/lib/query-keys';
+import { dashboardKeys, invoiceKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
-import type { SaleItem } from '@/lib/documents/sale-lines';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
-
-export type CreditNoteBody = { customerId: string; invoiceId: string; creditDate: string; reason: string; items: SaleItem[] };
 
 /** POST /credit-notes/preview (mobile 2.4, A14). */
 export type CreditNotePreview = {
@@ -39,6 +40,7 @@ export type CreditNote = {
   invoice: { id: string; invoiceNumber: string } | null;
   return: { id: string; returnNumber: string } | null;
   items: ServerLine[];
+  updatedAt?: string;
 };
 
 const num = (v: unknown) => {
@@ -66,23 +68,29 @@ function toCreditNote(r: Record<string, unknown>): CreditNote {
     invoice: (r.invoice as CreditNote['invoice']) ?? null,
     return: (r.return as CreditNote['return']) ?? null,
     items: Array.isArray(r.items) ? (r.items as ServerLine[]) : [],
+    updatedAt: (r.updatedAt as string) ?? undefined,
   };
 }
 
 export const creditNoteKeys = {
   all: ['credit-notes'] as const,
-  list: () => [...creditNoteKeys.all, 'list'] as const,
+  lists: () => [...creditNoteKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...creditNoteKeys.lists(), filters] as const,
   detail: (id: string) => [...creditNoteKeys.all, 'detail', id] as const,
 };
 
-/** Newest first, from returns and made on their own (the server sends the latest 200). */
-export function useCreditNotes() {
-  return useQuery({
-    queryKey: creditNoteKeys.list(),
-    queryFn: async () => {
-      const rows = unwrapData<unknown>((await api.get('/credit-notes')).data);
-      return Array.isArray(rows) ? rows.map((r) => toCreditNote(r as Record<string, unknown>)) : [];
-    },
+/** Newest first, from returns and made on their own. An older server sends the newest 200 at once, and refuses a search or a shop. */
+export function useCreditNoteList({ shopId, search }: { shopId?: string; search?: string }) {
+  const paged = useServerCan('document-search');
+  const pagedParams = { shop_id: shopId, search };
+  return usePagedList<CreditNote>({
+    queryKey: [...creditNoteKeys.list(pagedParams), 'pages'],
+    path: '/credit-notes',
+    pagedParams,
+    paged,
+    sizeParam: 'take',
+    map: (raw) => toCreditNote(raw as Record<string, unknown>),
+    rowId: (note) => note.id,
   });
 }
 
@@ -95,16 +103,12 @@ export function useCreditNote(id: string) {
 }
 
 /** Saves the credit note; the key makes a retry return the one it already made. */
-export function useCreateCreditNote() {
+export const postCreditNote = async (body: CreditBody, key: string): Promise<CreditNote> => toCreditNote(unwrapData<Record<string, unknown>>((await api.post('/credit-notes', body, { headers: idempotencyHeaders(key) })).data));
+
+/** After credit was given: the credit notes, the bill it settles, and what is owed. */
+export function useRefreshCreditNotes(): () => void {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: CreditNoteBody }) =>
-      toCreditNote(unwrapData<Record<string, unknown>>((await api.post('/credit-notes', body, { headers: idempotencyHeaders(key) })).data)),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: creditNoteKeys.all });
-      void queryClient.invalidateQueries({ queryKey: invoiceKeys.all });
-      void queryClient.invalidateQueries({ queryKey: ['finance-overview'] });
-      void queryClient.invalidateQueries({ queryKey: ['party-finance'] });
-    },
-  });
+  return useCallback(() => {
+    for (const queryKey of [creditNoteKeys.all, invoiceKeys.all, dashboardKeys.all, ['finance-overview'], ['party-finance'], ['statement']]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

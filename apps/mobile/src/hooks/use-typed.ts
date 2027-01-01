@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { fieldsUnder, type FieldErrors } from '@/lib/errors';
-import { hasChanges, valuesOf, type SameRules } from '@/lib/kit/form-values';
+import { hasChanges, valuesOf, type JoinRules, type SameRules } from '@/lib/kit/form-values';
 import { lineMarks } from '@/lib/kit/marks';
 import { bringBack, fillIn, fillOver, goOnWith, lookAgain, markForm, startForm, typeIn } from '@/lib/kit/typed-form';
 
@@ -8,11 +8,13 @@ import { bringBack, fillIn, fillOver, goOnWith, lookAgain, markForm, startForm, 
  * What is typed in a form, kept apart from the record it was opened with (lib/kit/typed-form). Forms use it through
  * hooks/use-create-form and hooks/use-edit-form.
  *
- * `start`: an empty form, or the record. Taken once. `same`: for a field whose values can be the same and written differently.
+ * `start`: an empty form, or the record. Taken once. `same`: for a field whose values can be the same and written differently. `joins`:
+ * for a field that holds several values, when the form goes on with a newer record.
  */
-export function useTyped<T extends object>(start: () => T, same?: SameRules<T>) {
+export function useTyped<T extends object>(start: () => T, same?: SameRules<T>, joins?: JoinRules<T>) {
   const [form, setForm] = useState(() => startForm(start()));
   const [rules] = useState(() => same);
+  const [joined] = useState(() => joins);
   const actions = useMemo(() => {
     /** What the person has typed or chosen. It takes the marks of these fields away. */
     const set = (more: Partial<T> | ((now: T) => Partial<T>)) =>
@@ -24,7 +26,7 @@ export function useTyped<T extends object>(start: () => T, same?: SameRules<T>) 
       /** The same where nothing else is possible, such as the only shop there is: it also takes the place of what is typed. */
       fillOver: (more: Partial<T>) => setForm((now) => fillOver(now, more, rules)),
       /** Goes on with the record as it is now. What is typed stays over it. */
-      goOn: (record: T) => setForm((now) => goOnWith(now, record, rules)),
+      goOn: (record: T) => setForm((now) => goOnWith(now, record, rules, joined)),
       /** Nothing typed but this, such as a draft. */
       bringBack: (typed: Partial<T>) => setForm((now) => bringBack(now, typed, rules)),
       /** An empty form, or another record, with nothing typed. */
@@ -33,7 +35,7 @@ export function useTyped<T extends object>(start: () => T, same?: SameRules<T>) 
       /** Shows the first field that is marked. */
       look: () => setForm(lookAgain),
     };
-  }, [rules]);
+  }, [rules, joined]);
   const values = valuesOf(form.record, form.typed);
   return {
     ...actions,

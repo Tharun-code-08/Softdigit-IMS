@@ -3,21 +3,21 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { PartyAdds } from '@/components/PartyAdds';
 import { EmptyState, Input, Muted } from '@/components/ui';
 import { useDebounce } from '@/hooks/use-debounce';
+import { useServerCan } from '@/hooks/use-server-can';
 import { readSupplier, useSuppliersInfinite, type Supplier } from '@/hooks/use-suppliers';
+import { ONE_TIME_SUPPLIER_CODE } from '@/lib/supplier-form';
 import { colors, spacing, typography } from '@/theme';
 
-/** The company's One Time Supplier record: a purchase order to it names the seller, which this picker can't. */
-const ONE_TIME_SUPPLIER_CODE = 'ONE-TIME';
-
 /**
- * Search box plus a short result list for choosing one supplier in a form. `excludeOneTime` leaves out the One Time
- * Supplier record (for a new purchase order, which needs the one-time seller's details). `adds`: also the last five that were
- * picked, and "Add new".
+ * Search box plus a short result list for choosing one supplier in a form, out of those in use. `excludeOneTime` leaves out the
+ * One Time Supplier record: a purchase order to it names the seller, which this picker can't. `adds`: also the last five that
+ * were picked, and "Add new".
  */
 export function SupplierPicker({ onPick, excludeOneTime = false, adds }: { onPick: (supplier: Supplier) => void; excludeOneTime?: boolean; adds?: { shopId: string } }) {
   const [search, setSearch] = useState('');
   const term = useDebounce(search, 350).trim();
-  const query = useSuppliersInfinite(term);
+  const query = useSuppliersInfinite(term, { inUse: true });
+  const findsNumbers = useServerCan('document-search');
   const isLeftOut = (supplier: Supplier) => excludeOneTime && supplier.supplierCode === ONE_TIME_SUPPLIER_CODE;
   const items = useMemo(
     () => (query.data?.pages[0]?.items ?? []).filter((s) => !excludeOneTime || s.supplierCode !== ONE_TIME_SUPPLIER_CODE).slice(0, 8),
@@ -39,7 +39,7 @@ export function SupplierPicker({ onPick, excludeOneTime = false, adds }: { onPic
     >
       {(pick) => (
         <>
-          <Input placeholder="Search suppliers by name or code" value={search} onChangeText={setSearch} autoCorrect={false} />
+          <Input placeholder={findsNumbers ? 'Search suppliers by name, code or phone' : 'Search suppliers by name or code'} value={search} onChangeText={setSearch} autoCorrect={false} />
           {query.isError ? (
             <Muted style={styles.error}>Could not load suppliers.</Muted>
           ) : items.length === 0 ? (

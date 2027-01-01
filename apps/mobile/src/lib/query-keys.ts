@@ -11,6 +11,18 @@ export const productKeys = {
   detail: (id: string) => [...productKeys.details(), id] as const,
 };
 
+export const barcodeKeys = {
+  all: ['barcodes'] as const,
+  list: (filters: Record<string, unknown>) => [...barcodeKeys.all, 'list', filters] as const,
+  ofProduct: (productId: string) => [...barcodeKeys.all, 'product', productId] as const,
+};
+
+/** What a product is described with. */
+export const catalogueKeys = {
+  categories: ['product-categories'] as const,
+  units: ['uoms'] as const,
+};
+
 export const giKeys = {
   all: ['goods-issues'] as const,
   lists: () => [...giKeys.all, 'list'] as const,
@@ -69,6 +81,23 @@ export const invoiceKeys = {
   list: (filters: Record<string, unknown>) => [...invoiceKeys.lists(), filters] as const,
   details: () => [...invoiceKeys.all, 'detail'] as const,
   detail: (id: string) => [...invoiceKeys.details(), id] as const,
+  /** Not below `all`: a new bill does not change them. */
+  paymentTerms: () => ['invoice-payment-terms'] as const,
+};
+
+export const quoteKeys = {
+  all: ['sales-quotations'] as const,
+  lists: () => [...quoteKeys.all, 'list'] as const,
+  list: (filters: Record<string, unknown>) => [...quoteKeys.lists(), filters] as const,
+  detail: (id: string) => [...quoteKeys.all, 'detail', id] as const,
+};
+
+/** Money received from customers and paid to suppliers, by side. */
+export const paymentKeys = {
+  all: ['payments'] as const,
+  lists: () => [...paymentKeys.all, 'list'] as const,
+  list: (side: string, filters: Record<string, unknown>) => [...paymentKeys.lists(), side, filters] as const,
+  detail: (side: string, id: string) => [...paymentKeys.all, 'detail', side, id] as const,
 };
 
 export const supplierKeys = {

@@ -1,5 +1,5 @@
 import type { FieldErrors } from '@/lib/errors';
-import { onNewerRecord, valuesOf, withTyped, type SameRules } from '@/lib/kit/form-values';
+import { onNewerRecord, typedOver, valuesOf, withTyped, type JoinRules, type SameRules } from '@/lib/kit/form-values';
 import { marksAfter } from '@/lib/kit/marks';
 
 /** What a form knows while it is filled in. hooks/use-typed keeps it. Pure rules, tested in typed-form.test.ts. */
@@ -39,8 +39,8 @@ export function fillOver<T extends object>(form: TypedForm<T>, more: Partial<T>,
 }
 
 /** Goes on with another record: that of now. What is typed stays over it. */
-export const goOnWith = <T extends object>(form: TypedForm<T>, record: T, same?: SameRules<T>): TypedForm<T> => ({
-  ...form, record, typed: onNewerRecord(record, form.typed, same), marks: {},
+export const goOnWith = <T extends object>(form: TypedForm<T>, record: T, same?: SameRules<T>, joins?: JoinRules<T>): TypedForm<T> => ({
+  ...form, record, typed: onNewerRecord(record, typedOver(form.typed, form.record, record, joins), same), marks: {},
 });
 
 /** Nothing typed but this, such as a draft of an earlier visit. */

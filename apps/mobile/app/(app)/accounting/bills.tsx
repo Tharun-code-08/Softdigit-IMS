@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
@@ -12,27 +11,25 @@ import { canMakeBills } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
-type Side = 'customer' | 'supplier';
+const SIDES = [{ value: 'customer', label: 'Customer bills' }, { value: 'supplier', label: 'Supplier bills' }] as const;
+type Side = (typeof SIDES)[number]['value'];
+/** What both lists read from the address. The search for a customer finds no supplier, so none of it goes along to the other side. */
+const OF_ONE_SIDE = { search: undefined, status: undefined, from: undefined, to: undefined };
 
 /**
- * Accounting › Bills: customer bills (invoices) and, with supplier bills on, the bills suppliers sent (mobile 2.4),
- * switched with the chips at the top. "To pay" on the home opens the supplier side.
+ * Accounting › Bills: customer bills (invoices) and, with supplier bills on, the bills suppliers sent, switched with the chips at the top.
+ * The side stands in the address, as the search and the filters of each list do: "To pay" on the home opens the supplier side.
  */
 export default function BillsTab() {
   const params = useLocalSearchParams<{ side?: string }>();
   const customerOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
   const supplierOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
   const user = useAuthStore((s) => s.user);
-  const [chosen, setChosen] = useState<Side>(params.side === 'supplier' ? 'supplier' : 'customer');
-  // Opened again with a side (the tab stays mounted): follow it. The chips keep that side in the address too, so
-  // that asking for the other one again is a change.
-  useEffect(() => {
-    if (params.side === 'supplier' || params.side === 'customer') setChosen(params.side);
-  }, [params.side]);
-  // The side asked for when it is available, else the one that is.
-  const side: Side = chosen === 'supplier' ? (supplierOn ? 'supplier' : 'customer') : customerOn ? 'customer' : 'supplier';
-  const allowed = side === 'customer' ? customerOn : supplierOn;
   const readOnly = useReadOnlyPlan();
+  // The side asked for when it is available, else the one that is.
+  const wantsSupplier = params.side === 'supplier';
+  const side: Side = (wantsSupplier && supplierOn) || !customerOn ? 'supplier' : 'customer';
+  const allowed = side === 'customer' ? customerOn : supplierOn;
   const canCreate = !readOnly && allowed && canMakeBills(user);
 
   return (
@@ -52,17 +49,7 @@ export default function BillsTab() {
       />
       {customerOn && supplierOn ? (
         <View style={styles.sides}>
-          <ChoiceChips
-            options={[
-              { value: 'customer', label: 'Customer bills' },
-              { value: 'supplier', label: 'Supplier bills' },
-            ]}
-            value={side}
-            onChange={(next: Side) => {
-              setChosen(next);
-              router.setParams({ side: next });
-            }}
-          />
+          <ChoiceChips options={SIDES} value={side} onChange={(next: Side) => (next === side ? undefined : router.setParams({ ...OF_ONE_SIDE, side: next }))} />
         </View>
       ) : null}
       {!allowed ? (
