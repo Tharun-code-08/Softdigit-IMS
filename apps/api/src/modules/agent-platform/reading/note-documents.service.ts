@@ -145,12 +145,12 @@ export class NoteDocumentsService {
   }
 
   /**
-   * The draft's customer by name, among those of its shop. A sales order or quotation keeps a customer it already has
-   * only while that is one of them: a photo is matched against the whole company's customers.
+   * The draft's customer by name, among those of its shop. A draft keeps a customer it already has only while that is
+   * one of them: a photo is matched against the whole company's customers.
    */
   private async customerOnFile(draft: ReadingDraft): Promise<void> {
     const party = draft.customer;
-    if (party?.id && isSale(draft.action)) {
+    if (party?.id) {
       const own = await this.prisma.customer.findFirst({ where: { id: party.id, shopId: draft.shop.id, isActive: true }, select: { id: true } });
       if (!own) {
         // Back to what was written: the other shop's spelling of the name is not this one's.

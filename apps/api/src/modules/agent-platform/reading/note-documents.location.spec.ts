@@ -36,7 +36,7 @@ describe('the customer of a sales order or quotation', () => {
   });
 });
 
-describe('a sales order customer matched to another shop of the company', () => {
+describe('a draft’s customer matched to another shop of the company', () => {
   const service = (findFirst: jest.Mock) => {
     const none = {} as never;
     return new NoteDocumentsService({ customer: { findFirst }, storageLocation: { findMany: jest.fn().mockResolvedValue([]) } } as never, none, none, none, none, none);
@@ -70,6 +70,15 @@ describe('a sales order customer matched to another shop of the company', () => 
 
     expect(d.customer).toMatchObject({ id: 'cust-a', name: 'Kumar Stores Pvt', said: 'Kumar Stores' });
     expect(findFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('is dropped for a delivery note too, so its shop is asked for', async () => {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const d = { ...matched(), action: 'delivery_note' } as unknown as ReadingDraft;
+
+    await service(findFirst).annotate(user, d);
+
+    expect(d.customer).toEqual({ id: null, name: 'Kumar Stores', phone: null, gstin: null });
   });
 });
 

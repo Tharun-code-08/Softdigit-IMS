@@ -29,6 +29,8 @@ function setup(bills: Array<ReturnType<typeof bill>>) {
   const prisma = {
     invoiceHeader: { findMany: jest.fn().mockResolvedValue(bills.map(found)) },
     customerReturn: { findFirst: jest.fn().mockResolvedValue(null) },
+    // The draft's customer is one of its shop's.
+    customer: { findFirst: jest.fn().mockResolvedValue({ id: 'cu-1' }) },
   };
   const returns = {
     returnableBill: jest.fn(async (_user: unknown, id: string) => bills.find((b) => b.invoiceId === id)),
