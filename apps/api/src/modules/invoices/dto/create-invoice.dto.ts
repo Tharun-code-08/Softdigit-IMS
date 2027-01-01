@@ -18,8 +18,9 @@ export class InvoiceItemDto {
 
   @ApiProperty({ example: 2 })
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
+  // Three outside the Guest house template, and two for the price (checked by the service).
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0.0001)
   quantity!: number;
 
   @ApiPropertyOptional({ example: 'PCS' })
@@ -31,7 +32,7 @@ export class InvoiceItemDto {
   @ApiPropertyOptional({ description: "Defaults to the suggested price (pricing module), else the product's selling price; required without a product" })
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber({ maxDecimalPlaces: 4 })
   @Min(0)
   unitPrice?: number;
 

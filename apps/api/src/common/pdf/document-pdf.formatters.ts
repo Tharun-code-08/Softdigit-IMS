@@ -43,6 +43,15 @@ export function formatDocumentCurrency(value: number, currency = 'INR'): string 
   }).format(Number.isFinite(value) ? value : 0);
 }
 
+/** A price per unit in rupees: up to four decimals when it has them (the Guest house template keeps four). */
+export function formatDocumentRate(value: number, currency: string | null = 'INR'): string {
+  return new Intl.NumberFormat('en-IN', {
+    ...(currency ? { style: 'currency' as const, currency } : {}),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(Number.isFinite(value) ? value : 0);
+}
+
 /** Plain amount for tax invoice tables (no currency symbol). */
 export function formatDocumentAmount(value: number): string {
   return formatDocumentMoney(value);
