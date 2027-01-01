@@ -93,10 +93,10 @@ export function plain(value: unknown, most: number): string | null {
   // Numbers too: an id or a phone number may come without quotes.
   const text = typeof value === 'number' && Number.isFinite(value) ? String(value) : value;
   if (typeof text !== 'string') return null;
-  const words = text
-    .slice(0, 20_000)
-    .replace(/<br\s*\/?>|<\/p>/gi, '\n')
-    .replace(/<\/?[a-z][^<>]*>/gi, '')
+  let bare = text.slice(0, 20_000).replace(/<br\s*\/?>|<\/p>/gi, '\n');
+  // Again, because a tag inside a tag leaves one behind. Not without end: strangers write this.
+  for (let round = 0; round < 10 && /<\/?[a-z]/i.test(bare); round += 1) bare = bare.replace(/<\/?[a-z][^<>]*>/gi, '');
+  const words = bare
     .replace(/&(#39|[a-z]+);/gi, (whole, name: string) => ENTITY[name.toLowerCase()] ?? whole)
     .replace(/[ \t]+/g, ' ')
     .replace(/\s*\n\s*/g, '\n');
