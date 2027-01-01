@@ -53,6 +53,18 @@ const stageSchema = z.strictObject({ key, name, kind: z.enum(CrmStageKind), chan
 /** A way of selling: its stages in order. A deal stays in its pipeline. */
 export const pipelineSchema = z.strictObject({ key, name, active: z.boolean(), stages: z.array(stageSchema).min(3).max(20) });
 export const lostReasonSchema = z.strictObject({ key, name, active: z.boolean() });
+/**
+ * A deal that somebody has to say yes to before it is won, or before it comes into the stages named (`pipeline:stage`): from
+ * this worth on, or from this many percent below the normal prices. The approvers are asked one after the other.
+ */
+export const dealRuleSchema = z
+  .strictObject({
+    by: z.enum(['amount', 'discount']),
+    from: z.number().positive().max(1_000_000_000_000),
+    stages: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,39}:[a-z][a-z0-9_]{0,39}$/)).max(20),
+    approverIds: z.array(uuid).min(1).max(2).refine((ids) => new Set(ids).size === ids.length, 'Name two different people'),
+  })
+  .refine((rule) => rule.by === 'amount' || rule.from <= 100, 'A discount is at most 100 percent');
 const stage = (stageKey: string, label: string, kind: CrmStageKind, chance: number) => ({ key: stageKey, name: label, kind, chance, active: true, needs: NO_NEEDS });
 const STARTING_PIPELINES: z.infer<typeof pipelineSchema>[] = [
   { key: 'sales', name: 'Sales', active: true, stages: [stage('new', 'New', 'OPEN', 10), stage('quoted', 'Quoted', 'OPEN', 40), stage('negotiation', 'Negotiation', 'OPEN', 70), stage('won', 'Won', 'WON', 100), stage('lost', 'Lost', 'LOST', 0)] },
@@ -112,7 +124,7 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'] as const;
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'pipelines', 'lostReasons', 'dealRules'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -167,6 +179,8 @@ export const crmSetupSchema = z
     dashboardBoxes: z.array(z.enum(REPORT_KEYS)).refine((keys) => new Set(keys).size === keys.length, 'Each box once').default(STARTING_BOXES),
     /** Who says yes to a move into a stage that needs approval. */
     dealApproverId: uuid.nullable().default(null),
+    /** Deals that need a yes by what they are, beside the stages that always ask. */
+    dealRules: z.array(dealRuleSchema).max(20).default([]),
     /** What happens by itself, and when the company is at work. */
     automations: z.array(automationSchema).max(50).default([]),
     workingHours: workingHoursSchema.default(STARTING_HOURS),
@@ -184,6 +198,14 @@ export const crmSetupSchema = z
         if (one.kind === 'LOST' && Object.values(one.needs).some(Boolean)) problem('pipelines', `Nothing can be asked before "${one.name}": it is how a sale is lost`);
         if (one === first && (one.needs.quotation || one.needs.approval)) problem('pipelines', `"${one.name}" is where a deal starts: it cannot need a quotation or an approval`);
       }
+    }
+    for (const ref of setup.dealRules.flatMap((rule) => rule.stages)) {
+      const [pipelineKey, stageKey] = ref.split(':');
+      const stages = setup.pipelines.find((one) => one.key === pipelineKey)?.stages ?? [];
+      const named = stages.find((one) => one.key === stageKey);
+      if (!named) problem('dealRules', 'An approval rule names a stage that is not there');
+      else if (named.kind === 'LOST') problem('dealRules', `Nobody can be asked before "${named.name}": it is how a sale is lost`);
+      else if (named === stages.find((one) => one.active && one.kind === 'OPEN')) problem('dealRules', `"${named.name}" is where a deal starts: nobody can be asked before it. Change the approval rule first`);
     }
     if (!setup.pipelines.some((one) => one.active)) problem('pipelines', 'Keep at least one pipeline on');
     if (!setup.lostReasons.some((one) => one.active)) problem('lostReasons', 'Keep at least one reason for a lost sale on');
@@ -239,7 +261,7 @@ export const MARKETPLACE_SOURCES = [{ key: 'indiamart', name: 'IndiaMART', activ
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE, ...MARKETPLACE_SOURCES].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], customerMoney: setup.customerMoney ?? false, cleanup: setup.cleanup ?? NO_CLEANUP, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], customerMoney: setup.customerMoney ?? false, cleanup: setup.cleanup ?? NO_CLEANUP, features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, dealRules: setup.dealRules ?? [], automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -307,11 +329,12 @@ export const STARTER_SETUP: CrmSetup = {
   shopSeesAll: false,
   customerMoney: false,
   cleanup: NO_CLEANUP,
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'],
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'pipelines', 'lostReasons', 'dealRules'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,
   dealApproverId: null,
+  dealRules: [],
   automations: [],
   workingHours: STARTING_HOURS,
   staffReports: [...REPORT_KEYS],

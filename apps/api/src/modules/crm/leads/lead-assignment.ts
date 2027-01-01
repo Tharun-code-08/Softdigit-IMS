@@ -16,7 +16,7 @@ export function assignees(db: Db, companyId: string, shopId: string): Promise<As
 }
 
 /** Members who hold a right in this shop; without a shop, those whose right is for the whole company. */
-export async function holders(db: Db, companyId: string, shopId: string | null, right: 'crm_lead:write' | 'crm_lead:manage' | 'crm_lead:company'): Promise<Assignee[]> {
+export async function holders(db: Db, companyId: string, shopId: string | null, right: 'crm_lead:write' | 'crm_lead:manage' | 'crm_lead:company' | 'crm_config:write'): Promise<Assignee[]> {
   const members = await db.companyMembership.findMany({
     where: { companyId, status: MembershipStatus.ACTIVE, role: NOT_STAFF, user: { isActive: true } },
     select: { defaultShopId: true, role: { select: { name: true, permissions: true } }, user: { select: { id: true, name: true, email: true } } },

@@ -15,7 +15,7 @@ const TABLES: Record<string, string> = {
   CrmCareItem: 'deleted, unless others stand for the same customer', CrmFeedback: 'as CrmCareItem', CrmComplaint: 'as CrmCareItem',
   CrmImport: 'the old values of this person are taken out', CrmInbound: 'kept 7 days for a repeat, then removed by itself', CrmAiRun: 'costs only; loses its lead',
   CrmErasure: 'the record of the request, without a name', CrmErasedPoint: 'the mark that cannot be read back',
-  CrmSetupVersion: NOBODY, CrmQuickReply: NOBODY, CrmWaTemplate: NOBODY, CrmEmailTemplate: NOBODY, CrmForm: NOBODY, CrmFormVersion: NOBODY, CrmMetaPage: NOBODY, CrmMarketplace: NOBODY, CrmMarketplaceEnquiry: 'the mark of an enquiry, without the person: it stays, so that the same one is not fetched again', CrmReport: NOBODY, CrmSegment: NOBODY, CrmCampaign: NOBODY, CrmCareRule: NOBODY, CrmNotSame: 'two ids without a name',
+  CrmSetupVersion: NOBODY, CrmQuickReply: NOBODY, CrmWaTemplate: NOBODY, CrmEmailTemplate: NOBODY, CrmForm: NOBODY, CrmFormVersion: NOBODY, CrmMetaPage: NOBODY, CrmMarketplace: NOBODY, CrmMarketplaceEnquiry: 'the mark of an enquiry, without the person: it stays, so that the same one is not fetched again', CrmReport: NOBODY, CrmSegment: NOBODY, CrmCampaign: NOBODY, CrmCareRule: NOBODY, CrmNotSame: 'two ids without a name', CrmTarget: 'of staff, not of a customer', CrmDashboard: 'of staff, not of a customer',
 };
 
 describe('deleting a person', () => {

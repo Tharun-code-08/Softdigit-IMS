@@ -49,6 +49,7 @@ export function setupFixture(over: Partial<CrmSetup> = {}): CrmSetup {
     lostReasons: [{ key: 'price', name: 'Price too high', active: true }],
     whatsapp: { shopId: null, askBranch: false, campaignRate: null, campaignsADay: 250 },
     dealApproverId: null,
+    dealRules: [],
     staffReports: ['month', 'funnel', 'money', 'won_lost', 'lost_reasons', 'expected', 'sources', 'conversion', 'salesperson', 'first_answer', 'lead_age'],
     dashboardBoxes: ['month', 'funnel'],
     ...over,

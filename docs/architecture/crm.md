@@ -162,6 +162,35 @@ The backup holds every CRM list except files, secrets, connections to Meta and t
 nothing: forms are closed, campaigns and automations stopped. Whoever had their data deleted after the file was made is
 left out of it, as long as the workspace the file is from still exists.
 
+## Managing the team
+
+`targets/` (#1173). A target is of one person, one month and **one shop** (`CrmTarget`), so who manages a shop sets it for
+that shop only and the figures beside it are counted over the same shop. `seesLine` and `visibleTargets` in
+`access/crm-access.ts` say whose line somebody reads; a team is a folder of the sales person tree and its target the sum of
+its people. Deals count for whoever owns them now, calls for whoever made them. The forecast is what was won and the open
+deals expected by the end of the month, late ones too, each times the chance of its stage; a deal without a date is named
+apart. Reports may have columns that no record stands behind (`plain`, `sum` in `report-defs.ts`): they open nothing.
+
+`CrmDashboard` keeps which boxes a person chose for themselves. It holds names only; each box is read with the reader's rights.
+
+**Approval of deals.** The one approver of a stage stays. Beside it `dealRules` in the setup ask by worth or by discount
+(`deals/deal-rules.ts`), before a deal is won or before the stages named. Everybody of every rule that fits is asked, one
+after the other: one request each, the others wait in `approvalsLeft`. Only `DealsService.move` moves a deal by hand or by
+API, and `deal-gate.spec.ts` fails for anything new that moves one. A change of the worth or the products takes a waiting
+request back when it makes the deal larger or cheaper, and a won deal is not changed past a rule. Moving it counts as the
+mover's yes for a person, not for an API key. An order that exists is a fact: the deal is won, and the history says that
+the approval was missing.
+
+**The owner's part of the setup.** A stage is switched off, never removed. With deals in it the owner merges it into
+another of the same kind (`setup/stage-merge.ts`): the setup and the deals change in one transaction, `stage_at`,
+`closed_at` and the reason stay, and each deal gets one `MERGED` line that no report counts and no automation hears of.
+Going back (`goBackByOwner`) restores only the parts open to the owner, and puts merged deals back that nobody has moved
+since. An automation that calls another system is SoftDigit's: the owner names it and switches it, which
+`setup/owner-automations.ts` checks on the server.
+
+**Report builder.** `report-builder/report-records.ts` reads each kind of record by the rule of its own page. "Leads with
+their deals" has a line for each deal; figures of the lead cannot be added up there, because they would count twice.
+
 ## In the phone app
 
 The CRM is the third app of the phone app (`apps/mobile/app/(app)/crm`, `src/lib/crm`, `src/components/crm`, #1172). It is

@@ -15,10 +15,12 @@ export type CrmStageNeed = 'value' | 'expectedOn' | 'products' | 'quotation' | '
 export type CrmStage = { key: string; name: string; kind: CrmStageKind; chance: number; active: boolean; needs: Record<CrmStageNeed, boolean> };
 /** A way of selling: its stages in order. A deal stays in its pipeline. */
 export type CrmPipeline = { key: string; name: string; active: boolean; stages: CrmStage[] };
+/** A deal that needs a yes: by its worth or its discount, before the stages named as "pipeline:stage", or before it is won. */
+export type CrmDealRule = { by: 'amount' | 'discount'; from: number; stages: string[]; approverIds: string[] };
 export type CrmLostReason = { key: string; name: string; active: boolean };
 export type CrmRule = { shopIds: string[]; /** A rule from before it could ask for the source has none. */ sources?: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
-export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup';
+export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'pipelines' | 'lostReasons' | 'dealRules';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type CrmTriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type CrmConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -45,7 +47,7 @@ export type CrmAutomation = { key: string; name: string; active: boolean; trigge
 export type CrmWorkingHours = { days: number[]; from: string; to: string; holidays: string[] };
 export type AutomationSample = { source: string; status: string; temperature: string; city: string; product_group: string; budget: number | null; owner: string; label: string[]; replied: boolean };
 export type AutomationPreview = { starts: boolean; because: string[]; steps: string[] };
-export type CrmReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups';
+export type CrmReportKey = 'month' | 'funnel' | 'money' | 'won_lost' | 'lost_reasons' | 'expected' | 'sources' | 'conversion' | 'salesperson' | 'first_answer' | 'lead_age' | 'followups' | 'forecast' | 'revenue_source';
 /** What the AI can see in an enquiry, and what each is worth (apps/api .../setup/crm-setup.schema.ts). */
 export type AiSignal = 'saidNeed' | 'saidBudget' | 'saidWhen' | 'soon' | 'business' | 'askedPrice' | 'onlyLooking';
 export type CrmScoring = { points: Record<AiSignal, number>; hotFrom: number; warmFrom: number };
@@ -77,6 +79,7 @@ export type CrmSetup = {
   lostReasons: CrmLostReason[];
   /** Who says yes to a move into a stage that needs approval. */
   dealApproverId: string | null;
+  dealRules: CrmDealRule[];
   staffReports: CrmReportKey[];
   dashboardBoxes: CrmReportKey[];
   automations: CrmAutomation[];

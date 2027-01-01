@@ -12,12 +12,18 @@ import { Panel } from '@/features/crm/components/bits';
 import { useChangeSetup, useSetup, useShopPeople } from '@/features/crm/hooks';
 import { AutomationsEditor } from '@/features/crm/setup/automations';
 import { PARTS, changedParts, draftOf, draftProblem } from '@/features/crm/setup/draft';
+import { DealRulesEditor } from '@/features/crm/setup/deal-rules';
+import { LostReasonsEditor, PipelinesEditor } from '@/features/crm/setup/pipelines';
+import { Versions } from '@/features/crm/setup/Versions';
 import { BoxesEditor, FieldsEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
-import type { Setup, SetupPart } from '@/features/crm/types';
+import type { CrmFeature, Setup, SetupPart } from '@/features/crm/types';
 import { count } from '@/features/crm/words';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 
 const Erasures = lazy(() => import('@/features/crm/people/ErasePerson').then((one) => ({ default: one.Erasures })));
+
+/** A part that means nothing while its feature is off. */
+const NEEDS_FEATURE: Partial<Record<SetupPart, CrmFeature>> = { scoring: 'aiScore', dashboardBoxes: 'dashboard', automations: 'automations', pipelines: 'deals', lostReasons: 'deals', dealRules: 'deals' };
 
 /** The parts of the CRM setup that SoftDigit opened to the owner. The rest is changed in the Control Center. */
 export function CrmSettingsPage() {
@@ -39,7 +45,7 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
   const change = useChangeSetup();
   const [draft, setDraft] = useState(() => draftOf(setup.document));
   const [problem, setProblem] = useState('');
-  const people = useShopPeople(access.shops.map((one) => one.id), setup.mayChange.includes('assignment') && access.company);
+  const people = useShopPeople(access.shops.map((one) => one.id), (setup.mayChange.includes('assignment') || setup.mayChange.includes('dealRules')) && access.company);
   const changes = changedParts(setup.document, draft, setup.mayChange);
   const many = Object.keys(changes).length;
   // Somebody else published in the meantime: these changes were made on an old setup.
@@ -73,15 +79,21 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
     dashboardBoxes: <BoxesEditor value={draft.dashboardBoxes} onChange={(dashboardBoxes) => setDraft((now) => ({ ...now, dashboardBoxes }))} />,
     customerMoney: <span className="flex items-center gap-2"><Switch id="crm-customer-money" checked={draft.customerMoney} onCheckedChange={(customerMoney) => setDraft((now) => ({ ...now, customerMoney }))} /><Label htmlFor="crm-customer-money">Show invoices, payments and the balance</Label></span>,
     cleanup: <div className="flex flex-wrap items-center gap-2 text-sm"><span>Closed leads that never bought</span><ChoiceSelect aria-label="Cleaning up" className="w-44" value={draft.cleanup.closedLeadMonths ? String(draft.cleanup.closedLeadMonths) : ''} emptyLabel="stay" onValueChange={(months) => setDraft((now) => ({ ...now, cleanup: { closedLeadMonths: months ? Number(months) : null } }))} options={[...new Set([6, 12, 24, 36, 60, ...(draft.cleanup.closedLeadMonths ? [draft.cleanup.closedLeadMonths] : [])])].sort((a, b) => a - b).map((months) => ({ value: String(months), label: `go after ${months} months` }))} /></div>,
+    pipelines: <PipelinesEditor value={draft.pipelines} live={setup.document.pipelines} version={setup.version} unsaved={many > 0} onChange={(pipelines) => setDraft((now) => ({ ...now, pipelines }))} />,
+    lostReasons: <LostReasonsEditor value={draft.lostReasons} live={setup.document.lostReasons.map((one) => one.key)} onChange={(lostReasons) => setDraft((now) => ({ ...now, lostReasons }))} />,
+    dealRules: !access.company ? <p className="text-sm">{count(draft.dealRules.length, 'rule')} in use. Only somebody who sees the leads of all shops can change them.</p>
+      : people.failed ? <FormErrorBanner message={getApiErrorMessage(people.failed, 'Could not load the people of your shops.')} />
+      : <DealRulesEditor value={draft.dealRules} pipelines={draft.pipelines} people={people.people} onChange={(dealRules) => setDraft((now) => ({ ...now, dealRules }))} />,
     scoring: <ScoringEditor value={draft.scoring} onChange={(scoring) => setDraft((now) => ({ ...now, scoring }))} />,
     automations: <AutomationsEditor value={draft.automations} setup={setup.document} onChange={(automations) => setDraft((now) => ({ ...now, automations }))} />,
   };
 
   return (
     <div className="space-y-4">
-      {PARTS.filter(({ part }) => setup.mayChange.includes(part) && (part !== 'scoring' || setup.document.features.aiScore) && (part !== 'dashboardBoxes' || setup.document.features.dashboard) && (part !== 'automations' || setup.document.features.automations)).map(({ part, title, hint }) => (
+      {PARTS.filter(({ part }) => setup.mayChange.includes(part) && (NEEDS_FEATURE[part] === undefined || setup.document.features[NEEDS_FEATURE[part]])).map(({ part, title, hint }) => (
         <Panel key={part} title={title}><p className="mb-4 -mt-2 text-sm text-muted-foreground">{hint}</p>{editors[part]}</Panel>
       ))}
+      <Versions version={setup.version} />
       {access.owner ? <Suspense fallback={null}><Erasures /></Suspense> : null}
       <FormErrorBanner message={problem} />
       {many > 0 ? (

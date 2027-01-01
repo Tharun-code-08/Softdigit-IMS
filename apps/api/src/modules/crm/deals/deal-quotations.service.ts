@@ -14,7 +14,9 @@ import { CrmSetupService } from '../setup/crm-setup.service';
 import type { QuoteDealDto } from './deals.dto';
 import { takeOut } from '../bin/bin-store';
 import { addDealEvent } from './deal-events';
+import { DealApprovalService } from './deal-approval.service';
 import { moveIn, skipped } from './deal-move';
+import { measure } from './deal-rules';
 
 type Tx = Prisma.TransactionClient;
 /** News of a quotation as it arrives from the event platform. */
@@ -48,6 +50,7 @@ export class DealQuotationsService {
     private readonly leads: LeadsService,
     private readonly setups: CrmSetupService,
     private readonly quotations: SalesQuotationsService,
+    private readonly approvals: DealApprovalService,
   ) {}
 
   /** A quotation of the deal's products at the deal's prices, for the customer the person became. Nothing is typed again. */
@@ -96,7 +99,9 @@ export class DealQuotationsService {
     await this.prisma.$transaction(async (tx) => {
       const deal = await this.lock(tx, dealId);
       if (!deal) return;
+      const was = await measure(tx, deal);
       const changed = deal.stageKind === CrmStageKind.OPEN && quotation.totalValue !== null ? await tx.crmDeal.update({ where: { id: deal.id }, data: { value: quotation.totalValue } }) : deal;
+      await this.approvals.changed(tx, setup, was, changed, null);
       const first = await addDealEvent(tx, setup, changed, 'QUOTATION', actorId, { sourceKey: `made:${quotation.id}`, data: { quotationId: quotation.id, number: quotation.quoteNumber, state: 'MADE', total: quotation.totalValue?.toString() ?? '' } });
       // The lead's page lists its quotations from its own history.
       if (first && deal.leadId) await addEvent(tx, { id: deal.leadId, companyId: deal.companyId }, 'QUOTATION', actorId, { data: { quotationId: quotation.id, number: quotation.quoteNumber, total: quotation.totalValue?.toString() ?? '' } });
@@ -116,14 +121,16 @@ export class DealQuotationsService {
       // The total of the newest quotation that is still alive is what the deal is worth.
       const newest = await tx.salesQuotationHeader.findFirst({ where: { crmDealId: deal.id, status: { not: SalesQuotationStatus.CANCELLED } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { id: true } });
       const worth = quotation && deal.stageKind === CrmStageKind.OPEN && newest?.id === quotation.id && COUNTS.includes(news.status) && quotation.totalValue !== null;
+      const was = await measure(tx, deal);
       const changed = worth ? await tx.crmDeal.update({ where: { id: deal.id }, data: { value: quotation.totalValue } }) : deal;
+      if (worth) await this.approvals.changed(tx, setup, was, changed, null);
       // Written once: news that comes twice must not move a deal that somebody has moved back.
       const first = await addDealEvent(tx, setup, changed, 'QUOTATION', null, { sourceKey: news.eventId, data: { quotationId: news.quotationId, number: news.number, state: news.status, total: news.total } });
       if (!first || news.status !== SalesQuotationStatus.CONVERTED || !quotation?.salesOrder || changed.stageKind !== CrmStageKind.OPEN) return;
       const won = setup.pipelines.find((one) => one.key === changed.pipelineKey)?.stages.find((one) => one.active && one.kind === CrmStageKind.WON);
       if (!won) return;
       // The order is a fact, so the deal is won; what the stage asks for and was not there is written down.
-      const missing = await skipped(tx, changed, won);
+      const missing = await skipped(tx, setup, changed, won);
       // It may be in the Bin: a sale that happened is no rubbish, so the deal and its lead come out first.
       await takeOut(tx, setup, changed, `Order ${quotation.salesOrder.soNumber}`);
       await moveIn(tx, setup, changed, won, null, { data: { automatic: true, order: quotation.salesOrder.soNumber, ...(missing ? { missing } : {}) } });

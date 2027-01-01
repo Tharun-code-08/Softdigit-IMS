@@ -13,7 +13,7 @@ export type Restored = {
   add: (entity: CrmEntity, rows: Row[]) => Promise<void>;
   to: (ids: Ids, value: unknown) => string | null;
   member: (value: unknown) => string | null;
-  shops: Ids; customers: Ids; people: Ids; contacts: Ids; organisations: Ids; leads: Ids; deals: Ids;
+  shops: Ids; customers: Ids; reports: Ids; people: Ids; contacts: Ids; organisations: Ids; leads: Ids; deals: Ids;
 };
 
 const day = (value: unknown) => (value ? new Date(String(value)) : null);
@@ -25,7 +25,7 @@ const CAME_BACK = 'It came back from a backup';
  * the history of automations. Nothing of it starts anything: what was running comes back stopped, forms come back closed
  * with a new address, and files are not in a backup. Connections (Meta pages, marketplaces, secrets) have to be made again.
  */
-export async function restoreMore({ list, add, to, member, shops, customers, people, contacts, organisations, leads, deals }: Restored): Promise<void> {
+export async function restoreMore({ list, add, to, member, shops, customers, reports, people, contacts, organisations, leads, deals }: Restored): Promise<void> {
   const seen = new Date();
   const ids = (rows: Row[]) => new Map(rows.map((row) => [String(row.id), randomUUID() as string]));
   /** Of a shop that is not there any more, or never had one. */
@@ -108,6 +108,13 @@ export async function restoreMore({ list, add, to, member, shops, customers, peo
     const [a, b] = [row.aId, row.bId].map((id) => to(contacts, id) ?? to(organisations, id)).sort();
     return a && b ? [{ aId: a, bId: b, createdById: member(row.createdById), createdAt: made(row) }] : [];
   }));
+
+  // ── targets, and the dashboards people made for themselves: only of who is a member here ──
+  await add('crmTargets', list('crmTargets').filter((row) => inShop(row) && member(row.userId)).map((row) => ({ shopId: to(shops, row.shopId), userId: row.userId, month: day(row.month), wonValue: row.wonValue ?? null, dealsWon: row.dealsWon ?? null, newLeads: row.newLeads ?? null, calls: row.calls ?? null, callsADay: row.callsADay ?? null, setById: member(row.setById), createdAt: made(row) })));
+  await add('crmDashboards', list('crmDashboards').filter((row) => member(row.userId)).map((row) => ({
+    userId: row.userId, createdAt: made(row),
+    boxes: ((row.boxes ?? []) as string[]).flatMap((box) => { const saved = /^saved:(.+)$/.exec(box)?.[1]; return !saved ? [box] : reports.has(saved) ? [`saved:${reports.get(saved)}`] : []; }),
+  })));
 
   // ── what automations did ──────────────────────────────────────────────────
   const runs = list('crmAutomationRuns').filter((row) => leads.has(String(row.leadId)) && (row.recordType !== 'deal' || deals.has(String(row.recordId))));

@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import type { Response } from 'express';
@@ -21,6 +21,7 @@ import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto,
 import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
 import type { CrmSetup } from './setup/crm-setup.schema';
+import { TargetsService } from './targets/targets.service';
 import { CrmFeature, CrmFeatureGuard } from './setup/crm-feature.guard';
 import { CrmSetupService } from './setup/crm-setup.service';
 
@@ -42,6 +43,17 @@ class EverydaySetupDto {
   @ApiPropertyOptional({ type: Object }) @Transform(({ obj }) => obj.changes) @IsObject() changes!: Partial<Record<keyof CrmSetup, unknown>>;
 }
 
+class GoBackDto {
+  @ApiProperty({ description: 'The version the page read' }) @IsInt() @Min(0) version!: number;
+  @ApiProperty() @IsInt() @Min(0) to!: number;
+}
+class MergeStageDto {
+  @ApiProperty({ description: 'The version the page read' }) @IsInt() @Min(0) version!: number;
+  @ApiProperty() @IsString() @MaxLength(40) pipelineKey!: string;
+  @ApiProperty() @IsString() @MaxLength(40) from!: string;
+  @ApiProperty() @IsString() @MaxLength(40) into!: string;
+}
+
 /**
  * Leads (#1091). Which leads a person reaches is decided in `access/crm-access.ts`, not here; the permission of a
  * route only opens the door. Every route stands in the table of `test/crm-access.e2e-spec.ts`.
@@ -60,6 +72,7 @@ export class CrmController {
     private readonly setups: CrmSetupService,
     private readonly imports: CrmImportService,
     private readonly dashboards: CrmDashboardService,
+    private readonly targets: TargetsService,
   ) {}
 
   // ── lists ─────────────────────────────────────────────────────────────────
@@ -101,8 +114,8 @@ export class CrmController {
   @RequirePermission('crm_lead:read')
   @Get('my-day')
   async myDay(@CurrentUser() user: RequestUser) {
-    const [day, tasks] = await Promise.all([this.activities.myDay(user), this.tasks.ofToday(user)]);
-    return { ...day, tasks };
+    const [day, tasks, calls] = await Promise.all([this.activities.myDay(user), this.tasks.ofToday(user), this.targets.today(user)]);
+    return { ...day, tasks, calls };
   }
 
   @RequirePermission('crm_lead:read')
@@ -151,6 +164,28 @@ export class CrmController {
   @ApiOperation({ summary: 'The parts SoftDigit opened to the shop owner; live at once as a new version' })
   changeSetup(@CurrentUser() user: RequestUser, @Body() { version, changes }: EverydaySetupDto) {
     return this.setups.changeByOwner(user, version, changes);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Get('setup/versions')
+  setupVersions(@CurrentUser() user: RequestUser) {
+    return this.setups.versions(user);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Post('setup/go-back')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'The parts open to the owner as they were in an earlier version, as a new one. Deals of a merged stage go back with it' })
+  goBack(@CurrentUser() user: RequestUser, @Body() { version, to }: GoBackDto) {
+    return this.setups.goBackByOwner(user, version, to);
+  }
+
+  @RequirePermission('crm_config:write')
+  @Post('setup/merge-stage')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'One sales stage becomes part of another, with its deals. No automation starts' })
+  mergeStage(@CurrentUser() user: RequestUser, @Body() { version, ...merge }: MergeStageDto) {
+    return this.setups.mergeStage(user, version, merge);
   }
 
   // ── import ────────────────────────────────────────────────────────────────

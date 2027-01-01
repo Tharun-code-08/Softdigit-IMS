@@ -11,6 +11,8 @@ import { InsightsController } from '../src/modules/crm/insights/insights.control
 import { ErasureController } from '../src/modules/crm/erasure/erasure.controller';
 import { EmailController } from '../src/modules/crm/email/email.controller';
 import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
+import { MyDashboardController } from '../src/modules/crm/dashboards/my-dashboard.controller';
+import { TargetsController } from '../src/modules/crm/targets/targets.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { MarketplacesController } from '../src/modules/crm/marketplaces/marketplaces.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
@@ -77,6 +79,9 @@ const ELSEWHERE: Record<string, string> = {
   'POST leads': 'crm-leads: a shop the person does not work in',
   'GET setup': 'holds no lead',
   'PATCH setup': 'crm-setup',
+  'GET setup/versions': 'crm-pipelines',
+  'POST setup/go-back': 'crm-pipelines',
+  'POST setup/merge-stage': 'crm-pipelines',
   'GET imports': 'crm-import',
   'POST imports/read': 'crm-import: reads the file only',
   'POST imports/check': 'crm-import',
@@ -164,6 +169,10 @@ describe('who reaches which lead (e2e)', () => {
     // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.
     expect(routesOf(DealCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
+    // Targets and who stands where (#1173). Tested in crm-targets.
+    expect(routesOf(TargetsController).sort()).toEqual(['GET performance', 'GET targets', 'PUT targets']);
+    // Only names of boxes, each person's own. Tested in crm-targets.
+    expect(routesOf(MyDashboardController).sort()).toEqual(['GET /', 'PUT /']);
     // Figures of one shop, for whoever manages it. Tested in crm-insights.
     expect(routesOf(InsightsController)).toEqual(['GET /']);
   });
