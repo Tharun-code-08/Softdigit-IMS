@@ -30,6 +30,9 @@ describe('marketplaces', () => {
   it('takes web code out of a text and keeps a comparison in it', () => {
     expect(plain('<p>Need &amp; price</p><a href="tel:1">call</a>\r\n  size < 5 &copy;', 200)).toBe('Need & price\ncall\nsize < 5 &copy;');
     expect([plain(42, 10), plain({}, 10), plain('  ', 10)]).toEqual(['42', null, null]);
+    // A tag inside a tag leaves no tag behind, and somebody who nests them without end gets an answer too.
+    expect(plain('<scr<b>ipt>alert(1)</scr</b>ipt>Chairs', 200)).toBe('alert(1)Chairs');
+    expect(plain('<a'.repeat(9_000) + '>'.repeat(2_000), 200)).toEqual(expect.any(String));
   });
 
   it('finds the first number that can be rung, and keeps what nobody can read as typed', () => {
