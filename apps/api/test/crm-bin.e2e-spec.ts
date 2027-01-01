@@ -69,7 +69,7 @@ describe('the Bin and many at once (e2e)', () => {
     await crm.prisma.systemSetting.create({ data: { key: `role_permissions_v1:company:${two.owner.companyId}`, value: { SALES: [...sell, 'crm_lead:manage'], SHOP_USER: sell, ACCOUNTANT: [...sell, 'crm_lead:company'] } } });
     const [meera, sees] = [await two.person('Meera'), await two.person('Anil', two.shopA, 'ACCOUNTANT')];
     // Meera manages shop A, and only sells in shop B.
-    const seller = await crm.prisma.role.findFirstOrThrow({ where: { name: 'SHOP_USER' } });
+    const seller = await crm.prisma.role.upsert({ where: { name: 'SHOP_USER' }, update: {}, create: { name: 'SHOP_USER', permissions: [] } });
     await TenantContext.runWithSystemAccess(() => crm.prisma.userShopAccess.create({ data: { companyId: two.owner.companyId, userId: meera.id, shopId: two.shopB, roleId: seller.id } }));
     const [here, there] = [await two.lead(two.owner.token, { owner: 'rule' }), await two.lead(two.owner.token, { owner: 'rule', shopId: two.shopB })];
 
