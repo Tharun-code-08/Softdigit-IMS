@@ -15,15 +15,15 @@ export type PosShift = {
   openingCash: string | number;
   openedAt: string;
   openedByName: string | null;
-  /** Running totals while open; the counted figures once closed. */
-  salesCount: number;
-  salesTotal: string | number;
-  paymentTotals: Record<string, number> | null;
-  cashSales: string | number;
-  expectedCash: string | number;
+  /** Running totals while open; the counted figures once closed. Left out for somebody who may sell but not see totals. */
+  salesCount?: number;
+  salesTotal?: string | number;
+  paymentTotals?: Record<string, number> | null;
+  cashSales?: string | number;
+  expectedCash?: string | number;
   actualCash: string | number | null;
-  variance: string | number;
-  varianceReason: string | null;
+  variance?: string | number;
+  varianceReason?: string | null;
   closedAt: string | null;
   closedByName: string | null;
 };

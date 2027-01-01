@@ -26,6 +26,8 @@ export type AppLink = {
   permission?: string;
   /** Any one of these permissions is enough. */
   anyPermission?: string[];
+  /** Opens this page alone to somebody whose permissions do not open its module (the till, to a supervisor). */
+  orPermission?: string;
   requireOrgAdmin?: boolean;
   /** Only for companies on this business template (`/me/config.businessTemplate`). */
   template?: string;

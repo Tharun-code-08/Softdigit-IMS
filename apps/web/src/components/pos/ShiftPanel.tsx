@@ -53,16 +53,20 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
     );
   }
 
+  // The server leaves the totals out for somebody who may sell but not see them: they count, the Owner compares.
+  const showsTotals = shift.expectedCash !== undefined;
   const expected = Number(shift.expectedCash);
-  const differs = counted !== '' && Math.abs(Number(counted) - expected) >= 0.005;
+  const differs = showsTotals && counted !== '' && Math.abs(Number(counted) - expected) >= 0.005;
   const methods = Object.entries(shift.paymentTotals ?? {});
   return (
     <div className="space-y-3 rounded-lg border p-3" data-testid="pos-shift">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <span className="font-medium">Shift open since {time(shift.openedAt)}{shift.openedByName ? ` · ${shift.openedByName}` : ''}</span>
         <span className="text-muted-foreground">Float {money(shift.openingCash)}</span>
-        <span className="text-muted-foreground">{shift.salesCount} {shift.salesCount === 1 ? 'sale' : 'sales'} · {money(shift.salesTotal)}</span>
-        <span className="text-muted-foreground">Cash expected {money(shift.expectedCash)}</span>
+        {showsTotals ? <>
+          <span className="text-muted-foreground">{shift.salesCount} {shift.salesCount === 1 ? 'sale' : 'sales'} · {money(shift.salesTotal)}</span>
+          <span className="text-muted-foreground">Cash expected {money(shift.expectedCash)}</span>
+        </> : null}
         {canEdit && !closing ? <Button size="sm" variant="outline" className="ml-auto" onClick={() => setClosing(true)}>Close shift</Button> : null}
       </div>
       {closing ? (
@@ -76,7 +80,7 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
               {
                 onSuccess: (closed) => {
                   const variance = Number(closed.variance);
-                  toast.success(`Shift closed: counted ${money(closed.actualCash)}${variance ? `, ${variance > 0 ? 'over' : 'short'} by ${money(Math.abs(variance))}` : ', as expected'}`);
+                  toast.success(closed.variance === undefined ? `Shift closed: counted ${money(closed.actualCash)}` : `Shift closed: counted ${money(closed.actualCash)}${variance ? `, ${variance > 0 ? 'over' : 'short'} by ${money(Math.abs(variance))}` : ', as expected'}`);
                   setClosing(false); setCounted(''); setReason('');
                 },
                 onError: (error) => toast.error(errorText(error, 'Could not close the shift')),
@@ -84,7 +88,7 @@ export function ShiftPanel({ shopId, profile, shift, canEdit }: { shopId?: strin
             );
           }}
         >
-          {methods.length ? (
+          {!showsTotals ? <p className="text-sm text-muted-foreground">Count all the cash in the drawer, with the opening cash.</p> : methods.length ? (
             <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-4" data-testid="shift-takings">
               {methods.map(([method, amount]) => (
                 <div key={method} className="flex justify-between gap-2"><dt className="text-muted-foreground">{paymentMethodLabel(method)}</dt><dd className="tabular-nums">{money(amount)}</dd></div>

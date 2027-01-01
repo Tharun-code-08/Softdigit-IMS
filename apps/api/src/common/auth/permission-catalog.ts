@@ -49,6 +49,8 @@ export const SYSTEM_PERMISSIONS = [
   'stock_count:write',
   'material_request:read',
   'material_request:write',
+  // Selling at the till without shop:write: no totals, no past bills, no menu prices or till profiles to change.
+  'pos:sell',
   'report:view',
   'report:export',
   'audit_log:read',
