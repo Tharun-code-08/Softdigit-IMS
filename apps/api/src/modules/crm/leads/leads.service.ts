@@ -592,10 +592,15 @@ export class LeadsService {
 
   // ── people ────────────────────────────────────────────────────────────────
 
+  /** The people that fit, of those this person may see. */
+  peopleWhere(scope: CrmScope, q: string | undefined): Prisma.CrmContactWhereInput {
+    const has = { contains: q?.trim() ?? '', mode: 'insensitive' as const };
+    return { AND: [visibleContacts(scope), ...(q?.trim() ? [{ OR: [{ name: has }, { phone: has }, { email: has }, { organisation: { name: has } }] }] : [])] };
+  }
+
   async people(user: RequestUser, q: string | undefined, page = 1, limit = 25) {
     const { scope } = await this.open(user);
-    const has = { contains: q?.trim() ?? '', mode: 'insensitive' as const };
-    const where: Prisma.CrmContactWhereInput = { AND: [visibleContacts(scope), ...(q?.trim() ? [{ OR: [{ name: has }, { phone: has }, { email: has }, { organisation: { name: has } }] }] : [])] };
+    const where = this.peopleWhere(scope, q);
     const [rows, total] = await Promise.all([
       this.prisma.crmContact.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit, include: { organisation: { select: { name: true } }, shop: { select: { id: true, shopName: true } }, leads: { where: visibleLeads(scope), orderBy: { createdAt: 'desc' }, select: { id: true, need: true, statusKey: true, createdAt: true } } } }),
       this.prisma.crmContact.count({ where }),

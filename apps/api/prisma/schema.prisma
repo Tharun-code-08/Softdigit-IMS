@@ -832,6 +832,7 @@ model Company {
   crmNotSame            CrmNotSame[]
   crmTasks              CrmTask[]
   crmDealContacts       CrmDealContact[]
+  crmEmailTemplates     CrmEmailTemplate[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -16867,18 +16868,21 @@ model CrmOrganisation {
   createdById String? @map("created_by_id") @db.Uuid
   /// The company it is a part of: the same shop's, and never one of its own parts.
   parentId    String? @map("parent_id") @db.Uuid
+  importId    String? @map("import_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   shop     Shop?        @relation(fields: [shopId], references: [id], onDelete: Cascade)
   owner    User?        @relation("CrmOrganisationOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  import   CrmImport?   @relation(fields: [importId], references: [id], onDelete: SetNull)
   parent   CrmOrganisation?  @relation("CrmOrganisationParts", fields: [parentId], references: [id], onDelete: SetNull)
   parts    CrmOrganisation[] @relation("CrmOrganisationParts")
   contacts CrmContact[]
   tasks    CrmTask[]
 
   @@index([parentId])
+  @@index([importId])
   @@index([companyId, shopId, name])
   @@map("crm_organisations")
 }
@@ -16905,6 +16909,7 @@ model CrmContact {
   ownerId        String?  @map("owner_id") @db.Uuid
   /// Set when the person was added by themselves, not with a lead. Such a person stays when a lead is removed.
   createdById    String?  @map("created_by_id") @db.Uuid
+  importId       String?  @map("import_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -16914,6 +16919,7 @@ model CrmContact {
   organisation CrmOrganisation? @relation(fields: [organisationId], references: [id], onDelete: SetNull)
   customer     Customer?        @relation(fields: [customerId], references: [id], onDelete: SetNull)
   owner        User?            @relation("CrmContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  import       CrmImport?       @relation(fields: [importId], references: [id], onDelete: SetNull)
   leads        CrmLead[]
   periods      CrmPeriod[]
   deals          CrmDeal[]
@@ -16925,6 +16931,7 @@ model CrmContact {
   @@index([organisationId])
   @@index([customerId])
   @@index([ownerId])
+  @@index([importId])
   @@map("crm_contacts")
 }
 
@@ -17005,6 +17012,23 @@ model CrmDealContact {
   @@index([companyId])
   @@index([contactId])
   @@map("crm_deal_contacts")
+}
+
+/// A company's own email text with blanks (`email/email-blanks.ts`).
+model CrmEmailTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  name        String
+  subject     String
+  body        String
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, name])
+  @@map("crm_email_templates")
 }
 
 model CrmNotSame {
@@ -17259,6 +17283,11 @@ model CrmImport {
   added        Int
   known        Int
   skipped      Int
+  /// What the rows are: leads, people, companies or deals (`imports/import-rows.ts`).
+  what         String    @default("leads")
+  /// Known ones whose details the list changed, and what those were before, for 30 days.
+  updated      Int       @default(0)
+  oldValues    Json?     @map("old_values")
   takenBackAt  DateTime? @map("taken_back_at") @db.Timestamptz(6)
   createdById  String?   @map("created_by_id") @db.Uuid
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -17266,6 +17295,8 @@ model CrmImport {
   company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   shop    Shop      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   leads   CrmLead[]
+  contacts      CrmContact[]
+  organisations CrmOrganisation[]
 
   @@unique([companyId, key])
   @@map("crm_imports")

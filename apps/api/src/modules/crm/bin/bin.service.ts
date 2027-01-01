@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AuditAction, CrmAiState, CrmStageKind, CrmStatusKind, type CrmAutomationRun, type Prisma } from '@prisma/client';
+import { AuditAction, CrmAiState, CrmStageKind, CrmStatusKind, Prisma, type CrmAutomationRun } from '@prisma/client';
 import { leaveComments } from '../../../common/record-comments/commented';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import type { RequestUser } from '../../../common/types/request-user';
@@ -163,6 +163,8 @@ export class BinService {
   async sweep(now = new Date()): Promise<number> {
     const due = { deletedAt: { lte: new Date(now.getTime() - BIN_DAYS * DAY) } };
     const companies = await TenantContext.runWithSystemAccess(async () => {
+      // What a list changed is kept as long as a deleted record.
+      await this.prisma.crmImport.updateMany({ where: { createdAt: due.deletedAt, oldValues: { not: Prisma.DbNull } }, data: { oldValues: Prisma.DbNull } });
       const [leads, deals] = await Promise.all([this.prisma.crmLead.groupBy({ by: ['companyId'], where: due }), this.prisma.crmDeal.groupBy({ by: ['companyId'], where: due })]);
       return [...new Set([...leads, ...deals].map((one) => one.companyId))];
     });

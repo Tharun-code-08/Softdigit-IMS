@@ -8,14 +8,14 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { oneFileUpload } from '../../common/upload/one-file-upload';
-import { toCsv } from '../data-import/import-files';
+import { sendCsv } from './reports/send-csv';
 import { ChangeFollowUpDto, PlanFollowUpDto, RecordCallDto, VerifyLeadDto, WriteNoteDto } from './activities/activities.dto';
 import { ActivitiesService } from './activities/activities.service';
 import { TasksService } from './tasks/tasks.service';
 import { ConvertLeadDto, LeadQuotationDto } from './convert/convert.dto';
 import { ConvertService } from './convert/convert.service';
 import { CrmImportService, MOST_BYTES, tooLarge } from './imports/crm-import.service';
-import { CheckLeadImportDto, SaveLeadImportDto } from './imports/import.dto';
+import { CheckLeadImportDto, ReadImportDto, SaveLeadImportDto } from './imports/import.dto';
 import { CheckPersonDto, CreateLeadDto, GiveLeadDto, GiveShopDto, LeadFilterDto, LeadListDto, MergePeopleDto, PermissionDto, SetStatusDto, ChangeLeadDto, LabelLeadDto } from './leads/leads.dto';
 import { LeadsService } from './leads/leads.service';
 import { CrmDashboardService } from './reports/crm-dashboard.service';
@@ -94,9 +94,7 @@ export class CrmController {
   @Get('leads/export')
   @ApiOperation({ summary: 'The filtered list as CSV, at most 10,000 leads' })
   async export(@CurrentUser() user: RequestUser, @Query() query: LeadFilterDto, @Res() response: Response): Promise<void> {
-    const file = toCsv(await this.dashboards.exportRows(user, query));
-    response.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="leads.csv"', 'Cache-Control': 'no-store' });
-    response.send(file);
+    sendCsv(response, 'leads.csv', await this.dashboards.exportRows(user, query));
   }
 
   @RequirePermission('crm_lead:read')
@@ -169,8 +167,16 @@ export class CrmController {
   @HttpCode(200)
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(LeadFile)
-  readImport(@UploadedFile() file: Express.Multer.File | undefined) {
-    return this.imports.read(file);
+  readImport(@CurrentUser() user: RequestUser, @UploadedFile() file: Express.Multer.File | undefined, @Body() { what }: ReadImportDto) {
+    return this.imports.read(user, file, what);
+  }
+
+  @RequirePermission('crm_lead:import')
+  @CrmFeature('import')
+  @Get('imports/:id/old-values')
+  @ApiOperation({ summary: 'What a list changed, with the values from before, as CSV. Kept for 30 days' })
+  async oldValues(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Res() response: Response): Promise<void> {
+    sendCsv(response, 'old-values.csv', await this.imports.oldValues(user, id));
   }
 
   @RequirePermission('crm_lead:import')

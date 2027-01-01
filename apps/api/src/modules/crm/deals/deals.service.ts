@@ -6,6 +6,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { type CrmScope, managesShop, visibleContacts, visibleDeals } from '../access/crm-access';
 import { changesOf } from '../leads/changes';
 import { LeadsService } from '../leads/leads.service';
+import { assertFeature } from '../setup/crm-features';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { addDealEvent } from './deal-events';
 import { assertNeeds, moveIn } from './deal-move';
@@ -65,16 +66,23 @@ export class DealsService {
 
   // ── reading ───────────────────────────────────────────────────────────────
 
-  async list(user: RequestUser, query: DealListDto) {
-    const { scope } = await this.leads.open(user);
+  /** The deals that fit, of those this person may see. */
+  async where(user: RequestUser, query: DealListDto): Promise<{ where: Prisma.CrmDealWhereInput; setup: CrmSetup }> {
+    const { scope, setup } = await this.leads.open(user);
+    assertFeature(setup, 'deals');
     const and = this.filtered(scope, query);
     if (query.pipeline) and.push({ pipelineKey: query.pipeline });
     if (query.stage) and.push({ stageKey: query.stage });
     else if (!query.closed) and.push({ stageKind: CrmStageKind.OPEN });
+    return { where: { AND: and }, setup };
+  }
+
+  async list(user: RequestUser, query: DealListDto) {
+    const { where } = await this.where(user, query);
     const [page, limit] = [query.page ?? 1, query.limit ?? 25];
     const [rows, total] = await Promise.all([
-      this.prisma.crmDeal.findMany({ where: { AND: and }, include: DEAL_ROW, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
-      this.prisma.crmDeal.count({ where: { AND: and } }),
+      this.prisma.crmDeal.findMany({ where, include: DEAL_ROW, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
+      this.prisma.crmDeal.count({ where }),
     ]);
     return { items: rows.map(dealJson), total, page, limit };
   }

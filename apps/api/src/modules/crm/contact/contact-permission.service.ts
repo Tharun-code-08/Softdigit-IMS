@@ -47,9 +47,9 @@ export class ContactPermissionService {
     if (rows.length > 0) await db.crmContactPermission.createMany({ data: rows });
   }
 
-  async mayContact(companyId: string, shopId: string | null, personId: string, wanted: Agreed[], enquiryAt: Date | null, now = new Date()): Promise<Answer[]> {
-    const points = await this.prisma.crmContactPoint.findMany({ where: { companyId, personId }, include: { permissions: { orderBy: { createdAt: 'desc' } } } });
-    const stopped = await this.stoppedBefore(companyId, points.map((point) => point.value));
+  async mayContact(companyId: string, shopId: string | null, personId: string, wanted: Agreed[], enquiryAt: Date | null, now = new Date(), db: Db = this.prisma): Promise<Answer[]> {
+    const points = await db.crmContactPoint.findMany({ where: { companyId, personId }, include: { permissions: { orderBy: { createdAt: 'desc' } } } });
+    const stopped = await this.stoppedBefore(db, companyId, points.map((point) => point.value));
     return wanted.map((one) => {
       const rows = points.filter((point) => point.kind === KIND_OF[one.channel]).flatMap((point) => point.permissions.filter((row) => row.channel === one.channel && row.purpose === one.purpose));
       return { ...one, ...answer(countingFor(shopId, rows), one, one.channel === 'WHATSAPP' || one.channel === 'EMAIL' ? stopped[one.channel] : null, enquiryAt, now) };
@@ -101,12 +101,12 @@ export class ContactPermissionService {
   }
 
   /** Stops said to documents or reminders, before or beside the CRM. */
-  private async stoppedBefore(companyId: string, values: string[]): Promise<Record<'WHATSAPP' | 'EMAIL', Date | null>> {
+  private async stoppedBefore(db: Db, companyId: string, values: string[]): Promise<Record<'WHATSAPP' | 'EMAIL', Date | null>> {
     const keys = values.map((value) => (value.includes('@') ? value : phoneKey(value)));
     if (keys.length === 0) return { WHATSAPP: null, EMAIL: null };
     const [rows, settings] = await Promise.all([
-      this.prisma.customerContactChannel.findMany({ where: { companyId, consentState: 'OPTED_OUT', OR: keys.map((key) => ({ address: { endsWith: key, mode: 'insensitive' as const } })) }, select: { channel: true, consentAt: true, updatedAt: true } }),
-      this.prisma.whatsAppDocumentSettings.findUnique({ where: { companyId }, select: { optedOutNumbers: true } }),
+      db.customerContactChannel.findMany({ where: { companyId, consentState: 'OPTED_OUT', OR: keys.map((key) => ({ address: { endsWith: key, mode: 'insensitive' as const } })) }, select: { channel: true, consentAt: true, updatedAt: true } }),
+      db.whatsAppDocumentSettings.findUnique({ where: { companyId }, select: { optedOutNumbers: true } }),
     ]);
     const latest = (channel: string) => rows.filter((row) => row.channel === channel).map((row) => row.consentAt ?? row.updatedAt).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
     // A walk-in's stop has no time: it counts as said just now.
