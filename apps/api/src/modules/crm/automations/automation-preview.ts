@@ -34,7 +34,7 @@ function sayAction(step: ActionStep, setup: CrmSetup, names: Names): string {
 
 /** Walks the steps for a lead like this one. A choice takes the way the lead would take now. */
 export function preview(automation: Automation, facts: Facts, setup: CrmSetup, names: Names): Preview {
-  const because = automation.when.map((one) => `${holds(one, facts) ? 'Yes' : 'No'}: ${inWords(one, names.person)}`);
+  const because = automation.when.map((one) => `${holds(one, facts) ? 'Yes' : 'No'}: ${inWords(one, setup, names.person)}`);
   const starts = automation.when.every((one) => holds(one, facts));
   const steps: string[] = [];
   /** False once a stop step is reached: nothing after it happens, in this list or in the ones around it. */
@@ -54,7 +54,7 @@ export function preview(automation: Automation, facts: Facts, setup: CrmSetup, n
       }
       else if (step.kind === 'if') {
         const yes = step.all.every((one) => holds(one, facts));
-        steps.push(`Choice, ${yes ? 'yes' : 'no'}: ${step.all.map((one) => inWords(one, names.person)).join(' and ')}`);
+        steps.push(`Choice, ${yes ? 'yes' : 'no'}: ${step.all.map((one) => inWords(one, setup, names.person)).join(' and ')}`);
         if (!walk(yes ? step.then : step.otherwise)) return false;
       } else steps.push(`Would ${sayAction(step, setup, names)}`);
     }
@@ -66,7 +66,7 @@ export function preview(automation: Automation, facts: Facts, setup: CrmSetup, n
 
 /** The whole of one automation in words, both ways of each choice: for reading a draft before it is published. */
 export function describeAutomation(automation: Automation, setup: CrmSetup, names: Names): string {
-  const all = (list: Automation['when']) => list.map((one) => inWords(one, names.person)).join(' and ');
+  const all = (list: Automation['when']) => list.map((one) => inWords(one, setup, names.person)).join(' and ');
   const say = (list: Step[]): string =>
     list
       .map((step) => {

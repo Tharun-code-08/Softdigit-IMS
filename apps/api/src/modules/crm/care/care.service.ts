@@ -193,12 +193,14 @@ export class CareService {
   /** Customers who sent others, and how many of those bought. Counted over the shops this person manages. */
   async referrals(user: RequestUser) {
     const { scope } = await this.manage(user);
-    const rows = await this.prisma.crmReferral.findMany({ where: { companyId: scope.companyId, ...(scope.company ? {} : { lead: { shopId: { in: scope.managedShopIds } } }) }, include: { customer: CUSTOMER, lead: { select: { statusKind: true } } }, orderBy: { createdAt: 'desc' }, take: 5_000 });
-    const by = new Map<string, { customer: ReturnType<typeof who>; sent: number; became: number }>();
+    const rows = await this.prisma.crmReferral.findMany({ where: { companyId: scope.companyId, ...(scope.company ? {} : { lead: { shopId: { in: scope.managedShopIds } } }) }, include: { customer: CUSTOMER, lead: { select: { id: true, statusKind: true, contact: { select: { name: true } } } } }, orderBy: { createdAt: 'desc' }, take: 5_000 });
+    const by = new Map<string, { customer: ReturnType<typeof who>; sent: number; became: number; leads: { id: string; name: string }[] }>();
     for (const { customer, lead } of rows) {
-      const one = by.get(customer.id) ?? { customer: who(customer), sent: 0, became: 0 };
+      const one = by.get(customer.id) ?? { customer: who(customer), sent: 0, became: 0, leads: [] };
       one.sent += 1;
       if (lead.statusKind === CrmStatusKind.CONVERTED) one.became += 1;
+      // The latest ones; the count has them all.
+      if (one.leads.length < 10) one.leads.push({ id: lead.id, name: lead.contact.name });
       by.set(customer.id, one);
     }
     return [...by.values()].sort((a, b) => b.sent - a.sent || a.customer.name.localeCompare(b.customer.name)).slice(0, 100);

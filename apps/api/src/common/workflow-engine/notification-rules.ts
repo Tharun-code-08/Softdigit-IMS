@@ -41,6 +41,9 @@ const str = (value: unknown, fallback = ''): string =>
 /** A code as plain words for a person: GOODS_RECEIPT → goods receipt. */
 const words = (value: unknown, fallback = ''): string => str(value, fallback).replace(/_/g, ' ').toLowerCase();
 
+/** The kind of approval in plain words: which part of the program it belongs to is not said. */
+const kindOf = (value: unknown): string => words(value, 'request').replace(/^crm /, '');
+
 const uuid = (value: unknown): string | undefined =>
   typeof value === 'string' && value.length > 0 ? value : undefined;
 
@@ -167,8 +170,9 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
     build: (p) => ({
       alertType: AlertType.PURCHASE_ORDER_CREATED,
       priority: NotificationPriority.HIGH,
-      title: `Approval needed: ${words(p.approvalType, 'request')}`,
-      message: `${str(p.documentNumber, 'A document')} awaits your approval.`,
+      title: `Approval needed: ${kindOf(p.approvalType)}`,
+      // An automation asks a question of its own: without it nobody knows what the yes is for.
+      message: p.approvalType === 'CRM_AUTOMATION' && str(p.description) ? `${str(p.documentNumber, 'A lead')}. ${str(p.description)}` : `${str(p.documentNumber, 'A document')} awaits your approval.`,
       referenceType: 'approval',
       referenceId: uuid(p.approvalId),
       deepLink: uuid(p.approvalId) ? `/approvals/${uuid(p.approvalId)}` : undefined,
@@ -180,7 +184,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
     build: (p) => ({
       alertType: AlertType.PURCHASE_ORDER_APPROVED,
       priority: NotificationPriority.NORMAL,
-      title: `Approved: ${words(p.approvalType, 'request')}`,
+      title: `Approved: ${kindOf(p.approvalType)}`,
       message: `${str(p.documentNumber, 'Your request')} was approved.`,
       referenceType: 'approval',
       referenceId: uuid(p.approvalId),
@@ -193,7 +197,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
     build: (p) => ({
       alertType: AlertType.PURCHASE_ORDER_REJECTED,
       priority: NotificationPriority.HIGH,
-      title: `Rejected: ${words(p.approvalType, 'request')}`,
+      title: `Rejected: ${kindOf(p.approvalType)}`,
       message: `${str(p.documentNumber, 'Your request')} was rejected${
         str(p.rejectionReason) ? `: ${str(p.rejectionReason)}` : ''
       }.`,

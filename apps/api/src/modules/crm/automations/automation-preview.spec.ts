@@ -24,13 +24,13 @@ describe('a test run of an automation', () => {
   it('says each step in words, takes the way of this lead and ends at a stop', () => {
     expect(preview(automation, facts, STARTER_SETUP, names)).toEqual({
       starts: true,
-      because: ['Yes: Source is walk_in'],
+      because: ['Yes: Source is Walk-in'],
       steps: ['Would wait 1 day, then for working hours', 'Choice, yes: City is salem', 'Would tell the owner of the lead: Look', 'Choice, yes: They answered is no', 'Stops here'],
     });
   });
 
   it('does nothing for a lead that does not fit', () => {
-    expect(preview(automation, { ...facts, source: 'phone_call' }, STARTER_SETUP, names)).toEqual({ starts: false, because: ['No: Source is walk_in'], steps: [] });
+    expect(preview(automation, { ...facts, source: 'phone_call' }, STARTER_SETUP, names)).toEqual({ starts: false, because: ['No: Source is Walk-in'], steps: [] });
   });
 
   it('counts time in the largest whole unit', () => {

@@ -76,6 +76,7 @@ describe('a company\'s own fields (e2e)', () => {
     expect(file).not.toMatch(SECRET);
     expect(file).not.toContain('Budget');
     expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).hiddenFields.sort()).toEqual(['budget', 'margin']);
+    expect((await crm.call(priya.token, 'get', '/crm/setup', 200)).document.automations).toEqual([]);
 
     for (const body of [{ budget: 1 }, { answers: { margin: 'x' } }]) expect(await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 403, body)).toMatchObject({ code: 'FIELD_HIDDEN' });
     await crm.call(priya.token, 'patch', `/crm/leads/${lead.id}`, 200, { answers: { colour: 'Red' } });

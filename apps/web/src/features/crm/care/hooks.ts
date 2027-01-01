@@ -12,7 +12,8 @@ export type CareItem = { id: string; kind: CareKind; state: 'SENDING' | 'SENT' |
 export type ComplaintState = 'OPEN' | 'WORKING' | 'SOLVED';
 export type Complaint = { id: string; shopId: string; customer: CareCustomer; text: string; state: ComplaintState; rating: number | null; solution: string | null; createdAt: string; solvedAt: string | null; owner: Named | null };
 export type Feedback = { asked: number; answered: number; average: number | null; answers: { id: string; customer: CareCustomer; about: string; rating: number; words: string | null; answeredAt: string }[] };
-export type Referrer = { customer: CareCustomer; sent: number; became: number };
+/** `leads`: the latest ones this customer sent. */
+export type Referrer = { customer: CareCustomer; sent: number; became: number; leads: { id: string; name: string }[] };
 
 const get = async <T,>(url: string, params?: object) => apiData<T>(await api.get(url, params ? { params } : undefined));
 

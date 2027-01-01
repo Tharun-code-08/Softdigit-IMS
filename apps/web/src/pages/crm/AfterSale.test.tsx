@@ -16,7 +16,7 @@ const rule: CareRule = { id: 'r1', name: 'Warranty ends', shopId: SHOP.id, kind:
 const base = setup();
 const on = setup({ features: { ...base.document.features, care: true } });
 const open = () => {
-  answerGet(api.get, { '/crm/setup': on, '/crm/people': page([]), '/crm/care/items': [task], '/crm/complaints': [complaint], '/crm/care/people': [{ id: 'u1', name: 'Priya' }], '/crm/care/rules': [rule], '/crm/templates': [], '/crm/care/feedback': { asked: 0, answered: 0, average: null, answers: [] }, '/crm/referrals': [] });
+  answerGet(api.get, { '/crm/setup': on, '/crm/people': page([]), '/crm/care/items': [task], '/crm/complaints': [complaint], '/crm/care/people': [{ id: 'u1', name: 'Priya' }], '/crm/care/rules': [rule], '/crm/templates': [], '/crm/care/feedback': { asked: 0, answered: 0, average: null, answers: [] }, '/crm/referrals': [{ customer: { id: 'c9', name: 'Vimala Devi', phone: '9000100045' }, sent: 12, became: 1, leads: [{ id: 'l9', name: 'Anand Mahal' }] }] });
   return show('/crm/people?view=care', { '/crm/people': <PeoplePage /> });
 };
 beforeEach(() => {
@@ -55,5 +55,15 @@ describe('after the sale', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Reminders' }));
     expect(await screen.findByText('WhatsApp: Payment is missing')).toBeInTheDocument();
     expect(screen.getByText(/30 days before a warranty ends/)).toBeInTheDocument();
+  });
+
+  it('names whom a customer sent, with the way to each lead', async () => {
+    signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:manage'] });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Referrals' }));
+    expect(await screen.findByText('Vimala Devi')).toBeInTheDocument();
+    expect(screen.getByText('1 of 12 became a customer')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Anand Mahal' })).toHaveAttribute('href', '/crm/leads/l9');
+    expect(screen.getByText('and 11 more')).toBeInTheDocument();
   });
 });
