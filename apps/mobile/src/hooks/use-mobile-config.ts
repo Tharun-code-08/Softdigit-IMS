@@ -10,8 +10,8 @@ export type MobileConfig = {
   modules: Record<string, { usable: boolean; label: string; blockedBy?: string | null; requiredPlan?: string | null; config: Record<string, unknown> }>;
   /** The apps (Inventory, Accounting, …) this person can open; the phone shows Inventory and Accounting (2.1). */
   apps?: Array<{ id: string; title: string; usable: boolean }>;
-  /** The workspace's display settings; `currency` is its accounting currency. */
-  regional?: { currency?: string | null };
+  /** The workspace's display settings; `currency` is its accounting currency, `timeZone` the clocks it works by. */
+  regional?: { currency?: string | null; timeZone?: string | null };
   /** Sections of the phone app switched off for this build (see lib/phone-switches). */
   phoneOff?: string[];
   /** The kind of business the company is set up as ("guest-house"). */

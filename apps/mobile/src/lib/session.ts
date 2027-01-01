@@ -332,7 +332,8 @@ export async function newBackupCodes(code: string): Promise<string[]> {
 }
 
 export async function turnOffTwoStep(code: string): Promise<void> {
-  await api.post('/auth/mfa/settings/disable', { code });
+  // The screen asks for the code of the app: without the word, the server reads it as the account's main way.
+  await api.post('/auth/mfa/settings/disable', { code, method: 'totp' });
 }
 
 export async function googleLinkStart(returnUrl: string): Promise<{ beginUrl: string }> {

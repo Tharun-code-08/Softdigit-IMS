@@ -8,10 +8,10 @@ import type { PhoneSwitch } from '@/lib/phone-switches';
  * (apps/web/src/lib/apps/manifest.ts): a link with a `webId` must sit in the same app and use the
  * same module as that website page; manifest-parity.test.ts keeps the two in step.
  *
- * The phone shows Inventory and Accounting. Compliance and Admin stay on the website. As on the
+ * The phone shows Inventory, Accounting and HR. Compliance and Admin stay on the website. As on the
  * website, customer bills live in Accounting only; customers and suppliers are in both.
  */
-export type PhoneAppId = 'inventory' | 'accounting';
+export type PhoneAppId = 'inventory' | 'accounting' | 'hr';
 
 export type PhoneLink = {
   id: string;
@@ -144,6 +144,24 @@ export const PHONE_APPS: PhoneApp[] = [
         ],
       },
       WORKSPACE,
+    ],
+  },
+  {
+    // Without the workspace's own pages: its first page has the bell and the account in the bar on top, and somebody who
+    // works only for HR has no other approvals and nothing to send later.
+    id: 'hr',
+    title: 'HR',
+    icon: 'people-outline',
+    homeRoute: r('/hr'),
+    sections: [
+      {
+        id: 'hr-people',
+        title: 'People',
+        links: [
+          // No webId: the website has this page in the menu of HR, not in its page list.
+          { id: 'hr-approvals', label: 'Approvals', description: 'Check-ins, leave, corrections and new phones', icon: 'checkmark-done-outline', route: r('/hr/approvals'), module: 'employees', permission: 'employee:write', phoneSwitch: 'hr' },
+        ],
+      },
     ],
   },
 ];

@@ -6,7 +6,8 @@
  * - ONBOARDING_INCOMPLETE: a set-up step is pending → the "finish setting up" screen.
  * - SUBSCRIPTION_READ_ONLY: the plan has ended → a banner; reading still works.
  * - WORKSPACE_SUSPENDED: SoftDigit suspended the workspace (Control Center) → signed out, told why, as on the web.
- * - STAFF_NOT_ALLOWED: a login kept to HR → a screen saying to use the HR app.
+ * - STAFF_NOT_ALLOWED: a staff login → a screen saying to use the HR app. For somebody who works for HR the API client
+ *   (api/client.ts) leaves it an ordinary refusal of that one page.
  */
 import { planDisplayName, type PricingVersion } from '@/lib/plan-names';
 import { PLANS_ON_WEBSITE, READ_ONLY_MESSAGE } from '@/lib/plan-wording';

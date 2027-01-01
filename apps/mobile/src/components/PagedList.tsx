@@ -21,7 +21,7 @@ export function PagedList<T>({
 }: {
   list: PagedListState<T>;
   renderItem: (row: T) => React.ReactElement;
-  empty: { message: string; icon?: keyof typeof Ionicons.glyphMap };
+  empty: { message: string; icon?: keyof typeof Ionicons.glyphMap; title?: string; actionLabel?: string; onAction?: () => void };
   /** "Could not load goods receipts." */
   failedMessage: string;
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -38,7 +38,7 @@ export function PagedList<T>({
         onEndReached={list.loadMore}
         onEndReachedThreshold={0.5}
         refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={list.refresh} />}
-        ListEmptyComponent={<EmptyState message={empty.message} icon={empty.icon} />}
+        ListEmptyComponent={<EmptyState {...empty} />}
         ListFooterComponent={
           list.moreFailed ? (
             <View style={styles.more}>

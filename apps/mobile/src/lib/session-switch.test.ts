@@ -54,6 +54,17 @@ describe('Switching workspace on the phone', () => {
     expect(useAccessStore.getState().readOnlySince).toBeNull();
   });
 
+  it('takes the HR mark of the other company, and leaves the one of this', async () => {
+    h.post.mockResolvedValue({ data: { accessToken: 'a', refreshToken: 'r', user: { ...user, companyId: 'B', role: 'STAFF', isHr: true } } });
+    await switchWorkspace('B');
+    expect(useAuthStore.getState().user?.isHr).toBe(true);
+    expect(h.saveSession).toHaveBeenCalledWith('a', 'r', expect.stringContaining('"isHr":true'));
+
+    h.post.mockResolvedValue({ data: { accessToken: 'b', refreshToken: 'r', user } });
+    await switchWorkspace('A');
+    expect(useAuthStore.getState().user?.isHr).toBeUndefined();
+  });
+
   it('never opens the app lock', async () => {
     useLockStore.setState({ locked: true, canLock: true });
     h.post.mockResolvedValue({ data: { accessToken: 'a', refreshToken: 'r', user: { ...user, companyId: 'B' } } });

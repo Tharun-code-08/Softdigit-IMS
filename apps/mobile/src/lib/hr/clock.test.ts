@@ -1,0 +1,32 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { companyToday, setCompanyZone, stampText, timeOn } from './clock';
+
+afterEach(() => {
+  setCompanyZone('Asia/Kolkata');
+});
+
+describe('times in the zone of the company', () => {
+  it('has the date only when it is another day', () => {
+    expect(timeOn('2026-12-23', '2026-12-23T03:28:59.900Z')).toBe('08:58');
+    expect(timeOn('2026-12-23', '2026-12-24T00:35:00Z')).toBe('06:05, 24 Dec');
+    // The day before in UTC, and midnight is 00:00, not 24:00.
+    expect(timeOn('2026-12-23', '2026-12-22T18:30:00Z')).toBe('00:00');
+    expect(stampText('2026-12-22T18:30:00Z')).toBe('23 Dec 2026, 00:00');
+  });
+
+  it('has today by the company, whatever the day is elsewhere', () => {
+    expect(companyToday(new Date('2026-12-22T18:29:00Z'))).toBe('2026-12-22');
+    expect(companyToday(new Date('2026-12-22T18:30:00Z'))).toBe('2026-12-23');
+  });
+
+  it('follows the zone of the company', () => {
+    expect(setCompanyZone('Asia/Dubai')).toBe('Asia/Dubai');
+    expect(timeOn('2026-12-23', '2026-12-23T03:28:00Z')).toBe('07:28');
+  });
+
+  it.each([undefined, null, '', 'Mars/Olympus'])('takes the clocks of India for the zone "%s"', (zone) => {
+    setCompanyZone('Asia/Dubai');
+    expect(setCompanyZone(zone)).toBe('Asia/Kolkata');
+    expect(timeOn('2026-12-23', '2026-12-23T03:28:00Z')).toBe('08:58');
+  });
+});

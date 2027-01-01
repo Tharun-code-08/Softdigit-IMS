@@ -1,0 +1,22 @@
+import { Stack } from 'expo-router';
+import { sectionRootOptions } from '@/components/HeaderButtons';
+import { HrGate } from '@/components/hr/HrGate';
+import { useAppShell } from '@/hooks/use-apps';
+import { useCompanyClock } from '@/hooks/use-company-clock';
+import { colors } from '@/theme';
+
+export const unstable_settings = { initialRouteName: 'index' };
+
+/** HR on the phone: for the Owner and HR what they do at /hr on the website, as far as it is built. */
+export default function HrLayout() {
+  useAppShell('hr');
+  const zone = useCompanyClock();
+  return (
+    <HrGate>
+      <Stack key={zone} screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }}>
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="approvals" options={{ ...sectionRootOptions, title: 'Approvals' }} />
+      </Stack>
+    </HrGate>
+  );
+}

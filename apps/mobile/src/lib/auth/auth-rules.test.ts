@@ -20,6 +20,12 @@ describe('start route', () => {
     expect(startRoute('t', { onboardingStage: 'COMPANY' })).toBe('/finish-setup');
     for (const stage of ['SECURITY', 'COMPANY']) expect(needsSetup({ onboardingStage: stage })).toBe(true);
   });
+  it('somebody who works only for HR → HR, once a pending stage is done', () => {
+    expect(startRoute('t', { role: 'STAFF', isHr: true })).toBe('/(app)/hr');
+    expect(startRoute('t', { role: 'STAFF', isHr: true, onboardingStage: 'SECURITY' })).toBe('/security-setup');
+    // Beside another role HR is one of the apps.
+    expect(startRoute('t', { role: 'ACCOUNTANT', isHr: true })).toBe('/(app)/(tabs)');
+  });
   it('plain words per stage', () => {
     expect(setupCopy('SECURITY').title).toMatch(/two-step/);
     expect(setupCopy('PLAN').message).toMatch(/free trial/);

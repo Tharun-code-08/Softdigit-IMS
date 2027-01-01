@@ -31,9 +31,10 @@ export async function fetchShops(timeout?: number): Promise<Shop[]> {
   return [] as Shop[];
 }
 
-export function useShops() {
+export function useShops({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: shopKeys.lists(),
+    enabled,
     queryFn: () => fetchShops(),
     staleTime: 120_000,
   });

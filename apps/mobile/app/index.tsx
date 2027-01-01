@@ -6,6 +6,7 @@ import { loadPendingInvite } from '@/lib/auth/pending-invite';
 import { useWorkspaceChoice } from '@/lib/auth/workspace-choice';
 import { getLastApp } from '@/lib/apps/last-app';
 import { phoneApp } from '@/lib/apps/manifest';
+import { worksOnlyForHr } from '@/lib/hr/who';
 import { businessPending } from '@/lib/welcome';
 
 /**
@@ -13,7 +14,8 @@ import { businessPending } from '@/lib/welcome';
  * (P8), then which workspace this phone opens after a fresh sign-in (P7), then a new owner's
  * business details (asked once after the trial starts), then the usual start:
  * the app this person last used on this phone (2.1; the app's shell sends them on if they can no
- * longer open it, and Inventory sends someone with Accounting only there).
+ * longer open it, and Inventory sends someone with Accounting only there). Somebody who works only
+ * for HR has one app, and startRoute opens it.
  */
 export default function Index() {
   const accessToken = useAuthStore((s) => s.accessToken);
@@ -52,7 +54,7 @@ export default function Index() {
     if (business === undefined) return null;
     if (business && business === user.companyId && !needsSetup(user)) return <Redirect href={'/welcome/business' as Href} />;
     if (lastApp === undefined) return null;
-    if (lastApp === 'accounting' && !needsSetup(user)) return <Redirect href={phoneApp('accounting').homeRoute} />;
+    if ((lastApp === 'accounting' || lastApp === 'hr') && !needsSetup(user) && !worksOnlyForHr(user)) return <Redirect href={phoneApp(lastApp).homeRoute} />;
   }
   return <Redirect href={startRoute(accessToken, user) as Href} />;
 }

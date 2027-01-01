@@ -9,7 +9,9 @@ import { getAccountSecurity, listSignInSessions, signOutEverywhereElse, signOutS
 import { currentSessionId } from '@/lib/device-info';
 import { lastUsed, orderSessions, sessionTitle } from '@/lib/account-security-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { worksOnlyForHr } from '@/lib/hr/who';
 import { canTurnOff } from '@/lib/two-step-rules';
+import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
 /**
@@ -24,6 +26,8 @@ export default function SecurityScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const current = currentSessionId();
+  // A number to sign in with is not for somebody who works only for HR.
+  const showsNumber = !useAuthStore((s) => worksOnlyForHr(s.user));
 
   const load = useCallback(async () => {
     try {
@@ -106,12 +110,14 @@ export default function SecurityScreen() {
 
         <Subtitle>Sign-in</Subtitle>
         <Card style={styles.card}>
-          <ListRow
-            left={<IconCircle name="call-outline" tone="default" size={36} />}
-            title="Mobile number"
-            subtitle={security?.phone ?? 'Not added'}
-            onPress={() => router.push('/settings/phone' as Href)}
-          />
+          {showsNumber ? (
+            <ListRow
+              left={<IconCircle name="call-outline" tone="default" size={36} />}
+              title="Mobile number"
+              subtitle={security?.phone ?? 'Not added'}
+              onPress={() => router.push('/settings/phone' as Href)}
+            />
+          ) : null}
           <ListRow
             left={<IconCircle name="key-outline" tone="default" size={36} />}
             title="Password"

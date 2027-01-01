@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/lib/query-client', async () => {
+  const { QueryClient } = await import('@tanstack/react-query');
+  return { queryClient: new QueryClient() };
+});
+
+import { forgetHrData } from './hr-data';
+import { hrAccessKeys, hrKeys } from './hr-keys';
+import { hrIdentity } from './who';
+import { queryClient } from '@/lib/query-client';
+import { isKeptOnPhone } from '@/lib/persisted-keys';
+import { useAuthStore } from '@/store/authStore';
+
+const user = { id: 'u1', email: 'u@example.test', name: 'U', role: 'STAFF', isHr: true, shopId: null, permissions: [], companyId: 'A' };
+const ACCESS = hrAccessKeys.of(hrIdentity(user));
+const HR_ANSWERS = [
+  hrKeys.available('attendance'), hrKeys.available('leave'), hrKeys.shops, hrKeys.settings, hrKeys.approvalCounts(), hrKeys.approvalCounts('shop-1', true),
+  hrKeys.approvalList({}), hrKeys.approvalList({ kind: 'LEAVE', shopId: 'shop-1', forOwner: true }), hrKeys.leaveRequest('l1'),
+];
+const kept = (keys: ReadonlyArray<readonly unknown[]>) => keys.filter((queryKey) => queryClient.getQueryData(queryKey) !== undefined);
+
+beforeEach(() => {
+  useAuthStore.getState().setSession('a', 'r', user);
+  for (const queryKey of [...HR_ANSWERS, ACCESS, ['products']]) queryClient.setQueryData(queryKey, 'Asha');
+});
+
+describe('what HR has loaded', () => {
+  it('goes when the door closes, but not why it closed, nor anything of the other parts', () => {
+    forgetHrData();
+    expect(kept(HR_ANSWERS)).toEqual([]);
+    expect(kept([ACCESS, ['products']])).toHaveLength(2);
+  });
+
+  it('stays while the same sign-in is renewed', () => {
+    useAuthStore.getState().setSession('a2', 'r2', { ...user });
+    expect(kept(HR_ANSWERS)).toHaveLength(HR_ANSWERS.length);
+  });
+
+  it('goes with the workspace and with the person', () => {
+    useAuthStore.getState().setSession('b', 'r', { ...user, companyId: 'B' });
+    expect(kept([...HR_ANSWERS, ACCESS])).toEqual([]);
+
+    queryClient.setQueryData(hrKeys.approvalCounts(), 'Asha');
+    useAuthStore.getState().clear();
+    expect(kept(HR_ANSWERS)).toEqual([]);
+  });
+
+  it('goes when a renewed sign-in says that the person no longer works for HR', () => {
+    useAuthStore.getState().setSession('a2', 'r2', { ...user, isHr: undefined });
+    expect(kept([...HR_ANSWERS, ACCESS])).toEqual([]);
+    expect(kept([['products']])).toHaveLength(1);
+  });
+
+  it('is never written to the phone', () => {
+    for (const queryKey of [...HR_ANSWERS, ACCESS]) expect(isKeptOnPhone(queryKey)).toBe(false);
+  });
+});

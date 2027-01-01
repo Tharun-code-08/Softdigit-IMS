@@ -14,6 +14,7 @@ import { waitingByCompany } from '@/lib/auth/workspace-rules';
 import { warehouseQueue } from '@/lib/warehouse-queue';
 import { requestSignOut } from '@/components/SignOutSheet';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { worksOnlyForHr } from '@/lib/hr/who';
 import { hasPermission } from '@/lib/permissions';
 import { Badge, Button, Card, IconCircle, ListRow, Muted, Screen, Subtitle } from '@/components/ui';
 import { DetailField } from '@/components/DetailField';
@@ -32,6 +33,7 @@ export default function SettingsScreen() {
   const lockAfter = useLockStore((s) => s.settings.lockAfterMinutes);
   const canLock = useLockStore((s) => s.canLock);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const hrAlone = worksOnlyForHr(user);
   const workspaces = user?.workspaces ?? [];
   // Unsent documents stay with their workspace: each one says how many wait there.
   const [waiting, setWaiting] = useState<Record<string, number>>({});
@@ -85,7 +87,7 @@ export default function SettingsScreen() {
             <Text style={styles.profileName}>{user?.name ?? '—'}</Text>
             <Muted>{user?.email ?? '—'}</Muted>
             <View style={styles.profileBadges}>
-              {user?.role ? <Badge label={humanizeCode(user.role)} tone="primary" /> : null}
+              {user?.role ? <Badge label={hrAlone ? 'HR' : humanizeCode(user.role)} tone="primary" /> : null}
               {user?.shop ? <Badge label={user.shop.shopName} tone="default" /> : null}
             </View>
           </View>
@@ -109,7 +111,7 @@ export default function SettingsScreen() {
           </>
         ) : null}
 
-        <PlanCard />
+        {hrAlone ? null : <PlanCard />}
 
         <Subtitle>Preferences</Subtitle>
         <View style={styles.group}>
@@ -129,7 +131,7 @@ export default function SettingsScreen() {
           <ListRow
             left={<IconCircle name="shield-checkmark-outline" tone="default" size={36} />}
             title="Security"
-            subtitle="Where you’re signed in, number, Google, password"
+            subtitle={hrAlone ? 'Where you’re signed in, Google, password, two-step' : 'Where you’re signed in, number, Google, password'}
             onPress={() => router.push('/settings/security' as Href)}
           />
           {!readOnly && hasPermission(user, 'company:write') && hasPermission(user, 'shop:write') ? (
@@ -161,13 +163,15 @@ export default function SettingsScreen() {
           </>
         ) : null}
 
-        <Subtitle>Help and your account</Subtitle>
+        <Subtitle>{hrAlone ? 'Your account' : 'Help and your account'}</Subtitle>
         <View style={styles.group}>
-          <ListRow
-            left={<IconCircle name="help-buoy-outline" tone="default" size={36} />}
-            title="Help and support"
-            onPress={() => router.push('/support' as Href)}
-          />
+          {hrAlone ? null : (
+            <ListRow
+              left={<IconCircle name="help-buoy-outline" tone="default" size={36} />}
+              title="Help and support"
+              onPress={() => router.push('/support' as Href)}
+            />
+          )}
           <ListRow
             left={<IconCircle name="document-text-outline" tone="default" size={36} />}
             title="Terms of Service"
