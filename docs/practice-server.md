@@ -31,7 +31,7 @@ Run from any worktree of this repository. The AWS command line needs the profile
 | `node scripts/practice-server/run.mjs deploy` | Builds the last commit on the server and starts it (about 15 to 30 minutes) |
 | `node scripts/practice-server/run.mjs deploy <branch or commit>` | The same for another commit |
 | `node scripts/practice-server/run.mjs deploy <ref> --reset` | Starts from an empty database with new demo data (use it when going back to older code) |
-| `node scripts/practice-server/run.mjs seed` | Adds demo data that is missing |
+| `node scripts/practice-server/run.mjs seed` | Adds demo data that is missing, and the HR check-ins up to now |
 | `node scripts/practice-server/run.mjs status` | Address, state and health |
 | `node scripts/practice-server/run.mjs logs` | The end of the API log |
 | `node scripts/practice-server/run.mjs stop` / `start` | Switch the machine off and on |
@@ -47,8 +47,18 @@ The demo sign-ins are made once and kept in the Parameter Store, never in this r
     aws ssm get-parameter --name /softdigit/practice/logins --with-decryption --profile softdigit --region ap-south-1 --query Parameter.Value --output text
 
 In Git Bash, put `MSYS_NO_PATHCONV=1` in front. It holds the owner's email and password, the password of the other
-demo users (`manager@softdigit-demo.test`, `staff.chennai@softdigit-demo.test`, `staff.bengaluru@softdigit-demo.test`)
-and the test code that mobile-number sign-in accepts.
+demo users (`manager@softdigit-demo.test`, `staff.chennai@softdigit-demo.test`, `staff.bengaluru@softdigit-demo.test`,
+`hr@softdigit-demo.test`) and the test code that mobile-number sign-in accepts.
+
+`hr@softdigit-demo.test` works only for HR. It signs in with the demo password and then the test code, and opens the HR
+pages. The owner cannot open them until they turn on two-step verification.
+
+## The HR data
+
+`apps/api/scripts/seed-demo-hr.mjs` runs after every deploy and after `seed`. The first time it makes twelve people, shifts,
+a roster, about 40 days of check-ins, leave, and requests that wait in Approvals. After that it only adds the check-ins of
+these people for the days since its last run, and nothing on a day that somebody has changed. When nothing has run for a
+few days, they show as absent or not checked out, and those days wait in Approvals too, until the next `seed`.
 
 ## A phone test build
 
