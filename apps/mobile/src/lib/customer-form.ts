@@ -2,7 +2,7 @@ import { isSameText } from '@/lib/as-sent';
 import type { OwnAnswers } from '@/lib/company-fields';
 import type { FieldErrors } from '@/lib/errors';
 import type { SameRules } from '@/lib/kit/form-values';
-import { sameAnswers } from '@/lib/own-answers';
+import { sameAnswers } from '@/lib/kit/own-answers';
 
 /**
  * The add / edit customer form (mobile 3.2, R4): what is sent, what is wrong in it, and the existing customer a refused duplicate
@@ -59,7 +59,7 @@ export type CustomerEntry = CustomerForm & { shopId: string; isActive: boolean; 
 export const emptyCustomer = (shopId: string): CustomerEntry => ({ ...EMPTY_CUSTOMER, shopId, isActive: true, own: {} });
 
 type Saved = { [K in keyof CustomerForm]?: string | null };
-/** A saved customer in the form. `own`: what it holds of the company's fields (lib/own-answers). */
+/** A saved customer in the form. `own`: what it holds of the company's fields (lib/kit/own-answers). */
 export const customerEntry = (customer: Saved & { isActive: boolean }, own: OwnAnswers): CustomerEntry => ({
   ...(Object.fromEntries(Object.keys(EMPTY_CUSTOMER).map((name) => [name, customer[name as keyof CustomerForm] ?? ''])) as CustomerForm),
   // It stays in its shop.

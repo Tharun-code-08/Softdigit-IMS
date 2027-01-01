@@ -22,7 +22,7 @@ import { knownFields } from '@/lib/kit/form-values';
 import { rereadRecord } from '@/lib/kit/reread';
 import { STEP_OFFLINE } from '@/lib/kit/step-rules';
 import { useIsOnline } from '@/lib/network';
-import { answersOf, sameAnswers, touchedAnswers } from '@/lib/own-answers';
+import { sameAnswers, storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
 import { hasPermission } from '@/lib/permissions';
 import { supplierKeys } from '@/lib/query-keys';
 import { emptySupplier, EMPTY_SUPPLIER, ONE_TIME_SUPPLIER_CODE, supplierBody, SUPPLIER_ALIKE, supplierEntry, SUPPLIER_LABELS, supplierPatch, supplierProblems, type SupplierEntry, type SupplierForm } from '@/lib/supplier-form';
@@ -125,7 +125,7 @@ function ChangeForm({ supplier }: { supplier: Supplier }) {
   const stored = useRef(supplier.customFields);
   const sent = useRef<SupplierEntry | null>(null);
 
-  const openedOf = (now: Supplier): Opened<SupplierEntry> => ({ version: now.updatedAt ?? '', values: supplierEntry(now, answersOf(company.own, now.customFields)) });
+  const openedOf = (now: Supplier): Opened<SupplierEntry> => ({ version: now.updatedAt ?? '', values: supplierEntry(now, storedAnswers(now.customFields)) });
   const form = useEditForm<SupplierEntry>({
     form: `supplier-edit:${id}`,
     opened: openedOf(supplier),

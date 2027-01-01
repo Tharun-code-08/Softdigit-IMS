@@ -24,7 +24,7 @@ import { knownFields } from '@/lib/kit/form-values';
 import { rereadRecord } from '@/lib/kit/reread';
 import { STEP_OFFLINE } from '@/lib/kit/step-rules';
 import { useIsOnline } from '@/lib/network';
-import { answersOf, sameAnswers, touchedAnswers } from '@/lib/own-answers';
+import { sameAnswers, storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
 import { hasPermission } from '@/lib/permissions';
 import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
 import { customerKeys } from '@/lib/query-keys';
@@ -129,7 +129,7 @@ function ChangeForm({ customer }: { customer: Customer }) {
   const stored = useRef(customer.customFields);
   const sent = useRef<CustomerEntry | null>(null);
 
-  const openedOf = (now: Customer): Opened<CustomerEntry> => ({ version: now.updatedAt ?? '', values: customerEntry(now, answersOf(company.own, now.customFields)) });
+  const openedOf = (now: Customer): Opened<CustomerEntry> => ({ version: now.updatedAt ?? '', values: customerEntry(now, storedAnswers(now.customFields)) });
   const form = useEditForm<CustomerEntry>({
     form: `customer-edit:${id}`,
     opened: openedOf(customer),

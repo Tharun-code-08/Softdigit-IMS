@@ -6,7 +6,7 @@
 import type { OwnAnswers } from '@/lib/company-fields';
 import { isSameText } from '@/lib/as-sent';
 import type { SameRules } from '@/lib/kit/form-values';
-import { sameAnswers } from '@/lib/own-answers';
+import { sameAnswers } from '@/lib/kit/own-answers';
 import { parsePoRemarks, type PoDocumentMeta } from '@/lib/po-document';
 import { effectiveTaxPercent, ONE_TIME_SUPPLIER_NAME, purchaseOrderBody, taxPercentForLine, type PoEntry, type PoLineDraft, type PoPlant, type PurchaseOrderCreateBody } from '@/lib/po-form';
 
@@ -74,7 +74,7 @@ function savedLine(item: SavedOrderLine, index: number, document: PoDocumentMeta
   };
 }
 
-/** The saved order in the form. `own`: what it holds of the company's fields (lib/own-answers). */
+/** The saved order in the form. `own`: what it holds of the company's fields (lib/kit/own-answers). */
 export function purchaseOrderEntry(po: SavedOrder, own: OwnAnswers): PoEntry {
   const { humanRemarks, document } = parsePoRemarks(po.remarks);
   const { oneTimeSupplierName, oneTimeSupplierPhone, oneTimeSupplierEmail } = po;

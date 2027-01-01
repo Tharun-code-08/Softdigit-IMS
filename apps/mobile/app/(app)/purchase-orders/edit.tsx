@@ -15,7 +15,7 @@ import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { patchPurchaseOrder, readPurchaseOrder, usePurchaseOrder, useRefreshPurchaseOrders, type PurchaseOrder } from '@/hooks/use-purchase-orders';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useShops } from '@/hooks/use-shops';
-import { asSent, sendOver } from '@/lib/as-sent';
+import { asSent } from '@/lib/as-sent';
 import { companyProblems, ownBody } from '@/lib/company-fields';
 import { PO_ALIKE, PO_LABELS, PO_SAME, purchaseOrderEntry, purchaseOrderPatch } from '@/lib/documents/purchase-order-edit';
 import { describeError } from '@/lib/errors';
@@ -23,9 +23,9 @@ import { isOffered } from '@/lib/kit/actions';
 import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from '@/lib/kit/actions/purchase-order';
 import { companyToday } from '@/lib/kit/clock';
 import { documentStatus } from '@/lib/kit/document-status';
-import type { Opened } from '@/lib/kit/edit-rules';
+import { sendOver, type Opened } from '@/lib/kit/edit-rules';
+import { storedAnswers, touchedAnswers } from '@/lib/kit/own-answers';
 import { rereadRecord } from '@/lib/kit/reread';
-import { answersOf, touchedAnswers } from '@/lib/own-answers';
 import { parsePoRemarks } from '@/lib/po-document';
 import { PO_LINE_MARKS, PO_NAMES, purchaseOrderProblems, quantityPlaces, type PoEntry } from '@/lib/po-form';
 import { isGuestHouse } from '@/lib/pos/till';
@@ -73,7 +73,7 @@ function ChangeForm({ po }: { po: PurchaseOrder }) {
   const newest = useRef(po);
   newest.current = po;
 
-  const openedOf = (now: PurchaseOrder): Opened<PoEntry> => ({ version: now.updatedAt, values: purchaseOrderEntry(now, answersOf(company.own, now.customFields)) });
+  const openedOf = (now: PurchaseOrder): Opened<PoEntry> => ({ version: now.updatedAt, values: purchaseOrderEntry(now, storedAnswers(now.customFields)) });
   const read = async (): Promise<Opened<PoEntry>> => {
     const now = await rereadRecord(queryClient, poKeys.detail(id), () => readPurchaseOrder(id));
     if (!now) throw new Error('This purchase order is no longer there.');
@@ -93,10 +93,11 @@ function ChangeForm({ po }: { po: PurchaseOrder }) {
       const { version, values } = await read();
       return { version, values: asSent(values, sent.current, PO_ALIKE) };
     },
-    send: async ({ typed, values, opened }) => {
+    send: async (change) => {
+      const { typed, values, opened } = change;
       sent.current = values;
       // Made anew for each version: what somebody else has changed beside the form stays.
-      await sendOver(opened, (version) => patchPurchaseOrder(id, patchOf(typed, values, opened.values), version), read, PO_SAME);
+      await sendOver(change, { read, patch: (headers) => patchPurchaseOrder(id, patchOf(typed, values, opened.values), headers), same: PO_SAME });
     },
     what: 'purchase order',
     saved: `${poNumber} changed`,

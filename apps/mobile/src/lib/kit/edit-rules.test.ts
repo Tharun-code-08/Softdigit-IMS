@@ -111,6 +111,17 @@ describe('a change over a version that is not the newest', () => {
     expect(patch.mock.calls.map(([headers]) => headers)).toEqual([unmodifiedSince('v1'), unmodifiedSince('v2')]);
   });
 
+  it('has read the newest record before it is sent again, so that what goes out can be made of that', async () => {
+    let shipping = 150;
+    const sent: number[] = [];
+    const patch = async () => {
+      sent.push(shipping);
+      if (sent.length === 1) throw RECORD_CHANGED;
+    };
+    await sendOver(change, { patch, read: async () => { shipping = 200; return { version: 'v2', values: opened.values }; } });
+    expect(sent).toEqual([150, 200]);
+  });
+
   it('is left alone when somebody has changed something, and when it cannot be read', async () => {
     for (const read of [async () => byOthers, fails(noAnswer), async () => opened]) {
       const patch = refusedOnce();

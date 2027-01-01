@@ -24,11 +24,12 @@ export const storedAnswers = (stored: StoredFields): OwnAnswers =>
 const isNone = (answer: FieldAnswer | null | undefined) => answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && answer.length === 0);
 const isSameAnswer = (one: FieldAnswer | null | undefined, other: FieldAnswer | null | undefined) => (isNone(one) && isNone(other)) || isSame(one, other);
 
-/** Only what is another answer than the one in the record: for `companyProblems` and `ownBody`, with the same `stored`. */
-export function changedAnswers(answers: OwnAnswers, stored: StoredFields): OwnAnswers {
-  const before = storedAnswers(stored);
-  return Object.fromEntries(Object.entries(answers).filter(([key, answer]) => !isSameAnswer(answer, before[key])));
-}
+/** Only what somebody has made another answer than it was when the form was opened. */
+export const touchedAnswers = (before: OwnAnswers, now: OwnAnswers): OwnAnswers =>
+  Object.fromEntries(Object.entries(now).filter(([key, answer]) => !isSameAnswer(answer, before[key])));
+
+/** The same against the record itself: for `companyProblems` and `ownBody`, with the same `stored`. */
+export const changedAnswers = (answers: OwnAnswers, stored: StoredFields): OwnAnswers => touchedAnswers(storedAnswers(stored), answers);
 
 /** A rule for `same` of hooks/use-edit-form. An empty answer is none, in whatever order they stand. */
 export const sameAnswers = (one: OwnAnswers, other: OwnAnswers): boolean =>

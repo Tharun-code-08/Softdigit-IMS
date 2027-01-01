@@ -6,7 +6,6 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import type { PurchaseOrderPatch, SavedOrderLine } from '@/lib/documents/purchase-order-edit';
 import { unwrapData } from '@/lib/envelope';
-import { unmodifiedSince } from '@/lib/kit/edit-rules';
 import type { PurchaseOrderCreateBody } from '@/lib/po-form';
 import { alertKeys, dashboardKeys, poKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
@@ -110,10 +109,10 @@ type OwnFields = { customFields?: Record<string, unknown> };
 /** Saves a draft purchase order; the key makes a retry return the order it already made. */
 export const postPurchaseOrder = async (body: PurchaseOrderCreateBody & OwnFields, key: string): Promise<PurchaseOrder> => normalizePO(unwrapData((await api.post('/purchase-orders', body, { headers: idempotencyHeaders(key) })).data));
 
-/** Changes a draft, when it is still the one of `version` (its `updatedAt`). */
-export const patchPurchaseOrder = (id: string, body: PurchaseOrderPatch & OwnFields, version: string) => api.patch(`/purchase-orders/${id}`, body, { headers: unmodifiedSince(version) });
-
 type Headers = Record<string, string>;
+/** Changes a draft, when it is still the one of `headers` (`unmodifiedSince`, lib/kit/edit-rules). */
+export const patchPurchaseOrder = (id: string, body: PurchaseOrderPatch & OwnFields, headers: Headers) => api.patch(`/purchase-orders/${id}`, body, { headers });
+
 /** The steps on a purchase order, for hooks/use-step. */
 export const confirmPurchaseOrder = (id: string, headers: Headers) => api.post(`/purchase-orders/${id}/confirm`, undefined, { headers });
 /** An older server does not look at the reason. */

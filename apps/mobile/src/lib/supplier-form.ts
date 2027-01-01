@@ -3,7 +3,7 @@ import type { FieldErrors } from '@/lib/errors';
 import type { SameRules } from '@/lib/kit/form-values';
 import type { Status } from '@/lib/kit/status';
 import { isSameText } from '@/lib/as-sent';
-import { sameAnswers } from '@/lib/own-answers';
+import { sameAnswers } from '@/lib/kit/own-answers';
 import { GSTIN } from './customer-form';
 
 /** The form of a supplier: what is sent, and what is wrong in it. Bank details and TDS stay on the website. Tested in supplier-form.test.ts. */
@@ -60,7 +60,7 @@ export type SupplierEntry = SupplierForm & { isActive: boolean; own: OwnAnswers 
 export const emptySupplier = (): SupplierEntry => ({ ...EMPTY_SUPPLIER, isActive: true, own: {} });
 
 type Saved = { [K in keyof SupplierForm]?: string | null };
-/** A saved supplier in the form. `own`: what it holds of the company's fields (lib/own-answers). */
+/** A saved supplier in the form. `own`: what it holds of the company's fields (lib/kit/own-answers). */
 export const supplierEntry = (supplier: Saved & { isActive: boolean }, own: OwnAnswers): SupplierEntry => ({
   ...(Object.fromEntries(Object.keys(EMPTY_SUPPLIER).map((name) => [name, supplier[name as keyof SupplierForm] ?? ''])) as SupplierForm),
   isActive: supplier.isActive,
