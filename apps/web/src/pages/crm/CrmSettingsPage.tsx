@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { EmptyState, FormErrorBanner, PageHeader, QueryState } from '@/components/shared';
+import { ChoiceSelect } from '@/components/shared/choice-select';
 import { Button } from '@/components/ui/button';
 import { Lock } from '@/components/ui/icons';
 import { Label } from '@/components/ui/label';
@@ -15,6 +16,8 @@ import { BoxesEditor, FieldsEditor, QuestionsEditor, RulesEditor, ScoringEditor,
 import type { Setup, SetupPart } from '@/features/crm/types';
 import { count } from '@/features/crm/words';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
+
+const Erasures = lazy(() => import('@/features/crm/people/ErasePerson').then((one) => ({ default: one.Erasures })));
 
 /** The parts of the CRM setup that SoftDigit opened to the owner. The rest is changed in the Control Center. */
 export function CrmSettingsPage() {
@@ -69,6 +72,7 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
         : <RulesEditor value={draft.assignment} shops={access.shops} people={people.people} onChange={(assignment) => setDraft((now) => ({ ...now, assignment }))} />,
     dashboardBoxes: <BoxesEditor value={draft.dashboardBoxes} onChange={(dashboardBoxes) => setDraft((now) => ({ ...now, dashboardBoxes }))} />,
     customerMoney: <span className="flex items-center gap-2"><Switch id="crm-customer-money" checked={draft.customerMoney} onCheckedChange={(customerMoney) => setDraft((now) => ({ ...now, customerMoney }))} /><Label htmlFor="crm-customer-money">Show invoices, payments and the balance</Label></span>,
+    cleanup: <div className="flex flex-wrap items-center gap-2 text-sm"><span>Closed leads that never bought</span><ChoiceSelect aria-label="Cleaning up" className="w-44" value={draft.cleanup.closedLeadMonths ? String(draft.cleanup.closedLeadMonths) : ''} emptyLabel="stay" onValueChange={(months) => setDraft((now) => ({ ...now, cleanup: { closedLeadMonths: months ? Number(months) : null } }))} options={[...new Set([6, 12, 24, 36, 60, ...(draft.cleanup.closedLeadMonths ? [draft.cleanup.closedLeadMonths] : [])])].sort((a, b) => a - b).map((months) => ({ value: String(months), label: `go after ${months} months` }))} /></div>,
     scoring: <ScoringEditor value={draft.scoring} onChange={(scoring) => setDraft((now) => ({ ...now, scoring }))} />,
     automations: <AutomationsEditor value={draft.automations} setup={setup.document} onChange={(automations) => setDraft((now) => ({ ...now, automations }))} />,
   };
@@ -78,6 +82,7 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
       {PARTS.filter(({ part }) => setup.mayChange.includes(part) && (part !== 'scoring' || setup.document.features.aiScore) && (part !== 'dashboardBoxes' || setup.document.features.dashboard) && (part !== 'automations' || setup.document.features.automations)).map(({ part, title, hint }) => (
         <Panel key={part} title={title}><p className="mb-4 -mt-2 text-sm text-muted-foreground">{hint}</p>{editors[part]}</Panel>
       ))}
+      {access.owner ? <Suspense fallback={null}><Erasures /></Suspense> : null}
       <FormErrorBanner message={problem} />
       {many > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-lg max-md:bottom-20" role="region" aria-label="Unsaved changes">

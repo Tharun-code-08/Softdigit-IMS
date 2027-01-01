@@ -14,6 +14,8 @@ export function useCrmAccess() {
       shops,
       /** The shop a new lead goes to unless another is chosen: the one the person works in now. */
       homeShopId: shops.find((shop) => shop.id === user?.shopId)?.id ?? shops[0]?.id ?? null,
+      /** Only the owner deletes the data of a person. */
+      owner: user?.role === 'OWNER',
       write: can('write'),
       manage: can('manage'),
       company: can('company'),

@@ -582,6 +582,12 @@ export class SalesQuotationsService {
   }
 
   /** A draft that was never sent, thrown away. A CRM deal or lead it was made for is told it is cancelled. */
+  /** The lead or deal a quotation was made for is gone: the quotation stays, without the way to it. */
+  async forgetCrm(tx: Prisma.TransactionClient, { leadIds, dealIds }: { leadIds: string[]; dealIds: string[] }): Promise<void> {
+    await tx.salesQuotationHeader.updateMany({ where: { crmLeadId: { in: leadIds } }, data: { crmLeadId: null } });
+    await tx.salesQuotationHeader.updateMany({ where: { crmDealId: { in: dealIds } }, data: { crmDealId: null } });
+  }
+
   async remove(user: RequestUser, id: string) {
     const row = await this.get(user, id);
     if (row.status !== SalesQuotationStatus.DRAFT) {

@@ -120,6 +120,21 @@ into an open stage whose rules the row meets. Columns can go to the shop's own f
 details of the people the importer works with and never a phone number or email; what was there before is kept in
 `old_values` for 30 days. Deals and people can be exported as leads are (`reports/list-exports.*`).
 
+## Deleting a person, and what a shop keeps
+
+`erasure/erasure.service.ts` (#1171) deletes one person in every shop, for the Owner only. Won and lost deals stay as
+figures on a nameless contact; the customer in Inventory and its documents are never touched. `CrmErasure` records the
+request without a name. `CrmErasedPoint` keeps a salted mark of each number and email: `ContactPermissionService` answers
+"no" to everything but a new enquiry of their own, and imports leave the row out. A new CRM table has to be written into
+`erasure-tables.spec.ts` with what happens to it.
+
+`cleanup.closedLeadMonths` in the setup (off at first) puts old closed leads into the Bin once an hour.
+
+The backup holds every CRM list except files, secrets, connections to Meta and the cost lines of the AI
+(`backup/crm-backup.ts`, `crm-backup-more.ts`). Lists that only grow hold their newest 100,000 rows. A restore starts
+nothing: forms are closed, campaigns and automations stopped. Whoever had their data deleted after the file was made is
+left out of it, as long as the workspace the file is from still exists.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.

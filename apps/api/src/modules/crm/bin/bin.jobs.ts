@@ -33,6 +33,6 @@ export class BinProcessor extends WorkerHost {
 
   process() {
     // To find the companies. Each company is then worked on as that company.
-    return TenantContext.runWithSystemAccess(() => this.bin.sweep());
+    return TenantContext.runWithSystemAccess(async () => (await this.bin.sweep()) + (await this.bin.cleanUp()));
   }
 }
