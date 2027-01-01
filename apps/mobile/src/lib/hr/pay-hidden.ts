@@ -73,3 +73,6 @@ export function hiddenResult({ removedFromDrafts, invitationCancelled }: HidePay
     invitation: invitationCancelled ? 'The open invitation to the phone app was cancelled. You can invite this person again yourself.' : null,
   };
 }
+
+/** The Owner has hidden the pay while a page with it was open: what was loaded before must not stay on the screen. */
+export const isHiddenNow = (error: unknown): boolean => describeError(error).code === 'PAY_HIDDEN';

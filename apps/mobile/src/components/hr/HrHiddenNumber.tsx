@@ -17,8 +17,9 @@ const WHY_MS = 6_000;
 /**
  * A masked number, with the full one on request: the server asks who it is and for the code, and writes down each time. The
  * full one is in this component only, and gone as soon as another page is in front, or the app is not. Its page has HrNoScreenshots.
+ * `check`: looks at the full one where it may belong to something else by now, and throws the words to show in place of it.
  */
-export function HrHiddenNumber({ employeeId, field, label, masked }: { employeeId: string; field: HiddenNumberField; label: string; masked: string | null | undefined }) {
+export function HrHiddenNumber({ employeeId, field, label, masked, check }: { employeeId: string; field: HiddenNumberField; label: string; masked: string | null | undefined; check?: (full: string) => Promise<void> }) {
   // The pay may have been hidden meanwhile, which the record says.
   const { send, isBusy } = useHrSender([hrKeys.histories, hrKeys.employees]);
   const screenOpen = useScreenOpen();
@@ -32,7 +33,9 @@ export function HrHiddenNumber({ employeeId, field, label, masked }: { employeeI
     setLoading(true);
     try {
       const sent = await send<{ value: string }>([field], { path: `/employees/${encodeURIComponent(employeeId)}/reveal`, body: { field } });
-      if (sent && screenOpen() && isInSight()) setFull(sent.data.value);
+      if (!sent) return;
+      await check?.(sent.data.value);
+      if (screenOpen() && isInSight()) setFull(sent.data.value);
     } catch (error) {
       showToast(getApiErrorMessage(error, 'Could not show the number'), 'error', WHY_MS);
     } finally {
