@@ -261,13 +261,18 @@ describe('the Bin', () => {
   it('shows a manager what was deleted, and restores it', async () => {
     signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:manage'] });
     answerGet(api.get, { ...answers(), '/crm/bin': page([gone]) });
-    api.post.mockResolvedValue(ok({ id: gone.id }));
+    api.post.mockResolvedValue(ok({ done: 1, skipped: [] }));
     open('/crm/leads?view=bin');
     fireEvent.click(await screen.findByRole('button', { name: 'Restore Gone Girl' }));
     expect(asked('/crm/bin')[0]).toEqual({ of: 'leads', page: 1, limit: 25 });
     expect(asked('/crm/leads')).toEqual([]);
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/leads/l-gone/restore', undefined));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/leads/batch', { ids: ['l-gone'], action: 'restore' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Gone Girl is back'));
+    // Or the ticked ones together; what cannot come back says why.
+    api.post.mockResolvedValue(ok({ done: 0, skipped: [{ id: gone.id, name: null, reason: 'This is not in the Bin' }] }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Choose all leads of this page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore them' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('1 record not restored: This is not in the Bin'));
   });
 
   it('is not there for a salesperson', async () => {

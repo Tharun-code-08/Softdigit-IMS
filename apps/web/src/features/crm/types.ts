@@ -211,8 +211,8 @@ export type DealEvent = {
   actor: string | null; createdAt: string;
 };
 /** One action on many records: each is done by the rules of one, and a refused one says why. */
-export type ManyLeads = { ids: string[]; action: 'give' | 'status' | 'label' | 'unlabel' | 'delete'; ownerId?: string | null; statusKey?: string; reason?: string; label?: string; withDeals?: boolean };
-export type ManyDeals = { ids: string[]; action: 'give' | 'delete'; ownerId?: string | null };
+export type ManyLeads = { ids: string[]; action: 'give' | 'status' | 'label' | 'unlabel' | 'delete' | 'restore'; ownerId?: string | null; statusKey?: string; reason?: string; label?: string; withDeals?: boolean };
+export type ManyDeals = { ids: string[]; action: 'give' | 'delete' | 'restore'; ownerId?: string | null };
 export type BatchResult = { done: number; skipped: { id: string; name: string | null; reason: string }[] };
 export type BinOf = 'leads' | 'deals';
 export type BinRow = { id: string; name: string; text: string; shop: Named | null; deletedAt: string; deletedBy: string | null; goneOn: string };

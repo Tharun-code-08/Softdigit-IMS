@@ -95,7 +95,12 @@ export class BinService {
   }
 
   async restoreLead(user: RequestUser, id: string) {
-    const { scope, setup } = await this.leads.open(user);
+    await this.leadOut(await this.leads.open(user), id);
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_lead', entityId: id, metadata: { restored: true } });
+    return { id };
+  }
+
+  async leadOut({ scope, setup }: Opened, id: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM crm_leads WHERE id = ${id}::uuid FOR UPDATE`;
       const lead = await tx.crmLead.findFirst({ where: { AND: [binned(scope), { id }] } });
@@ -104,11 +109,9 @@ export class BinService {
       const deals = await tx.crmDeal.findMany({ where: { leadId: id, deletedAt: lead.deletedAt } });
       await tx.crmLead.update({ where: { id }, data: { deletedAt: null, deletedById: null } });
       await refreshFollowUp(tx, id);
-      await addEvent(tx, lead, 'RESTORED', user.id);
-      for (const deal of deals) await takeDealOut(tx, setup, deal, user.id);
+      await addEvent(tx, lead, 'RESTORED', scope.userId);
+      for (const deal of deals) await takeDealOut(tx, setup, deal, scope.userId);
     });
-    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_lead', entityId: id, metadata: { restored: true } });
-    return { id };
   }
 
   // ── deals ─────────────────────────────────────────────────────────────────
@@ -133,16 +136,19 @@ export class BinService {
   }
 
   async restoreDeal(user: RequestUser, id: string) {
-    const { scope, setup } = await this.leads.open(user);
+    await this.dealOut(await this.leads.open(user), id);
+    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_deal', entityId: id, metadata: { restored: true } });
+    return { id };
+  }
+
+  async dealOut({ scope, setup }: Opened, id: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM crm_deals WHERE id = ${id}::uuid FOR UPDATE`;
       const deal = await tx.crmDeal.findFirst({ where: { AND: [binned(scope), { id }] }, include: { lead: { select: { deletedAt: true } } } });
       if (!deal) throw notInBin();
       if (deal.lead?.deletedAt) throw new ConflictException({ code: 'LEAD_IN_BIN', message: 'Its lead is in the Bin too. Restore the lead first' });
-      await takeDealOut(tx, setup, deal, user.id);
+      await takeDealOut(tx, setup, deal, scope.userId);
     });
-    await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_deal', entityId: id, metadata: { restored: true } });
-    return { id };
   }
 
   private async runsOf(tx: Tx, of: { leadId: string } | { dealId: string }): Promise<CrmAutomationRun[]> {

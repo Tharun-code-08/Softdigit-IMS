@@ -4,7 +4,7 @@ import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { visibleDeals, visibleLeads } from '../access/crm-access';
+import { binned, visibleDeals, visibleLeads } from '../access/crm-access';
 import { unheard } from '../automations/automation-origin';
 import { BinService } from '../bin/bin.service';
 import { DealsService } from '../deals/deals.service';
@@ -37,13 +37,14 @@ export class BatchService {
   async manyLeads(user: RequestUser, dto: ManyLeadsDto): Promise<BatchResult> {
     assertMayDelete(user, dto.action);
     const opened = await this.leads.open(user);
-    const rows = await this.prisma.crmLead.findMany({ where: { AND: [visibleLeads(opened.scope), { id: { in: dto.ids } }] }, select: { id: true, contactId: true, contact: { select: { name: true } } } });
+    const rows = await this.prisma.crmLead.findMany({ where: { AND: [dto.action === 'restore' ? binned(opened.scope) : visibleLeads(opened.scope), { id: { in: dto.ids } }] }, select: { id: true, contactId: true, contact: { select: { name: true } } } });
     const given: string[] = [];
     const result = await this.each(dto.ids, new Map(rows.map((row) => [row.id, row.contact.name])), async (id) => {
       if (dto.action === 'give') {
         if (await this.leads.giveOne(opened, id, dto.ownerId ?? null, true)) given.push(id);
       } else if (dto.action === 'status') await this.leads.setStatusOne(opened, id, { statusKey: dto.statusKey!, reason: dto.reason });
       else if (dto.action === 'delete') await this.bin.leadIn(opened, id, dto.withDeals === true);
+      else if (dto.action === 'restore') await this.bin.leadOut(opened, id);
       else await this.leads.labelOne(opened, id, { label: dto.label!, off: dto.action === 'unlabel' });
     });
     // One notice for all of them.
@@ -56,8 +57,9 @@ export class BatchService {
   async manyDeals(user: RequestUser, dto: ManyDealsDto): Promise<BatchResult> {
     assertMayDelete(user, dto.action);
     const opened = await this.leads.open(user);
-    const rows = await this.prisma.crmDeal.findMany({ where: { AND: [visibleDeals(opened.scope), { id: { in: dto.ids } }] }, select: { id: true, title: true } });
-    const result = await this.each(dto.ids, new Map(rows.map((row) => [row.id, row.title])), (id) => (dto.action === 'give' ? this.deals.giveOne(opened, id, dto.ownerId ?? null) : this.bin.dealIn(opened, id)));
+    const rows = await this.prisma.crmDeal.findMany({ where: { AND: [dto.action === 'restore' ? binned(opened.scope) : visibleDeals(opened.scope), { id: { in: dto.ids } }] }, select: { id: true, title: true } });
+    const result = await this.each(dto.ids, new Map(rows.map((row) => [row.id, row.title])), (id) =>
+      dto.action === 'give' ? this.deals.giveOne(opened, id, dto.ownerId ?? null) : dto.action === 'restore' ? this.bin.dealOut(opened, id) : this.bin.dealIn(opened, id));
     await this.note(user, 'crm_deal', dto, result);
     return result;
   }
@@ -92,9 +94,9 @@ export class BatchService {
   }
 }
 
-/** The route asks for the right to write; deleting asks for more, as it does for one. Which shops it holds for is checked record by record. */
+/** The route asks for the right to write; deleting and restoring ask for more, as they do for one. Which shops it holds for is checked record by record. */
 function assertMayDelete(user: RequestUser, action: string): void {
-  if (action === 'delete' && !holdsPermission(user.permissions, 'crm_lead:manage')) throw new ForbiddenException('Only a manager deletes leads and deals');
+  if ((action === 'delete' || action === 'restore') && !holdsPermission(user.permissions, 'crm_lead:manage')) throw new ForbiddenException('Only a manager deletes and restores leads and deals');
 }
 
 /** What a single change would have answered. */

@@ -11,7 +11,7 @@ class ManyDto {
   @ApiPropertyOptional({ nullable: true, description: 'For "give". Null for nobody' }) @ValidateIf((dto: ManyDto & { action: string }, value) => dto.action === 'give' && value !== null) @IsUUID() ownerId?: string | null;
 }
 
-export const LEAD_ACTIONS = ['give', 'status', 'label', 'unlabel', 'delete'] as const;
+export const LEAD_ACTIONS = ['give', 'status', 'label', 'unlabel', 'delete', 'restore'] as const;
 export class ManyLeadsDto extends ManyDto {
   @ApiProperty({ enum: LEAD_ACTIONS }) @IsIn(LEAD_ACTIONS) action!: (typeof LEAD_ACTIONS)[number];
   @ApiPropertyOptional({ description: 'For "status"' }) @ValidateIf((dto: ManyLeadsDto) => dto.action === 'status') @IsString() @MaxLength(40) statusKey?: string;
@@ -20,7 +20,7 @@ export class ManyLeadsDto extends ManyDto {
   @ApiPropertyOptional({ description: 'For "delete": their open deals go too' }) @IsOptional() @Transform(({ obj }) => obj.withDeals === true) @IsBoolean() withDeals?: boolean;
 }
 
-export const DEAL_ACTIONS = ['give', 'delete'] as const;
+export const DEAL_ACTIONS = ['give', 'delete', 'restore'] as const;
 export class ManyDealsDto extends ManyDto {
   @ApiProperty({ enum: DEAL_ACTIONS }) @IsIn(DEAL_ACTIONS) action!: (typeof DEAL_ACTIONS)[number];
 }

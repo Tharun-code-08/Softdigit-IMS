@@ -218,7 +218,7 @@ export const useManyDeals = () => useWrite((many: ManyDeals) => post<BatchResult
 /** A deleted lead is gone for its page as one that was given away: it is not asked for again. */
 export const useDeleteLead = () => useWrite(async ({ id, withDeals }: { id: string; withDeals: boolean }): Promise<GivenAway> => { await remove(`/crm/leads/${id}`, withDeals ? { withDeals: 'true' } : undefined); return { id, givenAway: true }; });
 export const useDeleteDeal = () => useWrite((id: string) => remove<{ id: string }>(`/crm/deals/${id}`));
-export const useRestore = () => useWrite(({ of, id }: { of: BinOf; id: string }) => post<{ id: string }>(`/crm/${of}/${id}/restore`));
+export const useRestore = () => useWrite(({ of, ids }: { of: BinOf; ids: string[] }) => post<BatchResult>(`/crm/${of}/batch`, { ids, action: 'restore' }));
 export const useUndo = (id: string) => useWrite(() => post<LeadDetail>(`/crm/leads/${id}/undo`));
 export const useTakeBack = (id: string) => useWrite((eventId: string) => post<LeadDetail | GivenAway>(`/crm/leads/${id}/history/${eventId}/undo`));
 export const useSetPermission = (id: string) => useWrite((said: { agreed: Agreed[]; given: boolean; proof?: string }) => post<Permission[]>(`/crm/leads/${id}/permissions`, said));

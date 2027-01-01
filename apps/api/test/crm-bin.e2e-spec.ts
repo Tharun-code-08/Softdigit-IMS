@@ -54,7 +54,7 @@ describe('the Bin and many at once (e2e)', () => {
     await crm.call(priya.token, 'delete', `/crm/leads/${lead.id}`, 403);
     await crm.call(priya.token, 'get', '/crm/bin', 403);
     // Through the door for many, too.
-    for (const kind of ['leads', 'deals']) await crm.call(priya.token, 'post', `/crm/${kind}/batch`, 403, { ids: [lead.id], action: 'delete' });
+    for (const kind of ['leads', 'deals']) for (const action of ['delete', 'restore']) await crm.call(priya.token, 'post', `/crm/${kind}/batch`, 403, { ids: [lead.id], action });
     await boss('delete', `/leads/${lead.id}`, 200);
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/restore`, 403);
     const other = await crmCompany(app);
@@ -83,7 +83,7 @@ describe('the Bin and many at once (e2e)', () => {
     await two.call(two.owner.token, 'delete', `/crm/leads/${there.id}`, 200);
     expect((await two.call(meera.token, 'get', '/crm/bin', 200)).items.map((one: Json) => one.id)).toEqual([here.id]);
     await two.call(meera.token, 'post', `/crm/leads/${there.id}/restore`, 404);
-    await two.call(meera.token, 'post', `/crm/leads/${here.id}/restore`, 200);
+    expect(await two.call(meera.token, 'post', '/crm/leads/batch', 200, { ids: [here.id, there.id], action: 'restore' })).toMatchObject({ done: 1, skipped: [{ id: there.id, name: null, reason: 'This is not in the Bin' }] });
   });
 
   it('a deleted lead is nowhere, and comes back with its history and its reminder', async () => {
@@ -280,6 +280,8 @@ describe('the Bin and many at once (e2e)', () => {
     expect(await inBin('deals')).toEqual(expect.arrayContaining(ids));
     // The lead itself stays.
     expect(await boss('get', `/leads/${lead.id}/deals`, 200)).toEqual([]);
+    expect(await boss('post', '/deals/batch', 200, { ids, action: 'restore' })).toEqual({ done: 2, skipped: [] });
+    expect(await boss('get', `/leads/${lead.id}/deals`, 200)).toHaveLength(2);
   });
 
   it('changes 500 leads in one request', async () => {
