@@ -6,10 +6,11 @@ import { HrButtons, HrLocked } from '@/components/hr/HrParts';
 import { HrPayFileSheet } from '@/components/hr/HrPayFileSheet';
 import { HrPayReportFilterSheet, type PayReportChoice } from '@/components/hr/HrPayReportFilterSheet';
 import { Button } from '@/components/ui';
+import { usePayRights } from '@/hooks/use-hr-payroll';
 import { useHrShopText } from '@/hooks/use-hr-setup';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { DUE_WORDS } from '@/lib/hr/due-text';
-import { leftOutText, PAY_REPORT_WORDS, PAY_REPORTS, payPeriodText, payReportFile, searchedText } from '@/lib/hr/pay-report-text';
+import { leftOutText, OWNERS_FILE, PAY_REPORT_WORDS, PAY_REPORTS, payPeriodText, payReportFile, searchedText } from '@/lib/hr/pay-report-text';
 import type { PayReportAnswer, PayReportAsked } from '@/lib/hr/pay-report-types';
 import type { PayReport } from '@/lib/hr/pay-types';
 import { nobodyFoundText, REPORT_WORDS } from '@/lib/hr/report-text';
@@ -49,6 +50,7 @@ type Props<Report, Row> = {
 /** What both reports about pay have: their months, one shop or all, an order, and a file of what is on the page. */
 export function HrPayReportList<Report, Row>({ report, page, query, rowsOf, isFound, columns, rowId, renderItem, totals, hint }: Props<Report, Row>) {
   const { asked, problem, search, sort, onSearch, onShow } = page;
+  const { isOwner } = usePayRights();
   const answer = query.data;
   const rows: readonly Row[] = answer ? rowsOf(answer.report) : [];
   const searched = isFound ? search : '';
@@ -100,7 +102,7 @@ export function HrPayReportList<Report, Row>({ report, page, query, rowsOf, isFo
         <HrPayFileSheet
           title={`Save “${title}” as a file`}
           about={about}
-          follows={[...(searched ? [searchedText(searched)] : []), ...(leftOut ? [leftOut] : []), DUE_WORDS.writtenDown]}
+          follows={[...(searched ? [searchedText(searched)] : []), ...(leftOut ? [leftOut] : []), ...(isOwner ? [OWNERS_FILE] : []), DUE_WORDS.writtenDown]}
           asked={(format) => payReportFile(report, asked, searched, format)}
           failed={PAY_REPORT_WORDS.exportFailed}
           onClose={close}

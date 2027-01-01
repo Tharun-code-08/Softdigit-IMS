@@ -60,14 +60,16 @@ export function linkedPage({ open, leave, permission }: ApprovalsAddress, today:
 }
 
 /**
- * The pages of payroll, by their address on the website: open one with `openHrAddress` (lib/hr/open-page), or give it to a row of
- * components/hr/HrLinks. So it opens here as soon as hr-links has the page, and on the website until then. The run of a month is `runPath`,
- * and the leaver run of a person `leaverRunPath` (lib/hr/payroll-format).
+ * Pages by their address on the website, which is how links of the server name them too: open one with `openHrAddress` (lib/hr/open-page), or give it
+ * to a row of components/hr/HrLinks. The run of a month is `runPath`, and the leaver run of a person `leaverRunPath` (lib/hr/payroll-format).
  */
 function withAsked(path: string, asked: Record<string, string | false | undefined>): string {
   const query = Object.entries(asked).flatMap(([name, value]) => (value ? [`${name}=${encodeURIComponent(value)}`] : [])).join('&');
   return query ? `${path}?${query}` : path;
 }
+/** The list of the staff, with what somebody has typed into a search. */
+export const employeesPath = (search: string) => withAsked('/hr/employees', { search });
+
 type RunRef = Parameters<typeof runPath>[0];
 export const PAYROLL_PATH = '/hr/payroll';
 /** `of`: the month that the inputs are about, where a leaver or an extra run pays several. */

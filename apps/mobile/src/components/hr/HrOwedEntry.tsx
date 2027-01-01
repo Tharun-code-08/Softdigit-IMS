@@ -9,15 +9,17 @@ import { HrRow } from '@/components/hr/HrLinks';
 import { HrCloseSheet, HrPaidBackSheet, HrPlanSheet, HrTakeBackMoveSheet } from '@/components/hr/HrOwedSheets';
 import { HrButtons, HrItem, HrLocked, HrNotUpToDate, HrSection, HrText } from '@/components/hr/HrParts';
 import { HrPayScroll } from '@/components/hr/HrPayScroll';
+import { HrSheetText } from '@/components/hr/HrSheet';
 import { Button, EmptyState } from '@/components/ui';
 import { useHrSender } from '@/hooks/use-hr-answers';
-import { useOwedEntry, useSentTries } from '@/hooks/use-hr-pay-owed';
-import { usePayRights } from '@/hooks/use-hr-payroll';
+import { useOwedEntry } from '@/hooks/use-hr-pay-owed';
+import { useHrRuns, usePayRights } from '@/hooks/use-hr-payroll';
+import { useSentTries } from '@/hooks/use-sent-tries';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
 import { ADVANCES_PATH } from '@/lib/hr/hr-pages';
-import { openHrAddress } from '@/lib/hr/open-page';
-import { moveNotes, OWED_STEPS, OWED_WORDS, owedFacts, owedSteps, runOfMovePath, takenByText, type OwedStep } from '@/lib/hr/owed-steps';
+import { returnToHrAddress } from '@/lib/hr/open-page';
+import { inReviewText, isInReview, moveNotes, OWED_STEPS, OWED_WORDS, owedFacts, owedSteps, runOfMovePath, takenByText, type OwedStep } from '@/lib/hr/owed-steps';
 import { moveText, owedName } from '@/lib/hr/owed-text';
 import type { OwedEntry, OwedMove } from '@/lib/hr/owed-types';
 import { rupees } from '@/lib/hr/payroll-format';
@@ -30,7 +32,7 @@ const Gone = () => (
   <>
     {/* In place of the name that stood there. */}
     <Stack.Screen options={{ title: 'Advance' }} />
-    <EmptyState icon="document-text-outline" title={OWED_WORDS.gone} message="Look at the list of advances." actionLabel="Open advances" onAction={() => openHrAddress(ADVANCES_PATH)} />
+    <EmptyState icon="document-text-outline" title={OWED_WORDS.gone} message="Look at the list of advances." actionLabel="Open advances" onAction={() => returnToHrAddress(ADVANCES_PATH)} />
   </>
 );
 
@@ -38,6 +40,8 @@ const Gone = () => (
 export function HrOwedEntry({ id }: { id: string }) {
   const { query, entry, isMissing, isGone } = useOwedEntry(id);
   const { isOwner, changes, readOnly, isOwn } = usePayRights();
+  // What is taken does not say how far its run is. Without the list it is said as before.
+  const runs = useHrRuns('ALL').data ?? [];
   const sender = useHrSender(PAYROLL_CHANGES);
   const tries = useSentTries();
   const [open, setOpen] = useState<OpenWindow | null>(null);
@@ -54,6 +58,7 @@ export function HrOwedEntry({ id }: { id: string }) {
   // Both of them need the numbers that come after the last change.
   const disabled = sender.busy || query.isRefetchError;
   const taken = isGone ? null : takenByText(entry);
+  const inReview = mayChange ? inReviewText(entry, runs) : null;
   const shared = { entry, sender, tries, onClose: () => setOpen(null) };
   return (
     <HrPayScroll>
@@ -70,12 +75,13 @@ export function HrOwedEntry({ id }: { id: string }) {
         {owedFacts(entry).map(([label, value]) => <DetailField key={label} label={label} value={value} />)}
         {taken && !taken.title ? <HrText tone="muted">{taken.text}</HrText> : null}
         {reason ? <HrText>{`Reason: ${reason}`}</HrText> : null}
+        {inReview ? <HrSheetText tone="warning">{inReview}</HrSheetText> : null}
         <Steps steps={owedSteps(entry, mayChange)} disabled={disabled} onStep={(step) => setOpen({ opened: entry, step })} />
       </HrSection>
 
       <HrSection title={OWED_WORDS.moves}>
         {moves.length === 0 ? <HrText tone="muted">{OWED_WORDS.noMoves}</HrText> : null}
-        {moves.map((move, index) => <Move key={move.id ?? `run ${index}`} move={move} first={index === 0} disabled={disabled} onTakeBack={mayChange && move.id && !move.takenBack ? () => setOpen({ opened: entry, move }) : undefined} />)}
+        {moves.map((move, index) => <Move key={move.id ?? `run ${index}`} move={move} name={moveText(move, isInReview(move, runs))} first={index === 0} disabled={disabled} onTakeBack={mayChange && move.id && !move.takenBack ? () => setOpen({ opened: entry, move }) : undefined} />)}
       </HrSection>
 
       {open && 'move' in open ? <HrTakeBackMoveSheet {...shared} opened={open.opened} move={open.move} /> : null}
@@ -97,8 +103,7 @@ function Steps({ steps, disabled, onStep }: { steps: readonly OwedStep[]; disabl
 }
 
 /** `onTakeBack` is left out for what a run took, and for whoever may only look. */
-function Move({ move, first, disabled, onTakeBack }: { move: OwedMove; first: boolean; disabled: boolean; onTakeBack?: () => void }) {
-  const name = moveText(move);
+function Move({ move, name, first, disabled, onTakeBack }: { move: OwedMove; name: string; first: boolean; disabled: boolean; onTakeBack?: () => void }) {
   return (
     <HrItem first={first}>
       <View style={styles.line} accessible>

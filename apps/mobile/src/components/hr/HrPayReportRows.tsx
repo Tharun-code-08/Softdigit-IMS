@@ -3,7 +3,6 @@ import { HrAmountLine } from '@/components/hr/HrAmounts';
 import { HrFold } from '@/components/hr/HrFold';
 import { HrButtons } from '@/components/hr/HrParts';
 import { Button } from '@/components/ui';
-import { hrRouteFor } from '@/lib/hr/hr-links';
 import { payslipsPath } from '@/lib/hr/hr-pages';
 import { openHrAddress } from '@/lib/hr/open-page';
 import { costAbout, costLines, PAY_REPORT_WORDS, registerAbout, registerLines, shopOf, type AmountLine } from '@/lib/hr/pay-report-text';
@@ -19,7 +18,6 @@ export function HrRegisterRow({ row, columns, isRange }: { row: RegisterRow; col
   const { name, employeeId, gross, deductions, net } = row;
   const { earnings, deductions: taken } = registerLines(row, columns);
   const words = PAY_REPORT_WORDS.totals;
-  const to = payslipsPath(employeeId);
   return (
     <HrFold title={name} summary={`${registerAbout(row, isRange)}\n${words.net.label} ${rupees(net)}, ${words.gross.label.toLowerCase()} ${rupees(gross)}`}>
       <View>
@@ -30,7 +28,7 @@ export function HrRegisterRow({ row, columns, isRange }: { row: RegisterRow; col
         <HrAmountLine label={words.net.label} amount={rupees(net)} isTotal />
       </View>
       <HrButtons>
-        <Button label={hrRouteFor(to) ? 'Open the payslips' : 'Open the payslips, on the website'} variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Open the payslips of ${name}`} onPress={() => openHrAddress(to)} />
+        <Button label="Open the payslips" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Open the payslips of ${name}`} onPress={() => openHrAddress(payslipsPath(employeeId))} />
       </HrButtons>
     </HrFold>
   );

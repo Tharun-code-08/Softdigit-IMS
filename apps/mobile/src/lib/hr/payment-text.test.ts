@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  accountText, besideFile, canTick, checkText, chosenOf, countText, exportNameOf, fileName, filesOf, filesSummary, goneText, groupsOf, inNewFile, isOtherAccount, isSaid, madeLines, madeText, namesApart, nextFileNo, noEntryText, notPaidText, openLines,
+  accountText, besideFile, canTick, checkText, chosenOf, countText, exportNameOf, fileName, filesOf, filesSummary, goneText, groupsOf, inNewFile, isOtherAccount, isSaid, madeLines, madeText, markInName, namesApart, nextFileNo, noEntryText, notPaidText, openLines,
   paymentChips, paymentOrderOf, paymentRows, paymentShowOf, paymentsSummary, savedNameOf, stepsOf, toCheck, togetherOf, whyNoFile, type MayPay,
 } from './payment-text';
+import { allPayslipsName } from './payslip-text';
 import { account, approved, bankFile, payment, payments } from './run-fixtures';
 
 const ALL: MayPay = { mayRecord: true, mayMakeFile: true };
@@ -54,6 +55,9 @@ describe('the bank files that people still stand in', () => {
     expect([exportNameOf(run, true), exportNameOf({ ...run, hiddenSinceCount: 1 }, true), exportNameOf({ ...run, hiddenSinceCount: 1 }, false), exportNameOf({ ...run, type: 'EXTRA', ownerOnly: true }, true)]).toEqual([
       'payroll-2027-01.csv', 'payroll-2027-01-with-hidden-pay.csv', 'payroll-2027-01.csv', 'payroll-2027-01-extra-run1-own.csv',
     ]);
+    // All payslips of a run too: that of HR, the Owner's own and the run of a leaver are in one month.
+    const zips = [run, { ...run, ownerOnly: true }, { ...run, hiddenSinceCount: 2 }, { ...run, type: 'LEAVER' as const }].map((one) => allPayslipsName(one.month, markInName(one, true)));
+    expect(zips).toEqual(['payslips-2027-01.zip', 'payslips-2027-01-own.zip', 'payslips-2027-01-with-hidden-pay.zip', 'payslips-2027-01-leaver-run1.zip']);
   });
 });
 

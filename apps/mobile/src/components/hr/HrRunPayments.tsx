@@ -21,12 +21,12 @@ import { describeError } from '@/lib/errors';
 import { canSend, settlesOf, type Settled } from '@/lib/hr/bank-pay';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { employeePath } from '@/lib/hr/hr-links';
-import { bankPath, payslipPath } from '@/lib/hr/hr-pages';
+import { bankPath } from '@/lib/hr/hr-pages';
 import {
   canTick, chosenOf, filesSummary, goneText, madeText, named, namesApart, PAYMENT_ORDERS, paymentChips, paymentOrderOf, paymentRows, paymentShowOf, paymentsSummary, stepsOf, type MayPay, type PaymentOrder, type PaymentRow, type PaymentShow, type PaymentStep,
 } from '@/lib/hr/payment-text';
 import type { FullRun, PaymentFile, RunPayment, RunPayments } from '@/lib/hr/run-types';
-import { may } from '@/lib/hr/run-view';
+import { may, slipLinks } from '@/lib/hr/run-view';
 
 type Props = {
   run: FullRun;
@@ -41,12 +41,14 @@ type Props = {
   onPayslips: () => void;
 };
 /** With the payments and the files as they were when the window opened. */
-type Asking = ({ window: 'record' | 'file' | 'bank'; payments: RunPayment[] } | { window: 'change'; payment: RunPayment; step: PaymentStep } | { window: 'settle'; payment: RunPayment; as: Settled }) & { files: PaymentFile[] };
+type Asking = ({ window: 'record' | 'bank'; payments: RunPayment[] } | { window: 'file'; payments: RunPayment[]; /** The file is there, and nowhere else. */ isMade?: true } | { window: 'change'; payment: RunPayment; step: PaymentStep } | { window: 'settle'; payment: RunPayment; as: Settled }) & { files: PaymentFile[] };
 
 const rowId = ({ id }: PaymentRow) => id;
 /** More than these need a search. */
 const MANY = 12;
 const NOBODY: ReadonlySet<string> = new Set();
+/** Mostly because the Owner has hidden their pay. */
+const SOMEBODY_GONE = 'The window was closed, because somebody in it is not in the list of payments any more. Look at the list below.';
 
 /** Who of an approved run is still to be paid, and who was. Nothing here moves money but paying from a connected bank. The website's payroll/payments/PaymentsPart. */
 export function HrRunPayments({ run, isFresh, isInFront, sender, head, onNotice, onPayslips }: Props) {
@@ -82,6 +84,16 @@ export function HrRunPayments({ run, isFresh, isInFront, sender, head, onNotice,
 
   // No bank is connected any more.
   if (asking?.window === 'bank' && !bank) setAsking(null);
+  // For everybody but the Owner somebody can go from the list while a window with their amount is open. A file that is made stays, without them.
+  const meant = asking === null || isOwner ? [] : 'payments' in asking ? asking.payments : [asking.payment];
+  const gone = new Set(meant.flatMap((one) => (payments.some(({ id: now }) => now === one.id) ? [] : [one.id])));
+  const isOver = gone.size > 0 && !(asking?.window === 'file' && asking.isMade);
+  const open = isOver ? null : asking;
+  useEffect(() => {
+    if (!isOver) return;
+    setAsking(null);
+    onNotice(SOMEBODY_GONE);
+  }, [isOver, onNotice]);
 
   function tick(ids: readonly string[], isOn: boolean) {
     setTicked((now) => new Set(isOn ? [...now, ...ids] : [...now].filter((one) => !ids.includes(one))));
@@ -91,6 +103,10 @@ export function HrRunPayments({ run, isFresh, isInFront, sender, head, onNotice,
     setAsking(next);
   }
   const close = () => setAsking(null);
+  function onMade() {
+    setTicked(NOBODY);
+    setAsking((now) => (now?.window === 'file' ? { ...now, isMade: true } : now));
+  }
   const shared = {
     run, sender, onClose: close, isOffered: isCurrent && (asking?.window === 'file' ? mayPay.mayMakeFile : asking?.window === 'bank' ? mayPayFromBank && isBankCurrent : asking?.window === 'settle' ? changes && isOwner : mayPay.mayRecord),
     /** The list was another one, so whoever was ticked on it has to be ticked again. */
@@ -148,11 +164,11 @@ export function HrRunPayments({ run, isFresh, isInFront, sender, head, onNotice,
           ) : null}
         </HrRunBar>
       ) : null}
-      {asking?.window === 'record' ? <HrRecordPaymentSheet {...shared} payments={asking.payments} files={asking.files} /> : null}
-      {asking?.window === 'file' ? <HrBankFileSheet {...shared} payments={asking.payments} files={asking.files} filesNow={files} isRead={!isBlocked} onMade={() => setTicked(NOBODY)} /> : null}
-      {asking?.window === 'bank' && bank ? <HrPayFromBankSheet {...shared} bank={bank} payments={asking.payments} files={asking.files} onSent={() => setTicked(NOBODY)} /> : null}
-      {asking?.window === 'settle' ? <HrSettleSheet {...shared} payment={asking.payment} as={asking.as} /> : null}
-      {asking?.window === 'change' ? <HrChangePaymentSheet {...shared} payment={asking.payment} step={asking.step} files={asking.files} /> : null}
+      {open?.window === 'record' ? <HrRecordPaymentSheet {...shared} payments={open.payments} files={open.files} /> : null}
+      {open?.window === 'file' ? <HrBankFileSheet {...shared} payments={open.payments} gone={gone} files={open.files} filesNow={files} isRead={!isBlocked} onMade={onMade} /> : null}
+      {open?.window === 'bank' && bank ? <HrPayFromBankSheet {...shared} bank={bank} payments={open.payments} files={open.files} onSent={() => setTicked(NOBODY)} /> : null}
+      {open?.window === 'settle' ? <HrSettleSheet {...shared} payment={open.payment} as={open.as} /> : null}
+      {open?.window === 'change' ? <HrChangePaymentSheet {...shared} payment={open.payment} step={open.step} files={open.files} /> : null}
     </>
   );
 }
@@ -168,9 +184,9 @@ function useBankAnswers(payments: readonly RunPayment[]) {
   }, [withBank, queryClient]);
 }
 
-/** Pages about the person, and their payslip of this run. */
+/** Pages about the person, and what they get in this run. */
 const linksOf = (run: FullRun, { employee: { id } }: RunPayment, seesAccounts: boolean) => [
-  ...(seesAccounts ? [{ label: 'Open the bank account', to: bankPath(id) }] : []), { label: 'Open the payslip', to: payslipPath(run, id) }, { label: 'Open the record', to: employeePath(id) },
+  ...(seesAccounts ? [{ label: 'Open the bank account', to: bankPath(id) }] : []), ...slipLinks(run, id), { label: 'Open the record', to: employeePath(id) },
 ];
 
 /** In place of the payments. */

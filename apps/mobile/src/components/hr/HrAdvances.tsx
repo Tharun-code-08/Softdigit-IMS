@@ -5,12 +5,13 @@ import { HrList } from '@/components/hr/HrList';
 import { HrText } from '@/components/hr/HrParts';
 import { HrTopButton } from '@/components/hr/HrTopButton';
 import { EmptyState } from '@/components/ui';
+import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrAddress } from '@/hooks/use-hr-address';
 import { useAdvances } from '@/hooks/use-hr-pay-owed';
 import { usePayRights } from '@/hooks/use-hr-payroll';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { advancePath } from '@/lib/hr/hr-pages';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { openHrAddress, returnToHrAddress } from '@/lib/hr/open-page';
 import { OWED_WORDS, rowText } from '@/lib/hr/owed-steps';
 import { owedName } from '@/lib/hr/owed-text';
 import type { OwedEntry } from '@/lib/hr/owed-types';
@@ -24,17 +25,19 @@ const idOf = ({ id }: OwedEntry) => id;
 /** The new payroll was switched off since the page was opened. */
 export function HrAdvancesOff() {
   const { title, body } = offText('advances');
-  return <EmptyState icon="document-text-outline" title={title} message={body} actionLabel="Open payroll" onAction={() => openHrAddress('/hr/payroll')} />;
+  return <EmptyState icon="document-text-outline" title={title} message={body} actionLabel="Open payroll" onAction={() => returnToHrAddress('/hr/payroll')} />;
 }
 
 /** Advances, and what else people owe the company. `hasStarted`: before the first month nobody can say with which one the cuts begin. The website's payroll/owed/AdvancesPage. */
 export function HrAdvances({ hasStarted }: { hasStarted: boolean }) {
   const { isOwner, changes } = usePayRights();
+  // Somebody has to be chosen from the staff.
+  const maySeePeople = useHrRights().holds('employee:read');
   const { asked, change } = useHrAddress({ show: ['all'] });
   const show = asked.show ?? 'open';
   const query = useAdvances(show);
   const list = useWholeList(query, query.data ?? [], idOf);
-  const mayGive = changes && hasStarted;
+  const mayGive = changes && hasStarted && maySeePeople;
   return (
     <>
       <Stack.Screen options={{ headerRight: mayGive ? () => <HrTopButton label={OWED_WORDS.give} icon="add" onPress={() => router.push(GIVE_PAGE)} /> : undefined }} />

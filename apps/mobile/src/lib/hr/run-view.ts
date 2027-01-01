@@ -1,7 +1,7 @@
 import { companyToday } from '@/lib/hr/clock';
 import { formatDate, formatDay, formatMonth, longDate, longDayText } from '@/lib/hr/dates';
 import { employeePath } from '@/lib/hr/hr-links';
-import { paySetupPath } from '@/lib/hr/hr-pages';
+import { paySetupPath, payslipPath } from '@/lib/hr/hr-pages';
 import { dayOf } from '@/lib/hr/job-text';
 import type { ListedRun, RunStatus } from '@/lib/hr/pay-types';
 import { isLateRun, isOtherRun, people, type RunPart } from '@/lib/hr/payroll-format';
@@ -33,8 +33,11 @@ export function runPeopleText(inIt: readonly { name: string }[]): string {
   const names = inIt.map(({ name }) => name);
   return `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
 }
+/** An approved run can be one in which nobody gets money, or nobody else whom this person sees. */
+const isNobodyLeft = ({ paid }: Pick<ListedRun, 'paid'>) => paid === 'ALL';
 /** When the pay is due. Nobody is told to pay by a run that is paid. */
 export function dueInList(run: ListedRun, today: string = companyToday()): string | null {
+  if (run.status === 'APPROVED' && isNobodyLeft(run)) return 'Nobody in your list is left to pay';
   if (!run.payDue || run.status === 'PAID') return null;
   const day = formatDay(run.payDue);
   if (run.paid === undefined) return `Salaries due ${day}`;
@@ -72,7 +75,7 @@ export const mayDelete = ({ type, status, people: inIt = [] }: Pick<FullRun, 'ty
 
 /** When the pay is due, and of a last pay for which day it is. An extra run is due on no day. */
 export function dueText({ type, lastDay, payDue, paid, status }: Pick<FullRun, 'type' | 'lastDay' | 'payDue' | 'paid' | 'status'>, today: string = companyToday()): string | null {
-  const due = payDue ? `${isLateRun({ payDue, paid, status }, today) ? 'Late. ' : ''}Pay by ${longDayText(payDue)}` : null;
+  const due = payDue && !isNobodyLeft({ paid }) ? `${isLateRun({ payDue, paid, status }, today) ? 'Late. ' : ''}Pay by ${longDayText(payDue)}` : null;
   return type === 'LEAVER' && lastDay ? [`Last working day ${longDate(lastDay)}.`, ...(due ? [`${due}.`] : [])].join(' ') : due;
 }
 
@@ -139,8 +142,8 @@ export const reasonText = ({ reason }: Pick<NotCalculated, 'reason'>) => REASON_
 /** Where the pay of somebody is set in a company with the payroll of before. */
 const payLinesPath = (employeeId: string, month: string) => `/hr/payroll/structures?employee=${encodeURIComponent(employeeId)}&month=${month}`;
 
-/** Somebody in a list under a run: who, why, and the page where it is put right. */
-export type NamedRow = { id: string; title: string; text: string; to: string };
+/** Somebody in a list under a run: who, why, and the page where it is put right. `to` left out: that page is not for this person. */
+export type NamedRow = { id: string; title: string; text: string; to?: string };
 /** Why some get no payslip or too little. Nothing is said about days without pay while the payslips are out of date: they are worked out from the pay of now. */
 export function leftOut(run: PayrollRun): { notCalculated: NamedRow[]; payGaps: NamedRow[] } {
   const { month, payGaps = [], outOfDate } = run;
@@ -172,6 +175,12 @@ export const slipInAddress = (slips: readonly Slip[], slip: Slip) => (isSeveral(
 export function slipOf<T extends Slip>(slips: readonly T[], asked: string | undefined, ofRun: string): T | undefined {
   const ofPerson = slips.filter(({ employeeId }) => employeeId === asked);
   return slips.find(({ id }) => id === asked) ?? ofPerson.find(({ month }) => month === ofRun) ?? ofPerson[0];
+}
+/** The ways to what one person gets in a run: to each payslip by its month, where there is more than one. */
+export function slipLinks(run: Pick<FullRun, 'id' | 'month' | 'type' | 'ownerOnly'> & { payslips: readonly Slip[] }, employeeId: string): { label: string; to: string }[] {
+  const ofPerson = run.payslips.filter((slip) => slip.employeeId === employeeId);
+  if (ofPerson.length < 2) return [{ label: 'Open the payslip', to: payslipPath(run, employeeId) }];
+  return ofPerson.map(({ id, month }) => ({ label: `Open the payslip of ${formatMonth(month ?? run.month)}`, to: payslipPath(run, id) }));
 }
 /** Said where somebody has more than one payslip, or one of another month than the run. */
 export const slipMonth = (slips: readonly Slip[], slip: Slip, ofRun: string): string | null => (slip.month && (slip.month !== ofRun || isSeveral(slips, slip)) ? formatMonth(slip.month) : null);

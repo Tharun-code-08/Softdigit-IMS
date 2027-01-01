@@ -16,6 +16,7 @@ import { usePayRights } from '@/hooks/use-hr-payroll';
 import { useScreenOpen } from '@/hooks/use-screen-open';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { approvalWords } from '@/lib/hr/check-text';
 import { hrKeys, PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
 import { people, rupees } from '@/lib/hr/payroll-format';
 import { stepProblem } from '@/lib/hr/run-requests';
@@ -115,7 +116,7 @@ export function HrOldRun({ run, isFresh }: { run: OldRun; isFresh: boolean }) {
         </HrRunBar>
       ) : null}
       {mayDo.approve ? (
-        <HrRunBar words={`${people(employeeCount ?? payslips.length)}, ${rupees(netTotal)} net`}>
+        <HrRunBar words={approvalWords(run)}>
           <Button label="Approve" loading={isBusy} disabled={isBlocked || !hasTotal} onPress={() => ask({ step: 'approve' })} />
         </HrRunBar>
       ) : null}

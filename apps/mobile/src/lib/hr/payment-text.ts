@@ -82,9 +82,11 @@ type FileOfRun = Pick<FullRun, 'id' | 'type' | 'month'>;
 const kindInName = ({ id, type }: FileOfRun) => (isOtherRun({ type }) ? `-${(type ?? '').toLowerCase()}-${id.slice(0, 4)}` : '');
 /** The name of a bank file when that of the server cannot be read. Many of them lie in one folder, and the wrong one pays somebody twice. */
 export const savedNameOf = (run: FileOfRun, { no, own, format }: { no: number; own: boolean; format: string }) => `salaries-${run.month}${kindInName(run)}${own ? '-own' : ''}-file-${no}.${format}`;
-/** The same for the salaries of a paid run. Not each export of a month is for others. */
-export const exportNameOf = (run: FileOfRun & Pick<FullRun, 'ownerOnly' | 'hiddenSinceCount'>, isOwner: boolean) =>
-  `payroll-${run.month}${kindInName(run)}${run.ownerOnly ? '-own' : isOwner && run.hiddenSinceCount ? '-with-hidden-pay' : ''}.csv`;
+/** Of a file with everybody of a run: which run it is, and whether pay stands in it that only the Owner sees. Not each file of a month is for others. */
+export const markInName = (run: FileOfRun & Pick<FullRun, 'ownerOnly' | 'hiddenSinceCount'>, isOwner: boolean) =>
+  `${kindInName(run)}${run.ownerOnly ? '-own' : isOwner && run.hiddenSinceCount ? '-with-hidden-pay' : ''}`;
+/** The salaries of a paid run, when the name of the server cannot be read. */
+export const exportNameOf = (run: Parameters<typeof markInName>[0], isOwner: boolean) => `payroll-${run.month}${markInName(run, isOwner)}.csv`;
 
 // Who stands in a new file.
 

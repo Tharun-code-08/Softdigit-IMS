@@ -26,6 +26,7 @@ import {
 } from '@/lib/hr/due-form';
 import { dueName, fileName, lastDayText, madeFileText, openAmount, paymentText } from '@/lib/hr/due-text';
 import type { Due, DueFile, DuePayment, OpenFile } from '@/lib/hr/due-types';
+import { SAVE_WORDS } from '@/lib/hr/pay-file-text';
 import { people, rupees } from '@/lib/hr/payroll-format';
 import { mayBeSaved, NO_PROBLEM, STILL_SENDING } from '@/lib/hr/save-problem';
 import { newSaveKey } from '@/lib/save-key';
@@ -242,7 +243,7 @@ export function HrNotApprovedSheet({ due, query, file, sender, onClose }: SheetP
 export function HrPfFileSheet({ due, query, file, onClose }: Omit<SheetProps, 'sender'> & { query: DuesQuery; file: OpenFile }) {
   const check = useDueFileCheck(due, file);
   const { isFresh, retry } = useReadSinceOpen(query);
-  const { shareFile } = useHrPayFile();
+  const { shareFile, saveFile } = useHrPayFile();
   const { problem, sending, submit } = useHrWindow();
   const [signAtEnd, setSignAtEnd] = useState(false);
   /** The files that were in the list when the button was pressed last. */
@@ -253,11 +254,12 @@ export function HrPfFileSheet({ due, query, file, onClose }: Omit<SheetProps, 's
   const made = problem.window && !sending ? madeSince(before, due, file) : null;
   const canMake = data?.stops.length === 0 && !check.isFetching && !check.isError && isFresh && made === null;
 
-  const make = () =>
+  const make = (isToSave: boolean) =>
     submit({}, async () => {
       setBefore(due.files.map(({ id }) => id));
-      const why = await shareFile({ asked: pfFileAsked(due, file, signAtEnd), failed: 'The file was not made', errorOf: fileError });
+      const why = await (isToSave ? saveFile : shareFile)({ asked: pfFileAsked(due, file, signAtEnd), failed: 'The file was not made', errorOf: fileError });
       if (why) return why;
+      if (isToSave) showToast(SAVE_WORDS.done);
       onClose();
     });
 
@@ -271,7 +273,8 @@ export function HrPfFileSheet({ due, query, file, onClose }: Omit<SheetProps, 's
       footer={
         <>
           <Button label="Go back" variant="secondary" size="sm" disabled={sending} onPress={onClose} />
-          <Button label={words.label} icon="share-outline" size="sm" loading={sending} disabled={!canMake} onPress={() => void make()} />
+          <Button label={SAVE_WORDS.label} icon="download-outline" variant="secondary" size="sm" disabled={sending || !canMake} onPress={() => void make(true)} />
+          <Button label={words.label} icon="share-outline" size="sm" loading={sending} disabled={!canMake} onPress={() => void make(false)} />
         </>
       }
     >
@@ -292,6 +295,7 @@ export function HrPfFileSheet({ due, query, file, onClose }: Omit<SheetProps, 's
             </>
           ) : null}
           <HrSheetText>{words.about}</HrSheetText>
+          <HrSheetText>{SAVE_WORDS.about}</HrSheetText>
           <HrYesNoField label={words.signAtEnd} value={signAtEnd} onChange={setSignAtEnd} disabled={sending} />
         </>
       ) : check.isError ? null : <DetailSkeleton />}

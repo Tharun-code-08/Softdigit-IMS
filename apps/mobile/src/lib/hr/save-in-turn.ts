@@ -69,8 +69,10 @@ function problemOf(kind: string, error: unknown, wasRead: boolean): SaveProblem 
   const next = wasRead ? READ_AGAIN : 'Check the connection, then save again.';
   const changed = changedMeanwhile(error);
   if (changed) return words(`${changed} This was not saved. ${next}`);
-  if (saveEnd(error) === 'UNKNOWN') return words(wasRead ? `No answer came. ${READ_AGAIN}` : NOBODY_KNOWS);
-  if (mayBeSaved(error)) return words(`${describeError(error).message} ${next}`);
+  if (mayBeSaved(error)) {
+    const said = saveEnd(error) !== 'UNKNOWN' ? `${describeError(error).message} ${next}` : wasRead ? `No answer came. ${READ_AGAIN}` : NOBODY_KNOWS;
+    return wasRead ? words(said) : { ...words(said), mayBeSaved: true };
+  }
   const { fields, window } = saveProblem(error, ['kind', 'number', 'amount', 'reason']);
   const text = fields.number ?? fields.amount ?? fields.kind;
   return { fields: { ...(fields.reason ? { reason: fields.reason } : {}), ...(text ? { [kind]: text } : {}) }, window };

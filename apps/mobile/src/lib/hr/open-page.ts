@@ -13,9 +13,15 @@ export function openWebsitePage(path: '/settings?tab=roles'): void {
   void Linking.openURL(`${getWebOrigin()}${path}`).catch(() => undefined);
 }
 
-/** Opens an HR address of the website: in this app where it has that page, else on the website. */
-export function openHrAddress(to: string): void {
+/** In this app where it has the page of that address, else on the website. */
+function go(way: 'push' | 'replace' | 'dismissTo', to: string): void {
   const route = hrRouteFor(to);
-  if (route) router.push(route as Href);
+  if (route) router[way](route as Href);
   else openHrWebsite(to);
 }
+/** Opens an HR address of the website over the page in front. */
+export const openHrAddress = (to: string): void => go('push', to);
+/** In the place of the page in front, such as for a tab beside it: going back leads out of both. */
+export const replaceHrAddress = (to: string): void => go('replace', to);
+/** Back to that page where it stands below the one in front, else in its place: for a page that is over, to which nobody should come back. */
+export const returnToHrAddress = (to: string): void => go('dismissTo', to);

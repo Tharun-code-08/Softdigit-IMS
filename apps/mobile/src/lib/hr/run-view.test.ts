@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fullRun, inReview, listed, oldRun, slip } from './run-fixtures';
 import {
-  canDecideForAll, closedText, dueInList, dueText, fullRunNotices, hasToCalculate, hiddenTitle, leftOut, may, mayDelete, movedText, noPayslips, noSlipText, oldRunNotices, partsOf, partToShow, runChips, runPeopleText, shownRuns, slipInAddress, slipMonth, slipOf, slipsToShow,
+  canDecideForAll, closedText, dueInList, dueText, fullRunNotices, hasToCalculate, hiddenTitle, leftOut, may, mayDelete, movedText, noPayslips, noSlipText, oldRunNotices, partsOf, partToShow, runChips, runPeopleText, shownRuns, slipInAddress, slipLinks, slipMonth, slipOf, slipsToShow,
 } from './run-view';
 
 const TODAY = '2027-02-06';
@@ -30,6 +30,8 @@ describe('the list of the runs', () => {
     expect([dueInList(listed(due), TODAY), dueInList(listed(due), '2027-02-05'), dueInList(listed({ ...due, paid: undefined }), TODAY), dueInList(listed({ ...due, status: 'PAID', paid: 'ALL' }), TODAY), dueInList(listed(), TODAY)]).toEqual([
       'Late. Pay by Fri 5 Feb 2027', 'Pay by Fri 5 Feb 2027', 'Salaries due Fri 5 Feb 2027', null, null,
     ]);
+    // Approved, and whoever is not paid yet is with the Owner, or nobody gets money from it.
+    expect([dueInList(listed({ ...due, paid: 'ALL' }), TODAY), dueInList(listed({ ...due, payDue: null, paid: 'ALL' }), TODAY)]).toEqual(['Nobody in your list is left to pay', 'Nobody in your list is left to pay']);
     const names = ['Asha Rao', 'Bala Kumar', 'Devi Nair', 'Kiran'].map((name) => ({ name }));
     expect([runPeopleText(names), runPeopleText(names.slice(0, 2)), runPeopleText([])]).toEqual(['Asha Rao, Bala Kumar, Devi Nair and 1 more', 'Asha Rao, Bala Kumar', '']);
   });
@@ -137,6 +139,7 @@ describe('what stands over a run of the new payroll', () => {
     expect([dueText(leaver, TODAY), dueText(leaver, '2027-02-05'), dueText(fullRun(), TODAY), dueText(fullRun({ type: 'EXTRA', payDue: null }), TODAY)]).toEqual([
       'Last working day 28 January 2027. Late. Pay by Friday 5 February 2027.', 'Last working day 28 January 2027. Pay by Friday 5 February 2027.', 'Pay by Friday 5 February 2027', null,
     ]);
+    expect([dueText({ ...leaver, paid: 'ALL' }, TODAY), dueText(fullRun({ status: 'APPROVED', paid: 'ALL' }), TODAY)]).toEqual(['Last working day 28 January 2027.', null]);
   });
 });
 
@@ -170,6 +173,14 @@ describe('the payslips of a run', () => {
     expect(slips.map((one) => slipInAddress(slips, one))).toEqual(['p2', 'p2-dec', '1', '3']);
     expect([slipOf(slips, '2', '2027-01')?.id, slipOf(slips, '2', '2026-12')?.id, slipOf(slips, 'p2-dec', '2027-01')?.id, slipOf(slips, '3', '2027-01')?.id, slipOf(slips, '9', '2027-01'), slipOf(slips, undefined, '2027-01')]).toEqual(['p2', 'p2-dec', 'p2-dec', 'p3', undefined, undefined]);
     expect(slips.map((one) => slipMonth(slips, one, '2027-01'))).toEqual(['January 2027', 'December 2026', null, 'December 2026']);
+  });
+
+  it('are all there behind the payment of somebody who has several', () => {
+    const run = fullRun({ payslips: slips });
+    expect([slipLinks(run, '1'), slipLinks(run, '2')]).toEqual([
+      [{ label: 'Open the payslip', to: '/hr/payroll/runs/2027-01?part=Payslips&open=1' }],
+      [{ label: 'Open the payslip of January 2027', to: '/hr/payroll/runs/2027-01?part=Payslips&open=p2' }, { label: 'Open the payslip of December 2026', to: '/hr/payroll/runs/2027-01?part=Payslips&open=p2-dec' }],
+    ]);
   });
 
   it('stand by name and month, and can be searched', () => {

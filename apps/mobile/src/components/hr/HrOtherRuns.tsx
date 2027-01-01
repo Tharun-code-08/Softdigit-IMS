@@ -70,7 +70,7 @@ export function HrLeaverRun({ employeeId }: { employeeId: string }) {
       {/* Also somebody who has left: most of them have. */}
       {!isAboutMe && isPicking ? <HrPersonField label="Person" state="all" value={person} onChange={(next) => form.set({ chosen, person: next })} error={error} /> : null}
       {refusal?.existing ? <Existing id={refusal.existing} /> : null}
-      {refusal?.code === 'NO_LAST_DAY' && id ? <Button label="Open the tab Job history" variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress(employeePath(id, 'job'))} /> : null}
+      {refusal?.code === 'NO_LAST_DAY' && id ? <Button label="Open the job history" variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress(employeePath(id, 'job'))} /> : null}
     </HrFormArea>
   );
 }

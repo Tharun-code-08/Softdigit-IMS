@@ -15,6 +15,7 @@ import { fetchHrFile } from '@/lib/hr/fetch-file';
 import type { HrFile } from '@/lib/hr/file-kinds';
 import { bankPath } from '@/lib/hr/hr-pages';
 import { openHrAddress } from '@/lib/hr/open-page';
+import { PAY_FILE_WORDS, SAVE_WORDS } from '@/lib/hr/pay-file-text';
 import { FILE_FORMATS, MAKING, notReadyIn, paymentFileRequest, type FileFormat } from '@/lib/hr/payment-requests';
 import {
   besideFile, checkText, countText, fileName, filesOf, groupsOf, inNewFile, isSaid, named, nextFileNo, savedNameOf, toCheck, whyNoFile, type FileGroup, type MadeFile, type NotReady,
@@ -27,6 +28,8 @@ import { spacing } from '@/theme';
 type Made = MadeFile & { file: HrFile };
 type Props = PaymentWindow & {
   payments: readonly RunPayment[];
+  /** Those of them that are not in the list any more, by their id: somebody whose pay only the Owner sees now. */
+  gone: ReadonlySet<string>;
   /** The files as they are now, with the new one once the list is read after it. */
   filesNow: readonly PaymentFile[];
   /** That list is the newest one. */
@@ -39,21 +42,31 @@ type Props = PaymentWindow & {
  * Makes a bank file of these people, shares it, and then shows what to compare at the bank. The server makes each file once and keeps no copy, so it
  * stays in the memory of this window until that is closed: whoever closed the share sheet by mistake can open it again.
  */
-export function HrBankFileSheet({ filesNow, isRead, onMade, ...rest }: Props) {
+export function HrBankFileSheet({ gone, filesNow, isRead, onMade, ...rest }: Props) {
   const files = useHrFiles();
   const [made, setMade] = useState<Made | null>(null);
   const [failure, setFailure] = useState('');
+  /** Said in the window, as it stays open and lies over every message of the app. Who sees nothing would save the file twice. */
+  const [isSaved, setSaved] = useState(false);
   const share = (file: HrFile) => {
     setFailure('');
     void files.share({ id: 'bank-file', make: async () => file, failed: 'The file could not be shared. It is made, so try to share it again.', onRefused: setFailure });
   };
+  async function save(file: HrFile) {
+    setFailure('');
+    setSaved(false);
+    let why: string = PAY_FILE_WORDS.notSaved;
+    const isThere = await files.save({ id: 'bank-file', make: async () => file, failed: 'The file could not be saved on this phone. It is made, so try again or share it.', onRefused: (text) => { why = text; } });
+    setSaved(isThere);
+    setFailure(isThere ? '' : why);
+  }
   function take(next: Made) {
     setMade(next);
     onMade();
     share(next.file);
   }
   return made
-    ? <Compare made={made} filesNow={filesNow} isRead={isRead} failure={failure} isSharing={files.making !== null} onShare={() => share(made.file)} onClose={rest.onClose} />
+    ? <Compare made={{ ...made, lines: made.lines.filter(({ id }) => !gone.has(id)) }} hasGone={gone.size > 0} filesNow={filesNow} isRead={isRead} failure={failure} isSaved={isSaved} isBusy={files.making !== null} onShare={() => share(made.file)} onSave={() => void save(made.file)} onClose={rest.onClose} />
     : <MakeFile {...rest} onMade={take} />;
 }
 
@@ -135,19 +148,24 @@ function MakeFile({ run, payments, files, isOffered, sender, onNotice, onClose, 
 
 const accountNote = ({ accountNow }: RunPayment) => (accountNow?.ending ? `ending ${accountNow.ending}` : undefined);
 
-/** What stands in the file, to be compared with what the bank shows before somebody says yes there. */
-function Compare({ made, filesNow, isRead, failure, isSharing, onShare, onClose }: { made: Made; filesNow: readonly PaymentFile[]; isRead: boolean; failure: string; isSharing: boolean; onShare: () => void; onClose: () => void }) {
+/** What stands in the file, to be compared with what the bank shows before somebody says yes there. `hasGone`: somebody in it is not shown any more, and it is not handed on again. */
+function Compare({ made, hasGone, filesNow, isRead, failure, isSaved, isBusy, onShare, onSave, onClose }: { made: Made; hasGone: boolean; filesNow: readonly PaymentFile[]; isRead: boolean; failure: string; isSaved: boolean; isBusy: boolean; onShare: () => void; onSave: () => void; onClose: () => void }) {
   const { no, own, lines, file } = made;
   const { same, old, isApart } = besideFile(made, filesNow);
   return (
     <HrSheet
       title={`${own ? 'Your own file' : 'File'} ${no} is made`}
       subtitle="Nobody is marked as paid by it."
-      endIsNew={failure}
+      endIsNew={failure || isSaved}
       onClose={onClose}
       footer={
         <>
-          <Button label="Share the file" icon="share-outline" variant="secondary" size="sm" loading={isSharing} onPress={onShare} />
+          {hasGone ? null : (
+            <>
+              <Button label="Share the file" icon="share-outline" variant="secondary" size="sm" loading={isBusy} onPress={onShare} />
+              <Button label={SAVE_WORDS.label} icon="download-outline" variant="secondary" size="sm" disabled={isBusy} onPress={onSave} />
+            </>
+          )}
           <Button label="Done" size="sm" onPress={onClose} />
         </>
       }
@@ -157,10 +175,12 @@ function Compare({ made, filesNow, isRead, failure, isSharing, onShare, onClose 
       {/* About the others only by the list that has this one too. */}
       {isRead && isApart ? <HrSheetText tone="info">Nobody of this file stands in another one. Each file pays other people, so each has to be uploaded once.</HrSheetText> : null}
       {isRead ? null : <HrSheetText>The list of files is read again. Look at it before you upload one.</HrSheetText>}
-      <HrSheetText>{`It is called ${file.name}. The file cannot be got a second time, so share it before you close this window.`}</HrSheetText>
+      <HrSheetText tone={hasGone ? 'warning' : 'plain'}>{hasGone ? 'Somebody in this file is not in your list of payments any more, so it cannot be shared or saved from here any more. At the bank it has more people than stand below.' : `It is called ${file.name}. The file cannot be got a second time, so share it or save it before you close this window.`}</HrSheetText>
+      {hasGone ? null : <HrSheetText>{SAVE_WORDS.about}</HrSheetText>}
       <HrText tone="strong">{`Compare at the bank: ${countText(lines)}`}</HrText>
       <HrPaidPeople payments={lines} noteOf={accountNote} />
       <HrSheetText>When the bank has paid, record it here.</HrSheetText>
+      {isSaved ? <HrSheetText tone="info">{`${SAVE_WORDS.done}.`}</HrSheetText> : null}
       {failure ? <HrSheetText tone="problem">{failure}</HrSheetText> : null}
     </HrSheet>
   );

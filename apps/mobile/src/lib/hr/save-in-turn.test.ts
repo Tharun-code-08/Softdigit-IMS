@@ -76,9 +76,12 @@ describe('several numbers, one after the other', () => {
   });
 
   it('say that nobody knows what is stored when that cannot be read', async () => {
-    expect(await save([noAnswer])).toMatchObject({ saved: [], isUnsure: true, problem: { window: NOBODY_KNOWS } });
+    expect(await save([noAnswer])).toMatchObject({ saved: [], isUnsure: true, problem: { window: NOBODY_KNOWS, mayBeSaved: true } });
     const other = await save([noAnswer], {});
     expect([other.isUnsure, other.problem?.window]).toEqual([false, 'No answer came. The numbers were read again. Look at them, then save again.']);
+    // Once they were read, what is still typed is not stored. Neither is a number that somebody else was faster with.
+    const faster = await save([refusal(409, 'CHANGED_MEANWHILE', 'x', { by: 'Meena Iyer' })]);
+    expect([other, faster].map(({ problem }) => problem?.mayBeSaved)).toEqual([undefined, undefined]);
     // A fault of the server can come after the save too.
     expect((await save([refusal(500, 'INTERNAL', 'The server failed.')], {})).problem?.window).toMatch(/^The server failed\./);
   });

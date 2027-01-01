@@ -10,7 +10,7 @@ import { useHrDues } from '@/hooks/use-hr-pay-dues';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { DUE_ID, DUE_WORDS } from '@/lib/hr/due-text';
 import { DUES_PATH } from '@/lib/hr/hr-pages';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { returnToHrAddress } from '@/lib/hr/open-page';
 
 /** One due, by its `id`, such as PF-2027-01. */
 export default function HrPayDueScreen() {
@@ -28,7 +28,7 @@ function OneDue() {
   const query = useHrDues(useIsFocused());
   if (query.data === undefined) return query.isError ? <ErrorState message={getApiErrorMessage(query.error, 'Could not load this due.')} onRetry={() => void query.refetch()} /> : <DetailSkeleton />;
   const due = query.data.find((one) => one.id === id);
-  if (!due) return <EmptyState icon="document-text-outline" title="This due is not there" message={DUE_WORDS.gone} actionLabel="Open registers and dues" onAction={() => openHrAddress(DUES_PATH)} />;
+  if (!due) return <EmptyState icon="document-text-outline" title="This due is not there" message={DUE_WORDS.gone} actionLabel="Open registers and dues" onAction={() => returnToHrAddress(DUES_PATH)} />;
   return <HrDue key={due.id} due={due} query={query} />;
 }
 

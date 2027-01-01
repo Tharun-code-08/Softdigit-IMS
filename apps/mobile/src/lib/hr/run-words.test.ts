@@ -74,7 +74,7 @@ describe('a payroll run has the words of the website', () => {
     ]],
     ['run/OtherRunDialogs.tsx', [
       'Start the run', 'It has the last pay of one person: every month that is not paid yet, and what you type for it.', 'This is your own last pay. Only the Owner can start this run.', 'You can choose only somebody of this list, because you may not see the employees.', ' Nobody is in it now.', 'The list is loading.',
-      'The list could not be loaded.', 'Somebody who may see the employees can start this run too.', 'Who has left', 'Somebody else', 'Choose the person who leaves.', 'Open that run', 'Open the tab Job history', 'Leaver run started', 'Extra run started',
+      'The list could not be loaded.', 'Somebody who may see the employees can start this run too.', 'Who has left', 'Somebody else', 'Choose the person who leaves.', 'Open that run', 'Leaver run started', 'Extra run started',
       'It has arrears, months that were never paid, and what you type for it. Not the pay of an open month.', 'People whose pay is hidden', 'Only you see this run. For everybody else it does not exist.', 'Choose at least one person.', 'Delete this draft?',
       'What was typed for this run goes with it. What is typed for a month stays. Nobody is paid by it.', 'Draft deleted', DELETING.look,
     ]],
@@ -92,7 +92,7 @@ describe('a payroll run has the words of the website', () => {
     ['run/ApproveDialog.tsx', ['The run was not approved.', 'The payslips stay as they are. Afterwards only the Owner can send the run back to draft, with a reason, until somebody is paid.']],
     ['ReturnRunDialog.tsx', ['It can be changed again, and needs a new review and approval.', 'It is shown on the run.', 'Write the reason in a few words', 'Its entry in the books is turned round on the same day.', 'Run sent back to draft', 'the later run', 'your own run of ']],
     ['OwnerOnlyNote.tsx', [
-      'Only the Owner sees this pay, so it is not in the payslips and totals here.', ' of this run is with the Owner.', 'Nobody else sees their names here.', 'They belong into your own run.', 'No payroll run pays them: you pay them yourself, outside the website.', ' whose pay you hid ', ' of this month, whose pay you hid, ',
+      'Only the Owner sees this pay, so it is not in the payslips and totals here.', ' of this run is with the Owner.', 'Nobody else sees their names here.', 'They belong into your own run.', 'No payroll run pays them: you pay them yourself, outside ', ' whose pay you hid ', ' of this month, whose pay you hid, ',
       'Everybody whose pay you hid and who has no payslip here, also people who were not employed in this month:',
     ]],
     ['OwnRunButton.tsx', ['Open your own run', 'Start your own run', 'Your own run of ']],

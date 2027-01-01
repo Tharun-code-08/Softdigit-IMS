@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { section } from '@/lib/apps/manifest';
-import { showsHrPage, type HrMenuFor } from './hr-menu';
+import { firstPage, showsHrPage, type HrMenuFor } from './hr-menu';
 
 const everything: HrMenuFor = { answersApprovals: true, changePeople: true, hasAttendance: true, hasLeave: true, hasSettings: true, closesMonths: true, hasNotice: true, needsRoles: true };
 /** The names in the list of HR home, in their order. */
@@ -26,6 +26,14 @@ it('somebody who may look at staff records but not change them has the list, the
   const reader = { answersApprovals: false, changePeople: false, needsRoles: false };
   expect(pages(reader)).toEqual(['Employees', 'Shifts and roster', 'Payroll', 'Change history', 'Privacy notice', 'Settings']);
   expect(pages({ ...reader, hasAttendance: false })).not.toContain('Shifts and roster');
+});
+
+it('somebody without an HR home comes to payroll when they see pay, and to the staff otherwise', () => {
+  const links = section('hr', 'hr-people')?.links ?? [];
+  const withoutPay = links.filter(({ id }) => id !== 'hr-payroll');
+  // Whoever sees pay and may not see the staff has payroll alone.
+  const onlyPay = links.filter(({ id }) => id === 'hr-payroll');
+  expect([firstPage(links, false), firstPage(withoutPay, false), firstPage(onlyPay, false), firstPage(links, true), firstPage([], false)].map((page) => page?.label)).toEqual(['Payroll', 'Employees', 'Payroll', 'Employees', undefined]);
 });
 
 it('the roles are for the Owner, while there is something to give or to take away', () => {

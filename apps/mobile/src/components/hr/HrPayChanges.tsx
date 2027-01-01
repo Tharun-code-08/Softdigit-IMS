@@ -16,7 +16,7 @@ import { useWholeList } from '@/hooks/use-whole-list';
 import { askedText, CHANGE_WORDS, isLateAccount, titleOf, yesText } from '@/lib/hr/change-words';
 import { companyToday } from '@/lib/hr/clock';
 import { PAY_CHANGES } from '@/lib/hr/hr-keys';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { returnToHrAddress } from '@/lib/hr/open-page';
 import { changedPage, changeFacts, moreToKnow, noRequest, outdatedText, overText, OWN_CHANGE, WAITING_WORDS, yesRequest } from '@/lib/hr/pay-change-steps';
 import type { PayChange } from '@/lib/hr/pay-types';
 import { offText } from '@/lib/hr/payroll-pages';
@@ -38,7 +38,7 @@ export function HrPayChanges() {
   // Switched off since the page was opened. What waits then goes on waiting, so this page may not say that nothing does.
   if (query.data === null) {
     const { title, body } = offText('changes');
-    return <EmptyState icon="document-text-outline" title={title} message={body} actionLabel="Open payroll" onAction={() => openHrAddress('/hr/payroll')} />;
+    return <EmptyState icon="document-text-outline" title={title} message={body} actionLabel="Open payroll" onAction={() => returnToHrAddress('/hr/payroll')} />;
   }
   const disabled = sender.busy || query.isRefetchError;
   const sheetOf = (change: PayChange): SheetProps => ({ change, outdated: outdatedText(change, listed), isOld: query.isRefetchError, sender, onClose: () => setOpen(null) });

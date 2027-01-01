@@ -1,11 +1,12 @@
-import { paise, sentAmount, wrongAmount } from '@/lib/hr/amounts';
+import { paise, sentAmount, sumOf, wrongAmount } from '@/lib/hr/amounts';
 import type { HrRequest } from '@/lib/hr/answer-request';
 import { formatDate, formatMonth, longDate } from '@/lib/hr/dates';
 import type { Fact } from '@/lib/hr/employee-record';
 import { dayOf } from '@/lib/hr/job-text';
-import { cutsOf, isStillOpen, isUntouched, owedName, planText } from '@/lib/hr/owed-text';
+import { ANOTHER_ONE, LAST_TRY } from '@/lib/hr/lost-tries';
+import { cutsOf, isStillOpen, isUntouched, nameOfRun, owedName, planText } from '@/lib/hr/owed-text';
 import type { AdvanceLimits, Closing, NewAdvance, OwedEntry, OwedMove, PaidBack, WithAccount } from '@/lib/hr/owed-types';
-import type { PaidHow } from '@/lib/hr/pay-types';
+import type { ListedRun, PaidHow } from '@/lib/hr/pay-types';
 import { rupees } from '@/lib/hr/payroll-format';
 import type { PersonRef } from '@/lib/hr/people';
 
@@ -41,7 +42,7 @@ export const OWED_WORDS = {
   onlyOnceThere: 'Record it only once the money is there: nothing is collected here.',
   neverGiven: 'Only when the money was never given. Nothing is taken for it then.',
   staysInBooks: 'In the books it stays under Employee Advances. Ask your accountant to close it there.',
-  lastTry: 'Your last try got no answer, and may have been stored.',
+  lastTry: LAST_TRY,
   meanwhile: 'Something was taken or paid back meanwhile.',
   mistakeDone: 'Closed as entered by mistake',
   givenUpDone: 'The rest is given up',
@@ -57,9 +58,6 @@ export const OWED_WORDS = {
   payYourself: 'Pay the money yourself: nothing is transferred here.',
 };
 
-/** Before something else is recorded while nobody knows what became of the last try. On the website the page behind the window shows it. */
-export const ANOTHER_ONE = { title: 'Record this as well?', message: `${OWED_WORDS.lastTry} Then both count.`, confirmLabel: 'Record it as well', cancelLabel: 'Go back' };
-
 /** What can be done with one that is still open. */
 export type OwedStep = 'CUT' | 'SKIP' | 'PAID_BACK' | 'GIVEN_UP' | 'MISTAKE';
 export const OWED_STEPS: Record<OwedStep, string> = { PAID_BACK: 'Paid back outside payroll', CUT: 'Change the cut', SKIP: 'Skip a month', GIVEN_UP: 'Give up the rest', MISTAKE: 'Entered by mistake' };
@@ -69,6 +67,22 @@ export function owedSteps(entry: OwedEntry, mayChange: boolean): OwedStep[] {
   const isAdvance = entry.kind === 'ADVANCE';
   const isPossible: Record<OwedStep, boolean> = { PAID_BACK: true, CUT: isAdvance, SKIP: isAdvance && entry.canSkip.length > 0, GIVEN_UP: true, MISTAKE: isAdvance && isUntouched(entry) };
   return (Object.keys(OWED_STEPS) as OwedStep[]).filter((step) => isPossible[step]);
+}
+
+/** Whether the run that took it still waits for its approval, and can be sent back. `runs`: those that this person is told of. */
+export const isInReview = ({ what, run }: Pick<OwedMove, 'what' | 'run'>, runs: readonly Pick<ListedRun, 'id' | 'status'>[]): boolean =>
+  what === 'TAKEN' && run !== null && runs.some(({ id, status }) => id === run.id && status === 'REVIEW');
+/** What comes first while a run in review cuts something of it: that counts as taken, so the steps below cannot put all of it right. Null: no run does. */
+export function inReviewText({ kind, moves }: Pick<OwedEntry, 'kind' | 'moves'>, runs: readonly Pick<ListedRun, 'id' | 'status'>[]): string | null {
+  const waiting = moves.filter((move) => isInReview(move, runs));
+  const names = [...new Set(waiting.flatMap(({ run }) => (run ? [nameOfRun(run)] : [])))];
+  if (names.length === 0) return null;
+  const isNothingElse = moves.every((move) => move.takenBack !== null || waiting.includes(move));
+  const isOne = names.length === 1;
+  return [
+    `${rupees(sumOf(waiting.map(({ amount }) => amount)))} of this is cut by ${names.join(' and ')}, which ${isOne ? 'is' : 'are'} not approved yet.`,
+    `${kind === 'ADVANCE' && isNothingElse ? 'Was it entered by mistake, or is all of it paid back?' : 'Is all of it paid back?'} Then send ${isOne ? 'that run' : 'those runs'} back to draft first.`,
+  ].join(' ');
 }
 
 /** Below the name in the list. What is closed has no plan any more. */
@@ -189,11 +203,14 @@ export function advanceProblems({ person, amount, givenOn, monthlyCut, reason }:
     ...(wrongCut ? { monthlyCut: wrongCut } : {}), ...(person && !firstCut ? { firstCut: OWED_WORDS.chooseMonth } : {}), ...reasonMissing(reason),
   };
 }
-/** Who, how much and what follows, asked once more before it is written down. `hasLost`: another one may be there already. */
-export const giveQuestion = ({ person, amount, givenOn }: AdvanceForm, plan: string | null, hasLost: boolean) => ({
+/** Whether the same advance stands there already, such as one whose answer was lost on a page that was left since. One that was entered by mistake does not count. */
+export const isListed = (entries: readonly OwedEntry[], { employeeId, amount, givenOn }: Pick<NewAdvance, 'employeeId' | 'amount' | 'givenOn'>): boolean =>
+  entries.some(({ kind, employee, moves, ...one }) => kind === 'ADVANCE' && employee.id === employeeId && one.givenOn === givenOn && paise(one.amount) === paise(amount) && !moves.some(({ what, takenBack }) => what === 'MISTAKE' && !takenBack));
+/** Who, how much and what follows, asked once more before it is written down. `hasLost`: another one may be there already. `isThere`: the same one is. */
+export const giveQuestion = ({ person, amount, givenOn }: AdvanceForm, plan: string | null, { hasLost, isThere }: { hasLost: boolean; isThere: boolean }) => ({
   title: `Write down ${rupees(sentAmount(amount))} for ${person?.name ?? ''}?`,
   follows: [`Given on ${longDate(givenOn)}.`, ...(plan ? [plan] : []), OWED_WORDS.payYourself],
-  warning: hasLost ? ANOTHER_ONE.message : null,
-  label: hasLost ? ANOTHER_ONE.confirmLabel : 'Save',
+  warning: isThere ? 'The list has an advance of this person with the same day and the same amount already. If this is another one, both count.' : hasLost ? ANOTHER_ONE.message : null,
+  label: hasLost || isThere ? ANOTHER_ONE.confirmLabel : 'Save',
 });
 export const giveRequest = (content: NewAdvance, key: string): HrRequest => ({ path: PATH, body: { ...content, key } });

@@ -12,14 +12,14 @@ import { describeError } from '@/lib/errors';
 import { formatMonth } from '@/lib/hr/dates';
 import { PAY_HIDDEN_NOTE } from '@/lib/hr/employee-record';
 import { STILL_SENDING } from '@/lib/hr/save-problem';
-import { isTax, NOT_TAKEN, readTotals, TOTALS_WORDS, totalsRequest, totalsStart, type OpeningTotals, type PersonTotals, type TotalsField, type TotalsForm } from '@/lib/hr/totals-form';
+import { isTax, NOT_TAKEN, readTotals, TOTALS_GONE, TOTALS_WORDS, totalsRequest, totalsStart, type OpeningTotals, type PersonTotals, type TotalsField, type TotalsForm } from '@/lib/hr/totals-form';
 import { spacing } from '@/theme';
 
 /** What the window was opened with. The page keeps it, as the person can be gone from the list before the window has said why. */
 export type OpenTotals = Pick<OpeningTotals, 'firstMonth' | 'columns'> & { person: PersonTotals };
 
-/** The opening totals of one person. */
-export function HrTotalsSheet({ open: { person, firstMonth, columns }, sender, onClose }: { open: OpenTotals; sender: HrSender; onClose: () => void }) {
+/** The opening totals of one person. `isGone`: the newest list does not have the person any more. */
+export function HrTotalsSheet({ open: { person, firstMonth, columns }, isGone, sender, onClose }: { open: OpenTotals; isGone: boolean; sender: HrSender; onClose: () => void }) {
   const { employee: { id, name } } = person;
   const form = useHrForm<TotalsForm>({ start: totalsStart(person), isTakenOnce: true, read: async () => totalsStart(await readPersonTotals(id, firstMonth)), fields: columns.map(({ field }) => field) });
   const [isHidden, setHidden] = useState(false);
@@ -40,10 +40,10 @@ export function HrTotalsSheet({ open: { person, firstMonth, columns }, sender, o
   }
 
   // The Owner has hidden this pay while the window was open, so its amounts go too.
-  if (isHidden) {
+  if (isHidden || isGone) {
     return (
       <HrSheet title="Opening totals" subtitle={name} onClose={onClose} footer={<Button label="Close" size="sm" onPress={onClose} />}>
-        <HrSheetText tone="problem">{PAY_HIDDEN_NOTE}</HrSheetText>
+        <HrSheetText tone="problem">{isHidden ? PAY_HIDDEN_NOTE : TOTALS_GONE}</HrSheetText>
       </HrSheet>
     );
   }

@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  aboutEntry, advanceOf, advanceProblems, ANOTHER_ONE, closeRequest, closingOf, firstCutOf, giveQuestion, giveRequest, isSameSkips, isStoredIn, limitsText, moveNotes, movesEntered, newAdvance, newPaidBack, OWED_STEPS, OWED_WORDS, owedFacts, owedSteps, paidBackOf, paidBackProblems,
+  aboutEntry, advanceOf, advanceProblems, closeRequest, closingOf, firstCutOf, giveQuestion, giveRequest, inReviewText, isInReview as isInReviewOf, isListed, isSameSkips, isStoredIn, limitsText, moveNotes, movesEntered, newAdvance, newPaidBack, OWED_STEPS, OWED_WORDS, owedFacts, owedSteps, paidBackOf, paidBackProblems,
   paidBackRequest, planFormOf, planned, planProblems, planRequest, rowText, runOfMovePath, skippedBefore, takeBackMoveRequest, takenByText, type AdvanceForm,
 } from './owed-steps';
 import { cutsOf, HOW_CHOICES, isStillOpen, isUntouched, moveText, owedName, planText } from './owed-text';
+import { ANOTHER_ONE } from './lost-tries';
 import type { AdvanceLimits, OwedEntry, OwedMove } from './owed-types';
-import { agreedRouteFor } from './hr-links';
+import { hrRouteFor } from './hr-links';
 
 const move = (more: Partial<OwedMove> = {}): OwedMove => ({ id: null, what: 'TAKEN', amount: '2000.00', day: null, month: '2027-01', run: { id: 'run-1', month: '2027-01' }, how: null, reference: null, reason: null, by: null, takenBack: null, ...more });
 const cash = move({ id: 'pay-1', what: 'PAID_BACK', amount: '500.00', day: '2027-01-20', month: null, run: null, how: 'CASH', by: 'Meena Iyer' });
@@ -20,7 +21,7 @@ describe('the words', () => {
   it('name what is owed, and what happened to it', () => {
     expect([owedName(advance()), owedName(overpaid), owedName({ kind: 'OTHER', month: '2027-01', part: 'Damage', givenOn: null })]).toEqual(['Advance of 3 Dec 2026', 'Overpaid in November 2026', 'Damage, left from January 2027']);
     const own = move({ run: { id: 'o', month: '2027-01', ownerOnly: true } });
-    expect([move(), move({ month: '2026-12' }), move({ run: null, day: '2027-01-31' }), own, cash, move({ what: 'PAID_BACK', how: 'UPI' }), move({ what: 'PAID_BACK', how: 'NEW' }), move({ what: 'GIVEN_UP' }), move({ what: 'MISTAKE' })].map(moveText)).toEqual([
+    expect([move(), move({ month: '2026-12' }), move({ run: null, day: '2027-01-31' }), own, cash, move({ what: 'PAID_BACK', how: 'UPI' }), move({ what: 'PAID_BACK', how: 'NEW' }), move({ what: 'GIVEN_UP' }), move({ what: 'MISTAKE' })].map((one) => moveText(one))).toEqual([
       'Taken with the payroll of January 2027', 'Taken with the payroll of January 2027, from the payslip of December 2026', 'Taken on 31 January 2027', 'Taken with your own run of January 2027', 'Paid back, in cash', 'Paid back, by UPI', 'Paid back', 'Given up', 'Entered by mistake',
     ]);
   });
@@ -70,6 +71,19 @@ describe('one of them', () => {
     expect([isUntouched(untouched), isUntouched(advance()), isStillOpen(closed), isStillOpen(advance({ left: '0.01' }))]).toEqual([true, false, false, true]);
   });
 
+  it('says what comes first while a run that is not approved yet cuts something of it', () => {
+    const inReview = [{ id: 'run-1', status: 'REVIEW' as const }];
+    const only = advance({ moves: [move()] });
+    expect([isInReviewOf(move(), inReview), isInReviewOf(move(), [{ id: 'run-1', status: 'APPROVED' }]), isInReviewOf(move({ run: null }), inReview), isInReviewOf(cash, inReview)]).toEqual([true, false, false, false]);
+    expect(moveText(move(), true)).toBe('In the payroll of January 2027, which is not approved yet');
+    expect(inReviewText(only, inReview)).toBe('₹2,000 of this is cut by the payroll of January 2027, which is not approved yet. Was it entered by mistake, or is all of it paid back? Then send that run back to draft first.');
+    // Something else has happened to it, or it came from a run: then it was no mistake.
+    expect([inReviewText(advance(), inReview), inReviewText({ ...overpaid, moves: [move()] }, inReview)].every((text) => text?.includes('yet. Is all of it paid back?'))).toBe(true);
+    expect([inReviewText(only, []), inReviewText(only, [{ id: 'run-1', status: 'PAID' }])]).toEqual([null, null]);
+    const two = advance({ moves: [move(), move({ amount: '500.00', run: { id: 'run-2', month: '2027-01', ownerOnly: true } })] });
+    expect(inReviewText(two, [...inReview, { id: 'run-2', status: 'REVIEW' }])).toContain('₹2,500 of this is cut by the payroll of January 2027 and your own run of January 2027, which are not approved yet.');
+  });
+
   it('tells of each step when it was and by whom, and of one without a run nothing more than its day', () => {
     expect(moveNotes(cash)).toEqual(['20 Jan 2027, entered by Meena Iyer']);
     expect(moveNotes(move({ day: '2027-02-02' }))).toEqual(['2 Feb 2027']);
@@ -77,7 +91,7 @@ describe('one of them', () => {
     expect(moveNotes({ ...cash, how: 'BANK', reference: 'UTR 1', reason: 'Has left', takenBack: { by: 'Suganya', at: '2027-01-24T20:00:00.000Z', reason: 'Typed twice' } })).toEqual([
       '20 Jan 2027, entered by Meena Iyer', 'Number: UTR 1', 'Reason: Has left', 'Taken back by Suganya on 25 Jan 2027: Typed twice',
     ]);
-    expect(agreedRouteFor(runOfMovePath({ id: 'run-1' }))).toBe('/hr/payroll-run?id=run-1');
+    expect(hrRouteFor(runOfMovePath({ id: 'run-1' }))).toBe('/hr/payroll-run?id=run-1');
   });
 });
 
@@ -177,7 +191,17 @@ describe('giving an advance', () => {
   });
 
   it('asks who gets how much, and that no money moves', () => {
-    expect(giveQuestion(form(), 'Planned: 6 cuts.', false)).toEqual({ title: 'Write down ₹30,000 for Asha Rao?', follows: ['Given on 25 January 2027.', 'Planned: 6 cuts.', OWED_WORDS.payYourself], warning: null, label: 'Save' });
-    expect(giveQuestion(form(), null, true)).toMatchObject({ follows: ['Given on 25 January 2027.', OWED_WORDS.payYourself], warning: expect.stringContaining(OWED_WORDS.lastTry), label: ANOTHER_ONE.confirmLabel });
+    expect(giveQuestion(form(), 'Planned: 6 cuts.', { hasLost: false, isThere: false })).toEqual({ title: 'Write down ₹30,000 for Asha Rao?', follows: ['Given on 25 January 2027.', 'Planned: 6 cuts.', OWED_WORDS.payYourself], warning: null, label: 'Save' });
+    expect(giveQuestion(form(), null, { hasLost: true, isThere: false })).toMatchObject({ follows: ['Given on 25 January 2027.', OWED_WORDS.payYourself], warning: expect.stringContaining(OWED_WORDS.lastTry), label: ANOTHER_ONE.confirmLabel });
+    expect(giveQuestion(form(), null, { hasLost: false, isThere: true })).toMatchObject({ warning: expect.stringContaining('the same day and the same amount'), label: ANOTHER_ONE.confirmLabel });
+  });
+
+  it('knows the same one again, such as after an answer was lost on a page that was left', () => {
+    const given = advance({ amount: '30000.00', givenOn: '2027-01-25', moves: [] });
+    const content = advanceOf(form(), '2027-02', {});
+    expect([isListed([given], content), isListed([], content), isListed([{ ...given, amount: '30000.01' }], content), isListed([{ ...given, givenOn: '2027-01-24' }], content), isListed([{ ...given, employee: { ...given.employee, id: 'e2' } }], content)]).toEqual([true, false, false, false, false]);
+    // Entered by mistake it does not count, unless that was taken back.
+    const mistake = move({ what: 'MISTAKE', run: null });
+    expect([isListed([{ ...given, moves: [mistake] }], content), isListed([{ ...given, moves: [{ ...mistake, takenBack: { by: 'Meena Iyer', at: '2027-01-26T06:00:00.000Z', reason: 'It was given' } }] }], content)]).toEqual([false, true]);
   });
 });

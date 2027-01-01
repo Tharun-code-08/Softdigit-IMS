@@ -26,6 +26,9 @@ export const PAY_REPORT_WORDS = {
   cost: { label: 'Cost', caption: 'pay, and what the company pays on top' },
 } as const;
 
+/** To the Owner, whose reports have everybody: the server does not say whether somebody's pay is hidden in these months. */
+export const OWNERS_FILE = 'If you hid the pay of somebody in these months, it is in this file too. Nobody else gets it in theirs.';
+
 /** At most so many months, the first and the last included. */
 export const MOST_PAY_MONTHS = 12;
 export type PayPeriod = Pick<PayReportAsked, 'from' | 'to'>;

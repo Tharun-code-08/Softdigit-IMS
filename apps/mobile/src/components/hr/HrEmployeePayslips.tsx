@@ -7,6 +7,7 @@ import { HrBankWaits } from '@/components/hr/HrEmployeeBank';
 import { HrEmployeeHead } from '@/components/hr/HrEmployeePage';
 import { HrFoldedRow } from '@/components/hr/HrList';
 import { HrLocked, HrNoScreenshots, HrNotUpToDate, HrText } from '@/components/hr/HrParts';
+import { HrPayslipButtons } from '@/components/hr/HrPayslipButtons';
 import { Button, EmptyState } from '@/components/ui';
 import { usePayRights, usePaySetup } from '@/hooks/use-hr-payroll';
 import { useEmployeePayslips, usePayslipFiles } from '@/hooks/use-hr-payslips';
@@ -38,7 +39,7 @@ function Payslips({ employee }: { employee: Employee }) {
   const { takesFiles, changes } = usePayRights();
   // While a PDF is being made the list is read every few seconds, and not behind another page.
   const query = useEmployeePayslips(employee.id, useIsFocused());
-  const { busy, sharePayslip, openPayslip } = usePayslipFiles();
+  const files = usePayslipFiles();
   const [mailing, setMailing] = useState<PayslipRow | null>(null);
 
   if (isHiddenNow(query.error)) return <HrLocked>{PAY_HIDDEN_NOTE}</HrLocked>;
@@ -53,17 +54,13 @@ function Payslips({ employee }: { employee: Employee }) {
       {rows.map((row) => {
         const { payslipId, version, month } = row;
         const { hasFile, canEmail } = payslipSteps(row, { takesFiles, mayEmail: changes });
-        const asked = { payslipId, version, month, employeeCode: employee.employeeCode };
         const about = `${payslipTitle(row)}, version ${version}`;
-        const button = (label: string, onPress: () => void) => <Button label={label} variant="secondary" size="sm" fullWidth={false} disabled={busy} accessibilityLabel={`${label}: ${about}`} onPress={onPress} />;
         return (
           <HrFoldedRow key={payslipRowId(row)} title={payslipTitle(row)} text={payslipState(row)} facts={[{ label: 'Version', value: version }, { label: 'Released', value: releasedText(row) }]}>
             {hasFile ? (
               <>
-                {button('Open PDF', () => void openPayslip(asked))}
-                {button('Share PDF', () => void sharePayslip(asked))}
-                {button('Share with lines to sign', () => void sharePayslip(asked, true))}
-                {canEmail ? button('Send by email', () => setMailing(row)) : null}
+                <HrPayslipButtons files={files} asked={{ payslipId, version, month, employeeCode: employee.employeeCode }} about={about} />
+                {canEmail ? <Button label="Send by email" icon="mail-outline" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Send by email: ${about}`} onPress={() => setMailing(row)} /> : null}
               </>
             ) : null}
           </HrFoldedRow>

@@ -15,7 +15,6 @@ import { useOpeningTotals } from '@/hooks/use-hr-pay-opening';
 import { useAskedMonth, usePayRights } from '@/hooks/use-hr-payroll';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { hrKeys, PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
-import { hrRouteFor } from '@/lib/hr/hr-links';
 import { openingImportPath, salaryPath } from '@/lib/hr/hr-pages';
 import { openHrAddress } from '@/lib/hr/open-page';
 import type { PaySetup } from '@/lib/hr/pay-types';
@@ -36,15 +35,20 @@ const ALL = 'ALL';
 const idOf = ({ employee }: PersonTotals) => employee.id;
 
 function Totals({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }) {
-  const { changes, readOnly, sees } = usePayRights();
+  const { changes, readOnly, sees, isOwner } = usePayRights();
+  const isInFront = useIsFocused();
   const { months, asked, setMonth } = useAskedMonth(firstMonth);
   const { asked: { show }, change } = useHrAddress(ADDRESS);
   const onlyMissing = show === 'missing';
-  const query = useOpeningTotals({ month: asked, onlyMissing }, useIsFocused() && sees);
+  const query = useOpeningTotals({ month: asked, onlyMissing }, isInFront && sees);
   const totals = query.data ?? undefined;
   const list = useWholeList(query, totals?.people ?? [], idOf);
   const sender = useHrSender(PAYROLL_CHANGES);
-  const [open, setOpen] = useState<OpenTotals | null>(null);
+  const [open, setOpen] = useState<(OpenTotals & { at: number }) | null>(null);
+  // Somebody whose totals were just entered leaves the list of those without any too. So it is the list of everybody that says who is gone, once it was read
+  // since the window opened: an older one does not know somebody who came after it.
+  const everybody = useOpeningTotals({ month: asked, onlyMissing: false }, isInFront && sees && !isOwner && open !== null);
+  const isGone = open !== null && !isOwner && !!everybody.data && everybody.dataUpdatedAt >= open.at && !everybody.data.people.some((one) => idOf(one) === idOf(open.person));
   const about = totals?.columns.find(({ field }) => field === 'pay')?.about;
   const off = offText('opening');
   const { isDone, title, message } = totals ? emptyTotals(totals, onlyMissing) : { isDone: false, title: off.title, message: off.body };
@@ -67,9 +71,9 @@ function Totals({ setup: { firstMonth, month: suggested } }: { setup: PaySetup }
         head={head}
         readAgain={hrKeys.payroll}
         empty={{ icon: isDone ? 'checkmark-circle-outline' : 'people-outline', title, message }}
-        renderItem={(person) => <PersonRow person={person} columns={totals?.columns ?? []} mayChange={changes} busy={sender.busy} onType={() => (totals ? setOpen({ person, firstMonth: totals.firstMonth, columns: totals.columns }) : undefined)} />}
+        renderItem={(person) => <PersonRow person={person} columns={totals?.columns ?? []} mayChange={changes} busy={sender.busy} onType={() => (totals ? setOpen({ person, firstMonth: totals.firstMonth, columns: totals.columns, at: Date.now() }) : undefined)} />}
       />
-      {open ? <HrTotalsSheet open={open} sender={sender} onClose={() => setOpen(null)} /> : null}
+      {open ? <HrTotalsSheet open={open} isGone={isGone} sender={sender} onClose={() => setOpen(null)} /> : null}
     </>
   );
 }
@@ -80,8 +84,7 @@ function PersonRow({ person: { employee: { id, name, employeeCode }, mayChange: 
   const type = !mayChange ? null : mayChangeThis
     ? <Button label={totals ? 'Change' : 'Type them in'} variant="secondary" size="sm" fullWidth={false} disabled={busy} accessibilityLabel={`${totals ? 'Change' : 'Type in'} the totals of ${name}`} onPress={onType} />
     : <HrText tone="muted">{TOTALS_WORDS.ownerEnters}</HrText>;
-  const salary = salaryPath(id);
-  const open = { label: hrRouteFor(salary) ? 'Open the salary' : 'Open the salary, on the website', onPress: () => openHrAddress(salary) };
+  const open = { label: 'Open the salary', onPress: () => openHrAddress(salaryPath(id)) };
   if (!totals) {
     return (
       <HrSection title={name}>

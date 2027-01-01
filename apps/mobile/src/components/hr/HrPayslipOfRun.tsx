@@ -5,6 +5,7 @@ import { DetailField } from '@/components/DetailField';
 import { HrAmountLine } from '@/components/hr/HrAmounts';
 import { HrChoiceField, HrMoneyField, HrTextField } from '@/components/hr/HrFields';
 import { HrFormSheet } from '@/components/hr/HrForm';
+import { HrRow } from '@/components/hr/HrLinks';
 import { HrButtons, HrLocked, HrSection, HrStatuses, HrText } from '@/components/hr/HrParts';
 import { HrPayScroll } from '@/components/hr/HrPayScroll';
 import { HrCompanyPart } from '@/components/hr/HrRunLists';
@@ -13,14 +14,17 @@ import { HrSheet, HrSheetText } from '@/components/hr/HrSheet';
 import { HrSlipFile } from '@/components/hr/HrSlipRelease';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
+import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrSender, type HrSender } from '@/hooks/use-hr-answers';
 import { useHrForm } from '@/hooks/use-hr-form';
 import { useHrWindow } from '@/hooks/use-hr-window';
 import { usePayRights } from '@/hooks/use-hr-payroll';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { isMonthClose, WHO_CLOSES } from '@/lib/hr/check-text';
 import { addMonths, formatMonth } from '@/lib/hr/dates';
 import { hrKeys, PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
 import { hrRouteFor } from '@/lib/hr/hr-links';
+import { payslipPath } from '@/lib/hr/hr-pages';
 import { countedText, daysText, noteOfLine } from '@/lib/hr/line-text';
 import { openHrAddress } from '@/lib/hr/open-page';
 import type { PartType } from '@/lib/hr/pay-types';
@@ -53,16 +57,26 @@ export function HrFullPayslip({ run, slip, isFresh, isOff }: { run: FullRun; sli
   const { lines, net, gross, deductions, employer, wages, causes = [], facts, holdsMonth, notes = [] } = slip;
   const month = slip.month ?? run.month;
   const sums: Record<PartType, string> = { EARNING: gross, DEDUCTION: deductions };
+  const { answersApprovals } = useHrRights();
+  const others = run.payslips.filter((one) => one.employeeId === slip.employeeId && one.id !== slip.id);
   return (
     <HrPayScroll>
       <Head run={run} slip={slip} month={month} />
       {holdsMonth === false ? <HrSheetText tone="info">{`This is not the normal pay of ${formatMonth(month)}.`}</HrSheetText> : null}
+      {/* A link can name only the person, and the payment is for all of them together. */}
+      {others.length > 0 ? (
+        <HrSection title={`Also in this run for ${slip.employee.name}`}>
+          {others.map((one) => <HrRow key={one.id} title={`Payslip of ${formatMonth(one.month ?? run.month)}`} text={`Net pay ${rupees(one.net)}`} to={payslipPath(run, one.id)} />)}
+        </HrSection>
+      ) : null}
       {isDone(run) ? <HrSlipFile run={run} slip={slip} isFresh={isFresh} isOff={isOff} /> : null}
       {/* They are of now, so they say nothing about payslips that are out of date. */}
       {run.outOfDate || isOff ? null : notes.map(({ code, text, link }) => (
         <View key={code + text} style={styles.note}>
           <HrSheetText tone={code === 'NEGATIVE_NET' ? 'problem' : 'warning'}>{text}</HrSheetText>
-          <Button label={hrRouteFor(link) ? 'Open' : 'Open on the website'} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open what this is about: ${text}`} onPress={() => openHrAddress(link)} />
+          {!answersApprovals && isMonthClose(link)
+            ? <HrText tone="muted">{WHO_CLOSES}</HrText>
+            : <Button label={hrRouteFor(link) ? 'Open' : 'Open on the website'} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open what this is about: ${text}`} onPress={() => openHrAddress(link)} />}
         </View>
       ))}
       {facts ? (

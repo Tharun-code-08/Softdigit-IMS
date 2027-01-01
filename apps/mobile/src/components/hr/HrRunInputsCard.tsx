@@ -29,28 +29,34 @@ type Props = {
   isFresh: boolean;
   sender: HrSender;
   read: (month: string) => Promise<PayInputs | null>;
+  /** For a page with a button at its foot: whether one of the windows is open, which have fields of their own. */
+  onWindow?: (isOpen: boolean) => void;
 };
 /** With what was there when the window opened. */
 type Asking = { window: 'leave'; leave: UnusedLeave; inputs: PayInput[] } | { window: 'amount' } | { window: 'take-out'; input: PayInput };
 
 /** What is typed for one person and this leaver or extra run alone. For a leaver also the unused leave. The website's payroll/run/RunInputs. */
-export function HrRunInputsCard({ run, typed: { takes, inputs, leave }, employee, mayType, isFresh, sender, read }: Props) {
+export function HrRunInputsCard({ run, typed: { takes, inputs, leave }, employee, mayType, isFresh, sender, read, onWindow }: Props) {
   /** Its window stays also when nothing can be typed any more: it may be saying why what was typed in it was refused. */
   const [asking, setAsking] = useState<Asking | null>(null);
+  function ask(next: Asking | null) {
+    setAsking(next);
+    onWindow?.(next !== null);
+  }
   // A payment that was held stays held in the next approval, and stands here when the run comes back.
   const listed = inputs.filter(({ kind }) => isMoneyKind(kind) || kind === 'HOLD');
   const hasDays = inputs.some(({ kind }) => kind === 'LEAVE_DAYS');
   const isBlocked = sender.isBusy(employee.id) || !isFresh;
-  const shared = { employee, month: run.month, sender, onClose: () => setAsking(null) };
+  const shared = { employee, month: run.month, sender, onClose: () => ask(null) };
   return (
     <HrSection title={run.type === 'LEAVER' ? 'Last pay' : employee.name}>
       {leave ? leaveFacts(inputs, leave).map(({ label, value }) => <DetailField key={label} label={label} value={value} />) : null}
-      <HrTypedInputs inputs={listed} name={employee.name} isBlocked={isBlocked} onTakeOut={mayType ? (input) => setAsking({ window: 'take-out', input }) : undefined} />
+      <HrTypedInputs inputs={listed} name={employee.name} isBlocked={isBlocked} onTakeOut={mayType ? (input) => ask({ window: 'take-out', input }) : undefined} />
       {!leave && listed.length === 0 ? <HrText tone="muted">Nothing is typed for this run.</HrText> : null}
       {mayType ? (
         <HrButtons>
-          {leave ? <Button label={hasDays ? 'Change the unused leave' : 'Type the unused leave'} variant="secondary" size="sm" fullWidth={false} disabled={isBlocked} onPress={() => setAsking({ window: 'leave', leave, inputs })} /> : null}
-          {amountKinds(takes, []).length > 0 ? <Button label="Type an amount" variant="secondary" size="sm" fullWidth={false} disabled={isBlocked} accessibilityLabel={`Type an amount for ${employee.name}`} onPress={() => setAsking({ window: 'amount' })} /> : null}
+          {leave ? <Button label={hasDays ? 'Change the unused leave' : 'Type the unused leave'} variant="secondary" size="sm" fullWidth={false} disabled={isBlocked} onPress={() => ask({ window: 'leave', leave, inputs })} /> : null}
+          {amountKinds(takes, []).length > 0 ? <Button label="Type an amount" variant="secondary" size="sm" fullWidth={false} disabled={isBlocked} accessibilityLabel={`Type an amount for ${employee.name}`} onPress={() => ask({ window: 'amount' })} /> : null}
         </HrButtons>
       ) : null}
       {asking?.window === 'leave' ? <UnusedLeaveSheet run={run} employee={employee} leave={asking.leave} inputs={asking.inputs} sender={sender} read={read} onClose={shared.onClose} /> : null}

@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ActivityIndicator, StyleSheet } from 'react-native';
-import { router, type Href } from 'expo-router';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { DetailField } from '@/components/DetailField';
 import { HrFileBox } from '@/components/hr/HrFileField';
@@ -14,9 +13,8 @@ import { useHrSender } from '@/hooks/use-hr-answers';
 import { useHrImport } from '@/hooks/use-hr-import';
 import { useAskedMonth, usePayRights } from '@/hooks/use-hr-payroll';
 import { PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
-import { hrRouteFor } from '@/lib/hr/hr-links';
 import { openingPath } from '@/lib/hr/hr-pages';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { returnToHrAddress } from '@/lib/hr/open-page';
 import type { PaySetup } from '@/lib/hr/pay-types';
 import { checkedTitle, importAbout, saveQuestion, savedText, templateText, TOTALS_IMPORT as WORDS, type CheckedTotals, type SavedTotals } from '@/lib/hr/totals-import';
 import { colors } from '@/theme';
@@ -51,12 +49,6 @@ function Import({ month, asked }: { month: string; asked: string }) {
     setAsking(false);
     if (isSure) await save();
   }
-  function openTotals() {
-    const address = openingPath({ month: asked || undefined });
-    const route = hrRouteFor(address);
-    if (route) router.dismissTo(route as Href);
-    else openHrAddress(address);
-  }
 
   if (saved) {
     return (
@@ -65,7 +57,7 @@ function Import({ month, asked }: { month: string; asked: string }) {
           <HrText>{savedText(saved).body}</HrText>
           <HrButtons>
             <Button label="Import another file" variant="secondary" size="sm" fullWidth={false} onPress={another} />
-            <Button label="Open the opening totals" size="sm" fullWidth={false} onPress={openTotals} />
+            <Button label="Open the opening totals" size="sm" fullWidth={false} onPress={() => returnToHrAddress(openingPath({ month: asked || undefined }))} />
           </HrButtons>
         </HrSection>
       </HrPayScroll>

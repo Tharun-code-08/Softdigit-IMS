@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
@@ -8,6 +8,8 @@ import { HrFormArea } from '@/components/hr/HrForm';
 import { HrClosedDays, HrTypedInputs } from '@/components/hr/HrInputParts';
 import { HrAmountSheet, HrHoldSheet, HrMaternitySheet, HrTakeOutInputSheet } from '@/components/hr/HrInputSheets';
 import { HrButtons, HrLocked, HrNotUpToDate, HrSection, HrText } from '@/components/hr/HrParts';
+import { HrPayScroll } from '@/components/hr/HrPayScroll';
+import { HrRunInputsCard } from '@/components/hr/HrRunInputsCard';
 import { HrRunNotices, HrStepNotice } from '@/components/hr/HrRunParts';
 import { HrSheetText } from '@/components/hr/HrSheet';
 import { showToast } from '@/components/Toast';
@@ -25,8 +27,10 @@ import { PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
 import { inputsPage } from '@/lib/hr/hr-pages';
 import { helpText, MATERNITY_HELP, MATERNITY_PAYERS, maternityText, mayTypeNow, NUMBER_LABELS, type InputRun } from '@/lib/hr/input-text';
 import { NUMBER_KINDS, type InputPerson, type NumberKind, type PayInput, type PayInputs } from '@/lib/hr/input-types';
+import { typedFor } from '@/lib/hr/leave-pay-form';
 import { fieldsOf, isStoredElse, listedInputs, nextToType, numbersForm, numbersPlan, personIn, personNotices, whyNotType, type NumbersForm } from '@/lib/hr/number-form';
 import { isOtherRun, titleOfRun } from '@/lib/hr/payroll-format';
+import type { PersonRef } from '@/lib/hr/people';
 import type { FullRun } from '@/lib/hr/run-types';
 import { storedIn, valueIn } from '@/lib/hr/save-in-turn';
 import { colors, spacing, typography } from '@/theme';
@@ -45,11 +49,17 @@ type Props = {
 /** What came along from the person before. */
 type Came = { reason: string; isNext: boolean };
 
-/** What is typed for one person and one month of a run. The website's payroll/month/InputsDrawer. */
+/**
+ * What is typed for one person and one month of a run. The website's payroll/month/InputsDrawer. Of a leaver or an extra run also what is typed for the run
+ * itself, which the website has behind that window: a link about it opens this page, also where the run pays no open month.
+ */
 export function HrPersonInputs({ run, employeeId, of, search, isInFront, onNext }: Props) {
   const { own, month, shown, read } = useRunInputs(run, of, isInFront);
+  const { changes } = usePayRights();
   const sender = useHrSender(PAYROLL_CHANGES);
   const screenOpen = useScreenOpen();
+  // Nothing goes by it. But the page is drawn again when a window of the card closes, and looks at the keyboard then.
+  const [, setWindow] = useState(false);
   const [came, setCame] = useState<Came>({ reason: '', isNext: false });
   /** What stopped the last save, for when the person is not there any more after it, or nothing can be typed for them. */
   const [said, setSaid] = useState('');
@@ -58,7 +68,24 @@ export function HrPersonInputs({ run, employeeId, of, search, isInFront, onNext 
   if (own.data === undefined || shown.data === undefined) return failed.isError ? <ErrorState message={getApiErrorMessage(failed.error, 'Could not load what is typed for this month.')} onRetry={() => void failed.refetch()} /> : <DetailSkeleton />;
   const openList = () => router.replace(inputsPage(run, { of }));
   const person = month === null ? undefined : personIn(shown.data, employeeId);
+  const typedHere = typedFor(own.data?.run?.people, employeeId);
+  const inRun = typedHere && personIn(own.data, employeeId);
+  const ofRun = typedHere && inRun ? <HrRunInputsCard run={run} typed={typedHere} employee={inRun.employee} mayType={changes && inRun.mayType && run.status === 'DRAFT'} isFresh={own.isFresh} sender={sender} read={read} onWindow={setWindow} /> : null;
   if (!person || month === null) {
+    if (ofRun && inRun) {
+      return (
+        <>
+          <HrStepNotice text={said} onClose={() => setSaid('')} />
+          <HrNotUpToDate query={own} />
+          <HrPayScroll>
+            <Head run={run} employee={inRun.employee} month={null} />
+            {changes && !inRun.mayType ? <HrLocked>The Owner types this.</HrLocked> : null}
+            {ofRun}
+            <HrText tone="muted">This run pays no open month of this person, so nothing is typed for a month here.</HrText>
+          </HrPayScroll>
+        </>
+      );
+    }
     return (
       <>
         <HrStepNotice text={said} onClose={() => setSaid('')} />
@@ -72,11 +99,14 @@ export function HrPersonInputs({ run, employeeId, of, search, isInFront, onNext 
       {/* Without fields the form has no place for it. */}
       {mayTypeNow(person, run.status !== 'DRAFT') === 'NOTHING' ? <HrStepNotice text={said} onClose={() => setSaid('')} /> : null}
       <HrNotUpToDate query={shown} />
+      {/* Without it nothing can be typed for the run itself, and its month is another answer. */}
+      {ofRun && own !== shown ? <HrNotUpToDate query={own} /> : null}
       <Inputs
         key={`${employeeId} ${month}`}
         run={run}
         month={month}
         person={person}
+        ofRun={ofRun}
         isFresh={shown.isFresh}
         came={came}
         sender={sender}
@@ -95,12 +125,25 @@ export function HrPersonInputs({ run, employeeId, of, search, isInFront, onNext 
   );
 }
 
+/** Whom the page is about. `month`: null for what counts in the run alone. */
+function Head({ run, employee: { name, employeeCode }, month }: { run: FullRun; employee: PersonRef; month: string | null }) {
+  return (
+    <View style={styles.head}>
+      <Text style={styles.name} accessibilityRole="header">{name}</Text>
+      <HrText tone="muted">{month ? `${employeeCode}, ${formatMonth(month)}` : employeeCode}</HrText>
+      {isOtherRun(run) || run.ownerOnly ? <HrText tone="muted">{titleOfRun(run)}</HrText> : null}
+    </View>
+  );
+}
+
 type Asking = { window: 'amount' | 'HOLD' | 'LEAVE_OUT' } | { window: 'take-out'; input: PayInput } | { window: 'maternity'; paidBy: 'COMPANY' | 'ESI'; version: number };
 type InputsProps = {
   run: FullRun;
   month: string;
   /** As the newest list has them. The fields go by what stood there when it was read for them. */
   person: InputPerson;
+  /** What is typed for a leaver or an extra run itself, over the month. Null: the run is a monthly one. */
+  ofRun: ReactNode;
   /** It is the newest list. Numbers can be saved without it, as each names the one that it replaces. */
   isFresh: boolean;
   came: Came;
@@ -112,7 +155,7 @@ type InputsProps = {
   onNext?: (reason: string) => void;
 };
 
-function Inputs({ run, month, person, isFresh, came, sender, read, onSaid, onDone, onNext }: InputsProps) {
+function Inputs({ run, month, person, ofRun, isFresh, came, sender, read, onSaid, onDone, onNext }: InputsProps) {
   const { employee, closed, state, takes, employedDays, inputs, maternity } = person;
   const { holds } = useHrRights();
   const { changes, readOnly } = usePayRights();
@@ -122,8 +165,8 @@ function Inputs({ run, month, person, isFresh, came, sender, read, onSaid, onDon
   /** Its window stays also when nothing can be typed any more: it may be saying why what was typed in it was refused. */
   const [asking, setAsking] = useState<Asking | null>(null);
 
-  const ofRun: InputRun = { type: run.type ?? 'MONTHLY', isOwn: run.ownerOnly === true, isClosed: run.status !== 'DRAFT' };
-  const may = changes ? mayTypeNow(person, ofRun.isClosed) : 'NOTHING';
+  const about: InputRun = { type: run.type ?? 'MONTHLY', isOwn: run.ownerOnly === true, isClosed: run.status !== 'DRAFT' };
+  const may = changes ? mayTypeNow(person, about.isClosed) : 'NOTHING';
   const mayType = may !== 'NOTHING';
   /** Money that was typed for a month that is paid cannot change any more. */
   const mayTypeMoney = may === 'ALL';
@@ -159,7 +202,7 @@ function Inputs({ run, month, person, isFresh, came, sender, read, onSaid, onDon
     else form.leave(onDone);
   }
 
-  const whyNot = mayType ? null : whyNotType(person, { isClosed: ofRun.isClosed, readOnly, canManage: holds('payroll:manage') });
+  const whyNot = mayType ? null : whyNotType(person, { isClosed: about.isClosed, readOnly, canManage: holds('payroll:manage') });
   const shared = { employee, month, sender, onClose: () => setAsking(null) };
   return (
     <>
@@ -172,13 +215,11 @@ function Inputs({ run, month, person, isFresh, came, sender, read, onSaid, onDon
           </>
         ) : undefined}
       >
-        <View style={styles.head}>
-          <Text style={styles.name} accessibilityRole="header">{employee.name}</Text>
-          <HrText tone="muted">{`${employee.employeeCode}, ${formatMonth(month)}`}</HrText>
-          {ofRun.type !== 'MONTHLY' || ofRun.isOwn ? <HrText tone="muted">{titleOfRun(run)}</HrText> : null}
-        </View>
+        <Head run={run} employee={employee} month={month} />
+        {ofRun}
+        {ofRun ? <HrText tone="strong">{`Below is what is typed for ${formatMonth(month)}, and not for this run alone.`}</HrText> : null}
         {whyNot ? <HrLocked>{whyNot}</HrLocked> : null}
-        <HrRunNotices notices={personNotices(person, month, ofRun, { may, hasTyped: listed.length + fields.length > 0 })} />
+        <HrRunNotices notices={personNotices(person, month, about, { may, hasTyped: listed.length + fields.length > 0 })} />
         {leftOut ? (
           <HrSection title={`Left out of the ${isOtherRun(run) ? 'monthly ' : ''}run of ${formatMonth(month)}`}>
             <HrText>{`${leftOut.reason ? `Reason: ${leftOut.reason}. ` : ''}By ${leftOut.by}, ${stampText(leftOut.at)}.`}</HrText>

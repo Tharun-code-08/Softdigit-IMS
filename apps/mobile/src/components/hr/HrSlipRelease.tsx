@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { HrEmailPayslipSheet } from '@/components/hr/HrEmailPayslipSheet';
 import { HrButtons, HrSection, HrText } from '@/components/hr/HrParts';
+import { HrPayslipButtons } from '@/components/hr/HrPayslipButtons';
 import { HrStepNotice } from '@/components/hr/HrRunParts';
 import { HrFacts, HrSheet, HrSheetText } from '@/components/hr/HrSheet';
 import { showToast } from '@/components/Toast';
@@ -10,13 +11,13 @@ import { usePayRights } from '@/hooks/use-hr-payroll';
 import { usePayslipFiles } from '@/hooks/use-hr-payslips';
 import { useHrWindow } from '@/hooks/use-hr-window';
 import { PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
-import { namesApart } from '@/lib/hr/payment-text';
-import { releaseText } from '@/lib/hr/payslip-text';
+import { markInName, namesApart } from '@/lib/hr/payment-text';
+import { allPayslipsName, releaseText } from '@/lib/hr/payslip-text';
 import { RELEASING, releaseRequest, stepProblem } from '@/lib/hr/run-requests';
 import type { FullPayslip, FullRun } from '@/lib/hr/run-types';
 import { may } from '@/lib/hr/run-view';
 import { STILL_SENDING } from '@/lib/hr/save-problem';
-import { BEFORE_RELEASE, isOut, isReady, peopleOf, releasedText, releaseOf, releaseView, releaseWords } from '@/lib/hr/slip-release';
+import { BEFORE_RELEASE, hiddenInZip, isOut, isReady, peopleOf, releasedText, releaseOf, releaseView, releaseWords } from '@/lib/hr/slip-release';
 
 /** Giving out the payslips of an approved run, and their PDFs. The website's features/hr/payslips/ReleasePayslips. */
 
@@ -32,19 +33,23 @@ type Props = {
 };
 /** How many people have theirs, above the payslips, with what can be done for many at once. */
 export function HrReleaseCard({ run, ticked, isBlocked, isOff, onRelease }: Props) {
-  const { changes, takesFiles } = usePayRights();
-  const { busy, shareAll } = usePayslipFiles();
+  const { changes, takesFiles, isOwner } = usePayRights();
+  const { busy, problem, shareAll } = usePayslipFiles();
   const { title, isAllOut, toRelease, label, zip } = releaseView(run, ticked);
   const mayRelease = may(run, 'release', changes) && !isAllOut;
+  const hasZip = takesFiles && !isOff && zip !== null;
+  const hidden = hasZip ? hiddenInZip(run, isOwner) : null;
   return (
     <HrSection title={title}>
       <HrText tone="muted">{BEFORE_RELEASE}</HrText>
       <HrButtons>
         {mayRelease ? <Button label={label} size="sm" fullWidth={false} disabled={isBlocked} onPress={() => onRelease(toRelease)} /> : null}
         {/* The PDF has the whole PF and ESI number. */}
-        {takesFiles && !isOff && zip ? <Button label={zip.label} icon="share-outline" variant="secondary" size="sm" fullWidth={false} loading={busy} disabled={!zip.isReady} onPress={() => void shareAll({ runId: run.id, month: run.month })} /> : null}
+        {hasZip ? <Button label={zip.label} icon="share-outline" variant="secondary" size="sm" fullWidth={false} loading={busy} disabled={!zip.isReady} onPress={() => void shareAll({ runId: run.id, name: allPayslipsName(run.month, markInName(run, isOwner)) })} /> : null}
       </HrButtons>
-      {takesFiles && !isOff && zip?.isWaiting ? <HrText tone="muted">Some PDFs are still being made.</HrText> : null}
+      {hasZip && zip.isWaiting ? <HrText tone="muted">Some PDFs are still being made.</HrText> : null}
+      {hidden ? <HrSheetText tone="warning">{hidden}</HrSheetText> : null}
+      {problem ? <HrSheetText tone="problem">{problem.text}</HrSheetText> : null}
     </HrSection>
   );
 }
@@ -120,9 +125,7 @@ export function HrSlipFile({ run, slip, isFresh, isOff }: { run: FullRun; slip: 
         {mayRelease ? <Button label="Release" size="sm" fullWidth={false} disabled={!isFresh || sender.busy} onPress={() => ask('release')} /> : null}
         {hasFile ? (
           <>
-            <Button label="Open the PDF" icon="document-text-outline" variant="secondary" size="sm" fullWidth={false} disabled={files.busy} onPress={() => void files.openPayslip(asked)} />
-            <Button label="Share the PDF" icon="share-outline" variant="secondary" size="sm" fullWidth={false} disabled={files.busy} onPress={() => void files.sharePayslip(asked)} />
-            <Button label="Share with lines to sign" icon="create-outline" variant="secondary" size="sm" fullWidth={false} disabled={files.busy} onPress={() => void files.sharePayslip(asked, true)} />
+            <HrPayslipButtons files={files} asked={asked} />
             {changes ? <Button label="Send by email" icon="mail-outline" variant="secondary" size="sm" fullWidth={false} disabled={!isFresh} onPress={() => ask('email')} /> : null}
           </>
         ) : null}

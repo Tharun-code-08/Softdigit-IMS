@@ -1,21 +1,19 @@
-import { useRef, useState } from 'react';
-import { router, type Href } from 'expo-router';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { useHrSender } from '@/hooks/use-hr-answers';
 import { readEmployee } from '@/hooks/use-hr-employees';
 import type { useHrForm } from '@/hooks/use-hr-form';
 import { useScreenOpen } from '@/hooks/use-screen-open';
+import { useSentTries } from '@/hooks/use-sent-tries';
 import { describeError } from '@/lib/errors';
 import { formatMonth } from '@/lib/hr/dates';
 import { hrKeys, PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
-import { hrRouteFor } from '@/lib/hr/hr-links';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { openHrAddress, replaceHrAddress } from '@/lib/hr/open-page';
 import { stepProblem } from '@/lib/hr/run-requests';
-import { existingRunIn, runByIdPath, startMonthRequest, startOtherRequest, STARTING, type extraRun, type leaverRun } from '@/lib/hr/run-start';
+import { ANOTHER_RUN, existingRunIn, runByIdPath, startMonthRequest, startOtherRequest, STARTING, type extraRun, type leaverRun } from '@/lib/hr/run-start';
 import { STILL_SENDING } from '@/lib/hr/save-problem';
-import { requestKeyFor, type RequestKey } from '@/lib/request-key';
-import { newSaveKey } from '@/lib/save-key';
 
 const THIS = 'start-run';
 
@@ -50,21 +48,21 @@ export const useNamedPerson = (id: string, maySee: boolean) => useQuery({ queryK
 
 /**
  * Starts a leaver or an extra run from a form, which the run then takes the place of. The same content again goes with the same key, so that a lost
- * answer starts no second run. `refusal`: what leads on from a refusal: the run that is there already, or what is missing.
+ * answer starts no second run, and about another one the person is asked first. `refusal`: what leads on from a refusal: the run that is there already, or what is missing.
  */
 export function useStartOther(form: Pick<ReturnType<typeof useHrForm>, 'submit' | 'leave'>) {
   const sender = useHrSender(PAYROLL_CHANGES);
-  const lastKey = useRef<RequestKey | null>(null);
+  const tries = useSentTries();
   const [refusal, setRefusal] = useState<{ existing: string | null; code: string | undefined } | null>(null);
 
   async function start(missing: Record<string, string>, runOf: () => ReturnType<typeof leaverRun> | ReturnType<typeof extraRun>, done: string): Promise<void> {
     setRefusal(null);
+    const run = runOf();
+    if (Object.keys(missing).length === 0 && tries.hasLost && !tries.isLost(run) && !(await confirmAction(ANOTHER_RUN))) return;
     const made = { id: '' };
     const isStarted = await form.submit(missing, async () => {
-      const run = runOf();
-      lastKey.current = requestKeyFor(lastKey.current, run, newSaveKey);
       try {
-        const sent = await sender.send<{ id: string }>([THIS], startOtherRequest(run, lastKey.current.key));
+        const sent = await tries.send(run, (key) => sender.send<{ id: string }>([THIS], startOtherRequest(run, key)));
         if (!sent) return STILL_SENDING;
         made.id = sent.data.id;
       } catch (error) {
@@ -74,7 +72,7 @@ export function useStartOther(form: Pick<ReturnType<typeof useHrForm>, 'submit' 
     });
     if (!isStarted) return;
     showToast(done);
-    form.leave(() => router.replace((hrRouteFor(runByIdPath(made.id)) ?? '/hr/payroll') as Href));
+    form.leave(() => replaceHrAddress(runByIdPath(made.id)));
   }
   return { start, refusal, isBusy: sender.busy };
 }

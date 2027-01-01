@@ -7,7 +7,7 @@ import { colors } from '@/theme';
 
 export const unstable_settings = { initialRouteName: 'index' };
 
-/** HR on the phone: for the Owner and HR what they do at /hr on the website, as far as it is built. */
+/** HR on the phone: for the Owner and HR what they do at /hr on the website. */
 export default function HrLayout() {
   useAppShell('hr');
   const zone = useCompanyClock();

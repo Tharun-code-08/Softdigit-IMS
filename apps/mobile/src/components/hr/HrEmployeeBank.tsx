@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { DetailField } from '@/components/DetailField';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
@@ -57,6 +57,8 @@ export function HrEmployeeBank({ employee }: { employee: Employee }) {
   return (
     <>
       {head}
+      {/* Called so on the record too, for somebody who sees no bank details. */}
+      {seesAccounts ? null : <Stack.Screen options={{ title: 'Pay' }} />}
       {!seesAccounts ? <HrText tone="muted">Bank details are for the Owner, HR and whoever the Owner lets see them.</HrText> : setup ? <Listed employee={employee} /> : <InRecord employee={employee} />}
       {setup ? <HrSection><HrRow title="Salary" to={salaryPath(employee.id)} /></HrSection> : <OldPay employee={employee} />}
       {canHidePay ? <HrPayHidden employee={employee} canChange={!readOnly} /> : null}

@@ -39,8 +39,10 @@ export function useHrWindow(fields: readonly string[] = [], { names, noAnswer = 
     setSending(true);
     try {
       const words = await work();
-      if (words) refuse(typeof words === 'string' ? { fields: {}, window: words } : words);
-      else if (changes) setRefused(NOT_REFUSED);
+      if (words) {
+        const stopped: SaveProblem = typeof words === 'string' ? { fields: {}, window: words } : words;
+        refuse(stopped, stopped.mayBeSaved ? { unknown: true } : {});
+      } else if (changes) setRefused(NOT_REFUSED);
       return !words;
     } catch (error) {
       const isLost = changes && saveEnd(error) === 'UNKNOWN';

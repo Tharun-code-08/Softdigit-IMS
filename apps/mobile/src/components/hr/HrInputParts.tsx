@@ -28,10 +28,10 @@ export function HrTypedInputs({ inputs, name, isBlocked, onTakeOut }: { inputs: 
   });
 }
 
-/** For whoever may change days: the page on which a month is closed and opened again. */
+/** For the Owner and HR: the page on which a month is closed and opened again. */
 export function HrMonthCloseButton({ month }: { month: string }) {
-  const { holds } = useHrRights();
-  return holds('employee:write') ? <Button label={`Open the month close of ${formatMonth(month)}`} variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress(monthClosePath(month))} /> : null;
+  const { answersApprovals } = useHrRights();
+  return answersApprovals ? <Button label={`Open the month close of ${formatMonth(month)}`} variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress(monthClosePath(month))} /> : null;
 }
 
 /** The days of somebody as they were closed. They are changed there, and not here. */

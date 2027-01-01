@@ -3,15 +3,18 @@ import { DetailField } from '@/components/DetailField';
 import { HrReasonField } from '@/components/hr/HrFields';
 import { HrFormSheet } from '@/components/hr/HrForm';
 import { HrNotPaidTicks } from '@/components/hr/HrPaymentParts';
+import { HrTick } from '@/components/hr/HrRunParts';
 import { HrFacts, HrSheet, HrSheetText } from '@/components/hr/HrSheet';
 import { StaleNotice } from '@/components/StaleNotice';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
 import type { HrSender } from '@/hooks/use-hr-answers';
 import { useHrForm } from '@/hooks/use-hr-form';
-import { useRunPayments } from '@/hooks/use-hr-pay-runs';
+import { useReadSinceOpen } from '@/hooks/use-hr-pay-dues';
+import { usePayRun, useRunPayments } from '@/hooks/use-hr-pay-runs';
 import { useHrWindow } from '@/hooks/use-hr-window';
 import { describeError } from '@/lib/errors';
+import { NOT_IN_NUMBERS } from '@/lib/hr/check-text';
 import { openHrAddress } from '@/lib/hr/open-page';
 import { filesOf, isSaid, SAY_FIRST } from '@/lib/hr/payment-text';
 import { runInWords, runPath, rupees, titleOfRun } from '@/lib/hr/payroll-format';
@@ -26,10 +29,17 @@ import { STILL_SENDING } from '@/lib/hr/save-problem';
 /** The windows of the steps of a run. A refusal that is about the run goes to the page (`onNotice`), because the run is read again and the window goes. */
 type Props = { run: PayrollRun; sender: HrSender; onNotice: (text: string) => void; onClose: () => void };
 
-/** The yes to a run in review. It names the total and the review that were on the page when the window opened, whatever is read behind it meanwhile. */
+/**
+ * The yes to a run in review. It names the total and the review that were on the page when the window opened, whatever is read behind it meanwhile.
+ * Only whether something changed since the review is asked anew.
+ */
 export function HrApproveRunSheet({ sender, onNotice, onClose, ...opened }: Props & { reviewedAt: string | null | undefined; knowsBooks?: boolean }) {
   const [{ run: shown, reviewedAt, knowsBooks = false }] = useState(opened);
   const { problem, sending, submit } = useHrWindow();
+  const query = usePayRun(shown.id, true);
+  const { isFresh, retry } = useReadSinceOpen(query);
+  const isOutOfDate = (query.data ?? shown).outOfDate === true;
+  const [knowsIt, setKnowsIt] = useState(false);
   const isFull = isFullRun(shown);
   const netTotal = String(shown.netTotal);
 
@@ -49,12 +59,12 @@ export function HrApproveRunSheet({ sender, onNotice, onClose, ...opened }: Prop
     <HrSheet
       title={`Approve the ${runInWords(shown)}?`}
       busy={sending}
-      endIsNew={problem.window}
+      endIsNew={problem.window || isOutOfDate}
       onClose={onClose}
       footer={
         <>
           <Button label="Go back" variant="secondary" size="sm" disabled={sending} onPress={onClose} />
-          <Button label="Approve" size="sm" loading={sending} onPress={() => void approve()} />
+          <Button label="Approve" size="sm" loading={sending} disabled={!isFresh || (isOutOfDate && !knowsIt)} onPress={() => void approve()} />
         </>
       }
     >
@@ -63,6 +73,13 @@ export function HrApproveRunSheet({ sender, onNotice, onClose, ...opened }: Prop
       <DetailField label="Deductions" value={rupees(shown.deductionsTotal)} />
       <DetailField label={isFull ? 'Net pay' : 'Net to pay'} value={rupees(shown.netTotal)} />
       <HrSheetText tone="info">{`No money moves now. ${isFull ? 'The payslips stay as they are. Afterwards only the Owner can send the run back to draft, with a reason, until somebody is paid.' : 'Paying the run is a separate step. Until then it can be sent back to draft with a reason.'}`}</HrSheetText>
+      {isOutOfDate ? (
+        <>
+          <HrSheetText tone="warning">{`${NOT_IN_NUMBERS} To take it in, send the run back to draft first.`}</HrSheetText>
+          <HrTick label="I know that" isOn={knowsIt} disabled={sending} onChange={setKnowsIt} />
+        </>
+      ) : null}
+      {retry ? <StaleNotice message="Could not look whether something changed since the review." onRetry={retry} /> : null}
       {problem.window ? <HrSheetText tone="problem">{problem.window}</HrSheetText> : null}
     </HrSheet>
   );

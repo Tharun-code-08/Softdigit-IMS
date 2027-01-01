@@ -8,7 +8,7 @@ import { hrRouteFor } from '@/lib/hr/hr-links';
 import { openHrAddress } from '@/lib/hr/open-page';
 import { colors, radius, spacing, typography } from '@/theme';
 
-/** Rows and names that lead to another page of HR. Each has the address of the website and says so when this app has no such page. */
+/** Rows and names that lead to another page of HR, by the address of the website. A row can have one of a newer server, which this app does not know: it says then that it opens there. */
 
 const ON_WEBSITE = 'On the website';
 const isHere = (to: string) => hrRouteFor(to) !== null;
@@ -44,7 +44,6 @@ type NamesProps = { list: NameList; /** The address about one of them. */ to: (i
 /** People by name, each with the page where one looks at them. */
 export function HrNames({ list: { count, people }, to }: NamesProps) {
   const more = count - people.length;
-  const areHere = people.every(({ id }) => isHere(to(id)));
   return (
     <>
       <View style={styles.names}>
@@ -55,7 +54,6 @@ export function HrNames({ list: { count, people }, to }: NamesProps) {
         ))}
       </View>
       {more > 0 ? <HrText tone="muted">{`and ${more} more`}</HrText> : null}
-      {areHere ? null : <HrText tone="muted">A name opens on the website.</HrText>}
     </>
   );
 }
@@ -67,7 +65,7 @@ export function HrNameRow({ title, list, to, all }: NamesProps & { title: string
     <View style={styles.people}>
       <Text style={[styles.title, styles.strong]}>{`${title}: ${list.count}`}</Text>
       <HrNames list={list} to={to} />
-      {all ? <Button label={isHere(all.to) ? all.label : `${all.label}, on the website`} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`${all.label}: ${title}`} onPress={() => openHrAddress(all.to)} /> : null}
+      {all ? <Button label={all.label} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`${all.label}: ${title}`} onPress={() => openHrAddress(all.to)} /> : null}
     </View>
   );
 }

@@ -8,8 +8,10 @@ import { HrNamedFold, HrRunNotices } from '@/components/hr/HrRunParts';
 import { HrOwnRunButton } from '@/components/hr/HrRunStart';
 import { StaleNotice } from '@/components/StaleNotice';
 import { Button } from '@/components/ui';
+import { useHrRights } from '@/hooks/use-hr-access';
 import { useHiddenPeople } from '@/hooks/use-hr-pay-runs';
 import { useHrRuns, usePayRights } from '@/hooks/use-hr-payroll';
+import { isMonthClose } from '@/lib/hr/check-text';
 import { formatMonth } from '@/lib/hr/dates';
 import { employeePath } from '@/lib/hr/hr-links';
 import { coversPath } from '@/lib/hr/hr-pages';
@@ -25,6 +27,7 @@ import { canDecideForAll, hiddenTitle, leftOut } from '@/lib/hr/run-view';
 /** `isOff`: the new payroll is switched off at the moment, and the pages behind the names are closed. */
 export function HrRunLists({ run, isOff }: { run: PayrollRun; isOff: boolean }) {
   const { isOwnerOrHr } = usePayRights();
+  const { answersApprovals } = useHrRights();
   const { notCalculated, payGaps } = leftOut(run);
   const full = isFullRun(run) ? run : null;
   const elsewhere = full?.elsewhere ?? [];
@@ -33,7 +36,7 @@ export function HrRunLists({ run, isOff }: { run: PayrollRun; isOff: boolean }) 
     <>
       {!full || (!full.ownerOnly && !isOtherRun(full)) ? <OwnersPeople run={run} isOff={isOff} /> : null}
       {isOff ? null : (
-        <HrNamedFold title={`Not calculated: ${people(notCalculated.length)}`} text="They get no payslip in this run." rows={notCalculated}>
+        <HrNamedFold title={`Not calculated: ${people(notCalculated.length)}`} text="They get no payslip in this run." rows={notCalculated.map((row) => (!answersApprovals && isMonthClose(row.to) ? { ...row, to: undefined } : row))}>
           {decidesForAll ? <Button label="Decide for everybody" variant="secondary" size="sm" fullWidth={false} onPress={() => openHrAddress(coversPath({ onlyOpen: true }))} /> : null}
         </HrNamedFold>
       )}
@@ -72,7 +75,7 @@ function OwnersPeople({ run, isOff }: { run: PayrollRun; isOff: boolean }) {
   const isFull = isFullRun(run);
   return (
     <HrSection title={hiddenTitle(count, isFull)}>
-      <HrText tone="muted">{`Nobody else sees their names here. ${isFull ? 'They belong into your own run.' : 'No payroll run pays them: you pay them yourself, outside the website.'}`}</HrText>
+      <HrText tone="muted">{`Nobody else sees their names here. ${isFull ? 'They belong into your own run.' : 'No payroll run pays them: you pay them yourself, outside payroll.'}`}</HrText>
       {isOpen ? <HiddenPeople run={run} count={count} /> : <Button label="Show who they are" variant="ghost" size="sm" fullWidth={false} onPress={() => setOpen(true)} />}
       {isFull ? <OwnRun month={run.month} isOff={isOff} /> : null}
     </HrSection>

@@ -12,7 +12,8 @@ import { SELFIE_SHOWS } from '@/lib/hr/selfie-check';
 
 /**
  * The HR pages of this app, by their address on the website. The cards of HR home, the setup list, the notices and every
- * other link ask here, so a new page of this app is one more line. An HR page that is not here opens on the website.
+ * other link ask here, so a new page of this app is one more line. hr-links.test.ts holds the routes to the files in app/(app)/hr. An address that is not
+ * here comes from a newer server, and opens on the website.
  */
 type Page = {
   address: RegExp;
@@ -88,7 +89,7 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/setup$/, route: (ask) => withQuery('/hr/setup', { show: ask('show', ['Still open']) && 'open' }) },
 
   // Staff records. The form and the import come before the record: their addresses look like one.
-  { address: /^\/hr\/employees$/, route: (ask) => withQuery('/hr/employees', { status: ask('status', ['ACTIVE', 'ON_NOTICE', 'EXITED']), department: ask('department', ID), rows: ask('rows', ['inactive', 'all']) }) },
+  { address: /^\/hr\/employees$/, route: (ask) => withQuery('/hr/employees', { status: ask('status', ['ACTIVE', 'ON_NOTICE', 'EXITED']), department: ask('department', ID), rows: ask('rows', ['inactive', 'all']), search: typedIn(ask, 'search') }) },
   { address: /^\/hr\/employees\/new$/, route: () => '/hr/employee-form' },
   { address: /^\/hr\/employees\/import$/, route: () => '/hr/employee-import' },
   { address: /^\/hr\/employees\/([A-Za-z0-9-]{1,64})\/edit$/, route: (_ask, id) => withQuery('/hr/employee-form', { id }) },
@@ -124,14 +125,6 @@ const PAGES: readonly Page[] = [
   { address: /^\/hr\/settings\/departments$/, route: (ask) => withQuery('/hr/departments', { archived: ask('archived', ['yes']) }) },
   { address: /^\/hr\/settings\/roles$/, route: () => '/hr/roles' },
 ];
-
-/**
- * Pages of payroll whose address is agreed and that are not built yet: a link to one opens on the website. Whoever builds a page takes its
- * line out, and every link to it opens here. hr-links.test.ts holds this list to the files in app/(app)/hr.
- */
-export const NOT_BUILT: ReadonlySet<string> = new Set([
-  // The setup, the dues and the reports.
-]);
 
 /** The tabs of a record are pages of their own here. Any other tab is the record itself, as on the website. */
 function employeeRoute(ask: Ask, id: string): string {
@@ -170,14 +163,8 @@ export function isHrLink(link: unknown): boolean {
   return typeof link === 'string' && /^\/hr(?:[/?#]|$)/.test(link.trim());
 }
 
-/** The page of this app for an HR address of the website, or null when it has none yet. */
+/** The page of this app for an HR address of the website. Null when it has none, such as for a page of a newer server. */
 export function hrRouteFor(link: string): string | null {
-  const route = agreedRouteFor(link);
-  return route !== null && NOT_BUILT.has(route.split('?')[0]) ? null : route;
-}
-
-/** The same, also for a page that is agreed and not built yet. Only for the tests: nothing may open it. */
-export function agreedRouteFor(link: string): string | null {
   const [address, query = ''] = link.trim().split('#')[0].split('?');
   const said = new Map(query.split('&').map((part) => {
     const [name, value = ''] = part.split('=');

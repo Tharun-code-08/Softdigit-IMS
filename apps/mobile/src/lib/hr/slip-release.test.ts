@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PayslipRelease } from './pay-types';
 import { approved, slip } from './run-fixtures';
 import type { FullPayslip } from './run-types';
-import { isMaking, isOut, isReady, peopleOf, releasedText, releaseOf, releaseView, releaseWords } from './slip-release';
+import { hiddenInZip, isMaking, isOut, isReady, peopleOf, releasedText, releaseOf, releaseView, releaseWords } from './slip-release';
 
 const given = (more: Partial<PayslipRelease> = {}): PayslipRelease => ({ released: '2027-02-04T05:00:00.000Z', version: 1, file: 'READY', opened: null, ...more });
 const asha = slip('1', 'Asha Rao', { release: given() });
@@ -31,6 +31,12 @@ describe('giving out payslips', () => {
     expect(releaseWords([bala, late], '2027-01').text).toContain('also those for an earlier month.');
     expect([releasedText(1), releasedText(3)]).toEqual(['1 payslip released', '3 payslips released']);
   });
+});
+
+it('all PDFs together say to the Owner whose pay nobody else gets', () => {
+  const said = (more: Parameters<typeof approved>[0], isOwner = true) => hiddenInZip(approved(more), isOwner);
+  expect(said({ hiddenSinceCount: 1 })).toBe('The file with all PDFs also has the pay of 1 person that only you see now.');
+  expect([said({}), said({ hiddenSinceCount: 1 }, false), said({ hiddenSinceCount: 1, ownerOnly: true })]).toEqual([null, null, null]);
 });
 
 it('all PDFs can be shared once none is being made any more, without those that do not come', () => {

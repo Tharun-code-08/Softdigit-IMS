@@ -22,6 +22,8 @@ export type ExtraForm = { month: string; people: PersonRef[]; isHidden: boolean 
 export const extraRun = ({ month, people: chosen, isHidden }: ExtraForm) => ({ type: 'EXTRA' as const, ...periodOf(month), employeeIds: chosen.map(({ id }) => id), ...(isHidden ? { ownerOnly: true as const } : {}) });
 export const extraProblems = ({ month, people: chosen }: ExtraForm): Record<string, string> => ({ ...(month ? {} : { month: 'Choose a month.' }), ...(chosen.length ? {} : { people: 'Choose at least one person.' }) });
 export const startOtherRequest = (run: ReturnType<typeof leaverRun> | ReturnType<typeof extraRun>, key: string): HrRequest => ({ path: RUNS, body: { ...run, key }, isOne: true });
+/** Before another run is started while nobody knows what became of the last try. */
+export const ANOTHER_RUN = { title: 'Start this run as well?', message: 'Your last try got no answer, so that run may be there already. Look in the list of runs first, or there can be two.', confirmLabel: 'Start it as well', cancelLabel: 'Go back' };
 /** From the first month of the new payroll to this one, the newest first. */
 export const extraMonths = (firstMonth: string, today: string): string[] => monthsBetween(firstMonth, today.slice(0, 7));
 

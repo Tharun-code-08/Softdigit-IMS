@@ -12,13 +12,14 @@ import { Button } from '@/components/ui';
 import type { HrSender } from '@/hooks/use-hr-answers';
 import { useHrForm } from '@/hooks/use-hr-form';
 import { useHrMoneyAccount } from '@/hooks/use-hr-money-account';
-import type { SentTries } from '@/hooks/use-hr-pay-owed';
 import { useMoneyAccounts } from '@/hooks/use-hr-payroll';
+import type { SentTries } from '@/hooks/use-sent-tries';
 import { paise, sentAmount } from '@/lib/hr/amounts';
 import { companyToday } from '@/lib/hr/clock';
 import { formatMonth } from '@/lib/hr/dates';
+import { ANOTHER_ONE } from '@/lib/hr/lost-tries';
 import {
-  aboutEntry, ANOTHER_ONE, closeRequest, closingOf, isSameSkips, isStoredIn, movesEntered, newPaidBack, OWED_STEPS, OWED_WORDS, paidBackOf, paidBackProblems, paidBackRequest, planFormOf, planProblems, planRequest, skippedBefore, stillOpenText, takeBackMoveRequest,
+  aboutEntry, closeRequest, closingOf, isSameSkips, isStoredIn, movesEntered, newPaidBack, OWED_STEPS, OWED_WORDS, paidBackOf, paidBackProblems, paidBackRequest, planFormOf, planProblems, planRequest, skippedBefore, stillOpenText, takeBackMoveRequest,
   type PaidBackForm, type PlanForm,
 } from '@/lib/hr/owed-steps';
 import { HOW_CHOICES, isStillOpen, moveText } from '@/lib/hr/owed-text';

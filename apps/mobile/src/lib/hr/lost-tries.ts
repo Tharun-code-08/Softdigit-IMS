@@ -7,6 +7,10 @@ import type { RequestKey } from '@/lib/request-key';
  * amounts than before. The website's payroll/month/unanswered.
  */
 
+export const LAST_TRY = 'Your last try got no answer, and may have been stored.';
+/** Before something else is recorded while nobody knows what became of the last try. On the website the page behind the window shows it. */
+export const ANOTHER_ONE = { title: 'Record this as well?', message: `${LAST_TRY} Then both count.`, confirmLabel: 'Record it as well', cancelLabel: 'Go back' };
+
 /** Answers with which the server has looked at the request and refused it. Every other one says nothing about an earlier try. */
 const REFUSED: ReadonlySet<number | undefined> = new Set([400, 404, 409, 422]);
 /** The database failed, or somebody else was at it: these come with a 400 and a 409, and are no refusal. */

@@ -6,7 +6,6 @@ import { HrTickBox } from '@/components/hr/HrRunParts';
 import { HrSheetText } from '@/components/hr/HrSheet';
 import { Button, Card, Muted } from '@/components/ui';
 import { SETTLE_LABEL, type Settled } from '@/lib/hr/bank-pay';
-import { hrRouteFor } from '@/lib/hr/hr-links';
 import { openHrAddress } from '@/lib/hr/open-page';
 import { isOpen, madeLines, openLines, PAYMENT_STATE, STEP_LABEL, type PaymentLine, type PaymentStep } from '@/lib/hr/payment-text';
 import { rupees } from '@/lib/hr/payroll-format';
@@ -61,7 +60,7 @@ export function HrPaymentItem({ payment, files, tick, steps, settles, isBlocked,
           {steps.map((step) => <Button key={step} label={STEP_LABEL[step]} variant="secondary" size="sm" fullWidth={false} disabled={isBlocked} accessibilityLabel={`${STEP_LABEL[step]}: ${name}`} onPress={() => onStep(step)} />)}
           {settles.map((as) => <Button key={as} label={SETTLE_LABEL[as]} variant="secondary" size="sm" fullWidth={false} disabled={isBlocked} accessibilityLabel={`${SETTLE_LABEL[as]}: ${name}`} onPress={() => onSettle(as)} />)}
           {links.map(({ label, to }) => (
-            <Button key={label} label={hrRouteFor(to) ? label : `${label}, on the website`} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`${label}: ${name}`} onPress={() => openHrAddress(to)} />
+            <Button key={label} label={label} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`${label}: ${name}`} onPress={() => openHrAddress(to)} />
           ))}
         </HrButtons>
       ) : null}

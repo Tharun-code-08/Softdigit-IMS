@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { HrChoiceField, HrMoneyField, HrReasonField, HrTextField } from '@/components/hr/HrFields';
 import { HrFormSheet } from '@/components/hr/HrForm';
 import { HrMonthChoice } from '@/components/hr/HrPayFields';
@@ -10,11 +11,13 @@ import { showToast } from '@/components/Toast';
 import type { HrSender } from '@/hooks/use-hr-answers';
 import { useHrForm } from '@/hooks/use-hr-form';
 import { usePayParts } from '@/hooks/use-hr-payroll';
+import { useSentTries } from '@/hooks/use-sent-tries';
 import { otherFields } from '@/lib/errors';
 import { amountFields, amountInput, amountKinds, amountProblems, isOfPart, maternityRequest, newAmount, partsFor, withKey, wordInput, type AmountForm } from '@/lib/hr/amount-form';
 import { formatMonth } from '@/lib/hr/dates';
 import { ARREARS_HELP, HOLD_TEXT, MATERNITY_HELP, MATERNITY_PAYERS, moneyName, PF_PAYERS, reasonHelp } from '@/lib/hr/input-text';
 import type { MissedPf, PayInput, PfMissedPayer } from '@/lib/hr/input-types';
+import { ANOTHER_ONE } from '@/lib/hr/lost-tries';
 import { rupees } from '@/lib/hr/payroll-format';
 import type { PersonRef } from '@/lib/hr/people';
 import { takeOutRequest } from '@/lib/hr/save-in-turn';
@@ -26,7 +29,7 @@ import { newSaveKey } from '@/lib/save-key';
 type Props = { employee: PersonRef; month: string; sender: HrSender; onClose: () => void };
 const aboutText = ({ name }: PersonRef, month: string) => `${name}, ${formatMonth(month)}`;
 
-/** The same content again goes with the same key, so that a lost answer adds nothing twice. */
+/** The same content again goes with the same key. For what the server takes only once for a person, whatever else is typed: an amount goes with `useSentTries`. */
 function useInputKey() {
   const last = useRef<RequestKey | null>(null);
   return (input: object) => {
@@ -51,14 +54,18 @@ export function HrAmountSheet({ employee, month, missedPf: missedNow = [], run, 
   const parts = partsFor(query.data ?? [], kind);
   const part = parts.find(({ id }) => id === values.componentId);
   const missed = missedPf.find((one) => one.month === missedMonth);
-  const requestOf = useInputKey();
+  // In the window: no new one opens before the list was read again (`isFresh` of useRunInputs).
+  const tries = useSentTries();
   /** Another choice has other fields, so every mark goes with it. */
   const choose = (next: Partial<AmountForm>) => form.set({ ...values, ...next });
 
   async function save() {
-    const isSaved = await form.submit(amountProblems(values, part), async () => {
-      const sent = await sender.send<unknown>([employee.id], requestOf(amountInput(values, part, { employeeId: employee.id, month, runId: run?.id })));
-      if (!sent) return STILL_SENDING;
+    const content = amountInput(values, part, { employeeId: employee.id, month, runId: run?.id });
+    const wrong = amountProblems(values, part);
+    // The last try can be stored, and this one has another key.
+    if (Object.keys(wrong).length === 0 && tries.hasLost && !tries.isLost(content) && !(await confirmAction(ANOTHER_ONE))) return;
+    const isSaved = await form.submit(wrong, async () => {
+      if (!(await tries.send(content, (key) => sender.send<unknown>([employee.id], withKey(content, key))))) return STILL_SENDING;
     });
     if (!isSaved) return;
     showToast(`${part?.name ?? moneyName({ kind, missedMonth })} added for ${employee.name}`);

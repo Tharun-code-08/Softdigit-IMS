@@ -1,5 +1,5 @@
 import { addMonths, formatMonth, longDayText } from '@/lib/hr/dates';
-import { isOtherRun, people } from '@/lib/hr/payroll-format';
+import { isOtherRun, noTotalText, people, rupees } from '@/lib/hr/payroll-format';
 import type { ListedRun } from '@/lib/hr/pay-types';
 import type { Finding, FullRun, RunBooks, RunCheck } from '@/lib/hr/run-types';
 
@@ -64,6 +64,10 @@ const ABOUT_ONESELF = ['/hr/employees/', '/hr/payroll/opening', 'part=Inputs'];
 export const isForOwner = ({ employeeId, link }: Pick<Finding, 'employeeId' | 'link'>, isOwn: (employeeId: string) => boolean) =>
   employeeId !== null && isOwn(employeeId) && ABOUT_ONESELF.some((page) => link?.includes(page));
 
+/** The page on which days are closed is for the Owner and HR. Whoever else sees pay is told so, and does not come to a closed page. */
+export const isMonthClose = (link: string | null | undefined): boolean => link?.startsWith('/hr/month-close') === true;
+export const WHO_CLOSES = 'Only the Owner and HR close a month.';
+
 /** What nobody could compare. `runs`: those of the same kind, undefined until they are known. */
 export function limitsOf(run: Pick<FullRun, 'month' | 'type'>, { comparedWith, unread }: Pick<RunCheck, 'comparedWith' | 'unread'>, runs: readonly Pick<ListedRun, 'month'>[] | undefined): { tone: 'warning' | 'info'; text: string }[] {
   const before = addMonths(run.month, -1);
@@ -75,6 +79,15 @@ export function limitsOf(run: Pick<FullRun, 'month' | 'type'>, { comparedWith, u
       ? [{ tone: 'info' as const, text: isThere ? `The payroll of ${formatMonth(before)} is not finished, so nothing is compared with it.` : `There is no payroll of ${formatMonth(before)} to compare with.` }]
       : []),
   ];
+}
+
+/** Of a run in review: its payslips are not what a calculation would give now. */
+export const NOT_IN_NUMBERS = 'Something changed since the review, and it is not in these numbers.';
+/** Beside the yes to a run in review. `mustTick`: what the books show was not ticked yet. */
+export function approvalWords({ netTotal, employeeCount, payslips = [], hiddenSinceCount, outOfDate }: Pick<ListedRun, 'netTotal' | 'employeeCount' | 'hiddenSinceCount'> & { payslips?: readonly unknown[]; outOfDate?: boolean }, mustTick = false): string {
+  if (netTotal === null || netTotal === undefined) return noTotalText(hiddenSinceCount);
+  const words = mustTick ? 'Read above what the books show, and tick it.' : `${people(employeeCount ?? payslips.length)}, ${rupees(netTotal)} net`;
+  return outOfDate ? `${words.replace(/\.$/, '')}. ${NOT_IN_NUMBERS}` : words;
 }
 
 /** What the yes does in the books. Null: nothing to say. */

@@ -9,7 +9,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { describeError } from '@/lib/errors';
 import { MONTH } from '@/lib/hr/address';
 import { PAYROLL_PATH } from '@/lib/hr/hr-pages';
-import { openHrAddress } from '@/lib/hr/open-page';
+import { returnToHrAddress } from '@/lib/hr/open-page';
 import type { PayrollRun } from '@/lib/hr/run-types';
 
 type Props = {
@@ -20,7 +20,7 @@ type Props = {
   children: (run: PayrollRun, isFresh: boolean) => ReactNode;
 };
 
-const NoRun = ({ title, message }: { title: string; message: string }) => <EmptyState icon="document-text-outline" title={title} message={message} actionLabel="Open payroll" onAction={() => openHrAddress(PAYROLL_PATH)} />;
+const NoRun = ({ title, message }: { title: string; message: string }) => <EmptyState icon="document-text-outline" title={title} message={message} actionLabel="Open payroll" onAction={() => returnToHrAddress(PAYROLL_PATH)} />;
 
 /** The run that an address names, for its page and for one payslip of it. It stands inside HrPayrollGate. */
 export function HrRunLoaded({ address, ...rest }: Props) {

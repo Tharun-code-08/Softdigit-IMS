@@ -20,15 +20,18 @@ export const HOW = { CASH: 'In cash', BANK: 'By bank transfer', UPI: 'By UPI', C
 export const HOW_CHOICES = (Object.keys(HOW) as PaidHow[]).map((value) => ({ value, title: HOW[value] }));
 const isHow = (how: string | null): how is PaidHow => how !== null && how in HOW;
 
-/** What happened, without the amount. Nothing here says that a rest is taken: only that it is still open. */
-export function moveText({ what, day, month, run, how }: OwedMove): string {
+/** "the payroll of January 2027" */
+export const nameOfRun = ({ ownerOnly, month }: Pick<NonNullable<OwedMove['run']>, 'ownerOnly' | 'month'>) => `${ownerOnly ? 'your own run' : 'the payroll'} of ${formatMonth(month)}`;
+/** What happened, without the amount. Nothing here says that a rest is taken: only that it is still open. `isInReview`: of its run. */
+export function moveText({ what, day, month, run, how }: OwedMove, isInReview = false): string {
   switch (what) {
     case 'PAID_BACK': return `Paid back${isHow(how) ? `, ${HOW[how].toLowerCase().replace('upi', 'UPI')}` : ''}`;
     case 'GIVEN_UP': return 'Given up';
     case 'MISTAKE': return 'Entered by mistake';
     case 'TAKEN': {
       if (!run) return day ? `Taken on ${longDate(day)}` : 'Taken from the pay';
-      const ofRun = `Taken with ${run.ownerOnly ? 'your own run' : 'the payroll'} of ${formatMonth(run.month)}`;
+      const name = nameOfRun(run);
+      const ofRun = isInReview ? `In ${name}, which is not approved yet` : `Taken with ${name}`;
       return month && month !== run.month ? `${ofRun}, from the payslip of ${formatMonth(month)}` : ofRun;
     }
   }

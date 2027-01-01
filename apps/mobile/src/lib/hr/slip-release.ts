@@ -34,6 +34,9 @@ export function releaseView({ payslips }: Pick<FullRun, 'payslips'>, ticked: Rea
     zip: out.length === 0 ? null : { label: ready > 0 && ready < out.length && !isWaiting ? `Share ${ready} of ${out.length} PDFs` : 'Share all PDFs', isReady: ready > 0 && !isWaiting, isWaiting },
   };
 }
+/** Before the Owner hands on all PDFs of a run of HR: whoever was hidden after the approval is in the file, and nobody else gets them. Null: nothing to say. */
+export const hiddenInZip = ({ ownerOnly, hiddenSinceCount = 0 }: Pick<FullRun, 'ownerOnly' | 'hiddenSinceCount'>, isOwner: boolean): string | null =>
+  (isOwner && !ownerOnly && hiddenSinceCount > 0 ? `The file with all PDFs also has the pay of ${people(hiddenSinceCount)} that only you see now.` : null);
 /** Who gets theirs, each once. */
 export const peopleOf = (slips: readonly Pick<FullPayslip, 'employeeId'>[]): string[] => [...new Set(slips.map(({ employeeId }) => employeeId))];
 

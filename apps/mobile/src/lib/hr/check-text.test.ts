@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { booksAfter, booksBefore, checkRows, differenceOf, inGroups, isForOwner, limitsOf, whoOf, whyNotSend } from './check-text';
-import { check, fullRun, inReview, listed, point } from './run-fixtures';
+import { approvalWords, booksAfter, booksBefore, checkRows, differenceOf, inGroups, isForOwner, isMonthClose, limitsOf, NOT_IN_NUMBERS, whoOf, whyNotSend } from './check-text';
+import { check, fullRun, inReview, listed, oldRun, point } from './run-fixtures';
 
 const less = point('NET_CHANGED', '1', 'Asha Rao');
 const noBank = point('NO_BANK', '4', 'Devi Nair');
@@ -65,6 +65,17 @@ it('says what nobody could compare, and not before the runs are known', () => {
   expect([texts(run, none, undefined), texts(run, none, []), texts(run, none, [listed({ month: '2026-12' })]), texts(fullRun({ type: 'EXTRA' }), none, [])]).toEqual([
     [], ['There is no payroll of December 2026 to compare with.'], ['The payroll of December 2026 is not finished, so nothing is compared with it.'], [],
   ]);
+});
+
+it('knows the links to month close, which is not for everybody who sees pay', () => {
+  expect(['/hr/month-close?month=2026-12', '/hr/month-close', '/hr/employees/2?tab=job', undefined].map(isMonthClose)).toEqual([true, true, false, false]);
+});
+
+it('says beside the yes what it is about, and that something changed since the review', () => {
+  expect([approvalWords(inReview()), approvalWords(inReview(), true), approvalWords(oldRun({ status: 'REVIEW' })), approvalWords(inReview({ netTotal: null, hiddenSinceCount: 1 }))]).toEqual([
+    '5 people, ₹39,661 net', 'Read above what the books show, and tick it.', '0 people, ₹6,400.50 net', 'No total, because the pay of 1 person is with the Owner.',
+  ]);
+  expect([approvalWords(inReview({ outOfDate: true })), approvalWords(inReview({ outOfDate: true }), true)]).toEqual([`5 people, ₹39,661 net. ${NOT_IN_NUMBERS}`, `Read above what the books show, and tick it. ${NOT_IN_NUMBERS}`]);
 });
 
 it('says what a yes does in the books, and what it did', () => {

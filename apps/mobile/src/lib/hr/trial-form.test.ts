@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isTypedHere, trialAmount, trialMonth, trialMonths, trialNumbers, trialRequest, trialTotals, trialValues, typedTexts, withNumbers, type TrialPerson } from './trial-form';
+import { NotSentError } from '../errors';
+import { refusal } from './run-fixtures';
+import { endsTrial, isAboutNumbers, isTypedHere, trialAmount, trialMonth, trialMonths, trialNumbers, trialRequest, trialTotals, trialValues, typedTexts, withNumbers, type TrialPerson } from './trial-form';
 
 const TODAY = '2026-12-26';
 const sums = (net: string) => ({ gross: '18000.00', deductions: '2295.00', net });
@@ -42,6 +44,13 @@ describe('what is typed only here', () => {
 });
 
 describe('what comes out', () => {
+  it('goes when the server says that somebody is not there any more, and stays when nobody could ask', () => {
+    const unknown = refusal(400, 'BAD_REQUEST', 'Load the page again.', { field: 'numbers' });
+    const refusals = [unknown, refusal(400, 'BAD_REQUEST', 'x', { field: 'month' }), refusal(403, 'FORBIDDEN', 'x'), refusal(404, 'NOT_FOUND', 'x'), refusal(500, 'INTERNAL', 'x'), new NotSentError('No signal')];
+    expect(refusals.map(endsTrial)).toEqual([true, true, true, true, false, false]);
+    expect(refusals.map(isAboutNumbers)).toEqual([true, false, false, false, false, false]);
+  });
+
   it('compares only the people who have both', () => {
     const people = [person('1', { now: { ...sums('15705.00'), lines: [] }, before: sums('16200.00'), difference: '-495.10' }), person('2', { now: { ...sums('9000.00'), lines: [] }, before: sums('8999.80'), difference: '0.20' }), person('3', { before: sums('5000.00') })];
     const totals = { now: sums('24705.00'), before: sums('30199.80') };

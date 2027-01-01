@@ -26,6 +26,8 @@ queryClient.setQueryDefaults(hrKeys.all, { gcTime: HR_KEPT_MS });
 /** Pay leaves it sooner. After the line above, as of two that fit the later one counts. */
 const PAY_KEPT_MS = 60_000;
 queryClient.setQueryDefaults(hrKeys.payroll, { gcTime: PAY_KEPT_MS });
+// It has the salaries of before and after, and the ends of account numbers.
+queryClient.setQueryDefaults(hrKeys.histories, { gcTime: PAY_KEPT_MS });
 
 export const asyncStoragePersister = createAsyncStoragePersister({
   storage: AsyncStorage,

@@ -9,7 +9,7 @@ it('a file that had come is never said not to be made', () => {
   // What lib/hr/share-file throws when the phone could not write or share it: an error without words.
   const nameless = said(new Error(''));
   expect(nameless).toBe(FAILED);
-  expect(notHandedOn(nameless, FAILED)).toBe('The file was made and is written into the change history. This phone could not share it.');
+  expect(notHandedOn(nameless, FAILED)).toBe('The file was made and is written into the change history. This phone could not share or save it.');
   expect(notHandedOn(said(new NotSentError('This phone cannot share files.')), FAILED)).toBe('The file was made and is written into the change history. This phone cannot share files.');
 });
 

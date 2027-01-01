@@ -14,11 +14,11 @@ import type { HrSender } from '@/hooks/use-hr-answers';
 import { useRunCheck } from '@/hooks/use-hr-pay-runs';
 import { usePayRights } from '@/hooks/use-hr-payroll';
 import { useWholeList } from '@/hooks/use-whole-list';
-import { booksBefore, checkRows, isForOwner, limitsOf, NOT_TOLD, whoOf, whyNotSend, type CheckRow } from '@/lib/hr/check-text';
+import { approvalWords, booksBefore, checkRows, isForOwner, isMonthClose, limitsOf, NOT_TOLD, WHO_CLOSES, whoOf, whyNotSend, type CheckRow } from '@/lib/hr/check-text';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { employeePath, hrRouteFor } from '@/lib/hr/hr-links';
 import { openHrAddress } from '@/lib/hr/open-page';
-import { noTotalText, people, rupees } from '@/lib/hr/payroll-format';
+import { rupees } from '@/lib/hr/payroll-format';
 import { checkIn, LIST_CHANGED, reviewRequest, SENDING, stepProblem } from '@/lib/hr/run-requests';
 import { afterRefusal, changeTicks, ticksOf, useRunTicks, withTick, type Ticks } from '@/lib/hr/run-ticks';
 import type { Finding, FullRun } from '@/lib/hr/run-types';
@@ -47,9 +47,9 @@ const NO_POINTS = { icon: 'list-outline', message: 'No points are listed for thi
 
 /** What has to be put right and looked at before a run goes on, and the step after it. The website's payroll/run/CheckPart. */
 export function HrRunCheck({ run, isFresh, isInFront, sender, head, calculateBar, onApprove, onReturn, onNotice }: Props) {
-  const { id, payslips, employeeCount, netTotal, employer, books, warning, hiddenSinceCount } = run;
+  const { id, payslips, employeeCount, netTotal, employer, books, warning } = run;
   const queryClient = useQueryClient();
-  const { holds, changePeople } = useHrRights();
+  const { holds, changePeople, answersApprovals } = useHrRights();
   const { changes, isOwnerOrHr, isOwn } = usePayRights();
   const { query, check, runs, difference, isReady, readBoth } = useRunCheck(run, isInFront);
   const ticks = useRunTicks((store) => ticksOf(store, run));
@@ -116,6 +116,7 @@ export function HrRunCheck({ run, isFresh, isInFront, sender, head, calculateBar
       {changedPay.length > 0 ? (
         <HrSection title="Pay changed since the last payroll">
           <HrNames list={{ count: changedPay.length, people: changedPay }} to={(person) => employeePath(person, 'salary')} />
+          {run.outOfDate ? <HrText>What was changed after this review is not in these numbers.</HrText> : null}
         </HrSection>
       ) : null}
       {!isDraft && check ? (
@@ -137,7 +138,6 @@ export function HrRunCheck({ run, isFresh, isInFront, sender, head, calculateBar
     </View>
   );
 
-  const approvalWords = !hasTotal ? noTotalText(hiddenSinceCount) : mustKnow && !knowsBooks ? 'Read above what the books show, and tick it.' : `${people(employeeCount ?? payslips.length)}, ${rupees(netTotal)} net`;
   return (
     <>
       <HrHeadedList
@@ -147,7 +147,7 @@ export function HrRunCheck({ run, isFresh, isInFront, sender, head, calculateBar
         readAgain={hrKeys.payRun(id)}
         empty={NO_POINTS}
         foot={after}
-        renderItem={(row) => <Row row={row} ticks={ticks} mark={isDraft ? ticks.known : null} isOwn={isOwn} onTick={maySend ? (hash, isOn) => changeTicks(run, (now) => withTick(now, hash, isOn)) : undefined} isBusy={busy} />}
+        renderItem={(row) => <Row row={row} ticks={ticks} mark={isDraft ? ticks.known : null} isOwn={isOwn} closesMonths={answersApprovals} onTick={maySend ? (hash, isOn) => changeTicks(run, (now) => withTick(now, hash, isOn)) : undefined} isBusy={busy} />}
       />
       {calculateBar}
       {maySend && !calculateBar ? (
@@ -156,7 +156,7 @@ export function HrRunCheck({ run, isFresh, isInFront, sender, head, calculateBar
         </HrRunBar>
       ) : null}
       {mayApprove ? (
-        <HrRunBar words={approvalWords}>
+        <HrRunBar words={approvalWords(run, mustKnow !== null && !knowsBooks)}>
           <Button label="Approve" loading={busy} disabled={!hasTotal || !reviewedAt || (mustKnow !== null && !knowsBooks)} onPress={() => (reviewedAt ? onApprove({ reviewedAt, knowsBooks }) : undefined)} />
         </HrRunBar>
       ) : null}
@@ -170,11 +170,13 @@ type RowProps = {
   /** What the list held when the server refused it: every other point is new. Null: nothing is marked. */
   mark: Ticks['known'];
   isOwn: (employeeId: string) => boolean;
+  /** This person closes and opens months. */
+  closesMonths: boolean;
   /** Left out: this person ticks nothing. */
   onTick?: (hash: string, isOn: boolean) => void;
   isBusy: boolean;
 };
-function Row({ row, ticks, mark, isOwn, onTick, isBusy }: RowProps) {
+function Row({ row, ticks, mark, isOwn, closesMonths, onTick, isBusy }: RowProps) {
   if (row.row === 'title') {
     return (
       <View style={styles.title}>
@@ -186,10 +188,11 @@ function Row({ row, ticks, mark, isOwn, onTick, isBusy }: RowProps) {
   if (row.row === 'group') return <HrText tone="muted">{row.title}</HrText>;
   const { point, part } = row;
   const isLook = part === 'look';
-  return <Point point={point} isForOthers={!isLook && isForOwner(point, isOwn)} isNew={isLook && mark !== null && !mark.has(point.hash)}>{isLook && onTick ? <HrTick label="Looked at" about={`${whoOf(point)}, ${point.text}`} isOn={ticks.ticked.has(point.hash)} disabled={isBusy} onChange={(isOn) => onTick(point.hash, isOn)} /> : null}</Point>;
+  const forOthers = !isLook && isForOwner(point, isOwn) ? 'Only the Owner can put this right.' : !closesMonths && isMonthClose(point.link) ? WHO_CLOSES : null;
+  return <Point point={point} forOthers={forOthers} isNew={isLook && mark !== null && !mark.has(point.hash)}>{isLook && onTick ? <HrTick label="Looked at" about={`${whoOf(point)}, ${point.text}`} isOn={ticks.ticked.has(point.hash)} disabled={isBusy} onChange={(isOn) => onTick(point.hash, isOn)} /> : null}</Point>;
 }
 
-function Point({ point, isForOthers, isNew, children }: { point: Finding; /** It is about the own record, which only the Owner changes. */ isForOthers: boolean; isNew: boolean; children: ReactElement | null }) {
+function Point({ point, forOthers, isNew, children }: { point: Finding; /** Who puts it right, when this person does not. */ forOthers: string | null; isNew: boolean; children: ReactElement | null }) {
   const { text, link } = point;
   const name = whoOf(point);
   return (
@@ -199,8 +202,8 @@ function Point({ point, isForOthers, isNew, children }: { point: Finding; /** It
         {isNew ? <Badge label="New" tone="info" /> : null}
       </View>
       <HrText>{text}</HrText>
-      {isForOthers ? <HrText tone="muted">Only the Owner can put this right.</HrText> : null}
-      {link && !isForOthers ? <Button label={hrRouteFor(link) ? 'Open' : 'Open on the website'} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open ${name}`} onPress={() => openHrAddress(link)} /> : null}
+      {forOthers ? <HrText tone="muted">{forOthers}</HrText> : null}
+      {link && !forOthers ? <Button label={hrRouteFor(link) ? 'Open' : 'Open on the website'} variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open ${name}`} onPress={() => openHrAddress(link)} /> : null}
       {children}
     </Card>
   );

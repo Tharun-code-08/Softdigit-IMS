@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useHrFiles } from '@/hooks/use-hr-files';
+import { useHrFiles, type HrFileWork } from '@/hooks/use-hr-files';
 import { fetchHrFile, type HrFileAsked } from '@/lib/hr/fetch-file';
 import { PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
 import { lostAs, notHandedOn, PAY_FILE_WORDS } from '@/lib/hr/pay-file-text';
@@ -15,17 +15,17 @@ export type PayFileWork = {
 };
 
 /**
- * A file of payroll for a window that stays open while there is none: the server makes it and writes it down, and it goes to the phone's
- * share sheet. Answers why it was not shared, or null. Payroll and the change history are read again in any case, as the file can have been
- * written down without reaching this phone.
+ * A file of payroll: the server makes it and writes it down, and it goes to the phone's share sheet, or to the app that shows it. Answers why it did
+ * not get there, or null, for a window that stays open then, or for a page to say it. Payroll and the change history are read again in any case, as the
+ * file can have been written down without reaching this phone.
  */
 export function useHrPayFile() {
   const queryClient = useQueryClient();
-  const { share } = useHrFiles();
-  async function shareFile({ asked, failed, needsPlan = false, errorOf = lostAs(PAY_FILE_WORDS.lost) }: PayFileWork): Promise<string | null> {
+  const { making, share, open, save } = useHrFiles();
+  async function get(handOn: (work: HrFileWork) => Promise<unknown>, { asked, failed, needsPlan = false, errorOf = lostAs(PAY_FILE_WORDS.lost) }: PayFileWork): Promise<string | null> {
     let problem: string | null = PAY_FILE_WORDS.other;
     let isMade = false;
-    await share({
+    await handOn({
       failed,
       needsPlan,
       onRefused: (why) => {
@@ -43,5 +43,17 @@ export function useHrPayFile() {
     PAYROLL_CHANGES.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
     return problem;
   }
-  return { shareFile };
+  return {
+    /** Something is on its way: a second file would take the first away. */
+    busy: making !== null,
+    shareFile: (work: PayFileWork) => get(share, work),
+    openFile: (work: PayFileWork) => get(open, work),
+    saveFile: async (work: PayFileWork): Promise<string | null> => {
+      let isSaved = false;
+      const problem = await get(async (one) => {
+        isSaved = await save(one);
+      }, work);
+      return problem ?? (isSaved ? null : PAY_FILE_WORDS.notSaved);
+    },
+  };
 }

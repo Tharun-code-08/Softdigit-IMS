@@ -1,5 +1,4 @@
 import { useState, type ReactElement } from 'react';
-import { router, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { FilterChips } from '@/components/FilterChips';
 import { HrHeadedList } from '@/components/hr/HrHeadedList';
@@ -22,6 +21,7 @@ import { useScreenOpen } from '@/hooks/use-screen-open';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { hrKeys, PAYROLL_CHANGES } from '@/lib/hr/hr-keys';
 import { PAYROLL_PATH } from '@/lib/hr/hr-pages';
+import { returnToHrAddress } from '@/lib/hr/open-page';
 import type { RunPart } from '@/lib/hr/payroll-format';
 import { stepProblem } from '@/lib/hr/run-requests';
 import { builtNotice, calculateRequest, CALCULATING, type Built } from '@/lib/hr/run-start';
@@ -95,6 +95,10 @@ export function HrFullRun({ run, isFresh, isInFront, isOff, part: asked, onPart,
       <Button label={hasPayslips ? 'Calculate again' : 'Calculate'} loading={sender.isBusy(id)} disabled={!isFresh || sender.busy} onPress={() => void calculate()} />
     </HrRunBar>
   ) : null;
+  /** The chips that lead there scroll away. The server offers the review only for payslips that are up to date. */
+  const toCheckBar = !isOff && status === 'DRAFT' && may(run, 'review', changes) ? (
+    <HrRunBar words=""><Button label="Go on to the check" onPress={() => onPart('Check')} /></HrRunBar>
+  ) : null;
   const head = (
     <>
       <HrRunHead run={run} notices={[...fullRunNotices(run, { isOff, mayChange: changes }), ...report]} />
@@ -119,10 +123,10 @@ export function HrFullRun({ run, isFresh, isInFront, isOff, part: asked, onPart,
           : part === 'Inputs'
             ? <HrRunInputs run={run} isInFront={isInFront} of={of} onMonth={onMonth} sender={sender} head={head} />
             : <Payslips run={run} isFresh={isFresh} isOff={isOff} sender={sender} head={head} onNotice={setNotice} />}
-      {part === 'Check' ? null : calculateBar}
+      {part === 'Check' ? null : calculateBar ?? toCheckBar}
       {asking?.step === 'approve' ? <HrApproveRunSheet {...shared} reviewedAt={asking.reviewedAt} knowsBooks={asking.knowsBooks} /> : null}
       {asking?.step === 'return' ? <HrReturnRunSheet {...shared} isFresh={isFresh} /> : null}
-      {asking?.step === 'delete' ? <HrDeleteRunSheet {...shared} isFresh={isFresh} onDeleted={() => { if (screenOpen()) router.dismissTo(PAYROLL_PATH as Href); }} /> : null}
+      {asking?.step === 'delete' ? <HrDeleteRunSheet {...shared} isFresh={isFresh} onDeleted={() => { if (screenOpen()) returnToHrAddress(PAYROLL_PATH); }} /> : null}
     </>
   );
 }

@@ -3,7 +3,7 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { orPayrollOff } from '@/lib/hr/switched-off';
-import { openingAsked, type OpeningTotals, type PersonTotals } from '@/lib/hr/totals-form';
+import { openingAsked, TOTALS_GONE, type OpeningTotals, type PersonTotals } from '@/lib/hr/totals-form';
 
 /** What people were paid before the first month of the new payroll. `month`: '' for the one of the company, or the one that Pay setup is about before the start. */
 
@@ -17,6 +17,6 @@ export const useOpeningTotals = (asked: Asked, enabled = true) => useQuery({ que
 /** The totals of one person as they are now, for "Reload" in their window. The server has them only together. */
 export async function readPersonTotals(employeeId: string, firstMonth: string): Promise<PersonTotals> {
   const person = (await fetchTotals({ month: firstMonth, onlyMissing: false })).people.find(({ employee }) => employee.id === employeeId);
-  if (!person) throw new Error('Nobody asks for the totals of this person any more. Close this and look at the list.');
+  if (!person) throw new Error(TOTALS_GONE);
   return person;
 }

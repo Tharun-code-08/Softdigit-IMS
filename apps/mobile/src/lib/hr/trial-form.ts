@@ -1,3 +1,4 @@
+import { describeError, refusalDetails } from '@/lib/errors';
 import { paise } from '@/lib/hr/amounts';
 import type { HrRequest } from '@/lib/hr/answer-request';
 import { addMonths } from '@/lib/hr/dates';
@@ -55,6 +56,13 @@ export const trialRequest = (month: string, typed: TypedNumbers): HrRequest => (
   path: '/payroll/trial', isOne: true, preview: true, timeoutMs: TRIAL_MS,
   body: { month, numbers: Object.entries(typed).flatMap(([employeeId, numbers]) => Object.entries(numbers).map(([kind, number]) => ({ employeeId, kind, number }))) },
 });
+
+/** The refusals after which nothing of an earlier answer may stay: somebody is not there any more, as when their pay was hidden, or this person may not see pay any more. */
+const ENDS: ReadonlySet<number | undefined> = new Set([400, 403, 404]);
+export const endsTrial = (error: unknown): boolean => ENDS.has(describeError(error).status);
+/** A number was typed for somebody who is not there any more. The server does not say for whom, and refuses the whole month as long as it gets it. */
+export const isAboutNumbers = (error: unknown): boolean => endsTrial(error) && refusalDetails(error).field === 'numbers';
+export const NUMBERS_GONE = 'The month was not worked out: somebody for whom you typed a number is not in it any more. All the numbers that you typed were taken out, so type those you need again.';
 
 /** As the server reads a number. Whether it fits the month, the server says beside the person. */
 const A_NUMBER = /^\d{1,3}(\.\d{1,2})?$/;

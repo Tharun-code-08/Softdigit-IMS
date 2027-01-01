@@ -52,6 +52,8 @@ export const TOTALS_WORDS = {
   ownerSees: 'The Owner sees whether everybody has them.',
   done: 'Opening totals saved',
 } as const;
+/** Somebody whose pay is hidden is not in the list any more either. */
+export const TOTALS_GONE = 'Nobody asks for the totals of this person any more. Close this and look at the list.';
 /** Stands for 0 in a half-year of professional tax, here as in the file. */
 export const NOT_TAKEN = 'Not taken yet';
 export const isTax = (field: TotalsField) => field === 'ptFirstHalf' || field === 'ptSecondHalf';
