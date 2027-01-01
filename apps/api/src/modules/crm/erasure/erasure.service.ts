@@ -3,6 +3,7 @@ import { ApprovalStatus, AuditAction, CrmStageKind, Prisma, RoleName } from '@pr
 import { TenantStorageService } from '../../../common/observability/tenant-storage.service';
 import { AttachmentStorage } from '../../../common/storage/attachment-storage';
 import { StorageService } from '../../../common/storage/storage.service';
+import { OutboxService } from '../../../common/event-platform/outbox.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -43,6 +44,7 @@ export class ErasureService {
     private readonly audit: AuditService,
     private readonly mails: MailRepliesService,
     private readonly quotations: SalesQuotationsService,
+    private readonly outbox: OutboxService,
   ) {}
 
   private only(user: RequestUser): string {
@@ -157,7 +159,10 @@ export class ErasureService {
   private async remove(tx: Tx, companyId: string, found: Found): Promise<void> {
     const of = { companyId };
     await this.closeApprovals(tx, companyId, found);
-    await tx.notification.deleteMany({ where: { ...of, referenceId: { in: [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks, ...found.tickets] } } });
+    const toldOf = [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks, ...found.tickets];
+    // The news first, then the notices made of it: in the other order one that is on its way would arrive afterwards.
+    await this.outbox.forget(tx, companyId, toldOf);
+    await tx.notification.deleteMany({ where: { ...of, referenceId: { in: toldOf } } });
     await tx.crmTask.deleteMany({ where: { ...of, id: { in: found.tasks } } });
     await tx.recordComment.deleteMany({ where: { ...of, id: { in: found.comments } } });
     await tx.crmSubmission.deleteMany({ where: { ...of, id: { in: found.submissions } } });
