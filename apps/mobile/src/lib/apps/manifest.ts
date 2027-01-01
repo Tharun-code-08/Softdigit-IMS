@@ -8,10 +8,10 @@ import type { PhoneSwitch } from '@/lib/phone-switches';
  * (apps/web/src/lib/apps/manifest.ts): a link with a `webId` must sit in the same app and use the
  * same module as that website page; manifest-parity.test.ts keeps the two in step.
  *
- * The phone shows Inventory, Accounting and HR. Compliance and Admin stay on the website. As on the
+ * The phone shows Inventory, Accounting, CRM and HR. Compliance and Admin stay on the website. As on the
  * website, customer bills live in Accounting only; customers and suppliers are in both.
  */
-export type PhoneAppId = 'inventory' | 'accounting' | 'hr';
+export type PhoneAppId = 'inventory' | 'accounting' | 'crm' | 'hr';
 
 export type PhoneLink = {
   id: string;
@@ -143,6 +143,28 @@ export const PHONE_APPS: PhoneApp[] = [
           { id: 'aging', webId: 'aging', label: 'Ageing', description: 'Who owes what, by how late', icon: 'time-outline', route: r('/finance-reports/aging'), module: 'accounting', permission: 'accounting:report', fallback: { module: 'reports', permission: 'report:view' } },
           { id: 'profit-and-loss', webId: 'profit-and-loss', label: 'Profit and loss', description: 'Income, expenses and profit for a period', icon: 'trending-up-outline', route: r('/finance-reports/profit-and-loss'), module: 'accounting', permission: 'accounting:report' },
           { id: 'balance-sheet', webId: 'balance-sheet', label: 'Balance sheet', description: 'Assets, liabilities and equity', icon: 'scale-outline', route: r('/finance-reports/balance-sheet'), module: 'accounting', permission: 'accounting:report' },
+        ],
+      },
+      WORKSPACE,
+    ],
+  },
+  {
+    // Its pages are in the tabs at the bottom too. Deals and chats are left out here: a company can have them switched off
+    // (setup of the CRM), and only the tabs know that.
+    id: 'crm',
+    title: 'CRM',
+    icon: 'people-circle-outline',
+    homeRoute: r('/crm'),
+    sections: [
+      {
+        id: 'crm-work',
+        title: 'Your work',
+        links: [
+          { id: 'crm-my-day', webId: 'crm-my-day', label: 'My day', description: 'Who to call today, and what is late', icon: 'today-outline', route: r('/crm'), module: 'crm', permission: 'crm_lead:read' },
+          { id: 'crm-leads', webId: 'crm-leads', label: 'Leads', description: 'People who asked about something', icon: 'person-add-outline', route: r('/crm/leads'), module: 'crm', permission: 'crm_lead:read', createRoute: r('/crm/lead-new'), createPermission: 'crm_lead:write' },
+          // No webId: on the website tasks are a part of My day.
+          { id: 'crm-tasks', label: 'Tasks', description: 'Work to be done by a day', icon: 'checkbox-outline', route: r('/crm/tasks'), module: 'crm', permission: 'crm_lead:read' },
+          { id: 'crm-unsent', label: 'Not sent yet', description: 'What you did without a connection', icon: 'cloud-upload-outline', route: r('/crm/unsent'), module: 'crm', permission: 'crm_lead:read' },
         ],
       },
       WORKSPACE,

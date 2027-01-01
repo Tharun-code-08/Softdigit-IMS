@@ -15,6 +15,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | A server that sends the list as a whole | `paged: useServerCan('…')`: without it no page is asked for, and nothing of `pagedParams` is sent, such as `search`. Leave `search` of `ListPage` out then too |
 | An answer that is always the whole list | `useWholeList` (`hooks/use-whole-list`) |
 | A page with a head above its rows, such as a month | `HeadedList` |
+| What was said, drawn from its end, such as a chat | `TalkList` |
 | Search and filters in the address | `useListAddress` (`hooks/use-list-address`) with the rules of `lib/kit/address`. Give `ListPage` `part={JSON.stringify(asked)}`, and never a `key` of the filters: the keyboard would close at every search |
 | A row that opens its page, a wide table, chosen rows | `OpenCard`, `FoldedRow`, `ListBar` |
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |

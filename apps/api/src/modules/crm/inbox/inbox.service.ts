@@ -158,13 +158,13 @@ export class InboxService {
 
   async list(user: RequestUser, query: InboxListDto) {
     const { scope } = await this.open(user);
-    const page = query.page ?? 1;
+    const [page, limit] = [query.page ?? 1, query.limit ?? PAGE];
     const where = this.filter(scope, query);
     const [rows, total] = await Promise.all([
-      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 11 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * PAGE, take: PAGE }),
+      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 11 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
       this.prisma.crmPeriod.count({ where }),
     ]);
-    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit: PAGE };
+    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit };
   }
 
   /** The counts beside the filters, and how many messages went out this month, because Meta charges for them. */

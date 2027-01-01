@@ -15,6 +15,11 @@ export const KEYED_KINDS = [
   'payment-request',
   'approval-comment',
   'store-day',
+  'crm-lead',
+  'crm-deal',
+  'crm-task',
+  // What somebody does on a lead, a deal or a task that is there: a call, a note, a follow-up, a stage.
+  'crm-step',
 ] as const;
 export type KeyedKind = (typeof KEYED_KINDS)[number];
 

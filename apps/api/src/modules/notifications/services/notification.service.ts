@@ -9,12 +9,15 @@ import { hiddenInPhoneApp } from '../push/push-text';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+/** `hr`: an Owner or somebody who works for HR. `crm`: somebody who may open the CRM, in a company that has it on. */
+export type Opens = { hr?: boolean; crm?: boolean };
+
 /**
- * What the phone app is not shown, counted or asked to mark read. Nothing is left out for anybody else. `opensHr`: the
- * person is an Owner or works for HR; they get the notices of HR in a build that has the HR pages.
+ * What the phone app is not shown, counted or asked to mark read. Nothing is left out for anybody else. The notices of HR
+ * and of the CRM are for who may open those, in a build that has their pages.
  */
-const forThisApp = (opensHr: boolean) =>
-  isPhoneAppRequest() ? { AND: [{ type: { notIn: hiddenInPhoneApp({ showsHr: opensHr && phoneAppHas('hr') }) } }] } : {};
+const forThisApp = ({ hr = false, crm = false }: Opens) =>
+  isPhoneAppRequest() ? { AND: [{ type: { notIn: hiddenInPhoneApp({ showsHr: hr && phoneAppHas('hr'), showsCrm: crm && phoneAppHas('crm') }) } }] } : {};
 
 @Injectable()
 export class NotificationService {
@@ -97,7 +100,7 @@ export class NotificationService {
     userId: string,
     companyId: string,
     filter: NotificationFilterDto,
-    opensHr = false,
+    opens: Opens = {},
   ): Promise<{ data: Notification[]; total: number; unreadCount: number }> {
     const page = filter.page || 1;
     const limit = filter.limit || 10;
@@ -109,7 +112,7 @@ export class NotificationService {
       // delete() soft-deletes by status; deleted rows must not be listed.
       status: { not: NotificationStatus.DELETED },
       // Beside the type filter and the expiry rule below, not in their place.
-      ...forThisApp(opensHr),
+      ...forThisApp(opens),
     };
 
     if (filter.isRead !== undefined) {
@@ -175,14 +178,14 @@ export class NotificationService {
   /**
    * Mark all notifications as read for a user
    */
-  async markAllAsRead(userId: string, companyId: string, opensHr = false): Promise<{ updated: number }> {
+  async markAllAsRead(userId: string, companyId: string, opens: Opens = {}): Promise<{ updated: number }> {
     const result = await this.prisma.notification.updateMany({
       where: {
         userId,
         companyId,
         isRead: false,
         // What the phone does not show stays unread for the website.
-        ...forThisApp(opensHr),
+        ...forThisApp(opens),
       },
       data: {
         isRead: true,
@@ -242,7 +245,7 @@ export class NotificationService {
   /**
    * Get unread count for a user
    */
-  async getUnreadCount(userId: string, companyId: string, opensHr = false): Promise<number> {
+  async getUnreadCount(userId: string, companyId: string, opens: Opens = {}): Promise<number> {
     return this.prisma.notification.count({
       where: {
         userId,
@@ -250,7 +253,7 @@ export class NotificationService {
         isRead: false,
         status: { not: NotificationStatus.DELETED },
         OR: [{ expiresAt: { gt: new Date() } }, { expiresAt: null }],
-        ...forThisApp(opensHr),
+        ...forThisApp(opens),
       },
     });
   }

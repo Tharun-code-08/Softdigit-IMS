@@ -1,3 +1,4 @@
+import { crmRouteFor, isCrmLink } from '@/lib/crm/crm-links';
 import { hrRouteFor, isHrLink } from '@/lib/hr/hr-links';
 
 /**
@@ -60,11 +61,12 @@ const ID = /^[A-Za-z0-9-]{1,64}$/;
  * The phone screen for a notification's server path (`/goods-receipts/<id>`, `/approvals/<id>`,
  * `/invoices`, …). Null when the phone has no such screen: the inbox then stays where it is.
  * Only plain ids are accepted, so a path can never point anywhere unexpected. The pages of HR have
- * their own list (lib/hr/hr-links), with the part of a page that a link is about.
+ * their own list (lib/hr/hr-links), with the part of a page that a link is about, and so has the CRM (lib/crm/crm-links).
  */
 export function phoneRouteFor(deepLink: string | null | undefined): string | null {
   if (!deepLink || typeof deepLink !== 'string') return null;
   if (isHrLink(deepLink)) return hrRouteFor(deepLink);
+  if (isCrmLink(deepLink)) return crmRouteFor(deepLink);
   const path = deepLink.split(/[?#]/)[0].trim();
   if (!path.startsWith('/')) return null;
   const parts = path.split('/').filter(Boolean);
