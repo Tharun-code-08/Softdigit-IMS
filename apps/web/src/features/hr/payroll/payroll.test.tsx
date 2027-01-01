@@ -260,6 +260,35 @@ describe('payroll runs', () => {
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-9/approve', { expectedNetTotal: '6400.5', reviewedAt: '2027-05-28T10:00:00.000Z' }));
   });
 
+  it('approves a run that is out of date only once the person says that they know it, and tells only a server that asks', async () => {
+    for (const asksOutOfDate of [true, undefined]) {
+      run = { ...draftRun, status: 'REVIEW', outOfDate: true, asksOutOfDate };
+      const detail = await openRun();
+      fireEvent.click(detail.getByRole('button', { name: 'Approve' }));
+      const dialog = within(screen.getByRole('dialog'));
+      expect(dialog.getByText('Something changed since the review, and it is not in these numbers.')).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: 'Approve' })).toBeDisabled();
+      fireEvent.click(dialog.getByRole('checkbox', { name: 'I know that' }));
+      fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+      await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+      expect(api.post.mock.calls[0][1]).toEqual({ expectedNetTotal: '6400.5', ...(asksOutOfDate && { knowsOutOfDate: true }) });
+      api.post.mockClear();
+      cleanup();
+    }
+  });
+
+  it('keeps the window of the approval open when the server asks whether the person knows of a change', async () => {
+    run = { ...draftRun, status: 'REVIEW' };
+    const detail = await openRun();
+    fireEvent.click(detail.getByRole('button', { name: 'Approve' }));
+    const dialog = within(screen.getByRole('dialog'));
+    api.post.mockRejectedValueOnce(refusal(409, { code: 'CHANGED_SINCE_REVIEW', message: 'x' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    fireEvent.click(await dialog.findByRole('checkbox', { name: 'I know that' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/payroll/runs/run-9/approve', { expectedNetTotal: '6400.5', knowsOutOfDate: true }));
+  });
+
   it('offers only what the server says this person may do with the run', async () => {
     run = { ...draftRun, status: 'REVIEW', actions: ['return'] };
     const detail = await openRun();
@@ -496,7 +525,7 @@ describe('people whose pay only the Owner sees', () => {
     const card = within(await detail.findByTestId('pay-hidden'));
     expect(await card.findByRole('link', { name: 'Kala Devi' })).toHaveAttribute('href', '/hr/employees/e7?tab=bank');
     expect(card.getAllByRole('listitem')).toHaveLength(1);
-    expect(card.getByText(/No payroll run pays them/)).toBeInTheDocument();
+    expect(card.getByText(/No payroll run pays them: you pay them yourself, outside payroll\.$/)).toBeInTheDocument();
     expect(card.queryByText(/not employed in this month/)).not.toBeInTheDocument();
   });
 

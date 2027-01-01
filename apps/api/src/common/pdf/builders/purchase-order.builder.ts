@@ -7,6 +7,7 @@ import { oneTimeSupplierLines } from '../../utils/casual-parties';
 import {
   documentPdfFilename,
   formatDocumentDate,
+  formatDocumentRate,
   formatDocumentMoney,
   splitAddressLines,
 } from '../document-pdf.formatters';
@@ -138,8 +139,8 @@ export async function buildPurchaseOrderPdfViewModel(
     code: isService(i) ? 'Service' : i.product?.productCode ?? i.productId,
     description: i.lineDescription?.trim() || i.product?.description || '',
     hsn: i.product?.hsnCode?.trim() || '',
-    qty: `${Number.isInteger(qty) ? String(qty) : formatDocumentMoney(qty)}${i.entryUom ? ` ${i.entryUom}` : ''}`,
-    unitPrice: formatDocumentMoney(rate),
+    qty: `${Number.isInteger(qty) ? String(qty) : formatDocumentRate(qty, null)}${i.entryUom ? ` ${i.entryUom}` : ''}`,
+    unitPrice: formatDocumentRate(rate, null),
     taxPercent: taxPercent > 0 ? `${formatDocumentMoney(taxPercent)}%` : '0%',
     taxAmount: formatDocumentMoney(lineTaxAmount),
     total: formatDocumentMoney(lineTotal),

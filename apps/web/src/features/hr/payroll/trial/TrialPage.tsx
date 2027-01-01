@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePaySetup } from '@/hooks/use-pay-setup';
 import { usePayTrial, type Trial, type TrialNumber, type TrialPerson } from '@/hooks/use-pay-trial';
 import type { NumberKind } from '@/hooks/use-pay-inputs';
@@ -58,6 +58,13 @@ function Months({ firstMonth }: { firstMonth: string | null }) {
   );
 }
 
+type Refused = { response?: { status?: number; data?: { error?: { details?: { field?: unknown } } } } } | null;
+/** After these nothing of an earlier answer may stay: somebody is not there any more, as when their pay was hidden, or this person may not see pay any more. */
+const endsTrial = (error: unknown): boolean => [400, 403, 404].includes((error as Refused)?.response?.status ?? 0);
+/** A number was typed for somebody who is not there any more. The server does not say for whom, and refuses the whole month as long as it gets it. */
+const isAboutNumbers = (error: unknown): boolean => endsTrial(error) && (error as Refused)?.response?.data?.error?.details?.field === 'numbers';
+const NUMBERS_GONE = 'Somebody for whom you typed a number is not in it any more. All the numbers that you typed were taken out, so type those you need again.';
+
 function TrialOfMonth({ month }: { month: string }) {
   const trial = usePayTrial();
   const isOwner = useAuthStore((s) => isOwnerUser(s.user));
@@ -73,10 +80,19 @@ function TrialOfMonth({ month }: { month: string }) {
     try {
       setResult(await trial.mutateAsync({ month, numbers }));
       setUsed(typed);
-    } catch {
-      // The banner below says it, and the numbers of before stay.
+    } catch (error: unknown) {
+      // The banner below says it. What was worked out before stays only while nobody has looked at it again.
+      if (endsTrial(error)) setResult(null);
+      if (isAboutNumbers(error)) setTyped({});
     }
   }
+  // It is only in the memory of this page, which nothing else reads again. Somebody's pay can be hidden while another page is in front.
+  useEffect(() => {
+    if (!result || trial.isPending) return;
+    const onReturn = () => { if (document.visibilityState === 'visible') void workOut(); };
+    document.addEventListener('visibilitychange', onReturn);
+    return () => document.removeEventListener('visibilitychange', onReturn);
+  });
   const isOld = result !== null && used !== typed;
   const [compared, open] = [(result?.people ?? []).filter(({ difference }) => difference !== null), (result?.people ?? []).filter(({ now }) => !now)];
   // Only of people who have both: a gap in the data is no change of pay.
@@ -84,7 +100,7 @@ function TrialOfMonth({ month }: { month: string }) {
   return (
     <>
       <div><Button busy={trial.isPending && 'Working it out'} onClick={() => void workOut()}>Work it out</Button></div>
-      {trial.isError && <Banner tone="danger" title="The month was not worked out" message={getApiErrorMessage(trial.error, 'Try again.')} />}
+      {trial.isError && <Banner tone="danger" title="The month was not worked out" message={isAboutNumbers(trial.error) ? NUMBERS_GONE : getApiErrorMessage(trial.error, 'Try again.')} />}
       {isOld && <Banner tone="warning" title="You typed something since. Work it out again to see it." />}
       {result && (
         <>

@@ -20,6 +20,7 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'scoring', label: 'What each sign in an enquiry is worth' },
   { part: 'dashboardBoxes', label: 'The boxes of the dashboard' },
   { part: 'automations', label: 'Automations' },
+  { part: 'customerMoney', label: 'Money from Accounting on customer pages' },
 ];
 
 /** As the server titles them. */
@@ -84,6 +85,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   assignment: 'Who receives which lead',
   conversion: 'What happens when a lead becomes a customer',
   shopSeesAll: 'Who sees the leads of a shop',
+  customerMoney: 'Money from Accounting on customer pages',
   ownerMay: 'What the shop owner may change',
   features: 'Which features are on',
   whatsapp: 'New WhatsApp chats',

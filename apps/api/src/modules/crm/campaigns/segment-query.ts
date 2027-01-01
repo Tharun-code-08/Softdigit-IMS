@@ -30,7 +30,7 @@ function condition(one: SegmentCondition, companyId: string, today: Date): Prism
     case 'group':
       return Prisma.sql`c.customer_group_id = ANY(${one.ids}::uuid[])`;
     case 'points':
-      return Prisma.sql`EXISTS (SELECT 1 FROM crm_leads l JOIN crm_contacts ct ON ct.id = l.contact_id WHERE l.company_id = ${companyId}::uuid AND l.shop_id = c.shop_id AND ct.customer_id = c.id AND l.points >= ${one.atLeast})`;
+      return Prisma.sql`EXISTS (SELECT 1 FROM crm_leads l JOIN crm_contacts ct ON ct.id = l.contact_id WHERE l.company_id = ${companyId}::uuid AND l.deleted_at IS NULL AND l.shop_id = c.shop_id AND ct.customer_id = c.id AND l.points >= ${one.atLeast})`;
     case 'field':
       // A field with several values is a list; any one of them will do.
       return Prisma.sql`(lower(c.custom_fields ->> ${one.key}::text) = ANY(${one.anyOf.map((word) => word.toLowerCase())}::text[]) OR (jsonb_typeof(c.custom_fields -> ${one.key}::text) = 'array' AND (c.custom_fields -> ${one.key}::text) ?| ${one.anyOf}::text[]))`;

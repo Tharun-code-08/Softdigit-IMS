@@ -71,7 +71,8 @@ export class UpdateStocktakeItemDto {
   @ApiPropertyOptional()
   @IsOptional()
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 })
+  // Three outside the Guest house template (checked by the service).
+  @IsNumber({ maxDecimalPlaces: 4 })
   @Min(0)
   @Max(999_999_999)
   countedQty?: number;

@@ -42,7 +42,7 @@ function HiddenPeople({ count, payslips, run }: { count: number; payslips: Paysl
   return (
     <Card data-testid="pay-hidden" className="p-5">
       <h2 className="hr-headline">{run ? `${people(count)} whose pay you hid ${count === 1 ? 'is' : 'are'} not in this run` : `${people(count)} of this month, whose pay you hid, ${count === 1 ? 'is' : 'are'} not in this run`}</h2>
-      <p className="hr-sub mb-3 mt-1 text-hr-muted">Nobody else sees their names here. {run ? 'They belong into your own run.' : 'No payroll run pays them: you pay them yourself, outside the website.'}</p>
+      <p className="hr-sub mb-3 mt-1 text-hr-muted">Nobody else sees their names here. {run ? 'They belong into your own run.' : 'No payroll run pays them: you pay them yourself, outside payroll.'}</p>
       {everybody.isLoadingError && <LoadProblem what="list of people" error={everybody.error} onRetry={() => void everybody.refetch()} />}
       {hidden.length > count && <p className="hr-sub">Everybody whose pay you hid and who has no payslip here, also people who were not employed in this month:</p>}
       <ul className="hr-sub max-h-60 list-disc space-y-1 overflow-y-auto pl-5">

@@ -140,9 +140,15 @@ export function RecordLeaveDialog({ people: start = [], day, part = 'WHOLE', onC
   );
 }
 
-/** Leads to the leave that is there already. The page behind the window opens it, so the window closes. */
-const OtherLeave = ({ line, onLeave }: { line: RecordedLine; onLeave: () => void }) =>
-  line.details && <TextLink to={`/hr/leave/requests?open=${line.details.requestId}`} onClick={onLeave}>Open that leave</TextLink>;
+/** Leads to the leave or the permission that is there already. The page behind the window can be the one that opens it, so the window closes. */
+function OtherLeave({ line: { details, problem }, onLeave }: { line: RecordedLine; onLeave: () => void }) {
+  if (!details) return null;
+  const { requestId, date } = details;
+  // Only the sentence of the server says which of the two it is.
+  return / permission on /.test(problem ?? '')
+    ? <TextLink to={`/hr/leave/permission?month=${date.slice(0, 7)}&open=${requestId}`} onClick={onLeave}>Open that permission</TextLink>
+    : <TextLink to={`/hr/leave/requests?open=${requestId}`} onClick={onLeave}>Open that leave</TextLink>;
+}
 
 function OnePerson({ line, text, onLeave }: { line: RecordedLine; text: string | null; onLeave: () => void }) {
   if (line.ok) return <Banner tone="info" title="What it takes" message={text} />;

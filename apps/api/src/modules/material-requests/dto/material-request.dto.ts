@@ -12,8 +12,9 @@ export class MaterialRequestLineDto {
   /** In the product's stock unit. */
   @ApiProperty({ minimum: 0.001 })
   @Type(() => Number)
-  @IsNumber({ maxDecimalPlaces: 3 })
-  @Min(0.001)
+  // Three outside the Guest house template (checked by the service).
+  @IsNumber({ maxDecimalPlaces: 4 })
+  @Min(0.0001)
   quantity!: number;
 
   @ApiPropertyOptional()

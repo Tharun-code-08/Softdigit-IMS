@@ -24,6 +24,7 @@ const register: Register = {
 const costs: Costs = { rows: [{ shop: { id: 's1', name: 'North Street' }, people: 2, gross: '36000.00', pf: '1322.00', pension: '2998.00', insurance: '180.00', esi: '0.00', welfareFund: '80.00', total: '40580.00' }], withoutCompanyPart: 0, adminCharge: null, total: '40580.00' };
 let hasPayroll: boolean;
 let inOwnersRun: number;
+let holdsHidden: boolean | undefined;
 let shownCosts: Costs;
 
 const Address = () => { const { pathname, search } = useLocation(); return <output data-testid="address">{pathname + search}</output>; };
@@ -32,15 +33,15 @@ const show = (report: PayReport, search = '?from=2027-01&to=2027-01') =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  [hasPayroll, inOwnersRun, shownCosts] = [true, 0, costs];
+  [hasPayroll, inOwnersRun, shownCosts, holdsHidden] = [true, 0, costs, undefined];
   useAuthStore.setState({ initialized: true, accessToken: 'token', user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Someone', role: 'ACCOUNTANT', permissions: ['payroll:read'] } } as never);
   api.get.mockImplementation(async (url: string) => {
     if (url === '/payroll/setup') {
       if (hasPayroll) return ok({ firstMonth: '2027-01', month: '2027-01', missing: [] });
       throw { response: { status: 403, data: { success: false, error: { code: 'PAYROLL_OFF', message: 'Off' } } } };
     }
-    if (url === '/payroll/reports/salary-register') return ok(register, { inOwnersRun });
-    if (url === '/payroll/reports/cost-by-shop') return ok(shownCosts, { inOwnersRun });
+    if (url === '/payroll/reports/salary-register') return ok(register, { inOwnersRun, holdsHidden });
+    if (url === '/payroll/reports/cost-by-shop') return ok(shownCosts, { inOwnersRun, holdsHidden });
     return ok([]);
   });
   api.post.mockResolvedValue({ data: new Blob(['x']) });
@@ -109,6 +110,16 @@ describe('the cost by shop', () => {
     const table = within(await screen.findByRole('table', { name: 'Cost by shop' }));
     expect(within(table.getByRole('row', { name: /No shop/ })).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['No shop', '1', '₹18,000', '—', '—', '—', '₹18,000']);
     expect(screen.getByText(/^1 payslip is of the payroll of before/)).toBeTruthy();
+  });
+});
+
+describe.each<[PayReport, string]>([['salary-register', 'Salary register'], ['cost-by-shop', 'Cost by shop']])('%s', (report, table) => {
+  // Left out by an older server, and for everybody but the Owner.
+  it.each([[true], [false], [undefined]])('tells the Owner whether pay is in it that nobody else sees: %s', async (isSo) => {
+    holdsHidden = isSo;
+    show(report);
+    await screen.findByRole('table', { name: table });
+    expect(screen.queryAllByText('Pay that only you see is in this report')).toHaveLength(isSo ? 1 : 0);
   });
 });
 

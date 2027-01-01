@@ -6,7 +6,7 @@ import { choose } from '@/test/choose';
 import { pickProduct } from '@/test/product-picker';
 import { LeadPage } from './LeadPage';
 
-const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn() }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
 vi.mock('@/api/client', () => ({ api }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), message: vi.fn() }));
@@ -42,6 +42,48 @@ beforeEach(() => {
   answerGet(api.get, answers());
 });
 afterEach(() => vi.useRealTimers());
+
+describe('deleting and labels', () => {
+  it('a manager deletes a lead, and is asked once more when open deals go with it', async () => {
+    signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:manage'] });
+    now = detail({ manages: true });
+    api.delete.mockRejectedValueOnce(refusal(409, 'HAS_DEALS', 'This lead has 2 open deals', { deals: 2 })).mockResolvedValueOnce(ok({ id: 'l-ravi' }));
+    open();
+    await loaded();
+    fireEvent.click(button('Delete'));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/This lead has 2 open deals/)).toBeInTheDocument();
+    fireEvent.click(button('Delete all'));
+    await waitFor(() => expect(address()).toBe('/crm/leads'));
+    expect(api.delete.mock.calls).toEqual([[LEAD, undefined], [LEAD, { params: { withDeals: 'true' } }]]);
+    expect(toast.success).toHaveBeenCalledWith('Ravi Kumar is in the Bin');
+  });
+
+  it('offers no delete to a salesperson, nor for somebody who is a customer', async () => {
+    const { unmount } = open();
+    await loaded();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    unmount();
+    signIn({ permissions: [...SALES_RIGHTS, 'crm_lead:manage'] });
+    now = detail({ manages: true, statusKey: 'converted', statusKind: 'CONVERTED' });
+    open();
+    await loaded();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('puts a label on and takes one off', async () => {
+    now = detail({ labels: ['VIP'] });
+    api.post.mockResolvedValue(ok(detail({ labels: ['VIP', 'Fair'] })));
+    open();
+    await loaded();
+    fireEvent.click(button('Add label'));
+    type('New label', ' Fair ');
+    fireEvent.click(button('Add'));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(`${LEAD}/labels`, { label: 'Fair' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Take off the label VIP' }));
+    await waitFor(() => expect(api.post).toHaveBeenLastCalledWith(`${LEAD}/labels`, { label: 'VIP', off: true }));
+  });
+});
 
 describe('the lead page', () => {
   it('asks which way of selling when the company has more than one', async () => {

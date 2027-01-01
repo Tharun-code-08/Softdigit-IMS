@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { check, noAnswer, point, refusal } from './run-fixtures';
 import {
-  addLineRequest, approvalProblem, approveRequest, checkIn, laterRunIn, laterRunLabel, lineProblems, movesOn, notCalculatedIn, payOldProblem, payOldProblems, payOldRequest, reasonProblem, releaseRequest, removeLineRequest, returnRequest, reviewOldRequest, reviewRequest, SENDING, stepProblem,
+  addLineRequest, approvalProblem, approveRequest, asksWhetherKnown, checkIn, laterRunIn, laterRunLabel, lineProblems, movesOn, notCalculatedIn, outOfDateAnswer, payOldProblem, payOldProblems, payOldRequest, reasonProblem, releaseRequest, removeLineRequest, returnRequest, reviewOldRequest, reviewRequest, SENDING, stepProblem,
 } from './run-requests';
 
 describe('a step sends what was shown', () => {
@@ -17,6 +17,16 @@ describe('a step sends what was shown', () => {
     expect(approveRequest(shown).body).not.toHaveProperty('knowsBooks');
     expect(approveRequest({ ...shown, knowsBooks: true }).body).toHaveProperty('knowsBooks', true);
     expect(approveRequest({ runId: 'r1', netTotal: '6400.5', reviewedAt: null }).body).toEqual({ expectedNetTotal: '6400.5' });
+  });
+
+  it('for an approval of a run that is out of date: that the person knows it, and only to a server that asks', () => {
+    const shown = { runId: 'r1', netTotal: '39661.00' };
+    expect([approveRequest({ ...shown, knowsOutOfDate: true }).body, approveRequest({ ...shown, knowsOutOfDate: false }).body]).toEqual([{ expectedNetTotal: '39661.00', knowsOutOfDate: true }, { expectedNetTotal: '39661.00' }]);
+    const answer = (asksOutOfDate: boolean | undefined, knowsIt: boolean, isRefused = false) => outOfDateAnswer({ asksOutOfDate }, { knowsIt, isRefused });
+    expect([answer(true, true), answer(true, false), answer(undefined, true)]).toEqual([true, false, false]);
+    // It has asked by its refusal, before the run was read again.
+    expect([answer(undefined, true, true), answer(undefined, false, true)]).toEqual([true, false]);
+    expect([refusal(409, 'CHANGED_SINCE_REVIEW', 'x'), refusal(409, 'RUN_TOTAL_CHANGED', 'x'), noAnswer].map(asksWhetherKnown)).toEqual([true, false, false]);
   });
 
   it('back to draft: the status and the files only where the run has them', () => {

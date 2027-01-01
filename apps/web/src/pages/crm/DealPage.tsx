@@ -16,6 +16,7 @@ import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/d
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
 import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
 import { plainDayText, whenText } from '@/features/crm/when';
+import { DeleteDeal } from '@/features/crm/many/DeleteOne';
 import { QUOTED } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -41,6 +42,7 @@ export function DealPage() {
 function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined }) {
   const access = useCrmAccess();
   const move = useStageMove(setup);
+  const navigate = useNavigate();
   const [changing, setChanging] = useState(false);
   const who = deal.contact.organisation ?? deal.contact.name;
   const reason = setup?.document.lostReasons.find((one) => one.key === deal.lostReason)?.name ?? deal.lostReason;
@@ -54,6 +56,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
       <PageHeader title={deal.title} description={who} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Deals', href: '/crm/deals' }, { label: deal.title }]}>
         {access.write ? <StageSelect deal={deal} setup={setup} label="Stage" disabled={move.moving} onMove={move.moveTo} className="w-44" /> : null}
         {access.write ? <Button variant="outline" onClick={() => setChanging(true)}>Change the deal</Button> : null}
+        {access.manage && deal.stageKind !== 'WON' ? <DeleteDeal id={deal.id} title={deal.title} onDeleted={() => navigate('/crm/deals')} /> : null}
       </PageHeader>
 
       {deal.approval ? (
@@ -80,7 +83,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
                 { label: 'Worth', value: money(deal.value), missing: 'not said' },
                 { label: 'Expected by', value: deal.expectedOn ? plainDayText(deal.expectedOn) : '', missing: 'not said' },
                 { label: 'Next follow-up', value: deal.nextFollowUpAt ? <Due at={deal.nextFollowUpAt} /> : '' },
-                { label: 'Person', value: [deal.contact.name, deal.contact.phone].filter(Boolean).join(', ') },
+                { label: 'Person', value: <><Link to={`/crm/people/${deal.contact.id}`} className="text-primary hover:underline">{deal.contact.name}</Link>{deal.contact.phone ? `, ${deal.contact.phone}` : ''}</> },
                 { label: 'Company', value: deal.contact.organisation },
                 { label: 'Shop', value: deal.shop.name },
               ]} />
@@ -137,6 +140,8 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   const actor = event.actor ?? 'Somebody';
   if (event.type === 'CREATED') return `${actor} made this deal in ${event.stageName}`;
   if (event.type === 'QUOTATION') return quoted(event, actor);
+  if (event.type === 'DELETED') return `${actor} moved it to the Bin`;
+  if (event.type === 'RESTORED') return event.data.why ? `It came back from the Bin: ${event.data.why}` : `${actor} restored it from the Bin`;
   if (event.type === 'APPROVAL') {
     return event.data.state === 'asked'
       ? `${actor} asked ${event.data.approver} to approve moving it to ${event.data.to}`

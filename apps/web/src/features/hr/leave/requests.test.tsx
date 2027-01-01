@@ -238,6 +238,16 @@ describe('recording leave', () => {
     expect(screen.queryByRole('dialog', { name: 'Record leave' })).not.toBeInTheDocument();
   });
 
+  it.each(['They have permission on 24 December 2026 already.', 'They have asked for permission on 24 December 2026 already. Decide that request first.'])('leads to the permission that stands in the way: %s', async (problem) => {
+    api.post.mockResolvedValue(answer(recorded({ ok: false, code: 'OVERLAPS', problem, details: { requestId: 'm1', date: '2026-12-24' }, count: null })));
+    const box = await openWindow();
+    await add(box, 'Asha Rao');
+    choose(box.getByRole('combobox', { name: /Leave type/ }), 'Casual leave');
+    press(box, 'See what it takes');
+    expect(await box.findByRole('link', { name: 'Open that permission' })).toHaveAttribute('href', '/hr/leave/permission?month=2026-12&open=m1');
+    expect(box.queryByRole('link', { name: 'Open that leave' })).not.toBeInTheDocument();
+  });
+
   it('saves for the others when it is not possible for one, and that one stays on screen', async () => {
     const own = recorded({ employeeId: 'e2', name: 'Ravi', ok: false, code: 'OWN_RECORD', problem: 'You can plan your own leave only from tomorrow on. The days up to today are for the Owner.', count: null });
     api.post.mockResolvedValue(answer(recorded(), own));

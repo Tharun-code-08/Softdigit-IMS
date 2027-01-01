@@ -50,6 +50,17 @@ async function checkOf(db: Tx, { user, rules, hasAttendance, hasMonthClose, book
 
 export const outOfDate = () => new ConflictException({ message: 'Something changed since this was calculated. Calculate again, then send the run for review.', code: 'RUN_OUT_OF_DATE' });
 
+/** Whether calculating a run of the new payroll in review would give other payslips now, as the run says it with `outOfDate`. */
+export async function hasChangedSinceReview(tx: Tx, user: RequestUser, run: RunNow): Promise<boolean> {
+  const slips = await tx.payslip.findMany({ where: { runId: run.id }, select: { employeeId: true, forYear: true, forMonth: true, calcHash: true } });
+  return slips.length > 0 && !isSameAsNow(await monthNow(tx, user, run), slips);
+}
+/** For a yes that does not say that the person knows it. A page or an app that cannot ask shows this sentence, so it names both ways on. `again`: what comes after sending the run back. */
+export const changedSinceReview = (again: string) => new ConflictException({
+  message: `Something changed since this run was sent for review, and it is not in these numbers. To take it in, send the run back to draft and ${again}. To approve it without that, open the run again on the website or in the newest app, and tick that you know it.`,
+  code: 'CHANGED_SINCE_REVIEW',
+});
+
 /** `calculation`: the payslips that the page showed. `confirmed`: the points of their check that somebody has looked at. */
 type Sent = { calculation?: string | null; confirmed?: Pick<Finding, 'hash'>[] };
 

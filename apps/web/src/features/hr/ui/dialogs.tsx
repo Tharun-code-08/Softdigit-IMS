@@ -116,17 +116,19 @@ type ConfirmProps = Pick<PanelProps, 'title' | 'subtitle' | 'busy' | 'onClose'> 
   busyLabel: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** False: something in the window has to be answered first. */
+  isReady?: boolean;
   onConfirm: () => void;
   children?: ReactNode;
 };
 
 /** Asks once before a step that cannot be taken back with a click. */
-export function Confirm({ confirmLabel, busyLabel, cancelLabel, danger, busy, onConfirm, children, ...panel }: ConfirmProps) {
+export function Confirm({ confirmLabel, busyLabel, cancelLabel, danger, isReady = true, busy, onConfirm, children, ...panel }: ConfirmProps) {
   return (
     <Modal
       {...panel}
       busy={busy}
-      footer={<><CancelButton busy={busy} onClick={panel.onClose}>{cancelLabel}</CancelButton><Button look={danger ? 'danger' : 'primary'} busy={busy && busyLabel} onClick={onConfirm}>{confirmLabel}</Button></>}
+      footer={<><CancelButton busy={busy} onClick={panel.onClose}>{cancelLabel}</CancelButton><Button look={danger ? 'danger' : 'primary'} disabled={!isReady} busy={busy && busyLabel} onClick={onConfirm}>{confirmLabel}</Button></>}
     >
       {children}
     </Modal>

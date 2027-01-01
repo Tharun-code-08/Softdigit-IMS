@@ -111,7 +111,7 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations'] as const;
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -147,6 +147,8 @@ export const crmSetupSchema = z
     conversion: z.strictObject({ keepSalesPerson: z.boolean(), askGstin: z.boolean(), startQuotation: z.boolean(), customerGroupId: uuid.nullable() }),
     /** Everybody in a shop sees all its leads. */
     shopSeesAll: z.boolean(),
+    /** Invoices, payments and the balance on the page of a person or a company, for those who may read Accounting anyway. */
+    customerMoney: z.boolean().default(false),
     ownerMay: z.array(z.enum(OWNER_MAY)),
     features: featuresSchema.default(DEFAULT_FEATURES),
     whatsapp: whatsappSchema.default(NO_WHATSAPP_CHOICE),
@@ -295,7 +297,8 @@ export const STARTER_SETUP: CrmSetup = {
   assignment: [],
   conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
   shopSeesAll: false,
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations'],
+  customerMoney: false,
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,

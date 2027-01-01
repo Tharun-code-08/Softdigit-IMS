@@ -23,7 +23,7 @@ export function PayHiddenCard({ employee }: { employee: Employee }) {
   return (
     <Card>
       <CardTitle action={<Button size="small" look="secondary" onClick={() => setAsking(true)}>{isHidden ? 'Show it again' : 'Hide this pay'}</Button>}>Who sees this pay</CardTitle>
-      <p className="hr-body px-4 pb-4">{isHidden ? `Only you. ${ownRunsFrom ? 'You pay this person with your own run.' : 'No payroll run pays this person: you pay them yourself, outside the website.'}` : 'You, HR, and everybody who sees salaries.'}</p>
+      <p className="hr-body px-4 pb-4">{isHidden ? `Only you. ${ownRunsFrom ? 'You pay this person with your own run.' : 'No payroll run pays this person: you pay them yourself, outside payroll.'}` : 'You, HR, and everybody who sees salaries.'}</p>
       {asking && <PayHiddenDialog employeeId={employee.id} name={employee.name} wasHidden={isHidden} ownRunsFrom={ownRunsFrom} onClose={() => setAsking(false)} />}
     </Card>
   );
@@ -99,7 +99,7 @@ function PayHiddenDialog({ employeeId, name, wasHidden, ownRunsFrom, onClose }: 
               <p className="hr-body">Then only you see their pay, bank details and ID numbers, and only you change their mobile number and login.</p>
               {ownRunsFrom
                 ? <Banner tone="info" title="They go into your own run, with what was typed for them" message={`They are taken out of every draft of HR. What was typed for a month before ${formatMonth(ownRunsFrom)} is lost.`} />
-                : <Banner tone="info" title="No payroll run pays them any more" message="They are taken out of every draft, with the lines typed for them. You pay them yourself, outside the website." />}
+                : <Banner tone="info" title="No payroll run pays them any more" message="They are taken out of every draft, with the lines typed for them. You pay them yourself, outside payroll." />}
               {isBooked && <p className="hr-body">The books keep the entries of the runs that paid {name}. Whoever can open them can still work this pay out.</p>}
             </>
           ) : (

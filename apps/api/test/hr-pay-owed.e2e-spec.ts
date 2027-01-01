@@ -387,7 +387,7 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       await finished(own, FEBRUARY);
       expect(await read(own, december)).toMatchObject({ outOfDate: false, netTotal: '76095.00' });
       expect(await hashes()).toEqual(before);
-      expect(await owedBy(own)).toMatchObject([{ employee: { id: devi }, left: '0.00', taken: '4000.00', moves: [{ what: 'TAKEN', amount: '4000.00', month: NOVEMBER, run: { id: december, month: DECEMBER, ownerOnly: false } }] }]);
+      expect(await owedBy(own)).toMatchObject([{ employee: { id: devi }, left: '0.00', taken: '4000.00', moves: [{ what: 'TAKEN', amount: '4000.00', month: NOVEMBER, run: { id: december, month: DECEMBER, ownerOnly: false, isApproved: false } }] }]);
       expect(await personIn(own, chitra, NOVEMBER)).toMatchObject({ state: 'IN_REVIEW', employedDays: 3 });
     });
 
@@ -1163,7 +1163,13 @@ const MIGRATIONS = ['20270724090000_hr_owed_kinds', '20270724091000_hr_owed', '2
       // Asked for twice it is done once.
       await takeBack(own, id, closing!);
       at('2027-01-05');
-      await finished(own, DECEMBER);
+      const december = await runOf(own, DECEMBER);
+      await review(own, december);
+      // Not taken for good yet: the run can still go back.
+      const inReview = expect.stringMatching(/^₹2,000 of this advance is cut by the run for December 2026, which is not approved yet\. Send that run back to draft first\./);
+      expect(await refusedWith(close(own, id, 'MISTAKE'))).toMatchObject({ status: 409, code: 'ALREADY_USED', message: inReview });
+      await approve(own, december);
+      expect((await owedBy(own))[0].moves.at(-1)).toMatchObject({ what: 'TAKEN', run: { id: december, isApproved: true } });
       expect((await refusedWith(close(own, id, 'MISTAKE')))).toMatchObject({ code: 'ALREADY_USED', message: 'Something was taken for this advance already. Give up the rest instead.' });
       await inCash(own, id, '500');
       expect(await refusedWith(close(own, id, 'GIVEN_UP', '4000.00'))).toMatchObject({ status: 409, code: 'CHANGED_MEANWHILE', message: 'Something was taken or paid back meanwhile. Look at it once more.' });

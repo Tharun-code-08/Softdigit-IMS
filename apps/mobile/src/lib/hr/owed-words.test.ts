@@ -24,7 +24,9 @@ const FILES: [string, string[]][] = [
   ]],
   ['payroll/owed/GiveAdvanceDialog.tsx', [words.choosePerson, words.chooseMonth, words.chooseDay, words.writeWhy, words.givenOnHelp, words.cutHelp, words.firstCut, words.whoReads, words.payYourself, 'Advance written down for ', ' of other advances is still open.', 'Planned: ', ' are possible.']],
   ['payroll/owed/OwedAccount.tsx', [words.inBooks]],
-  ['payroll/owed/owed-text.ts', Object.values(HOW)],
+  ['payroll/owed/owed-text.ts', [
+    ...Object.values(HOW), ', which is not approved yet', ' of this is cut by ', ' not approved yet.', 'Was it entered by mistake, or is all of it paid back?', 'Is all of it paid back?', ' back to draft first.',
+  ]],
   // What is a tab of the person there is a page here.
   ['salary/CoversPage.tsx', [canChange.replace('the page Salary', 'the tab Salary'), ...Object.values(ofCovers), 'Nothing to decide', 'Not decided yet', 'please decide', 'Accept the proposals for ', 'Not saved for ', 'Accepted for ', 'From which month', 'To decide', 'Everybody', 'A full month', ' counts', 'Nobody works here from ']],
 ];

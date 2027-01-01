@@ -124,6 +124,7 @@ export function mergePack(current: CrmSetup, base: CrmSetup, next: CrmSetup): Me
       // A pack may hide more, and never shows what the shop hides.
       hidden: [...current.hidden, ...next.hidden.filter((one) => !current.hidden.some((mine) => mine.key === one.key) && !base.hidden.some((was) => was.key === one.key))],
       shopSeesAll: value(current.shopSeesAll, base.shopSeesAll, next.shopSeesAll),
+      customerMoney: value(current.customerMoney, base.customerMoney, next.customerMoney),
       ownerMay: value(current.ownerMay, base.ownerMay, next.ownerMay),
       staffReports: value(current.staffReports, base.staffReports, next.staffReports),
       dashboardBoxes: value(current.dashboardBoxes, base.dashboardBoxes, next.dashboardBoxes),

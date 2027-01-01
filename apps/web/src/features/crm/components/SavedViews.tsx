@@ -6,11 +6,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { MOST_VIEWS, useSavedViews, type SavedView } from '../saved-views';
+import { MOST_VIEWS, useSavedViews, type SavedView, type ViewsOf } from '../saved-views';
 
 /** The person's own filters under a name: open one, keep the present ones, or remove one. */
-export function SavedViews({ now, canSave, onOpen }: { now: SavedView['filters']; canSave: boolean; onOpen: (filters: SavedView['filters']) => void }) {
-  const { views, ready, add, remove } = useSavedViews();
+export function SavedViews({ of, now, canSave, onOpen }: { of?: ViewsOf; now: SavedView['filters']; canSave: boolean; onOpen: (filters: Record<string, string>) => void }) {
+  const { views, ready, add, remove } = useSavedViews(of);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const full = views.length >= MOST_VIEWS && !views.some((one) => one.name === name.trim());
@@ -39,7 +39,7 @@ export function SavedViews({ now, canSave, onOpen }: { now: SavedView['filters']
           <ul className="space-y-1">
             {views.map((view) => (
               <li key={view.name} className="flex items-center gap-1">
-                <Button type="button" variant="ghost" size="sm" className="min-w-0 flex-1 justify-start truncate" onClick={() => { onOpen(view.filters); setOpen(false); }}>{view.name}</Button>
+                <Button type="button" variant="ghost" size="sm" className="min-w-0 flex-1 justify-start truncate" onClick={() => { onOpen(Object.fromEntries(Object.entries(view.filters).map(([key, value]) => [key, String(value ?? '')]))); setOpen(false); }}>{view.name}</Button>
                 <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={`Remove the view ${view.name}`} onClick={() => drop(view)}><X aria-hidden="true" /></Button>
               </li>
             ))}

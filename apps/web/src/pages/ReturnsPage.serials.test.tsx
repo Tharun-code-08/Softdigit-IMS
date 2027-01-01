@@ -15,6 +15,7 @@ const gr = {
   items: [{ id: 'gi-1', productId: 'p1', quantity: 3, uom: 'PCS', purchaseRate: 500, product: { productCode: 'PHONE', description: 'Phone', isSerialised: true } }],
 };
 
+vi.mock('@/hooks/use-business-template', () => ({ useIsGuestHouse: () => false }));
 vi.mock('@/hooks/use-goods-receipts', () => ({
   useGoodsReceipts: () => ({ data: { items: [gr] } }),
   useGoodsReceipt: (id: string) => ({ data: id ? gr : undefined }),

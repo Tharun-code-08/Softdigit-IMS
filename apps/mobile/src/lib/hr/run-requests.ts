@@ -6,13 +6,15 @@ import { formatMonth } from '@/lib/hr/dates';
 import type { PartType, RunStatus } from '@/lib/hr/pay-types';
 import { isOtherRun, rupees, type RunType } from '@/lib/hr/payroll-format';
 import { mayBeSaved, saveEnd } from '@/lib/hr/save-problem';
-import type { NotCalculated, RunCheck } from '@/lib/hr/run-types';
+import type { NotCalculated, PayrollRun, RunCheck } from '@/lib/hr/run-types';
 
 /**
  * The steps of a payroll run as they are sent, and what a refusal of one says. What goes with a step is what the person was shown, and
  * the server refuses when that is another thing by now. The website's hooks/use-payroll, PayRunDialog and
  * ReturnRunDialog. Those about the payments of a run stand in payment-requests.
  */
+
+const codeOf = (error: unknown) => describeError(error).code;
 
 /** The server works out the whole run anew for a step of it. */
 const STEP_MS = 120_000;
@@ -24,10 +26,14 @@ export const reviewOldRequest = (runId: string, named: readonly Pick<NotCalculat
 export const reviewRequest = (runId: string, { calculation, lookAt }: Pick<RunCheck, 'calculation' | 'lookAt'>) =>
   step(runId, 'review', { calculation, confirmed: lookAt.map(({ code, employeeId, hash }) => ({ code, employeeId, hash })) });
 
-/** `knowsBooks`: somebody has said that they know whose pay the books show. */
-export type Approval = { runId: string; netTotal: string; reviewedAt?: string | null; knowsBooks?: boolean };
-export const approveRequest = ({ runId, netTotal, reviewedAt, knowsBooks }: Approval) =>
-  step(runId, 'approve', { expectedNetTotal: netTotal, ...(reviewedAt ? { reviewedAt } : {}), ...(knowsBooks ? { knowsBooks: true } : {}) });
+/** `knowsBooks`: somebody has said that they know whose pay the books show. `knowsOutOfDate`: and that something has changed since the review (`outOfDateAnswer`). */
+export type Approval = { runId: string; netTotal: string; reviewedAt?: string | null; knowsBooks?: boolean; knowsOutOfDate?: boolean };
+export const approveRequest = ({ runId, netTotal, reviewedAt, knowsBooks, knowsOutOfDate }: Approval) =>
+  step(runId, 'approve', { expectedNetTotal: netTotal, ...(reviewedAt ? { reviewedAt } : {}), ...(knowsBooks ? { knowsBooks: true } : {}), ...(knowsOutOfDate ? { knowsOutOfDate: true } : {}) });
+/** Whether the tick goes with the approval. A server that does not ask for it would refuse the whole request. `isRefused`: it has asked for it. */
+export const outOfDateAnswer = ({ asksOutOfDate }: Pick<PayrollRun, 'asksOutOfDate'>, { knowsIt, isRefused }: { knowsIt: boolean; isRefused: boolean }): boolean => knowsIt && (asksOutOfDate === true || isRefused);
+/** The refusal of an approval that does not say that the person knows of a change since the review. The window asks for it, and stays. */
+export const asksWhetherKnown = (error: unknown): boolean => codeOf(error) === 'CHANGED_SINCE_REVIEW';
 
 /** `status`: the one that was shown, for a run of the new payroll. `notPaidBy`: the bank files of which somebody has just said that they pay nobody; null for a run without payments. */
 export const returnRequest = (runId: string, { reason, status, notPaidBy }: { reason: string; status: RunStatus | null; notPaidBy: readonly string[] | null }) =>
@@ -61,8 +67,6 @@ export const removeLineRequest = (lineId: string): HrRequest => ({ method: 'DELE
 
 // What a refusal says.
 
-const codeOf = (error: unknown) => describeError(error).code;
-
 /** The people without a payslip of whom the page did not know. */
 export function notCalculatedIn(error: unknown): NotCalculated[] | null {
   const { notCalculated } = refusalDetails(error);
@@ -95,7 +99,7 @@ export function stepProblem(error: unknown, { not, look }: { not: string; look: 
   const { message } = describeError(error, 'Try again.');
   return mayBeSaved(error) ? `${message} It may have gone through all the same. ${look}` : `${not} ${message}`;
 }
-const APPROVING = { not: 'The run was not approved.', look: 'Look below whether the run is approved now.' };
+export const APPROVING = { not: 'The run was not approved.', look: 'Look below whether the run is approved now.' };
 /** Of an approval. When the total is another one by now, with both of them. */
 export function approvalProblem(error: unknown, shown: Pick<Approval, 'netTotal'>): string {
   const now = refusalDetails(error).netTotal;

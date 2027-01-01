@@ -180,6 +180,7 @@ function PlantNumericInput({
     <Input
       id={id}
       type="number"
+      step="any"
       min={min}
       inputMode="decimal"
       aria-invalid={invalid || undefined}
@@ -304,7 +305,8 @@ function formatAmount(value: number): string {
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',
-    maximumFractionDigits: 2,
+    // Prices only: a guest house keeps four decimals of one (others two).
+    maximumFractionDigits: 4,
   }).format(value);
 }
 
@@ -709,6 +711,7 @@ function PlantAssignmentRow({
                 inputMode="decimal"
                 aria-invalid={!!errors?.maxStockLevel?.message || undefined}
                 type="number"
+                step="any"
                 min="0"
                 value={field.value ?? ''}
                 onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
@@ -729,6 +732,7 @@ function PlantAssignmentRow({
               <Input
                 id={`plant-${index}-reorder`}
                 type="number"
+                step="any"
                 min="0"
                 value={field.value ?? ''}
                 onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}

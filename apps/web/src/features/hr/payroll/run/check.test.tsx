@@ -95,8 +95,9 @@ describe('the words of the check', () => {
   });
 });
 
-it('the history says how many points were confirmed', () => {
+it('the history says how many points were confirmed, and that a run was approved although something had changed', () => {
   expect(changeText({ field: 'pointsConfirmed', from: null, to: '6' }, 'RUN_REVIEW')).toBe('Points confirmed: 6');
+  expect(changeText({ field: 'outOfDate', from: null, to: 'true' }, 'RUN_APPROVED')).toBe('Approved without what changed since the review: Yes');
 });
 
 describe('the check of a draft', () => {
@@ -521,12 +522,61 @@ describe('a run in review', () => {
     expect(api.post).toHaveBeenCalledWith('/payroll/runs/run-1/return', { reason: 'Wrong month', status: 'APPROVED' });
   });
 
-  it('says that something changed since the review, and stops nothing', async () => {
-    run = inReview({ outOfDate: true });
+  const NOT_IN_NUMBERS = 'Something changed since the review, and it is not in these numbers.';
+  const openWindow = async () => {
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+    press('Approve');
+    return within(await screen.findByRole('dialog', { name: 'Approve the January 2027 run?' }));
+  };
+  const sentYes = () => api.post.mock.calls.filter(([url]) => url === '/payroll/runs/run-1/approve').map(([, body]) => body);
+  const YES = { expectedNetTotal: '39661.00', reviewedAt: '2027-02-01T05:00:00.000Z' };
+
+  it('says that something changed since the review, and takes the yes of somebody who says that they know it', async () => {
+    run = inReview({ outOfDate: true, asksOutOfDate: true });
     await open();
     expect(await screen.findByText('Something changed since this run was sent for review.')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Approve' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Calculate again' })).not.toBeInTheDocument();
+    const dialog = await openWindow();
+    expect(dialog.getByText(NOT_IN_NUMBERS)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'I know that' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sentYes()).toEqual([{ ...YES, knowsOutOfDate: true }]));
+  });
+
+  it('asks the same with an older server, which would refuse the answer', async () => {
+    run = inReview({ outOfDate: true });
+    await open();
+    const dialog = await openWindow();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'I know that' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sentYes()).toEqual([YES]));
+  });
+
+  it('keeps the window open when the server knows of a change that the page did not have yet', async () => {
+    await open();
+    const dialog = await openWindow();
+    expect(dialog.queryByText(NOT_IN_NUMBERS)).not.toBeInTheDocument();
+    api.post.mockImplementationOnce(async () => { run = inReview({ outOfDate: true, asksOutOfDate: true }); throw refusal(409, 'CHANGED_SINCE_REVIEW', 'Something changed.'); });
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    expect(await dialog.findByText(NOT_IN_NUMBERS)).toBeInTheDocument();
+    expect(dialog.getByText('The run was not approved. To take it in, send the run back to draft first.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Approve' })).toBeDisabled();
+    fireEvent.click(dialog.getByRole('checkbox', { name: 'I know that' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(sentYes()).toEqual([YES, { ...YES, knowsOutOfDate: true }]));
+  });
+
+  it('names apart whose pay was changed after the review, also in a first payroll', async () => {
+    check = { ...check, changedAfterReview: [{ id: '3', name: 'Chitra' }] };
+    await open();
+    const card = await screen.findByRole('region', { name: 'Pay changed' });
+    expect([...card.querySelectorAll('p')].map(({ textContent }) => textContent)).toEqual(['Pay changed since the last payroll: Asha Rao, Bala Kumar', 'Pay changed after this review, so it is not in these numbers: Chitra']);
+    cleanup();
+    check = { ...check, since: null, salaryChanged: [] };
+    await open();
+    expect((await screen.findByRole('region', { name: 'Pay changed' })).textContent).toBe('Pay changed after this review, so it is not in these numbers: Chitra');
+    expect(screen.getByRole('link', { name: 'Chitra' })).toHaveAttribute('href', '/hr/employees/3?tab=salary');
   });
 
   it('approves nothing without a total', async () => {

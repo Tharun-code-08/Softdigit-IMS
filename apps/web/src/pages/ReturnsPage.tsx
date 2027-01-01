@@ -47,6 +47,7 @@ import {
 import { csvDate, csvMoney, exportModuleCsv } from '@/lib/module-csv';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { uploadAssetUrl } from '@/lib/upload-url';
+import { useIsGuestHouse } from '@/hooks/use-business-template';
 import { useModuleUsable } from '@/hooks/use-module-config';
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { supplierReturnGstNote } from '@/lib/supplier-return-gst';
@@ -193,6 +194,7 @@ function buildLinesFromGoodsReceipt(gr: GoodsReceipt, existing?: SupplierReturn)
 }
 
 export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
+  const guestHouse = useIsGuestHouse();
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
   const shopId = user?.shopId ?? undefined;
@@ -536,8 +538,8 @@ export function ReturnsPage({ createOnly = false }: { createOnly?: boolean }) {
                   <TableCell className="text-right">
                     <Input
                       type="number"
-                      min="0.001"
-                      step="0.001"
+                      min={guestHouse ? '0.0001' : '0.001'}
+                      step={guestHouse ? 'any' : '0.001'}
                       value={item.returnQty}
                       aria-label={`Return quantity for ${item.productCode || `line ${index + 1}`}`}
                       disabled={!item.enabled}

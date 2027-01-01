@@ -1,4 +1,4 @@
-import { useDeferredValue, useState } from 'react';
+import { type ReactNode, useDeferredValue, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppLayout } from '@/components/AppLayout';
 import { DataTablePagination } from '@/components/shared/data-table-pagination';
@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { type PriceUpdate, usePriceUpdates } from '@/hooks/use-price-updates';
 import { cn } from '@/lib/cn';
-import { formatMoney } from '@/lib/format-money';
+import { formatRate } from '@/lib/format-money';
 
 type Range = 'today' | 'week' | 'month' | 'all' | 'custom';
 const RANGES: { id: Range; label: string }[] = [
@@ -19,7 +19,6 @@ const RANGES: { id: Range; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'custom', label: 'Custom dates' },
 ];
-const LIMIT = 50;
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const day = (value: string) => new Date(`${value}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -32,14 +31,31 @@ function rangeDates(range: Range, now = new Date()): { from: string; to: string 
   return { from: '', to: '' };
 }
 
-function Change({ row }: { row: PriceUpdate }) {
+const amount = (value: number | null) => (value === null ? '—' : value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+
+/** Highlights a rise in red and a fall in green. */
+function Pill({ up, children }: { up: boolean; children: ReactNode }) {
+  return (
+    <span
+      className={cn(
+        'inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums',
+        up ? 'bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function RateChange({ row }: { row: PriceUpdate }) {
   const diff = row.newPrice - row.oldPrice;
   const percent = row.oldPrice > 0 ? ` (${Math.abs((diff / row.oldPrice) * 100).toFixed(1)}%)` : '';
   return (
-    <span className={cn('font-medium tabular-nums', diff > 0 ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400')}>
-      {diff > 0 ? '▲ Up' : '▼ Down'} {formatMoney(Math.abs(diff))}
+    <Pill up={diff > 0}>
+      <span aria-hidden="true">{diff > 0 ? '▲' : '▼'}</span>
+      <span className="sr-only">{diff > 0 ? 'Up' : 'Down'}</span> {formatRate(Math.abs(diff))}
       {percent}
-    </span>
+    </Pill>
   );
 }
 
@@ -49,9 +65,11 @@ export function PriceUpdatesPage() {
   const [dates, setDates] = useState(() => rangeDates('month'));
   const [direction, setDirection] = useState<'' | 'up' | 'down'>('');
   const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<'newest' | 'change'>('change');
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const badDates = Boolean(dates.from && dates.to && dates.from > dates.to);
-  const list = usePriceUpdates({ ...dates, direction, search: useDeferredValue(search), page, limit: LIMIT }, !badDates);
+  const list = usePriceUpdates({ ...dates, direction, sort, search: useDeferredValue(search), page, limit }, !badDates);
   const rows = badDates ? [] : (list.data?.data ?? []);
   const meta = list.data?.meta;
 
@@ -92,11 +110,11 @@ export function PriceUpdatesPage() {
               </div>
             ) : null}
             {badDates ? <p role="alert" className="text-sm text-destructive">The From date is after the To date.</p> : null}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Input
                 aria-label="Search price updates"
                 placeholder="Product, supplier or PO number"
-                className="w-72 max-md:min-w-0 max-md:flex-1"
+                className="w-72 max-md:w-full"
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
@@ -105,7 +123,7 @@ export function PriceUpdatesPage() {
               />
               <select
                 aria-label="Change"
-                className="h-9 rounded-md border border-input bg-background px-2 text-sm max-md:w-36 max-md:shrink-0"
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm max-md:min-w-0 max-md:flex-1"
                 value={direction}
                 onChange={(e) => {
                   setDirection(e.target.value as '' | 'up' | 'down');
@@ -116,45 +134,67 @@ export function PriceUpdatesPage() {
                 <option value="up">Went up</option>
                 <option value="down">Went down</option>
               </select>
+              <select
+                aria-label="Sort"
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm max-md:min-w-0 max-md:flex-1"
+                value={sort}
+                onChange={(e) => {
+                  setSort(e.target.value as 'newest' | 'change');
+                  setPage(1);
+                }}
+              >
+                <option value="change">Biggest increase first</option>
+                <option value="newest">Newest first</option>
+              </select>
             </div>
             {meta && !badDates ? (
               <p className="text-sm text-muted-foreground" data-testid="price-summary">
                 {meta.increased} went up, {meta.decreased} went down
               </p>
             ) : null}
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[48rem] text-sm" data-testid="price-updates">
+            <div className="overflow-x-auto max-md:overflow-visible">
+              <table className="w-full min-w-[60rem] text-sm max-md:min-w-0" data-testid="price-updates">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className="py-2 pr-3 font-medium">Date</th>
+                    <th className="py-2 pr-3 font-medium">Code</th>
                     <th className="py-2 pr-3 font-medium" data-mobile-cell="title">Product</th>
-                    <th className="py-2 pr-3 text-right font-medium">Old price</th>
-                    <th className="py-2 pr-3 text-right font-medium">New price</th>
+                    <th className="py-2 pr-3 text-right font-medium">Qty</th>
+                    <th className="py-2 pr-3 text-right font-medium">Old rate</th>
+                    <th className="py-2 pr-3 text-right font-medium">New rate</th>
                     <th className="py-2 pr-3 font-medium">Change</th>
-                    <th className="py-2 pr-3 font-medium">Supplier</th>
-                    <th className="py-2 font-medium">Purchase order</th>
+                    <th className="py-2 pr-3 text-right font-medium">Old value</th>
+                    <th className="py-2 pr-3 text-right font-medium">New value</th>
+                    <th className="py-2 pr-3 text-right font-medium">Value change</th>
+                    <th className="py-2 font-medium">Order</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row) => (
-                    <tr key={row.id} className="border-t">
-                      <td className="py-2 pr-3 whitespace-nowrap">{day(row.changedOn)}</td>
-                      <td className="py-2 pr-3">
-                        <span className="font-medium">{row.product.description}</span> <span className="font-mono text-xs text-muted-foreground">{row.product.productCode}</span>
+                    <tr key={row.id} className="border-t align-top hover:bg-muted/40">
+                      <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-xs text-muted-foreground">{row.product.productCode}</td>
+                      <td className="min-w-40 py-2.5 pr-3 font-medium">{row.product.description}</td>
+                      <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums">
+                        {row.quantity === null ? '—' : `${row.quantity.toLocaleString('en-IN', { maximumFractionDigits: 4 })} ${row.product.uom.toLowerCase()}`}
                       </td>
-                      <td className="py-2 pr-3 text-right tabular-nums">{row.oldPrice > 0 ? formatMoney(row.oldPrice) : 'Not set'}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums">
-                        {formatMoney(row.newPrice)} <span className="text-xs text-muted-foreground">/ {row.product.uom}</span>
+                      <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums text-muted-foreground">{row.oldPrice > 0 ? formatRate(row.oldPrice) : 'Not set'}</td>
+                      <td className="whitespace-nowrap py-2.5 pr-3 text-right font-medium tabular-nums">{formatRate(row.newPrice)}</td>
+                      <td className="py-2.5 pr-3">
+                        <RateChange row={row} />
                       </td>
-                      <td className="py-2 pr-3 whitespace-nowrap">
-                        <Change row={row} />
+                      <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums text-muted-foreground">{amount(row.oldValue)}</td>
+                      <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums">{amount(row.newValue)}</td>
+                      <td className="py-2.5 pr-3 text-right">
+                        {row.valueChange === null ? '—' : <Pill up={row.newPrice > row.oldPrice}>{`${row.valueChange > 0 ? '+' : row.valueChange < 0 ? '−' : ''}${amount(Math.abs(row.valueChange))}`}</Pill>}
                       </td>
-                      <td className="py-2 pr-3">{row.purchaseOrder.supplier}</td>
-                      <td className="py-2">
-                        <Link className="text-primary underline" to={`/purchase-orders?record=${row.purchaseOrder.id}`}>
-                          {row.purchaseOrder.poNumber}
-                        </Link>
-                        {row.purchaseOrder.status === 'CANCELLED' ? <span className="ml-1 text-xs text-muted-foreground">(cancelled)</span> : null}
+                      <td className="py-2.5">
+                        <div className="min-w-40 text-xs text-muted-foreground max-md:min-w-0">
+                          <Link className="text-sm text-primary underline" to={`/purchase-orders?record=${row.purchaseOrder.id}`}>
+                            {row.purchaseOrder.poNumber}
+                          </Link>
+                          {row.purchaseOrder.status === 'CANCELLED' ? ' (cancelled)' : null}
+                          <span className="block">{day(row.changedOn)}</span>
+                          <span className="block">{row.purchaseOrder.supplier}</span>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -166,7 +206,19 @@ export function PriceUpdatesPage() {
                 <p className="py-8 text-center text-sm text-muted-foreground">No price changes for these filters. A change is saved when you confirm a purchase order at a different rate.</p>
               ) : null}
             </div>
-            {meta && meta.totalPages > 1 && !badDates ? <DataTablePagination page={page} totalPages={meta.totalPages} total={meta.total} limit={LIMIT} onPageChange={setPage} /> : null}
+            {meta && meta.total > 0 && !badDates ? (
+              <DataTablePagination
+                page={page}
+                totalPages={meta.totalPages}
+                total={meta.total}
+                limit={limit}
+                onPageChange={setPage}
+                onLimitChange={(next) => {
+                  setLimit(next);
+                  setPage(1);
+                }}
+              />
+            ) : null}
           </CardContent>
         </Card>
       </div>

@@ -50,7 +50,7 @@ export async function supplierReturnAmounts(
     // A bill entered at MRP holds GST-inclusive unit costs: take the tax back out so it is not charged twice.
     const inclusive = Boolean(billed && args.bill?.pricesIncludeTax);
     const cost = billed ? (inclusive ? costBeforeTax(billed) : billed.unitCost) : item.unitCost;
-    const unitCost = roundMoney(cost);
+    const unitCost = inclusive ? roundMoney(cost) : cost;
     // The inclusive cost has four places: price the line from it, not from the rounded figure.
     const lineValue = roundMoney((inclusive ? cost : unitCost).mul(item.quantity));
     const tax: ItemTax = billed

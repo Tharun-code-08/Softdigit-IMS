@@ -73,6 +73,21 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     expect(await reports.costs(owner, JANUARY)).toMatchObject({ data: { rows: [{ people: 3 }], adminCharge: '1000.00', total: '4000.00' }, meta: { inOwnersRun: 0 } });
   });
 
+  it('tell the Owner, and nobody else, whether pay is in them that only the Owner sees', async () => {
+    const { shopOf, runOf, slipOf, owner, accountant } = await company();
+    const [north, south] = [await shopOf('North'), await shopOf('South')];
+    await slipOf(await runOf(), 'Asha', north);
+    const metaOf = async (user: RequestUser, asked: Parameters<PayReportsService['register']>[1]) => [(await reports.register(user, asked)).meta, (await reports.costs(user, asked)).meta];
+    for (const meta of await metaOf(owner, JANUARY)) expect(meta).toEqual({ inOwnersRun: 0, holdsHidden: false });
+    await slipOf(await runOf({ ownerOnly: true }), 'Geeta', south);
+    await slipOf(await runOf({ periodMonth: 2 }), 'Farid', south, { payHiddenAt: new Date() });
+    for (const asked of [JANUARY, { from: '2027-02', to: '2027-02' }, { ...JANUARY, shopId: south }]) for (const meta of await metaOf(owner, asked)) expect(meta).toEqual({ inOwnersRun: 0, holdsHidden: true });
+    // Of this shop there is none, and the rows say nothing of it.
+    for (const meta of await metaOf(owner, { ...JANUARY, shopId: north })) expect(meta).toEqual({ inOwnersRun: 0, holdsHidden: false });
+    for (const meta of await metaOf(accountant, JANUARY)) expect(meta).toEqual({ inOwnersRun: 1 });
+    expect((await reports.register(owner, JANUARY)).data.rows.some((row) => 'isHidden' in row || 'ownerOnly' in row)).toBe(false);
+  });
+
   it('count a month for the home shop at its end', async () => {
     const { companyId, shopOf, runOf, slipOf, accountant } = await company();
     const [north, south] = [await shopOf('North'), await shopOf('South')];
@@ -125,6 +140,8 @@ import { deleteTestCompanies } from './helpers/delete-test-companies';
     for (const report of ['salary-register', 'cost-by-shop'] as const) {
       expect(await textOf(accountant, report)).toContain("1 person is in the Owner's run and not in this report.");
       expect(await textOf(owner, report)).not.toContain("Owner's run");
+      expect(await textOf(owner, report)).toContain('This file holds pay that only the Owner sees. Do not pass it on.');
+      expect(await textOf(accountant, report)).not.toContain('This file holds pay');
     }
     expect(await textOf(accountant, 'cost-by-shop')).toContain('The PF admin charge, which is for the whole company, is not in here.');
   });

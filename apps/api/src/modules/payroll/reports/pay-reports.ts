@@ -92,8 +92,9 @@ export function costsOf(slips: readonly ReportSlip[], adminCharge: Prisma.Decima
   return { rows, withoutCompanyPart: slips.filter(({ company }) => !company).length, adminCharge: adminCharge && money(adminCharge), total: money(sum([...totals, adminCharge ?? ZERO])) };
 }
 
-/** What the page says beside a report and a file has to say too: whoever gets it does not see the page. `inOwnersRun`: people who are left out. */
-type About = { inOwnersRun: number };
+/** What the page says beside a report and a file has to say too: whoever gets it does not see the page. `inOwnersRun`: people who are left out. `holdsHidden`: pay is in it that only the Owner sees. */
+type About = { inOwnersRun: number; holdsHidden?: boolean };
+const hiddenNote = ({ holdsHidden }: About) => (holdsHidden ? ['This file holds pay that only the Owner sees. Do not pass it on.'] : []);
 const leftOutNote = ({ inOwnersRun: count }: About) => (count ? [`${count} ${count === 1 ? 'person is' : 'people are'} in the Owner's run and not in this report. Only the Owner sees this pay.`] : []);
 const olderNote = (count: number) => (count ? [`${count} ${count === 1 ? 'payslip is' : 'payslips are'} of the payroll of before, which does not know what the company paid on top. So that is not in here.`] : []);
 
@@ -109,7 +110,7 @@ export function registerTable({ columns, rows, totals, withoutCompanyPart }: Reg
   return withNotes({
     columns: ['Employee number', 'Name', 'Month', 'Kind', 'Shop', ...columns.map(nameOf), 'Gross pay', 'All deductions', 'Net pay', 'Paid by the company'],
     rows: [...rows.map((row) => [row.employeeCode, row.name, row.month, TYPES[row.type], row.shop?.name ?? '', ...amountsOf(row)]), ['', 'Total', '', '', '', ...amountsOf(totals)]],
-  }, [...leftOutNote(about), ...olderNote(withoutCompanyPart)]);
+  }, [...hiddenNote(about), ...leftOutNote(about), ...olderNote(withoutCompanyPart)]);
 }
 
 export function costsTable({ rows, adminCharge, total, withoutCompanyPart }: Costs, about: About): Table {
@@ -122,6 +123,6 @@ export function costsTable({ rows, adminCharge, total, withoutCompanyPart }: Cos
     ],
   }, [
     'A month of a person counts whole for the home shop at the end of that month, also when they worked in two shops.',
-    ...(adminCharge === null ? ['The PF admin charge, which is for the whole company, is not in here.'] : []), ...leftOutNote(about), ...olderNote(withoutCompanyPart),
+    ...(adminCharge === null ? ['The PF admin charge, which is for the whole company, is not in here.'] : []), ...hiddenNote(about), ...leftOutNote(about), ...olderNote(withoutCompanyPart),
   ]);
 }
