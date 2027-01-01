@@ -30,7 +30,8 @@ function View({ company }: { company: OrganisationDetail }) {
     <>
       <PageHeader title={name} description={[gstin && `GSTIN ${gstin}`, city].filter(Boolean).join(', ') || 'Company'} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Organisations', href: '/crm/organisations' }, { label: name }]}>
         {access.write ? <Button variant="outline" onClick={() => setDoing('change')}>Edit</Button> : null}
-        {access.write ? <Button variant="outline" onClick={() => setDoing('add')}>Add person</Button> : null}
+        {/* A person is added to a shop; this company may still wait in the company list. */}
+        {access.write && company.shop ? <Button variant="outline" onClick={() => setDoing('add')}>Add person</Button> : null}
       </PageHeader>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-4">

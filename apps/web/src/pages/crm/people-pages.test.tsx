@@ -53,16 +53,32 @@ describe('the page of a person', () => {
     expect(within(facts).getByRole('link', { name: 'Sri Lakshmi Interiors' })).toHaveAttribute('href', COMPANY);
   });
 
-  it('adds a lead with what is known, without a word of it in the address', async () => {
-    open(PERSON, { [PERSON]: person(), '/crm/leads': page([]), '/crm/leads/summary': {}, '/crm/leads/check': { valid: false, leads: [], colleague: false, knownElsewhere: false }, [`/crm/shops/${SHOP.id}/people`]: [] });
+  const adding = { '/crm/leads': page([]), '/crm/leads/summary': {}, '/crm/leads/check': { valid: false, leads: [], colleague: false, knownElsewhere: false }, [`/crm/shops/${SHOP.id}/people`]: [] };
+  const sent = () => api.post.mock.calls.find(([path]) => path === '/crm/leads')?.[1];
+
+  it('adds a lead to exactly this person, without a word of them in the address', async () => {
+    open(PERSON, { [PERSON]: person(), ...adding });
     fireEvent.click(await screen.findByRole('button', { name: 'Add lead' }));
     expect(address()).toBe('/crm/leads/new');
-    expect(await screen.findByLabelText('Phone number')).toHaveValue('+91 90000 12345');
-    expect(screen.getByLabelText('Name')).toHaveValue('Ravi Kumar');
-    // It goes to exactly this person, whoever works with them, and with or without a number.
+    expect(await screen.findByText(/\+91 90000 12345/)).toBeInTheDocument();
+    // What is typed about somebody who is known would be lost, so there is nowhere to type it.
+    for (const label of ['Phone number', 'Name', 'Company', 'Email', 'City', 'Shop']) expect(screen.queryByLabelText(label)).toBeNull();
+    api.post.mockResolvedValue(ok({ id: 'l-new', givenAway: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save and add another' }));
+    await waitFor(() => expect(sent()).toMatchObject({ contactId: 'c-ravi', name: 'Ravi Kumar', shopId: SHOP.id }));
+    expect(sent().phone).toBeUndefined();
+    // The next one is somebody else.
+    expect(await screen.findByLabelText('Phone number')).toHaveValue('');
+    expect(screen.getByLabelText('Name')).toHaveValue('');
+  });
+
+  it('adds a lead to a person without a number or an email', async () => {
+    open(PERSON, { [PERSON]: person({ phone: null, email: null, organisation: null, city: null }), ...adding });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add lead' }));
+    expect(await screen.findByText('No number or email yet.')).toBeInTheDocument();
     api.post.mockResolvedValue(ok({ id: 'l-new', givenAway: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Save lead' }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/crm/leads', expect.objectContaining({ contactId: 'c-ravi', shopId: SHOP.id })));
+    await waitFor(() => expect(sent()).toMatchObject({ contactId: 'c-ravi', shopId: SHOP.id }));
   });
 
   it('saves only what was changed, and says when a number is somebody else\'s', async () => {
@@ -102,6 +118,12 @@ describe('the page of a company', () => {
 });
 
 describe('adding without a lead', () => {
+  it('adds nobody to a company that has no shop yet', async () => {
+    open(COMPANY, { [COMPANY]: company({ shop: null }) });
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add person' })).toBeNull();
+  });
+
   it('adds somebody to exactly the company whose page it is', async () => {
     api.post.mockResolvedValue(ok({ id: 'c-new' }));
     open(COMPANY, { [COMPANY]: company(), '/crm/people/c-new': person({ id: 'c-new' }) });

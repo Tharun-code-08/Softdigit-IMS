@@ -167,6 +167,9 @@ describe('people and companies (e2e)', () => {
     expect((await boss('get', `/people/${lead.contactId}`, 200)).parts.money).toMatchObject({ balance: '236', customerId, entries: [{ type: 'INVOICE', reference: `INV-${tag}`, amount: '236' }] });
     expect((await boss('get', `/organisations/${seen.organisation.id}`, 200)).parts.money.balance).toBe('236');
     expect((await call(priya.token, 'get', `/people/${lead.contactId}`, 200)).parts).toMatchObject({ leads: { total: 1 }, money: null });
+    // Who is no customer has no statement, which is not the same as owing nothing.
+    const visitor = await add(crm.owner.token, { name: `Visitor ${tag}` });
+    expect((await boss('get', `/people/${visitor.id}`, 200)).parts).toMatchObject({ orders: { total: 0 }, money: null });
     // Nothing of another shop's customers, and nothing where a part is switched off.
     await call(meera.token, 'get', `/people/${lead.contactId}`, 404);
     await crm.publish({ features: { ...features, deals: false, care: false, inbox: false } });
