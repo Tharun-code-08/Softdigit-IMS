@@ -262,6 +262,15 @@ describe('HR pages: two-step and fresh code (e2e)', () => {
     await call(samePhone, 'get', '/products', 200);
     // Nor does that sign-in set up the stronger way by itself.
     expect(await call(samePhone, 'post', '/auth/mfa/settings/enroll/start', 403, {})).toMatchObject({ code: 'SIGN_IN_OTHER_WAY' });
+    // Nor does it give a login a password, an email or a role, its own or a new one. Other changes go through.
+    const other = { code: 'SIGN_IN_OTHER_WAY' };
+    const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } });
+    const email = `door-${randomUUID().slice(0, 8)}@e2e.local`;
+    expect(await call(samePhone, 'patch', `/users/${owner.user.id}`, 403, { password: 'Another-pass-2027!' })).toMatchObject(other);
+    expect(await call(samePhone, 'patch', `/users/${owner.user.id}`, 403, { email })).toMatchObject(other);
+    expect(await call(samePhone, 'post', '/users', 403, { name: 'New login', email, password: 'Another-pass-2027!', roleId, shopId: owner.shopId })).toMatchObject(other);
+    expect(await call(samePhone, 'post', '/users/invite', 403, { email, roleId, shopId: owner.shopId })).toMatchObject(other);
+    await call(samePhone, 'patch', `/users/${owner.user.id}`, 200, { name: 'Same owner' });
     await call(open, 'post', '/auth/mfa/settings/enroll/start', 400, {});
     // The same when the last step leaves out which app it is.
     await prisma.phoneVerification.updateMany({ data: { sentAt: minutesAgo(2) }, where: { userId: owner.user.id } });

@@ -909,6 +909,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Two-step by mobile code: check the number and send it a code' })
   async mfaPhoneStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneStartDto) {
     await this.staffJoin.assertOwnSignIn(user);
+    await this.mfa.assertMayAddWayIn(user);
     await this.mfa.assertFirstNumberConfirmed(user, (req as unknown as { headers: Record<string, unknown> }).headers);
     return this.mfa.startPhoneEnrollment(user.id, dto, this.loginCtx(req));
   }
@@ -932,6 +933,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Turn on two-step by mobile code with the code sent to the number' })
   async mfaPhoneVerify(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaPhoneVerifyDto) {
     await this.staffJoin.assertOwnSignIn(user);
+    await this.mfa.assertMayAddWayIn(user);
     return this.mfa.verifyPhoneEnrollment(user.id, dto, { ...this.loginCtx(req), sessionId: user.sessionId });
   }
 
@@ -986,6 +988,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
     @Req() req: Request,
   ) {
+    await this.mfa.assertMayAddWayIn(user);
     const result = await this.mfa.removeMethod(user.id, dto, this.loginCtx(req));
     this.clearTrustedMfaCookie(res);
     return result;

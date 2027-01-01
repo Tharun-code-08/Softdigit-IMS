@@ -119,10 +119,13 @@ describe('HrDoor', () => {
       },
     );
 
-    it.each([['same_phone', true, false], ['same_phone', false, true], ['phone', true, true], [null, true, true]])('adds another way to sign in after %s, with HR %s: %s', async (secondStep, isNeeded, may) => {
-      const { door: there } = door({ secondStep });
-      jest.spyOn(there, 'isNeededBy').mockResolvedValue(isNeeded);
-      expect(await there.mayAddWayIn(user())).toBe(may);
+    it('lets every sign-in add a way to sign in but the one by number and code to the same number', async () => {
+      for (const secondStep of ['app', 'backup', 'phone', null]) await expect(door({ secondStep }).door.assertMayAddWayIn(user())).resolves.toBeUndefined();
+      await expect(door({ secondStep: 'same_phone' }).door.assertMayAddWayIn(user())).rejects.toMatchObject({ status: 403, response: { code: 'SIGN_IN_OTHER_WAY' } });
+    });
+
+    it('lets somebody without an email add one all the same: they have no other way to sign in', async () => {
+      await expect(door({ secondStep: 'same_phone', user: { ...OWN_LOGIN, email: noEmailAddress() } }).door.assertMayAddWayIn(user())).resolves.toBeUndefined();
     });
 
     it('says until when a fresh code counts', async () => {
