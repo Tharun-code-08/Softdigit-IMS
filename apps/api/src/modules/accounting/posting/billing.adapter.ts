@@ -98,6 +98,7 @@ export class BillingAdapter implements BillingPort {
         customerId: customer.id,
         salesPersonId: customer.salesPersonId,
         posShiftId: fact.shiftId,
+        fromTill: true,
         shopId,
         status: InvoiceStatus.PAID,
         currency: fact.currency,

@@ -132,6 +132,7 @@ describe('BillingAdapter: the counter sale', () => {
         customerId: 'cust-1',
         salesPersonId: 'sp-1',
         posShiftId: 'shift-1',
+        fromTill: true,
         shopId: SHOP,
         status: InvoiceStatus.PAID,
         currency: 'INR',

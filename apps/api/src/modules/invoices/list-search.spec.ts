@@ -33,6 +33,16 @@ describe('list search', () => {
     ]);
   });
 
+  it('finds a phone number however it is typed, of a walk-in buyer and of a customer', async () => {
+    const { service, findMany } = withPrisma(InvoicesService.prototype, 'invoiceHeader');
+    const $queryRaw = jest.fn().mockResolvedValue([{ id: 'c-7' }]);
+    Object.assign((service as unknown as { prisma: object }).prisma, { $queryRaw });
+    await service.list(user, { search: '+91 98765 43210' });
+    expect(findMany.mock.calls[0][0].where.OR).toEqual(expect.arrayContaining([{ walkInPhone: { contains: '9876543210' } }, { customerId: { in: ['c-7'] } }]));
+    // What is found stays within the shops the person may see.
+    expect(findMany.mock.calls[0][0].where.shop).toBeDefined();
+  });
+
   it("matches a bill number, the supplier invoice number, supplier name or a one-time supplier's name", async () => {
     const { service, findMany } = withPrisma(SupplierBillsService.prototype, 'supplierBillHeader');
     await service.list(user, { search: 'acme' });

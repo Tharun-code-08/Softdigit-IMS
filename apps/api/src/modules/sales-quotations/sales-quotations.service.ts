@@ -15,6 +15,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { asMoney, roundMoney } from '../../common/utils/money';
+import { pageOrWhole, type PageQuery } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
+import { asOf, assertAsOf, recordChanged, unmodifiedSince } from '../../common/utils/record-version';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateSalesQuotationDto } from './dto/create-sales-quotation.dto';
 import { UpdateSalesQuotationDto } from './dto/update-sales-quotation.dto';
@@ -29,6 +32,10 @@ import { pricingColumns, storedPricing, type LinePricing } from '../pricing/line
 import { LinePricingService } from '../pricing/line-pricing.service';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import { tellCrm, withCrmNews } from './deal-news';
+
+/** A quotation can be changed until it is sent, and again when the customer asks for another price. */
+const EDITABLE: SalesQuotationStatus[] = [SalesQuotationStatus.DRAFT, SalesQuotationStatus.USER_REQUESTED];
+const QUOTATION_CHANGED = 'This quotation was changed in the meantime. Load it again.';
 
 @Injectable()
 export class SalesQuotationsService {
@@ -175,15 +182,27 @@ export class SalesQuotationsService {
     };
   }
 
-  async list(user: RequestUser, customerId?: string) {
-    return this.prisma.salesQuotationHeader.findMany({
+  async list(user: RequestUser, query: PageQuery & { customer_id?: string; shop_id?: string; search?: string } = {}) {
+    if (query.shop_id) assertShopScope(user, query.shop_id);
+    const search = searchTerm(query.search);
+    // The newest 500 keep one request bounded; older ones are reached page by page.
+    const { paged, args, answer } = pageOrWhole(query, 500);
+    const rows = await this.prisma.salesQuotationHeader.findMany({
       where: {
         shop: shopListWhere(user),
-        ...(customerId ? { customerId } : {}),
+        ...(query.shop_id ? { shopId: query.shop_id } : {}),
+        ...(query.customer_id ? { customerId: query.customer_id } : {}),
+        ...(search
+          ? {
+              OR: [
+                { quoteNumber: { contains: search, mode: 'insensitive' as const } },
+                { customer: { customerName: { contains: search, mode: 'insensitive' as const } } },
+              ],
+            }
+          : {}),
       },
-      orderBy: { createdAt: 'desc' },
-      // The newest 500 keep one request bounded; older ones stay reachable by id.
-      take: 500,
+      orderBy: paged ? [{ quoteDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] : [{ createdAt: 'desc' }],
+      ...args,
       include: {
         customer: {
           select: { id: true, customerCode: true, customerName: true, email: true },
@@ -191,6 +210,7 @@ export class SalesQuotationsService {
         items: { include: { product: { select: { id: true, productCode: true, description: true } } } },
       },
     });
+    return answer(rows);
   }
 
   async get(user: RequestUser, id: string) {
@@ -222,6 +242,15 @@ export class SalesQuotationsService {
    */
   async preview(user: RequestUser, dto: CreateSalesQuotationDto) {
     const { shopId, lines, total } = await this.workOut(user, dto);
+    return this.previewOf(shopId, lines, total);
+  }
+
+  /** What a preview answers, of a new quotation and of a changed one. */
+  private async previewOf(
+    shopId: string,
+    lines: { productId: string; quantity: Prisma.Decimal; uom: string; unitPrice: Prisma.Decimal; lineValue: Prisma.Decimal }[],
+    total: Prisma.Decimal | null,
+  ) {
     const products = await this.prisma.product.findMany({ where: { id: { in: [...new Set(lines.map((l) => l.productId))] } }, select: { id: true, productCode: true, description: true } });
     const productOf = new Map(products.map((p) => [p.id, p]));
     return {
@@ -323,36 +352,50 @@ export class SalesQuotationsService {
     });
   }
 
-  async update(user: RequestUser, id: string, dto: UpdateSalesQuotationDto) {
+  /** A quotation with these changes as it would be saved; without new lines, the ones it has. */
+  async previewUpdate(user: RequestUser, id: string, dto: UpdateSalesQuotationDto) {
     const row = await this.get(user, id);
-    if (
-      row.status !== SalesQuotationStatus.DRAFT &&
-      row.status !== SalesQuotationStatus.USER_REQUESTED
-    ) {
-      throw new BadRequestException('Only draft or customer-requested quotations can be edited');
-    }
+    this.assertEditable(row);
+    const computed = await this.workOutUpdate(user, row, dto);
+    return computed ? this.previewOf(row.shopId, computed.lines, computed.total) : this.previewOf(row.shopId, row.items, row.totalValue);
+  }
 
+  private assertEditable(row: { status: SalesQuotationStatus }) {
+    if (!EDITABLE.includes(row.status)) throw new BadRequestException('Only draft or customer-requested quotations can be edited');
+  }
+
+  /** The lines and total a changed quotation gets (update and its preview); null when no lines are sent. */
+  private async workOutUpdate(user: RequestUser, row: Awaited<ReturnType<SalesQuotationsService['get']>>, dto: UpdateSalesQuotationDto) {
+    if (!dto.items?.length) return null;
+    const sent = await this.stockLines(user, dto.items);
     // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c), matched at their exact rate.
-    const sent = dto.items?.length ? await this.stockLines(user, dto.items) : null;
-    const computed = sent
-      ? this.computeLines(
-          sent.items,
-          await this.linePricing.priceDocumentLines(
-            user,
-            { shopId: row.shopId, customerId: row.customerId, date: dto.quoteDate ? new Date(dto.quoteDate) : row.quoteDate },
-            sent.items,
-            row.items.map((item) => storedPricing({ ...item, unitPrice: exactUnitRate(item) })),
-          ),
-          sent.entries,
-        )
-      : null;
+    const pricing = await this.linePricing.priceDocumentLines(
+      user,
+      { shopId: row.shopId, customerId: row.customerId, date: dto.quoteDate ? new Date(dto.quoteDate) : row.quoteDate },
+      sent.items,
+      row.items.map((item) => storedPricing({ ...item, unitPrice: exactUnitRate(item) })),
+    );
+    return this.computeLines(sent.items, pricing, sent.entries);
+  }
+
+  /** `ifUnmodifiedSince`: the `updatedAt` the form was opened with; a quotation changed since is refused (RECORD_CHANGED). */
+  async update(user: RequestUser, id: string, dto: UpdateSalesQuotationDto, ifUnmodifiedSince?: string) {
+    const since = unmodifiedSince(ifUnmodifiedSince);
+    const row = await this.get(user, id);
+    assertAsOf(row.updatedAt, since, QUOTATION_CHANGED);
+    this.assertEditable(row);
+    const computed = await this.workOutUpdate(user, row, dto);
 
     return this.prisma.$transaction(async (tx) => {
-      if (dto.items?.length) {
-        await tx.salesQuotationItem.deleteMany({ where: { quoteHeaderId: id } });
-      }
+      // First of all take the quotation as it was read: one answered or changed meanwhile keeps its lines.
+      const claimed = await tx.salesQuotationHeader.updateMany({
+        where: { id, status: { in: EDITABLE }, ...asOf(since) },
+        data: { updatedById: user.id },
+      });
+      if (claimed.count === 0) throw recordChanged(QUOTATION_CHANGED);
+      if (computed) await tx.salesQuotationItem.deleteMany({ where: { quoteHeaderId: id } });
 
-      return tx.salesQuotationHeader.update({
+      const updated = await tx.salesQuotationHeader.update({
         where: { id },
         data: {
           ...(dto.quoteDate ? { quoteDate: new Date(dto.quoteDate) } : {}),
@@ -379,6 +422,24 @@ export class SalesQuotationsService {
           items: { include: { product: true } },
         },
       });
+      const audited = (q: { quoteDate: Date; validUntil: Date | null; remarks: string | null; totalValue: Prisma.Decimal | null }) => ({
+        quoteDate: q.quoteDate.toISOString().slice(0, 10),
+        validUntil: q.validUntil?.toISOString().slice(0, 10) ?? null,
+        remarks: q.remarks,
+        totalValue: q.totalValue?.toString() ?? '0',
+      });
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'SALES_QUOTATION',
+          entityId: id,
+          oldValues: audited(row),
+          newValues: { quoteNumber: updated.quoteNumber, ...audited(updated), ...(computed ? { itemCount: computed.lines.length } : {}) },
+        },
+        tx,
+      );
+      return updated;
     });
   }
 

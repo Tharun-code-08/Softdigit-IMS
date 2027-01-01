@@ -146,6 +146,17 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   { field: 'salesPersonId', value: null, on: (row) => 'customerCode' in row || 'soNumber' in row || 'invoiceNumber' in row },
   // POS invoices record the till shift they were sold in (B4b). None for other invoices.
   { field: 'posShiftId', value: null, on: (row) => 'invoiceNumber' in row && 'salesOrderId' in row },
+  // Invoices say whether they were sold at the till. This one was not.
+  { field: 'fromTill', value: false, on: (row) => 'invoiceNumber' in row },
+  // The payment list names who paid and the currency. A payment's own answer had its currency already, so only list
+  // rows (no brandingMode) match.
+  { field: 'currency', value: 'INR', on: (row) => 'receiptNumber' in row && !('brandingMode' in row) },
+  { field: 'walkInName', value: null, on: (row) => 'receiptNumber' in row && !('brandingMode' in row) },
+  {
+    field: 'customer',
+    value: { id: '<uuid>', customerCode: 'CUS-E2E-RUN', customerName: 'E2E Customer E2E-RUN' },
+    on: (row) => 'receiptNumber' in row && !('brandingMode' in row),
+  },
   // Goods receipt lines keep the unit they were entered in when it isn't the stock unit (B3.1b). None here.
   { field: 'entryUom', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
   { field: 'entryFactor', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },

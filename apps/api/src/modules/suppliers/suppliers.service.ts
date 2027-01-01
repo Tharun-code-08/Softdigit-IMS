@@ -10,6 +10,7 @@ import { MailService } from '../../common/mail/mail.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { suppliersByPhone } from '../../common/utils/list-search';
 import {
   assertCompanyScope,
   assertSupplierInTenant,
@@ -38,6 +39,7 @@ export class SuppliersService {
   async list(user: RequestUser, query: { cf?: string; search?: string; is_active?: boolean; cursor?: string; take?: number }) {
     const take = clampTake(query.take);
     const search = query.search?.trim();
+    const byPhone = await suppliersByPhone(this.prisma, user, search);
     const where: Prisma.SupplierWhereInput = {
       deletedAt: null,
       ...supplierListWhere(user),
@@ -46,6 +48,7 @@ export class SuppliersService {
             OR: [
               { supplierName: { contains: search, mode: 'insensitive' } },
               { supplierCode: { contains: search, mode: 'insensitive' } },
+              ...(byPhone.length ? [{ id: { in: byPhone } }] : []),
             ],
           }
         : {}),
@@ -56,7 +59,7 @@ export class SuppliersService {
       where: withCustomFieldFilter(where, query.cf) as Prisma.SupplierWhereInput,
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         customFields: true,
         id: true,

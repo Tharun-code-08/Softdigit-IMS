@@ -24,7 +24,7 @@ export class CreditNotesController {
 
   @RequirePermission('shop:read')
   @Get()
-  @ApiOperation({ summary: 'Credit notes, newest first (from returns and made on their own)' })
+  @ApiOperation({ summary: 'Credit notes, newest first (from returns and made on their own): page by page with take or cursor, else the newest 200' })
   list(@CurrentUser() user: RequestUser, @Query() query: ListCreditNotesDto) {
     return this.creditNotes.list(user, query);
   }

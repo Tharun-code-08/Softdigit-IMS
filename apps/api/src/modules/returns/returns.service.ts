@@ -25,6 +25,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { ReturnImageStorageService } from '../../common/upload/return-image-storage.service';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { asMoney, roundMoney } from '../../common/utils/money';
+import { pageOrWhole, type PageQuery } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { computeSalesOrderLineTotals } from '../../common/utils/sales-order-gst';
 import { invoiceOpenBalance } from '../../common/utils/invoice-balance';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -2123,22 +2125,53 @@ export class ReturnsService {
     return this.getSupplierReturnRecord(user, id);
   }
 
-  async listCustomerReturns(user: RequestUser) {
+  async listCustomerReturns(user: RequestUser, query: PageQuery & { shop_id?: string; search?: string } = {}) {
+    if (query.shop_id) assertShopScope(user, query.shop_id);
+    const search = searchTerm(query.search);
+    const { paged, args, answer } = pageOrWhole(query, 200);
     const returns = await this.prisma.customerReturn.findMany({
-      where: { shop: shopListWhere(user) },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
+      where: {
+        shop: shopListWhere(user),
+        ...(query.shop_id ? { shopId: query.shop_id } : {}),
+        ...(search
+          ? {
+              OR: [
+                { returnNumber: { contains: search, mode: 'insensitive' as const } },
+                { customer: { customerName: { contains: search, mode: 'insensitive' as const } } },
+                { invoice: { invoiceNumber: { contains: search, mode: 'insensitive' as const } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: paged ? [{ returnDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] : [{ createdAt: 'desc' }],
+      ...args,
       include: { customer: true },
     });
-    return returns.map((ret) => ({ ...ret, noGstReversed: !ret.invoiceId && !ret.salesOrderId }));
+    return answer(returns.map((ret) => ({ ...ret, noGstReversed: !ret.invoiceId && !ret.salesOrderId })));
   }
 
-  async listSupplierReturns(user: RequestUser) {
-    return this.prisma.supplierReturn.findMany({
-      where: { shop: shopListWhere(user) },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
+  async listSupplierReturns(user: RequestUser, query: PageQuery & { shop_id?: string; search?: string } = {}) {
+    if (query.shop_id) assertShopScope(user, query.shop_id);
+    const search = searchTerm(query.search);
+    const { paged, args, answer } = pageOrWhole(query, 200);
+    const returns = await this.prisma.supplierReturn.findMany({
+      where: {
+        shop: shopListWhere(user),
+        ...(query.shop_id ? { shopId: query.shop_id } : {}),
+        ...(search
+          ? {
+              OR: [
+                { returnNumber: { contains: search, mode: 'insensitive' as const } },
+                { supplierName: { contains: search, mode: 'insensitive' as const } },
+                { goodsReceipt: { grNumber: { contains: search, mode: 'insensitive' as const } } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: paged ? [{ returnDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] : [{ createdAt: 'desc' }],
+      ...args,
       include: supplierReturnInclude,
     });
+    return answer(returns);
   }
 }

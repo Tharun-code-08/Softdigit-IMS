@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsObject, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from 'class-validator';
+import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
 import { InvoiceItemDto } from './create-invoice.dto';
 
 /** A credit note without goods coming back: a price adjustment, a discount after the sale, a correction. */
@@ -64,7 +65,7 @@ export class VoidCreditNoteDto {
   reason!: string;
 }
 
-export class ListCreditNotesDto {
+export class ListCreditNotesDto extends CursorPageDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
@@ -74,4 +75,10 @@ export class ListCreditNotesDto {
   @IsOptional()
   @IsUUID()
   shop_id?: string;
+
+  @ApiPropertyOptional({ description: 'Credit note number, customer name or invoice number contains (case-insensitive)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }

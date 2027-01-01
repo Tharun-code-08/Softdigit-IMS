@@ -6,6 +6,19 @@ import { buildSchedule, finalDueDate } from './payment-terms-rules';
 
 const ZERO = new Prisma.Decimal(0);
 
+type Db = Pick<Prisma.TransactionClient, 'shop' | 'accountingSettings' | 'partyFinanceProfile' | 'paymentTermsTemplate'>;
+
+/** A document whose payment terms are worked out. */
+type TermsInput = {
+  shopId: string;
+  partyType: GlPartyType;
+  partyId: string;
+  documentDate: Date;
+  total: Prisma.Decimal.Value;
+  /** The terms named on the document; else its party's, else the company's. */
+  templateId?: string | null;
+};
+
 /**
  * What sales and purchase documents need from accounting when they are made,
  * with no dependencies of its own: the payment schedule their terms give them,
@@ -14,6 +27,22 @@ const ZERO = new Prisma.Decimal(0);
 @Injectable()
 export class DocumentTermsService {
   /**
+   * The payment terms a document can name, for those who make invoices and bills without reading the books. None until
+   * the books are set up, as a document could not name one then.
+   */
+  async inUse(db: Pick<Db, 'accountingSettings' | 'paymentTermsTemplate'>, companyId: string): Promise<{ terms: { id: string; name: string }[] }> {
+    const settings = await db.accountingSettings.findUnique({ where: { companyId }, select: { companyId: true } });
+    if (!settings) return { terms: [] };
+    return { terms: await db.paymentTermsTemplate.findMany({ where: { companyId, isActive: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } }) };
+  }
+
+  /** When a document would be due by its terms, with nothing written; null when no terms apply. */
+  async dueDateOf(db: Db, input: TermsInput): Promise<Date | null> {
+    const schedule = await this.scheduleOf(db, input);
+    return schedule ? finalDueDate(schedule.rows) : null;
+  }
+
+  /**
    * Gives a new invoice or supplier bill its payment schedule from the terms
    * named on it, else its party's default terms, else the company default.
    * Returns the document's due date (the last row's), or null when no terms
@@ -21,17 +50,28 @@ export class DocumentTermsService {
    */
   async applySchedule(
     tx: Prisma.TransactionClient,
-    input: {
-      shopId: string;
-      partyType: GlPartyType;
-      partyId: string;
-      documentType: PaymentAllocationDocType;
-      documentId: string;
-      documentDate: Date;
-      total: Prisma.Decimal.Value;
-      templateId?: string | null;
-    },
+    input: TermsInput & { documentType: PaymentAllocationDocType; documentId: string },
   ): Promise<Date | null> {
+    const schedule = await this.scheduleOf(tx, input);
+    if (!schedule) return null;
+    await tx.paymentSchedule.createMany({
+      data: schedule.rows.map((row) => ({
+        companyId: schedule.companyId,
+        documentType: input.documentType,
+        documentId: input.documentId,
+        templateId: schedule.templateId,
+        lineNo: row.lineNo,
+        description: row.description,
+        dueDate: row.dueDate,
+        portionPercent: row.portionPercent,
+        amount: row.amount,
+      })),
+    });
+    return finalDueDate(schedule.rows);
+  }
+
+  /** The instalments a document's terms give it, or null when no terms apply. */
+  private async scheduleOf(tx: Db, input: TermsInput) {
     const shop = await tx.shop.findUnique({ where: { id: input.shopId }, select: { companyId: true } });
     const companyId = shop?.companyId;
     const settings = companyId ? await tx.accountingSettings.findUnique({ where: { companyId } }) : null;
@@ -54,21 +94,7 @@ export class DocumentTermsService {
       if (input.templateId) throw new BadRequestException(`The payment terms "${template.name}" are no longer in use`);
       return null;
     }
-    const rows = buildSchedule(template.items, input.documentDate, input.total);
-    await tx.paymentSchedule.createMany({
-      data: rows.map((row) => ({
-        companyId,
-        documentType: input.documentType,
-        documentId: input.documentId,
-        templateId: template.id,
-        lineNo: row.lineNo,
-        description: row.description,
-        dueDate: row.dueDate,
-        portionPercent: row.portionPercent,
-        amount: row.amount,
-      })),
-    });
-    return finalDueDate(rows);
+    return { companyId, templateId: template.id, rows: buildSchedule(template.items, input.documentDate, input.total) };
   }
 
   /**

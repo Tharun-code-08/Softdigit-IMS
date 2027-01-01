@@ -7,7 +7,7 @@ export class ListCustomersDto extends CursorPageDto {
   @CustomFieldFilterProperty()
   cf?: string;
 
-  @ApiPropertyOptional({ description: 'Substring match on customerCode or customerName (case-insensitive).' })
+  @ApiPropertyOptional({ description: 'Substring match on customerCode or customerName (case-insensitive); four or more digits also match the phone number, however it was typed.' })
   @IsOptional()
   @IsString()
   search?: string;

@@ -75,7 +75,7 @@ const STANDARD: Record<string, Standard> = {
   rfqId: { label: 'Quote request', type: 'reference', max: 0 },
   lineDescription: { label: 'Line description', type: 'text', max: 200 },
   lineCategory: { label: 'Line category', type: 'text', max: 120 },
-  expectedDate: { label: 'Expected date', type: 'date', max: 10 },
+  expectedDate: { label: 'Delivery date', type: 'date', max: 10 },
   dueDate: { label: 'Due date', type: 'date', max: 10 },
 };
 

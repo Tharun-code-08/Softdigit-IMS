@@ -15,7 +15,9 @@ import { asMoney, assertNonNegativeMoney, assertPositiveMoney, roundMoney } from
 import { getIdempotentResult, setIdempotentResult, keyReused } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { CreateSupplierPaymentDto } from './dto/create-supplier-payment.dto';
+import type { ListSupplierPaymentsDto } from './dto/list-supplier-payments.dto';
 import { ReverseSupplierPaymentDto } from './dto/reverse-supplier-payment.dto';
+import { searchTerm } from '../../common/utils/list-search';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { supplierPaymentRecordedDefaults } from '../email-notifications/email-notifications.outbound';
 import type { SupplierPaymentRecordedEmailContent } from '../../common/mail/transactional-email.templates';
@@ -62,13 +64,31 @@ export class SupplierPaymentsService {
     ];
   }
 
-  async list(
-    user: RequestUser,
-    query: { cursor?: string; take?: number; supplier_bill_id?: string; include_reversed?: 'true' | 'false' } = {},
-  ) {
+  async list(user: RequestUser, query: ListSupplierPaymentsDto = {}) {
     const take = query.take && query.take > 0 ? Math.min(query.take, 100) : 20;
+    if (query.shop_id) assertShopScope(user, query.shop_id);
     const where: Prisma.SupplierPaymentWhereInput = { shop: shopListWhere(user) };
+    if (query.shop_id) where.shopId = query.shop_id;
     if (query.supplier_bill_id) where.supplierBillId = query.supplier_bill_id;
+    if (query.supplier_id) where.supplierBill = { supplierId: query.supplier_id };
+    const search = searchTerm(query.search);
+    if (search) {
+      where.OR = [
+        { paymentNumber: { contains: search, mode: 'insensitive' } },
+        { reference: { contains: search, mode: 'insensitive' } },
+        { supplierBill: { billNumber: { contains: search, mode: 'insensitive' } } },
+        { supplierBill: { supplierInvoiceNumber: { contains: search, mode: 'insensitive' } } },
+        { supplierBill: { supplier: { supplierName: { contains: search, mode: 'insensitive' } } } },
+        // A one-time supplier, by the name on the order billed.
+        { supplierBill: { purchaseOrder: { oneTimeSupplierName: { contains: search, mode: 'insensitive' } } } },
+      ];
+    }
+    if (query.date_from || query.date_to) {
+      where.paymentDate = {
+        ...(query.date_from ? { gte: new Date(query.date_from) } : {}),
+        ...(query.date_to ? { lte: new Date(query.date_to) } : {}),
+      };
+    }
     // A reversed payment used to be deleted; it stays hidden unless asked for.
     if (query.include_reversed !== 'true') where.reversedAt = null;
 
@@ -90,16 +110,35 @@ export class SupplierPaymentsService {
         reference: true,
         supplierBillId: true,
         shopId: true,
+        paymentEntryId: true,
         reversedAt: true,
         supplierBill: {
-          select: { id: true, billNumber: true, totalValue: true, paidValue: true, debitedValue: true, tdsAmount: true, currency: true, fxRateUsed: true },
+          select: {
+            id: true,
+            billNumber: true,
+            totalValue: true,
+            paidValue: true,
+            debitedValue: true,
+            tdsAmount: true,
+            currency: true,
+            fxRateUsed: true,
+            supplier: { select: { id: true, supplierCode: true, supplierName: true } },
+            purchaseOrder: { select: { oneTimeSupplierName: true } },
+          },
         },
       },
     });
     const hasMore = rows.length > take;
     const items = hasMore ? rows.slice(0, take) : rows;
     const nextCursor = hasMore ? items[items.length - 1]?.id ?? null : null;
-    return { data: items, meta: { nextCursor, limit: take, hasMore } };
+    // Who was paid stands on the row itself: the supplier, and a one-time supplier by their own name.
+    const data = items.map(({ supplierBill: { supplier, purchaseOrder, ...supplierBill }, ...row }) => ({
+      ...row,
+      supplier,
+      oneTimeSupplierName: purchaseOrder?.oneTimeSupplierName ?? null,
+      supplierBill,
+    }));
+    return { data, meta: { nextCursor, limit: take, hasMore } };
   }
 
   async create(user: RequestUser, dto: CreateSupplierPaymentDto) {

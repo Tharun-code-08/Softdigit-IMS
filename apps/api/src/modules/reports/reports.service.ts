@@ -1732,6 +1732,8 @@ COALESCE(
     date_to?: string,
     shop_id?: string,
     paging?: RegisterPaging,
+    /** A product's movements in every shop this person may see, not only in their working shop. A shop named wins. */
+    allShops = false,
   ) {
     await this.assertReportsAllowed(user);
     const { from, to } = await this.resolveDateRange(user, date_from, date_to);
@@ -1753,7 +1755,7 @@ COALESCE(
         const assigned = product.plants.some((pp) => pp.shopId === scopedShopId);
         if (!assigned) return paging?.page ? emptyPage(paging) : [];
         validatedProductShopId = scopedShopId;
-      } else if (user.shopId) {
+      } else if (user.shopId && !allShops) {
         const assigned = product.plants.some((pp) => pp.shopId === user.shopId);
         if (!assigned) return paging?.page ? emptyPage(paging) : [];
         validatedProductShopId = user.shopId;
@@ -1776,7 +1778,7 @@ COALESCE(
           }
         : {}),
     };
-    const include = { product: { select: { productCode: true, description: true } } } as const;
+    const include = { product: { select: { productCode: true, description: true } }, shop: { select: { shopName: true } } } as const;
     const toRow = (row: Prisma.StockLedgerGetPayload<{ include: typeof include }>) => ({
       id: row.id,
       transaction_date: row.transactionDate,
@@ -1787,6 +1789,9 @@ COALESCE(
       out_qty: row.outQty,
       balance_qty: row.balanceQty,
       reference_number: row.transactionRef,
+      // Last, as exports take their columns from here in this order.
+      shop_id: row.shopId,
+      shop_name: row.shop.shopName,
     });
     if (paging?.page) {
       // Paged: newest first, so the first page is the latest movements.

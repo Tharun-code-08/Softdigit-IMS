@@ -18,6 +18,7 @@ import { rateFor } from '../accounting/fx/rate-for';
 import { documentRate, linesInBase } from '../accounting/posting/document-fx';
 import { shopToday } from '../../common/utils/tenant-today';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { customersByPhone, phoneDigits } from '../../common/utils/list-search';
 import { lockIdempotencyKey, tryGetIdempotentResult, trySetIdempotentResult, assertSamePhoneRequest, requestFingerprint } from '../../common/utils/idempotency';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -34,6 +35,7 @@ import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { DocumentVoucherService } from '../accounting/posting/document-voucher.service';
 import { DocumentTermsService } from '../accounting/posting/document-terms.service';
+import { cancelOpenPaymentRequests } from '../accounting/collections/open-payment-requests';
 import { DeferredService } from '../accounting/deferred/deferred.service';
 import { EINVOICE_SUMMARY_SELECT, EinvoiceRequestService, einvoiceStatuses } from '../accounting/posting/einvoice-request.service';
 import { documentDimensions } from '../accounting/dimensions/dimension-rules';
@@ -94,12 +96,17 @@ export class InvoicesService {
     if (query.customer_id) where.customerId = query.customer_id;
     const term = query.search?.trim();
     if (term) {
+      // A phone number is found however it was typed: a walk-in buyer's (kept without spaces) and a customer's.
+      const digits = phoneDigits(term);
+      const byPhone = await customersByPhone(this.prisma, user, term);
       where.OR = [
         { invoiceNumber: { contains: term, mode: 'insensitive' } },
         { customer: { customerName: { contains: term, mode: 'insensitive' } } },
         // A walk-in buyer, by name or mobile number.
         { walkInName: { contains: term, mode: 'insensitive' } },
         { walkInPhone: { contains: term } },
+        ...(digits ? [{ walkInPhone: { contains: digits } }] : []),
+        ...(byPhone.length ? [{ customerId: { in: byPhone } }] : []),
       ];
     }
     if (query.date_from || query.date_to) {
@@ -186,9 +193,15 @@ export class InvoicesService {
     return { placeOfSupply, supplyType: supplyTypeFor(shopState, placeOfSupply) };
   }
 
+  /** The payment terms an invoice can name. */
+  paymentTerms(user: RequestUser) {
+    return this.terms.inUse(this.prisma, requireCompanyId(user));
+  }
+
   /**
    * An invoice of its own lines as it would be created, without saving it: the lines with the server's prices, GST
-   * and totals, worked out by the same code as create, and whether it would go over the customer's credit limit.
+   * and totals, worked out by the same code as create, when it is due, and whether it would go over the customer's
+   * credit limit.
    */
   async preview(user: RequestUser, dto: CreateInvoiceDto) {
     if (!dto.items?.length || dto.salesOrderId || dto.deliveryNoteId) {
@@ -196,6 +209,8 @@ export class InvoicesService {
     }
     const prepared = await this.prepareCreate(user, dto);
     const { shopId, invoiceDate, debitNote } = prepared;
+    // A walk-in sale has its customer only now.
+    const { customerId } = prepared.dto;
     return this.prisma.$transaction(async (tx) => {
       const pricesIncludeTax = await companyPricesIncludeTax(tx, user.companyId);
       const { rows, totals, supplyType, placeOfSupply } = await this.sentLines(tx, prepared, pricesIncludeTax);
@@ -209,14 +224,23 @@ export class InvoicesService {
       // Told before saving, not refused: create refuses it (unless an approver overrides).
       let creditLimitWarning: string | null = null;
       try {
-        await this.terms.assertWithinCreditLimit(tx, { shopId, customerId: dto.customerId, amount: toBase(totals.totalValue, fxRateUsed ?? 1), override: dto.overrideCreditLimit, user });
+        await this.terms.assertWithinCreditLimit(tx, { shopId, customerId, amount: toBase(totals.totalValue, fxRateUsed ?? 1), override: dto.overrideCreditLimit, user });
       } catch (error) {
         if (!(error instanceof ConflictException)) throw error;
         creditLimitWarning = error.message;
       }
+      const dueByTerms = await this.terms.dueDateOf(tx, {
+        shopId,
+        partyType: GlPartyType.CUSTOMER,
+        partyId: customerId,
+        documentDate: invoiceDate,
+        total: totals.totalValue,
+        templateId: dto.paymentTermsTemplateId,
+      });
       return {
         shopId,
         invoiceDate,
+        dueDate: dto.dueDate ? new Date(dto.dueDate) : dueByTerms,
         currency,
         exchangeRate: fxRateUsed,
         pricesIncludeTax,
@@ -926,6 +950,7 @@ export class InvoicesService {
       });
       // Its deferred revenue (6.4a): what was recognized is reversed today, the months still to come cancelled.
       await this.deferred.cancelForDocument(tx, PaymentAllocationDocType.INVOICE, invoice.id, undefined, user.id);
+      const requestsCancelled = await cancelOpenPaymentRequests(tx, invoice.id);
 
       await this.audit.logTenant(
         user,
@@ -934,7 +959,7 @@ export class InvoicesService {
           entityType: 'INVOICE',
           entityId: id,
           oldValues: { status: invoice.status },
-          newValues: { status: InvoiceStatus.VOID, invoiceNumber: invoice.invoiceNumber, reason },
+          newValues: { status: InvoiceStatus.VOID, invoiceNumber: invoice.invoiceNumber, reason, ...(requestsCancelled ? { paymentRequestsCancelled: requestsCancelled } : {}) },
         },
         tx,
       );

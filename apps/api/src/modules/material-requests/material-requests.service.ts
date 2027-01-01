@@ -6,6 +6,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { shopToday } from '../../common/utils/tenant-today';
+import { pageOrWhole } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { memberOf } from '../../common/auth/company-members';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, lockIdempotencyKey, setIdempotentResult } from '../../common/utils/idempotency';
@@ -115,15 +117,19 @@ export class MaterialRequestsService {
       assertShopScope(user, query.shop_id);
     }
     const scoped = shopIdsForUser(user);
-    return this.prisma.materialRequest.findMany({
+    const search = searchTerm(query.search);
+    const { paged, args, answer } = pageOrWhole(query, 200);
+    const rows = await this.prisma.materialRequest.findMany({
       where: {
         ...(query.shop_id ? { shopId: query.shop_id } : scoped?.length ? { shopId: { in: scoped } } : {}),
         ...(query.status ? { status: query.status } : {}),
+        ...(search ? { requestNumber: { contains: search, mode: 'insensitive' as const } } : {}),
       },
       include: { shop: DETAIL.shop, _count: { select: { items: true } } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-      take: 200,
+      orderBy: paged ? [{ requestDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }] : [{ createdAt: 'desc' }, { id: 'asc' }],
+      ...args,
     });
+    return answer(rows);
   }
 
   async get(user: RequestUser, id: string) {
