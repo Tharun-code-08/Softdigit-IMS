@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import { FlatList, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { Words } from '@/components/crm/bits';
 import { ChatComposer } from '@/components/crm/ChatComposer';
 import { ChatFile } from '@/components/crm/ChatFile';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
+import { TalkList } from '@/components/kit/TalkList';
 import { StaleNotice } from '@/components/StaleNotice';
 import { Button, EmptyState, Muted, Screen } from '@/components/ui';
 import { useChat, useCrmAccess } from '@/hooks/use-crm';
@@ -22,7 +23,6 @@ export default function ChatScreen() {
   const access = useCrmAccess();
   const query = useChat(id);
   const chat = query.data;
-  // The list is drawn from its end, so the newest message is in view also when the keyboard comes up.
   const newestFirst = useMemo(() => [...(chat?.messages ?? [])].reverse(), [chat?.messages]);
 
   if (!id || (query.isError && describeError(query.error).status === 404)) return <Screen><EmptyState icon="chatbubbles-outline" title="Chat not found" message="It is gone, or it belongs to somebody else now." actionLabel="See the chats" onAction={() => router.replace('/crm/inbox' as Href)} /></Screen>;
@@ -36,15 +36,12 @@ export default function ChatScreen() {
       </View>
       {query.isError ? <StaleNotice onRetry={() => void query.refetch()} /> : null}
       {newestFirst.length === 0 ? <EmptyState icon="chatbubbles-outline" message="Nothing said yet in this part of the chat." /> : (
-        <FlatList
-          inverted
-          data={newestFirst}
-          keyExtractor={(message) => message.id}
-          renderItem={({ item }) => <Bubble chatId={chat.id} message={item} />}
+        <TalkList
+          newestFirst={newestFirst}
+          rowId={(message) => message.id}
+          renderItem={(message) => <Bubble chatId={chat.id} message={message} />}
           contentContainerStyle={styles.messages}
-          keyboardShouldPersistTaps="handled"
-          // Drawn from the end, the foot of the list is its top.
-          ListFooterComponent={chat.earlier && !chat.earlier.shared ? <Muted>What was said before with another shop is not shown here.</Muted> : undefined}
+          before={chat.earlier && !chat.earlier.shared ? <Muted>What was said before with another shop is not shown here.</Muted> : undefined}
         />
       )}
     </Screen>
