@@ -149,6 +149,23 @@ describe('CRM settings', () => {
   });
 });
 
+describe('points for purchases', () => {
+  it('need a day from which sales count, and are not shown while they are switched off', async () => {
+    live = setup({ features: { ...setup().document.features, loyalty: true } }, ['loyalty', 'visits']);
+    open();
+    const points = await part('Points for purchases');
+    type(within(points).getByRole('spinbutton', { name: 'Points for each 100 of a sale' }), '2');
+    save();
+    expect(await screen.findByText('Choose from which day sales count for points')).toBeInTheDocument();
+    expect(api.patch).not.toHaveBeenCalled();
+    type(within(points).getByLabelText('Sales count from'), '2027-01-01');
+    save();
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    expect(api.patch.mock.calls[0][1].changes).toEqual({ loyalty: { pointsPer100: 2, expiryMonths: null, referralPoints: 0, startsOn: '2027-01-01' } });
+    expect(screen.queryByRole('region', { name: 'Visits at customers' })).toBeNull();
+  });
+});
+
 describe('what a sign in an enquiry is worth', () => {
   const name = 'How leads are scored';
 

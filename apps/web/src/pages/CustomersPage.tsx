@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { GstinCheck, gstStateNameOf } from '@/components/gst/GstinCheck';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -72,6 +72,8 @@ import { showActionError, showActionSuccess } from '@/lib/action-feedback';
 import { formErrorMessage, parseApiFieldErrors } from '@/lib/field-errors';
 import { resolvePreferredOrgId, syncPreferredOrgId } from '@/lib/cookie-consent';
 import { checkExportAllowed } from '@/lib/export-gate';
+
+const CustomerPoints = lazy(() => import('@/features/crm/loyalty/PointsCard').then((one) => ({ default: one.CustomerPoints })));
 
 type StatusFilter = 'all' | 'active' | 'inactive';
 
@@ -931,6 +933,7 @@ function CustomersListView() {
               <PartyBookPanel kind="customer" partyId={viewing.id} />
             </div>
           )}
+          {viewing ? <Suspense fallback={null}><CustomerPoints customerId={viewing.id} /></Suspense> : null}
           {viewing && (
             <div className="mt-6">
               <CustomFieldValuesList fields={customFieldFilters.fields} values={viewing.customFields} />

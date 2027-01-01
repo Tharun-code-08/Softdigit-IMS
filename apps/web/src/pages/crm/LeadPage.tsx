@@ -28,6 +28,7 @@ import { ScoreCard } from '@/features/crm/lead/ScoreCard';
 import { StatusDialog } from '@/features/crm/lead/StatusDialog';
 import { StatusLine } from '@/features/crm/lead/StatusLine';
 import { WorkCard, type WorkTab } from '@/features/crm/lead/WorkCard';
+import { MeetingsCard } from '@/features/crm/meetings/Meetings';
 import { TasksCard } from '@/features/crm/tasks/Tasks';
 import type { LeadDetail, Setup } from '@/features/crm/types';
 import { dayText } from '@/features/crm/when';
@@ -168,6 +169,7 @@ function LeadView({ lead, setup }: { lead: LeadDetail; setup: Setup | undefined 
           <div className="min-w-0 space-y-4">
             <NextFollowUp lead={lead} mayWrite={access.write} />
             {access.write ? <WorkCard lead={lead} tab={tab} onTab={setTab} /> : null}
+            {on?.meetings ? <MeetingsCard of={{ leadId: lead.id }} shopId={lead.shop?.id ?? null} /> : null}
             <TasksCard of={{ leadId: lead.id }} shopId={lead.shop?.id ?? null} />
             <History lead={lead} setup={setup} mayWrite={access.write} />
           </div>

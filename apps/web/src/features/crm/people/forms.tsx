@@ -10,13 +10,20 @@ import { Label } from '@/components/ui/label';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
-import { useAddOrganisation, useAddPerson, useChangeOrganisation, useChangePerson, useOrganisations } from '../hooks';
+import { useAddOrganisation, useAddPerson, useChangeOrganisation, useChangePerson, useOrganisations, useSetup } from '../hooks';
 import type { Named, OrganisationDetail, PersonDetail } from '../types';
 
 type Field = { name: string; label: string; max: number; type?: string };
 const PERSON: Field[] = [{ name: 'name', label: 'Name', max: 150 }, { name: 'phone', label: 'Phone', max: 30, type: 'tel' }, { name: 'email', label: 'Email', max: 254, type: 'email' }, { name: 'organisation', label: 'Company', max: 150 }, { name: 'city', label: 'City', max: 100 }];
 const COMPANY: Field[] = [{ name: 'name', label: 'Name', max: 150 }, { name: 'gstin', label: 'GSTIN', max: 15 }, { name: 'city', label: 'City', max: 100 }];
+/** Shown only while points and birthdays are on. */
+const BIRTHDAY: Field = { name: 'birthday', label: 'Birthday, such as 25-12 or 25-12-1990', max: 10 };
 type Typed = Record<string, string>;
+
+/** As people here write it: the day first. */
+const dayFirst = (birthday: string) => birthday.split('-').reverse().join('-');
+/** What was typed, as the server keeps it. What is no birthday goes as it is, and the server says so. */
+const birthdayOf = (typed: string) => { const found = /^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{4}))?$/.exec(typed.trim()); return found ? [found[3], found[2]!.padStart(2, '0'), found[1]!.padStart(2, '0')].filter(Boolean).join('-') : typed.trim(); };
 
 /** Only what was changed; an emptied field is taken out. */
 const changesOf = (fields: Field[], before: Typed, typed: Typed): Record<string, string | null> =>
@@ -44,8 +51,9 @@ const knownId = (error: unknown): string | null => {
 
 export function ChangePerson({ person, onClose }: { person: PersonDetail; onClose: () => void }) {
   const change = useChangePerson(person.id);
-  const [before] = useState<Typed>({ name: person.name, phone: person.phone ?? '', email: person.email ?? '', organisation: person.organisation?.name ?? '', city: person.city ?? '' });
-  return <ChangeForm fields={PERSON} before={before} title="Change the person" saving={change.isPending} onClose={onClose} onSave={(changes) => change.mutateAsync(changes)} />;
+  const withBirthday = useSetup().data?.document.features.loyalty === true;
+  const [before] = useState<Typed>({ name: person.name, phone: person.phone ?? '', email: person.email ?? '', organisation: person.organisation?.name ?? '', city: person.city ?? '', birthday: dayFirst(person.birthday ?? '') });
+  return <ChangeForm fields={withBirthday ? [...PERSON, BIRTHDAY] : PERSON} before={before} title="Change the person" saving={change.isPending} onClose={onClose} onSave={(changes) => change.mutateAsync({ ...changes, ...(changes.birthday ? { birthday: birthdayOf(changes.birthday) } : {}) })} />;
 }
 
 export function ChangeCompany({ company, onClose }: { company: OrganisationDetail; onClose: () => void }) {

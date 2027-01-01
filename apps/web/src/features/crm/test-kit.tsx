@@ -4,6 +4,7 @@ import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Mock } from 'vitest';
 import { useAuthStore } from '@/store/authStore';
+import type { Meeting } from './meetings/hooks';
 import type { CustomerParts, Deal, DealDetail, Lead, LeadDetail, OrganisationDetail, PersonDetail, Setup, Task } from './types';
 
 /** Made-up answers of the CRM API for the tests of its pages, and the frame they are shown in. */
@@ -40,9 +41,11 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     shopSeesAll: false,
     customerMoney: false,
     cleanup: { closedLeadMonths: null },
+    loyalty: { pointsPer100: 0, expiryMonths: null, referralPoints: 0, startsOn: null },
+    visits: { keepPlaceDays: 90 },
     ownerMay: [],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
-    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false },
+    features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false, meetings: false, booking: false, loyalty: false, visits: false },
     automations: [],
     pipelines: [{ key: 'sales', name: 'Sales', active: true, stages: [
       { key: 'new', name: 'New', kind: 'OPEN', chance: 10, active: true, needs: NO_NEEDS }, { key: 'quoted', name: 'Quoted', kind: 'OPEN', chance: 40, active: true, needs: NO_NEEDS },
@@ -116,8 +119,13 @@ export const task = (more: Partial<Task> = {}): Task => ({
   assignee: { id: ME, name: 'Priya S' }, createdBy: { id: ME, name: 'Priya S' }, shop: SHOP, about: null, mayDelete: true, ...more,
 });
 
+export const meeting = (more: Partial<Meeting> = {}): Meeting => ({
+  id: 'm-hall', title: 'Look at the hall', startsAt: '2026-12-29T11:30:00.000Z', endsAt: '2026-12-29T12:00:00.000Z', place: 'Hall 2', link: null, note: null, state: 'PLANNED', outcome: null,
+  host: { id: ME, name: 'Priya S' }, shop: SHOP, about: { kind: 'lead', id: 'l-ravi', name: 'Ravi Kumar' }, booked: false, colleagues: [], people: [], ...more,
+});
+
 /** What the cards on a page ask for besides the page itself. A test that is about them answers them itself. */
-const BESIDES: [RegExp, unknown][] = [[/^\/crm\/tasks$/, page([])], [/^\/crm\/shops\/[^/]+\/staff$/, []], [/^\/crm\/deals\/[^/]+\/comments$/, []], [/^\/crm\/(leads|deals)\/[^/]+\/comments\/people$/, []], [/^\/crm\/erasures$/, []]];
+const BESIDES: [RegExp, unknown][] = [[/^\/crm\/tasks$/, page([])], [/^\/crm\/shops\/[^/]+\/staff$/, []], [/^\/crm\/deals\/[^/]+\/comments$/, []], [/^\/crm\/(leads|deals)\/[^/]+\/comments\/people$/, []], [/^\/crm\/erasures$/, []], [/^\/crm\/meetings$/, []], [/^\/crm\/meetings\/people$/, []], [/^\/crm\/visits$/, []]];
 
 type Answers = Record<string, unknown>;
 /** Makes a mocked `api.get` answer by address; a function gets the query, an Error is thrown, and an unknown address fails. */

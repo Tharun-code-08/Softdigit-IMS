@@ -12,7 +12,7 @@ import { Panel } from '@/features/crm/components/bits';
 import { useChangeSetup, useSetup, useShopPeople } from '@/features/crm/hooks';
 import { AutomationsEditor } from '@/features/crm/setup/automations';
 import { PARTS, changedParts, draftOf, draftProblem } from '@/features/crm/setup/draft';
-import { BoxesEditor, FieldsEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
+import { BoxesEditor, FieldsEditor, LoyaltyEditor, QuestionsEditor, RulesEditor, ScoringEditor, SourcesEditor, StatusesEditor } from '@/features/crm/setup/parts';
 import type { Setup, SetupPart } from '@/features/crm/types';
 import { count } from '@/features/crm/words';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
@@ -73,13 +73,15 @@ function SettingsForm({ setup, onStartAgain }: { setup: Setup; onStartAgain: () 
     dashboardBoxes: <BoxesEditor value={draft.dashboardBoxes} onChange={(dashboardBoxes) => setDraft((now) => ({ ...now, dashboardBoxes }))} />,
     customerMoney: <span className="flex items-center gap-2"><Switch id="crm-customer-money" checked={draft.customerMoney} onCheckedChange={(customerMoney) => setDraft((now) => ({ ...now, customerMoney }))} /><Label htmlFor="crm-customer-money">Show invoices, payments and the balance</Label></span>,
     cleanup: <div className="flex flex-wrap items-center gap-2 text-sm"><span>Closed leads that never bought</span><ChoiceSelect aria-label="Cleaning up" className="w-44" value={draft.cleanup.closedLeadMonths ? String(draft.cleanup.closedLeadMonths) : ''} emptyLabel="stay" onValueChange={(months) => setDraft((now) => ({ ...now, cleanup: { closedLeadMonths: months ? Number(months) : null } }))} options={[...new Set([6, 12, 24, 36, 60, ...(draft.cleanup.closedLeadMonths ? [draft.cleanup.closedLeadMonths] : [])])].sort((a, b) => a - b).map((months) => ({ value: String(months), label: `go after ${months} months` }))} /></div>,
+    loyalty: <LoyaltyEditor value={draft.loyalty} onChange={(loyalty) => setDraft((now) => ({ ...now, loyalty }))} />,
+    visits: <div className="flex flex-wrap items-center gap-2 text-sm"><span>The place of a visit</span><ChoiceSelect aria-label="The place of a visit" className="w-44" value={String(draft.visits.keepPlaceDays)} onValueChange={(days) => setDraft((now) => ({ ...now, visits: { keepPlaceDays: Number(days) } }))} options={[...new Set([7, 30, 60, 90, 180, 365, draft.visits.keepPlaceDays])].sort((a, b) => a - b).map((days) => ({ value: String(days), label: `is kept for ${days} days` }))} /></div>,
     scoring: <ScoringEditor value={draft.scoring} onChange={(scoring) => setDraft((now) => ({ ...now, scoring }))} />,
     automations: <AutomationsEditor value={draft.automations} setup={setup.document} onChange={(automations) => setDraft((now) => ({ ...now, automations }))} />,
   };
 
   return (
     <div className="space-y-4">
-      {PARTS.filter(({ part }) => setup.mayChange.includes(part) && (part !== 'scoring' || setup.document.features.aiScore) && (part !== 'dashboardBoxes' || setup.document.features.dashboard) && (part !== 'automations' || setup.document.features.automations)).map(({ part, title, hint }) => (
+      {PARTS.filter(({ part }) => setup.mayChange.includes(part) && (part !== 'scoring' || setup.document.features.aiScore) && (part !== 'dashboardBoxes' || setup.document.features.dashboard) && (part !== 'automations' || setup.document.features.automations) && (part !== 'loyalty' || setup.document.features.loyalty) && (part !== 'visits' || setup.document.features.visits)).map(({ part, title, hint }) => (
         <Panel key={part} title={title}><p className="mb-4 -mt-2 text-sm text-muted-foreground">{hint}</p>{editors[part]}</Panel>
       ))}
       {access.owner ? <Suspense fallback={null}><Erasures /></Suspense> : null}

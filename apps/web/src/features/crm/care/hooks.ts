@@ -4,7 +4,7 @@ import { apiData } from '@/lib/api-data';
 import { useCrmKey } from '../hooks';
 import type { Named } from '../types';
 
-export type CareKind = 'WARRANTY' | 'RENEWAL' | 'SERVICE' | 'REPEAT' | 'FEEDBACK';
+export type CareKind = 'WARRANTY' | 'RENEWAL' | 'SERVICE' | 'REPEAT' | 'FEEDBACK' | 'BIRTHDAY';
 export type CareCustomer = { id: string; name: string; phone: string | null };
 export type CareRule = { id: string; name: string; shopId: string; kind: CareKind; category: string; days: number; active: boolean; stopReason: string | null; template: { id: string; title: string } | null };
 export type CareRuleInput = { id?: string; name: string; shopId: string; kind: CareKind; category: string; days: number; templateId: string | null; active: boolean };

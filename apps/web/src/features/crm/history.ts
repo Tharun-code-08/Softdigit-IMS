@@ -14,6 +14,9 @@ export const QUOTED: Record<string, (number: string) => string> = {
   EXPIRED: (number) => `Quotation ${number} ran out`,
 };
 
+/** What happened to a meeting. */
+export const MEETING_NEWS: Record<string, string> = { PLANNED: 'Meeting planned', BOOKED: 'The customer booked a meeting', MOVED: 'Meeting moved', HELD: 'Meeting took place', NO_SHOW: 'Nobody came to the meeting', CANCELLED: 'Meeting cancelled' };
+
 export type HistoryItem = {
   id: string;
   icon: 'call' | 'note' | 'follow-up' | 'person' | 'added' | 'status' | 'customer' | 'quotation' | 'change';
@@ -86,6 +89,8 @@ function ofEvent(one: LeadEvent, setup: Setup | undefined): Pick<HistoryItem, 'i
     }
     case 'CONVERTED': return { icon: 'customer', title: 'Made a customer', text: [text(data.customer), text(data.code) && `(${text(data.code)})`].filter(Boolean).join(' ') };
     case 'QUOTATION': return { icon: 'quotation', title: QUOTED[text(data.state)]?.(text(data.number)) ?? `Quotation ${text(data.number)}`, text: '' };
+    case 'MEETING': return { icon: 'person', title: `${MEETING_NEWS[text(data.what)] ?? 'Meeting'}: ${text(data.title)}`, text: [text(data.at) && whenText(text(data.at)), text(data.outcome)].filter(Boolean).join('. ') };
+    case 'VISIT': return { icon: 'person', title: data.met ? 'Visited them' : 'Visited, and met nobody', text: text(data.outcome) };
     case 'EMAIL': return { icon: 'note', title: 'Email sent', text: text(data.subject) };
     case 'DELETED': return { icon: 'change', title: 'Moved to the Bin', text: one.rule ?? '' };
     case 'RESTORED': return { icon: 'change', title: 'Restored from the Bin', text: one.rule ?? '' };

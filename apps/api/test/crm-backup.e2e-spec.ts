@@ -120,12 +120,23 @@ describe('the CRM in a workspace backup (e2e)', () => {
 
     // Nothing can be booked or is sent from the copy, and where somebody was is not in the file.
     const meetings = await read(() => crm.prisma.crmMeeting.findMany({ where: { companyId: target }, include: { people: true, bookingPage: true } }));
-    expect(meetings).toMatchObject([{ title: 'Look at chairs', leadId: chairs.id, hostId: crm.owner.user.id, bookingPage: { active: false, hostIds: [crm.owner.user.id] }, people: [{ contactId: chairs.contactId, invite: 'SENT', invitedAt: null }] }]);
-    expect(await read(() => crm.prisma.crmVisit.findMany({ where: { companyId: target }, include: { places: true } }))).toMatchObject([{ contactId: chairs.contactId, places: [] }]);
+    expect(meetings).toMatchObject([{ title: 'Look at chairs', leadId: chairs.id, hostId: null, bookingPage: { active: false, hostIds: [] }, people: [{ contactId: chairs.contactId, invite: 'SENT', invitedAt: null }] }]);
+    expect(meetings[0]!.bookingPage!.publicKey).not.toBe('old-address');
     expect(chairs.contact).toMatchObject({ birthDay: 5, birthMonth: 12, birthYear: null });
 
     // The company it came from is as it was.
     expect((await crm.call(priya.token, 'get', `/crm/leads/${first.id}`, 200)).owner.name).toBe('Priya');
+  });
+
+  it('brings back whose meetings and visits they were, for people who work in the copy', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const payload = await throughFile();
+    const target = await makeEmpty();
+    const { roleId } = await crm.prisma.companyMembership.findFirstOrThrow({ where: { companyId: crm.owner.companyId, userId: crm.owner.user.id } });
+    await as(target, () => crm.prisma.companyMembership.create({ data: { companyId: target, userId: crm.owner.user.id, roleId, status: 'ACTIVE' } }));
+    await as(target, () => backups.applyTenantReplace(target, renumbered(payload), crm.owner.user.id));
+    expect(await as(target, () => crm.prisma.crmMeeting.findFirstOrThrow({ where: { companyId: target }, include: { bookingPage: true } }))).toMatchObject({ hostId: crm.owner.user.id, bookingPage: { hostIds: [crm.owner.user.id], active: false } });
+    expect(await as(target, () => crm.prisma.crmVisit.findMany({ where: { companyId: target }, include: { places: true } }))).toMatchObject([{ userId: crm.owner.user.id, checkedInAt: expect.any(Date), places: [] }]);
   });
 
   it('more than 5,000 leads do not stop the backup of the shop', async () => {

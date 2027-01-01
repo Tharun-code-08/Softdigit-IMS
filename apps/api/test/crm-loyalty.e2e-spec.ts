@@ -25,7 +25,7 @@ describe('CRM points and birthdays (e2e)', () => {
   const as = <T>(companyId: string, work: () => Promise<T>) => TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
   const db = <T>(work: () => Promise<T>) => as(crm.owner.companyId, work);
   const call = (who: string, method: 'get' | 'post' | 'put' | 'patch' | 'delete', path: string, status = 200, body?: Json) => crm.call(who, method, `/crm${path}`, status, body);
-  const customer = async (customerName = 'Buyer') => (await crm.call(crm.owner.token, 'post', '/customers', 201, { customerName, shopId: crm.shopA, phone: `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}` })).id as string;
+  const customer = async (name = 'Buyer') => (await crm.call(crm.owner.token, 'post', '/customers', 201, { customerName: `${name} ${randomUUID().slice(0, 6)}`, shopId: crm.shopA, phone: `9${String(Math.floor(Math.random() * 1e9)).padStart(9, '0')}` })).id as string;
   const invoice = (customerId: string, totalValue: number, more: Json = {}) => db(() => crm.prisma.invoiceHeader.create({ data: { invoiceNumber: `L-${randomUUID().slice(0, 12)}`, invoiceDate: dayFrom(-1), customerId, shopId: crm.shopA, status: 'ISSUED', currency: 'INR', totalValue, ...more } as never }));
   const points = (customerId: string, who = crm.owner.token, status = 200) => call(who, 'get', `/loyalty/customers/${customerId}`, status);
   const sweep = () => app.get(LoyaltyService, { strict: false }).sweep();

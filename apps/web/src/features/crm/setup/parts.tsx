@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Notice } from '../components/bits';
 import { REPORT_NAMES, reportName } from '../reports/names';
-import type { AiSignal, FieldType, Named, ReportKey, Scoring, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
+import type { AiSignal, FieldType, LoyaltyRule, Named, ReportKey, Scoring, SetupField, SetupQuestion, SetupRule, SetupSource, SetupStatus } from '../types';
 import { AI_SIGNALS } from '../words';
 import { MOST_FIELDS, moved, newKey, wordsOf } from './draft';
 
@@ -183,6 +183,34 @@ export function RulesEditor({ value, onChange, shops, people }: Editor<SetupRule
       <p className="mt-3 text-sm text-muted-foreground">Nothing fits: the lead waits under Unassigned, where the managers see it.</p>
       <Button type="button" variant="outline" className="mt-3" onClick={() => { onChange([...value, { shopIds: [], cities: [], productGroups: [], userIds: [] }]); setIds([...ids, next]); setNext(next + 1); }}><Plus aria-hidden="true" /> Add a rule</Button>
     </>
+  );
+}
+
+const ENDS = [6, 12, 18, 24, 36];
+/** What a customer gets points for. */
+export function LoyaltyEditor({ value, onChange }: Editor<LoyaltyRule>) {
+  const id = useId();
+  const number = (key: 'pointsPer100' | 'referralPoints', label: string) => (
+    <div className="flex items-center justify-between gap-3">
+      <label htmlFor={`${id}-${key}`}>{label}</label>
+      {/* An emptied box is not a zero: it stays empty, and the save says so. */}
+      <Input id={`${id}-${key}`} type="number" inputMode="numeric" min={0} className="w-24 shrink-0" value={Number.isNaN(value[key]) ? '' : value[key]} onChange={(e) => onChange({ ...value, [key]: e.target.value.trim() === '' ? Number.NaN : Number(e.target.value) })} />
+    </div>
+  );
+  return (
+    <div className="grid max-w-xl gap-2 text-sm">
+      {number('pointsPer100', 'Points for each 100 of a sale')}
+      {number('referralPoints', 'Points for a customer who sent somebody, once that person buys')}
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={`${id}-from`}>Sales count from</label>
+        <Input id={`${id}-from`} type="date" className="w-44 shrink-0" value={value.startsOn ?? ''} onChange={(e) => onChange({ ...value, startsOn: e.target.value || null })} />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <span>Points end</span>
+        <ChoiceSelect aria-label="Points end" className="w-44" value={value.expiryMonths ? String(value.expiryMonths) : ''} emptyLabel="never" onValueChange={(months) => onChange({ ...value, expiryMonths: months ? Number(months) : null })} options={[...new Set([...ENDS, ...(value.expiryMonths ? [value.expiryMonths] : [])])].sort((a, b) => a - b).map((months) => ({ value: String(months), label: `after ${months} months` }))} />
+      </div>
+      <p className="text-muted-foreground">A change counts for new sales. Points that customers have already stay as they were counted.</p>
+    </div>
   );
 }
 

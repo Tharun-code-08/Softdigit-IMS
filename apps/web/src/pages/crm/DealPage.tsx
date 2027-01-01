@@ -15,13 +15,14 @@ import { DealForm, type DealValues } from '@/features/crm/deals/DealForm';
 import { money } from '@/features/crm/deals/DealList';
 import { DEAL_ROLE, DealPeople } from '@/features/crm/deals/DealPeople';
 import { DealQuotations } from '@/features/crm/deals/DealQuotations';
+import { MeetingsCard } from '@/features/crm/meetings/Meetings';
 import { TasksCard } from '@/features/crm/tasks/Tasks';
 import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
 import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
 import { plainDayText, whenText } from '@/features/crm/when';
 import { DeleteDeal } from '@/features/crm/many/DeleteOne';
-import { QUOTED, valueText } from '@/features/crm/history';
+import { MEETING_NEWS, QUOTED, valueText } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
 
@@ -109,6 +110,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
             )}
           </Panel>
           <DealQuotations deal={deal} setup={setup} />
+          {setup?.document.features.meetings ? <MeetingsCard of={{ dealId: deal.id }} shopId={deal.shop.id} /> : null}
           <TasksCard of={{ dealId: deal.id }} shopId={deal.shop.id} />
         </div>
         <div className="min-w-0 space-y-4">
@@ -151,6 +153,7 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   if (event.type === 'QUOTATION') return quoted(event, actor);
   if (event.type === 'DELETED') return `${actor} moved it to the Bin`;
   if (event.type === 'RESTORED') return event.data.why ? `It came back from the Bin: ${event.data.why}` : `${actor} restored it from the Bin`;
+  if (event.type === 'MEETING') return [`${MEETING_NEWS[event.data.what ?? ''] ?? 'Meeting'}: ${event.data.title ?? ''}${event.data.at ? `, ${whenText(event.data.at)}` : ''}`, event.data.outcome].filter(Boolean).join('. ');
   if (event.type === 'APPROVAL') {
     return event.data.state === 'asked'
       ? `${actor} asked ${event.data.approver} to approve moving it to ${event.data.to}`
