@@ -12,6 +12,7 @@ import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { useSetup } from '@/features/crm/hooks';
 import { exportReport, useReport, useReportList, type Period } from '@/features/crm/reports/hooks';
 import { HowCounted, ReportTable } from '@/features/crm/reports/ReportTable';
+import type { Dataset } from '@/features/crm/builder/types';
 import type { ReportInfo } from '@/features/crm/types';
 
 const Insights = lazy(() => import('@/features/crm/insights/Insights'));
@@ -42,6 +43,7 @@ export function CrmReportsPage() {
   const views = [...(fixed ? [{ value: 'sales', label: 'Sales reports' }] : []), ...(builder ? [{ value: 'own', label: 'Your own reports' }] : []), ...(fixed && access.manage ? [{ value: 'targets', label: 'Targets' }] : []), ...(estimates ? [{ value: 'estimates', label: 'Estimates' }] : [])];
   const view = views.find((one) => one.value === params.get('view'))?.value ?? views[0]?.value ?? 'none';
   const own = view === 'own';
+  const datasets: Dataset[] = ['leads', ...(features?.deals ? ['deals', 'leads_deals'] as const : []), 'calls', 'tasks', ...(features?.campaigns && access.manage && access.customers ? ['campaigns'] as const : []), ...(features?.care && access.customers ? ['complaints'] as const : [])];
   const list = useReportList(view === 'sales');
   return (
     <AppLayout>
@@ -50,7 +52,7 @@ export function CrmReportsPage() {
         <Chips quiet className="mb-3" label="Kind of report" options={views} value={view}
           onChange={(value) => setParams(value === 'sales' ? {} : { view: value }, { replace: true })} />
       ) : null}
-      {own ? <OwnReports deals={features?.deals === true} mayExport={features?.export === true} /> : view === 'estimates' || view === 'targets' ? <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>{view === 'targets' ? <TargetsEditor deals={features?.deals === true} /> : <Insights />}</Suspense> : view === 'none' ? <SwitchedOff what="Reports" /> : (
+      {own ? <OwnReports datasets={datasets} mayExport={features?.export === true} /> : view === 'estimates' || view === 'targets' ? <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading…</p>}>{view === 'targets' ? <TargetsEditor deals={features?.deals === true} /> : <Insights />}</Suspense> : view === 'none' ? <SwitchedOff what="Reports" /> : (
         <QueryState query={list} what="reports" rows={6} cols={3} isEmpty={(data) => data.length === 0} empty={<p className="text-sm text-muted-foreground">No report is shared with you.</p>}>
           {(data) => <Reports list={data} mayExport={features?.export === true} />}
         </QueryState>

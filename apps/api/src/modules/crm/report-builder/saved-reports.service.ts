@@ -2,25 +2,22 @@ import { BadRequestException, ForbiddenException, HttpException, Injectable, Not
 import { AuditAction, type CrmReport, MembershipStatus, Prisma, RoleName } from '@prisma/client';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
-import { DEFAULT_TIME_ZONE, calendarDateIn, startOfDayIn, toDateOnly } from '../../../common/utils/business-date';
+import { DEFAULT_TIME_ZONE, calendarDateIn, toDateOnly } from '../../../common/utils/business-date';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { visibleDeals, visibleLeads } from '../access/crm-access';
-import { refNames } from '../leads/field-refs';
-import { LEAD_ROW, LeadsService, leadJson } from '../leads/leads.service';
+import type { CrmScope } from '../access/crm-access';
+import { LeadsService } from '../leads/leads.service';
 import { assertFeature } from '../setup/crm-features';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { type Definition, daysOf, readDefinition, type Table, tabulate, usable } from './report-definition';
-import { type Dataset, dealRecord, isHidden, leadRecord, type ReportRecord, reportFields } from './report-fields';
+import { type Dataset, isHidden, reportFields } from './report-fields';
 import { type Format, reportFile } from './report-file';
-import { LIMITS, timed } from './report-limits';
+import { LIMITS } from './report-limits';
+import { assertDataset, recordsOf } from './report-records';
 import { nextSend, type Schedule, scheduleSchema } from './report-schedule';
 import type { SaveReportDto } from './saved-reports.dto';
-
-const DAY = 86_400_000;
-const TOO_MANY = 'There are too many records for one report. Choose fewer days.';
 
 /**
  * Reports a company builds for itself (#1097). A report is only a description; every run of it is worked out with the
@@ -53,8 +50,8 @@ export class SavedReportsService {
   }
 
   async fields(user: RequestUser, dataset: Dataset) {
-    const { setup, hidden } = await this.open(user);
-    this.assertDataset(setup, dataset);
+    const { scope, setup, hidden } = await this.open(user);
+    assertDataset(user, scope, setup, dataset);
     return reportFields(setup, dataset, hidden);
   }
 
@@ -69,16 +66,16 @@ export class SavedReportsService {
   }
 
   async list(user: RequestUser, dashboard = false) {
-    const { setup, hidden } = await this.open(user);
+    const { scope, setup, hidden } = await this.open(user);
     const rows = await this.prisma.crmReport.findMany({ where: { companyId: requireCompanyId(user), ...(dashboard ? { onDashboard: true } : {}) }, orderBy: [{ name: 'asc' }, { id: 'asc' }], take: LIMITS.saved });
     // One that this person cannot run is not listed, so its box does not stand on their dashboard either.
-    return rows.filter((row) => this.mayOpen(user, row) && this.runs(user, row, setup, hidden)).map((row) => this.json(user, row, hidden));
+    return rows.filter((row) => this.mayOpen(user, row) && this.runs(user, row, scope, setup, hidden)).map((row) => this.json(user, row, hidden));
   }
 
-  private runs(user: RequestUser, row: CrmReport, setup: CrmSetup, hidden: ReadonlySet<string>): boolean {
+  private runs(user: RequestUser, row: CrmReport, scope: CrmScope, setup: CrmSetup, hidden: ReadonlySet<string>): boolean {
     try {
       const definition = readDefinition(row.definition);
-      if (definition.dataset === 'deals' && !setup.features.deals) return false;
+      assertDataset(user, scope, setup, definition.dataset);
       usable(definition, reportFields(setup, definition.dataset, hidden), hidden);
       return true;
     } catch (error) {
@@ -120,7 +117,7 @@ export class SavedReportsService {
     if (dto.onDashboard !== undefined) data.onDashboard = dto.onDashboard;
     if (dto.definition !== undefined) {
       const definition = readDefinition(dto.definition);
-      this.assertDataset(setup, definition.dataset);
+      assertDataset(user, scope, setup, definition.dataset);
       // Whoever writes it may only name what they see themselves.
       usable(definition, reportFields(setup, definition.dataset, hidden), hidden);
       if (definition.columns.some((key) => !reportFields(setup, definition.dataset, hidden).some((one) => one.key === key))) throw new ForbiddenException({ code: 'FIELD_HIDDEN', message: 'Your role does not see one of these columns' });
@@ -198,10 +195,6 @@ export class SavedReportsService {
     return file;
   }
 
-  private assertDataset(setup: CrmSetup, dataset: Dataset): void {
-    if (dataset === 'deals') assertFeature(setup, 'deals');
-  }
-
   /**
    * Working out a report and making its file happen a few at a time, so that they never crowd out the rest of the
    * program. The others wait their turn, and are refused only after waiting.
@@ -234,43 +227,14 @@ export class SavedReportsService {
   /** The table of one definition, over exactly what this person may see. */
   async work(user: RequestUser, definition: Definition) {
     const { scope, setup, hidden } = await this.open(user);
-    this.assertDataset(setup, definition.dataset);
+    assertDataset(user, scope, setup, definition.dataset);
     const fields = reportFields(setup, definition.dataset, hidden);
     // Refused before anything is read.
     usable(definition, fields, hidden);
     const timeZone = (await companyTimeZone(this.prisma, scope.companyId)) ?? DEFAULT_TIME_ZONE;
     const asOf = toDateOnly(calendarDateIn(new Date(), timeZone)).toISOString().slice(0, 10);
     const days = daysOf(definition.period.range, asOf);
-    const records = definition.dataset === 'leads' ? await this.leadRecords(scope, setup, hidden, definition, days, timeZone) : await this.dealRecords(scope, setup, definition, days, timeZone);
+    const records = await recordsOf(definition.dataset, { prisma: this.prisma, scope, setup, hidden, timeZone, today: asOf, period: definition.period, days });
     return { table: tabulate(definition, records, fields, hidden, asOf), asOf, chart: definition.chart, days };
-  }
-
-  /** The chosen days, as the database can narrow them: instants of whole days for a time, dates for a date. */
-  private instants(days: { from: string; to: string }, timeZone: string) {
-    return { gte: startOfDayIn(days.from, timeZone), lt: startOfDayIn(new Date(Date.parse(days.to) + DAY).toISOString().slice(0, 10), timeZone) };
-  }
-
-  private async leadRecords(scope: Parameters<typeof visibleLeads>[0], setup: CrmSetup, hidden: ReadonlySet<string>, definition: Definition, days: { from: string; to: string } | null, timeZone: string): Promise<ReportRecord[]> {
-    const column = { added: 'createdAt', converted: 'convertedAt', follow_up: 'nextFollowUpAt', needed_by: 'neededBy' }[definition.period.field];
-    const narrowed: Prisma.CrmLeadWhereInput = days && column ? { [column]: column === 'neededBy' ? { gte: new Date(days.from), lte: new Date(days.to) } : this.instants(days, timeZone) } : {};
-    const rows = await timed(this.prisma, LIMITS.timeoutMs, (tx) => tx.crmLead.findMany({ where: { AND: [visibleLeads(scope), narrowed] }, include: LEAD_ROW, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: LIMITS.records + 1 }));
-    if (rows.length > LIMITS.records) throw new BadRequestException(TOO_MANY);
-    const refs = await refNames(this.prisma, setup, scope.companyId, rows.map((row) => leadJson(row, hidden).answers));
-    return rows.map((row) => leadRecord(setup, row, hidden, refs, timeZone));
-  }
-
-  private async dealRecords(scope: Parameters<typeof visibleDeals>[0], setup: CrmSetup, definition: Definition, days: { from: string; to: string } | null, timeZone: string): Promise<ReportRecord[]> {
-    const column = { added: 'createdAt', closed: 'closedAt', expected: 'expectedOn' }[definition.period.field];
-    const narrowed: Prisma.CrmDealWhereInput = days && column ? { [column]: column === 'expectedOn' ? { gte: new Date(days.from), lte: new Date(days.to) } : this.instants(days, timeZone) } : {};
-    const rows = await timed(this.prisma, LIMITS.timeoutMs, (tx) =>
-      tx.crmDeal.findMany({
-        where: { AND: [visibleDeals(scope), narrowed] },
-        include: { owner: { select: { name: true, email: true } }, shop: { select: { shopName: true } }, contact: { select: { name: true, organisation: { select: { name: true } } } } },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: LIMITS.records + 1,
-      }),
-    );
-    if (rows.length > LIMITS.records) throw new BadRequestException(TOO_MANY);
-    return rows.map((row) => dealRecord(setup, row, timeZone));
   }
 }

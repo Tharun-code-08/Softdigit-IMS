@@ -1,7 +1,7 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 import type { Hidden } from '../access/hidden-fields';
-import { DATASETS, isHidden, type ReportField, type ReportRecord, type Value } from './report-fields';
+import { COUNTED, DATASETS, isHidden, type ReportField, type ReportRecord, type Value } from './report-fields';
 
 /** What a saved report is: names from the fixed lists, and nothing that is run as written. */
 const name = z.string().regex(/^[a-z][a-z0-9_]{0,42}$/);
@@ -63,7 +63,11 @@ export function usable(definition: Definition, fields: ReportField[], hidden: Hi
   }
   for (const key of [definition.group, definition.across]) if (key !== null && !find(key).groups) throw new BadRequestException(`A report cannot be grouped by "${find(key).label}"`);
   if (definition.across === definition.group) throw new BadRequestException('Group by two different things');
-  if (definition.measure.how !== 'count' && (definition.measure.of === null || find(definition.measure.of).kind !== 'number')) throw new BadRequestException('Choose a figure to add up');
+  if (definition.measure.how !== 'count') {
+    const figure = definition.measure.of === null ? null : find(definition.measure.of);
+    if (figure?.kind !== 'number') throw new BadRequestException('Choose a figure to add up');
+    if (figure.adds === false) throw new BadRequestException(`"${figure.label}" is of the lead, which stands here once for each of its deals. Add it up in a report about leads`);
+  }
   return { columns: [], find };
 }
 
@@ -140,7 +144,7 @@ export function tabulate(definition: Definition, records: ReportRecord[], fields
   const groups = by(chosen, group);
   const spread = across ? [...by(chosen, across).keys()].sort((a, b) => a.localeCompare(b)) : [];
   if (groups.size > MOST_GROUPS || spread.length > MOST_ACROSS) throw new BadRequestException('There are too many different values to compare. Narrow the report first.');
-  const label = definition.measure.how === 'count' ? (definition.dataset === 'leads' ? 'Leads' : 'Deals') : `${definition.measure.how === 'sum' ? 'Total' : 'Average'} ${find(definition.measure.of!).label.toLowerCase()}`;
+  const label = definition.measure.how === 'count' ? COUNTED[definition.dataset] : `${definition.measure.how === 'sum' ? 'Total' : 'Average'} ${find(definition.measure.of!).label.toLowerCase()}`;
   const cells = (list: ReportRecord[]): Value[] => {
     if (!across) return [measured(list, definition.measure)];
     const parts = by(list, across);
