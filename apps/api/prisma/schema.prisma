@@ -2387,10 +2387,10 @@ model Product {
   brand            String?
   taxPreference    TaxPreference  @default(TAXABLE) @map("tax_preference")
   gstRate          Decimal        @default(0) @map("gst_rate") @db.Decimal(7, 4)
-  purchasePrice    Decimal        @map("purchase_price") @db.Decimal(12, 2)
-  sellingPrice     Decimal        @map("selling_price") @db.Decimal(12, 2)
+  purchasePrice    Decimal        @map("purchase_price") @db.Decimal(14, 4)
+  sellingPrice     Decimal        @map("selling_price") @db.Decimal(14, 4)
   /// Maximum retail price printed on the pack (B2.1); a selling price may not exceed it.
-  mrp              Decimal?       @db.Decimal(12, 2)
+  mrp              Decimal?       @db.Decimal(14, 4)
   imageUrl         String?        @map("image_url")
   thumbnailUrl     String?        @map("thumbnail_url")
   shelfLifeDays    Int?           @map("shelf_life_days")
@@ -2693,12 +2693,12 @@ model StockCountItem {
   id              String    @id @default(uuid()) @db.Uuid
   sessionId       String    @map("session_id") @db.Uuid
   productId       String    @map("product_id") @db.Uuid
-  countedQty      Decimal   @default(0) @map("counted_qty") @db.Decimal(12, 3)
+  countedQty      Decimal   @default(0) @map("counted_qty") @db.Decimal(14, 4)
   /// B3.7d: a serialised product's variance by serial: the serials missing (short) or found (over).
   serialNumbers   String[]  @default([]) @map("serial_numbers")
   /// The checkpoint: what the system held at the moment this line's count was saved. Posting adds
   /// only countedQty - expectedQty, so movements after the count are kept.
-  expectedQty     Decimal?  @map("expected_qty") @db.Decimal(12, 3)
+  expectedQty     Decimal?  @map("expected_qty") @db.Decimal(14, 4)
   /// Set when a quantity is saved; null means the line has not been counted and is never posted.
   countedAt       DateTime? @map("counted_at") @db.Timestamptz(6)
   /// Average cost at the checkpoint, to value the difference.
@@ -2743,8 +2743,8 @@ model StockCountRecount {
   id            String    @id @default(uuid()) @db.Uuid
   sessionId     String    @map("session_id") @db.Uuid
   productId     String    @map("product_id") @db.Uuid
-  countedQty    Decimal   @map("counted_qty") @db.Decimal(12, 3)
-  expectedQty   Decimal?  @map("expected_qty") @db.Decimal(12, 3)
+  countedQty    Decimal   @map("counted_qty") @db.Decimal(14, 4)
+  expectedQty   Decimal?  @map("expected_qty") @db.Decimal(14, 4)
   serialNumbers String[]  @default([]) @map("serial_numbers")
   countedById   String?   @map("counted_by") @db.Uuid
   countedAt     DateTime? @map("counted_at") @db.Timestamptz(6)
@@ -2765,12 +2765,12 @@ model ProductPlant {
   productId         String    @map("product_id") @db.Uuid
   shopId            String    @map("shop_id") @db.Uuid
   storageLocationId String?   @map("storage_location_id") @db.Uuid
-  openingStock      Decimal   @default(0) @map("opening_stock") @db.Decimal(12, 3)
+  openingStock      Decimal   @default(0) @map("opening_stock") @db.Decimal(14, 4)
   batchNumber       String?   @map("batch_number")
   expiryDate        DateTime? @map("expiry_date") @db.Date
-  minStockLevel     Decimal   @default(0) @map("min_stock_level") @db.Decimal(12, 3)
-  maxStockLevel     Decimal?  @map("max_stock_level") @db.Decimal(12, 3)
-  reorderQty        Decimal?  @map("reorder_qty") @db.Decimal(12, 3)
+  minStockLevel     Decimal   @default(0) @map("min_stock_level") @db.Decimal(14, 4)
+  maxStockLevel     Decimal?  @map("max_stock_level") @db.Decimal(14, 4)
+  reorderQty        Decimal?  @map("reorder_qty") @db.Decimal(14, 4)
   isActive          Boolean   @default(true) @map("is_active")
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3156,9 +3156,9 @@ model GoodsReceiptItem {
   id                String    @id @default(uuid()) @db.Uuid
   grHeaderId        String    @map("gr_header_id") @db.Uuid
   productId         String    @map("product_id") @db.Uuid
-  quantity          Decimal   @db.Decimal(12, 3)
+  quantity          Decimal   @db.Decimal(14, 4)
   uom               String
-  purchaseRate      Decimal   @map("purchase_rate") @db.Decimal(12, 2)
+  purchaseRate      Decimal   @map("purchase_rate") @db.Decimal(14, 4)
   lineValue         Decimal   @map("line_value") @db.Decimal(14, 2)
   batchNumber       String?   @map("batch_number")
   serialNumber      String?   @map("serial_number")
@@ -3170,7 +3170,7 @@ model GoodsReceiptItem {
   /// purchaseRate are then the stock unit's (24 PCS at 50), as the stock ledger keeps them; empty otherwise.
   entryUom          String?   @map("entry_uom") @db.VarChar(20)
   entryFactor       Decimal?  @map("entry_factor") @db.Decimal(14, 6)
-  entryQuantity     Decimal?  @map("entry_quantity") @db.Decimal(12, 3)
+  entryQuantity     Decimal?  @map("entry_quantity") @db.Decimal(14, 4)
   entryRate         Decimal?  @map("entry_rate") @db.Decimal(14, 4)
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3231,11 +3231,11 @@ model GoodsIssueItem {
   id                     String   @id @default(uuid()) @db.Uuid
   giHeaderId             String   @map("gi_header_id") @db.Uuid
   productId              String   @map("product_id") @db.Uuid
-  quantity               Decimal  @db.Decimal(12, 3)
+  quantity               Decimal  @db.Decimal(14, 4)
   /// B3.7d: the serials issued (serialised products, serials module).
   serialNumbers          String[] @default([]) @map("serial_numbers")
   uom                    String
-  availableStockSnapshot Decimal  @map("available_stock_snapshot") @db.Decimal(12, 3)
+  availableStockSnapshot Decimal  @map("available_stock_snapshot") @db.Decimal(14, 4)
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   createdById            String?  @map("created_by") @db.Uuid
@@ -3259,7 +3259,7 @@ model DamagedStock {
   damageDate      DateTime       @map("damage_date") @db.Date
   shopId          String         @map("shop_id") @db.Uuid
   productId       String         @map("product_id") @db.Uuid
-  damagedQuantity Decimal        @map("damaged_quantity") @db.Decimal(12, 3)
+  damagedQuantity Decimal        @map("damaged_quantity") @db.Decimal(14, 4)
   /// B3.7c: the serials written off (serialised products, serials module).
   serialNumbers   String[]       @default([]) @map("serial_numbers")
   reason          String
@@ -3355,11 +3355,11 @@ model PurchaseOrderItem {
   rfqItemId       String?  @map("rfq_item_id") @db.Uuid
   lineDescription String?  @map("line_description")
   lineCategory    String?  @map("line_category")
-  currentStock    Decimal  @map("current_stock") @db.Decimal(12, 3)
-  minStock        Decimal  @map("min_stock") @db.Decimal(12, 3)
-  suggestedQty    Decimal  @map("suggested_qty") @db.Decimal(12, 3)
-  orderQty        Decimal  @map("order_qty") @db.Decimal(12, 3)
-  rate            Decimal  @db.Decimal(12, 2)
+  currentStock    Decimal  @map("current_stock") @db.Decimal(14, 4)
+  minStock        Decimal  @map("min_stock") @db.Decimal(14, 4)
+  suggestedQty    Decimal  @map("suggested_qty") @db.Decimal(14, 4)
+  orderQty        Decimal  @map("order_qty") @db.Decimal(14, 4)
+  rate            Decimal  @db.Decimal(14, 4)
   discountAmount  Decimal  @default(0) @map("discount_amount") @db.Decimal(14, 2)
   taxRate         Decimal  @default(0) @map("tax_rate") @db.Decimal(7, 4)
   taxAmount       Decimal  @default(0) @map("tax_amount") @db.Decimal(14, 2)
@@ -3368,7 +3368,7 @@ model PurchaseOrderItem {
   /// then the stock unit's (24 at 50), as receipts are checked against them; empty otherwise.
   entryUom        String?  @map("entry_uom") @db.VarChar(20)
   entryFactor     Decimal? @map("entry_factor") @db.Decimal(14, 6)
-  entryQuantity   Decimal? @map("entry_quantity") @db.Decimal(12, 3)
+  entryQuantity   Decimal? @map("entry_quantity") @db.Decimal(14, 4)
   entryRate       Decimal? @map("entry_rate") @db.Decimal(14, 4)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3392,10 +3392,10 @@ model StockLedger {
   transactionDate DateTime        @map("transaction_date") @db.Date
   shopId          String          @map("shop_id") @db.Uuid
   productId       String          @map("product_id") @db.Uuid
-  inQty           Decimal         @default(0) @map("in_qty") @db.Decimal(12, 3)
-  outQty          Decimal         @default(0) @map("out_qty") @db.Decimal(12, 3)
-  balanceQty      Decimal         @map("balance_qty") @db.Decimal(12, 3)
-  unitRate        Decimal?        @map("unit_rate") @db.Decimal(12, 2)
+  inQty           Decimal         @default(0) @map("in_qty") @db.Decimal(14, 4)
+  outQty          Decimal         @default(0) @map("out_qty") @db.Decimal(14, 4)
+  balanceQty      Decimal         @map("balance_qty") @db.Decimal(14, 4)
+  unitRate        Decimal?        @map("unit_rate") @db.Decimal(14, 4)
   value           Decimal?        @db.Decimal(14, 2)
   remarks         String?
   idempotencyKey  String?         @unique @map("idempotency_key")
@@ -3432,13 +3432,13 @@ model StockSummary {
   id             String   @id @default(uuid()) @db.Uuid
   shopId         String   @map("shop_id") @db.Uuid
   productId      String   @map("product_id") @db.Uuid
-  currentStock   Decimal  @map("current_stock") @db.Decimal(12, 3)
+  currentStock   Decimal  @map("current_stock") @db.Decimal(14, 4)
   avgCost        Decimal  @default(0) @map("avg_cost") @db.Decimal(14, 4)
   /// Book value of the stock on hand: running sum of stock_ledger.value, kept by the ledger trigger.
   stockValue     Decimal  @default(0) @map("stock_value") @db.Decimal(16, 2)
   /// B3.5a: open reservations for confirmed sales orders (dispatch module). An outflow may not take current_stock
   /// below it (the ledger trigger refuses); kept with stock_reservations under the (shop, product) advisory lock.
-  reservedQty    Decimal  @default(0) @map("reserved_qty") @db.Decimal(12, 3)
+  reservedQty    Decimal  @default(0) @map("reserved_qty") @db.Decimal(14, 4)
   lastMovementAt DateTime @map("last_movement_at") @db.Timestamptz(6)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -3460,8 +3460,8 @@ model CostLayer {
   productId    String   @map("product_id") @db.Uuid
   grId         String?  @map("gr_id") @db.Uuid
   ledgerId     String?  @map("ledger_id") @db.Uuid
-  qtyRemaining Decimal  @map("qty_remaining") @db.Decimal(12, 3)
-  qtyOriginal  Decimal  @map("qty_original") @db.Decimal(12, 3)
+  qtyRemaining Decimal  @map("qty_remaining") @db.Decimal(14, 4)
+  qtyOriginal  Decimal  @map("qty_original") @db.Decimal(14, 4)
   unitCost     Decimal  @map("unit_cost") @db.Decimal(14, 4)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
@@ -4271,9 +4271,9 @@ model SalesQuotationItem {
   id            String   @id @default(uuid()) @db.Uuid
   quoteHeaderId String   @map("quote_header_id") @db.Uuid
   productId     String   @map("product_id") @db.Uuid
-  quantity      Decimal  @db.Decimal(12, 3)
+  quantity      Decimal  @db.Decimal(14, 4)
   uom           String
-  unitPrice     Decimal  @map("unit_price") @db.Decimal(12, 2)
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(14, 4)
   lineValue     Decimal  @map("line_value") @db.Decimal(14, 2)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -4282,7 +4282,7 @@ model SalesQuotationItem {
 
   /// B2.1c pricing: the rate the price lists and rules suggested (null without the pricing module),
   /// the list and rules behind it, whether the rate was changed by hand, and a free line from a rule.
-  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(12, 2)
+  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(14, 4)
   priceListId    String?  @map("price_list_id") @db.Uuid
   pricingRuleIds String[] @default([]) @map("pricing_rule_ids") @db.Uuid
   rateManual     Boolean  @default(false) @map("rate_manual")
@@ -4291,7 +4291,7 @@ model SalesQuotationItem {
   /// unitPrice are then the stock unit's (24 PCS at 50); lineValue is the line's as entered. Empty otherwise.
   entryUom       String?  @map("entry_uom") @db.VarChar(20)
   entryFactor    Decimal? @map("entry_factor") @db.Decimal(14, 6)
-  entryQuantity  Decimal? @map("entry_quantity") @db.Decimal(12, 3)
+  entryQuantity  Decimal? @map("entry_quantity") @db.Decimal(14, 4)
   entryRate      Decimal? @map("entry_rate") @db.Decimal(14, 4)
 
   header    SalesQuotationHeader @relation(fields: [quoteHeaderId], references: [id], onDelete: Cascade)
@@ -4370,15 +4370,15 @@ model SalesOrderItem {
   /// Position on the order (1, 2, ???????), as entered; null only on lines from before it was kept.
   lineNo         Int?     @map("line_no")
   productId      String   @map("product_id") @db.Uuid
-  quantity       Decimal  @db.Decimal(12, 3)
+  quantity       Decimal  @db.Decimal(14, 4)
   /// What the line sold: the product's own name, or (a till's service line) the text typed at the
   /// counter — a guest house menu item's name — so the sales pages show what was actually billed.
   description    String?  @map("description")
   /// B3.7b: the serials this line shipped (serialised products, serials module).
   serialNumbers  String[] @default([]) @map("serial_numbers")
-  shippedQty     Decimal  @default(0) @map("shipped_qty") @db.Decimal(12, 3)
+  shippedQty     Decimal  @default(0) @map("shipped_qty") @db.Decimal(14, 4)
   uom            String
-  unitPrice      Decimal  @map("unit_price") @db.Decimal(12, 2)
+  unitPrice      Decimal  @map("unit_price") @db.Decimal(14, 4)
   discountAmount Decimal  @default(0) @map("discount_amount") @db.Decimal(14, 2)
   cgstRate       Decimal  @default(0) @map("cgst_rate") @db.Decimal(7, 4)
   sgstRate       Decimal  @default(0) @map("sgst_rate") @db.Decimal(7, 4)
@@ -4397,7 +4397,7 @@ model SalesOrderItem {
 
   /// B2.1c pricing: the rate the price lists and rules suggested (null without the pricing module),
   /// the list and rules behind it, whether the rate was changed by hand, and a free line from a rule.
-  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(12, 2)
+  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(14, 4)
   priceListId    String?  @map("price_list_id") @db.Uuid
   pricingRuleIds String[] @default([]) @map("pricing_rule_ids") @db.Uuid
   rateManual     Boolean  @default(false) @map("rate_manual")
@@ -4406,7 +4406,7 @@ model SalesOrderItem {
   /// unitPrice are then the stock unit's (24 PCS at 50); the amounts are the line's as entered. Empty otherwise.
   entryUom       String?  @map("entry_uom") @db.VarChar(20)
   entryFactor    Decimal? @map("entry_factor") @db.Decimal(14, 6)
-  entryQuantity  Decimal? @map("entry_quantity") @db.Decimal(12, 3)
+  entryQuantity  Decimal? @map("entry_quantity") @db.Decimal(14, 4)
   entryRate      Decimal? @map("entry_rate") @db.Decimal(14, 4)
 
   header    SalesOrderHeader @relation(fields: [soHeaderId], references: [id], onDelete: Cascade)
@@ -4549,9 +4549,9 @@ model InvoiceItem {
   productId        String?   @map("product_id") @db.Uuid
   description      String
   hsnCode          String?   @map("hsn_code")
-  quantity         Decimal   @db.Decimal(12, 3)
+  quantity         Decimal   @db.Decimal(14, 4)
   uom              String
-  unitPrice        Decimal   @map("unit_price") @db.Decimal(12, 2)
+  unitPrice        Decimal   @map("unit_price") @db.Decimal(14, 4)
   discountAmount   Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)
   /// Combined GST % (e.g. 18).
   gstRate          Decimal   @default(0) @map("gst_rate") @db.Decimal(7, 4)
@@ -4571,7 +4571,7 @@ model InvoiceItem {
 
   /// B2.1c pricing: the rate the price lists and rules suggested (null without the pricing module),
   /// the list and rules behind it, whether the rate was changed by hand, and a free line from a rule.
-  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(12, 2)
+  suggestedRate  Decimal? @map("suggested_rate") @db.Decimal(14, 4)
   priceListId    String?  @map("price_list_id") @db.Uuid
   pricingRuleIds String[] @default([]) @map("pricing_rule_ids") @db.Uuid
   rateManual     Boolean  @default(false) @map("rate_manual")
@@ -4580,7 +4580,7 @@ model InvoiceItem {
   /// unitPrice are then the stock unit's (24 PCS at 50); the amounts are the line's as entered. Empty otherwise.
   entryUom       String?  @map("entry_uom") @db.VarChar(20)
   entryFactor    Decimal? @map("entry_factor") @db.Decimal(14, 6)
-  entryQuantity  Decimal? @map("entry_quantity") @db.Decimal(12, 3)
+  entryQuantity  Decimal? @map("entry_quantity") @db.Decimal(14, 4)
   entryRate      Decimal? @map("entry_rate") @db.Decimal(14, 4)
 
   invoice   InvoiceHeader @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
@@ -5087,12 +5087,12 @@ model CustomerReturnItem {
   id            String          @id @default(uuid()) @db.Uuid
   returnId      String          @map("return_id") @db.Uuid
   productId     String          @map("product_id") @db.Uuid
-  quantity      Decimal         @db.Decimal(12, 3)
+  quantity      Decimal         @db.Decimal(14, 4)
   /// B3.7c: the serials returned (serialised products, serials module).
   serialNumbers String[]        @default([]) @map("serial_numbers")
   uom           String
   /// Pre-tax price per unit (at most the net price the unit was sold at).
-  unitPrice     Decimal         @map("unit_price") @db.Decimal(12, 2)
+  unitPrice     Decimal         @map("unit_price") @db.Decimal(14, 4)
   /// GST rates copied from the sale line being returned (0 for a return with no sale).
   cgstRate      Decimal         @default(0) @map("cgst_rate") @db.Decimal(7, 4)
   sgstRate      Decimal         @default(0) @map("sgst_rate") @db.Decimal(7, 4)
@@ -5109,7 +5109,7 @@ model CustomerReturnItem {
   /// The line of the bill it returns, from 1; empty without a bill, and on older returns.
   billLineNo      Int?           @map("bill_line_no")
   /// How much went back into stock when it was posted; empty on older returns, which put back all of it.
-  stockedQuantity Decimal?       @map("stocked_quantity") @db.Decimal(12, 3)
+  stockedQuantity Decimal?       @map("stocked_quantity") @db.Decimal(14, 4)
 
   header  CustomerReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
   product Product        @relation(fields: [productId], references: [id])
@@ -5217,13 +5217,13 @@ model SupplierReturnItem {
   returnId           String                    @map("return_id") @db.Uuid
   goodsReceiptItemId String?                   @map("goods_receipt_item_id") @db.Uuid
   productId          String                    @map("product_id") @db.Uuid
-  quantity           Decimal                   @db.Decimal(12, 3)
+  quantity           Decimal                   @db.Decimal(14, 4)
   /// B3.7c: the serials sent back (serialised products, serials module).
   serialNumbers      String[]                  @default([]) @map("serial_numbers")
-  grnQuantity        Decimal?                  @map("grn_quantity") @db.Decimal(12, 3)
+  grnQuantity        Decimal?                  @map("grn_quantity") @db.Decimal(14, 4)
   uom                String
   /// The supplier's price: the bill's for the receipt line, else the receipt's.
-  unitCost           Decimal                   @map("unit_cost") @db.Decimal(12, 2)
+  unitCost           Decimal                   @map("unit_cost") @db.Decimal(14, 4)
   /// Before GST.
   lineValue          Decimal                   @map("line_value") @db.Decimal(14, 2)
   /// The GST the bill charged on it (combined %), and its amounts on the line value.
@@ -5325,7 +5325,7 @@ model CreditNoteItem {
   productId      String? @map("product_id") @db.Uuid
   description    String
   hsnCode        String? @map("hsn_code")
-  quantity       Decimal @db.Decimal(12, 3)
+  quantity       Decimal @db.Decimal(14, 4)
   uom            String  @default("NOS")
   unitPrice      Decimal @map("unit_price") @db.Decimal(14, 2)
   discountAmount Decimal @default(0) @map("discount_amount") @db.Decimal(14, 2)
@@ -5472,9 +5472,9 @@ model SupplierBillItem {
   /// The account a line without stock is charged to (an expense or asset account).
   accountId        String?   @map("account_id") @db.Uuid
   hsnCode          String?   @map("hsn_code")
-  quantity         Decimal   @db.Decimal(12, 3)
+  quantity         Decimal   @db.Decimal(14, 4)
   uom              String
-  unitCost         Decimal   @map("unit_cost") @db.Decimal(12, 2)
+  unitCost         Decimal   @map("unit_cost") @db.Decimal(14, 4)
   /// Combined GST % (CGST + SGST, or IGST).
   gstRate          Decimal   @default(0) @map("gst_rate") @db.Decimal(5, 2)
   taxableValue     Decimal   @default(0) @map("taxable_value") @db.Decimal(14, 2)
@@ -5594,7 +5594,7 @@ model StockTransferItem {
   id            String   @id @default(uuid()) @db.Uuid
   transferId    String   @map("transfer_id") @db.Uuid
   productId     String   @map("product_id") @db.Uuid
-  quantity      Decimal  @db.Decimal(12, 3)
+  quantity      Decimal  @db.Decimal(14, 4)
   /// B3.7d: the serials moved (serialised products, serials module).
   serialNumbers String[] @default([]) @map("serial_numbers")
   uom           String
@@ -5614,8 +5614,8 @@ model InventoryLot {
   productId         String             @map("product_id") @db.Uuid
   lotNumber         String             @map("lot_number")
   expiryDate        DateTime?          @map("expiry_date") @db.Date
-  qtyReceived       Decimal            @default(0) @map("qty_received") @db.Decimal(12, 3)
-  qtyOnHand         Decimal            @default(0) @map("qty_on_hand") @db.Decimal(12, 3)
+  qtyReceived       Decimal            @default(0) @map("qty_received") @db.Decimal(14, 4)
+  qtyOnHand         Decimal            @default(0) @map("qty_on_hand") @db.Decimal(14, 4)
   unitCost          Decimal?           @map("unit_cost") @db.Decimal(14, 4)
   status            InventoryLotStatus @default(ACTIVE)
   storageLocationId String?            @map("storage_location_id") @db.Uuid
@@ -5646,7 +5646,7 @@ model GoodsIssueItemLot {
   id       String  @id @default(uuid()) @db.Uuid
   giItemId String  @map("gi_item_id") @db.Uuid
   lotId    String  @map("lot_id") @db.Uuid
-  quantity Decimal @db.Decimal(12, 3)
+  quantity Decimal @db.Decimal(14, 4)
 
   item GoodsIssueItem @relation(fields: [giItemId], references: [id], onDelete: Cascade)
   lot  InventoryLot   @relation(fields: [lotId], references: [id])
@@ -5689,7 +5689,7 @@ model GoodsIssueReturnItem {
   giItemId  String   @map("gi_item_id") @db.Uuid
   productId String   @map("product_id") @db.Uuid
   /// In the product's stock unit (the unit the issue line is in).
-  quantity  Decimal  @db.Decimal(12, 3)
+  quantity  Decimal  @db.Decimal(14, 4)
   uom       String
   /// GOOD or OPENED stay in stock; DAMAGED or EXPIRED come back and are written off to damaged stock.
   condition String
@@ -5709,7 +5709,7 @@ model StockTransferItemLot {
   id             String  @id @default(uuid()) @db.Uuid
   transferItemId String  @map("transfer_item_id") @db.Uuid
   lotId          String  @map("lot_id") @db.Uuid
-  quantity       Decimal @db.Decimal(12, 3)
+  quantity       Decimal @db.Decimal(14, 4)
 
   item StockTransferItem @relation(fields: [transferItemId], references: [id], onDelete: Cascade)
   lot  InventoryLot      @relation(fields: [lotId], references: [id])
@@ -15795,9 +15795,9 @@ model MaterialRequestItem {
   requestId       String          @map("request_id") @db.Uuid
   productId       String          @map("product_id") @db.Uuid
   /// In the product's stock unit.
-  quantity        Decimal         @db.Decimal(15, 3)
+  quantity        Decimal         @db.Decimal(16, 4)
   /// How much has been ordered or transferred against it (B3.3c).
-  orderedQuantity Decimal         @default(0) @map("ordered_quantity") @db.Decimal(15, 3)
+  orderedQuantity Decimal         @default(0) @map("ordered_quantity") @db.Decimal(16, 4)
   notes           String?
   company         Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   request         MaterialRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
@@ -15920,9 +15920,9 @@ model StockReservation {
   salesOrderId     String                 @map("sales_order_id") @db.Uuid
   salesOrderItemId String                 @unique @map("sales_order_item_id") @db.Uuid
   /// Still held, in the stock unit.
-  quantity         Decimal                @db.Decimal(12, 3)
+  quantity         Decimal                @db.Decimal(14, 4)
   /// What was reserved at first.
-  reservedQuantity Decimal                @map("reserved_quantity") @db.Decimal(12, 3)
+  reservedQuantity Decimal                @map("reserved_quantity") @db.Decimal(14, 4)
   status           StockReservationStatus @default(OPEN)
   releasedAt       DateTime?              @map("released_at") @db.Timestamptz(6)
   /// FULFILLED, CANCELLED, CLOSED or EXPIRED.
@@ -15993,7 +15993,7 @@ model DeliveryNoteItem {
   salesOrderItemId String         @map("sales_order_item_id") @db.Uuid
   productId        String         @map("product_id") @db.Uuid
   /// In the stock unit.
-  quantity         Decimal        @db.Decimal(12, 3)
+  quantity         Decimal        @db.Decimal(14, 4)
   uom              String
   /// B3.7b: the serials this line delivers (serialised products, serials module).
   serialNumbers    String[]       @default([]) @map("serial_numbers")
@@ -16640,8 +16640,8 @@ model ProductPriceUpdate {
   shopId      String   @map("shop_id") @db.Uuid
   productId   String   @map("product_id") @db.Uuid
   poHeaderId  String   @map("po_header_id") @db.Uuid
-  oldPrice    Decimal  @map("old_price") @db.Decimal(12, 2)
-  newPrice    Decimal  @map("new_price") @db.Decimal(12, 2)
+  oldPrice    Decimal  @map("old_price") @db.Decimal(14, 4)
+  newPrice    Decimal  @map("new_price") @db.Decimal(14, 4)
   /// The company's own calendar day the order was confirmed.
   changedOn   DateTime @map("changed_on") @db.Date
   createdById String?  @map("created_by_id") @db.Uuid

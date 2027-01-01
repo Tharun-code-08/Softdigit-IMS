@@ -181,7 +181,8 @@ export function computeSalesOrderLineTotals(
 
   return {
     quantity,
-    unitPrice: roundMoney(unitPrice),
+    // A price typed to four decimals (Guest house template) is kept; elsewhere the database keeps two. Anything longer is worked out, not typed.
+    unitPrice: unitPrice.decimalPlaces() <= 4 ? unitPrice : roundMoney(unitPrice),
     discountAmount: roundMoney(discount),
     cgstRate: new Prisma.Decimal(cgstPercent),
     sgstRate: new Prisma.Decimal(sgstPercent),

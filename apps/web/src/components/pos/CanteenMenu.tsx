@@ -4,9 +4,10 @@ import { Input } from '@/components/ui/input';
 import { Plus, Trash2 } from '@/components/ui/icons';
 import { usePosMenu } from '@/hooks/use-pos-menu';
 import { menuItemProblem, menuLineName, type MenuItem } from '@/lib/canteen-menu';
+import { rateText } from '@/lib/format-money';
 
-const money = (value: number) => `₹${value.toFixed(2)}`;
-const roundPrice = (typed: string) => Math.round(Number(typed) * 100) / 100;
+const money = (value: number) => `₹${rateText(value)}`;
+const roundPrice = (typed: string) => Math.round(Number(typed) * 10_000) / 10_000;
 
 /**
  * The till's canteen menu: tap an item to add it to the cart. "Add item" puts a new one on the menu; "Edit menu"
@@ -51,7 +52,7 @@ function BranchMenu({ companyId, shopId, canEdit, search, onPick, counts }: Cant
   };
 
   const changePrice = (item: MenuItem, box: HTMLInputElement) => {
-    if (menuItemProblem(item.name, box.value)) box.value = item.price.toFixed(2);
+    if (menuItemProblem(item.name, box.value)) box.value = rateText(item.price);
     const price = roundPrice(box.value);
     // Only a price that was changed: leaving a box as it was must not undo another computer's change.
     if (price === item.price) return;
@@ -86,7 +87,7 @@ function BranchMenu({ companyId, shopId, canEdit, search, onPick, counts }: Cant
         <div className="grid grid-cols-2 gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_120px_110px_auto]" data-testid="pos-menu-add">
           <Input aria-label="New item name" className="col-span-2 sm:col-span-1" placeholder="Item name" maxLength={80} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
           <Input aria-label="New item portion" placeholder="Portion (optional)" maxLength={30} value={draft.portion} onChange={(e) => setDraft({ ...draft, portion: e.target.value })} />
-          <Input aria-label="New item price" placeholder="Price ₹" type="number" min="0" step="0.01" inputMode="decimal" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
+          <Input aria-label="New item price" placeholder="Price ₹" type="number" min="0" step="any" inputMode="decimal" value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} />
           <Button type="button" className="col-span-2 sm:col-span-1" disabled={change.isPending} onClick={addItem}>Save</Button>
           {problem ? <p className="col-span-2 text-sm text-destructive sm:col-span-4">{problem}</p> : null}
         </div>
@@ -105,9 +106,9 @@ function BranchMenu({ companyId, shopId, canEdit, search, onPick, counts }: Cant
                   className="h-9"
                   type="number"
                   min="0"
-                  step="0.01"
+                  step="any"
                   inputMode="decimal"
-                  defaultValue={item.price.toFixed(2)}
+                  defaultValue={rateText(item.price)}
                   onBlur={(e) => changePrice(item, e.target)}
                 />
                 <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive" aria-label={`Remove ${item.name} from the menu`} onClick={() => change.mutate((menu) => menu.filter((i) => i.id !== item.id))}>
