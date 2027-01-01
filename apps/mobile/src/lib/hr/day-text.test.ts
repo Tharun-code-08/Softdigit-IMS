@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Day, HalfResult } from './attendance-types';
-import { at, closed, day, empty, monthDay, night, onLeave, punch } from './attendance-fixtures';
-import { handText, markText, monthDayText, placeText, REASON, reasonsOf, resultText, shiftText } from './day-text';
+import { at, closed, day, empty, monthDay, night, onLeave, personDay, punch } from './attendance-fixtures';
+import { canKeepDay, canKeepLeave, flagsOf, handText, hasPoint, isPhotoComing, markText, monthDayText, placeText, REASON, reasonsOf, resultText, shiftText, workedText } from './day-text';
 
 const halves = (first: HalfResult | null, second = first): Partial<Day> => ({ first, second });
 const told = { id: 'c1', reason: 'Forgot', by: 'Meena', at: at('19:00') };
@@ -109,6 +109,41 @@ describe('why a day waits', () => {
     expect(REASON.OUTSIDE_SHIFT).not.toMatch(/did not come/);
     expect(REASON.ABSENT_HOLIDAY).not.toMatch(/“Absent”/);
   });
+});
+
+describe('the marks beside the result', () => {
+  it('has each mark once, and "Sent later" also when nobody has to look', () => {
+    const punches = [punch({ state: 'TO_CHECK', marks: ['OUTSIDE', 'SENT_LATER'] }), punch({ id: 'p2', kind: 'OUT', state: 'TO_CHECK', marks: ['OUTSIDE'] })];
+    expect(flagsOf(personDay(day({ punches, waitingForHr: true })))).toEqual(['for-hr', 'outside', 'sent-later']);
+    expect(flagsOf(personDay(day({ punches: [punch({ state: 'ACCEPTED', marks: ['OUTSIDE', 'SENT_LATER'] })] })))).toEqual(['sent-later']);
+    expect(flagsOf(personDay(closed()))).toEqual(['for-hr', 'closed']);
+    expect(flagsOf(personDay(day()))).toEqual([]);
+  });
+});
+
+describe('what can stay as it is', () => {
+  it('leave, once it is settled when the work ended, and only one time', () => {
+    const came = (patch: Partial<Day> = {}) => canKeepLeave(day({ cameOnLeave: true, kept: null, ...patch }));
+    expect(came()).toBe(true);
+    expect([came({ endOpen: true }), came({ kept: { reason: 'Agreed', by: 'Meena', at: at('19:00') } }), came({ cameOnLeave: undefined }), came({ kept: undefined })]).toEqual([false, false, false, false]);
+  });
+
+  it('a shift on a holiday, while nothing says whether they worked', () => {
+    const holiday = (patch: Partial<Day> = {}) => canKeepDay(day({ ...empty, state: 'TO_BE_MARKED', holiday: 'Pongal', waitingForHr: true, kept: null, ...patch }));
+    expect(holiday()).toBe(true);
+    expect([holiday({ punches: [punch()] }), holiday({ holiday: null }), holiday({ waitingForHr: false })]).toEqual([false, false, false]);
+  });
+});
+
+it('says how long somebody worked, and that it is not over while they are there', () => {
+  expect(workedText(day())).toBe('8 h 6 min');
+  expect(workedText(day({ state: 'WORKING', checkOut: null, workedMinutes: 0 }))).toBe('Counted after the check-out');
+  expect(workedText(day({ state: 'WORKING', checkOut: null, workedMinutes: 120 }))).toBe('2 h up to the last check-out');
+});
+
+it('knows when there is a map point, and when a photo is still to come', () => {
+  expect([hasPoint(punch()), hasPoint(punch({ place: 'UNKNOWN', distance: null })), hasPoint(punch({ place: 'UNKNOWN', distance: null, marks: ['FAKE_LOCATION'] }))]).toEqual([true, false, true]);
+  expect([isPhotoComing(punch({ photo: 'WAITING' })), isPhotoComing(punch({ photo: 'WAITING', marks: ['PHOTO_MISSING'] })), isPhotoComing(punch())]).toEqual([true, false, false]);
 });
 
 describe('the place and the marks', () => {

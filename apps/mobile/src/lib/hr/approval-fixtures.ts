@@ -1,7 +1,8 @@
-import type { HrApproval } from '@/lib/hr/approval-line';
+import type { Decided, HrApproval } from '@/lib/hr/approval-line';
 import type { AskedCorrection, ExtraTime, HolidayWork } from '@/lib/hr/attendance-types';
 import { asha, at, closed, day, empty, punch, ravi } from '@/lib/hr/attendance-fixtures';
 import type { LeaveDetail } from '@/lib/hr/leave-types';
+import type { PermissionDetail } from '@/lib/hr/permission-types';
 
 /** Made-up lines for the tests. It is 23 December 2026 in the company. */
 export const askedFor = (patch: Partial<AskedCorrection> = {}): AskedCorrection => ({
@@ -39,11 +40,19 @@ export const permission = (patch: Partial<HrApproval> = {}): HrApproval => ({
   permission: { date: '2026-12-24', from: '16:00', to: '18:30', minutes: 150, unpaidMinutes: 30, reason: 'Bank', used: 1, perMonth: 2, noticeUntil: null }, ...patch,
 });
 
-/** 16 January 2027 is a Saturday, and 14 January a holiday. */
-export const extraTime = (patch: Partial<ExtraTime> = {}): ExtraTime => ({ date: '2027-01-16', part: 'DAY', found: 120, weekMinutes: 3_120, warnings: [], ...patch });
-export const holidayWork = (patch: Partial<HolidayWork> = {}): HolidayWork => ({
-  date: '2027-01-14', holiday: 'Pongal', workedMinutes: 600, choice: null, problem: null, otherDays: ['2027-01-13', '2027-01-15'], ...patch,
+export const decided = (patch: Partial<Decided> = {}): Decided => ({
+  ...asha, id: 'r1', kind: 'CORRECTION', date: '2026-12-21', decision: 'APPROVED', at: at('10:00', '2026-12-22'), by: 'Meena', comment: null, request: askedFor(), leave: null, permission: null,
+  punch: null, times: null, result: null, phoneName: null, extra: null, holidayWork: null, ...patch,
 });
+
+/** 16 January 2027 is a Saturday, and 14 January a holiday. */
+export const extraTime = (patch: Partial<ExtraTime> = {}): ExtraTime => ({ date: '2027-01-16', part: 'DAY', found: 120, confirmed: null, waits: true, weekMinutes: 3_120, warnings: [], ...patch });
+export const holidayWork = (patch: Partial<HolidayWork> = {}): HolidayWork => ({
+  date: '2027-01-14', holiday: 'Pongal', workedMinutes: 600, counts: true, choice: null, problem: null, waits: true, otherDays: ['2027-01-13', '2027-01-15'], ...patch,
+});
+/** Friday off in place of the holiday. */
+export const dayOff = (patch: Partial<HolidayWork> = {}): HolidayWork =>
+  holidayWork({ choice: { id: 'h1', choice: 'OTHER_DAY', otherDay: '2027-01-15', madeBy: 'PERSON', by: 'Meena', at: at('10:00', '2027-01-17') }, waits: false, otherDays: [], ...patch });
 export const extraLine = (patch: Partial<HrApproval> = {}, extra = extraTime()): HrApproval => ({
   ...base, id: `e1:${extra.date}:${extra.part}`, kind: 'EXTRA_TIME', date: extra.date, since: at('18:00', extra.date), day: day({ date: extra.date, workedMinutes: 600 }), extra, ...patch,
 });
@@ -54,5 +63,13 @@ export const holidayLine = (patch: Partial<HrApproval> = {}, work = holidayWork(
 /** The request behind `leave()`, read by itself. */
 export const leaveDetail = (patch: Partial<LeaveDetail> = {}): LeaveDetail => ({
   ...asha, id: 'l1', type: { id: 'casual', name: 'Casual leave', shortName: 'Casual' }, from: '2026-12-28', to: '2026-12-30', part: 'WHOLE', days: 3, unpaidDays: 1, status: 'WAITING', reason: 'Family visit',
-  waitingFor: { as: 'HR', name: 'Meena', designation: null }, count: { days: 3, unpaidDays: 1, balance: { now: 2, after: 0 }, nextYear: null, notCounted: [] }, noticeUntil: null, away: [], past: [], ...patch,
+  waitingFor: { as: 'HR', name: 'Meena', designation: null }, count: { days: 3, unpaidDays: 1, balance: { now: 2, after: 0 }, nextYear: null, notCounted: [] }, noticeUntil: null, away: [], past: [],
+  version: 1, canChange: false, onlyOwner: false, firstOpenDay: '2026-11-01', halves: [], takenOut: [], notCounted: [], left: null, steps: [], ...patch,
+});
+
+/** The same of `permission()`. */
+export const permissionDetail = (patch: Partial<PermissionDetail> = {}): PermissionDetail => ({
+  id: 'm1', person: asha, date: '2026-12-24', from: '16:00', to: '18:30', status: 'WAITING', waitingFor: { as: 'HR', name: 'Meena', designation: null }, reason: 'Bank', canChange: false, onlyOwner: false, firstOpenDay: '2026-11-01',
+  count: { minutes: 150, used: 1, usedAfter: 2, perMonth: 2, longestMinutes: 120, over: { why: 'TOO_LONG', minutes: 30 } },
+  steps: [{ kind: 'SENT', at: at('10:00', '2026-12-22'), by: null, as: null, inPlaceOf: null, comment: null, days: null, before: null }], ...patch,
 });

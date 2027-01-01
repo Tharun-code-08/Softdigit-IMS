@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerDone, answerWords, leaveFacts, leaveFollows, phoneQuestion, stillWaits } from './answer-text';
+import { answerDone, answerWords, inPlaceText, leaveFacts, leaveFollows, phoneQuestion, stillWaits } from './answer-text';
 import { checkIn, correction, leaveDetail, newPhone, permission } from './approval-fixtures';
 import { at, closed, monthDay, punch } from './attendance-fixtures';
 
@@ -63,7 +63,8 @@ describe('the window of leave', () => {
 
   it('says in whose place somebody decides', () => {
     expect(leaveFollows(leaveDetail(), true)).toBe('Then these days count as leave, in Attendance and in the balance.');
-    expect(leaveFollows(leaveDetail({ waitingFor: { as: 'MANAGER', name: 'Ravi', designation: null } }), false)).toMatch(/You decide in place of Ravi, manager, who is told\.$/);
+    expect(leaveFollows(leaveDetail({ waitingFor: { as: 'MANAGER', name: 'Ravi', designation: null } }), false)).toMatch(/balance\. You decide in place of Ravi, manager, who is told\.$/);
+    expect([inPlaceText({ as: 'HR', name: 'Meena', designation: null }), inPlaceText(null)]).toEqual([null, null]);
   });
 });
 

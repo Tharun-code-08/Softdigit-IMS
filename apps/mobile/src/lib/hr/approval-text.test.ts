@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HrApprovalKind } from './approval-counts';
-import { askedFor, checkIn, checkOut, correction, extraLine, extraTime, holidayLine, holidayWork, leave, newPhone, notice, openDay, permission } from './approval-fixtures';
-import { askedText, countText, detailsOf, kindName, lineName, recordedText } from './approval-text';
-import { at, closed, day, punch } from './attendance-fixtures';
+import { askedFor, askedLeave, checkIn, checkOut, correction, dayOff, decided, extraLine, extraTime, holidayLine, holidayWork, leave, newPhone, notice, openDay, permission, permissionDetail } from './approval-fixtures';
+import { lineOfPermission, lineOfRequest } from './approval-line';
+import { askedText, countText, decidedDetails, detailsOf, kindName, lineName, recordedText } from './approval-text';
+import { at, closed, day, personDay, punch } from './attendance-fixtures';
 import type { Day } from './attendance-types';
-import { extraDetails } from './extra-text';
+import { extraDecided, extraDetails } from './extra-text';
 
 it('counts forgotten check-outs in words', () => {
   expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 30].map(countText)).toEqual(['1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '30th']);
@@ -106,17 +107,17 @@ describe('extra time and work on a holiday', () => {
   });
 
   it('work on a holiday says what was chosen, and why it waits again', () => {
-    const dayOff = { id: 'h1', choice: 'OTHER_DAY' as const, otherDay: '2027-01-15' };
     expect(detailsOf(holidayLine())).toEqual(['Pongal, worked 10 h', 'Nobody has entered a choice yet: double pay, or another day off.']);
     expect(detailsOf(holidayLine({}, holidayWork({ otherDays: [] }))).at(-1)).toBe('No day within 3 days before or after can be given off.');
-    expect(detailsOf(holidayLine({}, holidayWork({ choice: dayOff, otherDays: [], problem: 'OTHER_DAY' })))).toEqual([
+    expect(detailsOf(holidayLine({}, dayOff({ problem: 'OTHER_DAY', waits: true })))).toEqual([
       'Pongal, worked 10 h', 'Other day off: Fri 15 Jan 2027', 'The other day was worked, or is no day off for this holiday any more. Take the choice back, then choose again.',
     ]);
-    expect(detailsOf(holidayLine({}, holidayWork({ holiday: null, workedMinutes: 0, choice: dayOff, problem: 'NO_WORK' })))[0]).toBe('No holiday any more, no work counts');
+    expect(detailsOf(holidayLine({}, dayOff({ holiday: null, workedMinutes: 0, problem: 'NO_WORK', waits: true })))[0]).toBe('No holiday any more, no work counts');
   });
 
   it('leaves every other line alone', () => {
     expect(extraDetails(correction())).toBeNull();
+    expect(extraDecided(decided())).toBeNull();
   });
 });
 
@@ -129,4 +130,48 @@ it('a line is named with its day, a check-in also with its time, and a phone or 
   expect(lineName(holidayLine())).toBe('Asha Rao, Thu 14 Jan 2027');
   expect(lineName(newPhone())).toBe('Asha Rao');
   expect(lineName(notice())).toBe('Ravi');
+});
+
+describe('what was decided', () => {
+  it('has the comment as an answer to a request, and as a reason elsewhere', () => {
+    expect(decidedDetails(decided({ comment: 'Fine' }))).toEqual(['Asked for: out 19:05', '“My phone was empty”', 'Answer: “Fine”']);
+    expect(decidedDetails(decided({ kind: 'DAY', request: null, times: { checkIn: at('09:00', '2026-12-21'), checkOut: at('18:00', '2026-12-21') }, comment: 'By the camera' }))).toEqual(['Times entered: in 09:00, out 18:00', '“By the camera”']);
+    expect(decidedDetails(decided({ kind: 'NEW_PHONE', date: null, request: null }))).toEqual(['The name of the phone is not known']);
+  });
+
+  it('has the words of the person where HR kept the times they had asked for', () => {
+    const times = { checkIn: at('08:58', '2026-12-21'), checkOut: at('19:05', '2026-12-21') };
+    expect(decidedDetails(decided({ kind: 'DAY', decision: 'CORRECTED', times }))).toEqual(['Times kept: in 08:58, out 19:05', 'Asked for: out 19:05', '“My phone was empty”']);
+  });
+
+  it('names a check-in, the end of the work, and only the half that HR set', () => {
+    const of = { request: null };
+    expect(decidedDetails(decided({ ...of, kind: 'CHECK_IN', decision: 'ACCEPTED', punch: { kind: 'IN', time: at('09:22', '2026-12-21') } }))).toEqual(['Check-in 09:22']);
+    expect(decidedDetails(decided({ ...of, kind: 'CHECK_OUT', decision: 'CONFIRMED', times: { checkIn: null, checkOut: at('18:00', '2026-12-21') } }))).toEqual(['End of the work: 18:00']);
+    expect(decidedDetails(decided({ ...of, kind: 'DAY', decision: 'CORRECTED', result: { first: null, second: 'PRESENT' } }))).toEqual(['Result set to: Second half present']);
+  });
+
+  it('has what leave and permission took', () => {
+    const { balance: _balance, noticeUntil: _noticeUntil, ...taken } = askedLeave();
+    expect(decidedDetails(decided({ kind: 'LEAVE', request: null, leave: taken }))).toEqual(['Casual leave, 28 to 30 Dec 2026: 3 days, 1 unpaid', '“Family visit”']);
+    expect(decidedDetails(decided({ kind: 'PERMISSION', request: null, permission: { date: '2026-12-24', from: '16:00', to: '18:30', minutes: 150, unpaidMinutes: 30, reason: 'Bank' } }))).toEqual(['16:00 to 18:30: 2 h 30 min, 30 minutes unpaid', '“Bank”']);
+  });
+
+  it('says how much extra time of what was found, and who chose the day off', () => {
+    const extra = { part: 'WEEK' as const, found: 240, minutes: 240 };
+    const of = { request: null, kind: 'EXTRA_TIME' as const, decision: 'CONFIRMED' as const };
+    expect(decidedDetails(decided({ ...of, extra }))).toEqual(['Extra time of the week: 4 h confirmed']);
+    expect(decidedDetails(decided({ ...of, extra: { ...extra, minutes: 0 }, comment: 'Only chatted' }))).toEqual(['Extra time of the week: 0 minutes of 4 h confirmed', '“Only chatted”']);
+    const choice = { request: null, kind: 'HOLIDAY_WORK' as const };
+    expect(decidedDetails(decided({ ...choice, decision: 'OTHER_DAY', holidayWork: { otherDay: '2027-01-15', madeBy: 'PERSON' } }))).toEqual(['Day off: Fri 15 Jan 2027', 'Chosen by the person']);
+    expect(decidedDetails(decided({ ...choice, decision: 'DOUBLE_PAY', holidayWork: { otherDay: null, madeBy: 'NONE_MADE' } }))).toEqual(['The person did not choose']);
+  });
+});
+
+it('a request opened from its day or its own page is the line that Approvals shows', () => {
+  const fromDay = lineOfRequest(personDay(closed({ date: '2026-12-21', checkIn: at('08:58', '2026-12-21'), closedAt: at('18:00', '2026-12-21') })), askedFor());
+  expect([lineName(fromDay), ...detailsOf(fromDay)]).toEqual([lineName(correction()), ...detailsOf(correction())]);
+  const fromPage = lineOfPermission(permissionDetail());
+  expect(detailsOf(fromPage)).toEqual(detailsOf(permission()));
+  expect(fromPage.permission).toEqual(permission().permission);
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { companyToday, setCompanyZone, stampText, timeOn } from './clock';
+import { anyDayIn, companyToday, dayIn, minutesInto, setCompanyZone, stampText, timeOn } from './clock';
 
 afterEach(() => {
   setCompanyZone('Asia/Kolkata');
@@ -19,6 +19,11 @@ describe('times in the zone of the company', () => {
     expect(companyToday(new Date('2026-12-22T18:30:00Z'))).toBe('2026-12-23');
   });
 
+  it('counts the minutes of a night shift on past midnight', () => {
+    expect(minutesInto('2026-12-23', '2026-12-23T03:30:00Z')).toBe(9 * 60);
+    expect(minutesInto('2026-12-23', '2026-12-24T00:30:00Z')).toBe(30 * 60);
+  });
+
   it('follows the zone of the company', () => {
     expect(setCompanyZone('Asia/Dubai')).toBe('Asia/Dubai');
     expect(timeOn('2026-12-23', '2026-12-23T03:28:00Z')).toBe('07:28');
@@ -28,5 +33,15 @@ describe('times in the zone of the company', () => {
     setCompanyZone('Asia/Dubai');
     expect(setCompanyZone(zone)).toBe('Asia/Kolkata');
     expect(timeOn('2026-12-23', '2026-12-23T03:28:00Z')).toBe('08:58');
+  });
+});
+
+describe('the day in an address', () => {
+  const today = '2026-12-23';
+  it.each([['2026-12-01', '2026-12-01'], ['2026-12-24', today], ['', today], [undefined, today], ['soon', today], ['2026-02-30', today], ['0002-01-01', today]])('"%s" is %s', (address, day) => {
+    expect(dayIn(address, today)).toBe(day);
+  });
+  it('can be one still to come where the page shows those too', () => {
+    expect([anyDayIn('2026-12-24', today), anyDayIn('soon', today)]).toEqual(['2026-12-24', today]);
   });
 });

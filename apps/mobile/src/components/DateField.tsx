@@ -11,7 +11,7 @@ function toDateString(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function fromDateString(value: string): Date | undefined {
+export function fromDateString(value: string): Date | undefined {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : undefined;
 }
@@ -26,6 +26,8 @@ export function DateField({
   onChange,
   placeholder = 'Choose a date',
   minimumDate,
+  maximumDate,
+  format = formatDate,
   error,
 }: {
   label?: string;
@@ -33,6 +35,9 @@ export function DateField({
   onChange: (value: string) => void;
   placeholder?: string;
   minimumDate?: Date;
+  maximumDate?: Date;
+  /** How the chosen date is written. */
+  format?: (value: string) => string;
   error?: string | null;
 }) {
   const [open, setOpen] = useState(false);
@@ -51,11 +56,11 @@ export function DateField({
         onPress={() => setOpen(true)}
         style={({ pressed }) => [styles.box, error ? styles.boxError : null, pressed && styles.boxPressed]}
         accessibilityRole="button"
-        accessibilityLabel={`${label ?? 'Date'}: ${selected ? formatDate(value) : 'not chosen'}`}
+        accessibilityLabel={`${label ?? 'Date'}: ${selected ? format(value) : 'not chosen'}`}
         accessibilityHint="Opens a calendar"
       >
         <Text style={[styles.value, !selected && styles.placeholder]} numberOfLines={1}>
-          {selected ? formatDate(value) : placeholder}
+          {selected ? format(value) : placeholder}
         </Text>
         <Ionicons name="calendar-outline" size={18} color={colors.muted} />
       </Pressable>
@@ -65,6 +70,7 @@ export function DateField({
           mode="date"
           value={selected ?? minimumDate ?? new Date()}
           minimumDate={minimumDate}
+          maximumDate={maximumDate}
           onChange={onPicked}
         />
       ) : null}

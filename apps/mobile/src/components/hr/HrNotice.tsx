@@ -53,5 +53,5 @@ const styles = StyleSheet.create({
   step: { flexDirection: 'row', gap: spacing.sm },
   number: { color: colors.muted, fontSize: typography.size.md, lineHeight: 22, fontWeight: '600', minWidth: 20 },
   stepText: { flex: 1, color: colors.text, fontSize: typography.size.md, lineHeight: 22 },
-  error: { color: colors.dangerSolid, fontSize: typography.size.base, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: typography.size.base, textAlign: 'center' },
 });

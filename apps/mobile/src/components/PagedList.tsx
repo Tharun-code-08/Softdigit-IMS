@@ -17,6 +17,7 @@ export function PagedList<T>({
   renderItem,
   empty,
   failedMessage,
+  header,
   contentContainerStyle,
 }: {
   list: PagedListState<T>;
@@ -24,6 +25,8 @@ export function PagedList<T>({
   empty: { message: string; icon?: keyof typeof Ionicons.glyphMap; title?: string; actionLabel?: string; onAction?: () => void };
   /** "Could not load goods receipts." */
   failedMessage: string;
+  /** Above the first row. It scrolls away with the rows. */
+  header?: React.ReactElement;
   contentContainerStyle?: StyleProp<ViewStyle>;
 }) {
   if (list.view === 'loading') return <ListSkeleton />;
@@ -38,6 +41,7 @@ export function PagedList<T>({
         onEndReached={list.loadMore}
         onEndReachedThreshold={0.5}
         refreshControl={<RefreshControl refreshing={list.refreshing} onRefresh={list.refresh} />}
+        ListHeaderComponent={header}
         ListEmptyComponent={<EmptyState {...empty} />}
         ListFooterComponent={
           list.moreFailed ? (

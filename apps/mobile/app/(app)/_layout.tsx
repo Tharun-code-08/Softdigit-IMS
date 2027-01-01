@@ -19,9 +19,18 @@ import { needsSetup, setupRoute } from '@/lib/auth/start-route';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
+import { removeHrFiles } from '@/lib/hr/share-file';
+
+/** A file of HR that was shared just before the app was closed is still there, as only the app can take it away. */
+function useNoFilesLeft() {
+  useEffect(() => {
+    removeHrFiles();
+  }, []);
+}
 
 /** What runs while someone is signed in, outside the page gates. */
 function SignedInJobs() {
+  useNoFilesLeft();
   useNotificationSetup();
   useNotificationListener();
   useAppLockNotices();
@@ -32,6 +41,7 @@ function SignedInJobs() {
 
 /** The same for somebody who works only for HR: no stock, no documents to send later, and no number to sign in with. */
 function HrAloneJobs() {
+  useNoFilesLeft();
   useNotificationSetup();
   useNotificationListener();
   useAppLockNotices();

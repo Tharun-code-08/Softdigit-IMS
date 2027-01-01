@@ -4,7 +4,7 @@ import { punchOf } from '@/lib/hr/approval-text';
 import { stampText } from '@/lib/hr/clock';
 import { monthDayText, punchName } from '@/lib/hr/day-text';
 import { countText, datesText, daysText, deciderText, noticeText, periodText, STATUS_WORD } from '@/lib/hr/leave-text';
-import type { LeaveDetail } from '@/lib/hr/leave-types';
+import type { Decider, LeaveDetail } from '@/lib/hr/leave-types';
 import type { PhoneStep } from '@/lib/hr/line-actions';
 
 /** The words of the windows that answer a line: the website's AnswerDialog, LeaveAnswerDialog and PhoneConfirm. */
@@ -56,6 +56,9 @@ export function answerWords(line: HrApproval, yes: boolean): AnswerWords {
   };
 }
 
+/** HR can decide before a manager has answered. Null when nobody else has it. */
+export const inPlaceText = (waitingFor: Decider | null): string | null => (waitingFor?.as === 'MANAGER' ? `You decide in place of ${deciderText(waitingFor)}, who is told.` : null);
+
 /** "The request is approved. Present, in 08:58, out 19:05, worked 9 h 7 min" */
 export const answerDone = (line: HrApproval, yes: boolean, { after }: Pick<Answered, 'after'>) =>
   [`The ${thing(line)} is ${verbOf(line, yes).done}`, line.kind === 'CORRECTION' && yes && after && monthDayText(after)].filter(Boolean).join('. ');
@@ -82,8 +85,7 @@ export function leaveFacts({ type, from, count, reason, noticeUntil, away, past 
 }
 
 export function leaveFollows({ waitingFor }: Pick<LeaveDetail, 'waitingFor'>, yes: boolean): string {
-  const manager = waitingFor?.as === 'MANAGER' ? ` You decide in place of ${deciderText(waitingFor)}, who is told.` : '';
-  return `${yes ? 'Then these days count as leave, in Attendance and in the balance.' : 'Then these days stay as they are, and nothing is taken from the balance.'}${manager}`;
+  return [yes ? 'Then these days count as leave, in Attendance and in the balance.' : 'Then these days stay as they are, and nothing is taken from the balance.', inPlaceText(waitingFor)].filter(Boolean).join(' ');
 }
 
 /** For the middle of a sentence. An app that does not tell its phone's name leaves it empty. */

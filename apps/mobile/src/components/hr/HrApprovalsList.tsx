@@ -1,77 +1,86 @@
-import { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getWebOrigin } from '@/api/client';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { HrAnswerSheet } from '@/components/hr/HrAnswerSheet';
 import { HrApprovalCard } from '@/components/hr/HrApprovalCard';
+import { HrCorrectSheet } from '@/components/hr/HrCorrectSheet';
+import { HrExtraSheet } from '@/components/hr/HrExtraSheets';
 import { HrLeaveAnswerSheet } from '@/components/hr/HrLeaveAnswerSheet';
-import { HrSheet, HrSheetText } from '@/components/hr/HrSheet';
+import { HrListTools } from '@/components/hr/HrListTools';
+import { HrManyAnswerSheet } from '@/components/hr/HrManyAnswerSheet';
+import { HrRefusalSheet } from '@/components/hr/HrRefusalSheet';
 import { PagedList } from '@/components/PagedList';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
-import { useHrAnswers } from '@/hooks/use-hr-answers';
+import { answersBy, type HrSender } from '@/hooks/use-hr-answers';
+import { useHrExport } from '@/hooks/use-hr-export';
+import { useHrRefusals, useRest } from '@/hooks/use-hr-refusals';
 import type { PagedList as PagedListState } from '@/hooks/use-paged-list';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { answerRequest, confirmEndRequest, phoneRequest, type AnswerRequest } from '@/lib/hr/answer-request';
+import { answerRequest, confirmEndRequest, phoneRequest, type HrRequest } from '@/lib/hr/answer-request';
 import { answerDone, phoneQuestion } from '@/lib/hr/answer-text';
-import type { HrApproval } from '@/lib/hr/approval-line';
+import { lineKey, type HrApproval, type HrApprovalsAsked } from '@/lib/hr/approval-line';
 import { lineName } from '@/lib/hr/approval-text';
+import { openFile } from '@/lib/hr/approvals-export';
+import { extraAskOf, type ExtraAsk } from '@/lib/hr/extra-steps';
+import { linePage } from '@/lib/hr/hr-pages';
 import { websitePath, type LineAction, type PhoneStep } from '@/lib/hr/line-actions';
+import { openHrWebsite } from '@/lib/hr/open-page';
 import { saveProblem } from '@/lib/hr/save-problem';
-import { spacing } from '@/theme';
+import { canGoTogether, MOST_TOGETHER, togetherOf } from '@/lib/hr/together';
+import { colors, spacing, typography } from '@/theme';
 
-/** How long the buttons that send at once rest after the rows have moved, or after a window over them has closed. */
-const REST_MS = 500;
-/** Long enough to read a refusal on another page. */
-const REFUSAL_MS = 8_000;
+/** The window over the list. It keeps the lines it was opened with, also when the list is read again meanwhile. */
+type Asking =
+  | { what: 'ANSWER'; line: HrApproval; yes: boolean }
+  | { what: 'MANY'; lines: HrApproval[]; yes: boolean }
+  | { what: 'TIMES'; line: HrApproval; date: string }
+  | { what: 'EXTRA'; line: HrApproval; ask: ExtraAsk };
 
-type Asking = { line: HrApproval; yes: boolean };
-type NotDone = { line: HrApproval; problem: string };
+type Props = {
+  /** MANAGERS: what a manager has to answer, and HR can decide too. */
+  tab: 'WAITING' | 'MANAGERS';
+  list: PagedListState<HrApproval>;
+  asked: HrApprovalsAsked;
+  /** Of the page and not of this list: what is under way stays so when another list is chosen. */
+  sender: HrSender;
+  /** The company has extra time and work on holidays here. */
+  hasExtra: boolean;
+  onShowAll: () => void;
+};
 
-/** What waits for HR, with the answers that this app can give and the windows for them. */
-export function HrApprovalsList({ list, filtered, onShowAll }: { list: PagedListState<HrApproval>; /** Only a part is shown: a kind, a shop, or what waits for the Owner alone. */ filtered: boolean; onShowAll: () => void }) {
-  const answers = useHrAnswers();
+/** What waits for HR or for managers, with every answer that this app can give, one by one and many at once. */
+export function HrApprovalsList({ tab, list, asked, sender, hasExtra, onShowAll }: Props) {
+  const answers = answersBy(sender);
   const readOnly = useReadOnlyPlan();
   const insets = useSafeAreaInsets();
-  /** The window over the list. It keeps the line it was opened with, also when the list is read again meanwhile. */
+  const { exporting, share } = useHrExport();
+  const { rest, isResting } = useRest(list.rows);
+  const { refusal, refuse, next } = useHrRefusals('Approvals');
   const [asking, setAsking] = useState<Asking | null>(null);
-  /** Answers sent from the list that were refused, each with the words of the server. */
-  const [notDone, setNotDone] = useState<NotDone[]>([]);
+  /** The names (lineKey) of the lines that are chosen. */
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
-  // A finger that is already on its way would hit the button of another person: the rows close up when one goes, and they
-  // lie right under the buttons of a window that closes.
-  const movedAt = useRef(0);
-  const rest = () => {
-    movedAt.current = Date.now();
-  };
-  useEffect(() => {
-    movedAt.current = Date.now();
-  }, [list.rows]);
+  const isOfManagers = tab === 'MANAGERS';
+  const together = readOnly ? null : togetherOf(asked.kind);
+  const candidates = together ? list.rows.filter(canGoTogether) : [];
+  const chosen = candidates.filter((line) => selected.has(lineKey(line)));
+  const tooMany = chosen.length > MOST_TOGETHER;
+  const hint = readOnly
+    ? isOfManagers ? 'Your workspace is read-only, so nothing here can be answered.' : 'Your workspace is read-only. Only a new phone can still be signed out.'
+    : together ? 'Choose lines to decide many at once. A line without a check box is decided by itself.'
+    : asked.kind ? 'These are decided one by one.' : `To decide many at once, choose one kind, such as Corrections or ${isOfManagers ? 'Leave' : 'Check-ins'}.`;
 
-  const isHere = useRef(true);
-  useEffect(() => {
-    isHere.current = true;
-    return () => {
-      isHere.current = false;
-    };
-  }, []);
-
-  /** Whoever has left the page meanwhile is told too, or they would take it for done. */
-  function refuse(line: HrApproval, problem: string) {
-    if (isHere.current) setNotDone((now) => [...now, { line, problem }]);
-    else showToast(`Approvals: ${problem}`, 'error', REFUSAL_MS);
-  }
-
-  async function send(line: HrApproval, request: AnswerRequest, done: string) {
+  async function send(line: HrApproval, request: HrRequest, done: string) {
     try {
       const result = await answers.send(line, request);
       if (!result) return;
-      const { problem } = result;
-      if (problem === null) showToast(done);
-      else refuse(line, problem);
+      if (result.problem === null) showToast(done);
+      else refuse(lineName(line), result.problem);
     } catch (error) {
-      refuse(line, saveProblem(error).window);
+      refuse(lineName(line), saveProblem(error).window);
     }
   }
 
@@ -84,27 +93,42 @@ export function HrApprovalsList({ list, filtered, onShowAll }: { list: PagedList
     if (isSure) await send(line, phoneRequest(line, step), done);
   }
 
+  function open(line: HrApproval) {
+    const page = linePage(line);
+    if (page) router.push(page.href);
+  }
+
   function act(line: HrApproval, action: LineAction) {
     switch (action.do) {
       case 'ANSWER':
-        return setAsking({ line, yes: action.yes });
+        return setAsking({ what: 'ANSWER', line, yes: action.yes });
       case 'SEND':
-        if (Date.now() - movedAt.current < REST_MS) return;
+        if (isResting()) return;
         return void (line.kind === 'CHECK_OUT' ? send(line, confirmEndRequest(line), 'Time confirmed') : send(line, answerRequest(line, true), answerDone(line, true, { after: null })));
       case 'PHONE':
         return void answerPhone(line, action.step);
+      case 'TIMES':
+        return line.date ? setAsking({ what: 'TIMES', line, date: line.date }) : undefined;
+      case 'EXTRA': {
+        const ask = extraAskOf(line, action.step);
+        return ask ? setAsking({ what: 'EXTRA', line, ask }) : undefined;
+      }
+      case 'DAY':
+        return open(line);
       case 'WEBSITE':
-        return void Linking.openURL(`${getWebOrigin()}${websitePath(line)}`).catch(() => undefined);
+        return openHrWebsite(websitePath(line));
     }
   }
 
-  const AnswerSheet = asking?.line.kind === 'LEAVE' ? HrLeaveAnswerSheet : HrAnswerSheet;
-  const [refusal] = notDone;
-  function closeRefusal() {
-    rest();
-    setNotDone((now) => now.slice(1));
-  }
-  function closeAnswer() {
+  const choose = (line: HrApproval, isChosen: boolean) =>
+    setSelected((now) => {
+      const after = new Set(now);
+      if (isChosen) after.add(lineKey(line));
+      else after.delete(lineKey(line));
+      return after;
+    });
+  const clear = () => setSelected(new Set());
+  function close() {
     rest();
     setAsking(null);
   }
@@ -113,25 +137,69 @@ export function HrApprovalsList({ list, filtered, onShowAll }: { list: PagedList
     <>
       <PagedList
         list={list}
-        failedMessage="Could not load what waits."
+        header={list.view === 'rows' ? (
+          <HrListTools hint={hint} exporting={exporting} onExport={() => void share(tab, asked, (lines, today) => openFile(tab, lines, { today, hasExtra }))}>
+            {candidates.length > 0 && chosen.length < candidates.length ? <Button label="Choose all" variant="ghost" size="sm" fullWidth={false} accessibilityLabel="Choose all that can be decided together" onPress={() => setSelected(new Set(candidates.map(lineKey)))} /> : null}
+          </HrListTools>
+        ) : undefined}
+        failedMessage={isOfManagers ? 'Could not load what managers have.' : 'Could not load what waits.'}
         // The buttons of the last line stay clear of the navigation bar of the phone.
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.xl }]}
         empty={
-          filtered
+          asked.kind || asked.shopId || asked.forOwner
             ? { icon: 'filter-outline', title: 'Nothing of this waits', message: 'Choose another kind or another shop, or show everything.', actionLabel: 'Show everything', onAction: onShowAll }
-            : { icon: 'checkmark-circle-outline', title: 'Nothing waits for you', message: 'New requests and to-dos appear here.' }
+            : isOfManagers
+              ? { icon: 'checkmark-circle-outline', title: 'No manager has a request', message: 'What nobody answers in time goes on to HR, and then stands under Waiting.' }
+              : { icon: 'checkmark-circle-outline', title: 'Nothing waits for you', message: 'New requests and to-dos appear here.' }
         }
-        renderItem={(line) => <HrApprovalCard line={line} readOnly={readOnly} busy={answers.isBusy(line)} onAction={(action) => act(line, action)} />}
+        renderItem={(line) => (
+          <HrApprovalCard
+            line={line}
+            readOnly={readOnly}
+            busy={answers.isBusy(line)}
+            choice={together && canGoTogether(line) ? { chosen: selected.has(lineKey(line)), label: `Choose: ${lineName(line)}`, onChange: (isChosen) => choose(line, isChosen) } : null}
+            onOpen={() => open(line)}
+            onAction={(action) => act(line, action)}
+          />
+        )}
       />
-      {asking ? <AnswerSheet line={asking.line} yes={asking.yes} answers={answers} onClose={closeAnswer} /> : null}
-      {/* After the window that is open, or what is typed there would be lost. */}
-      {refusal && !asking ? (
-        <HrSheet title="Look at this again" subtitle={lineName(refusal.line)} onClose={closeRefusal} footer={<Button label="Close" size="sm" onPress={closeRefusal} />}>
-          <HrSheetText tone="problem">{refusal.problem}</HrSheetText>
-        </HrSheet>
+      {together && chosen.length > 0 ? (
+        <View style={[styles.bar, { paddingBottom: insets.bottom + spacing.md }]}>
+          <Text style={styles.count} accessibilityLiveRegion="polite">{`${chosen.length} selected${tooMany ? `. Choose at most ${MOST_TOGETHER} at a time.` : ''}`}</Text>
+          <Button label="Clear" variant="ghost" size="sm" fullWidth={false} accessibilityLabel="Clear what is selected" onPress={clear} />
+          {together.no ? <Button label={`Reject ${chosen.length}`} variant="secondary" size="sm" fullWidth={false} disabled={tooMany} onPress={() => setAsking({ what: 'MANY', lines: chosen, yes: false })} /> : null}
+          <Button label={`${together.yes} ${chosen.length}`} size="sm" fullWidth={false} disabled={tooMany} onPress={() => setAsking({ what: 'MANY', lines: chosen, yes: true })} />
+        </View>
       ) : null}
+
+      {asking?.what === 'ANSWER' ? (
+        asking.line.kind === 'LEAVE'
+          ? <HrLeaveAnswerSheet id={asking.line.id} name={asking.line.name} yes={asking.yes} answers={answers} onClose={close} />
+          : <HrAnswerSheet line={asking.line} yes={asking.yes} answers={answers} onClose={close} />
+      ) : null}
+      {asking?.what === 'MANY' ? <HrManyAnswerSheet lines={asking.lines} yes={asking.yes} answers={answers} onDone={clear} onClose={close} /> : null}
+      {asking?.what === 'TIMES' ? <HrCorrectSheet kind="TIMES" about={lineName(asking.line)} day={{ employeeId: asking.line.employeeId, date: asking.date }} known={asking.line.day} sendAs={lineKey(asking.line)} sender={sender} onClose={close} /> : null}
+      {asking?.what === 'EXTRA' ? <HrExtraSheet ask={asking.ask} sendAs={lineKey(asking.line)} sender={sender} onClose={close} /> : null}
+      {/* After the window that is open, or what is typed there would be lost. */}
+      {refusal && !asking ? <HrRefusalSheet refusal={refusal} onClose={() => { rest(); next(); }} /> : null}
     </>
   );
 }
 
-const styles = StyleSheet.create({ list: { gap: spacing.sm } });
+const styles = StyleSheet.create({
+  list: { gap: spacing.sm },
+  bar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    // To both edges of the page.
+    marginHorizontal: -spacing.base,
+    paddingHorizontal: spacing.base,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  count: { flexGrow: 1, flexShrink: 1, flexBasis: 90, fontSize: typography.size.base, fontWeight: '600', color: colors.text },
+});

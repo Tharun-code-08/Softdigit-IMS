@@ -1,9 +1,9 @@
-import type { Day, DayLeave, HalfResult, HandHalves, MonthDay, Punch, PunchMark } from '@/lib/hr/attendance-types';
+import type { Day, DayLeave, HalfResult, HandHalves, MonthDay, PersonDay, Punch, PunchMark } from '@/lib/hr/attendance-types';
 import { timeOn } from '@/lib/hr/clock';
 import { formatLength } from '@/lib/hr/dates';
 import { statusWord, type StatusName } from '@/lib/hr/status-words';
 
-/** The words for a day of attendance: what of the website's features/hr/attendance/day-text the approvals need. */
+/** The words for a day of attendance, from the website's features/hr/attendance/day-text. Who of a whole day stands in which group is not here yet. */
 
 /** What a day of the list and a day of an answer both have. */
 type DayFacts = Omit<MonthDay, 'waiting' | 'corrected'>;
@@ -21,14 +21,17 @@ const MARK: Record<PunchMark, StatusName> = {
   OUTSIDE: 'outside', NO_LOCATION: 'no-location', POOR_LOCATION: 'poor-location', FAKE_LOCATION: 'fake-location', TIME_NOT_SURE: 'time-not-sure',
   NEW_PHONE: 'new-phone', NOT_BY_PHONE: 'not-by-phone', FACE_DIFFERENT: 'face-different', FACE_NOT_CHECKED: 'face-not-checked', FACE_NOT_REGISTERED: 'face-not-registered', PHOTO_MISSING: 'photo-missing', AFTER_TIME: 'after-time', SENT_LATER: 'sent-later',
 };
+export const markStatus = (mark: PunchMark): StatusName => MARK[mark];
 export const markText = (mark: PunchMark) => statusWord(MARK[mark]);
+const PUNCH_STATE: Record<Punch['state'], StatusName> = { COUNTED: 'counts', TO_CHECK: 'to-look-at', REFUSED: 'refused', ACCEPTED: 'accepted', REJECTED: 'rejected' };
+export const punchStatus = ({ state }: Pick<Punch, 'state'>): StatusName => PUNCH_STATE[state];
 
 /** Still to come, or before attendance started: only leave says something about such a day. */
-const isWithoutResult = ({ state }: Pick<DayFacts, 'state'>) => state === 'COMING' || state === 'NO_ATTENDANCE';
+export const isWithoutResult = ({ state }: Pick<DayFacts, 'state'>) => state === 'COMING' || state === 'NO_ATTENDANCE';
 const leaveStatus = (leave: DayLeave | null): StatusName | null => leave && (leave.paid ? 'leave' : 'unpaid-leave');
 
 /** One for the day, or one for each half when they differ. */
-function resultOf({ state, first, second, leave }: Pick<DayFacts, 'state' | 'first' | 'second' | 'leave'>): StatusName[] {
+export function resultOf({ state, first, second, leave }: Pick<DayFacts, 'state' | 'first' | 'second' | 'leave'>): StatusName[] {
   const known: (StatusName | null)[] = isWithoutResult({ state }) && leave
     ? [leaveStatus(leave.first), leaveStatus(leave.second)]
     : [first && HALF[first], second && HALF[second]];
@@ -51,13 +54,28 @@ export function handText({ first, second }: HandHalves): string {
   return result ? `${half} half ${statusWord(HALF[result]).toLowerCase()}` : '';
 }
 
+/** "Casual leave, unpaid" */
+export const leaveName = ({ type, paid }: DayLeave) => `${type.name}${paid ? '' : ', unpaid'}`;
+
 /** "22 minutes", and "1 h 5 min" from an hour on. */
 export const lengthText = (minutes: number) => (minutes >= 60 ? formatLength(minutes) : `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`);
 
+/** The end that counts: the automatic time once the day is closed, even beside a check-out. */
+export const endOf = ({ checkOut, closedAt }: Pick<DayFacts, 'checkOut' | 'closedAt'>) => closedAt ?? checkOut;
+
+/** Somebody is at work. Also when HR has set the result meanwhile: a check-out can still come. */
+export const isGoingOn = ({ state, checkIn, checkOut, checkOutUntil, closedAt }: Day): boolean =>
+  state === 'WORKING' || state === 'NOT_CHECKED_OUT' || Boolean(checkIn && !checkOut && !closedAt && checkOutUntil && Date.now() <= Date.parse(checkOutUntil));
+
+/** While somebody is at work the server has counted only what lies before the last check-out. */
+export function workedText(day: Day): string {
+  if (!isGoingOn(day)) return lengthText(day.workedMinutes);
+  return day.workedMinutes > 0 ? `${lengthText(day.workedMinutes)} up to the last check-out` : 'Counted after the check-out';
+}
+
 /** The day in full: "Present, late 22 minutes, in 09:22, out 18:00, closed automatically, worked 7 h 38 min, waiting for HR". */
 export function monthDayText(day: MonthDay): string {
-  // The end that counts: the automatic time once the day is closed, even beside a check-out.
-  const end = day.closedAt ?? day.checkOut;
+  const end = endOf(day);
   // Also none at all: a day with both times can be empty between them.
   const hasWorked = day.workedMinutes > 0 || (day.checkIn && end);
   return [
@@ -72,11 +90,36 @@ export function monthDayText(day: MonthDay): string {
   ].filter(Boolean).join(', ');
 }
 
+const isAboutFace = (mark: PunchMark) => mark === 'FACE_DIFFERENT' || mark === 'FACE_NOT_REGISTERED';
+/** Beside the result: what HR has to look at, and what is only a mark. Each once. */
+export function flagsOf({ day, waiting }: Pick<PersonDay, 'day' | 'waiting'>): StatusName[] {
+  const marks = day.punches.flatMap(({ state, marks: all }) => [
+    ...(state === 'REFUSED' ? ['refused' as const] : []),
+    ...all.filter((mark) => mark === 'SENT_LATER' || mark === 'FACE_NOT_CHECKED' || state === 'TO_CHECK' || (isAboutFace(mark) && state === 'REFUSED')).map(markStatus),
+  ]);
+  return [...new Set<StatusName>([...(waiting ? ['for-hr' as const] : []), ...marks, ...(day.closedAt ? ['closed' as const] : []), ...(day.corrected ? ['corrected' as const] : [])])];
+}
+
 /** Why one that was refused does not count, when it is about the face. Null: it was refused at the phone. */
 export function faceProblem({ marks }: Pick<Punch, 'marks'>): string | null {
   if (marks.includes('FACE_DIFFERENT')) return 'the face in its photo does not match';
   return marks.includes('FACE_NOT_REGISTERED') ? 'no face is registered for this person' : null;
 }
+
+export type Group = 'in' | 'late' | 'out' | 'leave' | 'later' | 'off' | 'no-shift' | 'hr-marks' | 'look';
+/** Where people stand on a day. `onlyWithPeople`: shows only while somebody is in it. */
+export const GROUPS: { value: Group; label: string; onlyWithPeople?: true }[] = [
+  { value: 'in', label: 'In' },
+  { value: 'late', label: 'Late' },
+  { value: 'out', label: 'Not in' },
+  { value: 'leave', label: 'On leave', onlyWithPeople: true },
+  { value: 'later', label: 'Starts later' },
+  { value: 'off', label: 'Off' },
+  { value: 'no-shift', label: 'No shift', onlyWithPeople: true },
+  { value: 'hr-marks', label: 'HR marks', onlyWithPeople: true },
+  { value: 'look', label: 'To look at' },
+];
+export const groupName = (group: Group): string => GROUPS.find(({ value }) => value === group)?.label ?? '';
 
 export type Reason =
   | 'NEW_CHECK_IN' | 'DAY_CHANGED' | 'TIMES_AFTER_RESULT' | 'CHECK' | 'REFUSED' | 'FACE_REFUSED' | 'NO_FACE' | 'REFUSED_CORRECTED' | 'CLOSED' | 'TWO_TIMES' | 'TWO_ENDS' | 'END'
@@ -151,8 +194,11 @@ function cameBack(day: Day): boolean {
 }
 
 /** A shift on a holiday, and nothing says whether they worked. */
-const canKeepDay = (day: Day) =>
+export const canKeepDay = (day: Day): boolean =>
   day.kept !== undefined && day.state === 'TO_BE_MARKED' && day.holiday !== null && day.waitingForHr && !countedOf(day).length && !day.corrected?.times;
+
+/** They worked on leave, and HR can leave it so once it is settled when the work ended. */
+export const canKeepLeave = ({ cameOnLeave, kept, endOpen }: Day): boolean => cameOnLeave === true && kept === null && !endOpen;
 
 function markReason(day: Day): Reason {
   if (canKeepDay(day)) return 'HOLIDAY_TO_MARK';
@@ -176,6 +222,12 @@ function absentReason({ state, first, second, checkIn, workedMinutes, holiday }:
 
 /** The check-ins and check-outs that count, by the time of the tap. */
 const countedOf = ({ punches }: Day) => punches.filter(({ state }) => state !== 'REFUSED' && state !== 'REJECTED');
+
+/** After a day without it the photo is missing. */
+export const isPhotoComing = ({ photo, marks }: Pick<Punch, 'photo' | 'marks'>) => photo === 'WAITING' && !marks.includes('PHOTO_MISSING');
+/** The phone sent where it was, so there is a map point, for 6 months. */
+export const hasPoint = ({ place, distance, marks }: Pick<Punch, 'place' | 'distance' | 'marks'>) =>
+  place !== 'UNKNOWN' || distance !== null || marks.includes('POOR_LOCATION') || marks.includes('FAKE_LOCATION');
 
 const metres = (distance: number) => (distance < 1000 ? `${distance} m` : `${(distance / 1000).toFixed(1)} km`);
 

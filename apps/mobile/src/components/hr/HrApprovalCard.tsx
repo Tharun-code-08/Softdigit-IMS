@@ -1,52 +1,41 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { HrFacts } from '@/components/hr/HrSheet';
-import { Badge, Button, Card, Muted } from '@/components/ui';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { HrLineHead, type HrChoice } from '@/components/hr/HrLineHead';
+import { Button, Card, Muted } from '@/components/ui';
 import type { HrApproval } from '@/lib/hr/approval-line';
-import { detailsOf, kindName, lineName } from '@/lib/hr/approval-text';
+import { detailsOf, lineName } from '@/lib/hr/approval-text';
 import { companyToday, timeOn } from '@/lib/hr/clock';
-import { formatDayShort } from '@/lib/hr/dates';
-import { lineActions, spokenLabel, type LineAction } from '@/lib/hr/line-actions';
-import { colors, spacing, typography } from '@/theme';
+import { linePage } from '@/lib/hr/hr-pages';
+import { isMainAction, lineActions, spokenLabel, type LineAction } from '@/lib/hr/line-actions';
+import { colors, spacing } from '@/theme';
 
-/** One line of what waits for HR: who, what, since when, and the buttons that it can have. */
-export function HrApprovalCard({ line, readOnly, busy, onAction }: {
+/** One line of what waits: who, what, since when, and the buttons that it can have. */
+export function HrApprovalCard({ line, readOnly, busy, choice, onOpen, onAction }: {
   line: HrApproval;
   /** The plan has ended. */
   readOnly: boolean;
   /** An answer to it is under way. */
   busy: boolean;
+  /** Null for a line that is decided by itself. */
+  choice: HrChoice | null;
+  onOpen: () => void;
   onAction: (action: LineAction) => void;
 }) {
   const { note, actions } = lineActions(line, { readOnly });
+  const page = linePage(line);
+  const since = timeOn(companyToday(), line.since);
+  const isWithManager = line.waitingFor?.as === 'MANAGER';
   return (
     <Card style={styles.card}>
-      <View style={styles.head}>
-        <View style={styles.who}>
-          <Text style={styles.name}>{line.name}</Text>
-          <Muted>{[line.employeeCode, line.shop?.name ?? 'No shop'].filter(Boolean).join(' · ')}</Muted>
-        </View>
-        <View style={styles.what}>
-          <Badge label={kindName(line.kind)} tone="primary" />
-          {line.date ? <Muted>{formatDayShort(line.date)}</Muted> : null}
-        </View>
-      </View>
-      <HrFacts lines={detailsOf(line)} />
-      <Muted>{`Waiting since ${timeOn(companyToday(), line.since)}`}</Muted>
+      <HrLineHead line={line} details={detailsOf(line)} choice={choice} open={page && { label: `${page.label}: ${lineName(line)}`, onPress: onOpen }} />
+      <Muted>{isWithManager ? `Waits for ${line.waitingFor?.name ?? 'a former user'}, since ${since}` : `Waiting since ${since}`}</Muted>
       {note ? <Muted>{note}</Muted> : null}
       {actions.length > 0 ? (
         <View style={styles.answer}>
           {/* They keep their room while an answer is under way, so that the lines below do not move. */}
           <View style={[styles.actions, busy && styles.hidden]} pointerEvents={busy ? 'none' : 'auto'} importantForAccessibility={busy ? 'no-hide-descendants' : 'auto'}>
-            {actions.map((action, index) => (
+            {actions.map((action) => (
               <View key={action.label} style={styles.action}>
-                <Button
-                  label={action.label}
-                  size="sm"
-                  disabled={busy}
-                  variant={index === actions.length - 1 && action.do !== 'WEBSITE' && !isNo(action) ? 'primary' : 'secondary'}
-                  accessibilityLabel={spokenLabel(line, action)}
-                  onPress={() => onAction(action)}
-                />
+                <Button label={action.label} size="sm" disabled={busy} variant={isMainAction(action) ? 'primary' : 'secondary'} accessibilityLabel={spokenLabel(line, action)} onPress={() => onAction(action)} />
               </View>
             ))}
           </View>
@@ -61,15 +50,8 @@ export function HrApprovalCard({ line, readOnly, busy, onAction }: {
   );
 }
 
-const isNo = (action: LineAction) => action.do === 'ANSWER' && !action.yes;
-
 const styles = StyleSheet.create({
   card: { gap: spacing.sm, marginBottom: 0 },
-  // With large text the kind goes below the name instead of squeezing it.
-  head: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: spacing.sm },
-  who: { flexGrow: 1, flexShrink: 1, flexBasis: 120 },
-  name: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
-  what: { alignItems: 'flex-end', gap: spacing.xs },
   answer: { marginTop: spacing.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   action: { flexGrow: 1, minWidth: 130 },

@@ -1,34 +1,30 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator } from 'react-native';
 import { ErrorState } from '@/components/ErrorState';
+import { HrReasonField } from '@/components/hr/HrFields';
 import { HrFacts, HrSheet, HrSheetText } from '@/components/hr/HrSheet';
 import { showToast } from '@/components/Toast';
-import { Button, Input } from '@/components/ui';
-import { useHrLeaveRequest, type HrAnswers } from '@/hooks/use-hr-answers';
+import { Button } from '@/components/ui';
+import type { HrAnswers } from '@/hooks/use-hr-answers';
+import { useHrLeaveRequest } from '@/hooks/use-hr-day';
 import { useHrLeaveOn } from '@/hooks/use-hr-setup';
+import { useHrWindow } from '@/hooks/use-hr-window';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { answerRequest } from '@/lib/hr/answer-request';
 import { LEAVE_FIELD, leaveFacts, leaveFollows } from '@/lib/hr/answer-text';
-import type { HrApproval } from '@/lib/hr/approval-line';
-import { lineName } from '@/lib/hr/approval-text';
 import { periodText, STATUS_WORD } from '@/lib/hr/leave-text';
-import { NO_PROBLEM, saveProblem } from '@/lib/hr/save-problem';
 import { colors } from '@/theme';
-
-const MOST_LETTERS = 500;
 
 /**
  * Yes or no to one request for leave. The window reads the request again, and sends back the days that it shows. When they
  * are other ones by then the server decides nothing, and the window shows the new ones.
  */
-export function HrLeaveAnswerSheet({ line, yes, answers, onClose }: { line: HrApproval; yes: boolean; answers: HrAnswers; onClose: () => void }) {
-  const query = useHrLeaveRequest(line.id);
+export function HrLeaveAnswerSheet({ id, name, yes, answers, onClose }: { id: string; name: string; yes: boolean; answers: HrAnswers; onClose: () => void }) {
+  const query = useHrLeaveRequest(id);
   const { yearStart = 1 } = useHrLeaveOn().data ?? {};
   const [written, setWritten] = useState('');
-  const [problem, setProblem] = useState(NO_PROBLEM);
-  const [sending, setSending] = useState(false);
-  // A second quick tap comes before `sending` is drawn. It must not unlock the window while the first one is under way.
-  const isSending = useRef(false);
+  const { problem, sending, submit } = useHrWindow(['comment']);
+  const line = { kind: 'LEAVE' as const, id, punchId: null, permission: null };
   const leave = query.data;
   const isOver = !!leave && leave.status !== 'WAITING';
   // Nobody says yes before they see what it takes.
@@ -37,32 +33,23 @@ export function HrLeaveAnswerSheet({ line, yes, answers, onClose }: { line: HrAp
   const field = yes ? LEAVE_FIELD.yes : LEAVE_FIELD.no;
 
   async function send() {
-    if (isSending.current) return;
+    if (!isReady) return;
     const comment = written.trim();
-    const isMissing = field.required && !comment;
-    setProblem(isMissing ? { fields: { comment: 'Write why.' }, window: '' } : NO_PROBLEM);
-    if (isMissing || !isReady) return;
-    isSending.current = true;
-    setSending(true);
-    try {
+    await submit(field.required && !comment ? { comment: 'Write why.' } : {}, async () => {
       const result = await answers.send(line, answerRequest(line, yes, { written: comment || undefined, seen }));
       if (!result) return;
-      if (result.problem) return setProblem({ fields: {}, window: result.problem });
+      if (result.problem) return result.problem;
       showToast(yes ? 'Leave approved' : 'Leave rejected');
       onClose();
-    } catch (error) {
-      setProblem(saveProblem(error, ['comment']));
-    } finally {
-      isSending.current = false;
-      setSending(false);
-    }
+    });
   }
 
   return (
     <HrSheet
       title={yes ? 'Approve this leave?' : 'Reject this leave?'}
-      subtitle={leave ? `${line.name}, ${periodText(leave)}` : lineName(line)}
+      subtitle={leave ? `${name}, ${periodText(leave)}` : name}
       busy={sending}
+      endIsNew={problem.window || problem.fields.comment}
       onClose={onClose}
       footer={
         <>
@@ -85,17 +72,7 @@ export function HrLeaveAnswerSheet({ line, yes, answers, onClose }: { line: HrAp
           <HrSheetText>{leaveFollows(leave, yes)}</HrSheetText>
         </>
       )}
-      {isOver ? null : (
-        <Input
-          label={field.label}
-          hint={field.hint}
-          value={written}
-          onChangeText={setWritten}
-          error={problem.fields.comment}
-          maxLength={MOST_LETTERS}
-          multiline
-        />
-      )}
+      {isOver ? null : <HrReasonField label={field.label} hint={field.hint} value={written} onChange={setWritten} error={problem.fields.comment} />}
       {problem.window && !isOver ? <HrSheetText tone="problem">{problem.window}</HrSheetText> : null}
     </HrSheet>
   );

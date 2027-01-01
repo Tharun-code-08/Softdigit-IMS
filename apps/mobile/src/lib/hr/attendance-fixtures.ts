@@ -1,4 +1,4 @@
-import type { Day, DayLeave, MonthDay, Person, Punch, ResultLine } from '@/lib/hr/attendance-types';
+import type { Day, DayLeave, MonthDay, Person, PersonDay, Punch, ResultLine } from '@/lib/hr/attendance-types';
 
 /** Made-up days for the tests. The company is in India: 09:00 there is 03:30 in UTC. */
 export const at = (time: string, date = '2026-12-23') => new Date(`${date}T${time}:00+05:30`).toISOString();
@@ -24,6 +24,8 @@ export const onLeave = (patch: Partial<DayLeave> = {}): DayLeave => ({ requestId
 
 export const asha: Person = { employeeId: 'e1', name: 'Asha Rao', employeeCode: 'EMP-1', designation: 'Cashier', shop: main };
 export const ravi: Person = { employeeId: 'e2', name: 'Ravi', employeeCode: 'EMP-2', designation: null, shop: null };
+
+export const personDay = (one: Day, patch: Partial<PersonDay> = {}): PersonDay => ({ ...asha, day: one, waiting: one.waitingForHr, request: null, forgottenThisMonth: 0, canChange: true, isOwn: false, mayOpenPhotos: true, seen: 'as-seen', extra: null, ...patch });
 
 export const monthDay = (patch: Partial<MonthDay> = {}): MonthDay => ({
   date: '2026-12-23', state: 'DONE', first: 'PRESENT', second: 'PRESENT', kind: 'SHIFT', holiday: null, checkIn: at('08:58'), checkOut: at('18:04'), closedAt: null, lateMinutes: 0, workedMinutes: 486, waiting: false, corrected: false, ...patch,

@@ -4,14 +4,17 @@ import { api } from '@/api/client';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import type { HrApprovalCounts } from '@/lib/hr/approval-counts';
-import { lineKey, type HrApproval, type HrApprovalsAsked } from '@/lib/hr/approval-line';
+import { lineKey, type HrApprovalsAsked, type HrLineOf, type HrTab } from '@/lib/hr/approval-line';
 import { hrKeys } from '@/lib/hr/hr-keys';
+import { pageQuery, readPage, type PageAt } from '@/lib/paged';
 
 /** What waits for HR about attendance, leave and phones. The other approvals of the app are in use-approvals. */
 
 /** Older than this, the list and its numbers are read again whenever their page or the app comes to the front. */
 const FRESH_FOR = 5_000;
 const PAGE = 60;
+/** For a file: the most the server sends at a time. */
+const MOST = 100;
 
 /** Whether attendance is switched on for the company: without it there are no HR approvals. */
 export function useHrAttendanceOn(enabled = true) {
@@ -51,18 +54,22 @@ function useListAsCounted({ data, dataUpdatedAt }: Counted): void {
   }, [qc, data, dataUpdatedAt]);
 }
 
-/** Who waits longest comes first, page by page. `counted`: the numbers of the same lines. */
-export function useHrApprovals(asked: HrApprovalsAsked, counted: Counted): PagedList<HrApproval> {
-  const { kind, shopId, forOwner } = asked;
+const paramsOf = (tab: HrTab, { kind, shopId, forOwner }: HrApprovalsAsked) => ({ tab, kind, shopId, forOwner: forOwner || undefined });
+
+/**
+ * WAITING and MANAGERS: who waits longest comes first. DECIDED: the last 30 days, the newest first. Page by page. `counted`:
+ * the numbers of the same lines.
+ */
+export function useHrApprovals<T extends HrTab>(tab: T, asked: HrApprovalsAsked, counted: Counted): PagedList<HrLineOf<T>> {
   useListAsCounted(counted);
-  const list = usePagedList<HrApproval>({
-    queryKey: hrKeys.approvalList(asked),
+  const list = usePagedList<HrLineOf<T>>({
+    queryKey: hrKeys.approvalList({ tab, ...asked }),
     path: '/hr-approvals',
-    params: { tab: 'WAITING', kind, shopId, forOwner: forOwner || undefined },
+    params: paramsOf(tab, asked),
     pageSize: PAGE,
     sizeParam: 'take',
     staleTime: FRESH_FOR,
-    map: (raw) => raw as HrApproval,
+    map: (raw) => raw as HrLineOf<T>,
     rowId: lineKey,
   });
 
@@ -82,4 +89,17 @@ export function useHrApprovals(asked: HrApprovalsAsked, counted: Counted): Paged
       else loadMore();
     },
   };
+}
+
+/** Every line, for a file. Read anew, and not kept in the memory. */
+export async function fetchHrApprovals<T extends HrTab>(tab: T, asked: HrApprovalsAsked): Promise<HrLineOf<T>[]> {
+  const lines: HrLineOf<T>[] = [];
+  let at: PageAt = null;
+  do {
+    const answer: unknown = (await api.get('/hr-approvals', { params: { ...paramsOf(tab, asked), take: MOST, ...pageQuery(at) } })).data;
+    const page = readPage(answer, (raw) => raw as HrLineOf<T>, at);
+    lines.push(...page.items);
+    at = page.items.length > 0 ? page.next : null;
+  } while (at !== null);
+  return lines;
 }

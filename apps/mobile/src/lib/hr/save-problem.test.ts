@@ -20,5 +20,6 @@ describe('what stopped an answer', () => {
       expect(saveProblem(error).window).toMatch(/^No answer came back, so it may have been saved or not\./);
     }
     expect(saveProblem(new NotSentError('You’re offline.')).window).toBe('You’re offline.');
+    expect(saveProblem({ isAxiosError: true, message: 'Network Error' }, [], false).window).toBe('Cannot reach the server. Check your internet connection and try again.');
   });
 });
