@@ -86,7 +86,7 @@ export function leadJson(row: LeadRow, hidden: Hidden) {
   };
 }
 
-const MOST_LABELS = 20;
+export const MOST_LABELS = 20;
 const OPEN: Prisma.EnumCrmStatusKindFilter = { notIn: [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED] };
 
 @Injectable()

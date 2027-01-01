@@ -12,6 +12,7 @@ import { ErasureController } from '../src/modules/crm/erasure/erasure.controller
 import { EmailController } from '../src/modules/crm/email/email.controller';
 import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
+import { MergeController } from '../src/modules/crm/merge/merge.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { DealCommentsController, LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
@@ -159,6 +160,8 @@ describe('who reaches which lead (e2e)', () => {
     // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.
     expect(routesOf(DealCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
+    // Only whoever manages the shop. Tested in crm-merge.
+    expect(routesOf(MergeController).sort()).toEqual(['POST deals/merge', 'POST leads/merge']);
     // Figures of one shop, for whoever manages it. Tested in crm-insights.
     expect(routesOf(InsightsController)).toEqual(['GET /']);
   });

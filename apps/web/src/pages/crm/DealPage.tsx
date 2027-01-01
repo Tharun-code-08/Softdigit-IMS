@@ -21,6 +21,7 @@ import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup,
 import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
 import { plainDayText, whenText } from '@/features/crm/when';
 import { DeleteDeal } from '@/features/crm/many/DeleteOne';
+import { MergeDeal } from '@/features/crm/many/Merge';
 import { QUOTED, valueText } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -60,6 +61,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
       <PageHeader title={deal.title} description={who} breadcrumbs={[{ label: 'CRM', href: '/crm/my-day' }, { label: 'Deals', href: '/crm/deals' }, { label: deal.title }]}>
         {access.write ? <StageSelect deal={deal} setup={setup} label="Stage" disabled={move.moving} onMove={move.moveTo} className="w-44" /> : null}
         {access.write ? <Button variant="outline" onClick={() => setChanging(true)}>Change the deal</Button> : null}
+        {access.manage && deal.stageKind === 'OPEN' ? <MergeDeal deal={deal} /> : null}
         {access.manage && deal.stageKind !== 'WON' ? <DeleteDeal id={deal.id} title={deal.title} onDeleted={() => navigate('/crm/deals')} /> : null}
       </PageHeader>
 
@@ -151,6 +153,7 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   if (event.type === 'QUOTATION') return quoted(event, actor);
   if (event.type === 'DELETED') return `${actor} moved it to the Bin`;
   if (event.type === 'RESTORED') return event.data.why ? `It came back from the Bin: ${event.data.why}` : `${actor} restored it from the Bin`;
+  if (event.type === 'MERGED') return `${actor} merged the deal ${event.data.from ?? ''} into this one`;
   if (event.type === 'APPROVAL') {
     return event.data.state === 'asked'
       ? `${actor} asked ${event.data.approver} to approve moving it to ${event.data.to}`

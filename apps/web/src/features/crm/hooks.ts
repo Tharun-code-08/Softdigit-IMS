@@ -250,6 +250,8 @@ export const useAddOrganisation = () => useWrite((company: OrganisationInput & {
 export const useChangeOrganisation = (id: string) => useWrite((changes: OrganisationInput) => patch<{ id: string }>(`/crm/organisations/${id}`, changes));
 export const useMergeOrganisations = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/organisations/merge', two));
 export const useNotSame = () => useWrite((two: { of: DuplicatesOf; aId: string; bId: string }) => post<{ ok: boolean }>('/crm/duplicates/not-same', two));
+export const useMergeLeads = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/leads/merge', two));
+export const useMergeDeals = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/deals/merge', two));
 export const useMergePeople = () => useWrite((two: { keepId: string; otherId: string }) => post<{ id: string }>('/crm/people/merge', two));
 export const useConvertLead = (id: string) => useWrite((customer: { customerId?: string; customerName?: string; gstin?: string }) => post<LeadDetail>(`/crm/leads/${id}/convert`, customer), ['customers']);
 export type QuotationInput = { validUntil?: string; remarks?: string; idempotencyKey: string; items: { productId: string; quantity: number; uom?: string; unitPrice: number }[] };
