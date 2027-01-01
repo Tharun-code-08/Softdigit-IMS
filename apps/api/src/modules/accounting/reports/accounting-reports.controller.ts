@@ -1,9 +1,9 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags, ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import { QueryFlag } from '../../../common/dto/query-flag.decorator';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
@@ -108,7 +108,7 @@ export class AgingQueryDto {
 
   @ApiPropertyOptional({ description: 'Include each open document' })
   @IsOptional()
-  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @QueryFlag()
   @IsBoolean()
   detail?: boolean;
 }

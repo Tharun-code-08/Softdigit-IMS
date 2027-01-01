@@ -16,6 +16,7 @@ import { useProductCategories } from '@/hooks/use-catalogue';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { resolveProductStock, useProductList, type Product } from '@/hooks/use-products';
+import { useServerCan } from '@/hooks/use-server-can';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -34,6 +35,8 @@ const CHIPS = [
   { value: 'out_of_stock', label: 'Out of stock' },
   { value: 'switched_off', label: 'Switched off' },
 ];
+/** An older server answers "switched off" with the products in use. */
+const OLDER_CHIPS = CHIPS.filter(({ value }) => value !== 'switched_off');
 
 const open = (id: string) => router.push(`/products/${id}` as Href);
 
@@ -44,6 +47,7 @@ export default function ProductsScreen() {
   const canAdd = !isReadOnly && hasPermission(user, 'product:write');
   const { shopId, listShopId } = useShopScope();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', show: SHOWN, category: 'search' });
+  const chips = useServerCan('product-levels') ? CHIPS : OLDER_CHIPS;
   const list = useProductList({
     search: asked.search,
     shopId: listShopId || undefined,
@@ -96,7 +100,7 @@ export default function ProductsScreen() {
               <SearchBar initial={asked.search ?? ''} placeholder="Search products…" onSearch={(search) => change({ search: search.trim() })} style={styles.search} />
               <IconButton icon="barcode-outline" accessibilityLabel="Scan a barcode to open a product" onPress={() => { setScanProblem(null); setScanning(true); }} />
             </View>
-            <FilterChips options={CHIPS} value={asked.show ?? ''} onChange={(show) => change({ show })} />
+            <FilterChips options={chips} value={asked.show ?? ''} onChange={(show) => change({ show })} />
             {categories.length > 1 ? <FilterChips options={[{ value: '', label: 'All categories' }, ...categories.map((name) => ({ value: name, label: name }))]} value={asked.category ?? ''} onChange={(category) => change({ category })} /> : null}
           </ListPage>
         </View>

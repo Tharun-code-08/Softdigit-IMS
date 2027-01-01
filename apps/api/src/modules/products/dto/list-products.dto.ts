@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
 
 export const PRODUCT_STOCK_STATUSES = ['in_stock', 'low_stock', 'out_of_stock', 'available'] as const;
@@ -20,6 +20,7 @@ export type ProductSortField = (typeof PRODUCT_SORT_FIELDS)[number];
 export const SORT_DIRECTIONS = ['asc', 'desc'] as const;
 export type SortDirection = (typeof SORT_DIRECTIONS)[number];
 import { CustomFieldFilterProperty } from '../../../common/config/custom-field-values';
+import { QueryFlag } from '../../../common/dto/query-flag.decorator';
 
 /**
  * Canonical query params for the products list endpoint.
@@ -58,34 +59,19 @@ export class ListProductsDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @Transform(({ value }) => {
-    if (typeof value === 'boolean') return value;
-    if (value === 'true' || value === '1') return true;
-    if (value === 'false' || value === '0') return false;
-    return undefined;
-  })
+  @QueryFlag()
   @IsBoolean()
   is_active?: boolean;
 
   @ApiPropertyOptional({ deprecated: true, description: 'Deprecated alias for `is_active`.' })
   @IsOptional()
-  @Transform(({ value }) => {
-    if (typeof value === 'boolean') return value;
-    if (value === 'true' || value === '1') return true;
-    if (value === 'false' || value === '0') return false;
-    return undefined;
-  })
+  @QueryFlag()
   @IsBoolean()
   isActive?: boolean;
 
   @ApiPropertyOptional({ description: 'B3.2b: leave out item variants (their template stands for them).' })
   @IsOptional()
-  @Transform(({ value }) => {
-    if (typeof value === 'boolean') return value;
-    if (value === 'true' || value === '1') return true;
-    if (value === 'false' || value === '0') return false;
-    return undefined;
-  })
+  @QueryFlag()
   @IsBoolean()
   hide_variants?: boolean;
 
@@ -124,12 +110,7 @@ export class ListProductsDto {
       'When true, list all company products (any plant assignment). shop_id still scopes stock display when provided.',
   })
   @IsOptional()
-  @Transform(({ value }) => {
-    if (typeof value === 'boolean') return value;
-    if (value === 'true' || value === '1') return true;
-    if (value === 'false' || value === '0') return false;
-    return undefined;
-  })
+  @QueryFlag()
   @IsBoolean()
   company_catalog?: boolean;
 }
