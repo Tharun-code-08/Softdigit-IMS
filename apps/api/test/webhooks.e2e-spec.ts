@@ -1,11 +1,14 @@
 import { createHmac, randomBytes, randomUUID } from 'crypto';
+import { getQueueToken } from '@nestjs/bullmq';
 import type { INestApplication } from '@nestjs/common';
+import type { Queue } from 'bullmq';
 import type { Response } from 'supertest';
 import { ConfigDraftService } from '../src/common/config/config-draft.service';
 import { ConfigPublishService } from '../src/common/config/config-publish.service';
 import { EventRelayService } from '../src/common/event-platform/event-relay.service';
 import { OutboxService } from '../src/common/event-platform/outbox.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { WEBHOOK_DELIVERY_QUEUE } from '../src/modules/api-access/webhooks/webhook-delivery.jobs';
 import { WebhooksService } from '../src/modules/api-access/webhooks/webhooks.service';
 import { keyringFromEnv } from '../src/modules/secret-vault/vault-crypto';
 import { rewrapStaleSecrets, secretsByKey } from '../src/modules/secret-vault/vault-rotation';
@@ -38,6 +41,8 @@ describe('Webhooks (e2e)', () => {
     process.env.SECRET_VAULT_ACTIVE_KEY = 'e2e1';
     app = await createE2eApp();
     prisma = app.get(PrismaService);
+    // The server's own round would send a delivery at the moment this counts what was sent and how often it was tried.
+    await app.get<Queue>(getQueueToken(WEBHOOK_DELIVERY_QUEUE), { strict: false }).pause();
     // The network: every host resolves to a public address except private.example.test; the receiver records requests.
     app.get(WebhooksService).egressDeps = {
       resolve: async (host: string) => [{ address: host.startsWith('private.') ? '10.0.0.5' : '93.184.216.34', family: 4 }],
@@ -49,7 +54,10 @@ describe('Webhooks (e2e)', () => {
   });
 
   afterAll(async () => {
-    if (app) await app.close();
+    if (app) {
+      await app.get<Queue>(getQueueToken(WEBHOOK_DELIVERY_QUEUE), { strict: false }).resume();
+      await app.close();
+    }
     process.env.SECRET_VAULT_KEYS = saved.keys;
     process.env.SECRET_VAULT_ACTIVE_KEY = saved.active;
   });
