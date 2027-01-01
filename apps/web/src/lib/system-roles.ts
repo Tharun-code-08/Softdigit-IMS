@@ -550,6 +550,7 @@ export const PERMISSION_OPTIONS = [
   'billing:write',
   'eway_bill:write',
   'pricing:override',
+  'returns:no_bill',
 ];
 
 /**
@@ -588,6 +589,7 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'billing:write': 'Create and change invoices, credit notes, receipts, supplier bills and payments (without shop:write)',
   'eway_bill:write': 'Create, generate and cancel e-way bills (without shop:write)',
   'pricing:override': 'Change a price the price lists and pricing rules suggested on a quotation, order or invoice',
+  'returns:no_bill': 'Take a customer return that names no bill (no GST is reversed and nothing is checked against a sale)',
 };
 
 export function accessLevelLabel(level: AccessLevel): string {

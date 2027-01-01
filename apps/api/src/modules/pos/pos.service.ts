@@ -33,11 +33,12 @@ import type { CompletePosSaleDto } from './dto/complete-pos-sale.dto';
 import { DocumentWhatsAppService } from '../whatsapp-business/document-whatsapp.service';
 import { posSellerDetails } from '../../common/pdf/builders/pos-bill';
 import { isWalkInCustomer, WALK_IN_CUSTOMER_CODE, WALK_IN_CUSTOMER_NAME, walkInCustomerFor, walkInDetails } from '../../common/utils/casual-parties';
+import { POS_SERVICE_PLACEHOLDER } from './service-placeholder';
 
 /** What a sale is made of, without its payments (a preview needs no payments). */
 type PosSaleInput = Omit<CompletePosSaleDto, 'payments' | 'idempotencyKey'>;
 /** Description of the product service lines sell against (it never prints: the invoice lines carry the service's text). */
-export const POS_SERVICE_PLACEHOLDER = 'Service line (POS)';
+export { POS_SERVICE_PLACEHOLDER };
 
 /** The walk-in customer a preview assumes before the shop's first sale makes it (no GSTIN: sold over the counter). */
 const WALK_IN_STAND_IN = (shopId: string) => ({ id: 'walk-in', shopId, customerCode: WALK_IN_CUSTOMER_CODE, customerName: WALK_IN_CUSTOMER_NAME, isActive: true, taxId: null, state: null, salesPersonId: null });

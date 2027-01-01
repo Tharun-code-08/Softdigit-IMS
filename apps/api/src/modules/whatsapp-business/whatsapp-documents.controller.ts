@@ -6,7 +6,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { DocumentWhatsAppService } from './document-whatsapp.service';
-import { UpdateWhatsAppConsentDto } from './dto/whatsapp-business.dto';
+import { SendDocumentWhatsAppDto, UpdateWhatsAppConsentDto } from './dto/whatsapp-business.dto';
 import { isWhatsAppDocumentKind, type WhatsAppDocumentKind } from './whatsapp-business.constants';
 
 /** Customer documents on the workspace's WhatsApp number: each document's sends, and each customer's choice. */
@@ -48,9 +48,9 @@ export class WhatsAppDocumentsController {
   @RequireAnyPermission('shop:write', 'billing:write')
   @Post(':kind/:id/send')
   @ApiOperation({ summary: 'Send the document to the customer on WhatsApp now' })
-  async send(@CurrentUser() user: RequestUser, @Param('kind') kind: string, @Param('id', new ParseUUIDPipe()) id: string) {
+  async send(@CurrentUser() user: RequestUser, @Param('kind') kind: string, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto?: SendDocumentWhatsAppDto) {
     const k = await this.access(user, kind, id);
-    return this.documents.sendNow(user.id, k, id);
+    return this.documents.sendNow(user.id, k, id, dto?.mobile);
   }
 
   private async access(user: RequestUser, kind: string, id: string): Promise<WhatsAppDocumentKind> {

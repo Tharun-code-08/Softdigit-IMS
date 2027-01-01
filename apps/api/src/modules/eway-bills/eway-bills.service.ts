@@ -646,7 +646,7 @@ export class EwayBillsService {
 
     // GST
     if (!bill.fromGstin) errors.push('Dispatch From GSTIN is required');
-    if (!bill.fromPincode) errors.push('Dispatch From PIN code is required');
+    if (!bill.fromPincode) errors.push('Dispatch From PIN code is required (type it on the draft, or set it on the shop’s GST registration)');
     if (!bill.fromStateCode) errors.push('Dispatch From state is required');
     if (!bill.toPincode) errors.push('Ship To PIN code is required');
     if (!bill.toStateCode) errors.push('Ship To state is required');
@@ -667,7 +667,8 @@ export class EwayBillsService {
     if (!bill.distanceKm || bill.distanceKm <= 0) errors.push('Distance (km) is required');
 
     if (errors.length) {
-      throw new BadRequestException({ message: 'Validation failed', errors });
+      // In the message: an error answer carries `message` and `details`, and nothing else.
+      throw new BadRequestException({ message: `The e-way bill is not ready: ${errors.join('; ')}.`, details: errors });
     }
   }
 

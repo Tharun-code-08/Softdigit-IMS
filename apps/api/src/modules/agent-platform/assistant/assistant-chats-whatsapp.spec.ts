@@ -36,7 +36,7 @@ function harness(opts: { appChat?: boolean; waChat?: boolean; photo?: { buffer: 
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
-  const drafts = { linkFor: jest.fn().mockResolvedValue(LINK), pending: jest.fn().mockResolvedValue(null) };
+  const drafts = { linkFor: jest.fn().mockResolvedValue(LINK), pending: jest.fn().mockResolvedValue(null), waiting: jest.fn().mockResolvedValue(null) };
   const readings = { photo: jest.fn().mockResolvedValue(opts.photo ?? null) };
   const service = new AssistantChatsService(prisma as never, drafts as never, {} as never, readings as never);
   return { service, prisma, readings, txMessageCreate };

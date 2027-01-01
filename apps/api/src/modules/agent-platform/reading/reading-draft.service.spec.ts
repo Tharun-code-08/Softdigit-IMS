@@ -323,6 +323,36 @@ describe('ReadingDraftService: approval runs the steps', () => {
     expect(h.runners.get('reading.create_products')!.describe(made)).toBe('');
   });
 
+  it('writes the company\u2019s own fields held on the draft into every record it makes', async () => {
+    const h = build();
+    const seller = { ...user, permissions: [...user.permissions, 'supplier:write'] } as RequestUser;
+    const d = {
+      ...draft(),
+      supplier: { id: null, name: 'New Traders', create: true },
+      recordFields: {
+        suppliers: { values: {}, customFields: { region: 'South' }, hidden: [] },
+        products: { values: { brand: 'Own' }, customFields: { shelf: 'A1' }, hidden: [] },
+        'purchase-orders': { values: {}, customFields: { project: 'P-1' }, hidden: [] },
+      },
+    };
+    const task = { id: 'task-9' } as never;
+    const supplier = await h.runners.get('reading.create_supplier')!.run(seller, d as never, task, { order: 1 } as never, {});
+    expect(h.suppliers.create).toHaveBeenCalledWith(seller, expect.objectContaining({ supplierName: 'New Traders', customFields: { region: 'South' } }));
+
+    const made = await h.runners.get('reading.create_products')!.run(seller, d as never, task, { order: 2 } as never, { 'reading.create_supplier': supplier });
+    expect(h.products.bulkUpsert).toHaveBeenCalledWith(seller, { rows: [expect.objectContaining({ description: 'Tea', brand: 'Own' })] }, { atomic: true, newCustomFields: { shelf: 'A1' } });
+
+    await h.runners.get('reading.create_po')!.run(seller, d as never, task, { order: 3 } as never, { 'reading.create_supplier': supplier, 'reading.create_products': made });
+    expect(h.purchaseOrders.create).toHaveBeenCalledWith(seller, expect.objectContaining({ supplierId: 'sup-new', customFields: { project: 'P-1' } }));
+  });
+
+  it('gives each new product the values held for its own line', async () => {
+    const h = build();
+    const held = { products: { values: { brand: 'Own' }, lines: { 2: { hsnCode: '0902' }, 9: { hsnCode: '1701' } }, hidden: [] } };
+    await h.runners.get('reading.create_products')!.run(user, { ...draft(), recordFields: held } as never, { id: 't' } as never, { order: 1 } as never, {});
+    expect(h.products.bulkUpsert).toHaveBeenCalledWith(user, { rows: [expect.objectContaining({ description: 'Tea', brand: 'Own', hsnCode: '0902' })] }, { atomic: true });
+  });
+
   it('refuses a line with no product rather than guessing one', async () => {
     const h = build();
     const d = draft();
@@ -525,5 +555,14 @@ describe('ReadingDraftService: unused stock returned from a slip', () => {
     expect(task.summary).toContain('Fix these before approving');
     const blockers = (h.runners.get('reading.create_gi_return')!.blockers as (p: unknown) => unknown[])(task.payload);
     expect(blockers.length).toBeGreaterThan(0);
+  });
+});
+
+describe('ReadingDraftService: the phone app\u2019s fingerprint', () => {
+  it('asks for it for opening stock, a price change and a supplier bill only', () => {
+    const h = build();
+    const marked = ['reading.po', 'reading.gr', 'reading.add_products', 'reading.so', 'reading.quotation', 'reading.stocktake', 'reading.opening_stock', 'reading.price_change', 'reading.customer_return', 'reading.delivery_note', 'reading.supplier_return', 'reading.supplier_bill', 'reading.goods_issue', 'reading.gi_return']
+      .filter((id) => h.registry.get(id)?.phoneConfirm === true);
+    expect(marked).toEqual(['reading.opening_stock', 'reading.price_change', 'reading.supplier_bill']);
   });
 });

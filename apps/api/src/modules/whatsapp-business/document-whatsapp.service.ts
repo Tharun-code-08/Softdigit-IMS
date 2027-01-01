@@ -103,10 +103,16 @@ export class DocumentWhatsAppService {
   /**
    * Sends a document now, from its page: the first time (MANUAL) or again (RESEND). Unlike automatic
    * sends it works for any document kind, and it says why when it cannot send.
+   *
+   * `mobile` is the number a walk-in buyer gave for this bill. It is used for an invoice or a till bill of the shared
+   * walk-in customer only, and kept on the send itself; a named customer's bill goes to the number saved for them.
    */
-  async sendNow(actorId: string, kind: WhatsAppDocumentKind, entityId: string) {
-    const facts = await this.loadFacts(kind, entityId);
-    if (!facts) throw new NotFoundException('Document not found');
+  async sendNow(actorId: string, kind: WhatsAppDocumentKind, entityId: string, mobile?: string) {
+    const saved = await this.loadFacts(kind, entityId);
+    if (!saved) throw new NotFoundException('Document not found');
+    const typed = !saved.customerId && (kind === 'invoice' || kind === 'pos-bill') ? mobile?.trim() : undefined;
+    if (typed && !whatsAppRecipient(typed)) throw new BadRequestException('Enter a valid mobile number.');
+    const facts = typed ? { ...saved, phone: typed } : saved;
     if (facts.blocked) throw new BadRequestException(facts.blocked);
     if (!(await this.business.credentialsFor(facts.companyId, kind, { anyKind: true }))) {
       throw new BadRequestException('Connect your WhatsApp Business number in Settings → WhatsApp first.');
@@ -180,7 +186,10 @@ export class DocumentWhatsAppService {
     const facts = await this.loadFacts(kind, row.entityId);
     if (!facts) return void (await finish('SKIPPED', 'The document no longer exists.'));
     if (facts.blocked) return void (await finish('SKIPPED', facts.blocked));
-    if (await this.optedOut(facts)) return void (await finish('SKIPPED', 'The customer asked not to get WhatsApp messages.'));
+    // A walk-in buyer's number is on the send itself: the bill may name another one, or none.
+    if (await this.optedOut(facts.customerId ? facts : { ...facts, phone: `+${row.recipient}` })) {
+      return void (await finish('SKIPPED', 'The customer asked not to get WhatsApp messages.'));
+    }
 
     const template = await this.templates.ensure(creds, kind);
     if (WhatsAppTemplatesService.isRefused(template)) {

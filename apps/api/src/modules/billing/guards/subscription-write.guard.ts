@@ -8,7 +8,8 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /**
  * Routes that stay writable on an expired plan: signing in/out, paying,
  * personal settings and notifications, and taking data out (backups, exports,
- * PDFs).
+ * PDFs). So are confirming it is you, your own mobile number and asking for
+ * your account to be deleted: they belong to the person, not to the plan.
  *
  * The sign-up steps (/welcome) are paying too: the first checkout makes a placeholder workspace that reads as an ended
  * trial until the money arrives, and refusing these calls left that person unable to pay, change plan or start the
@@ -22,6 +23,9 @@ const ALWAYS_WRITABLE = [
   '/api/v1/notifications',
   '/api/v1/devices',
   '/api/v1/users/me',
+  '/api/v1/me/step-up',
+  '/api/v1/me/phone',
+  '/api/v1/me/account-deletion',
   '/api/v1/email-preferences',
   '/api/v1/backups',
   '/api/v1/export',

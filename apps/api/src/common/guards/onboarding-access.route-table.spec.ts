@@ -21,6 +21,16 @@ const OPEN_DURING_ONBOARDING = [
   "modules/auth/auth.controller.ts @Post('invite/join')",
   // The same from the phone app (mobile roadmap A9).
   "modules/auth/auth.controller.ts @Post('mobile/invite/join')",
+  // Leaving: a person may ask for their account to be deleted before they finish setting up.
+  "modules/auth/account-deletion.controller.ts @Get()",
+  "modules/auth/account-deletion.controller.ts @Post()",
+  "modules/auth/account-deletion.controller.ts @Delete()",
+  // Confirming it is you, which closing a workspace asks for.
+  "modules/auth/step-up.controller.ts @Get()",
+  "modules/auth/step-up.controller.ts @Post('challenge')",
+  "modules/auth/step-up.controller.ts @Post('verify')",
+  "modules/auth/step-up.controller.ts @Post('email/start')",
+  "modules/auth/step-up.controller.ts @Post('code')",
   // Google-first onboarding: "about you" and the plan, before a workspace exists.
   "modules/welcome/welcome.controller.ts @Put('profile')",
   "modules/welcome/welcome.controller.ts @Get('plan')",

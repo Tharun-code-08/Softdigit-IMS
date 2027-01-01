@@ -166,7 +166,10 @@ describe('Note types chat can act on (e2e)', () => {
     await approve(await patch(back, [{ op: 'header', field: 'reason', value: 'Damaged' }]));
     expect(await asSystem(() => prisma.supplierReturn.count({ where: { supplierId: ctx.supplierId } }))).toBe(1);
 
-    await approve(await draftFrom(reading('RETURN_NOTE', [line(widget, 1, 25)], fromSelvi), 'draft_customer_return_from_reading'));
+    // Nothing of theirs is billed yet, so the owner says it comes back without a bill: never filled in by itself.
+    const came = await draftFrom(reading('RETURN_NOTE', [line(widget, 1, 25)], fromSelvi), 'draft_customer_return_from_reading');
+    expect(came.list!.blockers.map((b) => b.text).join()).toContain('Take them back without a bill?');
+    await approve(await patch(came, [{ op: 'header', field: 'document', value: 'none' }]));
     expect(await asSystem(() => prisma.customerReturn.count({ where: { customerId: selvi.id } }))).toBe(1);
 
     // The order from the first note, confirmed, then delivered in part from a delivery note.

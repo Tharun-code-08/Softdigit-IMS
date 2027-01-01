@@ -242,6 +242,37 @@ describe('DocumentWhatsAppService.sendNow', () => {
   });
 });
 
+describe('a number typed for a walk-in buyer', () => {
+  const walkIn = { ...facts, customerId: null, phone: null };
+  const settings = (optedOutNumbers: string[]) => ({ findUnique: jest.fn().mockResolvedValue({ optedOutNumbers }) });
+
+  it('is where the bill goes, and is kept on the send', async () => {
+    const { service, prisma } = setup();
+    Object.assign(prisma, { whatsAppDocumentSettings: settings([]) });
+    jest.spyOn(service, 'loadFacts').mockResolvedValue(walkIn);
+    await expect(service.sendNow('user-1', 'invoice', 'inv-1', '91234 56789')).resolves.toMatchObject({ status: 'QUEUED', recipient: '+919123456789' });
+    await expect(service.sendNow('user-1', 'invoice', 'inv-1', '12345')).rejects.toThrow(/valid mobile number/);
+  });
+
+  it('is refused, then and when the job runs, once that number has said stop', async () => {
+    const { service, prisma, graph, rows } = setup();
+    const stop = settings([]);
+    Object.assign(prisma, { whatsAppDocumentSettings: stop });
+    jest.spyOn(service, 'loadFacts').mockResolvedValue(walkIn);
+    await service.sendNow('user-1', 'pos-bill', 'inv-1', '91234 56789');
+    stop.findUnique.mockResolvedValue({ optedOutNumbers: ['919123456789'] });
+    await service.process({ outboxId: 'out-1' });
+    expect(rows.get('out-1')).toMatchObject({ status: 'SKIPPED' });
+    expect(graph.sendTemplate).not.toHaveBeenCalled();
+    await expect(service.sendNow('user-1', 'pos-bill', 'inv-1', '91234 56789')).rejects.toThrow(/asked not to get WhatsApp/);
+  });
+
+  it('does not move a named customer’s bill off their saved number', async () => {
+    const { service } = setup();
+    await expect(service.sendNow('user-1', 'invoice', 'inv-1', '91234 56789')).resolves.toMatchObject({ recipient: '+919876543210' });
+  });
+});
+
 describe('DocumentWhatsAppService consent', () => {
   it('treats an unset choice as allowed and records the shop’s change', async () => {
     const { service, prisma } = setup();

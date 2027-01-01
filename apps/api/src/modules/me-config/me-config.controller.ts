@@ -29,7 +29,11 @@ export class MeConfigController {
     @Headers() headers: Record<string, string | string[] | undefined>,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { body, etag } = await this.meConfig.build(user, await this.phoneOff(headers));
+    const version = this.phoneVersion(headers);
+    const { body, etag } =
+      version === null
+        ? await this.meConfig.build(user)
+        : await this.meConfig.build(user, await this.phoneOff(version), await this.meConfig.planSummary(user));
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, no-cache');
     if (ifNoneMatch?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)) {
@@ -40,13 +44,17 @@ export class MeConfigController {
   }
 
   /**
-   * The sections switched off for this build of the phone app; undefined for everyone else, whose answer has no such
-   * field. A build that names no version gets none either: installed builds of that kind compare the whole answer to tell
-   * whether a queued document still fits, so a new field would turn their queued documents into conflicts.
+   * The version of the phone app that asks; null for everyone else, whose answer gets no phone fields. A build that names
+   * no version gets none either: installed builds of that kind compare the whole answer to tell whether a queued document
+   * still fits, so a new field would turn their queued documents into conflicts.
    */
-  private async phoneOff(headers: Record<string, string | string[] | undefined>) {
+  private phoneVersion(headers: Record<string, string | string[] | undefined>): string | null {
     const version = readAppVersion(headers);
-    if (version === null || readNativeClient(headers).client !== MOBILE_APP_CLIENT) return undefined;
+    return version !== null && readNativeClient(headers).client === MOBILE_APP_CLIENT ? version : null;
+  }
+
+  /** The sections switched off for this build of the phone app. */
+  private async phoneOff(version: string) {
     const { switches } = await this.releases.phoneRules();
     return phoneOffFor(switches, version);
   }

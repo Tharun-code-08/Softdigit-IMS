@@ -35,6 +35,17 @@ describe('SubscriptionWriteGuard', () => {
     }
   });
 
+  it('keeps confirming it is you, the own mobile number and account deletion writable, and no other /me address', async () => {
+    const guard = new SubscriptionWriteGuard(blocked as never);
+    for (const url of ['/api/v1/me/step-up/challenge', '/api/v1/me/step-up/verify', '/api/v1/me/phone/start', '/api/v1/me/phone/change/verify', '/api/v1/me/account-deletion']) {
+      await expect(guard.canActivate(ctx('POST', url))).resolves.toBe(true);
+    }
+    await expect(guard.canActivate(ctx('DELETE', '/api/v1/me/phone'))).resolves.toBe(true);
+    for (const url of ['/api/v1/me/preferences/sidebar', '/api/v1/me/phones', '/api/v1/me/account-deletions']) {
+      await expect(guard.canActivate(ctx('PUT', url))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+
   it('keeps the sign-up steps writable: an unpaid placeholder workspace reads as an ended trial', async () => {
     const guard = new SubscriptionWriteGuard(blocked as never);
     for (const url of ['/api/v1/welcome/quote', '/api/v1/welcome/checkout', '/api/v1/welcome/payment/verify', '/api/v1/welcome/trial/start']) {

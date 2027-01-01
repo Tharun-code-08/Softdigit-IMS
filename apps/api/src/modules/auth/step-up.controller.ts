@@ -2,9 +2,11 @@ import { Body, Controller, Get, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, Length, Matches } from 'class-validator';
+import { OnboardingStage } from '@prisma/client';
 import type { Request } from 'express';
 import { readNativeClient } from '../../common/auth/app-session';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { StepUpService } from './step-up.service';
 
@@ -44,6 +46,8 @@ export class StepUpController {
     };
   }
 
+  // Confirming it is you is open during onboarding (not registering a key): closing a workspace asks for it.
+  @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Get()
   @ApiOperation({ summary: 'Phone app: what this phone can use to confirm (its key, an authenticator, an emailed code)' })
   options(@CurrentUser() user: RequestUser) {
@@ -58,6 +62,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('challenge')
   @ApiOperation({ summary: 'Phone app: a one-time challenge to sign after fingerprint / face / PIN (60 seconds)' })
   challenge(@CurrentUser() user: RequestUser, @Req() req: Request) {
@@ -65,6 +70,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('verify')
   @ApiOperation({ summary: 'Phone app: the signed challenge; returns a 5-minute step-up pass' })
   verify(@CurrentUser() user: RequestUser, @Body() dto: StepUpVerifyDto) {
@@ -72,6 +78,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 3 } })
+  @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('email/start')
   @ApiOperation({ summary: 'Phone app: email a code to confirm (when this phone has no key and two-step is off)' })
   startEmail(@CurrentUser() user: RequestUser, @Req() req: Request) {
@@ -79,6 +86,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('code')
   @ApiOperation({ summary: 'Phone app: confirm with the emailed code (with its ticket) or the authenticator code; returns a 5-minute pass' })
   code(@CurrentUser() user: RequestUser, @Body() dto: StepUpCodeDto) {

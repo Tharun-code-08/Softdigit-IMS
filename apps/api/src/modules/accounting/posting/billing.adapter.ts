@@ -1,11 +1,14 @@
-import { Injectable } from '@nestjs/common';
-import { CreditNoteStatus, EinvoiceDocumentType, InvoiceStatus, Prisma, type PaymentReceipt } from '@prisma/client';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import { CreditNoteStatus, EinvoiceDocumentType, GstSupplyType, InvoiceStatus, Prisma, type CustomerRefund, type PaymentReceipt } from '@prisma/client';
 import type {
   BillingPort,
   CreditApplication,
+  CustomerRefundFact,
   DayGstr1,
   PosSaleFact,
   PosSaleIssued,
+  ReturnBill,
+  ReturnBillLine,
   ReturnCreditNoteFact,
   SupplierReturnDebit,
   SupplierReturnLineAmounts,
@@ -15,11 +18,15 @@ import type {
 import { OutboxService } from '../../../common/event-platform/outbox.service';
 import type { Takings } from '../../../common/finance/takings';
 import { documentTaxTemplate, templateAccounts } from '../../../common/tax/document-tax';
+import { invoiceOpenBalance } from '../../../common/utils/invoice-balance';
 import { roundMoney } from '../../../common/utils/money';
 import { GstRegistersService } from '../../compliance/gst/gst-registers.service';
 import { applyCreditToInvoice } from '../../invoices/apply-credit';
 import { invoiceCreatedEvent } from '../../invoices/invoice-created-event';
+import { linesFromSalesOrder } from '../../invoices/invoice-lines';
 import { emitInvoicePaid } from '../../invoices/invoice-paid.event';
+import { POS_SERVICE_PLACEHOLDER } from '../../pos/service-placeholder';
+import { SO_LINE_ORDER } from '../../sales-orders/line-order';
 import { cashMethods, shopTakings } from '../../store-closing/day-takings';
 import { applyDebitToSupplierBill } from '../../supplier-bills/apply-debit';
 import { supplierReturnAmounts } from '../../supplier-bills/supplier-return-lines';
@@ -45,6 +52,19 @@ function sumReturnGst(items: ReturnCreditNoteFact['items']) {
     igstAmount: add((i) => i.igstAmount),
     cessAmount: add((i) => i.cessAmount),
   };
+}
+
+const ZERO = new Prisma.Decimal(0);
+
+/** The reason a check refuses, in its own words, or null when it passes. Anything else it throws goes on. */
+async function refusalOf(check: () => Promise<void>): Promise<string | null> {
+  try {
+    await check();
+    return null;
+  } catch (error) {
+    if (error instanceof BadRequestException) return error.message;
+    throw error;
+  }
 }
 
 /**
@@ -207,6 +227,137 @@ export class BillingAdapter implements BillingPort {
 
   applyCreditNoteToInvoice(tx: Tx, application: CreditApplication): Promise<Prisma.Decimal> {
     return applyCreditToInvoice(tx, application, (invoice) => emitInvoicePaid(this.outbox, tx, invoice));
+  }
+
+  async billForReturn(db: Tx, invoiceId: string, opts: { lock?: boolean } = {}): Promise<ReturnBill | null> {
+    if (opts.lock) {
+      // The order first, then the bill: every return takes them in this order, so two cannot wait for each other.
+      await db.$queryRaw`SELECT so.id FROM sales_order_header so JOIN invoice_header i ON i.sales_order_id = so.id WHERE i.id = ${invoiceId}::uuid FOR UPDATE OF so`;
+      await db.$queryRaw`SELECT id FROM invoice_header WHERE id = ${invoiceId}::uuid FOR UPDATE`;
+    }
+    const invoice = await db.invoiceHeader.findUnique({
+      where: { id: invoiceId },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        invoiceDate: true,
+        shopId: true,
+        customerId: true,
+        salesOrderId: true,
+        deliveryNoteId: true,
+        status: true,
+        pricesIncludeTax: true,
+        totalValue: true,
+        paidValue: true,
+        creditedValue: true,
+        currency: true,
+        fxRateUsed: true,
+        items: { orderBy: { lineNo: 'asc' } },
+        salesOrder: {
+          select: { gstSupplyType: true, items: { select: { productId: true, lineNo: true, product: { select: { description: true } } }, orderBy: SO_LINE_ORDER } },
+        },
+        creditNotes: { where: { returnId: null, status: { not: CreditNoteStatus.VOID } }, select: { items: { select: { productId: true, description: true, quantity: true } } } },
+      },
+    });
+    if (!invoice) return null;
+    // A bill keeps lines of its own when they differ from the order's (order bills, delivery notes, a till sale with a
+    // service); a plain till sale has its order's.
+    const rows = invoice.items.length ? invoice.items : invoice.salesOrderId ? await linesFromSalesOrder(db, invoice.salesOrderId) : [];
+    const orderLines = new Map((invoice.salesOrder?.items ?? []).map((item, index) => [item.lineNo ?? index + 1, item]));
+    const interState = rows.some((row) => new Prisma.Decimal(row.igstAmount).gt(0));
+    const lines: ReturnBillLine[] = rows.map((row) => {
+      const orderLine = row.productId ? undefined : orderLines.get(row.lineNo);
+      const service = orderLine?.product.description === POS_SERVICE_PLACEHOLDER ? orderLine : undefined;
+      const quantity = new Prisma.Decimal(row.quantity);
+      // A line that charged no tax (exempt, or under a letter of undertaking) reverses none, whatever its rate says.
+      const taxed = new Prisma.Decimal(row.cgstAmount).add(row.sgstAmount).add(row.igstAmount).add(row.cessAmount).gt(0);
+      const rate = taxed ? new Prisma.Decimal(row.gstRate) : ZERO;
+      const value = new Prisma.Decimal(invoice.pricesIncludeTax ? row.lineValue : row.taxableValue);
+      return {
+        lineNo: row.lineNo,
+        productId: row.productId ?? service?.productId ?? null,
+        isService: Boolean(service),
+        description: row.description,
+        uom: row.uom,
+        quantity,
+        netUnitPrice: quantity.gt(0) ? value.div(quantity) : ZERO,
+        cgstRate: interState ? ZERO : rate.div(2),
+        sgstRate: interState ? ZERO : rate.div(2),
+        igstRate: interState ? rate : ZERO,
+        cessRate: taxed ? new Prisma.Decimal(row.cessRate) : ZERO,
+        cessPerUnit: taxed ? new Prisma.Decimal(row.cessPerUnit) : ZERO,
+      };
+    });
+    let refusal: string | null = null;
+    if (invoice.status === InvoiceStatus.VOID) refusal = 'Cannot return against a voided invoice';
+    else if (invoice.status === InvoiceStatus.DRAFT) refusal = 'Cannot return against a draft invoice';
+    else if (!lines.length) refusal = 'This invoice has no item lines to return against';
+    refusal ??= await refusalOf(() => assertBaseCurrencyInvoice(db, invoice, 'A return'));
+    refusal ??= await refusalOf(() => assertNoLiveDeferral(db, invoice, 'A return'));
+    return {
+      id: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      invoiceDate: invoice.invoiceDate,
+      shopId: invoice.shopId,
+      customerId: invoice.customerId,
+      salesOrderId: invoice.salesOrderId,
+      deliveryNoteId: invoice.deliveryNoteId,
+      status: invoice.status,
+      pricesIncludeTax: invoice.pricesIncludeTax,
+      supplyType: interState ? GstSupplyType.INTER_STATE : GstSupplyType.INTRA_STATE,
+      totalValue: invoice.totalValue,
+      paidValue: invoice.paidValue,
+      openBalance: invoiceOpenBalance(invoice),
+      refusal,
+      lines,
+      credited: (invoice.creditNotes ?? []).flatMap((note) => note.items.map((item) => ({ productId: item.productId, description: item.description, quantity: item.quantity }))),
+    };
+  }
+
+  async recordCustomerRefund(tx: Tx, fact: CustomerRefundFact): Promise<CustomerRefund> {
+    const note = await tx.creditNote.findUniqueOrThrow({ where: { id: fact.creditNoteId }, select: { id: true, status: true, amount: true, appliedAmt: true } });
+    const unused = roundMoney(new Prisma.Decimal(note.amount).sub(note.appliedAmt));
+    if (note.status === CreditNoteStatus.VOID || fact.amount.gt(unused)) {
+      throw new BadRequestException(`Only ${unused.toFixed(2)} of this credit note is left to hand back`);
+    }
+    // Money handed back uses the credit up, as setting it against a bill does. Guarded, so it is not used twice.
+    const used = roundMoney(new Prisma.Decimal(note.appliedAmt).add(fact.amount));
+    const taken = await tx.creditNote.updateMany({
+      where: { id: note.id, appliedAmt: note.appliedAmt },
+      data: { appliedAmt: used, status: used.gte(note.amount) ? CreditNoteStatus.APPLIED : note.status, updatedById: fact.userId },
+    });
+    if (!taken.count) throw new ConflictException('This credit note changed; try again');
+    const refund = await tx.customerRefund.create({
+      data: {
+        companyId: fact.companyId,
+        shopId: fact.shopId,
+        returnId: fact.returnId,
+        creditNoteId: fact.creditNoteId,
+        customerId: fact.customerId,
+        invoiceId: fact.invoiceId,
+        amount: fact.amount,
+        method: fact.method,
+        refundDate: fact.refundDate,
+        posShiftId: fact.posShiftId,
+        createdById: fact.userId,
+      },
+    });
+    // Books active: Dr Debtors (customer) / Cr Cash or Bank, the other way round from a receipt.
+    const paidFrom = await this.vouchers.cashOrBankAccount(tx, fact.shopId, fact.method);
+    if (paidFrom) {
+      await this.vouchers.post(tx, {
+        shopId: fact.shopId,
+        sourceType: 'CUSTOMER_REFUND',
+        sourceId: refund.id,
+        sourceEvent: 'POST',
+        postingDate: fact.refundDate,
+        reference: fact.returnNumber,
+        description: `Money handed back for return ${fact.returnNumber}`,
+        createdById: fact.userId,
+        lines: receiptLines({ shopId: fact.shopId, amount: fact.amount.neg() }, fact.customerId, paidFrom),
+      });
+    }
+    return refund;
   }
 
   applyDebitToSupplierBill(tx: Tx, debit: SupplierReturnDebit): Promise<{ applied: Prisma.Decimal; supplierBillId: string | null }> {

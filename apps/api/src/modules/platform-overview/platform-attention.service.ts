@@ -63,7 +63,7 @@ export class PlatformAttentionService {
       const in30 = new Date(now.getTime() + 30 * DAY);
       const since14 = new Date(now.getTime() - 14 * DAY);
       const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-      const [trials, renewals, failed, leads, numbers, support, snapshots] = await Promise.all([
+      const [trials, renewals, failed, leads, numbers, deletions, support, snapshots] = await Promise.all([
         this.prisma.company.findMany({
           where: { isActive: true, subscriptionPlan: SubscriptionPlan.TRIAL, trialEndsAt: { gt: now, lte: in7 } },
           orderBy: { trialEndsAt: 'asc' },
@@ -89,6 +89,7 @@ export class PlatformAttentionService {
           select: { id: true, businessName: true, name: true, status: true, followUpOn: true },
         }),
         this.prisma.phoneShareRequest.findMany({ where: { status: 'PENDING' }, orderBy: { createdAt: 'asc' }, take: 50, select: { id: true, phoneE164: true, createdAt: true } }),
+        this.prisma.accountDeletionRequest.findMany({ where: { status: 'PENDING' }, orderBy: { dueAt: 'asc' }, take: 50, select: { id: true, scope: true, requestedAt: true, dueAt: true } }),
         this.prisma.supportConversation.findMany({
           where: { status: SupportStatus.WAITING_HUMAN, firstHumanResponseAt: null, firstResponseDueAt: { lt: now } },
           orderBy: { firstResponseDueAt: 'asc' },
@@ -129,6 +130,7 @@ export class PlatformAttentionService {
         failedPayments: openFailed.map((p) => ({ id: p.id, companyId: p.companyId, companyName: p.company?.companyName ?? '—', plan: p.plan, amountPaise: p.amountPaise, reason: p.failureReason ?? 'No reason given by the gateway', at: p.createdAt.toISOString() })),
         leadFollowUps: leads.map((l) => ({ id: l.id, businessName: l.businessName, name: l.name, status: l.status, followUpOn: l.followUpOn!.toISOString().slice(0, 10) })),
         numberRequests: numbers.map((n) => ({ id: n.id, phone: maskPhone(n.phoneE164), at: n.createdAt.toISOString() })),
+        accountDeletions: deletions.map((d) => ({ id: d.id, scope: d.scope, at: d.requestedAt.toISOString(), dueAt: d.dueAt.toISOString() })),
         overdueSupport: support.map((s) => ({ id: s.id, subject: s.subject, dueAt: s.firstResponseDueAt?.toISOString() ?? null, companyId: s.companyId })),
         newlyAtRisk,
       };

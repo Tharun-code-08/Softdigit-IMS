@@ -77,6 +77,45 @@ describe('OtpService', () => {
     await expect(service.sendVerification('u1', PHONE, 'TRIAL')).rejects.toThrow('Too many codes');
   });
 
+  describe('a code sent with no captcha before it', () => {
+    type Counted = { where: { ip?: string | { not: null }; sentAt: { gt: Date } } };
+    const FROM = '10.0.0.9';
+    const send = (service: OtpService) => service.sendVerification('u1', PHONE, 'TRIAL', 'sms', FROM);
+    /** How many codes the counts find: from this network in ten minutes and in a day, and from all networks in a day. */
+    const counts = (prisma: ReturnType<typeof setup>['prisma'], found: { tenMinutes?: number; day?: number; all?: number }) =>
+      prisma.phoneVerification.count.mockImplementation(async ({ where }: Counted) => {
+        if (where.ip === FROM) return (Date.now() - where.sentAt.gt.getTime() > 3_600_000 ? found.day : found.tenMinutes) ?? 0;
+        return where.ip ? (found.all ?? 0) : 0;
+      });
+
+    it('stores the network it came from, and takes it in turn', async () => {
+      const { service, prisma } = setup();
+      await send(service);
+      expect(prisma.phoneVerification.create.mock.calls[0][0].data).toMatchObject({ purpose: 'TRIAL', ip: FROM });
+      // The number, the address, the account and the day.
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(4);
+    });
+
+    it.each([
+      ['ten minutes', { tenMinutes: CHALLENGE_LIMITS.ip.perTenMinutes }, 600],
+      ['day', { day: CHALLENGE_LIMITS.ip.perDay }, 3600],
+    ])('is limited for one network in a %s', async (_label, found, retryAfterSeconds) => {
+      const { service, prisma } = setup();
+      counts(prisma, found);
+      await expect(send(service)).rejects.toMatchObject({ response: { statusCode: 429, code: 'CODE_LIMIT', details: { retryAfterSeconds } } });
+      expect(prisma.phoneVerification.create).not.toHaveBeenCalled();
+    });
+
+    it('is paused once such codes used their share of the day, while other codes still go', async () => {
+      const { service, prisma } = setup({ OTP_PROVIDER: 'dummy', NODE_ENV: 'test', OTP_DAILY_SMS_CAP: 500 });
+      counts(prisma, { all: 100 });
+      await expect(send(service)).rejects.toMatchObject({ response: { statusCode: 503, code: 'CODE_NOT_SENT' } });
+      expect(prisma.phoneVerification.create).not.toHaveBeenCalled();
+      await service.sendVerification('u1', PHONE, 'TRIAL');
+      expect(prisma.phoneVerification.create.mock.calls[0][0].data).not.toHaveProperty('ip');
+    });
+  });
+
   describe('verify', () => {
     const challenge = async (overrides = {}) => {
       const sent = await new DummyOtpProvider('test', '000000').send(PHONE, 'TRIAL');
@@ -253,9 +292,11 @@ describe('OtpService', () => {
       const HR = { client: 'hr-app' };
       it.each<[string, object, string, number, number]>([
         ['a sign-in in the HR app', HR, 'SIGN_IN', 60, 150],
-        ['a sign-in in the other phone app', { client: 'mobile-app' }, 'SIGN_IN', 10, 50],
+        ['a sign-in in the business phone app', { client: 'mobile-app' }, 'SIGN_IN', 60, 150],
         ['a sign-in without the name of an app', {}, 'SIGN_IN', 10, 50],
+        ['a sign-in that names some other client', { client: 'web' }, 'SIGN_IN', 10, 50],
         ['a sign-up', HR, 'SIGN_UP', 10, 50],
+        ['a sign-up in the business phone app', { client: 'mobile-app' }, 'SIGN_UP', 10, 50],
         ['adding a number', HR, 'LINK', 10, 50],
       ])('%s', async (_label, client, purpose, perTenMinutes, perDay) => {
         const answer = async (inTenMinutes: number, inDay: number) => {

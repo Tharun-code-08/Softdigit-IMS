@@ -849,7 +849,7 @@ export class InvoicesService {
         payments: true,
         items: { orderBy: { lineNo: 'asc' } },
         // The invoice page's cross-links (apps plan S11a).
-        creditNotes: { select: { id: true, creditNumber: true, creditDate: true, amount: true, appliedAmt: true, status: true }, orderBy: { creditDate: 'asc' } },
+        creditNotes: { select: { id: true, creditNumber: true, creditDate: true, amount: true, appliedAmt: true, status: true, refunds: { select: { amount: true } } }, orderBy: { creditDate: 'asc' } },
         ewayBills: { select: { id: true, ewayBillNumber: true, status: true, validUpto: true }, orderBy: { createdAt: 'asc' } },
         debitNotes: { select: { id: true, invoiceNumber: true, invoiceDate: true, totalValue: true, status: true }, orderBy: { invoiceDate: 'asc' } },
         againstInvoice: { select: { id: true, invoiceNumber: true } },
@@ -864,7 +864,11 @@ export class InvoicesService {
       where: { documentType_documentId: { documentType: invoiceEinvoiceType(invoice.kind), documentId: invoice.id } },
       select: EINVOICE_SUMMARY_SELECT,
     });
-    return { ...invoice, einvoice };
+    // A plain till bill keeps no lines of its own: its order's are the bill's. `items` stays as saved.
+    const billLines = !invoice.items?.length && invoice.salesOrderId ? await linesFromSalesOrder(this.prisma as unknown as Prisma.TransactionClient, invoice.salesOrderId) : undefined;
+    // Of each credit note's used credit, what was handed back in money rather than set against a bill.
+    const creditNotes = invoice.creditNotes?.map(({ refunds, ...note }) => ({ ...note, handedBack: (refunds ?? []).reduce((sum, refund) => sum.add(refund.amount), new Prisma.Decimal(0)) }));
+    return { ...invoice, ...(creditNotes ? { creditNotes } : {}), ...(billLines ? { billLines } : {}), einvoice };
   }
 
   /**

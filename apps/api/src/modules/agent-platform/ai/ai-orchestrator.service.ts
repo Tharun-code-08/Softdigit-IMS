@@ -1165,6 +1165,8 @@ export class AiOrchestratorService {
           source: 'WEB',
           attachments,
           note: caption,
+          // A question asked again under the same turn takes the reading it made, not a second read of the same paper.
+          reuseTurn: true,
           onUsage: meter.onUsage,
           ...(stream ? { signal: stream.signal } : {}),
         });

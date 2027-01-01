@@ -97,6 +97,8 @@ import { AssistantController } from './assistant/assistant.controller';
 import { AssistantGuardService } from './assistant/assistant-guard';
 import { AssistantFilesService } from './assistant/assistant-files.service';
 import { InAppDraftsService } from './assistant/in-app-drafts.service';
+import { DocumentAnswersService } from './assistant/document-answers.service';
+import { DraftFieldRulesService } from './assistant/draft-field-rules.service';
 import { AssistantFeedbackController, PlatformAssistantFeedbackController } from './assistant/assistant-feedback.controller';
 import { AssistantFeedbackService } from './assistant/assistant-feedback.service';
 import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
@@ -361,6 +363,8 @@ import { LearnedNamesService } from './reading/learned-names.service';
     AiOrchestratorService,
     AssistantGuardService,
     InAppDraftsService,
+    DocumentAnswersService,
+    DraftFieldRulesService,
     AssistantFilesService,
     AssistantChatsService,
     AssistantTurnService,

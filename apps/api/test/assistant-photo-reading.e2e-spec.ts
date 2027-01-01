@@ -170,6 +170,26 @@ describe('Photo reading in the assistant (e2e)', () => {
     const count = await asSystem(() => prisma.product.count({ where: { companyId: ctx.companyId, description: 'Zebra Pencil Box' } }));
     expect(count).toBe(1);
   });
+  it('reads a file sent again under the same Idempotency-Key only once', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const key = `photo-${randomUUID()}`;
+    const bytes = await photo();
+    const send = (file: Buffer) => api.post('/api/v1/assistant/files').set('Idempotency-Key', key).attach('file', file, { filename: 'list.png', contentType: 'image/png' });
+    const before = visionCalls;
+
+    const first = ok<{ status: string; reply: string; draft: Card | null }>(await send(bytes));
+    const again = ok<{ status: string; reply: string; draft: Card | null }>(await send(bytes));
+    expect(first.status).toBe('ok');
+    expect({ reply: again.reply, draft: again.draft?.id }).toEqual({ reply: first.reply, draft: first.draft?.id });
+    expect(visionCalls).toBe(before + 1);
+
+    const other = await sharp({ create: { width: 400, height: 240, channels: 3, background: '#ffffff' } }).png().toBuffer();
+    expect((await send(other)).status).toBe(409);
+    expect(visionCalls).toBe(before + 1);
+  });
+
   it('adds a list of new products all or nothing: one bad row adds none', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);

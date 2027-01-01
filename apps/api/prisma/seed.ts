@@ -111,6 +111,8 @@ const ALL_PERMISSIONS = [
   'eway_bill:write',
   // B2.1c: change a rate the price lists and rules suggested (checked only with the pricing module on).
   'pricing:override',
+  // A customer return without a bill: Owner, Admin and Inventory manager.
+  'returns:no_bill',
   ...CRM_PERMISSIONS,
 ];
 

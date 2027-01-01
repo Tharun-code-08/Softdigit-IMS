@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import request = require('supertest');
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -105,6 +106,26 @@ describe('Phone app: survey, plan and free trial after sign-up (e2e)', () => {
     );
     expect(refreshed.user.onboardingStage).toBe('DONE');
     await http().get('/api/v1/products').set({ ...person.device, Authorization: `Bearer ${refreshed.accessToken}` }).expect(200);
+  });
+
+  // What a sign-up with Google does in the app: no proven number yet, so a code to one, with no browser captcha to answer.
+  it('starts the trial with a code to a mobile number, and no captcha for the app', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const person = await signUp('code');
+    await http().put('/api/v1/welcome/profile').set(person.auth).send({}).expect((res) => {
+      if (res.status >= 300) throw new Error(`profile ${res.status}`);
+    });
+    const config = app.get(ConfigService);
+    const get = config.get.bind(config);
+    const captcha = jest.spyOn(config, 'get').mockImplementation(((key: string, ...rest: unknown[]) => (key === 'TURNSTILE_SECRET_KEY' ? 'e2e-captcha-secret' : (get as (k: string, ...r: unknown[]) => unknown)(key, ...rest))) as typeof config.get);
+    const mobile = number();
+    try {
+      await http().post('/api/v1/welcome/trial/start').set(person.auth).send({ mobile }).expect(201);
+    } finally {
+      captcha.mockRestore();
+    }
+    const done = data<{ stage: string }>(await http().post('/api/v1/welcome/trial/verify').set(person.auth).send({ mobile, code: '000000', agreedToTerms: true }).expect(201));
+    expect(done.stage).toBe('DONE');
   });
 
   it('needs the terms accepted', async () => {

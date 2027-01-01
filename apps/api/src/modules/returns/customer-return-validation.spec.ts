@@ -20,10 +20,11 @@ function build(
 ) {
   const gst = overrides.gst ?? 0;
   const inter = overrides.supply === 'INTER_STATE';
-  const tx = {
-    customerReturn: { create: jest.fn().mockResolvedValue({ id: 'r1', returnNumber: 'CRT-1', customerId: 'c1', totalValue: new Prisma.Decimal(10) }) },
-  };
+  const customerReturn = { create: jest.fn().mockResolvedValue({ id: 'r1', returnNumber: 'CRT-1', customerId: 'c1', totalValue: new Prisma.Decimal(10) }) };
   const prisma = {
+    customerReturn,
+    // The order is held while the return is checked and saved.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     customer: { findUnique: jest.fn().mockResolvedValue({ shopId: 'shop-1' }) },
     // An undated return is dated today in its shop's calendar: no settings found, so India's.
     shop: { findUnique: jest.fn().mockResolvedValue(null) },
@@ -51,13 +52,18 @@ function build(
       groupBy: jest
         .fn()
         .mockResolvedValue([{ productId: 'p1', _sum: { quantity: new Prisma.Decimal(overrides.returnedQty ?? 0) } }]),
+      // Earlier returns of a named bill.
+      findMany: jest.fn().mockResolvedValue([]),
     },
-    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+    $transaction: jest.fn(async (fn: (t: unknown) => unknown): Promise<unknown> => fn(prisma)),
   } as any;
+  // The checks and the save run in one transaction, on the same client.
+  const tx = { customerReturn };
   const numbers = { nextConfiguredNumber: jest.fn().mockResolvedValue('CRT-1') } as any;
   const audit = { logTenant: jest.fn() } as any;
-  const service = new ReturnsService(prisma, {} as any, {} as any, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, ledgerPortStub() as never, billingPortStub() as never);
-  return { service, prisma, tx };
+  const billing = billingPortStub();
+  const service = new ReturnsService(prisma, {} as any, {} as any, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, ledgerPortStub() as never, billing as never);
+  return { service, prisma, tx, billing };
 }
 
 const dto = (quantity: number, unitPrice = 100) =>
@@ -87,10 +93,81 @@ describe('customer return validation', () => {
     await expect(service.createCustomerReturn(user, dto(1, 150))).rejects.toThrow('price');
   });
 
+  it('takes a return without a bill only from somebody who may', async () => {
+    const { service, tx } = build();
+    const noSale = { shopId: 'shop-1', customerId: 'c1', items: [{ productId: 'p1', quantity: 1, unitPrice: 50 }] } as any;
+    await expect(service.createCustomerReturn(user, noSale)).rejects.toThrow('without a bill');
+    expect(tx.customerReturn.create).not.toHaveBeenCalled();
+  });
+
   it('rejects a customer from another shop', async () => {
     const { service, prisma } = build();
     prisma.customer.findUnique.mockResolvedValue({ shopId: 'shop-2' });
     await expect(service.createCustomerReturn(user, dto(1))).rejects.toThrow('Customer must belong');
+  });
+
+  describe('against a bill with the product on lines at different prices', () => {
+    const D = (value: number) => new Prisma.Decimal(value);
+    const line = (lineNo: number, quantity: number, price: number) => ({
+      lineNo, productId: 'p1', isService: false, description: 'Widget', uom: 'NOS', quantity: D(quantity), netUnitPrice: D(price),
+      cgstRate: D(9), sgstRate: D(9), igstRate: D(0), cessRate: D(0), cessPerUnit: D(0),
+    });
+    // One unit at 1000 and ten at 100: 2000 before GST.
+    const bill = { id: 'inv-1', shopId: 'shop-1', customerId: 'c1', salesOrderId: null, supplyType: 'INTRA_STATE', pricesIncludeTax: false, refusal: null, credited: [], openBalance: D(0), lines: [line(1, 1, 1000), line(2, 10, 100)] };
+    const onBill = () => {
+      const built = build();
+      built.billing.billForReturn.mockResolvedValue(bill as never);
+      return built;
+    };
+    const ask = (...items: Array<{ quantity: number; unitPrice: number; billLineNo?: number; serialNumbers?: string[] }>) =>
+      ({ shopId: 'shop-1', customerId: 'c1', invoiceId: 'inv-1', items: items.map((item) => ({ productId: 'p1', ...item })) }) as any;
+    const saved = (tx: { customerReturn: { create: jest.Mock } }) => {
+      const data = tx.customerReturn.create.mock.calls[0][0].data;
+      const lines = data.items.create.map((item: { billLineNo: number; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal }) => [item.billLineNo, Number(item.quantity), Number(item.unitPrice)]);
+      return { lines, total: Number(data.totalValue), items: data.items.create };
+    };
+
+    it('credits no line for more than it was billed', async () => {
+      const { service, tx } = onBill();
+      await service.createCustomerReturn(user, ask({ quantity: 11, unitPrice: 1000 }));
+      expect(saved(tx)).toMatchObject({ lines: [[1, 1, 1000], [2, 10, 100]], total: 2360 });
+    });
+
+    it.each<[number, number, number[][]]>([
+      [1, 1000, [[1, 1, 1000]]],
+      [1, 100, [[2, 1, 100]]],
+      [1, 90, [[2, 1, 90]]],
+      [11, 100, [[2, 10, 100], [1, 1, 100]]],
+    ])('takes %i at %i from the cheapest line that covers the price', async (quantity, unitPrice, lines) => {
+      const { service, tx } = onBill();
+      await service.createCustomerReturn(user, ask({ quantity, unitPrice }));
+      expect(saved(tx).lines).toEqual(lines);
+    });
+
+    it('goes round what a named line of the same request takes, and shares the serial numbers out', async () => {
+      const { service, tx } = onBill();
+      await service.createCustomerReturn(user, ask({ quantity: 2, unitPrice: 1000, serialNumbers: ['a', 'b'] }));
+      expect(saved(tx).items.map((item: { serialNumbers: string[] }) => item.serialNumbers)).toEqual([['a'], ['b']]);
+      tx.customerReturn.create.mockClear();
+      await service.createCustomerReturn(user, ask({ quantity: 2, unitPrice: 1000 }, { quantity: 1, unitPrice: 1000, billLineNo: 1 }));
+      expect(saved(tx).lines).toEqual([[2, 2, 100], [1, 1, 1000]]);
+    });
+
+    it.each<[number[][], number[][]]>([
+      [[[10, 90], [1, 1000]], [[2, 10, 90], [1, 1, 1000]]],
+      [[[1, 500], [1, 1000]], [[2, 1, 100], [1, 1, 1000]]],
+    ])('lets the rows asked at a higher price take their lines first: %j', async (asked, lines) => {
+      const { service, tx } = onBill();
+      await service.createCustomerReturn(user, ask(...asked.map(([quantity, unitPrice]) => ({ quantity: quantity!, unitPrice: unitPrice! }))));
+      expect(saved(tx).lines).toEqual(lines);
+    });
+
+    it('refuses more than the lines hold, and a price above every one of them', async () => {
+      const { service, tx } = onBill();
+      await expect(service.createCustomerReturn(user, ask({ quantity: 12, unitPrice: 1000 }))).rejects.toThrow('exceeds');
+      await expect(service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 1001 }))).rejects.toThrow('net price');
+      expect(tx.customerReturn.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('GST on returns (RET-04)', () => {
@@ -138,7 +215,8 @@ describe('customer return validation', () => {
 
     it('carries no GST on a return with no sale', async () => {
       const { service, tx, prisma } = build({ gst: 12 });
-      await service.createCustomerReturn(user, { shopId: 'shop-1', customerId: 'c1', items: [{ productId: 'p1', quantity: 2, unitPrice: 50 }] } as any);
+      const manager = { ...user, permissions: ['returns:no_bill'] };
+      await service.createCustomerReturn(manager, { shopId: 'shop-1', customerId: 'c1', items: [{ productId: 'p1', quantity: 2, unitPrice: 50 }] } as any);
       expect(prisma.salesOrderHeader.findUnique).not.toHaveBeenCalled();
       const [line] = created(tx).items.create;
       expect([Number(line.cgstAmount), Number(line.sgstAmount), Number(line.igstAmount), Number(line.lineValue)]).toEqual([0, 0, 0, 100]);

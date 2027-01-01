@@ -67,7 +67,8 @@ export function CreditNoteDetailPage() {
                     <Field label="Taxable value">{money(note.taxableValue)}</Field>
                     <Field label="GST">{money(tax)}</Field>
                     <Field label="Total credited"><span className="font-semibold">{money(note.amount)}</span></Field>
-                    <Field label="Applied to invoices">{money(note.appliedAmt)}</Field>
+                    <Field label="Applied to invoices">{money(Number(note.appliedAmt) - Number(note.handedBack ?? 0))}</Field>
+                    {Number(note.handedBack ?? 0) > 0 ? <Field label="Handed back">{money(note.handedBack as string)}</Field> : null}
                     <DimensionsField dimensions={note.dimensions} />
                     {note.einvoice ? <Field label="E-invoice"><span className="break-all font-mono text-xs">{note.einvoice.irn ?? note.einvoice.status.toLowerCase()}</span></Field> : null}
                   </dl>

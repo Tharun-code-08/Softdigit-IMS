@@ -60,19 +60,25 @@ export const SEO_PAGES: readonly SeoPage[] = [
     title: 'Privacy Policy | SoftdigitIMS',
     description:
       'What personal and business data SoftdigitIMS collects, how Softdigit Consulting uses and protects it, and the rights you have over it.',
-    lastModified: '2026-12-23',
+    lastModified: '2027-01-01',
   },
   {
     path: '/terms/',
     title: 'Terms of Service | SoftdigitIMS',
     description: 'The terms that apply when you use SoftdigitIMS, the cloud stock and GST billing software from Softdigit Consulting.',
-    lastModified: '2026-07-25',
+    lastModified: '2027-01-01',
+  },
+  {
+    path: '/delete-account/',
+    title: 'Delete Your Account | SoftdigitIMS',
+    description: 'Ask for your SoftdigitIMS account to be deleted: what is erased, what the law makes us keep, and how to confirm it from your email.',
+    lastModified: '2027-01-01',
   },
   {
     path: '/cancellation/',
     title: 'Cancellation and Refund Policy | SoftdigitIMS',
     description: 'How to cancel a SoftdigitIMS subscription, what happens to your data afterwards, and when a refund applies.',
-    lastModified: '2026-07-25',
+    lastModified: '2027-01-01',
   },
 ];
 

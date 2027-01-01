@@ -3,7 +3,7 @@ import { BRAND } from '@/lib/brand';
 import { MarketingHeader } from '@/components/marketing/MarketingHeader';
 import { MarketingFooter } from '@/components/marketing/MarketingFooter';
 
-const EFFECTIVE_DATE = '23 December 2026';
+const EFFECTIVE_DATE = '1 February 2027';
 const CONTACT_EMAIL = 'office@softdigitconsulting.com';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -31,8 +31,8 @@ export function PrivacyPolicyPage() {
             <p>
               {BRAND.productName} is a cloud-based inventory and procurement management platform
               operated by {BRAND.companyName} ("we", "us", or "our"), registered in India. This
-              policy explains what personal data we collect, how we use it, and your rights in
-              relation to it.
+              policy covers our website, desktop app and phone app. It explains what personal data
+              we collect, how we use it, and your rights in relation to it.
             </p>
             <p>
               For questions, contact us at{' '}
@@ -46,7 +46,8 @@ export function PrivacyPolicyPage() {
           <Section title="2. Data we collect">
             <p>
               <strong>Account data:</strong> name, email address, business name, GST number, phone
-              number, and billing address provided during signup or settings updates.
+              number, and billing address provided during signup or settings updates. If you sign in
+              with Google, we receive your name, email address and profile picture from Google.
             </p>
             <p>
               <strong>Business data:</strong> inventory records, purchase orders, sales orders,
@@ -54,7 +55,7 @@ export function PrivacyPolicyPage() {
               platform.
             </p>
             <p>
-              <strong>Usage data:</strong> log data including IP address, browser type, pages
+              <strong>Usage data:</strong> log data including IP address, browser or app type, pages
               visited, and actions performed, used for security and product improvement.
             </p>
             <p>
@@ -71,51 +72,120 @@ export function PrivacyPolicyPage() {
             </p>
           </Section>
 
-          <Section title="3. How we use your data">
+          <Section title="3. The SoftdigitIMS phone app">
+            <ul className="ml-4 list-disc space-y-1">
+              <li>
+                <strong>Device details:</strong> an ID the app creates for your phone, the phone's
+                name and model, and the app version. We use them to keep you signed in, to show you
+                where you are signed in and to protect your account.
+              </li>
+              <li>
+                <strong>Notifications:</strong> if you allow them, a push token for your phone.
+                Notifications reach you through Expo's and Google's push services.
+              </li>
+              <li>
+                <strong>Camera, photos and files:</strong> used only when you choose to, to scan a
+                barcode or to attach a photo or file such as a bill or a picture of returned goods.
+                Barcodes are read on your phone. What you attach is uploaded to your workspace.
+              </li>
+              <li>
+                <strong>Fingerprint, face or screen lock:</strong> your phone checks these itself. We
+                never receive them.
+              </li>
+              <li>
+                <strong>Crash reports:</strong> when the app or our servers fail, a report of what
+                failed, with the phone model and app version, may be sent to our error reporting
+                service (Sentry). We remove what you typed from it.
+              </li>
+              <li>The SoftdigitIMS phone app does not read your contacts, messages or location, and does not record sound.</li>
+            </ul>
+          </Section>
+
+          <Section title="4. How we use your data">
             <p>We use your data to:</p>
             <ul className="ml-4 list-disc space-y-1">
               <li>Provide, maintain, and improve the {BRAND.productName} platform.</li>
-              <li>Send transactional emails (OTPs, invoice notifications, subscription updates).</li>
+              <li>Send codes and transactional messages (sign-in codes, invoice notifications, subscription updates).</li>
               <li>Process and verify subscription payments via Razorpay.</li>
               <li>Respond to support requests and enforce our terms.</li>
               <li>
                 Detect and prevent fraud, unauthorised access, and security incidents.
               </li>
               <li>
-                Send lifecycle emails about your trial or subscription (you may opt out at any time
-                via the unsubscribe link or the marketing opt-out in your account settings).
+                Send lifecycle emails about your trial or subscription (you may opt out of marketing
+                at any time via the unsubscribe link or the marketing opt-out in your account
+                settings).
               </li>
             </ul>
             <p>We do not sell your personal data to third parties.</p>
           </Section>
 
-          <Section title="4. Data sharing">
+          <Section title="5. AI features">
             <p>
-              We share your data only with service providers necessary to operate the platform:
-              Razorpay (payments), Zoho (transactional email delivery), our cloud infrastructure
-              provider, and analytics tools operating under data processing agreements. We require
-              all sub-processors to maintain equivalent security and confidentiality standards.
+              What you type or say to the assistant or to support chat, the records needed to answer
+              you, and photos or bills you give it to read are sent to the AI model providers we use
+              for this. Photos and bills are read by models run inside Amazon Web Services. A provider
+              that answers chat may process the text outside India. If you do not want your workspace
+              to use the assistant, ask us and we will switch it off.
             </p>
           </Section>
 
-          <Section title="5. Data retention">
+          <Section title="6. Who we share data with">
+            <p>We share data only with the service providers needed to run the platform:</p>
+            <ul className="ml-4 list-disc space-y-1">
+              <li>Amazon Web Services: hosting and files in India (Mumbai), email, text message codes and AI models.</li>
+              <li>Razorpay: subscription payments.</li>
+              <li>Meta: WhatsApp messages, if you use WhatsApp with {BRAND.productName}.</li>
+              <li>Google: sign-in with Google, phone notifications, and website analytics if you allow it.</li>
+              <li>Expo: phone notifications and app updates.</li>
+              <li>Cloudflare: checking that a person, not a robot, sends a public form.</li>
+              <li>Sentry: error and crash reports.</li>
+              <li>AI model providers: the assistant, as described above.</li>
+              <li>
+                Government e-invoicing services through our GST Suvidha Provider, and any other
+                service you connect yourself, when you use them.
+              </li>
+            </ul>
+            <p>We require these providers to protect the data they handle for us.</p>
+          </Section>
+
+          <Section title="7. How long we keep data">
             <p>
               We retain account and business data for the duration of your subscription and for as
               long as required by applicable Indian law. Under the CGST Act (Section 36), GST-related
               records must be retained for 72 months from the due date of the annual return for the
               relevant year. Under the Companies Act 2013, financial books and records must be
               retained for eight years from the end of the financial year to which they relate.
-              Accordingly, we do not delete business data before the expiry of these mandatory
-              retention periods, regardless of subscription status.
             </p>
             <p>
-              You may request deletion of personal account data (name, contact details) that is not
-              part of a statutory financial record by contacting us. We will comply where legally
-              permissible.
+              If a paid plan is not renewed for 12 months, we may delete the workspace and its data after
+              two email warnings, except the records the law requires us to keep.
+              The warnings go about a month and about two weeks before. Export a copy of anything you
+              want to have before then; you can sign in and export while the workspace is read-only.
             </p>
           </Section>
 
-          <Section title="6. Security">
+          <Section title="8. Deleting your account">
+            <p>
+              You can ask us to delete your account in the phone app, or on our{' '}
+              <Link to="/delete-account" className="text-primary underline">
+                delete your account
+              </Link>{' '}
+              page. Your sign-in, name, email address and mobile number are erased within 30 days. If
+              you are the only owner of a business, its workspace is closed and the logins of people
+              who work only there are erased too.
+            </p>
+            <p>
+              Business records stay with the business. Where they show who did something, you appear
+              as a deleted user; the activity log of a business is kept as it was written and can still
+              hold your name or email address. GST records are kept for 72 months and company books for
+              8 years, as the law requires. An employee record your employer holds stays with your
+              employer. If you used a free trial, we remember the number or Google account it was given
+              to, so it is not given twice.
+            </p>
+          </Section>
+
+          <Section title="9. Security">
             <p>
               Data is stored encrypted at rest. Access is governed by role-based permissions and
               multi-factor authentication is available for all accounts. We maintain daily database
@@ -123,7 +193,7 @@ export function PrivacyPolicyPage() {
             </p>
           </Section>
 
-          <Section title="7. Cookies">
+          <Section title="10. Cookies">
             <p>
               We use session cookies required for authentication and, with your consent, analytics
               cookies (Google Analytics) to understand product usage. You can manage cookie
@@ -131,10 +201,14 @@ export function PrivacyPolicyPage() {
             </p>
           </Section>
 
-          <Section title="8. Your rights">
+          <Section title="11. Your rights">
             <p>
               You have the right to access, correct, or delete your personal data, and to withdraw
-              consent for marketing communications. Submit requests to{' '}
+              consent for marketing communications. Use the{' '}
+              <Link to="/delete-account" className="text-primary underline">
+                delete your account
+              </Link>{' '}
+              page or write to{' '}
               <a href={`mailto:${CONTACT_EMAIL}`} className="text-primary underline">
                 {CONTACT_EMAIL}
               </a>
@@ -142,7 +216,7 @@ export function PrivacyPolicyPage() {
             </p>
           </Section>
 
-          <Section title="9. Changes to this policy">
+          <Section title="12. Changes to this policy">
             <p>
               We may update this policy from time to time. We will notify registered users by email
               of material changes at least 14 days before they take effect.

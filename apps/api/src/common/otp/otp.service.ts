@@ -5,7 +5,7 @@ import type { PhoneVerificationPurpose, Prisma } from '@prisma/client';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'crypto';
 import { PlatformWhatsApp, WhatsAppCodeError } from '../whatsapp/platform-whatsapp';
 import { PrismaService } from '../../prisma/prisma.service';
-import { HR_APP_CLIENT } from '../auth/app-session';
+import { isPhoneApp } from '../auth/app-session';
 import { refusal } from '../auth/sign-in-refusals';
 import { TenantContext } from '../tenant/tenant-context';
 import { DummyOtpProvider } from './dummy-otp.provider';
@@ -30,11 +30,13 @@ export const HR_HOURLY_LIMIT = 15;
 export const CHALLENGE_LIMITS = {
   device: { perTenMinutes: 3, perDay: 10 },
   ip: { perTenMinutes: 10, perDay: 50 },
-  /** Sign-in codes for the HR app: on the first morning a whole shop signs in on one internet connection. */
-  hrAppIp: { perTenMinutes: 60, perDay: 150 },
+  /** Sign-in codes for the phone apps: on the first morning a whole shop signs in on one internet connection. */
+  phoneAppIp: { perTenMinutes: 60, perDay: 150 },
   numberPerHour: 5,
 } as const;
 export const DEFAULT_DAILY_SMS_CAP = 500;
+/** Of the day's text messages, the fraction (one in this many) that codes sent without a captcha may use. */
+export const NO_CAPTCHA_DAILY_SHARE = 5;
 const TEN_MINUTES_MS = 10 * 60_000;
 const HOUR_MS = 3600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -175,7 +177,7 @@ export class OtpService {
     const networkWait = async (address: string, limit: number, windowMs: number, seconds: number) => ((await isOver(sentIn({ ip: address }, windowMs), limit)) ? seconds : 0);
     const { device } = CHALLENGE_LIMITS;
     // By the app alone, never by the number: the answers are the same for every number.
-    const network = purpose === 'SIGN_IN' && client === HR_APP_CLIENT ? CHALLENGE_LIMITS.hrAppIp : CHALLENGE_LIMITS.ip;
+    const network = purpose === 'SIGN_IN' && isPhoneApp(client) ? CHALLENGE_LIMITS.phoneAppIp : CHALLENGE_LIMITS.ip;
     const waits = await Promise.all([
       ...(deviceId ? [phoneWait(deviceId, device.perTenMinutes, TEN_MINUTES_MS), phoneWait(deviceId, device.perDay, DAY_MS)] : []),
       ...(ip ? [networkWait(ip, network.perTenMinutes, TEN_MINUTES_MS, TEN_MINUTES_MS / 1000), networkWait(ip, network.perDay, DAY_MS, HOUR_MS / 1000)] : []),
@@ -335,7 +337,26 @@ export class OtpService {
     return this.provider;
   }
 
-  async sendVerification(userId: string, phoneE164: string, purpose: PhoneVerificationPurpose, channel: OtpChannel = 'sms'): Promise<{ expiresAt: Date }> {
+  /**
+   * A send that came with no captcha is also held to limits of its own: by the network it came from, and to a share of
+   * the day's text messages, so that such sends cannot use up the codes people sign in with.
+   */
+  private async assertNoCaptchaLimits(tx: Prisma.TransactionClient, ip: string, purpose: PhoneVerificationPurpose, now: number): Promise<void> {
+    const over = async (who: { ip: string } | { ip: { not: null } }, windowMs: number, limit: number) =>
+      (await tx.phoneVerification.count({ where: { ...who, purpose, sentAt: { gt: new Date(now - windowMs) } } })) >= limit;
+    const wait = (await over({ ip }, DAY_MS, CHALLENGE_LIMITS.ip.perDay)) ? HOUR_MS / 1000 : (await over({ ip }, TEN_MINUTES_MS, CHALLENGE_LIMITS.ip.perTenMinutes)) ? TEN_MINUTES_MS / 1000 : 0;
+    if (wait) {
+      throw new HttpException(refusal(429, 'CODE_LIMIT', 'Too many codes requested. Try again later.', { retryAfterSeconds: wait }), HttpStatus.TOO_MANY_REQUESTS);
+    }
+    // Only these rows of this purpose carry an address.
+    if (await over({ ip: { not: null } }, DAY_MS, Math.ceil(this.dailyCap / NO_CAPTCHA_DAILY_SHARE))) {
+      this.logger.warn('The daily share of text messages sent without a captcha is used up; those codes are paused.');
+      throw new ServiceUnavailableException(refusal(503, 'CODE_NOT_SENT', 'Codes by text message are paused for now. Try again later.'));
+    }
+  }
+
+  /** `ip`: the network address, given only for a send that came with no captcha. */
+  async sendVerification(userId: string, phoneE164: string, purpose: PhoneVerificationPurpose, channel: OtpChannel = 'sms', ip?: string): Promise<{ expiresAt: Date }> {
     const provider = channel === 'sms' ? this.requireProvider() : null;
     const write = async (tx: Prisma.TransactionClient) => {
       const now = Date.now();
@@ -356,16 +377,17 @@ export class OtpService {
       if (byUser >= limit || byPhone >= limit) {
         throw new HttpException(refusal(429, 'CODE_LIMIT', 'Too many codes requested. Try again in an hour.', { retryAfterSeconds: HOUR_MS / 1000 }), HttpStatus.TOO_MANY_REQUESTS);
       }
+      if (ip) await this.assertNoCaptchaLimits(tx, ip.slice(0, 64), purpose, now);
       await this.assertDailyCap(tx, now);
       // A new code replaces any earlier one for this user and purpose.
       await tx.phoneVerification.updateMany({ where: { userId, purpose, verifiedAt: null, expiresAt: { gt: new Date(now) } }, data: { expiresAt: new Date(now) } });
       const expiresAt = new Date(now + OTP_TTL_MS);
       const name = provider?.name ?? (this.isTestMode() ? WHATSAPP_TEST_PROVIDER : WHATSAPP_CODE_PROVIDER);
-      const { id } = await tx.phoneVerification.create({ data: { userId, phoneE164, purpose, provider: name, expiresAt }, select: { id: true } });
+      const { id } = await tx.phoneVerification.create({ data: { userId, phoneE164, purpose, provider: name, expiresAt, ...(ip ? { ip: ip.slice(0, 64) } : {}) }, select: { id: true } });
       return { id, expiresAt };
     };
     return TenantContext.runWithSystemAccess(async () => {
-      const { id, expiresAt } = await this.inTurn([`number:${phoneE164}`, `user:${userId}`, 'day'], write);
+      const { id, expiresAt } = await this.inTurn([`number:${phoneE164}`, ...(ip ? [`ip:${ip}`] : []), `user:${userId}`, 'day'], write);
       await this.sendWritten(id, () => (provider ? this.deliver(provider, phoneE164, purpose) : this.deliverOnWhatsApp(phoneE164)));
       return { expiresAt };
     });

@@ -242,3 +242,10 @@ describe('InvoiceWriteToolsService — a customer chosen by id (the WhatsApp for
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
   });
 });
+
+describe('InvoiceWriteToolsService: the phone app\u2019s fingerprint', () => {
+  it('asks for it before an invoice is issued', () => {
+    const { tool } = buildHarness();
+    expect(tool.phoneConfirm).toBe(true);
+  });
+});

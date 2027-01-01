@@ -402,3 +402,16 @@ describe('CatalogWriteToolsService — a product filled in by tapping (WhatsApp)
     expect(h.tasks.updateDraft).not.toHaveBeenCalled();
   });
 });
+
+describe('CatalogWriteToolsService: the phone app\u2019s fingerprint', () => {
+  it('asks for it to remove a product or switch one off, not for another change', () => {
+    const h = buildHarness();
+    const update = h.registry.get('catalog.update_product')!;
+    const mark = update.phoneConfirm as (payload: unknown) => boolean;
+    expect(mark({ productId: 'p1', changes: { isActive: false } })).toBe(true);
+    expect(mark({ productId: 'p1', changes: { isActive: true } })).toBe(false);
+    expect(mark({ productId: 'p1', changes: { sellingPrice: 90 } })).toBe(false);
+    expect(h.registry.get('catalog.remove_product')!.phoneConfirm).toBe(true);
+    expect(h.registry.get('catalog.create_product')!.phoneConfirm).toBeUndefined();
+  });
+});

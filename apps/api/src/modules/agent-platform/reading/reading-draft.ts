@@ -3,6 +3,7 @@ import { editPack, editQuantity, editUnit, forgetUnits, stockQuantity } from './
 import { unitQuestion } from '@/modules/units/stock-unit';
 import { saidExpiry } from '../ai/tools/said-values';
 import { parseCondition, type ReturnCondition } from '@/modules/goods-issues/goods-issue-return-allocation';
+import type { RecordFields } from './record-fields';
 
 /**
  * A draft made from a reading: the lines of a note, ready to become a purchase order or new products once a person
@@ -69,6 +70,8 @@ export type DraftLine = {
   rate: number | null;
   /** The rate came from the product's own price, not from the paper. */
   rateFromCatalog: boolean;
+  /** A customer return's line: the rate is what the chosen invoice sold it at. */
+  rateFromBill?: boolean;
   /** Why this line's product cannot be changed from chat (filled by the service, which can look it up). */
   problem?: string | null;
   /** What it is now: the stock on hand (opening stock) or the selling price (price change). */
@@ -134,6 +137,10 @@ export type ReadingDraft = {
   mayAddProducts?: boolean;
   /** Permissions the person needs besides the draft tool's own (checked again when approving). */
   requires: string[];
+  /** What the company's field settings add to the records this creates, filled in at approval in the phone app. */
+  recordFields?: RecordFields;
+  /** A customer return's credit as the server works it out, once it is known what it is against. */
+  credit?: { total: number; tax: number; noBill: boolean };
 };
 
 export type DraftBlocker = { line: number | null; text: string };
@@ -479,6 +486,8 @@ export function draftSummary(draft: ReadingDraft): string {
     }
   }
   if (po) out.push(`Total: ${rupees(draftTotal(draft))}`);
+  const credit = draft.credit;
+  if (credit) out.push(`Credit: ${rupees(credit.total)}${credit.noBill ? ' (no bill, so no GST is reversed)' : credit.tax > 0 ? `, of which GST ${rupees(credit.tax)}` : ''}`);
   const guessed = activeLines(draft).filter((l) => l.guessed);
   if (guessed.length) out.push('', 'Closest matches, please check:', ...guessed.map((l) => `• line ${l.index}: "${l.written}" read as ${l.label}`));
   if (draft.action === 'add_products' && !draft.openingStock && activeLines(draft).some((l) => l.quantity)) {
@@ -547,6 +556,7 @@ export function applyDraftEdits(draft: ReadingDraft, edits: DraftEdit[], today: 
         else if (edit.field === 'rate') {
           line.rate = positive(edit.value, 'The rate', true);
           line.rateFromCatalog = false;
+          delete line.rateFromBill;
         } else if (edit.field === 'sellingPrice') line.sellingPrice = positive(edit.value, 'The selling price', true);
         else if (edit.field === 'unit') editUnit(line, String(edit.value).trim().slice(0, 20) || null);
         else if (edit.field === 'condition') {
@@ -716,7 +726,7 @@ export function draftView(draft: ReadingDraft) {
     warehouse: draft.shop.name,
     date: draft.poDate,
     remarks: draft.remarks,
-    total: isBuying(draft.action) || isSale(draft.action) || draft.action === 'customer_return' ? draftTotal(draft) : null,
+    total: draft.credit?.total ?? (isBuying(draft.action) || isSale(draft.action) || draft.action === 'customer_return' ? draftTotal(draft) : null),
     lines: draft.lines,
     blockers: draftBlockers(draft),
   };

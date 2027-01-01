@@ -8,6 +8,7 @@ import {
 import { getTrialNurtureDays } from '../../common/plans/plan-config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { memberOf } from '../../common/auth/company-members';
+import { isClosedOnRequest } from '../../common/auth/account-deletion';
 import {
   LIFECYCLE_CAMPAIGNS,
   RENEWAL_OFFSETS,
@@ -313,7 +314,7 @@ export class EngagementTrackerService {
         subscriptionStatus: SubscriptionStatus.ACTIVE,
         trialEndsAt: { lt: today },
       },
-      select: { id: true },
+      select: { id: true, suspendedAt: true, suspendedReason: true },
     });
 
     if (expired.length === 0) return [];
@@ -323,6 +324,7 @@ export class EngagementTrackerService {
       data: { subscriptionStatus: SubscriptionStatus.EXPIRED },
     });
 
-    return expired.map((c) => c.id);
+    // The ids are for the "your trial ended" mail, which a workspace its owner closed does not get.
+    return expired.filter((c) => !isClosedOnRequest(c)).map((c) => c.id);
   }
 }

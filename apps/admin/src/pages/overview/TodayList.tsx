@@ -37,6 +37,10 @@ export function TodayList({ data }: { data: Today }) {
       <Group title="Number requests waiting" rows={data.numberRequests} link="/number-requests">
         {(r) => <Row to="/number-requests" label={r.phone} meta={`asked ${date(r.at)}`} />}
       </Group>
+      {/* `?? []`: an API from before this group does not send it. */}
+      <Group title="Account deletions waiting" rows={data.accountDeletions ?? []} link="/account-deletions">
+        {(r) => <Row to="/account-deletions" label={r.scope === 'WORKSPACE' ? 'A workspace owner' : 'A person'} meta={`asked ${date(r.at)} · due ${date(r.dueAt)}`} tone={new Date(r.dueAt).getTime() < Date.now() ? 'danger' : undefined} />}
+      </Group>
     </div>
   );
 }

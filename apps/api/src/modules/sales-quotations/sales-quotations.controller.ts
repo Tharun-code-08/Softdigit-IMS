@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { SendDocumentEmailDto } from '../document-email/dto/send-document-email.dto';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
+import { AcceptSalesQuotationDto } from './dto/accept-sales-quotation.dto';
 import { CreateSalesQuotationDto } from './dto/create-sales-quotation.dto';
 import { UpdateSalesQuotationDto } from './dto/update-sales-quotation.dto';
 import { SalesQuotationsService } from './sales-quotations.service';
@@ -28,7 +29,7 @@ export class SalesQuotationsController {
   @RequirePermission('shop:read')
   @Get(':id')
   get(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
-    return this.salesQuotations.get(user, id);
+    return this.salesQuotations.view(user, id);
   }
 
   @RequirePermission('shop:write')
@@ -51,6 +52,13 @@ export class SalesQuotationsController {
     @Body() dto: UpdateSalesQuotationDto,
   ) {
     return this.salesQuotations.update(user, id, dto);
+  }
+
+  @RequirePermission('shop:write')
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a draft quotation' })
+  remove(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.salesQuotations.remove(user, id);
   }
 
   @RequirePermission('shop:write')
@@ -81,8 +89,8 @@ export class SalesQuotationsController {
 
   @RequirePermission('shop:write')
   @Post(':id/accept')
-  accept(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
-    return this.salesQuotations.accept(user, id);
+  accept(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Body() dto?: AcceptSalesQuotationDto) {
+    return this.salesQuotations.accept(user, id, dto);
   }
 
   @RequirePermission('shop:write')

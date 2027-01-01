@@ -205,6 +205,8 @@ export class CatalogWriteToolsService implements OnModuleInit {
       confirmationRequired: true,
       costLevel: 'low',
       auditRequired: true,
+      // Only switching a product off asks for the fingerprint; other changes are a plain tap.
+      phoneConfirm: (payload) => (payload as UpdateProductPayload).changes?.isActive === false,
       handler: (ctx, input) => this.draftUpdateProduct(ctx, input),
     });
 
@@ -282,6 +284,7 @@ export class CatalogWriteToolsService implements OnModuleInit {
       confirmationRequired: true,
       costLevel: 'low',
       auditRequired: true,
+      phoneConfirm: true,
       handler: (ctx, input) => this.draftRemoveProduct(ctx, input),
     });
 

@@ -33,7 +33,7 @@ describe('SEO pages', () => {
     const paths = SEO_PAGES.map((p) => p.path);
     expect(paths).not.toContain('/login/');
     expect(paths).not.toContain('/signup/');
-    expect(paths.sort()).toEqual(['/', '/cancellation/', '/contact/', '/pricing/', '/privacy/', '/terms/']);
+    expect(paths.sort()).toEqual(['/', '/cancellation/', '/contact/', '/delete-account/', '/pricing/', '/privacy/', '/terms/']);
   });
 });
 

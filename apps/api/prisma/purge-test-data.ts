@@ -17,6 +17,8 @@ async function purgeBusinessData(prisma: PrismaClient) {
   // posted-document guards only protect a company whose books are active). The
   // ledger itself is append-only; it goes with the companies below (FK cascade).
   await prisma.accountingSettings.deleteMany();
+  // Money handed back keeps its return and credit note from being deleted (ON DELETE RESTRICT): it goes first.
+  await prisma.customerRefund.deleteMany();
   await prisma.creditNote.deleteMany();
   await prisma.customerReturnItem.deleteMany();
   await prisma.customerReturn.deleteMany();

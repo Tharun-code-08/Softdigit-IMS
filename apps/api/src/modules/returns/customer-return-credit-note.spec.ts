@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { Prisma, ReturnCondition, ReturnStatus, RoleName } from '@prisma/client';
+import { GstSupplyType, InvoiceStatus, Prisma, ReturnCondition, ReturnStatus, RoleName } from '@prisma/client';
 import { billingPortStub } from '../../common/ledger-port/billing-port.testing';
 import { ledgerPortStub } from '../../common/ledger-port/ledger-port.testing';
 import type { RequestUser } from '../../common/types/request-user';
@@ -8,14 +8,22 @@ import { ReturnsService } from './returns.service';
 const D = (v: string | number) => new Prisma.Decimal(v);
 const user: RequestUser = { id: 'u1', email: 'u@example.com', role: RoleName.ADMIN, shopId: 'shop-1', companyId: 'co-1', tenantShopIds: ['shop-1'], permissions: [] };
 
-const returnRow = (over: object = {}) => ({
-  id: 'ret-1', returnNumber: 'CRT-1', returnDate: new Date('2026-12-10'), shopId: 'shop-1', customerId: 'cust-1',
-  invoiceId: 'inv-1', salesOrderId: 'so-1', status: ReturnStatus.DRAFT, totalValue: D(118),
-  items: [{ id: 'line-1', productId: 'p1', quantity: D(1), condition: ReturnCondition.SELLABLE, serialNumbers: [], taxableValue: D(100), cgstAmount: D(9), sgstAmount: D(9), igstAmount: D(0), cessAmount: D(0) }],
+/** The bill the return names, as the books read it: one line of one unit at 100 plus 18%. */
+const bill = (over: object = {}) => ({
+  id: 'inv-1', invoiceNumber: 'INV-1', invoiceDate: new Date('2026-12-01'), shopId: 'shop-1', customerId: 'cust-1', salesOrderId: 'so-1', deliveryNoteId: null,
+  status: InvoiceStatus.PAID, pricesIncludeTax: false, supplyType: GstSupplyType.INTRA_STATE, totalValue: D(118), paidValue: D(118), openBalance: D(0), refusal: null, credited: [],
+  lines: [{ lineNo: 1, productId: 'p1', isService: false, description: 'Widget', uom: 'NOS', quantity: D(1), netUnitPrice: D(100), cgstRate: D(9), sgstRate: D(9), igstRate: D(0), cessRate: D(0), cessPerUnit: D(0) }],
   ...over,
 });
 
-function setup(ret = returnRow()) {
+const returnRow = (over: object = {}) => ({
+  id: 'ret-1', returnNumber: 'CRT-1', returnDate: new Date('2026-12-10'), shopId: 'shop-1', customerId: 'cust-1',
+  invoiceId: 'inv-1', salesOrderId: 'so-1', status: ReturnStatus.DRAFT, totalValue: D(118),
+  items: [{ id: 'line-1', productId: 'p1', quantity: D(1), unitPrice: D(100), billLineNo: 1, condition: ReturnCondition.SELLABLE, serialNumbers: [], taxableValue: D(100), cgstAmount: D(9), sgstAmount: D(9), igstAmount: D(0), cessAmount: D(0) }],
+  ...over,
+});
+
+function setup(ret = returnRow(), options: { shipped?: number; bill?: ReturnType<typeof bill> } = {}) {
   const order: string[] = [];
   const tx = {
     customerReturn: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findUniqueOrThrow: jest.fn().mockResolvedValue({ ...ret, status: ReturnStatus.POSTED }) },
@@ -23,6 +31,11 @@ function setup(ret = returnRow()) {
     shop: { findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
     // The books' category lookup: products answer with no category, so the stock lines stay unmapped.
     product: { findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))) },
+    // The check made again before posting, and how much of the order had left the shop.
+    customer: { findUnique: jest.fn().mockResolvedValue({ shopId: 'shop-1' }) },
+    invoiceHeader: { count: jest.fn().mockResolvedValue(1) },
+    customerReturnItem: { findMany: jest.fn().mockResolvedValue([]), count: jest.fn().mockResolvedValue(0), update: jest.fn() },
+    salesOrderItem: { findMany: jest.fn().mockResolvedValue([{ productId: 'p1', shippedQty: D(options.shipped ?? 1), product: { description: 'Widget' } }]) },
   };
   const prisma = {
     customerReturn: { findUnique: jest.fn().mockResolvedValue(ret) },
@@ -36,6 +49,7 @@ function setup(ret = returnRow()) {
   ledger.onCustomerReturnReceived.mockImplementation(async () => void order.push('stock-voucher'));
   const billing = billingPortStub();
   billing.issueCreditNoteForReturn.mockImplementation(async () => void order.push('credit-note'));
+  billing.billForReturn.mockResolvedValue((options.bill ?? bill()) as never);
   const service = new ReturnsService(prisma, {} as any, valuation, numbers, audit, { get: jest.fn() } as any, {} as any, {} as any, {} as any, {} as any, ledger as never, billing as never);
   return { service, tx, billing, ledger, audit, order };
 }
@@ -60,6 +74,37 @@ describe('posting a customer return', () => {
       amount: D(118),
       items: returnRow().items,
     });
+  });
+
+  it('credits goods that never left the shop without putting them into stock', async () => {
+    const { service, tx, billing, order } = setup(returnRow(), { shipped: 0 });
+    await service.postCustomerReturn(user, 'ret-1');
+    expect(order).toEqual(['stock-voucher', 'number', 'credit-note']);
+    expect(tx.customerReturnItem.update).toHaveBeenCalledWith({ where: { id: 'line-1' }, data: { stockedQuantity: D(0) } });
+    expect(billing.issueCreditNoteForReturn).toHaveBeenCalledTimes(1);
+  });
+
+  it('credits a bill made without an order or a delivery note without moving stock', async () => {
+    const { service, order } = setup(returnRow({ salesOrderId: null }), { bill: bill({ salesOrderId: null }) });
+    await service.postCustomerReturn(user, 'ret-1');
+    expect(order).toEqual(['stock-voucher', 'number', 'credit-note']);
+  });
+
+  it('refuses to post a draft whose goods were since returned', async () => {
+    const { service, tx, billing } = setup();
+    tx.customerReturnItem.findMany.mockResolvedValue([{ productId: 'p1', billLineNo: 1, quantity: D(1) }]);
+    await expect(service.postCustomerReturn(user, 'ret-1')).rejects.toThrow('exceeds');
+    expect(billing.issueCreditNoteForReturn).not.toHaveBeenCalled();
+  });
+
+  it('refuses to post a draft priced above a line its goods would come from', async () => {
+    // A draft that names no line, over one unit billed at 100 and one at 50.
+    const [dear] = bill().lines;
+    const lines = [dear, { ...dear, lineNo: 2, netUnitPrice: D(50) }];
+    const items = [{ id: 'line-1', productId: 'p1', quantity: D(2), unitPrice: D(100), billLineNo: null, condition: ReturnCondition.SELLABLE, serialNumbers: [] }];
+    const { service, billing } = setup(returnRow({ salesOrderId: null, items }), { bill: bill({ salesOrderId: null, lines }) });
+    await expect(service.postCustomerReturn(user, 'ret-1')).rejects.toThrow('cannot exceed');
+    expect(billing.issueCreditNoteForReturn).not.toHaveBeenCalled();
   });
 
   it('does not save the return when the books refuse its credit note', async () => {

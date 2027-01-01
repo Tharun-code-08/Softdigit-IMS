@@ -117,6 +117,7 @@ function fiscalYear(date: string): string {
 @Injectable()
 export class MockGstPortalProvider implements GstPortalProvider {
   readonly name = 'MOCK';
+  readonly ewayAbilities = ['generate', 'cancel', 'vehicle', 'extend', 'transporter'] as const;
   private readonly issued = new Map<string, IrnResult & { cancelledAt: Date | null }>();
   private readonly ewayBills = new Map<string, EwayBillResult & { gstin: string; distance: number; overDimensional: boolean; cancelledAt: Date | null }>();
   private readonly ewayBillByDocument = new Map<string, string>();

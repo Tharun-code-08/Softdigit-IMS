@@ -14,16 +14,36 @@
  * Signs in as SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (default: the development owner
  * that `prisma db seed` creates). Demo users get DEMO_USER_PASSWORD (default below).
  * Refuses to run against a non-local API unless DEMO_SEED_ALLOW_REMOTE=1.
+ *
+ * On a remote server (a demo workspace only) also set DEMO_SEED_WORKSPACE (the workspace's
+ * name, so that nothing is written anywhere else), DEMO_LOGIN_EMAIL, DEMO_USER_PASSWORD and the
+ * owner's sign-in (no default is sent there).
+ * One demo sign-in is then made, an inventory manager who can also read what an admin reads.
+ * An owner with an authenticator app adds SEED_ADMIN_MFA_CODE (its current code). SEED_ACCESS_TOKEN
+ * (the token of a session already signed in) replaces the password, and is the way for an owner whose
+ * codes come by text message.
  */
 
 const API_URL = (process.env.API_URL ?? 'http://127.0.0.1:3000/api/v1').replace(/\/$/, '');
 const EMAIL = (process.env.SEED_ADMIN_EMAIL ?? 'admin@retailims.com').toLowerCase();
 const PASSWORD = process.env.SEED_ADMIN_PASSWORD ?? 'Admin@123';
 const DEMO_USER_PASSWORD = process.env.DEMO_USER_PASSWORD ?? 'Demo@12345';
+const ACCESS_TOKEN = process.env.SEED_ACCESS_TOKEN?.trim() ?? '';
+const MFA_CODE = process.env.SEED_ADMIN_MFA_CODE?.trim() ?? '';
+const LOGIN_EMAIL = process.env.DEMO_LOGIN_EMAIL?.trim().toLowerCase() ?? '';
+const WORKSPACE = process.env.DEMO_SEED_WORKSPACE?.trim() ?? '';
 
 const host = new URL(API_URL).hostname;
-if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host) && process.env.DEMO_SEED_ALLOW_REMOTE !== '1') {
+const REMOTE = !['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host);
+if (REMOTE && process.env.DEMO_SEED_ALLOW_REMOTE !== '1') {
   console.error(`[demo] Refusing to seed ${API_URL}: not a local API. Set DEMO_SEED_ALLOW_REMOTE=1 to override.`);
+  process.exit(1);
+}
+// Nothing of a remote run comes from this file, which anyone can read.
+const required = ['DEMO_USER_PASSWORD', 'DEMO_LOGIN_EMAIL', 'DEMO_SEED_WORKSPACE', ...(ACCESS_TOKEN ? [] : ['SEED_ADMIN_EMAIL', 'SEED_ADMIN_PASSWORD'])];
+const missing = REMOTE ? required.filter((name) => !process.env[name]?.trim()) : [];
+if (missing.length) {
+  console.error(`[demo] Refusing to seed ${API_URL}: set ${missing.join(', ')}.`);
   process.exit(1);
 }
 if (process.env.NODE_ENV === 'production') {
@@ -81,19 +101,19 @@ function note(kind, label, wasCreated) {
 // ---------------------------------------------------------------- master data
 
 const PLANTS = [
-  { shopNumber: 'CHN-01', shopName: 'Chennai Central Store', address: '14 Anna Salai, Chennai 600002', contactPerson: 'Priya Raman', mobile: '+919840012345', email: 'chennai@softdigit-demo.test' },
-  { shopNumber: 'BLR-01', shopName: 'Bengaluru Branch', address: '88 MG Road, Bengaluru 560001', contactPerson: 'Arjun Rao', mobile: '+919880054321', email: 'bengaluru@softdigit-demo.test' },
+  { shopNumber: 'CHN-01', shopName: 'Chennai Central Store', address: '14 Anna Salai, Chennai 600002', contactPerson: 'Priya Raman', mobile: '+910000000001', email: 'chennai@softdigit-demo.test' },
+  { shopNumber: 'BLR-01', shopName: 'Bengaluru Branch', address: '88 MG Road, Bengaluru 560001', contactPerson: 'Arjun Rao', mobile: '+910000000002', email: 'bengaluru@softdigit-demo.test' },
 ];
 
 const SUPPLIERS = [
-  { supplierName: 'Hill Country Traders', contactPerson: 'Meena Iyer', email: 'orders@hillcountry-demo.test', phone: '+914422334455', city: 'Coimbatore', state: 'Tamil Nadu', country: 'India', paymentTerms: 'Net 30', categories: ['Grocery'] },
-  { supplierName: 'CleanHome Distributors', contactPerson: 'Rahul Menon', email: 'sales@cleanhome-demo.test', phone: '+918022446688', city: 'Bengaluru', state: 'Karnataka', country: 'India', paymentTerms: 'Net 15', categories: ['Household'] },
-  { supplierName: 'Brightline Electronics', contactPerson: 'Kavya Shah', email: 'b2b@brightline-demo.test', phone: '+912266778899', city: 'Mumbai', state: 'Maharashtra', country: 'India', paymentTerms: 'Net 45', categories: ['Electronics', 'Others'] },
+  { supplierName: 'Hill Country Traders', contactPerson: 'Meena Iyer', email: 'orders@hillcountry-demo.test', phone: '+910000000011', city: 'Coimbatore', state: 'Tamil Nadu', country: 'India', paymentTerms: 'Net 30', categories: ['Grocery'] },
+  { supplierName: 'CleanHome Distributors', contactPerson: 'Rahul Menon', email: 'sales@cleanhome-demo.test', phone: '+910000000012', city: 'Bengaluru', state: 'Karnataka', country: 'India', paymentTerms: 'Net 15', categories: ['Household'] },
+  { supplierName: 'Brightline Electronics', contactPerson: 'Kavya Shah', email: 'b2b@brightline-demo.test', phone: '+910000000013', city: 'Mumbai', state: 'Maharashtra', country: 'India', paymentTerms: 'Net 45', categories: ['Electronics', 'Others'] },
 ];
 
 const CUSTOMERS = [
-  { customerName: 'Sunrise Cafe', email: 'accounts@sunrisecafe-demo.test', phone: '+919444011223', city: 'Chennai', state: 'Tamil Nadu', country: 'India', creditLimit: 50000, paymentTerms: 'Net 15' },
-  { customerName: 'Green Leaf Restaurant', email: 'billing@greenleaf-demo.test', phone: '+919845022334', city: 'Bengaluru', state: 'Karnataka', country: 'India', creditLimit: 80000, paymentTerms: 'Net 30' },
+  { customerName: 'Sunrise Cafe', email: 'accounts@sunrisecafe-demo.test', phone: '+910000000021', city: 'Chennai', state: 'Tamil Nadu', country: 'India', creditLimit: 50000, paymentTerms: 'Net 15' },
+  { customerName: 'Green Leaf Restaurant', email: 'billing@greenleaf-demo.test', phone: '+910000000022', city: 'Bengaluru', state: 'Karnataka', country: 'India', creditLimit: 80000, paymentTerms: 'Net 30' },
   { customerName: 'Walk-in Customer', phone: '+910000000000', city: 'Chennai', state: 'Tamil Nadu', country: 'India' },
 ];
 
@@ -114,11 +134,21 @@ const PRODUCTS = [
 ];
 
 async function login() {
-  const result = await call('POST', '/auth/login', { email: EMAIL, password: PASSWORD });
-  if (!result?.accessToken) throw new Error(`Sign-in did not return a session (two-step verification on for ${EMAIL}?). Response keys: ${Object.keys(result ?? {}).join(', ')}`);
-  token = result.accessToken;
-  console.log(`[demo] Signed in as ${EMAIL} (${result.user?.role ?? 'unknown role'})`);
-  return result.user;
+  if (ACCESS_TOKEN) {
+    token = ACCESS_TOKEN;
+  } else {
+    let result = await call('POST', '/auth/login', { email: EMAIL, password: PASSWORD });
+    if (result?.mfaRequired) {
+      if (!MFA_CODE) throw new Error(`${EMAIL} uses two-step verification: set SEED_ADMIN_MFA_CODE (authenticator app) or SEED_ACCESS_TOKEN.`);
+      result = await call('POST', '/auth/mfa/login/verify', { challengeToken: result.challengeToken, code: MFA_CODE, method: 'totp' });
+    }
+    if (!result?.accessToken) throw new Error(`Sign-in did not return a session. Response keys: ${Object.keys(result ?? {}).join(', ')}`);
+    token = result.accessToken;
+  }
+  const me = await call('GET', '/auth/me');
+  const workspace = me.workspaces?.find((w) => w.active)?.companyName ?? '';
+  if (WORKSPACE && workspace !== WORKSPACE) throw new Error(`Signed in to "${workspace}", not "${WORKSPACE}". Nothing was written.`);
+  console.log(`[demo] Signed in as ${me.email} (${me.role ?? 'unknown role'}) in ${workspace || 'no workspace'}`);
 }
 
 async function ensurePlants() {
@@ -496,11 +526,14 @@ async function ensureUsers(plants) {
   const roles = rows(await call('GET', '/users/roles/list'));
   const roleId = (name) => roles.find((r) => r.name === name)?.id;
   const users = rows(await call('GET', '/users'));
-  const wanted = [
-    { name: 'Meera Manager', email: 'manager@softdigit-demo.test', role: 'INVENTORY_MANAGER', shop: plants[0] },
-    { name: 'Sam Staff', email: 'staff.chennai@softdigit-demo.test', role: 'WAREHOUSE_STAFF', shop: plants[1] },
-    { name: 'Bala Staff', email: 'staff.bengaluru@softdigit-demo.test', role: 'SALES', shop: plants[2] },
-  ];
+  // With a given sign-in only that one is made: every login made here has the same password.
+  const wanted = LOGIN_EMAIL
+    ? [{ name: 'Meera Manager', email: LOGIN_EMAIL, role: 'INVENTORY_MANAGER', shop: plants[0] }]
+    : [
+        { name: 'Meera Manager', email: 'manager@softdigit-demo.test', role: 'INVENTORY_MANAGER', shop: plants[0] },
+        { name: 'Sam Staff', email: 'staff.chennai@softdigit-demo.test', role: 'WAREHOUSE_STAFF', shop: plants[1] },
+        { name: 'Bala Staff', email: 'staff.bengaluru@softdigit-demo.test', role: 'SALES', shop: plants[2] },
+      ];
   for (const u of wanted) {
     const exists = users.find((row) => String(row.email).toLowerCase() === u.email);
     if (!exists) {
@@ -511,12 +544,29 @@ async function ensureUsers(plants) {
   }
 }
 
+/**
+ * So that the given sign-in can show the screens of an admin, this workspace's inventory managers
+ * may also read what an admin reads and approve purchase orders. The role keeps its sign-in rule.
+ */
+async function widenManagerRole() {
+  const roles = rows(await call('GET', '/users/roles/list'));
+  const of = (name) => roles.find((r) => r.name === name)?.permissions ?? [];
+  const held = of('INVENTORY_MANAGER');
+  const wanted = [...of('ADMIN').filter((p) => /:(read|view)$/.test(p)), 'purchase_order:approve'];
+  const extra = wanted.filter((p) => !held.includes(p));
+  if (extra.length) {
+    await step('manager permissions', () => call('PATCH', '/users/roles/INVENTORY_MANAGER/permissions', { permissions: [...held, ...extra] }));
+  }
+  note('role', 'INVENTORY_MANAGER with read access', extra.length > 0);
+}
+
 async function main() {
   console.log(`[demo] Seeding ${API_URL}`);
   await login();
   const plants = await ensurePlants();
   // The sign-ins first, so that they exist even if a later step stops.
   await ensureUsers(plants);
+  if (LOGIN_EMAIL) await widenManagerRole();
   const [hq, chennai] = plants;
   const locations = await ensureLocations(plants);
   const suppliers = await ensureSuppliers();

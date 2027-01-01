@@ -503,3 +503,36 @@ describe('TaskFlowService.decide: the same decisions, with what an approval made
     await expect(h.service.handleDecision(link, pending, 'approve')).resolves.toBe('✅ PO created');
   });
 });
+
+describe('TaskFlowService: the last look before a draft runs', () => {
+  const filled = { supplier: 'Acme', remarks: 'x' };
+  const withStore = (saved = true) => {
+    const h = buildHarness();
+    return { ...h, replacePayload: Object.assign(h.tasks, { replacePayload: jest.fn().mockResolvedValue(saved) }).replacePayload };
+  };
+
+  it('leaves a refused draft waiting', async () => {
+    const h = withStore();
+    const out = await h.service.approveAs(requestUser, pending, async () => ({ refused: 'Needs a value' }));
+    expect(out).toEqual({ ok: false, reply: 'Needs a value' });
+    expect(h.tasks.approveTransition).not.toHaveBeenCalled();
+    expect(h.executor.execute).not.toHaveBeenCalled();
+  });
+
+  it('saves what was filled in before it moves the draft on, and runs that', async () => {
+    const h = withStore();
+    await h.service.approveAs(requestUser, pending, async () => ({ payload: filled }));
+    expect(h.replacePayload).toHaveBeenCalledWith('t1', { supplier: 'Acme' }, filled);
+    expect(h.replacePayload.mock.invocationCallOrder[0]!).toBeLessThan(h.tasks.approveTransition.mock.invocationCallOrder[0]!);
+    expect(h.tasks.approveTransition).toHaveBeenCalledWith('t1', 'u1', filled);
+    expect(h.executor.execute).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ payload: filled }));
+  });
+
+  it('runs nothing when the draft changed in the meantime', async () => {
+    const h = withStore(false);
+    const out = await h.service.approveAs(requestUser, pending, async () => ({ payload: filled }));
+    expect(out).toEqual({ ok: false, reply: TASK_REPLIES.alreadyDecided(421) });
+    expect(h.tasks.approveTransition).not.toHaveBeenCalled();
+    expect(h.executor.execute).not.toHaveBeenCalled();
+  });
+});

@@ -44,6 +44,7 @@ export const MARKETING_FOOTER = {
         { label: 'Privacy Policy', href: '/privacy' },
         { label: 'Terms of Service', href: '/terms' },
         { label: 'Cancellation Policy', href: '/cancellation' },
+        { label: 'Delete your account', href: '/delete-account' },
       ],
     },
   ] satisfies MarketingFooterColumn[],

@@ -17,6 +17,8 @@ export type PlatformAuditAction =
   | 'platform_config_publish'
   | 'platform_config_rollback'
   | 'platform_feature_flag_set'
+  | 'platform_account_deletion_complete'
+  | 'platform_account_deletion_reject'
   | 'platform_custom_field_set'
   | 'platform_config_export'
   | 'platform_config_import'

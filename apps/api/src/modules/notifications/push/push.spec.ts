@@ -1,8 +1,8 @@
 import { AlertType, NotificationModule } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { ExpoPushClient, isExpoPushToken, type ExpoMessage } from './expo-push.client';
-import { pushAllowed, pushTextFor } from './push-text';
-import { PushProcessor, PushService, pushEnabled } from './push.service';
+import { NOT_IN_PHONE_APP, pushAllowed, pushTextFor } from './push-text';
+import { PushProcessor, PushService, RECEIPT_DELAY_MS, pushEnabled } from './push.service';
 
 const TOKEN_A = 'ExponentPushToken[aaaaaaaaaaaaaaaaaaaa]';
 const TOKEN_B = 'ExponentPushToken[bbbbbbbbbbbbbbbbbbbb]';
@@ -45,6 +45,22 @@ describe('push settings (mobile A12)', () => {
   it('a kind’s own switch', () => expect(pushAllowed({ ...on, lowStockAlert: false }, lowStock)).toBe(false));
   it('approvals are pushed even when the purchase-order switch is off', () => expect(pushAllowed({ ...on, poApprovalRequired: false }, approval)).toBe(true));
   it('kinds without a switch are pushed', () => expect(pushAllowed(on, { module: NotificationModule.SYSTEM, type: AlertType.PERIOD_LOCK_REMINDER })).toBe(true));
+
+  it('never pushes HR or CRM notices, with or without saved settings, approvals included', () => {
+    const kinds = Object.values(AlertType).filter((type) => type.startsWith('HR_') || type.startsWith('LEAD_'));
+    expect([...NOT_IN_PHONE_APP].sort()).toEqual([...kinds].sort());
+    for (const type of kinds) {
+      for (const module of [NotificationModule.SYSTEM, NotificationModule.CRM, NotificationModule.APPROVAL]) {
+        expect(pushAllowed(null, { module, type })).toBe(false);
+        expect(pushAllowed(on, { module, type })).toBe(false);
+      }
+    }
+  });
+
+  it('still pushes the other approvals, a CRM deal approval among them', () => {
+    expect(pushAllowed(null, approval)).toBe(true);
+    expect(pushAllowed(on, { module: NotificationModule.APPROVAL, type: AlertType.PURCHASE_ORDER_APPROVED })).toBe(true);
+  });
 });
 
 describe('Expo push client (mobile A12)', () => {
@@ -73,6 +89,45 @@ describe('Expo push client (mobile A12)', () => {
     expect(calls[0].headers.authorization).toBe('Bearer secret');
     expect(results.filter((r) => r.ok)).toHaveLength(150);
     expect(results[150]).toEqual({ token: TOKEN_B, ok: false, gone: true, error: 'DeviceNotRegistered' });
+  });
+
+  it('keeps the ticket of an accepted message and asks for its receipt beside the send address', async () => {
+    const calls: string[] = [];
+    const fetchFn = jest.fn(async (url: string, init: { body: string }) => {
+      calls.push(url);
+      const body = JSON.parse(init.body) as ExpoMessage[] | { ids: string[] };
+      const answer = Array.isArray(body)
+        ? body.map((_m, i) => ({ status: 'ok', id: `ticket-${i}` }))
+        : {
+            'ticket-0': { status: 'ok' },
+            'ticket-1': { status: 'error', message: 'bad key', details: { error: 'InvalidCredentials' } },
+          };
+      return { ok: true, status: 200, json: async () => ({ data: answer }) };
+    });
+    const client = new ExpoPushClient({}, fetchFn as never);
+    expect(await client.send([message(TOKEN_A), message(TOKEN_B)])).toEqual([
+      { token: TOKEN_A, ok: true, gone: false, id: 'ticket-0' },
+      { token: TOKEN_B, ok: true, gone: false, id: 'ticket-1' },
+    ]);
+    // A receipt Expo does not have yet ('ticket-2') is simply not in the answer.
+    expect(await client.getReceipts(['ticket-0', 'ticket-1', 'ticket-2'])).toEqual([
+      { id: 'ticket-0', ok: true, gone: false },
+      { id: 'ticket-1', ok: false, gone: false, error: 'InvalidCredentials' },
+    ]);
+    expect(calls).toEqual(['https://exp.host/--/api/v2/push/send', 'https://exp.host/--/api/v2/push/getReceipts']);
+  });
+
+  it('asks for receipts in batches, at the stand-in address when one is set', async () => {
+    const calls: Array<{ url: string; ids: string[] }> = [];
+    const fetchFn = jest.fn(async (url: string, init: { body: string }) => {
+      calls.push({ url, ids: (JSON.parse(init.body) as { ids: string[] }).ids });
+      return { ok: true, status: 200, json: async () => ({ data: {} }) };
+    });
+    await new ExpoPushClient({ url: 'http://127.0.0.1:4010/push' }, fetchFn as never).getReceipts(Array.from({ length: 301 }, (_, i) => `t${i}`));
+    expect(calls.map((c) => [c.url, c.ids.length])).toEqual([
+      ['http://127.0.0.1:4010/getReceipts', 300],
+      ['http://127.0.0.1:4010/getReceipts', 1],
+    ]);
   });
 
   it('throws when Expo refuses the request, so the job retries', async () => {
@@ -146,6 +201,60 @@ describe('PushProcessor (mobile A12)', () => {
     const outcome = await processor.send(['n1'], client);
     expect(prisma.deviceRegistration.updateMany).toHaveBeenCalledWith({ where: { pushToken: { in: [TOKEN_A] } }, data: { pushToken: null } });
     expect(outcome).toMatchObject({ sent: 0, failed: 1, removed: 1 });
+  });
+
+  it('names the record the notice is about', async () => {
+    const { processor, prisma, client } = setup();
+    prisma.notification.findMany.mockResolvedValueOnce([{ ...lowStock('n1', 'u1'), deepLink: null, referenceType: 'product', referenceId: 'p-9' }]);
+    await processor.send(['n1'], client);
+    expect(client.send.mock.calls[0][0][0].data).toEqual({ notificationId: 'n1', companyId: 'co', referenceType: 'product', referenceId: 'p-9' });
+    expect(prisma.notification.findMany.mock.calls[0][0].select).toMatchObject({ referenceType: true, referenceId: true });
+  });
+
+  it('asks later for the receipts of what Expo accepted, and a queue fault does not fail the send', async () => {
+    const { prisma } = setup();
+    const queue = { add: jest.fn() };
+    const processor = new PushProcessor(prisma as never, new ConfigService({}), undefined, queue as never);
+    const client = { send: jest.fn(async (messages: ExpoMessage[]) => messages.map((m, i) => ({ token: m.to, ok: true, gone: false, id: `ticket-${i}` }))) };
+    await processor.send(['n1', 'n2'], client);
+    // The empty list keeps a worker of an earlier build, which reads every job as a send, from matching any notification.
+    expect(queue.add).toHaveBeenCalledWith('receipts', { notificationIds: [], tickets: [{ id: 'ticket-0', token: TOKEN_A }] }, expect.objectContaining({ delay: RECEIPT_DELAY_MS }));
+
+    queue.add.mockRejectedValueOnce(new Error('redis down'));
+    await expect(processor.send(['n1', 'n2'], client)).resolves.toMatchObject({ sent: 1, failed: 0 });
+  });
+
+  it('clears the tokens receipts report gone, and counts the other refusals for the office', async () => {
+    const { prisma } = setup();
+    const signals = { note: jest.fn() };
+    const processor = new PushProcessor(prisma as never, new ConfigService({}), signals as never);
+    const client = {
+      getReceipts: jest.fn().mockResolvedValue([
+        { id: 'a', ok: true, gone: false },
+        { id: 'b', ok: false, gone: true, error: 'DeviceNotRegistered' },
+        { id: 'c', ok: false, gone: false, error: 'InvalidCredentials' },
+      ]),
+    };
+    const outcome = await processor.readReceipts([{ id: 'a', token: TOKEN_A }, { id: 'b', token: TOKEN_B }, { id: 'c', token: TOKEN_A }], client);
+    expect(client.getReceipts).toHaveBeenCalledWith(['a', 'b', 'c']);
+    expect(outcome).toEqual({ delivered: 1, failed: 2, removed: 1 });
+    expect(prisma.deviceRegistration.updateMany).toHaveBeenCalledWith({ where: { pushToken: { in: [TOKEN_B] } }, data: { pushToken: null } });
+    expect(signals.note).toHaveBeenCalledWith('push_failed', 1);
+  });
+
+  it('reads receipts only for the receipts job, and not once push is switched off', async () => {
+    const { prisma } = setup();
+    const processor = new PushProcessor(prisma as never, new ConfigService({}));
+    const send = jest.spyOn(processor, 'send').mockResolvedValue({ sent: 0, failed: 0, removed: 0, skipped: 0 });
+    const read = jest.spyOn(processor, 'readReceipts').mockResolvedValue({ delivered: 0, failed: 0, removed: 0 });
+    await processor.process({ name: 'send', data: { notificationIds: ['n1'] } } as never);
+    expect(send).toHaveBeenCalledWith(['n1'], expect.anything());
+    await processor.process({ name: 'receipts', data: { tickets: [{ id: 'a', token: TOKEN_A }] } } as never);
+    expect(read).not.toHaveBeenCalled();
+    const on = new PushProcessor(prisma as never, new ConfigService({ PUSH_PROVIDER: 'expo' }));
+    const readOn = jest.spyOn(on, 'readReceipts').mockResolvedValue({ delivered: 1, failed: 0, removed: 0 });
+    await on.process({ name: 'receipts', data: { tickets: [{ id: 'a', token: TOKEN_A }] } } as never);
+    expect(readOn).toHaveBeenCalledWith([{ id: 'a', token: TOKEN_A }], expect.anything());
   });
 
   it('skips notifications already read or gone', async () => {

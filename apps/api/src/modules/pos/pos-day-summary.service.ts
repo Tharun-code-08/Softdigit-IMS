@@ -6,6 +6,7 @@ import { verifyShopInTenant } from '../../common/utils/shop-access';
 import { requireCompanyId } from '../../common/utils/shop-scope';
 import { shopToday } from '../../common/utils/tenant-today';
 import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
+import { tally } from '../../common/finance/takings';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PosShiftsService } from './pos-shifts.service';
 
@@ -19,7 +20,8 @@ function day(value: string) {
 /**
  * B4c: a shop's day in one place (the counter's end-of-day report): its sales and credit notes, the GST as
  * GSTR-1 reports it for that shop and day (the B2C small supplies by place of supply and rate, and each
- * section's totals), the money taken by method with the cash among it, the till shifts and the store closing.
+ * section's totals), the money taken and handed back by method with the cash among it, the till shifts and the
+ * store closing.
  */
 @Injectable()
 export class PosDaySummaryService {
@@ -51,11 +53,13 @@ export class PosDaySummaryService {
       _sum: { amount: true },
     });
     const takings = await this.billing.shopTakings(this.prisma, companyId, shopId, date, next);
+    const refunds = await this.prisma.customerRefund.findMany({ where: { shopId, refundDate: date }, select: { method: true, amount: true } });
+    const handedBack = tally(refunds, await this.billing.cashPaymentMethods(this.prisma, companyId));
     const gstr1 = await this.billing.gstr1ForDay(companyId, { shopId, date: iso });
     const shifts = await this.shifts.list(user, { shopId, date: iso });
     const closing = await this.prisma.storeClosingSession.findUnique({
       where: { shopId_closingDate: { shopId, closingDate: date } },
-      select: { id: true, status: true, openingCash: true, expectedCash: true, actualCash: true, variance: true, varianceReason: true },
+      select: { id: true, status: true, openingCash: true, cashRefunds: true, expectedCash: true, actualCash: true, variance: true, varianceReason: true },
     });
 
     const sold = roundMoney(asMoney(invoices._sum.totalValue ?? 0));
@@ -74,6 +78,7 @@ export class PosDaySummaryService {
       },
       gst: { sections: gstr1.summary, b2cs: gstr1.b2cs, warnings: gstr1.warnings },
       takings,
+      handedBack,
       shifts,
       closing,
     };

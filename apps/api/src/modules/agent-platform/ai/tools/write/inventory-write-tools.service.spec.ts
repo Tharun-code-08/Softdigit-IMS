@@ -170,3 +170,10 @@ describe('InventoryWriteToolsService — write_off_stock tool', () => {
     expect(() => h.runner.verify({ id: 'dmg-1', status: 'DRAFT' })).toThrow(/POSTED/);
   });
 });
+
+describe('InventoryWriteToolsService: the phone app\u2019s fingerprint', () => {
+  it('asks for it before stock is written off', () => {
+    const { tool } = buildHarness();
+    expect(tool.phoneConfirm).toBe(true);
+  });
+});

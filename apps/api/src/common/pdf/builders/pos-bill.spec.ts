@@ -1,4 +1,4 @@
-import { posBillFilename, posBillHtml, type PosBill } from './pos-bill';
+import { loadPosBill, posBillFilename, posBillHtml, type PosBill } from './pos-bill';
 
 const bill: PosBill = {
   invoiceNumber: 'INV/26/0042',
@@ -43,6 +43,43 @@ describe('POS bill', () => {
 
   it('names a walk-in buyer with no name as a walk-in customer', () => {
     expect(posBillHtml({ ...bill, buyer: { name: null, phone: null, address: null, gstin: null } })).toContain('Walk-in customer');
+  });
+
+  it('says what is still owed in place of how it was paid', () => {
+    const html = posBillHtml({ ...bill, payments: [], amountReceived: 829, change: 0, due: 829 });
+    expect(html).toMatch(/Balance to pay<\/td><td class="r">₹829\.00/);
+    expect(html).not.toContain('Paid by</td>');
+  });
+
+  it('names what was paid and what was credited when a credit settled the bill', () => {
+    const part = posBillHtml({ ...bill, amountReceived: 829, change: 0, settled: { paid: 500, credited: 329 } });
+    expect(part).toMatch(/<td>Paid<\/td><td class="r">₹500\.00/);
+    expect(part).toMatch(/<td>Credited<\/td><td class="r">₹329\.00/);
+    expect(part).not.toContain('Amount received');
+    const whole = posBillHtml({ ...bill, payments: [], amountReceived: 829, change: 0, settled: { paid: 0, credited: 829 } });
+    expect(whole).toMatch(/<td>Credited<\/td><td class="r">₹829\.00/);
+    expect(whole).not.toContain('Paid by</td>');
+  });
+
+  it.each<[string, object, boolean, object | undefined]>([
+    ['settled wholly by a credit note', { paidValue: 0, creditedValue: 1000 }, true, { paid: 0, credited: 1000 }],
+    ['paid in part and credited for the rest', { paidValue: 600, creditedValue: 400 }, true, { paid: 600, credited: 400 }],
+    ['paid in full', { paidValue: 1000, creditedValue: 0 }, true, undefined],
+    // The copy WhatsApp sends of a till sale does not ask what is owed, and prints as before.
+    ['printed without saying what is owed', { paidValue: 0, creditedValue: 1000 }, false, undefined],
+  ])('reads a bill %s', async (_label, money, showDue, settled) => {
+    const invoice = {
+      invoiceNumber: 'INV-1', createdAt: new Date('2027-01-01T05:00:00Z'), shopId: 's1', posShiftId: null, posAmountReceived: null,
+      totalValue: 1000, taxAmount: 0, totalIgst: 0, walkInName: null, walkInPhone: null,
+      customer: { customerName: 'Ravi', phone: null, street: null, city: null, state: null, postalCode: null, taxId: null, customerCode: 'C-1' },
+      items: [], payments: [], salesOrder: null, ...money,
+    };
+    const prisma = {
+      invoiceHeader: { findUnique: jest.fn().mockResolvedValue(invoice) },
+      shop: { findUnique: jest.fn().mockResolvedValue({ shopName: 'Main', address: null, taxId: null, companyId: null, company: null, gstRegistration: null }) },
+      posProfile: { findFirst: jest.fn().mockResolvedValue(null) },
+    };
+    expect((await loadPosBill(prisma as never, 'inv-1', { showDue })).settled).toEqual(settled);
   });
 
   it('makes a safe file name', () => {

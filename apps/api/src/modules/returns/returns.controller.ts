@@ -23,6 +23,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { returnImageMulterOptions } from '../../common/upload/return-image-multer.options';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
 import { CreateCustomerReturnDto } from './dto/create-customer-return.dto';
+import { CreateCustomerRefundDto } from './dto/create-customer-refund.dto';
 import { CreateSupplierReturnDto } from './dto/create-supplier-return.dto';
 import { UpdateSupplierReturnDto } from './dto/update-supplier-return.dto';
 import { UploadSupplierReturnImageDto } from './dto/upload-supplier-return-image.dto';
@@ -44,6 +45,48 @@ export class ReturnsController {
   @ApiOperation({ summary: 'List customer returns' })
   listCustomer(@CurrentUser() user: RequestUser) {
     return this.service.listCustomerReturns(user);
+  }
+
+  // Before ':id', which would otherwise read it as a return's id.
+  @Get('customer/returnable')
+  @RequirePermission('shop:read')
+  @ApiOperation({ summary: "A bill's lines with what was sold, what already came back and what still can" })
+  returnable(@CurrentUser() user: RequestUser, @Query('invoiceId', new ParseUUIDPipe()) invoiceId: string) {
+    return this.service.returnableBill(user, invoiceId);
+  }
+
+  @Post('customer/preview')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: 'Work out a customer return without saving it: tax, what settles the bill, what can be handed back' })
+  previewCustomer(@CurrentUser() user: RequestUser, @Body() dto: CreateCustomerReturnDto) {
+    return this.service.previewCustomerReturn(user, dto);
+  }
+
+  @Get('customer/:id')
+  @RequirePermission('shop:read')
+  @ApiOperation({ summary: 'One customer return with its lines, credit note and money handed back' })
+  getCustomer(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.service.getCustomerReturn(user, id);
+  }
+
+  @Post('customer/:id/cancel')
+  @RequirePermission('shop:write')
+  @ApiOperation({ summary: 'Cancel a draft customer return' })
+  cancelCustomer(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string) {
+    return this.service.cancelCustomerReturn(user, id);
+  }
+
+  @Post('customer/:id/refund')
+  @RequirePermission('shop:write')
+  @RequireStepUp()
+  @ApiOperation({ summary: 'Record money handed back for a posted return, out of its credit note' })
+  refundCustomer(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: CreateCustomerRefundDto,
+    @SaveKey() idempotencyKey?: string,
+  ) {
+    return this.service.refundCustomerReturn(user, id, dto, idempotencyKey);
   }
 
   @Post('customer')

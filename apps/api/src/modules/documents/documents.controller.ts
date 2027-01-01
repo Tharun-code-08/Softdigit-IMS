@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query, Res, Logger } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query, Res, Logger } from '@nestjs/common';
 import { ApiBearerAuth, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
@@ -21,6 +21,23 @@ export class DocumentsController {
     private readonly documentPdf: DocumentPdfService,
     private readonly documentEmail: DocumentEmailService,
   ) {}
+
+  /**
+   * The till's 80 mm receipt for a phone to print. Not one of the document kinds, as it has no paper sizes; declared
+   * before the route that takes the kind. Whoever may read the invoice may have it.
+   */
+  @Throttle({ global: { ttl: 60_000, limit: 10 } })
+  @Get('pos-bill/:id/pdf')
+  async tillReceipt(@CurrentUser() user: RequestUser, @Param('id', new ParseUUIDPipe()) id: string, @Res() res: Response) {
+    await this.documentPdf.assertDocumentAccess(user, 'invoice', id);
+    const result = await this.documentPdf.renderTillReceipt(id);
+    res.set({
+      'Content-Type': result.contentType,
+      'Content-Disposition': `attachment; filename="${result.filename}"`,
+      'Content-Length': result.buffer.length,
+    });
+    res.send(result.buffer);
+  }
 
   @Throttle({ global: { ttl: 60_000, limit: 10 } })
   @Get(':kind/:id/pdf')

@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { RoleName, SubscriptionPlan } from '@prisma/client';
+import { RoleName, SubscriptionPlan, SubscriptionStatus } from '@prisma/client';
 import { createHash } from 'crypto';
 import { ConfigResolverService, requireTenantCompanyId } from '../../common/config/config-resolver.service';
 import {
@@ -28,6 +28,8 @@ import { cachedReference } from '../../common/cache/reference-cache';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
+import { BillingQuoteService } from '../billing/billing-quote.service';
+import { SubscriptionService } from '../billing/subscription.service';
 
 export type MeSidebarLink = {
   /** A module key, or `ext:<extension>:<menu>` for a tenant extension's entry (#196). */
@@ -48,6 +50,25 @@ export type ModuleBlock = 'config' | 'plan' | 'role' | 'permission';
 
 /** A published custom field as a form needs it, for this user. Only sent when the module has some. */
 export type MeCustomField = Omit<CustomFieldSnapshot, 'readRoles' | 'writeRoles'> & { writable: boolean };
+
+/** Why the workspace is read-only; the phone has its own words for each. */
+export type MePlanReason = 'TRIAL_ENDED' | 'PLAN_ENDED' | 'PLAN_SUSPENDED';
+export type MePlanCounts<T> = { users: T; branches: T; products: T };
+
+/** The plan as the phone app shows it: facts only, never a price, a link or a call to buy. */
+export type MePlan = {
+  /** The plan's name under the price rules in force for this workspace. */
+  name: string;
+  priceVersion: 'legacy' | '2027';
+  state: 'trial' | 'active' | 'read_only';
+  /** Only with `read_only`. */
+  reason: MePlanReason | null;
+  /** When the trial or the paid period ends. A date, not a number of days, so the answer does not change overnight. */
+  validUntil: string | null;
+  /** Only for holders of billing:manage. A limit of null means no limit. */
+  limits?: MePlanCounts<number | null>;
+  usage?: MePlanCounts<number>;
+};
 
 export type MeConfigResponse = {
   /** Published config version in effect; 0 = registry defaults. */
@@ -70,6 +91,8 @@ export type MeConfigResponse = {
   regional: { locale: string; timeZone: string; currency: string; dateStyle: string; numberStyle: string };
   /** Phone app only: the sections switched off for the build that asks. Not sent to the website or the desktop app. */
   phoneOff?: PhoneSection[];
+  /** Phone app only, like `phoneOff`: the workspace's plan. */
+  plan?: MePlan;
 };
 
 const ORG_ADMIN_ROLES: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.ADMIN]);
@@ -82,10 +105,42 @@ export class MeConfigService {
     private readonly registry: ModuleRegistryService,
     private readonly preferences: UserPreferenceService,
     private readonly extensions: ExtensionRuntimeService,
+    private readonly subscriptions: SubscriptionService,
+    private readonly quotes: BillingQuoteService,
   ) {}
 
-  /** Everything the client needs to render for this user, plus a strong ETag over it. `phoneOff`: the phone app only. */
-  async build(user: RequestUser, phoneOff?: PhoneSection[]): Promise<{ body: MeConfigResponse; etag: string }> {
+  /** The plan block of the phone app (see MePlan). */
+  async planSummary(user: RequestUser): Promise<MePlan | undefined> {
+    const companyId = requireTenantCompanyId();
+    const [snapshot, pricing, blocked] = await Promise.all([
+      this.subscriptions.getSnapshotForUser(user),
+      this.quotes.pricingContext(companyId),
+      this.subscriptions.writeBlockReason(companyId),
+    ]);
+    if (!snapshot) return undefined;
+    const isTrial = snapshot.plan === SubscriptionPlan.TRIAL;
+    // The same switch the write guard reads: with it off nothing is refused, so nothing is called read-only.
+    const readOnly = blocked !== null && process.env.SUBSCRIPTION_READ_ONLY_ENFORCED !== 'false';
+    const reason: MePlanReason | null = !readOnly ? null : isTrial ? 'TRIAL_ENDED' : snapshot.status === SubscriptionStatus.SUSPENDED ? 'PLAN_SUSPENDED' : 'PLAN_ENDED';
+    const plan: MePlan = {
+      name: pricing.planName,
+      priceVersion: pricing.version,
+      state: readOnly ? 'read_only' : isTrial ? 'trial' : 'active',
+      reason,
+      validUntil: isTrial ? snapshot.trialEndsAt : snapshot.subscriptionEndsAt,
+    };
+    if (!holdsPermission(user.permissions ?? [], 'billing:manage')) return plan;
+    // Counted as the plan's own limit checks count them.
+    const used = await this.quotes.usage(companyId);
+    return {
+      ...plan,
+      limits: { users: snapshot.limits.maxUsers, branches: snapshot.limits.maxWarehouses, products: snapshot.limits.maxSkus },
+      usage: { users: used.users, branches: used.warehouses, products: used.skus },
+    };
+  }
+
+  /** Everything the client needs to render for this user, plus a strong ETag over it. `phoneOff` and `plan`: the phone app only. */
+  async build(user: RequestUser, phoneOff?: PhoneSection[], plan?: MePlan): Promise<{ body: MeConfigResponse; etag: string }> {
     const companyId = requireTenantCompanyId();
     const company = await cachedReference(this.prisma, ['Company', 'TenantRegionalSettings', 'CompanyFeatureGrant'], `me-config:${companyId}`, () => this.prisma.company.findUnique({
       where: { id: companyId },
@@ -178,6 +233,7 @@ export class MeConfigService {
       version: config.version, modules, apps, sidebar, preferences, businessTemplate,
       regional: { locale: regionalOverride.locale ?? policy.locale, timeZone: regionalOverride.timeZone ?? policy.timeZone, currency: policy.accountingCurrency, dateStyle: policy.dateStyle, numberStyle: policy.numberStyle },
       ...(phoneOff ? { phoneOff } : {}),
+      ...(plan ? { plan } : {}),
     };
     // Hash the whole payload: plan, role or permission changes alter it without a new version.
     const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;

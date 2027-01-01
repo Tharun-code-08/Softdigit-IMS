@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AdaequareProvider } from './adaequare.provider';
-import type { GstPortalProvider } from './gst-portal.provider';
+import type { EwayAbility, GstPortalProvider } from './gst-portal.provider';
 import { MastersIndiaProvider } from './masters-india.provider';
 import { MockGstPortalProvider } from './mock-gst-portal.provider';
 
@@ -34,6 +34,10 @@ export class GspProviderRegistry {
 
   isTestOnly(name: string | null | undefined): boolean {
     return Boolean(name && this.providers.get(name)?.info.testOnly);
+  }
+
+  ewayAbilities(name: string | null | undefined): EwayAbility[] {
+    return [...((name ? this.providers.get(name)?.provider.ewayAbilities : undefined) ?? [])];
   }
 
   /** The provider by its key; refused when it is not offered here. */

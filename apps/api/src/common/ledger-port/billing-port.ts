@@ -1,4 +1,4 @@
-import type { GstSupplyType, InvoiceHeader, PaymentReceipt, Prisma } from '@prisma/client';
+import type { CustomerRefund, GstSupplyType, InvoiceHeader, InvoiceStatus, PaymentReceipt, Prisma } from '@prisma/client';
 import type { Takings } from '../finance/takings';
 
 /**
@@ -89,6 +89,67 @@ export interface ReturnCreditNoteFact {
   amount: Money;
   /** The return's lines, for the tax they reverse. */
   items: Array<{ taxableValue: Money; cgstAmount: Money; sgstAmount: Money; igstAmount: Money; cessAmount: Money }>;
+}
+
+/** One line of a bill, as a return against it reads it. */
+export interface ReturnBillLine {
+  /** The line's place on the bill, from 1. */
+  lineNo: number;
+  /** For a till service line, the shop's service placeholder; null for a line of free text, which cannot be returned. */
+  productId: string | null;
+  /** A till service line: its money can be credited, but nothing goes back into stock. */
+  isService: boolean;
+  description: string;
+  uom: string;
+  quantity: Money;
+  /** Per unit after the line discount, on the bill's own basis (with GST when its prices include it). Not rounded. */
+  netUnitPrice: Money;
+  cgstRate: Money;
+  sgstRate: Money;
+  igstRate: Money;
+  cessRate: Money;
+  cessPerUnit: Money;
+}
+
+/** A bill as a customer return is checked against it. */
+export interface ReturnBill {
+  id: string;
+  invoiceNumber: string;
+  invoiceDate: Date;
+  shopId: string;
+  customerId: string;
+  salesOrderId: string | null;
+  deliveryNoteId: string | null;
+  status: InvoiceStatus;
+  pricesIncludeTax: boolean;
+  supplyType: GstSupplyType;
+  totalValue: Money;
+  paidValue: Money;
+  openBalance: Money;
+  /** Why no return can be taken against it, in words for the person; null when one can. */
+  refusal: string | null;
+  /** The bill's own lines; a bill that keeps none has its sales order's. */
+  lines: ReturnBillLine[];
+  /** What credit notes made without a return already credited on this bill. */
+  credited: Array<{ productId: string | null; description: string; quantity: Money }>;
+}
+
+/** Money handed back to the customer out of a return's credit note. */
+export interface CustomerRefundFact {
+  companyId: string;
+  shopId: string;
+  userId: string;
+  customerId: string;
+  returnId: string;
+  returnNumber: string;
+  creditNoteId: string;
+  /** The bill whose money is being handed back. */
+  invoiceId: string;
+  amount: Money;
+  method: string;
+  /** The shop's calendar day. */
+  refundDate: Date;
+  posShiftId: string | null;
 }
 
 /** A credit note settles (part of) an open invoice of the same customer and shop. */
@@ -197,6 +258,19 @@ export interface BillingPort {
 
   /** Apply credit from a credit note to an open invoice of the same customer and shop. Returns the amount applied. */
   applyCreditNoteToInvoice(tx: Prisma.TransactionClient, application: CreditApplication): Promise<Money>;
+
+  /**
+   * A bill and its lines, as a return reads them. With `lock` (inside a transaction) the bill and its sales order are
+   * held until it ends, so two returns of one bill are checked one after the other.
+   */
+  billForReturn(db: Prisma.TransactionClient, invoiceId: string, opts?: { lock?: boolean }): Promise<ReturnBill | null>;
+
+  /**
+   * Money handed back for a return: writes it down, takes it out of the credit note's unused credit (so the credit is
+   * not used twice) and, while the books are active, posts Dr Debtors / Cr Cash or Bank. Refuses more than the note
+   * has left.
+   */
+  recordCustomerRefund(tx: Prisma.TransactionClient, fact: CustomerRefundFact): Promise<CustomerRefund>;
 
   /**
    * Set a supplier return's value against the supplier's open bill (at most its open balance). Returns what was set

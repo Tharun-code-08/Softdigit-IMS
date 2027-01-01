@@ -10,10 +10,29 @@ describe('StatementsService', () => {
       paymentEntry: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
       creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       customerReturn: { findMany: jest.fn().mockResolvedValue([]) },
+      customerRefund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
       openingBalanceLine: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const result = await new StatementsService(prisma).customer(user, 'c1', { from: '2026-11-01', to: '2026-11-30' });
     expect(result.openingBalance).toBe(0); expect(result.closingBalance).toBe(60); expect(result.entries).toHaveLength(2);
+  });
+
+  it('raises what the customer owes again by the money handed back for a return', async () => {
+    const prisma: any = {
+      customer: { findUnique: jest.fn().mockResolvedValue({ id: 'c1', shopId: 'shop1', customerCode: 'C1', customerName: 'Customer' }) },
+      invoiceHeader: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      paymentEntry: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
+      creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 100 } }), findMany: jest.fn().mockResolvedValue([]) },
+      customerRefund: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 30 } }),
+        findMany: jest.fn().mockResolvedValue([{ id: 'r1', refundDate: new Date('2026-11-04'), amount: 20, method: 'CASH', return: { returnNumber: 'CRT-1' } }]),
+      },
+      openingBalanceLine: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const result = await new StatementsService(prisma).customer(user, 'c1', { from: '2026-11-01', to: '2026-11-30' });
+    expect([result.openingBalance, result.closingBalance]).toEqual([-70, -50]);
+    expect(result.entries).toEqual([expect.objectContaining({ type: 'REFUND', reference: 'CRT-1', debit: 20 })]);
   });
 
   it('includes imported opening balances and their reversals (E21)', async () => {
@@ -24,6 +43,7 @@ describe('StatementsService', () => {
       paymentReceipt: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       paymentEntry: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
       creditNote: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      customerRefund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
       openingBalanceLine: {
         findMany: jest.fn().mockResolvedValue([
           // Before the period: rolls into the opening balance.
@@ -51,6 +71,7 @@ describe('StatementsService', () => {
       supplierBillHeader: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0, tdsAmount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       supplierPayment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
       supplierReturn: { aggregate: jest.fn().mockResolvedValue({ _sum: { totalValue: 0 } }), findMany: jest.fn().mockResolvedValue([]) },
+      customerRefund: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }), findMany: jest.fn().mockResolvedValue([]) },
       openingBalanceLine: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const service = new StatementsService(prisma);

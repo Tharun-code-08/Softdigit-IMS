@@ -120,6 +120,16 @@ describe('CRM deals and quotations (e2e)', () => {
     expect((await crm.prisma.invoiceHeader.findUniqueOrThrow({ where: { id: invoice.id } })).status).toBe('PAID');
   });
 
+  it('tells the deal that a draft was deleted', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { dealId } = await quotable();
+    const made = await quote(dealId);
+    await crm.call(crm.owner.token, 'delete', `/sales-quotations/${made.id}`, 200);
+    // The news outlives the quotation it is about.
+    const deal = await until(dealId, (one) => states(one).includes('CANCELLED'));
+    expect(deal.quotations).toEqual([]);
+  });
+
   it('writes each send, a request for changes, a refusal and an expiry', async () => {
     if (!E2E_DB_ENABLED) return;
     const { dealId } = await quotable();

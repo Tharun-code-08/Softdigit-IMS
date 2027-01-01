@@ -4,12 +4,15 @@ import { AgentTaskStatus, ChannelLinkStatus, ChatChannel, ConversationStatus } f
 import { PrismaService } from '@/prisma/prisma.service';
 import type { RequestUser } from '@/common/types/request-user';
 import { assertStepUp } from '@/common/auth/step-up';
-import { ToolRegistry } from '../ai/tools/tool-registry';
+import { isPhoneAppRequest } from '@/common/context/phone-app-request';
+import { ToolRegistry, asksPhoneConfirm } from '../ai/tools/tool-registry';
 import { AgentTaskService, type AgentTaskWithSteps } from '../tasks/agent-task.service';
 import { TaskFlowService, TASK_REPLIES } from '../tasks/task-flow.service';
+import { recordOfTask, type ReturnedIssue, type TaskRecord } from '../tasks/task-records';
 import { DraftEditError, draftView, parseDraftEdits, type ReadingDraft, type DraftView } from '../reading/reading-draft';
 import { asShown } from '../reading/draft-units';
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
+import { DraftFieldRulesService, missingFieldsReply, type FieldValues, type MissingField } from './draft-field-rules.service';
 
 /** A draft as the app shows it: what will happen, and whether it still waits for a decision. */
 /** How long a list that stopped partway is still offered for Retry. */
@@ -20,7 +23,7 @@ export type DraftCard = {
   taskNumber: number;
   type: string;
   summary: string;
-  /** Approving needs "confirm it's you" in the phone app (money). */
+  /** Approving needs "confirm it's you" in the phone app (money, and there also what is hard to undo). */
   stepUp: boolean;
   status: 'WAITING_APPROVAL' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   createdAt: string;
@@ -28,7 +31,20 @@ export type DraftCard = {
   list?: DraftView;
 };
 
-export type DraftDecision = { status: DraftCard['status']; reply: string; result?: unknown };
+/**
+ * `result` is the last step's own answer; `record` is the same for every draft: what to open, and the step that follows.
+ * `missingFields`: the draft is still waiting, for values the company requires.
+ */
+export type DraftDecision = { status: DraftCard['status']; reply: string; result?: unknown; record?: TaskRecord; missingFields?: MissingField[] };
+
+/** The one app draft still waiting for this person, whichever chat holds it; `chatId` is null when no saved chat does. */
+export type WaitingDraftRef = { id: string; type: string; taskNumber: number; chatId: string | null };
+
+/** A draft that stopped waiting because a newer one was made. */
+export type ReplacedDraft = { taskNumber: number; type: string };
+
+/** The sentence a reply in the phone app ends with when its new draft dropped an earlier one. */
+export const replacedNote = (replaced: ReplacedDraft): string => `This replaces draft #${replaced.taskNumber}, which can no longer be approved.`;
 
 /** The draft summary without its WhatsApp reply instructions ("Reply *approve* to …"): the app has buttons. */
 export function appSummary(summary: string): string {
@@ -65,6 +81,7 @@ export class InAppDraftsService {
     private readonly registry: ToolRegistry,
     private readonly config: ConfigService,
     @Optional() @Inject(ReadingDraftService) private readonly readingDrafts: ReadingDraftService | null = null,
+    @Optional() @Inject(DraftFieldRulesService) private readonly fieldRules: DraftFieldRulesService | null = null,
   ) {}
 
   /** This user's in-app channel link in their current company, made on first use. Every chat of theirs hangs off it. */
@@ -105,23 +122,93 @@ export class InAppDraftsService {
   async pending(user: RequestUser, conversationId?: string): Promise<DraftCard | null> {
     const id = conversationId ?? (await this.conversationFor(user));
     const task = await this.tasks.findPending(id);
-    if (task) return toCard(task, Boolean(this.registry.get(task.type)?.stepUp));
+    if (task) return toCard(task, this.needsStepUp(user, task));
     // A list that stopped partway stays on screen for a day, so the person can carry on (Retry) instead of starting over.
     const stopped = await this.tasks.findStopped(id, new Date(Date.now() - STOPPED_DRAFT_VISIBLE_MS));
-    return stopped && isReadingDraft(stopped.payload) ? toCard(stopped, false) : null;
+    return stopped && isReadingDraft(stopped.payload) ? toCard(stopped, this.needsStepUp(user, stopped)) : null;
+  }
+
+  /**
+   * Money asks for "confirm it's you" wherever the sign-in can give it; a change that is hard to undo asks for it in
+   * the phone app.
+   */
+  private needsStepUp(user: RequestUser, task: { type: string; payload: unknown }): boolean {
+    const tool = this.registry.get(task.type);
+    return Boolean(tool?.stepUp) || (Boolean(user.appDeviceId) && asksPhoneConfirm(tool, task.payload));
+  }
+
+  async waiting(user: RequestUser): Promise<WaitingDraftRef | null> {
+    const task = await this.tasks.findWaitingOnLink(await this.linkFor(user));
+    return task ? { id: task.id, type: task.type, taskNumber: task.taskNumber, chatId: task.conversation.title ? task.conversationId : null } : null;
+  }
+
+  /** The draft that was waiting before a turn, when a newer one has dropped it since. */
+  async replacedSince(before: WaitingDraftRef): Promise<ReplacedDraft | null> {
+    const dropped = await this.tasks.findSuperseded(before.id);
+    return dropped ? { taskNumber: dropped.taskNumber, type: dropped.type } : null;
+  }
+
+  /** The draft that the draft numbered `taskNumber` dropped when it was made, if any. */
+  async replacedBy(user: RequestUser, taskNumber: number): Promise<ReplacedDraft | null> {
+    const dropped = await this.tasks.findReplacedBy(await this.linkFor(user), taskNumber);
+    return dropped ? { taskNumber: dropped.taskNumber, type: dropped.type } : null;
   }
 
   /**
    * `headers` carry the phone's step-up pass: a draft that moves money needs one from a phone-app session, exactly as
-   * the REST route it mirrors (@RequireStepUp); the website has no device key and is not asked, as on that route.
+   * the REST route it mirrors (@RequireStepUp), and so does one marked as hard to undo; the website has no device key
+   * and is not asked, as on that route. From the phone app the company's field rules are checked before anything runs;
+   * `fieldValues` are what the person entered for the fields an earlier approve named as missing.
    */
-  async approve(user: RequestUser, taskId: string, headers?: Record<string, unknown>): Promise<DraftDecision> {
+  async approve(user: RequestUser, taskId: string, headers?: Record<string, unknown>, fieldValues?: FieldValues): Promise<DraftDecision> {
     const task = await this.ownTask(user, taskId);
-    if (task.status !== AgentTaskStatus.WAITING_APPROVAL) return { status: task.status as DraftCard['status'], reply: TASK_REPLIES.alreadyDecided(task.taskNumber) };
-    if (this.registry.get(task.type)?.stepUp) assertStepUp(this.config, headers, user);
-    const outcome = await this.flow.approveAs(user, task);
-    const after = await this.prisma.agentTask.findUnique({ where: { id: task.id }, select: { status: true } });
-    return { status: (after?.status ?? (outcome.ok ? 'COMPLETED' : 'FAILED')) as DraftCard['status'], reply: outcome.reply, ...(outcome.ok ? { result: outcome.result } : {}) };
+    // An approve sent again (its answer was lost) still says what was made.
+    if (task.status !== AgentTaskStatus.WAITING_APPROVAL) return this.decided(task, TASK_REPLIES.alreadyDecided(task.taskNumber));
+    if (this.needsStepUp(user, task)) assertStepUp(this.config, headers, user);
+    const rules = this.fieldRules;
+    if (!rules || !isPhoneAppRequest()) return this.decision(task, await this.flow.approveAs(user, task));
+    let missing: MissingField[] | undefined;
+    const outcome = await this.flow.approveAs(user, task, async (current) => {
+      const checked = await rules.check(user, current, fieldValues);
+      if (!('missing' in checked)) return checked;
+      missing = checked.missing;
+      return { refused: missingFieldsReply(current.taskNumber, checked.missing) };
+    });
+    return missing ? { status: 'WAITING_APPROVAL', reply: outcome.reply, missingFields: missing } : this.decision(task, outcome);
+  }
+
+  /** What became of a draft after it ran (or was refused), read again: its steps now hold what they made. */
+  private async decision(task: AgentTaskWithSteps, outcome: { ok: boolean; reply: string; result?: unknown }): Promise<DraftDecision> {
+    const after = await this.prisma.agentTask.findUnique({ where: { id: task.id }, include: { steps: { orderBy: { order: 'asc' } } } });
+    const status = (after?.status ?? (outcome.ok ? 'COMPLETED' : 'FAILED')) as DraftCard['status'];
+    const record = await this.recordFor(task, status, after?.steps);
+    return { status, reply: outcome.reply, ...(outcome.ok ? { result: outcome.result } : {}), ...(record ? { record } : {}) };
+  }
+
+  /** The answer for a draft that is no longer waiting. */
+  private async decided(task: AgentTaskWithSteps, reply: string): Promise<DraftDecision> {
+    const status = task.status as DraftCard['status'];
+    const record = await this.recordFor(task, status, task.steps);
+    return { status, reply, ...(record ? { record } : {}) };
+  }
+
+  /** The record of a completed draft. Not knowing it never fails the decision: the reply still says what happened. */
+  private async recordFor(task: AgentTaskWithSteps, status: DraftCard['status'], steps: AgentTaskWithSteps['steps'] | undefined): Promise<TaskRecord | null> {
+    if (status !== 'COMPLETED' || !steps) return null;
+    try {
+      const results = Object.fromEntries(steps.map((step) => [step.name, step.result]));
+      return recordOfTask(task.type, task.payload, results, await this.returnedIssues(results['reading.create_gi_return']));
+    } catch {
+      return null;
+    }
+  }
+
+  /** The goods issues an unused stock return went back against, read from its lines. */
+  private async returnedIssues(made: unknown): Promise<ReturnedIssue[]> {
+    const returnId = (made as { id?: unknown } | null | undefined)?.id;
+    if (typeof returnId !== 'string') return [];
+    const lines = await this.prisma.goodsIssueReturnItem.findMany({ where: { returnId }, select: { giItem: { select: { header: { select: { id: true, giNumber: true } } } } } });
+    return [...new Map(lines.map((line) => [line.giItem.header.id, line.giItem.header])).values()];
   }
 
   /**
@@ -140,17 +227,16 @@ export class InAppDraftsService {
       throw err;
     }
     const fresh = await this.ownTask(user, taskId);
-    return toCard(fresh, Boolean(this.registry.get(fresh.type)?.stepUp));
+    return toCard(fresh, this.needsStepUp(user, fresh));
   }
 
   /** A draft that stopped partway carries on from where it stopped (the steps already done are kept). */
-  async retry(user: RequestUser, taskId: string): Promise<DraftDecision> {
+  async retry(user: RequestUser, taskId: string, headers?: Record<string, unknown>): Promise<DraftDecision> {
     const task = await this.ownTask(user, taskId);
-    if (task.status !== AgentTaskStatus.FAILED) return { status: task.status as DraftCard['status'], reply: TASK_REPLIES.notFailed(task.taskNumber) };
+    if (task.status !== AgentTaskStatus.FAILED) return this.decided(task, TASK_REPLIES.notFailed(task.taskNumber));
     if (this.registry.get(task.type)?.stepUp) throw new ForbiddenException('That action can only be repeated by asking again.');
-    const outcome = await this.flow.retryAs(user, task);
-    const after = await this.prisma.agentTask.findUnique({ where: { id: task.id }, select: { status: true } });
-    return { status: (after?.status ?? (outcome.ok ? 'COMPLETED' : 'FAILED')) as DraftCard['status'], reply: outcome.reply, ...(outcome.ok ? { result: outcome.result } : {}) };
+    if (this.needsStepUp(user, task)) assertStepUp(this.config, headers, user);
+    return this.decision(task, await this.flow.retryAs(user, task));
   }
 
   async cancel(user: RequestUser, taskId: string): Promise<DraftDecision> {

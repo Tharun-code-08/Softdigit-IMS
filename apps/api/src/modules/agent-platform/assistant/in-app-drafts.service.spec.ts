@@ -1,3 +1,5 @@
+import { MOBILE_APP_CLIENT } from '@/common/auth/app-session';
+import { RequestContextStore } from '@/common/context/request-context';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry } from '../ai/tools/tool-registry';
@@ -95,5 +97,133 @@ describe('InAppDraftsService: lists read from a photo', () => {
     h.registry.register({ name: 'pay_supplier', id: 'pay.supplier', description: 'pay', inputSchema: { type: 'object' }, requiredPermission: 'payment:create', featureFlag: 'purchase', confirmationRequired: true, stepUp: true, handler: jest.fn() } as never);
     await expect(h.service.retry(user, 't1')).rejects.toBeInstanceOf(ForbiddenException);
     expect(h.flow.retryAs).not.toHaveBeenCalled();
+  });
+});
+
+describe('InAppDraftsService: the phone app\u2019s fingerprint', () => {
+  const phone = { ...(user as object), appDeviceId: 'device-1' } as unknown as RequestUser;
+  const config = { getOrThrow: () => 'secret-secret-secret-secret-secret', get: jest.fn() };
+
+  function marked(over: Record<string, unknown> = {}) {
+    const found = task({ type: 'catalog.update_product', payload: { productId: 'p1', changes: { isActive: false } }, ...over });
+    const prisma = { agentTask: { findFirst: jest.fn().mockResolvedValue(found), findUnique: jest.fn().mockResolvedValue({ status: 'COMPLETED' }) } };
+    const tasks = { findPending: jest.fn().mockResolvedValue(found), findStopped: jest.fn() };
+    const flow = { approveAs: jest.fn().mockResolvedValue({ ok: true, reply: 'Done' }), retryAs: jest.fn() };
+    const registry = new ToolRegistry();
+    registry.register({
+      name: 'update_product', id: 'catalog.update_product', description: 'change a product', inputSchema: { type: 'object' }, featureFlag: 'stock', confirmationRequired: true, handler: jest.fn(),
+      phoneConfirm: (payload: unknown) => (payload as { changes?: { isActive?: boolean } }).changes?.isActive === false,
+    });
+    const service = new InAppDraftsService(prisma as never, tasks as never, flow as never, registry, config as never);
+    jest.spyOn(service, 'linkFor').mockResolvedValue('link1');
+    return { service, flow, tasks };
+  }
+
+  it('asks on the phone before a marked draft is approved, and not on the website', async () => {
+    const h = marked();
+    await expect(h.service.approve(phone, 't1', {})).rejects.toMatchObject({ response: { code: 'STEP_UP_REQUIRED' } });
+    expect(h.flow.approveAs).not.toHaveBeenCalled();
+    await expect(h.service.approve(user, 't1', {})).resolves.toMatchObject({ status: 'COMPLETED' });
+    expect((await h.service.pending(phone, 'conv1'))!.stepUp).toBe(true);
+    expect((await h.service.pending(user, 'conv1'))!.stepUp).toBe(false);
+  });
+
+  it('asks only for what the draft holds', async () => {
+    const h = marked({ payload: { productId: 'p1', changes: { sellingPrice: 90 } } });
+    await expect(h.service.approve(phone, 't1', {})).resolves.toMatchObject({ status: 'COMPLETED' });
+    expect((await h.service.pending(phone, 'conv1'))!.stepUp).toBe(false);
+  });
+
+  it('asks again before a marked draft that stopped is carried on', async () => {
+    const h = marked({ status: 'FAILED' });
+    await expect(h.service.retry(phone, 't1', {})).rejects.toMatchObject({ response: { code: 'STEP_UP_REQUIRED' } });
+    expect(h.flow.retryAs).not.toHaveBeenCalled();
+  });
+});
+
+describe('InAppDraftsService: what an approval made', () => {
+  function built(found: unknown, after: unknown, lines: unknown[] = []) {
+    const prisma = {
+      agentTask: { findFirst: jest.fn().mockResolvedValue(found), findUnique: jest.fn().mockResolvedValue(after) },
+      goodsIssueReturnItem: { findMany: jest.fn().mockResolvedValue(lines) },
+    };
+    const flow = { approveAs: jest.fn().mockResolvedValue({ ok: true, reply: 'Done', result: { approver: 'Asha' } }) };
+    const service = new InAppDraftsService(prisma as never, { findWaitingOnLink: jest.fn() } as never, flow as never, new ToolRegistry(), { get: jest.fn() } as never);
+    jest.spyOn(service, 'linkFor').mockResolvedValue('link1');
+    return { service, prisma, flow };
+  }
+  const counted = [
+    { name: 'reading.create_stocktake', result: { id: 'count-1', sessionNumber: 'CNT-1' } },
+    { name: 'reading.submit_stocktake', result: { sessionNumber: 'CNT-1', approver: 'Asha' } },
+  ];
+
+  it('answers with the record of the completed steps, also to an approve sent again', async () => {
+    const done = { status: 'COMPLETED', steps: counted };
+    const record = { kind: 'stock-count', id: 'count-1', number: 'CNT-1', nextStep: null };
+    const first = built(task({ type: 'reading.stocktake', steps: [] }), done);
+    expect(await first.service.approve(user, 't1')).toMatchObject({ status: 'COMPLETED', record });
+    const again = built(task({ type: 'reading.stocktake', ...done }), null);
+    expect(await again.service.approve(user, 't1')).toMatchObject({ status: 'COMPLETED', record });
+    expect(again.flow.approveAs).not.toHaveBeenCalled();
+  });
+
+  it('reads which goods issue an unused stock return came back from', async () => {
+    const steps = [{ name: 'reading.create_gi_return', result: { id: 'ret-1' } }];
+    const line = (id: string) => ({ giItem: { header: { id, giNumber: `GI-${id}` } } });
+    const one = built(task({ type: 'reading.gi_return' }), { status: 'COMPLETED', steps }, [line('1'), line('1')]);
+    expect((await one.service.approve(user, 't1')).record).toEqual({ kind: 'goods-issue', id: '1', number: 'GI-1', nextStep: null });
+    const two = built(task({ type: 'reading.gi_return' }), { status: 'COMPLETED', steps }, [line('1'), line('2')]);
+    expect((await two.service.approve(user, 't1')).record).toEqual({ kind: 'goods-issue', id: null, number: null, nextStep: null });
+  });
+
+  it('finds the one waiting draft, with its chat when a saved chat holds it', async () => {
+    const h = built(null, null);
+    const tasks = (h.service as unknown as { tasks: { findWaitingOnLink: jest.Mock } }).tasks;
+    tasks.findWaitingOnLink.mockResolvedValue({ id: 't1', type: 'reading.po', taskNumber: 12, conversationId: 'c-2', conversation: { title: 'Bills' } });
+    expect(await h.service.waiting(user)).toEqual({ id: 't1', type: 'reading.po', taskNumber: 12, chatId: 'c-2' });
+    tasks.findWaitingOnLink.mockResolvedValue({ id: 't1', type: 'reading.po', taskNumber: 12, conversationId: 'c-1', conversation: { title: null } });
+    expect(await h.service.waiting(user)).toMatchObject({ chatId: null });
+    expect(tasks.findWaitingOnLink).toHaveBeenCalledWith('link1');
+  });
+});
+
+describe('InAppDraftsService: required company fields', () => {
+  const phoneRequest = <T>(run: () => Promise<T>) => RequestContextStore.run({ requestId: 'r1', client: MOBILE_APP_CLIENT }, run);
+
+  function built(checked: unknown) {
+    const found = task({ type: 'partner.create_supplier', payload: { supplierName: 'Acme' } });
+    const prisma = { agentTask: { findFirst: jest.fn().mockResolvedValue(found), findUnique: jest.fn().mockResolvedValue({ status: 'COMPLETED' }) } };
+    const ran = jest.fn();
+    const flow = {
+      approveAs: jest.fn(async (_user: unknown, current: unknown, beforeRun?: (t: unknown) => Promise<{ refused?: string }>) => {
+        const gate = beforeRun ? await beforeRun(current) : {};
+        if (gate.refused) return { ok: false, reply: gate.refused };
+        ran();
+        return { ok: true, reply: 'Done' };
+      }),
+    };
+    const fieldRules = { check: jest.fn().mockResolvedValue(checked) };
+    const service = new InAppDraftsService(prisma as never, {} as never, flow as never, new ToolRegistry(), { get: jest.fn() } as never, null, fieldRules as never);
+    jest.spyOn(service, 'linkFor').mockResolvedValue('link1');
+    return { service, fieldRules, ran };
+  }
+  const missing = [{ module: 'suppliers', record: 'Suppliers', records: 1, key: 'zone', label: 'Zone', type: 'text' }];
+
+  it('leaves the draft waiting in the phone app and says what is needed', async () => {
+    const h = built({ missing });
+    const values = { suppliers: {} };
+    expect(await phoneRequest(() => h.service.approve(user, 't1', {}, values))).toEqual({
+      status: 'WAITING_APPROVAL', reply: expect.stringContaining('requires Zone (Suppliers).'), missingFields: missing,
+    });
+    expect(h.fieldRules.check).toHaveBeenCalledWith(user, expect.objectContaining({ id: 't1' }), values);
+    expect(h.ran).not.toHaveBeenCalled();
+  });
+
+  it('runs once nothing is missing, and never checks an approval from the website', async () => {
+    const filled = built({});
+    await expect(phoneRequest(() => filled.service.approve(user, 't1'))).resolves.toMatchObject({ status: 'COMPLETED' });
+    const web = built({ missing });
+    await expect(web.service.approve(user, 't1')).resolves.toMatchObject({ status: 'COMPLETED' });
+    expect(web.fieldRules.check).not.toHaveBeenCalled();
   });
 });

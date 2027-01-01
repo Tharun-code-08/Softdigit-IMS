@@ -1,5 +1,5 @@
 import { ModuleAccessService } from '../../common/config/module-access.service';
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { SerialNumberStatus } from '@prisma/client';
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { ConfigService } from '@nestjs/config';
@@ -8,7 +8,9 @@ import {
   CostingMethod,
   DocumentEmailTrigger,
   DocumentStatus,
+  GstSupplyType,
   InvoiceStatus,
+  PosShiftStatus,
   Prisma,
   ReturnCondition,
   ReturnStatus,
@@ -32,7 +34,11 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
-import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
+import { BILLING_PORT, type BillingPort, type ReturnBill } from '../../common/ledger-port/billing-port';
+import { methodKey } from '../../common/finance/takings';
+import { POS_SERVICE_PLACEHOLDER } from '../pos/service-placeholder';
+import { assertLeftToReturn, billAvailability, billParts } from './bill-return';
+import { CreateCustomerRefundDto } from './dto/create-customer-refund.dto';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -118,6 +124,111 @@ type SupplierReturnRecord = Prisma.SupplierReturnGetPayload<{
   include: typeof supplierReturnInclude;
 }>;
 
+/** Who may take a return that names no bill and no order. */
+const NO_BILL_PERMISSION = 'returns:no_bill';
+
+/** A return as asked for, whether just sent or read back from a saved draft. */
+type ReturnRequest = {
+  customerId: string;
+  invoiceId?: string | null;
+  salesOrderId?: string | null;
+  items: Array<{
+    productId: string;
+    quantity: number;
+    unitPrice?: number;
+    billLineNo?: number | null;
+    uom?: string;
+    condition?: ReturnCondition;
+    serialNumbers?: string[];
+  }>;
+};
+
+type CheckOptions = { lock?: boolean; excludeReturnId?: string; postedOnly?: boolean };
+
+type ReturnTotals = Record<'taxableValue' | 'cgstAmount' | 'sgstAmount' | 'igstAmount' | 'cessAmount' | 'totalValue', Prisma.Decimal>;
+
+type WorkedReturn = {
+  salesOrderId: string | null;
+  bill: ReturnBill | null;
+  items: Prisma.CustomerReturnItemUncheckedCreateWithoutHeaderInput[];
+  totals: ReturnTotals;
+};
+
+type PricedLine = {
+  item: ReturnRequest['items'][number];
+  price: Prisma.Decimal;
+  uom: string;
+  billLineNo: number | null;
+  rates?: { cgstRate: number; sgstRate: number; igstRate: number; cessRate: number; cessPerUnit: number };
+};
+
+function priceOf(item: ReturnRequest['items'][number]) {
+  if (item.unitPrice === undefined || item.unitPrice === null) throw new BadRequestException('Give the price of each returned item');
+  return asMoney(item.unitPrice);
+}
+
+/** The rows and totals of a return: GST and cess reversed at the rates charged, on the sale's own pricing basis. */
+function priceReturn(lines: PricedLine[], supplyType?: GstSupplyType, pricesIncludeTax = false) {
+  const zero = new Prisma.Decimal(0);
+  const totals: ReturnTotals = { taxableValue: zero, cgstAmount: zero, sgstAmount: zero, igstAmount: zero, cessAmount: zero, totalValue: zero };
+  const items = lines.map(({ item, price, uom, billLineNo, rates }): Prisma.CustomerReturnItemUncheckedCreateWithoutHeaderInput => {
+    const t = computeSalesOrderLineTotals(
+      {
+        quantity: Number(item.quantity),
+        unitPrice: price,
+        cgstRate: rates?.cgstRate ?? 0,
+        sgstRate: rates?.sgstRate ?? 0,
+        igstRate: rates?.igstRate ?? 0,
+        cessRate: rates?.cessRate ?? 0,
+        cessPerUnit: rates?.cessPerUnit ?? 0,
+        pricesIncludeTax,
+      },
+      supplyType,
+    );
+    totals.taxableValue = totals.taxableValue.add(t.taxable);
+    totals.cgstAmount = totals.cgstAmount.add(t.cgstAmount);
+    totals.sgstAmount = totals.sgstAmount.add(t.sgstAmount);
+    totals.igstAmount = totals.igstAmount.add(t.igstAmount);
+    totals.cessAmount = totals.cessAmount.add(t.cessAmount);
+    totals.totalValue = totals.totalValue.add(t.lineValue);
+    return {
+      productId: item.productId,
+      quantity: t.quantity,
+      uom,
+      unitPrice: t.unitPrice,
+      cgstRate: t.cgstRate,
+      sgstRate: t.sgstRate,
+      igstRate: t.igstRate,
+      taxableValue: t.taxable,
+      cgstAmount: t.cgstAmount,
+      sgstAmount: t.sgstAmount,
+      igstAmount: t.igstAmount,
+      cessAmount: t.cessAmount,
+      lineValue: t.lineValue,
+      condition: item.condition ?? ReturnCondition.SELLABLE,
+      serialNumbers: cleanSerials(item.serialNumbers),
+      ...(billLineNo === null ? {} : { billLineNo }),
+    };
+  });
+  totals.totalValue = roundMoney(totals.totalValue);
+  return { items, totals };
+}
+
+/** A saved draft, asked for again, to check it before it is posted. */
+function requestOf(ret: {
+  customerId: string;
+  invoiceId: string | null;
+  salesOrderId: string | null;
+  items: Array<{ productId: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal; billLineNo: number | null }>;
+}): ReturnRequest {
+  return {
+    customerId: ret.customerId,
+    invoiceId: ret.invoiceId,
+    salesOrderId: ret.salesOrderId,
+    items: ret.items.map((item) => ({ productId: item.productId, quantity: Number(item.quantity), unitPrice: Number(item.unitPrice), billLineNo: item.billLineNo })),
+  };
+}
+
 function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
@@ -165,43 +276,143 @@ export class ReturnsService {
 
   // -- Customer returns -----------------------------------------------------
 
+  /** The service where a transaction client is asked for: reads that need no transaction of their own. */
+  private get db() {
+    return this.prisma as unknown as Prisma.TransactionClient;
+  }
+
   /**
-   * A customer return must belong to the shop and customer, and when it names
-   * an invoice or sales order, each line must be a product that was sold on it,
-   * within the quantity not yet returned and at no more than the net price it
-   * was sold at (after the line discount). Returns the sales order the return is
-   * checked against, with each product's GST rates and the sale's supply type,
-   * so the return reverses GST exactly as it was charged.
+   * A customer return checked and priced: against the bill's own lines when it names a bill, else against its sales
+   * order's lines, else (no bill and no order: owners and managers only) as given, with no GST. Inside the saving
+   * transaction `lock` holds the bill and its order, so two returns of one sale are checked one after the other.
    */
-  private async assertCustomerReturnAgainstSale(shopId: string, dto: CreateCustomerReturnDto) {
-    const customer = await this.prisma.customer.findUnique({
-      where: { id: dto.customerId },
+  private async workOutReturn(
+    db: Prisma.TransactionClient,
+    user: RequestUser,
+    shopId: string,
+    request: ReturnRequest,
+    opts: CheckOptions = {},
+  ): Promise<WorkedReturn> {
+    const customer = await db.customer.findUnique({
+      where: { id: request.customerId },
       select: { shopId: true },
     });
     if (!customer || customer.shopId !== shopId) {
       throw new BadRequestException('Customer must belong to the selected shop');
     }
-
-    let salesOrderId = dto.salesOrderId ?? null;
-    if (dto.invoiceId) {
-      const invoice = await this.prisma.invoiceHeader.findUnique({
-        where: { id: dto.invoiceId },
-        select: { shopId: true, customerId: true, salesOrderId: true, status: true },
-      });
-      if (!invoice || invoice.shopId !== shopId || invoice.customerId !== dto.customerId) {
-        throw new BadRequestException('Invoice must belong to this shop and customer');
-      }
-      if (invoice.status === InvoiceStatus.VOID) {
-        throw new BadRequestException('Cannot return against a voided invoice');
-      }
-      if (salesOrderId && invoice.salesOrderId && salesOrderId !== invoice.salesOrderId) {
-        throw new BadRequestException('Invoice and sales order do not match');
-      }
-      salesOrderId = salesOrderId ?? invoice.salesOrderId;
+    if (request.invoiceId) return this.workOutBillReturn(db, shopId, request, request.invoiceId, opts);
+    if (request.salesOrderId) return this.workOutOrderReturn(db, shopId, request, request.salesOrderId, opts);
+    if (!user.permissions?.includes(NO_BILL_PERMISSION)) {
+      throw new ForbiddenException('Only an owner or a manager can take a return without a bill. Choose the bill it was sold on.');
     }
-    if (!salesOrderId) return { salesOrderId: null, gst: null };
+    // A return with no sale carries no GST (a GST credit note needs the original invoice).
+    const lines = request.items.map((item) => ({ item, price: priceOf(item), uom: item.uom ?? 'UNIT', billLineNo: null }));
+    return { salesOrderId: null, bill: null, ...priceReturn(lines) };
+  }
 
-    const so = await this.prisma.salesOrderHeader.findUnique({
+  /** Each line against a line of the bill: sold on it, not yet returned or credited, and at no more than was paid. */
+  private async workOutBillReturn(
+    db: Prisma.TransactionClient,
+    shopId: string,
+    request: ReturnRequest,
+    invoiceId: string,
+    opts: CheckOptions,
+  ): Promise<WorkedReturn> {
+    const bill = await this.billing.billForReturn(db, invoiceId, { lock: opts.lock });
+    if (!bill || bill.shopId !== shopId || bill.customerId !== request.customerId) {
+      throw new BadRequestException('Invoice must belong to this shop and customer');
+    }
+    if (bill.refusal) throw new BadRequestException(bill.refusal);
+    if (request.salesOrderId && request.salesOrderId !== bill.salesOrderId) {
+      throw new BadRequestException('Invoice and sales order do not match');
+    }
+    const earlier = await this.earlierBillReturns(db, bill, opts);
+    const availability = billAvailability(bill, earlier);
+    const asked = billParts(bill, availability, request.items).map(({ item: sent, line, billLineNo, quantity, serialNumbers, ceiling }) => {
+      const item = { ...sent, quantity: quantity.toNumber(), ...(serialNumbers ? { serialNumbers } : {}) };
+      const net = new Prisma.Decimal(line.netUnitPrice);
+      const most = roundMoney(net);
+      const given = item.unitPrice === undefined ? most : asMoney(item.unitPrice);
+      // A draft being posted is posted with the amounts it holds, so nothing of it can be brought down to a lower line.
+      const limit = opts.postedOnly ? most : ceiling;
+      if (given.gt(limit)) {
+        throw new BadRequestException(
+          `Return price cannot exceed the net price the product was sold at (${limit.toString()} ${bill.pricesIncludeTax ? 'including' : 'before'} GST)`,
+        );
+      }
+      const rates = {
+        cgstRate: Number(line.cgstRate),
+        sgstRate: Number(line.sgstRate),
+        igstRate: Number(line.igstRate),
+        cessRate: Number(line.cessRate),
+        cessPerUnit: Number(line.cessPerUnit),
+      };
+      // At the full price, the unrounded one: a whole line then comes back at exactly what it was billed.
+      return { item, price: given.gte(most) ? net : given, uom: line.uom, billLineNo, rates };
+    });
+    assertLeftToReturn(
+      availability,
+      asked.map(({ item, billLineNo }) => ({ productId: item.productId, billLineNo, quantity: asMoney(item.quantity) })),
+      earlier,
+    );
+    if (bill.salesOrderId) await this.assertWithinOrder(db, bill.salesOrderId, request, opts);
+    return { salesOrderId: bill.salesOrderId, bill, ...priceReturn(asked, bill.supplyType, bill.pricesIncludeTax) };
+  }
+
+  /** The earlier returns that count against what is left: posted ones only when a draft is being posted. */
+  private countedReturns(opts: CheckOptions) {
+    return {
+      status: opts.postedOnly ? ReturnStatus.POSTED : { not: ReturnStatus.CANCELLED },
+      ...(opts.excludeReturnId ? { id: { not: opts.excludeReturnId } } : {}),
+    };
+  }
+
+  /** The lines of this bill's returns, and of returns that named only its order when it is the order's one bill. */
+  private async earlierBillReturns(db: Prisma.TransactionClient, bill: ReturnBill, opts: CheckOptions) {
+    const onlyBill = bill.salesOrderId
+      ? (await db.invoiceHeader.count({ where: { salesOrderId: bill.salesOrderId, status: { not: InvoiceStatus.VOID } } })) <= 1
+      : false;
+    return db.customerReturnItem.findMany({
+      where: {
+        header: {
+          ...this.countedReturns(opts),
+          OR: [{ invoiceId: bill.id }, ...(onlyBill ? [{ invoiceId: null, salesOrderId: bill.salesOrderId }] : [])],
+        },
+      },
+      select: { productId: true, billLineNo: true, quantity: true },
+    });
+  }
+
+  /** An order billed in parts can be returned against the order alone: all its returns together stay within it. */
+  private async assertWithinOrder(db: Prisma.TransactionClient, salesOrderId: string, request: ReturnRequest, opts: CheckOptions) {
+    const counted = this.countedReturns(opts);
+    const byOrderAlone = await db.customerReturnItem.count({ where: { header: { ...counted, salesOrderId, invoiceId: null } } });
+    if (!byOrderAlone) return;
+    const [sold, returned] = await Promise.all([
+      db.salesOrderItem.findMany({ where: { soHeaderId: salesOrderId }, select: { productId: true, quantity: true } }),
+      db.customerReturnItem.groupBy({ by: ['productId'], where: { header: { ...counted, salesOrderId } }, _sum: { quantity: true } }),
+    ]);
+    for (const productId of new Set(request.items.map((item) => item.productId))) {
+      const total = (rows: Array<{ productId: string; quantity: Prisma.Decimal.Value }>) =>
+        rows.filter((row) => row.productId === productId).reduce((sum, row) => sum.add(row.quantity), new Prisma.Decimal(0));
+      const left = total(sold)
+        .sub(returned.find((row) => row.productId === productId)?._sum.quantity ?? 0);
+      if (total(request.items).gt(left)) {
+        throw new BadRequestException(`Return quantity exceeds what can still be returned (${Prisma.Decimal.max(left, 0).toString()} left)`);
+      }
+    }
+  }
+
+  /** Against a sales order with no bill named: each product within what the order sold and has not had back. */
+  private async workOutOrderReturn(
+    db: Prisma.TransactionClient,
+    shopId: string,
+    request: ReturnRequest,
+    salesOrderId: string,
+    opts: CheckOptions,
+  ): Promise<WorkedReturn> {
+    if (opts.lock) await db.$queryRaw`SELECT id FROM sales_order_header WHERE id = ${salesOrderId}::uuid FOR UPDATE`;
+    const so = await db.salesOrderHeader.findUnique({
       where: { id: salesOrderId },
       select: {
         shopId: true,
@@ -214,7 +425,7 @@ export class ReturnsService {
         },
       },
     });
-    if (!so || so.shopId !== shopId || so.customerId !== dto.customerId) {
+    if (!so || so.shopId !== shopId || so.customerId !== request.customerId) {
       throw new BadRequestException('Sales order must belong to this shop and customer');
     }
     if (so.status === SalesOrderStatus.DRAFT || so.status === SalesOrderStatus.CANCELLED) {
@@ -240,28 +451,30 @@ export class ReturnsService {
         cessPerUnit: prev?.cessPerUnit ?? Number(line.cessPerUnit ?? 0),
       });
     }
-    const priorReturns = await this.prisma.customerReturnItem.groupBy({
+    const priorReturns = await db.customerReturnItem.groupBy({
       by: ['productId'],
       where: {
-        header: { salesOrderId, status: { not: ReturnStatus.CANCELLED } },
+        header: { salesOrderId, ...this.countedReturns(opts) },
       },
       _sum: { quantity: true },
     });
     const returned = new Map(priorReturns.map((r) => [r.productId, r._sum.quantity ?? new Prisma.Decimal(0)]));
 
     const requested = new Map<string, Prisma.Decimal>();
-    for (const it of dto.items) {
-      const line = sold.get(it.productId);
+    const asked = request.items.map((item) => {
+      const line = sold.get(item.productId);
       if (!line) {
-        throw new BadRequestException(`Product ${it.productId} was not sold on this order`);
+        throw new BadRequestException(`Product ${item.productId} was not sold on this order`);
       }
-      if (asMoney(it.unitPrice).gt(line.maxPrice)) {
+      const price = priceOf(item);
+      if (price.gt(line.maxPrice)) {
         throw new BadRequestException(
           `Return price cannot exceed the net price the product was sold at (${line.maxPrice.toString()} ${so.pricesIncludeTax ? 'including' : 'before'} GST)`,
         );
       }
-      requested.set(it.productId, (requested.get(it.productId) ?? new Prisma.Decimal(0)).add(asMoney(it.quantity)));
-    }
+      requested.set(item.productId, (requested.get(item.productId) ?? new Prisma.Decimal(0)).add(asMoney(item.quantity)));
+      return { item, price, uom: item.uom ?? 'UNIT', billLineNo: null, rates: line };
+    });
     for (const [productId, qty] of requested) {
       const line = sold.get(productId)!;
       const remaining = line.qty.sub(returned.get(productId) ?? 0);
@@ -271,7 +484,7 @@ export class ReturnsService {
         );
       }
     }
-    return { salesOrderId, gst: { supplyType: so.gstSupplyType, pricesIncludeTax: so.pricesIncludeTax, lines: sold } };
+    return { salesOrderId, bill: null, ...priceReturn(asked, so.gstSupplyType, so.pricesIncludeTax) };
   }
 
   /** With a key, a send again gives back the return the first one made. */
@@ -290,58 +503,26 @@ export class ReturnsService {
     return made;
   }
 
-  private async createNewCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto, slot: SaveSlot | undefined) {
+  private returnShop(user: RequestUser, dto: CreateCustomerReturnDto) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
+    return shopId;
+  }
+
+  private async createNewCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto, slot: SaveSlot | undefined) {
+    const shopId = this.returnShop(user, dto);
 
     // Undated: today in the shop's own calendar, numbered by the moment itself.
     const now = new Date();
     const returnDate = dto.returnDate ? new Date(dto.returnDate) : await shopToday(this.prisma, shopId, now);
     assertNotFuture(returnDate);
-    const { salesOrderId, gst } = await this.assertCustomerReturnAgainstSale(shopId, dto);
-    let total = new Prisma.Decimal(0);
-    const items = dto.items.map((it) => {
-      // Against a sale, GST and cess are reversed at the rates they were charged; a
-      // return with no sale carries none (a GST credit note needs the original invoice).
-      const rates = gst?.lines.get(it.productId);
-      const t = computeSalesOrderLineTotals(
-        {
-          quantity: Number(it.quantity),
-          unitPrice: Number(it.unitPrice),
-          cgstRate: rates?.cgstRate ?? 0,
-          sgstRate: rates?.sgstRate ?? 0,
-          igstRate: rates?.igstRate ?? 0,
-          cessRate: rates?.cessRate ?? 0,
-          cessPerUnit: rates?.cessPerUnit ?? 0,
-          // Returned on the sale's own pricing basis (at an MRP, the price includes the GST).
-          pricesIncludeTax: gst?.pricesIncludeTax ?? false,
-        },
-        gst?.supplyType,
-      );
-      total = total.add(t.lineValue);
-      return {
-        productId: it.productId,
-        quantity: t.quantity,
-        uom: it.uom ?? 'UNIT',
-        unitPrice: t.unitPrice,
-        cgstRate: t.cgstRate,
-        sgstRate: t.sgstRate,
-        igstRate: t.igstRate,
-        taxableValue: t.taxable,
-        cgstAmount: t.cgstAmount,
-        sgstAmount: t.sgstAmount,
-        igstAmount: t.igstAmount,
-        cessAmount: t.cessAmount,
-        lineValue: t.lineValue,
-        condition: it.condition ?? ReturnCondition.SELLABLE,
-        serialNumbers: cleanSerials(it.serialNumbers),
-      };
-    });
 
     return this.prisma.$transaction(async (tx) => {
       const held = await holdSave(tx, slot);
       if (held) return tx.customerReturn.findUniqueOrThrow({ where: { id: held }, include: { items: true } });
+      // Checked and saved in one transaction, holding the bill: two returns sent at once cannot both take the same goods.
+      const { salesOrderId, items, totals } = await this.workOutReturn(tx, user, shopId, dto, { lock: true });
       const number = await this.numbers.nextConfiguredNumber(tx, {
         shopId,
         docType: 'CRT',
@@ -358,7 +539,7 @@ export class ReturnsService {
           reason: dto.reason ?? null,
           remarks: dto.remarks ?? null,
           status: ReturnStatus.DRAFT,
-          totalValue: roundMoney(total),
+          totalValue: totals.totalValue,
           createdById: user.id,
           items: { create: items },
         },
@@ -383,6 +564,246 @@ export class ReturnsService {
     });
   }
 
+  /**
+   * What a return would come to, without saving it: its tax, how much of it settles the bill, how much can then be
+   * handed back in money, and why it would be refused when it would.
+   */
+  async previewCustomerReturn(user: RequestUser, dto: CreateCustomerReturnDto) {
+    const shopId = this.returnShop(user, dto);
+    const noGstReversed = !dto.invoiceId && !dto.salesOrderId;
+    let worked: WorkedReturn;
+    try {
+      worked = await this.workOutReturn(this.db, user, shopId, dto);
+    } catch (error) {
+      if (!(error instanceof BadRequestException) && !(error instanceof ForbiddenException)) throw error;
+      return { refusal: error.message, noGstReversed, lines: [], taxableValue: null, cgstAmount: null, sgstAmount: null, igstAmount: null, cessAmount: null, totalValue: null, settlesBill: null, canBeHandedBack: null };
+    }
+    const { bill, salesOrderId, items, totals } = worked;
+    // A credit note settles the bill the return names first; what is over stays as credit, or is handed back.
+    const settlesBill = bill ? Prisma.Decimal.min(totals.totalValue, bill.openBalance) : new Prisma.Decimal(0);
+    const money = salesOrderId || bill ? await this.saleMoney(this.db, { invoiceId: dto.invoiceId, salesOrderId }) : null;
+    return {
+      refusal: null,
+      noGstReversed,
+      lines: items.map(({ productId, billLineNo, quantity, uom, unitPrice, taxableValue, cgstAmount, sgstAmount, igstAmount, cessAmount, lineValue }) => ({
+        productId, billLineNo: billLineNo ?? null, quantity, uom, unitPrice, taxableValue, cgstAmount, sgstAmount, igstAmount, cessAmount, lineValue,
+      })),
+      ...totals,
+      settlesBill,
+      canBeHandedBack: money ? Prisma.Decimal.min(totals.totalValue.sub(settlesBill), money.left) : new Prisma.Decimal(0),
+    };
+  }
+
+  /** A bill's lines as a return sees them: what was sold, what already came back and what still can. */
+  async returnableBill(user: RequestUser, invoiceId: string) {
+    const bill = await this.billing.billForReturn(this.db, invoiceId);
+    if (!bill) throw new NotFoundException('Invoice not found');
+    assertShopScope(user, bill.shopId);
+    const availability = billAvailability(bill, await this.earlierBillReturns(this.db, bill, {}));
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: availability.map(({ line }) => line.productId as string) } },
+      select: { id: true, productCode: true },
+    });
+    const codes = new Map(products.map((product) => [product.id, product.productCode]));
+    const money = await this.saleMoney(this.db, { invoiceId });
+    return {
+      invoiceId: bill.id,
+      invoiceNumber: bill.invoiceNumber,
+      invoiceDate: bill.invoiceDate,
+      shopId: bill.shopId,
+      customerId: bill.customerId,
+      salesOrderId: bill.salesOrderId,
+      refusal: bill.refusal,
+      pricesIncludeTax: bill.pricesIncludeTax,
+      totalValue: bill.totalValue,
+      paidValue: bill.paidValue,
+      openBalance: bill.openBalance,
+      refunded: money.refunded,
+      lines: availability.map(({ line, returned, remaining }) => ({
+        billLineNo: line.lineNo,
+        productId: line.productId,
+        productCode: line.isService ? null : (codes.get(line.productId as string) ?? null),
+        description: line.description,
+        uom: line.uom,
+        isService: line.isService,
+        sold: line.quantity,
+        returned,
+        remaining,
+        netUnitPrice: roundMoney(new Prisma.Decimal(line.netUnitPrice)),
+        cgstRate: line.cgstRate,
+        sgstRate: line.sgstRate,
+        igstRate: line.igstRate,
+        cessRate: line.cessRate,
+        cessPerUnit: line.cessPerUnit,
+      })),
+    };
+  }
+
+  async getCustomerReturn(user: RequestUser, id: string) {
+    const ret = await this.prisma.customerReturn.findUnique({
+      where: { id },
+      include: {
+        customer: { select: { id: true, customerName: true, customerCode: true } },
+        invoice: { select: { id: true, invoiceNumber: true } },
+        salesOrder: { select: { id: true, soNumber: true } },
+        items: { include: { product: { select: { id: true, productCode: true, description: true } } } },
+        creditNote: { select: { id: true, creditNumber: true, amount: true, appliedAmt: true, status: true } },
+        refunds: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!ret) throw new NotFoundException('Customer return not found');
+    assertShopScope(user, ret.shopId);
+    const handedBack = ret.refunds.reduce((sum, refund) => sum.add(refund.amount), new Prisma.Decimal(0));
+    return {
+      ...ret,
+      noGstReversed: !ret.invoiceId && !ret.salesOrderId,
+      handedBack,
+      // The note's used credit is what was set against bills and what was handed back.
+      setAgainstBills: ret.creditNote ? new Prisma.Decimal(ret.creditNote.appliedAmt).sub(handedBack) : new Prisma.Decimal(0),
+      canHandBack: await this.refundable(this.db, ret, ret.creditNote),
+    };
+  }
+
+  /** Only a draft: nothing has moved for it yet. */
+  async cancelCustomerReturn(user: RequestUser, id: string) {
+    const ret = await this.prisma.customerReturn.findUnique({ where: { id }, include: { items: true } });
+    if (!ret) throw new NotFoundException('Customer return not found');
+    assertShopScope(user, ret.shopId);
+    if (ret.status === ReturnStatus.CANCELLED) return ret;
+    if (ret.status !== ReturnStatus.DRAFT) throw new BadRequestException('Only a draft return can be cancelled');
+    return this.prisma.$transaction(async (tx) => {
+      const moved = await tx.customerReturn.updateMany({
+        where: { id, status: ReturnStatus.DRAFT },
+        data: { status: ReturnStatus.CANCELLED, updatedById: user.id },
+      });
+      if (moved.count === 0) throw new ConflictException('Customer return state changed concurrently');
+      await this.audit.logTenant(
+        user,
+        { action: AuditAction.UPDATE, entityType: 'CUSTOMER_RETURN', entityId: id, newValues: { status: ReturnStatus.CANCELLED } },
+        tx,
+      );
+      return tx.customerReturn.findUniqueOrThrow({ where: { id }, include: { items: true } });
+    });
+  }
+
+  /** The money paid on a sale, what of it was already handed back, and the bill to hand it back on. */
+  private async saleMoney(db: Prisma.TransactionClient, sale: { invoiceId?: string | null; salesOrderId?: string | null }) {
+    const bills = await db.invoiceHeader.findMany({
+      where: sale.invoiceId ? { id: sale.invoiceId } : { salesOrderId: sale.salesOrderId!, status: { not: InvoiceStatus.VOID } },
+      select: { id: true, paidValue: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const refunds = bills.length
+      ? await db.customerRefund.aggregate({ where: { invoiceId: { in: bills.map((bill) => bill.id) } }, _sum: { amount: true } })
+      : null;
+    const paid = bills.reduce((sum, bill) => sum.add(bill.paidValue), new Prisma.Decimal(0));
+    const refunded = new Prisma.Decimal(refunds?._sum.amount ?? 0);
+    return {
+      refunded,
+      left: Prisma.Decimal.max(paid.sub(refunded), 0),
+      invoiceId: bills.find((bill) => new Prisma.Decimal(bill.paidValue).gt(0))?.id ?? null,
+    };
+  }
+
+  /** How much of a return can be handed back now: its note's unused credit, within the money paid on the sale. */
+  private async refundable(
+    db: Prisma.TransactionClient,
+    ret: { status: ReturnStatus; invoiceId: string | null; salesOrderId: string | null },
+    note: { amount: Prisma.Decimal; appliedAmt: Prisma.Decimal } | null | undefined,
+  ) {
+    if (ret.status !== ReturnStatus.POSTED || !note || (!ret.invoiceId && !ret.salesOrderId)) return new Prisma.Decimal(0);
+    const { left } = await this.saleMoney(db, ret);
+    return Prisma.Decimal.min(left, Prisma.Decimal.max(new Prisma.Decimal(note.amount).sub(note.appliedAmt), 0));
+  }
+
+  /** The till whose drawer the cash came out of: the one named, else the only open one, else the person's own. */
+  private async refundShift(db: Prisma.TransactionClient, user: RequestUser, shopId: string, posShiftId?: string) {
+    if (posShiftId) {
+      const named = await db.posShift.findFirst({ where: { id: posShiftId, shopId, status: PosShiftStatus.OPEN }, select: { id: true } });
+      if (!named) throw new BadRequestException('That till shift is not open at this shop');
+      return named.id;
+    }
+    const open = await db.posShift.findMany({ where: { shopId, status: PosShiftStatus.OPEN }, select: { id: true, openedById: true } });
+    if (open.length <= 1) return open[0]?.id ?? null;
+    const own = open.filter((shift) => shift.openedById === user.id);
+    if (own.length === 1) return own[0].id;
+    throw new BadRequestException('More than one till is open: say which one the money came from (posShiftId)');
+  }
+
+  /**
+   * Money handed back for a posted return, out of its credit note. It is recorded with the till shift open now (never
+   * the sale's), and the day closing counts the cash. With a key, a send again gives back the first one.
+   */
+  async refundCustomerReturn(user: RequestUser, id: string, dto: CreateCustomerRefundDto, idempotencyKey?: string) {
+    const slot = saveSlot('customer-refund', user, idempotencyKey);
+    return replayOr(() => this.refundMadeBefore(user, slot), () => this.createRefund(user, id, dto, slot));
+  }
+
+  private async refundMadeBefore(user: RequestUser, slot: SaveSlot | undefined) {
+    if (!slot) return null;
+    const made = await this.prisma.$transaction(async (tx) => {
+      const refundId = await savedId(tx, slot);
+      return refundId ? tx.customerRefund.findUnique({ where: { id: refundId } }) : null;
+    });
+    if (made) assertShopScope(user, made.shopId);
+    return made;
+  }
+
+  private async createRefund(user: RequestUser, id: string, dto: CreateCustomerRefundDto, slot: SaveSlot | undefined) {
+    const companyId = requireCompanyId(user);
+    const ret = await this.prisma.customerReturn.findUnique({ where: { id }, include: { creditNote: { select: { id: true } } } });
+    if (!ret) throw new NotFoundException('Customer return not found');
+    assertShopScope(user, ret.shopId);
+    const creditNoteId = ret.creditNote?.id;
+    if (ret.status !== ReturnStatus.POSTED || !creditNoteId) {
+      throw new BadRequestException('Post the return first: money is handed back out of its credit note');
+    }
+    if (!ret.invoiceId && !ret.salesOrderId) {
+      throw new BadRequestException('A return without a bill cannot be paid back: it stays as credit');
+    }
+    const amount = roundMoney(new Prisma.Decimal(dto.amount));
+    if (amount.lte(0)) throw new BadRequestException('amount must be more than zero');
+    const method = methodKey(dto.method ?? 'CASH');
+
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return tx.customerRefund.findUniqueOrThrow({ where: { id: held } });
+      if (ret.invoiceId) await this.billing.billForReturn(tx, ret.invoiceId, { lock: true });
+      else await tx.$queryRaw`SELECT id FROM sales_order_header WHERE id = ${ret.salesOrderId}::uuid FOR UPDATE`;
+      const money = await this.saleMoney(tx, ret);
+      const note = await tx.creditNote.findUniqueOrThrow({ where: { id: creditNoteId }, select: { amount: true, appliedAmt: true } });
+      const most = await this.refundable(tx, ret, note);
+      if (!money.invoiceId || most.lte(0)) {
+        throw new BadRequestException('Nothing can be handed back: the bill was not paid, or the credit has been used');
+      }
+      if (amount.gt(most)) throw new BadRequestException(`At most ${most.toFixed(2)} can be handed back`);
+      // Only cash comes out of a drawer, so only cash is counted with a till shift.
+      const cash = (await this.billing.cashPaymentMethods(tx, companyId)).has(method);
+      const posShiftId = cash ? await this.refundShift(tx, user, ret.shopId, dto.posShiftId) : null;
+      const refund = await this.billing.recordCustomerRefund(tx, {
+        companyId,
+        shopId: ret.shopId,
+        userId: user.id,
+        customerId: ret.customerId,
+        returnId: ret.id,
+        returnNumber: ret.returnNumber,
+        creditNoteId,
+        invoiceId: ret.invoiceId ?? money.invoiceId,
+        amount,
+        method,
+        refundDate: await shopToday(tx, ret.shopId),
+        posShiftId,
+      });
+      await this.audit.logTenant(
+        user,
+        { action: AuditAction.UPDATE, entityType: 'CUSTOMER_RETURN', entityId: ret.id, newValues: { handedBack: amount.toString(), method } },
+        tx,
+      );
+      await rememberSave(tx, slot, refund.id);
+      return refund;
+    });
+  }
+
   /** Current average cost at the shop, falling back to the product's purchase price. */
   private async returnUnitCost(tx: Prisma.TransactionClient, shopId: string, productId: string) {
     const summary = await tx.stockSummary.findUnique({
@@ -392,6 +813,44 @@ export class ReturnsService {
     if (summary && summary.avgCost.gt(0)) return summary.avgCost;
     const product = await tx.product.findUnique({ where: { id: productId }, select: { purchasePrice: true } });
     return product?.purchasePrice ?? new Prisma.Decimal(0);
+  }
+
+  /**
+   * How much of each line goes back into stock. A till service never does; a bill made with no order and no delivery
+   * note never took goods out; and an order's goods come back only as far as they were shipped.
+   */
+  private async stockBack(
+    tx: Prisma.TransactionClient,
+    ret: { id: string; salesOrderId: string | null; items: Array<{ id: string; productId: string; quantity: Prisma.Decimal }> },
+    bill: ReturnBill | null,
+  ) {
+    const back = new Map(ret.items.map((item) => [item.id, new Prisma.Decimal(item.quantity)]));
+    if (bill && !bill.salesOrderId && !bill.deliveryNoteId) {
+      for (const item of ret.items) back.set(item.id, new Prisma.Decimal(0));
+      return back;
+    }
+    const salesOrderId = ret.salesOrderId;
+    if (!salesOrderId) return back;
+    const productId = { in: [...new Set(ret.items.map((item) => item.productId))] };
+    const [sold, earlier] = await Promise.all([
+      tx.salesOrderItem.findMany({ where: { soHeaderId: salesOrderId, productId }, select: { productId: true, shippedQty: true, product: { select: { description: true } } } }),
+      tx.customerReturnItem.findMany({ where: { productId, header: { salesOrderId, status: ReturnStatus.POSTED, id: { not: ret.id } } }, select: { productId: true, quantity: true, stockedQuantity: true } }),
+    ]);
+    const left = new Map<string, Prisma.Decimal>();
+    for (const line of sold) {
+      if (line.product.description === POS_SERVICE_PLACEHOLDER) continue;
+      left.set(line.productId, (left.get(line.productId) ?? new Prisma.Decimal(0)).add(line.shippedQty));
+    }
+    for (const line of earlier) {
+      left.set(line.productId, (left.get(line.productId) ?? new Prisma.Decimal(0)).sub(line.stockedQuantity ?? line.quantity));
+    }
+    for (const item of ret.items) {
+      const available = Prisma.Decimal.max(left.get(item.productId) ?? 0, 0);
+      const stocked = Prisma.Decimal.min(item.quantity, available);
+      back.set(item.id, stocked);
+      left.set(item.productId, available.sub(stocked));
+    }
+    return back;
   }
 
   async postCustomerReturn(user: RequestUser, id: string) {
@@ -424,6 +883,9 @@ export class ReturnsService {
       if (transitioned.count === 0) {
         throw new ConflictException('Customer return state changed concurrently');
       }
+      // Checked again, holding the bill: what was left when the draft was made may since have been returned or credited.
+      const { bill } = await this.workOutReturn(tx, user, ret.shopId, requestOf(ret), { lock: true, excludeReturnId: ret.id, postedOnly: true });
+      const back = await this.stockBack(tx, ret, bill);
 
       let returnedValue = new Prisma.Decimal(0);
       let writtenOffValue = new Prisma.Decimal(0);
@@ -433,12 +895,16 @@ export class ReturnsService {
       // B3.7c: a serialised product's units come back by serial: sellable ones into stock, damaged ones scrapped.
       const serialsCompany = await this.serialsCompany(tx, ret.shopId);
       for (const line of ret.items) {
+        const stocked = back.get(line.id)!;
+        // Less than returned when some of it never left stock: a service, or an order not shipped yet.
+        if (stocked.lt(line.quantity)) await tx.customerReturnItem.update({ where: { id: line.id }, data: { stockedQuantity: stocked } });
+        if (stocked.lte(0)) continue;
         if (serialsCompany) {
           const damaged = line.condition === ReturnCondition.DAMAGED;
           await this.serials!.move(tx, {
             companyId: serialsCompany,
             productId: line.productId,
-            quantity: line.quantity,
+            quantity: stocked,
             serials: line.serialNumbers,
             from: [SerialNumberStatus.SOLD],
             customerId: ret.customerId,
@@ -457,7 +923,7 @@ export class ReturnsService {
           date: ret.returnDate,
           shopId: ret.shopId,
           productId: line.productId,
-          qty: new Prisma.Decimal(line.quantity),
+          qty: stocked,
           unitCost,
           method,
           remarks: 'Customer return',
@@ -470,7 +936,7 @@ export class ReturnsService {
         returnedValue = returnedValue.add(back.movement.value ?? 0);
         returnedByProduct.set(line.productId, (returnedByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(back.movement.value ?? 0));
         if (line.condition === ReturnCondition.DAMAGED) {
-          const writtenOff = await this.writeOffDamagedReturnLine(tx, ret, line, method, user.id);
+          const writtenOff = await this.writeOffDamagedReturnLine(tx, ret, { ...line, quantity: stocked }, method, user.id);
           writtenOffValue = writtenOffValue.add(writtenOff.value);
           writtenOffByProduct.set(line.productId, (writtenOffByProduct.get(line.productId) ?? new Prisma.Decimal(0)).add(writtenOff.value));
         }
@@ -1553,12 +2019,13 @@ export class ReturnsService {
   }
 
   async listCustomerReturns(user: RequestUser) {
-    return this.prisma.customerReturn.findMany({
+    const returns = await this.prisma.customerReturn.findMany({
       where: { shop: shopListWhere(user) },
       orderBy: { createdAt: 'desc' },
       take: 200,
       include: { customer: true },
     });
+    return returns.map((ret) => ({ ...ret, noGstReversed: !ret.invoiceId && !ret.salesOrderId }));
   }
 
   async listSupplierReturns(user: RequestUser) {

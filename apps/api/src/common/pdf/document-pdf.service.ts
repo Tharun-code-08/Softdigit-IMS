@@ -1,4 +1,4 @@
-﻿import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+﻿import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 
 import { BrandingMode, RoleName } from '@prisma/client';
 import { Optional } from '@nestjs/common';
@@ -1092,12 +1092,20 @@ export class DocumentPdfService {
 
 
   /** The till's bill for a POS sale (80 mm roll), as WhatsApp sends it to the buyer. */
-  async renderPosBillPdfByIdWithRetry(id: string, maxAttempts = 3, delayMs = 500): Promise<DocumentPdfRenderResult> {
+  async renderPosBillPdfByIdWithRetry(id: string, maxAttempts = 3, delayMs = 500, options: { showDue?: boolean } = {}): Promise<DocumentPdfRenderResult> {
     return this.renderWithRetry(async () => {
-      const bill = await loadPosBill(this.prisma, id);
+      const bill = await loadPosBill(this.prisma, id, options);
       const buffer = await renderHtmlToPdfBuffer(posBillHtml(bill), { rollWidthMm: 80 });
       return { buffer, filename: posBillFilename(bill.invoiceNumber), contentType: 'application/pdf' as const };
     }, maxAttempts, delayMs);
+  }
+
+  /** The till's 80 mm receipt of an issued bill, wherever it was made, with what is still owed on it. */
+  async renderTillReceipt(id: string): Promise<DocumentPdfRenderResult> {
+    const invoice = await this.prisma.invoiceHeader.findUnique({ where: { id }, select: { status: true } });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    if (invoice.status === 'DRAFT' || invoice.status === 'VOID') throw new BadRequestException('Only an issued bill has a receipt');
+    return this.renderPosBillPdfByIdWithRetry(id, 3, 500, { showDue: true });
   }
 
   async renderWithRetry(
