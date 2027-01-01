@@ -22,6 +22,8 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'automations', label: 'Automations' },
   { part: 'customerMoney', label: 'Money from Accounting on customer pages' },
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
+  { part: 'loyalty', label: 'Points for purchases' },
+  { part: 'visits', label: 'How long the place of a visit is kept' },
 ];
 
 /** As the server titles them. */
@@ -72,6 +74,10 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'campaigns', label: 'WhatsApp campaigns', note: 'Groups of customers, and one approved message to those of them who agreed to offers. Needs the inbox and the price of a message. Off until you switch it on' },
   { key: 'care', label: 'After the sale', note: 'Reminders of warranty, service, renewal and buying again, feedback, complaints and referrals. Off until you switch it on' },
   { key: 'insights', label: 'Estimates from past sales', note: 'Sales of the month, customers who may be leaving and what a new one is worth, each beside how good the estimate was. Off until you switch it on' },
+  { key: 'meetings', label: 'Meetings', note: 'Staff plan meetings with customers, send invitations by email and see them in their own calendar. Off until you switch it on' },
+  { key: 'booking', label: 'Booking page', note: 'A public page where a customer picks a free time. Needs Meetings on, and the spam protection of the lead forms. Off until you switch it on' },
+  { key: 'loyalty', label: 'Points and birthdays', note: 'Customers collect points for what they buy. Using points is only written down: it changes no invoice and no price. Off until you switch it on' },
+  { key: 'visits', label: 'Visits at customers', note: 'A plan of visits for each day, with check-in and check-out. The place is kept only for a while. Off until you switch it on' },
 ];
 
 export const PART_LABEL: Record<SetupPart, string> = {
@@ -88,6 +94,8 @@ export const PART_LABEL: Record<SetupPart, string> = {
   shopSeesAll: 'Who sees the leads of a shop',
   customerMoney: 'Money from Accounting on customer pages',
   cleanup: 'Cleaning up old closed leads',
+  loyalty: 'Points for purchases',
+  visits: 'Visits at customers',
   ownerMay: 'What the shop owner may change',
   features: 'Which features are on',
   whatsapp: 'New WhatsApp chats',

@@ -18,7 +18,7 @@ export type CrmPipeline = { key: string; name: string; active: boolean; stages: 
 export type CrmLostReason = { key: string; name: string; active: boolean };
 export type CrmRule = { shopIds: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
 export type CrmConversion = { keepSalesPerson: boolean; askGstin: boolean; startQuotation: boolean; customerGroupId: string | null };
-export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup';
+export type OwnerMay = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'loyalty' | 'visits';
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type CrmTriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type CrmConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -68,6 +68,9 @@ export type CrmSetup = {
   shopSeesAll: boolean;
   customerMoney: boolean;
   cleanup: { closedLeadMonths: number | null };
+  /** Points for purchases: for each full 100 of an invoice, from a day on. */
+  loyalty: { pointsPer100: number; expiryMonths: number | null; referralPoints: number; startsOn: string | null };
+  visits: { keepPlaceDays: number };
   ownerMay: OwnerMay[];
   features: Record<CrmFeature, boolean>;
   whatsapp: { shopId: string | null; askBranch: boolean; campaignRate: number | null; campaignsADay: number };
@@ -84,7 +87,7 @@ export type CrmSetup = {
 };
 
 /** What of the CRM can be switched off for a company. */
-export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights';
+export type CrmFeature = 'aiScore' | 'aiChat' | 'import' | 'export' | 'dashboard' | 'quotations' | 'comments' | 'assistant' | 'inbox' | 'email' | 'forms' | 'hooks' | 'googleLeads' | 'metaLeads' | 'deals' | 'automations' | 'reportBuilder' | 'campaigns' | 'care' | 'insights' | 'meetings' | 'booking' | 'loyalty' | 'visits';
 
 export type SetupChange = { question: string; live: string; draft: string };
 /** `basedOn` is the live version the draft was last checked against. */

@@ -130,6 +130,38 @@ export const visibleTasks = (scope: CrmScope): Prisma.CrmTaskWhereInput => ({
   ],
 });
 
+/** Nothing that hangs on a lead or a deal in the Bin. */
+const notBinned = [{ OR: [{ leadId: null }, { lead: { deletedAt: null } }] }, { OR: [{ dealId: null }, { deal: { deletedAt: null } }] }];
+
+/**
+ * The meetings this person may see: where they are the host or come along, those they planned, every one of a shop where they
+ * see all leads, and those about a lead or a deal they may open. Somebody from another shop sees none of it, also when invited.
+ */
+export const visibleMeetings = (scope: CrmScope): Prisma.CrmMeetingWhereInput => ({
+  companyId: scope.companyId,
+  AND: [
+    ...notBinned,
+    scope.company ? {} : {
+      shopId: { in: scope.shopIds },
+      OR: [
+        { hostId: { in: [scope.userId, ...scope.teamUserIds] } }, { people: { some: { userId: { in: [scope.userId, ...scope.teamUserIds] }, removedAt: null } } }, { createdById: scope.userId },
+        { shopId: { in: scope.seenShopIds } }, { lead: visibleLeads(scope) }, { deal: visibleDeals(scope) },
+      ],
+    },
+  ],
+});
+
+/** The visits this person may see: their own, those of their team, those they planned for others, and every one of a shop where they see all leads. */
+export const visibleVisits = (scope: CrmScope): Prisma.CrmVisitWhereInput => ({
+  companyId: scope.companyId,
+  AND: [
+    { OR: [{ leadId: null }, { lead: { deletedAt: null } }] },
+    scope.company ? {} : { shopId: { in: scope.shopIds }, OR: [{ userId: { in: [scope.userId, ...scope.teamUserIds] } }, { createdById: scope.userId }, { shopId: { in: scope.seenShopIds } }] },
+  ],
+});
+/** Where somebody was is for themselves and for whoever manages the shop. Not for a team leader, nor for colleagues who see all leads. */
+export const seesPlace = (scope: CrmScope, visit: { userId: string; shopId: string }): boolean => visit.userId === scope.userId || managesShop(scope, visit.shopId);
+
 /** What is in the Bin of the shops this person manages. The same condition fits leads and deals. */
 export const binned = (scope: CrmScope) => ({ companyId: scope.companyId, deletedAt: { not: null }, ...(scope.company ? {} : { shopId: { in: scope.managedShopIds } }) });
 

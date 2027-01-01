@@ -177,6 +177,7 @@ export class BinService {
         companyId, deletedAt: null, statusKind: CrmStatusKind.CLOSED, statusAt: { lt: before }, convertedAt: null,
         // Nothing was sold or is being sold, and nobody is still at work on it.
         deals: { none: { stageKind: { in: [CrmStageKind.OPEN, CrmStageKind.WON] } } }, activities: { none: { type: 'FOLLOW_UP', doneAt: null } }, tasks: { none: { doneAt: null } },
+        meetings: { none: { state: 'PLANNED', endsAt: { gt: now } } }, visits: { none: { checkedOutAt: null, onDay: { gte: new Date(now.getTime() - 86_400_000) } } },
         // One that somebody took back from the Bin is wanted: it waits its time once more.
         events: { none: { type: 'RESTORED', createdAt: { gt: before } } },
       };
@@ -261,7 +262,7 @@ export class BinService {
 
   /** A person nobody knows anything else about goes too. Never one who was added by themselves, and never one who allowed or stopped messages: that is the proof. */
   private async removeAlone(tx: Tx, contactId: string, personId: string): Promise<void> {
-    await tx.crmContact.deleteMany({ where: { id: contactId, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, tasks: { none: {} }, periods: { none: {} } } });
+    await tx.crmContact.deleteMany({ where: { id: contactId, customerId: null, createdById: null, leads: { none: {} }, deals: { none: {} }, dealRoles: { none: {} }, tasks: { none: {} }, meetings: { none: {} }, meetingPlaces: { none: {} }, visits: { none: {} }, periods: { none: {} } } });
     await tx.crmPerson.deleteMany({ where: { id: personId, contacts: { none: {} }, leads: { none: {} }, conversations: { none: {} }, mergedFrom: { none: {} }, contactPoints: { none: { permissions: { some: {} } } } } });
   }
 }

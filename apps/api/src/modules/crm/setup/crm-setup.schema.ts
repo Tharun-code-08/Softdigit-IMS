@@ -64,8 +64,8 @@ const STARTING_LOST_REASONS = [['price', 'Price too high'], ['elsewhere', 'Bough
  * strangers reach the CRM, because it keeps what strangers write; the AI, and campaigns, which write to customers.
  */
 const on = z.boolean().default(true);
-export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: on, automations: on, reportBuilder: on, campaigns: z.boolean().default(false), care: on, insights: on });
-const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: true, automations: true, reportBuilder: true, campaigns: false, care: true, insights: true };
+export const featuresSchema = z.strictObject({ import: on, export: on, dashboard: on, quotations: on, comments: on, assistant: on, inbox: z.boolean().default(false), email: z.boolean().default(false), forms: z.boolean().default(false), hooks: z.boolean().default(false), googleLeads: z.boolean().default(false), metaLeads: z.boolean().default(false), aiScore: z.boolean().default(false), aiChat: z.boolean().default(false), deals: on, automations: on, reportBuilder: on, campaigns: z.boolean().default(false), care: on, insights: on, meetings: z.boolean().default(false), booking: z.boolean().default(false), loyalty: z.boolean().default(false), visits: z.boolean().default(false) });
+const DEFAULT_FEATURES: z.infer<typeof featuresSchema> = { import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, aiScore: false, aiChat: false, deals: true, automations: true, reportBuilder: true, campaigns: false, care: true, insights: true, meetings: false, booking: false, loyalty: false, visits: false };
 /** Where a new chat goes when the company has several shops, and whether the person is asked which branch. */
 export const whatsappSchema = z.strictObject({
   shopId: uuid.nullable().default(null),
@@ -111,7 +111,26 @@ export const aiSchema = z.strictObject({
 });
 const STARTING_AI: z.infer<typeof aiSchema> = { about: '', marks: { company: true, mistake: true, junk: true }, monthlyRuns: 2000, askLimit: 6, quietHours: 4, firstTemplate: null };
 
-export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'] as const;
+/**
+ * Points for purchases. `pointsPer100`: for each full 100 of an invoice without tax; none while it is 0. Sales count from
+ * `startsOn`, so that switching it on does not give away points for years of old invoices.
+ */
+export const loyaltySchema = z
+  .strictObject({
+    pointsPer100: z.number().int().min(0).max(1000),
+    expiryMonths: z.number().int().min(1).max(120).nullable(),
+    /** For whoever sent somebody who then bought for the first time. */
+    referralPoints: z.number().int().min(0).max(100_000),
+    startsOn: z.iso.date().nullable(),
+  })
+  .refine((rule) => (rule.pointsPer100 === 0 && rule.referralPoints === 0) || rule.startsOn !== null, { path: ['startsOn'], message: 'Choose from which day sales count for points' });
+export type LoyaltyRule = z.infer<typeof loyaltySchema>;
+const NO_LOYALTY: LoyaltyRule = { pointsPer100: 0, expiryMonths: null, referralPoints: 0, startsOn: null };
+/** How long the place of a check-in at a customer is kept. */
+export const visitsSchema = z.strictObject({ keepPlaceDays: z.number().int().min(1).max(365) });
+const STARTING_VISITS: z.infer<typeof visitsSchema> = { keepPlaceDays: 90 };
+
+export const OWNER_MAY = ['statuses', 'sources', 'fields', 'assignment', 'questions', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'loyalty', 'visits'] as const;
 export type OwnerMay = (typeof OWNER_MAY)[number];
 /** Fields a shop owner may add on their own. */
 export const MOST_OWNER_FIELDS = 10;
@@ -151,6 +170,8 @@ export const crmSetupSchema = z
     customerMoney: z.boolean().default(false),
     /** Closed leads that never bought go to the Bin after this many months. Null: they stay. */
     cleanup: z.strictObject({ closedLeadMonths: z.number().int().min(6).max(60).nullable() }).default({ closedLeadMonths: null }),
+    loyalty: loyaltySchema.default(NO_LOYALTY),
+    visits: visitsSchema.default(STARTING_VISITS),
     ownerMay: z.array(z.enum(OWNER_MAY)),
     features: featuresSchema.default(DEFAULT_FEATURES),
     whatsapp: whatsappSchema.default(NO_WHATSAPP_CHOICE),
@@ -233,7 +254,7 @@ export const INSTAGRAM_SOURCE = { key: 'instagram', name: 'Instagram', active: t
 export const storedSetup = (document: unknown): CrmSetup => {
   const setup = document as CrmSetup;
   const sources = [WHATSAPP_SOURCE, EMAIL_SOURCE, WEBSITE_SOURCE, GOOGLE_ADS_SOURCE, FACEBOOK_SOURCE, INSTAGRAM_SOURCE].reduce((list, added) => (list.some((one) => one.key === added.key) || list.length >= 40 ? list : [...list, added]), setup.sources);
-  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS };
+  return { ...setup, sources, packVersion: setup.packVersion ?? 1, hidden: setup.hidden ?? [], layouts: setup.layouts ?? [], features: { ...DEFAULT_FEATURES, ...setup.features }, whatsapp: { ...NO_WHATSAPP_CHOICE, ...setup.whatsapp }, scoring: setup.scoring ?? STARTING_SCORING, ai: { ...STARTING_AI, ...setup.ai }, pipelines: (setup.pipelines ?? STARTING_PIPELINES).map((pipeline) => ({ ...pipeline, stages: pipeline.stages.map((one) => ({ ...one, needs: { ...NO_NEEDS, ...one.needs } })) })), dealApproverId: setup.dealApproverId ?? null, automations: setup.automations ?? [], workingHours: setup.workingHours ?? STARTING_HOURS, staffReports: setup.staffReports ?? [...REPORT_KEYS], dashboardBoxes: setup.dashboardBoxes ?? STARTING_BOXES, lostReasons: setup.lostReasons ?? STARTING_LOST_REASONS, customerMoney: setup.customerMoney ?? false, cleanup: setup.cleanup ?? { closedLeadMonths: null }, loyalty: setup.loyalty ?? NO_LOYALTY, visits: setup.visits ?? STARTING_VISITS };
 };
 
 /** Keys that leads may already use and that the new version no longer has. */
@@ -301,7 +322,9 @@ export const STARTER_SETUP: CrmSetup = {
   shopSeesAll: false,
   customerMoney: false,
   cleanup: { closedLeadMonths: null },
-  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup'],
+  loyalty: NO_LOYALTY,
+  visits: STARTING_VISITS,
+  ownerMay: ['statuses', 'sources', 'fields', 'assignment', 'scoring', 'dashboardBoxes', 'automations', 'customerMoney', 'cleanup', 'loyalty', 'visits'],
   features: DEFAULT_FEATURES,
   pipelines: STARTING_PIPELINES,
   lostReasons: STARTING_LOST_REASONS,

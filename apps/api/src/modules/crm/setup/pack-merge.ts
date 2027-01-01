@@ -126,6 +126,8 @@ export function mergePack(current: CrmSetup, base: CrmSetup, next: CrmSetup): Me
       shopSeesAll: value(current.shopSeesAll, base.shopSeesAll, next.shopSeesAll),
       customerMoney: value(current.customerMoney, base.customerMoney, next.customerMoney),
       cleanup: value(current.cleanup, base.cleanup, next.cleanup),
+      loyalty: value(current.loyalty, base.loyalty, next.loyalty),
+      visits: value(current.visits, base.visits, next.visits),
       ownerMay: value(current.ownerMay, base.ownerMay, next.ownerMay),
       staffReports: value(current.staffReports, base.staffReports, next.staffReports),
       dashboardBoxes: value(current.dashboardBoxes, base.dashboardBoxes, next.dashboardBoxes),

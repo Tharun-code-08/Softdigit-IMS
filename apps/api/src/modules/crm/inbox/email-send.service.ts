@@ -26,8 +26,8 @@ export class EmailSendService {
   ) {}
 
   /** A first mail, not an answer. Its conversation in Mail is made once it has gone, so that their answer finds it. */
-  async start({ companyId, to, toName, subject, text }: { companyId: string; to: string; toName: string; subject: string; text: string }): Promise<string | null> {
-    const sent = await this.post(companyId, { to, subject, text });
+  async start({ companyId, to, toName, subject, text, attachment }: Pick<MailReply, 'companyId' | 'to' | 'text' | 'attachment'> & { toName: string; subject: string }): Promise<string | null> {
+    const sent = await this.post(companyId, { to, subject, text, attachment });
     await this.replies
       .start({ companyId, toName, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null })
       .catch((error) => this.logger.warn(`A mail started by company ${companyId} was not filed in Mail: ${error instanceof Error ? error.message : String(error)}`));

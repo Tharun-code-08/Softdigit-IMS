@@ -45,6 +45,11 @@ export const CRM_LIMITS = {
   crmTasks: 100_000,
   crmDealContacts: 100_000,
   crmNotSame: 100_000,
+  crmBookingPages: 5_000,
+  crmMeetings: 100_000,
+  crmMeetingPeople: 200_000,
+  crmVisits: 100_000,
+  crmLoyaltyEntries: 300_000,
   crmAutomationRuns: 50_000,
   crmAutomationSteps: 100_000,
 } as const;
@@ -62,7 +67,7 @@ type Table = { count(args: unknown): Promise<number>; findFirst(args: unknown): 
 const table = (db: object, entity: CrmEntity): Table => {
   const model = { crmSetupVersions: 'crmSetupVersion', crmPeople: 'crmPerson', crmContactPoints: 'crmContactPoint', crmContactPermissions: 'crmContactPermission', crmOrganisations: 'crmOrganisation', crmContacts: 'crmContact', crmImports: 'crmImport', crmLeads: 'crmLead', crmActivities: 'crmActivity', crmLeadEvents: 'crmLeadEvent', crmLeadScores: 'crmLeadScore', crmDeals: 'crmDeal', crmDealItems: 'crmDealItem', crmDealEvents: 'crmDealEvent', crmReports: 'crmReport',
     crmConversations: 'crmConversation', crmPeriods: 'crmPeriod', crmMessages: 'crmMessage', crmQuickReplies: 'crmQuickReply', crmWaTemplates: 'crmWaTemplate', crmEmailTemplates: 'crmEmailTemplate', crmForms: 'crmForm', crmFormVersions: 'crmFormVersion', crmSubmissions: 'crmSubmission', crmSegments: 'crmSegment', crmCampaigns: 'crmCampaign',
-    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep' }[entity];
+    crmCampaignRecipients: 'crmCampaignRecipient', crmCareRules: 'crmCareRule', crmCareItems: 'crmCareItem', crmFeedback: 'crmFeedback', crmComplaints: 'crmComplaint', crmReferrals: 'crmReferral', crmTasks: 'crmTask', crmDealContacts: 'crmDealContact', crmNotSame: 'crmNotSame', crmBookingPages: 'crmBookingPage', crmMeetings: 'crmMeeting', crmMeetingPeople: 'crmMeetingPerson', crmVisits: 'crmVisit', crmLoyaltyEntries: 'crmLoyaltyEntry', crmAutomationRuns: 'crmAutomationRun', crmAutomationSteps: 'crmAutomationStep' }[entity];
   return (db as Record<string, Table>)[model];
 };
 
@@ -154,7 +159,7 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   const keptContacts = list('crmContacts').filter((row) => !lostShop(row) && people.has(String(row.personId)));
   await add('crmContacts', keptContacts.map((row) => ({
     id: contacts.get(String(row.id)), shopId: to(shops, row.shopId), personId: to(people, row.personId), organisationId: to(organisations, row.organisationId), customerId: to(customers, row.customerId),
-    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
+    name: row.name, phone: row.phone ?? null, phoneDigits: row.phoneDigits ?? null, email: row.email ?? null, city: row.city ?? null, birthDay: row.birthDay ?? null, birthMonth: row.birthMonth ?? null, birthYear: row.birthYear ?? null, ownerId: member(row.ownerId), createdById: member(row.createdById), createdAt: day(row.createdAt) ?? new Date(),
   })));
   await add('crmImports', list('crmImports').filter((row) => !lostShop(row)).map((row) => ({
     id: imports.get(String(row.id)), shopId: to(shops, row.shopId), key: row.key, checksum: row.checksum, fileName: row.fileName, what: row.what ?? 'leads', rows: Number(row.rows), added: Number(row.added), known: Number(row.known), skipped: Number(row.skipped),
@@ -206,6 +211,24 @@ export async function restoreCrm(tx: Prisma.TransactionClient, companyId: string
   const present = (ids: Ids, rows: Row[]) => new Map(rows.map((row) => [String(row.id), ids.get(String(row.id))!]));
   await restoreMore({ list, add, to, member, shops, customers, people, leads: leadIds, deals: dealIds, contacts: present(contacts, keptContacts), organisations: present(organisations, list('crmOrganisations').filter((row) => keptOrganisations.has(String(row.id)))) });
   return { leads: leadIds, deals: dealIds };
+}
+
+/**
+ * Points, once the invoices of the file have their new ids. They are not worked out again (`rate` is left out), because the
+ * returns that took points off are not in the file; the key keeps a sale from being counted a second time.
+ */
+export async function restoreLoyalty(tx: Prisma.TransactionClient, companyId: string, payload: Partial<CrmBackup>, { shops, customers, invoices }: { shops: Ids; customers: Ids; invoices: Ids }): Promise<void> {
+  const members = new Set((await tx.companyMembership.findMany({ where: { companyId }, select: { userId: true } })).map((one) => one.userId));
+  const keyOf = (row: Row) => {
+    const [what, id] = String(row.sourceKey).split(':', 2) as [string, string | undefined];
+    const now = what === 'invoice' ? invoices.get(id ?? '') : what === 'referral' ? customers.get(id ?? '') : undefined;
+    return now ? `${what}:${now}` : `restored:${randomUUID()}`;
+  };
+  const rows = (payload.crmLoyaltyEntries ?? []).filter((row) => shops.has(String(row.shopId)) && customers.has(String(row.customerId))).map((row) => ({
+    companyId, shopId: shops.get(String(row.shopId))!, customerId: customers.get(String(row.customerId))!, kind: String(row.kind), points: Number(row.points), onDay: day(row.onDay) ?? new Date(), expiresOn: day(row.expiresOn), sourceKey: keyOf(row), about: String(row.about ?? ''),
+    note: (row.note as string | null) ?? null, createdById: members.has(String(row.createdById)) ? String(row.createdById) : null, createdAt: day(row.createdAt) ?? new Date(),
+  }));
+  for (let at = 0; at < rows.length; at += 1_000) await tx.crmLoyaltyEntry.createMany({ data: rows.slice(at, at + 1_000), skipDuplicates: true });
 }
 
 /** An import marks what it wrote with its own id, and taking it back looks for that mark. */

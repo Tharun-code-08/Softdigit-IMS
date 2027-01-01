@@ -359,7 +359,7 @@ export type ImportResult = ImportBatch & { owners: (Named & { leads: number })[]
 export type ImportChoices = { shopId: string; sourceKey: string; owner: string; agreed: 'enquiry' | 'promotion' | 'unknown'; proof: string; known: 'add' | 'skip' | 'update' };
 
 /** How many of each kind deleting a person removes. */
-export type Erased = Record<'leads' | 'openDeals' | 'closedDeals' | 'chats' | 'messages' | 'emails' | 'comments' | 'files' | 'tasks' | 'forms' | 'campaigns' | 'afterSale', number>;
+export type Erased = Record<'leads' | 'openDeals' | 'closedDeals' | 'chats' | 'messages' | 'emails' | 'comments' | 'files' | 'tasks' | 'meetings' | 'visits' | 'forms' | 'campaigns' | 'afterSale', number>;
 export type Erasure = { id: string; askedBy: 'PERSON' | 'FOR_THEM' | 'AUTHORITY' | 'COMPANY'; at: string; by: string | null; removed: Erased };
 
 /** Whom a mail is for. */

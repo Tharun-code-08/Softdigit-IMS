@@ -109,6 +109,36 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
       deepLink: '/crm/my-day?view=tasks',
     }),
   },
+  'crm.meeting-soon': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => ({
+      alertType: AlertType.CRM_MEETING,
+      priority: NotificationPriority.HIGH,
+      title: `Meeting soon: ${str(p.title, 'a meeting')}`,
+      message: [str(p.when), str(p.place)].filter(Boolean).join(', ') || 'It starts in half an hour.',
+      referenceType: 'crm_meeting',
+      referenceId: uuid(p.meetingId),
+      deepLink: '/crm/my-day',
+    }),
+  },
+  'crm.meeting-news': {
+    module: NotificationModule.CRM,
+    recipient: { kind: 'payloadUser', field: 'userId' },
+    build: (p) => {
+      const by = str(p.by, 'A colleague');
+      const said: Record<string, string> = { INVITED: `${by} planned a meeting with you`, MOVED: `${by} changed a meeting`, CANCELLED: `${by} cancelled a meeting`, BOOKED: 'A customer booked a meeting with you' };
+      return {
+        alertType: AlertType.CRM_MEETING,
+        priority: NotificationPriority.NORMAL,
+        title: said[str(p.what)] ?? 'News of a meeting',
+        message: `${str(p.title, 'A meeting')}, ${str(p.when)}`,
+        referenceType: 'crm_meeting',
+        referenceId: uuid(p.meetingId),
+        deepLink: '/crm/calendar',
+      };
+    },
+  },
   'crm.mentioned': {
     module: NotificationModule.CRM,
     recipient: { kind: 'payloadUser', field: 'userId' },

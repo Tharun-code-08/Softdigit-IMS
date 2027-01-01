@@ -33,7 +33,7 @@ export const SETUP_QUESTIONS: SetupQuestion[] = [
   { id: 'conversion', number: 8, title: 'What happens when a lead becomes a customer?', text: 'When staff press Convert or create the first quotation.', parts: ['conversion'], Editor: ConversionEditor },
   { id: 'whatsapp', title: 'How is WhatsApp used?', text: 'Where a new chat goes, and what campaigns may cost and send.', parts: ['whatsapp'], Editor: WhatsAppEditor },
   { id: 'features', title: 'Which features are on?', text: 'What is off is hidden and closed for the whole company.', parts: ['features'], Editor: FeaturesEditor },
-  { id: 'owner', title: 'What may the shop owner change?', text: 'Everything else is changed only by your team.', parts: ['ownerMay', 'shopSeesAll', 'customerMoney', 'cleanup'], Editor: OwnerEditor },
+  { id: 'owner', title: 'What may the shop owner change?', text: 'Everything else is changed only by your team.', parts: ['ownerMay', 'shopSeesAll', 'customerMoney', 'cleanup', 'loyalty', 'visits'], Editor: OwnerEditor },
 ];
 
 export const questionOf = (part: SetupPart) => SETUP_QUESTIONS.find((one) => one.parts.includes(part));

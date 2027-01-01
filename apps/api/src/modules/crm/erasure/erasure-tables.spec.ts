@@ -14,7 +14,9 @@ const TABLES: Record<string, string> = {
   CrmCampaignRecipient: 'name, number and text are emptied; the figures stay',
   CrmCareItem: 'deleted, unless others stand for the same customer', CrmFeedback: 'as CrmCareItem', CrmComplaint: 'as CrmCareItem',
   CrmImport: 'the old values of this person are taken out', CrmInbound: 'kept 7 days for a repeat, then removed by itself', CrmAiRun: 'costs only; loses its lead',
+  CrmMeeting: GONE, CrmMeetingPerson: GONE, CrmVisit: GONE, CrmVisitPlace: GONE, CrmLoyaltyEntry: 'figures of the invoices, which stay; what staff typed beside them is emptied',
   CrmErasure: 'the record of the request, without a name', CrmErasedPoint: 'the mark that cannot be read back',
+  CrmBookingPage: NOBODY, CrmCalendarFeed: 'a colleague, and no customer',
   CrmSetupVersion: NOBODY, CrmQuickReply: NOBODY, CrmWaTemplate: NOBODY, CrmEmailTemplate: NOBODY, CrmForm: NOBODY, CrmFormVersion: NOBODY, CrmMetaPage: NOBODY, CrmReport: NOBODY, CrmSegment: NOBODY, CrmCampaign: NOBODY, CrmCareRule: NOBODY, CrmNotSame: 'two ids without a name',
 };
 

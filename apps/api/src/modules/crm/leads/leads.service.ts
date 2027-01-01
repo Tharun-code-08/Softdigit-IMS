@@ -642,12 +642,16 @@ export class LeadsService {
         }
         const leads = await tx.crmLead.findMany({ where: { contactId: contact.id }, select: { id: true, companyId: true } });
         await tx.crmLead.updateMany({ where: { contactId: contact.id }, data: { personId: keep.personId, contactId: twin.id } });
-        const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId', 'ownerId', 'createdById'] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
+        const missing = Object.fromEntries((['phone', 'phoneDigits', 'email', 'city', 'organisationId', 'customerId', 'ownerId', 'createdById', ...(twin.birthDay ? [] : (['birthDay', 'birthMonth', 'birthYear'] as const))] as const).filter((field) => !twin[field] && contact[field]).map((field) => [field, contact[field]]));
         await tx.crmContact.update({ where: { id: twin.id }, data: missing });
         await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmDeal.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmTask.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
-        // Both can have a role in one deal: the one that stays keeps its own.
+        await tx.crmMeeting.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
+        await tx.crmVisit.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
+        // Both can have come to one meeting, and both can have a role in one deal: the one that stays keeps its own.
+        await tx.crmMeetingPerson.deleteMany({ where: { contactId: contact.id, meeting: { people: { some: { contactId: twin.id } } } } });
+        await tx.crmMeetingPerson.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmDealContact.deleteMany({ where: { contactId: contact.id, deal: { contacts: { some: { contactId: twin.id } } } } });
         await tx.crmDealContact.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmContact.delete({ where: { id: contact.id } });

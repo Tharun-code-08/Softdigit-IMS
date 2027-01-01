@@ -57,6 +57,7 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   LEAD_AUTOMATION: 'A lead needs a look',
   CRM_MENTION: 'A colleague named you in a comment',
   CRM_TASK: 'You have a task to do',
+  CRM_MEETING: 'News of a meeting',
 };
 
 /**
@@ -70,6 +71,7 @@ export const NOT_IN_PHONE_APP: readonly AlertType[] = [
   AlertType.LEAD_AUTOMATION,
   AlertType.CRM_MENTION,
   AlertType.CRM_TASK,
+  AlertType.CRM_MEETING,
 ];
 
 /**

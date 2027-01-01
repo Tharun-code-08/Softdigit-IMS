@@ -34,9 +34,9 @@ export async function setStatus(tx: Tx, setup: CrmSetup, lead: CrmLead, to: stri
 }
 
 /** Something happened to the lead: moves its status when the fact is further than where it is. */
-export async function applyFact(tx: Tx, setup: CrmSetup, lead: CrmLead, fact: LeadFact, actorId: string | null): Promise<CrmLead> {
+export async function applyFact(tx: Tx, setup: CrmSetup, lead: CrmLead, fact: LeadFact, actorId: string | null, rule = FACT_RULE[fact]): Promise<CrmLead> {
   const to = statusAfter(fact, lead);
-  let now = to ? await setStatus(tx, setup, lead, to, { actorId, rule: FACT_RULE[fact] }) : lead;
+  let now = to ? await setStatus(tx, setup, lead, to, { actorId, rule }) : lead;
   if (fact === 'answered' && !now.firstContactAt) now = await tx.crmLead.update({ where: { id: lead.id }, data: { firstContactAt: new Date() } });
   return now;
 }

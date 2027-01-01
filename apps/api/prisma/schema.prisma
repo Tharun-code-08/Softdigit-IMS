@@ -835,6 +835,13 @@ model Company {
   crmEmailTemplates     CrmEmailTemplate[]
   crmErasures           CrmErasure[]
   crmErasedPoints       CrmErasedPoint[]
+  crmBookingPages       CrmBookingPage[]
+  crmMeetings           CrmMeeting[]
+  crmMeetingPeople      CrmMeetingPerson[]
+  crmCalendarFeeds      CrmCalendarFeed[]
+  crmLoyaltyEntries     CrmLoyaltyEntry[]
+  crmVisits             CrmVisit[]
+  crmVisitPlaces        CrmVisitPlace[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -1287,6 +1294,10 @@ model Shop {
   crmPeriods       CrmPeriod[]
   crmDeals         CrmDeal[]
   crmTasks         CrmTask[]
+  crmBookingPages  CrmBookingPage[]
+  crmMeetings      CrmMeeting[]
+  crmLoyaltyEntries CrmLoyaltyEntry[]
+  crmVisits        CrmVisit[]
   crmSegments      CrmSegment[]
   crmCampaigns     CrmCampaign[]
   crmCareRules     CrmCareRule[]
@@ -1969,6 +1980,10 @@ model User {
   crmDealsOwned CrmDeal[]      @relation("CrmDealOwner")
   crmTasksToDo  CrmTask[]      @relation("CrmTaskAssignee")
   crmTasksMade  CrmTask[]      @relation("CrmTaskAuthor")
+  crmMeetingsHosted CrmMeeting[]
+  crmMeetingPlaces CrmMeetingPerson[]
+  crmCalendarFeeds CrmCalendarFeed[]
+  crmVisits     CrmVisit[]
 
   @@index([deletedAt])
   @@index([phoneE164])
@@ -4158,6 +4173,7 @@ enum AlertType {
   LEAD_AUTOMATION
   CRM_MENTION
   CRM_TASK
+  CRM_MEETING
 }
 
 model Customer {
@@ -4219,6 +4235,8 @@ model Customer {
   crmFeedback   CrmFeedback[]
   crmComplaints CrmComplaint[]
   crmReferrals  CrmReferral[]
+  crmLoyaltyEntries CrmLoyaltyEntry[]
+  crmVisits     CrmVisit[]
 
 
   @@unique([shopId, customerCode])
@@ -16912,6 +16930,10 @@ model CrmContact {
   /// Set when the person was added by themselves, not with a lead. Such a person stays when a lead is removed.
   createdById    String?  @map("created_by_id") @db.Uuid
   importId       String?  @map("import_id") @db.Uuid
+  /// Their birthday. Most people tell the day and not the year.
+  birthDay       Int?     @map("birth_day")
+  birthMonth     Int?     @map("birth_month")
+  birthYear      Int?     @map("birth_year")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -16927,6 +16949,9 @@ model CrmContact {
   deals          CrmDeal[]
   dealRoles      CrmDealContact[]
   tasks          CrmTask[]
+  meetings       CrmMeeting[]
+  meetingPlaces  CrmMeetingPerson[]
+  visits         CrmVisit[]
 
   @@index([companyId, shopId, personId])
   @@index([personId])
@@ -17150,6 +17175,8 @@ model CrmLead {
   runs         CrmAutomationRun[]
   referral     CrmReferral?
   tasks        CrmTask[]
+  meetings     CrmMeeting[]
+  visits       CrmVisit[]
 
   @@index([aiDueAt])
   @@index([companyId, shopId, statusKind, createdAt])
@@ -17578,6 +17605,8 @@ model CrmForm {
   company   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
   versions  CrmFormVersion[]
   metaPages CrmMetaPage[]
+  /// Set for the form behind a booking page: it keeps the words, and never stands in the list of forms.
+  bookingPage CrmBookingPage?
 
   @@unique([companyId, waCode])
   @@map("crm_forms")
@@ -17729,6 +17758,7 @@ model CrmDeal {
   /// Everybody of the customer who has a say in it. `contact` is the main one, and may stand here with a role too.
   contacts CrmDealContact[]
   tasks   CrmTask[]
+  meetings CrmMeeting[]
 
   @@index([companyId, shopId, stageKind])
   @@index([companyId, deletedAt])
@@ -18115,4 +18145,220 @@ model CrmAutomationStep {
   @@unique([runId, seq])
   @@index([companyId, state])
   @@map("crm_automation_steps")
+}
+
+/// A public page where a customer picks a free time (#1176). Its words are kept in the versions of `form`.
+model CrmBookingPage {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  shopId      String   @map("shop_id") @db.Uuid
+  formId      String   @unique @map("form_id") @db.Uuid
+  /// In the address of the page.
+  publicKey   String   @unique @map("public_key")
+  title       String
+  intro       String   @default("")
+  /// Whose time it gives away. One person's page has one; a shop's page has several, and a free one of them gets the meeting.
+  hostIds     String[] @map("host_ids") @db.Uuid
+  minutes     Int
+  /// Kept free before and after other meetings.
+  gapMinutes  Int      @map("gap_minutes")
+  noticeHours Int      @map("notice_hours")
+  daysAhead   Int      @map("days_ahead")
+  place       String?
+  link        String?
+  active      Boolean  @default(false)
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop     Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  form     CrmForm      @relation(fields: [formId], references: [id], onDelete: Cascade)
+  meetings CrmMeeting[]
+
+  @@index([companyId, shopId])
+  @@map("crm_booking_pages")
+}
+
+model CrmMeeting {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @map("company_id") @db.Uuid
+  shopId        String    @map("shop_id") @db.Uuid
+  title         String
+  startsAt      DateTime  @map("starts_at") @db.Timestamptz(6)
+  endsAt        DateTime  @map("ends_at") @db.Timestamptz(6)
+  place         String?
+  /// Of a call, such as a video meeting.
+  link          String?
+  /// For the shop only: it is never sent to a customer.
+  note          String?
+  /// PLANNED | HELD | NO_SHOW | CANCELLED
+  state         String    @default("PLANNED")
+  /// What came of it.
+  outcome       String?
+  hostId        String?   @map("host_id") @db.Uuid
+  createdById   String?   @map("created_by_id") @db.Uuid
+  leadId        String?   @map("lead_id") @db.Uuid
+  dealId        String?   @map("deal_id") @db.Uuid
+  contactId     String?   @map("contact_id") @db.Uuid
+  bookingPageId String?   @map("booking_page_id") @db.Uuid
+  /// What the customer sent on the booking page. Its lead is made a moment later, and then `leadId` is set.
+  submissionId  String?   @unique @map("submission_id") @db.Uuid
+  /// Counts the changes that a calendar has to hear of.
+  sequence      Int       @default(0)
+  remindedAt    DateTime? @map("reminded_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop        Shop               @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  host        User?              @relation(fields: [hostId], references: [id], onDelete: SetNull)
+  lead        CrmLead?           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  deal        CrmDeal?           @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  contact     CrmContact?        @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  bookingPage CrmBookingPage?    @relation(fields: [bookingPageId], references: [id], onDelete: SetNull)
+  people      CrmMeetingPerson[]
+
+  @@index([companyId, hostId, startsAt])
+  @@index([companyId, shopId, startsAt])
+  @@index([state, startsAt])
+  @@index([leadId])
+  @@index([dealId])
+  @@index([contactId])
+  @@map("crm_meetings")
+}
+
+/// Who comes besides the host: a colleague, or a person of the customer.
+model CrmMeetingPerson {
+  id         String    @id @default(uuid()) @db.Uuid
+  companyId  String    @map("company_id") @db.Uuid
+  meetingId  String    @map("meeting_id") @db.Uuid
+  userId     String?   @map("user_id") @db.Uuid
+  contactId  String?   @map("contact_id") @db.Uuid
+  /// The mail with the calendar file: NONE | WAITING | SENDING | SENT | NOT_ALLOWED | FAILED
+  invite     String    @default("NONE")
+  inviteNote String?   @map("invite_note")
+  /// When the first one went. Only whoever has one hears of a change.
+  invitedAt  DateTime? @map("invited_at") @db.Timestamptz(6)
+  /// Taken out again. The row stays until their calendar was told.
+  removedAt  DateTime? @map("removed_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  meeting CrmMeeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contact CrmContact? @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@unique([meetingId, contactId])
+  @@index([companyId, userId])
+  @@index([contactId])
+  @@index([invite, updatedAt])
+  @@map("crm_meeting_people")
+}
+
+/// A person's private calendar address, which Google or Outlook reads. Only the hash of its secret is kept.
+model CrmCalendarFeed {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  tokenHash String   @unique @map("token_hash")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, userId])
+  @@map("crm_calendar_feeds")
+}
+
+/// One line of a customer's points (#1176). The balance is always worked out from the lines (`crm/loyalty/points.ts`).
+model CrmLoyaltyEntry {
+  id          String    @id @default(uuid()) @db.Uuid
+  companyId   String    @map("company_id") @db.Uuid
+  shopId      String    @map("shop_id") @db.Uuid
+  customerId  String    @map("customer_id") @db.Uuid
+  /// SALE | REFERRAL | USED | CORRECTION
+  kind        String
+  /// Below zero when they were used or taken off.
+  points      Int
+  onDay       DateTime  @map("on_day") @db.Date
+  expiresOn   DateTime? @map("expires_on") @db.Date
+  /// Points for each 100 when the sale was counted first: a return is taken off by the same rate. Null: the line is not worked out again.
+  rate        Int?
+  /// `invoice:<id>`, `referral:<customer id>` or `typed:<key>`: what was counted once is not counted again.
+  sourceKey   String    @map("source_key")
+  /// The number of the invoice.
+  about       String    @default("")
+  note        String?
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop     Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, sourceKey])
+  @@index([customerId, onDay])
+  @@map("crm_loyalty_entries")
+}
+
+/// A visit at a customer (#1176): planned for a day, then checked in and out.
+model CrmVisit {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  shopId       String    @map("shop_id") @db.Uuid
+  /// Who goes there.
+  userId       String    @map("user_id") @db.Uuid
+  onDay        DateTime  @map("on_day") @db.Date
+  /// The order within the day.
+  position     Int       @default(0)
+  purpose      String    @default("")
+  leadId       String?   @map("lead_id") @db.Uuid
+  contactId    String?   @map("contact_id") @db.Uuid
+  customerId   String?   @map("customer_id") @db.Uuid
+  checkedInAt  DateTime? @map("checked_in_at") @db.Timestamptz(6)
+  checkedOutAt DateTime? @map("checked_out_at") @db.Timestamptz(6)
+  outcome      String?
+  createdById  String?   @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop     Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lead     CrmLead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact  CrmContact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  customer Customer?       @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  places   CrmVisitPlace[]
+
+  @@index([companyId, userId, onDay])
+  @@index([companyId, shopId, onDay])
+  @@index([leadId])
+  @@index([contactId])
+  @@index([customerId])
+  @@map("crm_visits")
+}
+
+/// Where somebody was when they checked in or out. Apart from the visit, because it is removed after a while (`visits.keepPlaceDays`).
+model CrmVisitPlace {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  visitId   String   @map("visit_id") @db.Uuid
+  /// IN | OUT
+  at        String
+  latitude  Float
+  longitude Float
+  /// Metres.
+  accuracy  Float
+  takenAt   DateTime @map("taken_at") @db.Timestamptz(6)
+
+  company Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  visit   CrmVisit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+
+  @@unique([visitId, at])
+  @@index([companyId, takenAt])
+  @@map("crm_visit_places")
 }

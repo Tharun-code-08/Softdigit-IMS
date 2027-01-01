@@ -26,7 +26,7 @@ const TASK_ROW = {
 type Row = Prisma.CrmTaskGetPayload<{ include: typeof TASK_ROW }>;
 
 const RECORDS = ['leadId', 'dealId', 'contactId', 'organisationId'] as const;
-type Linked = Pick<AddTaskDto, (typeof RECORDS)[number]>;
+export type Linked = Pick<AddTaskDto, (typeof RECORDS)[number]>;
 const MOST_OF_A_DAY = 100;
 
 const who = (one: { id: string; name: string | null; email: string } | null) => one && { id: one.id, name: one.name ?? one.email };
@@ -167,39 +167,45 @@ export class TasksService {
     await this.outbox.emit(tx, { eventType: 'crm.task-given', eventVersion: 1, aggregateType: 'crm_task', aggregateId: task.id, companyId: task.companyId, payload: { userId: task.assigneeId, taskId: task.id, title: task.title, by: actor?.name ?? actor?.email ?? 'A colleague' } });
   }
 
-  /** The shop of the record it hangs on, which the person must be able to see; or the one that was chosen. */
-  private async shopFor(scope: CrmScope, { leadId, dealId, contactId, organisationId }: Linked, chosen?: string): Promise<string> {
+  /** The shop of the record it hangs on, which the person must be able to see; or the one that was chosen. Meetings ask here too. */
+  async shopFor(scope: CrmScope, { leadId, dealId, contactId, organisationId }: Linked, chosen?: string): Promise<string> {
     const select = { shopId: true } as const;
     const record = leadId ? await this.prisma.crmLead.findFirst({ where: { AND: [visibleLeads(scope), { id: leadId }] }, select })
       : dealId ? await this.prisma.crmDeal.findFirst({ where: { AND: [visibleDeals(scope), { id: dealId }] }, select })
         : contactId ? await this.prisma.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { id: contactId }] }, select })
           : organisationId ? await this.prisma.crmOrganisation.findFirst({ where: { AND: [visibleOrganisations(scope), { id: organisationId }] }, select }) : undefined;
-    if (record === null) throw new NotFoundException('The record of this task was not found');
+    if (record === null) throw new NotFoundException('This record was not found');
     const shopId = record ? record.shopId : (chosen ?? (scope.shopIds.length === 1 ? scope.shopIds[0]! : null));
     if (!shopId) throw new BadRequestException(record ? 'Give it to a shop first' : 'Choose a shop');
     if (!record) assertCrmShop(scope, shopId);
     return shopId;
   }
 
-  private async assertWorksIn(companyId: string, shopId: string, userId: string): Promise<void> {
-    if (!(await assignees(this.prisma, companyId, shopId)).some((one) => one.id === userId)) throw new BadRequestException('This person does not work with the leads of this shop');
+  async assertWorksIn(companyId: string, shopId: string, ...userIds: string[]): Promise<void> {
+    const able = new Set((await assignees(this.prisma, companyId, shopId)).map((one) => one.id));
+    if (userIds.some((id) => !able.has(id))) throw new BadRequestException('This person does not work with the leads of this shop');
   }
 
-  private async zone(companyId: string): Promise<string> {
+  async zone(companyId: string): Promise<string> {
     return (await companyTimeZone(this.prisma, companyId)) ?? DEFAULT_TIME_ZONE;
   }
 
-  /** What a task is about is told only to whoever may open it: a colleague can be given a task about a lead that is not theirs. */
-  private async json(scope: CrmScope, rows: Row[]) {
+  /** Of the records these rows hang on, the ones this person may open. */
+  async mayOpen(scope: CrmScope, rows: Partial<Record<(typeof RECORDS)[number], string | null>>[]): Promise<Set<string>> {
     const ids = (key: (typeof RECORDS)[number]) => [...new Set(rows.flatMap((row) => row[key] ?? []))];
     const seen = async (key: (typeof RECORDS)[number], find: (id: { in: string[] }) => Promise<{ id: string }[]>) => (ids(key).length > 0 ? (await find({ in: ids(key) })).map((one) => one.id) : []);
     const select = { id: true } as const;
-    const open = new Set((await Promise.all([
+    return new Set((await Promise.all([
       seen('leadId', (id) => this.prisma.crmLead.findMany({ where: { AND: [visibleLeads(scope), { id }] }, select })),
       seen('dealId', (id) => this.prisma.crmDeal.findMany({ where: { AND: [visibleDeals(scope), { id }] }, select })),
       seen('contactId', (id) => this.prisma.crmContact.findMany({ where: { AND: [visibleContacts(scope), { id }] }, select })),
       seen('organisationId', (id) => this.prisma.crmOrganisation.findMany({ where: { AND: [visibleOrganisations(scope), { id }] }, select })),
     ])).flat());
+  }
+
+  /** What a task is about is told only to whoever may open it: a colleague can be given a task about a lead that is not theirs. */
+  private async json(scope: CrmScope, rows: Row[]) {
+    const open = await this.mayOpen(scope, rows);
     const about = (row: Row) => {
       const found = row.leadId ? { kind: 'lead' as const, id: row.leadId, name: row.lead!.contact.name }
         : row.dealId ? { kind: 'deal' as const, id: row.dealId, name: row.deal!.title }
