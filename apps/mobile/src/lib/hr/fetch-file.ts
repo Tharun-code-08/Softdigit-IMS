@@ -2,7 +2,7 @@ import { api } from '@/api/client';
 import { NO_SIGNAL_WORDS, NotSentError } from '@/lib/errors';
 import { fileOf, nameInHeader, type HrFile } from '@/lib/hr/file-kinds';
 import { isOnline } from '@/lib/network';
-import { nextPageAt, pageQuery, readPage, type PageAt } from '@/lib/paged';
+import { nextPageAt, pageQuery, readPage, type ListPage, type PageAt } from '@/lib/paged';
 
 /** What is asked for to make a file. Nothing of it is kept in the memory of the app. */
 
@@ -39,7 +39,7 @@ export async function fetchEveryRow<T>(path: string, params: object): Promise<T[
   do {
     asked.push(at);
     const answer: unknown = (await api.get(path, { params: { ...params, take: MOST, ...pageQuery(at) } })).data;
-    const page = readPage(answer, (raw) => raw as T, at);
+    const page: ListPage<T> = readPage(answer, (raw) => raw as T, at);
     rows.push(...page.items);
     at = nextPageAt(page, asked) ?? null;
   } while (at !== null);
