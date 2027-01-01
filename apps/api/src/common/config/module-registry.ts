@@ -309,7 +309,7 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     requiredPermission: 'shop:read',
     dependsOn: ['customers'],
   }),
-  // CRM step 1 (#1091): leads. Its own app, off until a workspace switches it on. No plan gate is set yet.
+  // CRM (#1091): its own app, on for every workspace since 2027-01-01. No plan gate is set yet. What is on inside it: crm-setup.schema.ts.
   crm: defineModule('crm', {
     label: 'Leads',
     description: 'Enquiries, follow-ups and turning leads into customers',
@@ -317,7 +317,6 @@ export const MODULE_REGISTRY: Readonly<Record<ModuleKey, ModuleDefinition>> = {
     sidebarSection: 'sales-finance',
     sidebarPath: '/crm/leads',
     sidebarIcon: 'leads',
-    defaultEnabled: false,
     requiredPermission: 'crm_lead:read',
     dependsOn: ['customers'],
   }),

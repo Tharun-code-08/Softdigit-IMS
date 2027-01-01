@@ -173,10 +173,10 @@ describe('GET /me/config and PUT /me/preferences (e2e)', () => {
   it('lists the apps each user may open, with every module in its app', async () => {
     if (!E2E_DB_ENABLED) return;
     const owner = await getConfig(a.ownerEmail);
-    // Accounting and billing are on by default. Compliance has GST & TDS and e-way bills on.
+    // Accounting, billing and the CRM are on by default. Compliance has GST & TDS and e-way bills on.
     expect(owner.body.apps).toEqual([
       { id: 'inventory', title: 'Inventory', usable: true },
-      { id: 'crm', title: 'CRM', usable: false }, // off until a company switches it on
+      { id: 'crm', title: 'CRM', usable: true },
       { id: 'accounting', title: 'Accounting', usable: true },
       { id: 'compliance', title: 'Compliance', usable: true }, { id: 'hr', title: 'HR', usable: true },
       { id: 'reports', title: 'Reports', usable: true },
