@@ -359,7 +359,8 @@ describe('keys and answers', () => {
     expect(readCheck({ saved: true, kind: 'invoice', id: 'i1' })).toEqual({ saved: true, kind: 'invoice', id: 'i1' });
     expect(() => readCheck({})).toThrow();
     expect(savedRoute('sales-quotation', 'q1')).toBe('/quotations/q1');
-    expect(savedRoute('payment', 'p1')).toBeNull();
+    expect(savedRoute('payment', 'p1')).toBe('/payments/p1');
+    expect(savedRoute('customer-refund', 'r1')).toBeNull();
     expect(savedRoute('invoice', '../x')).toBeNull();
   });
 });

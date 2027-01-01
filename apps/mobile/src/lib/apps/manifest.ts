@@ -123,6 +123,7 @@ export const PHONE_APPS: PhoneApp[] = [
         links: [
           { id: 'invoices', webId: 'invoices', label: 'Customer bills', description: 'Invoices and what is still owed', icon: 'receipt-outline', route: r('/accounting/bills'), module: 'invoices', permission: 'shop:read' },
           { id: 'credit-notes', webId: 'credit-notes', label: 'Credit notes', description: 'Credit given to customers', icon: 'return-down-back-outline', route: r('/credit-notes'), module: 'invoices', permission: 'shop:read' },
+          { id: 'payments', webId: 'payments', label: 'Payments received', description: 'What customers have paid, and by what', icon: 'cash-outline', route: r('/payments'), module: 'payments', permission: 'shop:read' },
           { id: 'acc-customers', webId: 'acc-customers', label: 'Customers', icon: 'people-outline', route: r('/customers'), module: 'customers', permission: 'shop:read' },
         ],
       },
@@ -131,6 +132,7 @@ export const PHONE_APPS: PhoneApp[] = [
         title: 'Money out',
         links: [
           { id: 'supplier-bills', webId: 'supplier-bills', label: 'Supplier bills', description: 'Bills and expenses, and what you still owe', icon: 'document-text-outline', route: r('/accounting/bills?side=supplier'), module: 'supplier-bills', permission: 'shop:read' },
+          { id: 'supplier-payments', webId: 'supplier-payments', label: 'Payments made', description: 'What you have paid suppliers', icon: 'card-outline', route: r('/supplier-payments'), module: 'supplier-payments', permission: 'shop:read' },
           { id: 'acc-suppliers', webId: 'acc-suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read' },
         ],
       },

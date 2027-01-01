@@ -1,79 +1,68 @@
-import { RefreshControl, ScrollView } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { DetailField } from '@/components/DetailField';
+import { CompanyFieldValues } from '@/components/CompanyFieldValues';
 import { ContactRow } from '@/components/ContactRow';
-import { Badge, Button, Card, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { useFieldVisibility, useSupplier } from '@/hooks/use-master-data';
+import { DetailField } from '@/components/DetailField';
+import { Section } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
 import { MoneyCard } from '@/components/MoneyCard';
-import { useSectionLinks } from '@/hooks/use-apps';
-import { canMakeBills, hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
+import { PermissionGate } from '@/components/PermissionGate';
+import { useActions } from '@/hooks/use-actions';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { useFieldVisibility } from '@/hooks/use-field-visibility';
 import { usePartyFinance } from '@/hooks/use-party-money';
+import { useSupplier, type Supplier } from '@/hooks/use-suppliers';
+import type { OfferedAction } from '@/lib/kit/actions';
+import { SUPPLIER_ACTIONS, type SupplierAction } from '@/lib/kit/actions/supplier';
+import { NOT_IN_USE } from '@/lib/supplier-form';
 
-export default function SupplierDetailScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+const addressOf = ({ street, city, state, postalCode, country }: Supplier) => [street, city, state, postalCode, country].filter(Boolean).join(', ');
+
+/** One supplier: how to reach them, what you owe them, and what is ordered or billed next. */
+export default function SupplierScreen() {
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
   const query = useSupplier(id);
-  // Mobile 2.4: a bill from this supplier, where the person may record bills.
-  const billsOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
-  const user = useAuthStore((s) => s.user);
-  const canBill = billsOn && canMakeBills(user);
-  // Mobile 3.3: changing the supplier's details.
-  const canEditSupplier = hasPermission(user, 'supplier:write');
-  const ordersOn = useSectionLinks('inventory', 'procurement').some((l) => l.id === 'purchase-orders');
-  const canOrder = ordersOn && hasPermission(user, 'purchase_order:create');
-  const shows = useFieldVisibility('suppliers');
-  const supplier = query.data;
   const finance = usePartyFinance('SUPPLIER', id);
+  const shows = useFieldVisibility('suppliers');
+  const company = useCompanyFields('suppliers');
+  const can = useActions(SUPPLIER_ACTIONS, query.data);
 
-  const address = supplier
-    ? [supplier.street, supplier.city, supplier.state, supplier.postalCode, supplier.country].filter(Boolean).join(', ')
-    : '';
+  function onAction({ id: action }: OfferedAction<Supplier, SupplierAction>, { id: supplierId }: Supplier) {
+    if (action === 'edit') return router.push(`/suppliers/edit?id=${supplierId}` as Href);
+    return router.push(`/${action === 'new-bill' ? 'supplier-bills' : 'purchase-orders'}/new?supplierId=${supplierId}` as Href);
+  }
 
   return (
     <PermissionGate permission="supplier:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : query.isError || !supplier ? (
-          <ErrorState message="Could not load this supplier." onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { void query.refetch(); void finance.refetch(); }} />}
-          >
-            <Title>{supplier.supplierName}</Title>
-            <Muted style={{ marginBottom: 12 }}>{supplier.supplierCode}</Muted>
-            {!supplier.isActive ? <Badge label="INACTIVE" tone="danger" /> : null}
-
-            <Subtitle>Contact</Subtitle>
-            <Card>
+      <RecordPage
+        query={query}
+        about="this supplier"
+        head={({ supplierName, supplierCode, isActive }) => ({ title: supplierName, statuses: isActive ? [] : [NOT_IN_USE], who: supplierCode })}
+        actions={can}
+        onAction={onAction}
+        onPull={() => finance.refetch()}
+      >
+        {(supplier) => (
+          <>
+            <Section title="Contact">
               {shows('contactPerson') ? <DetailField label="Contact person" value={supplier.contactPerson || '—'} /> : null}
               {shows('phone') && supplier.phone ? <ContactRow kind="phone" value={supplier.phone} /> : null}
               {shows('email') && supplier.email ? <ContactRow kind="email" value={supplier.email} /> : null}
-              {shows('street') && shows('city') ? <DetailField label="Address" value={address || '—'} /> : null}
-            </Card>
+              {shows('street') && shows('city') ? <DetailField label="Address" value={addressOf(supplier) || '—'} /> : null}
+            </Section>
 
-            <Subtitle>Terms</Subtitle>
-            <Card>
+            <Section title="Terms">
               {shows('paymentTerms') ? <DetailField label="Payment terms" value={supplier.paymentTerms || '—'} /> : null}
-              {shows('taxId') ? <DetailField label="Tax ID" value={supplier.taxId || '—'} /> : null}
+              {shows('taxId') ? <DetailField label="GSTIN" value={supplier.taxId || '—'} /> : null}
               {shows('vatNumber') ? <DetailField label="PAN" value={supplier.vatNumber || '—'} /> : null}
               {shows('rating') && supplier.rating != null ? <DetailField label="Rating" value={`${supplier.rating} / 5`} /> : null}
-              {shows('categories') && supplier.categories?.length ? (
-                <DetailField label="Categories" value={supplier.categories.join(', ')} />
-              ) : null}
-            </Card>
+              {shows('categories') && supplier.categories?.length ? <DetailField label="Supply categories" value={supplier.categories.join(', ')} /> : null}
+            </Section>
 
-            <MoneyCard partyType="SUPPLIER" partyId={id} partyName={supplier.supplierName} />
-            {canBill ? <Button label="New bill" icon="add" variant="secondary" onPress={() => router.push(`/supplier-bills/new?supplierId=${id}` as Href)} /> : null}
-            {canOrder ? <Button label="New purchase order" icon="document-text-outline" variant="secondary" onPress={() => router.push(`/purchase-orders/new?supplierId=${id}` as Href)} /> : null}
-            {canEditSupplier ? <Button label="Edit supplier" icon="create-outline" variant="ghost" onPress={() => router.push(`/suppliers/edit?id=${id}` as Href)} /> : null}
-          </ScrollView>
+            <CompanyFieldValues own={company.own} stored={supplier.customFields} />
+            <MoneyCard partyType="SUPPLIER" partyId={supplier.id} partyName={supplier.supplierName} />
+          </>
         )}
-      </Screen>
+      </RecordPage>
     </PermissionGate>
   );
 }

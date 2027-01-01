@@ -1,107 +1,129 @@
-import { RefreshControl, ScrollView } from 'react-native';
-import { Link, router, useLocalSearchParams, type Href } from 'expo-router';
-import { PermissionGate } from '@/components/PermissionGate';
-import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { ErrorState } from '@/components/ErrorState';
+import { useState } from 'react';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { DetailField } from '@/components/DetailField';
-import { PdfDownloadButton } from '@/components/PdfDownloadButton';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Section } from '@/components/kit/Parts';
+import { RecordPage } from '@/components/kit/RecordPage';
+import { StepSheet } from '@/components/kit/StepSheet';
+import { PermissionGate } from '@/components/PermissionGate';
+import { SectionHeader } from '@/components/SectionHeader';
 import { ServerTotalsCard } from '@/components/ServerTotals';
-import { StatusBadge } from '@/components/StatusBadge';
-import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
-import { recordPaymentRoute, useCanRecordPayment } from '@/hooks/use-record-payment';
-import { isPayable } from '@/lib/payment-form';
-import { billSupplierName, billToPay, useSupplierBill } from '@/hooks/use-supplier-bills';
+import { Muted } from '@/components/ui';
+import { useActionContext, useActions } from '@/hooks/use-actions';
+import { useSupplierBillPayments } from '@/hooks/use-payments';
+import { recordPaymentRoute } from '@/hooks/use-record-payment';
+import { useStep } from '@/hooks/use-step';
+import { billSupplierName, readSupplierBill, supplierBillKeys, useRefreshSupplierBills, useSupplierBill, voidSupplierBill, type SupplierBill } from '@/hooks/use-supplier-bills';
+import { isOverdue } from '@/lib/documents/supplier-bill-form';
 import { formatDate, formatMoney } from '@/lib/format';
+import type { OfferedAction } from '@/lib/kit/actions';
+import { SUPPLIER_BILL_ACTIONS, voidHint, type SupplierBillAction } from '@/lib/kit/actions/supplier-bill';
+import { companyToday } from '@/lib/kit/clock';
+import { documentStatus } from '@/lib/kit/document-status';
+import { paperOf } from '@/lib/kit/hand-over';
+import { rereadRecord } from '@/lib/kit/reread';
+import { hasPermission } from '@/lib/permissions';
+import { methodLabel } from '@/lib/pos/till';
+import { useAuthStore } from '@/store/authStore';
 
-/** A supplier bill: what it charges, what is still owed, its lines and PDF (mobile 2.4, Q3). */
+const totalsOf = ({ totalValue, taxableValue = 0, totalCgst = 0, totalSgst = 0, totalIgst = 0, totalCess = 0 }: SupplierBill) => ({ totalValue, taxableValue, totalCgst, totalSgst, totalIgst, totalCess });
+/** The accounts that its lines are charged to, each once. */
+const accountsOf = ({ items = [] }: SupplierBill) => [...new Set(items.flatMap(({ account }) => (account ? [`${account.code} ${account.name}`] : [])))];
+
+/** A supplier bill: what it charges, what is still owed, its lines and its PDF. It is paid, or voided while nothing was paid. */
 export default function SupplierBillScreen() {
-  const params = useLocalSearchParams<{ id: string | string[] }>();
-  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+  const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const user = useAuthStore((s) => s.user);
+  const queryClient = useQueryClient();
   const query = useSupplierBill(id);
   const bill = query.data;
-  // Mobile 2.3's payment screen, for what is still owed on this bill.
-  const canPay = useCanRecordPayment('supplier');
-  const money = (v: number | undefined) => formatMoney(v ?? 0, bill?.currency);
-  const overdue = !!bill?.dueDate && bill.status !== 'PAID' && bill.status !== 'VOID' && new Date(bill.dueDate).getTime() < Date.now();
+  const refreshBills = useRefreshSupplierBills();
+  const step = useStep<SupplierBill>({ record: bill, reread: () => rereadRecord(queryClient, supplierBillKeys.detail(id), () => readSupplierBill(id)), onChanged: refreshBills });
+  const can = useActions(SUPPLIER_BILL_ACTIONS, bill);
+  const now = useActionContext();
+  const seesPayments = now.sees('supplier-payments');
+  const paymentsQuery = useSupplierBillPayments(id, seesPayments);
+  const payments = paymentsQuery.data ?? [];
+  const [voiding, setVoiding] = useState<OfferedAction<SupplierBill>['step'] | null>(null);
+
+  function onAction({ id: action, step: rules }: OfferedAction<SupplierBill, SupplierBillAction>, { id: billId }: SupplierBill) {
+    if (action === 'pay') return router.push(recordPaymentRoute('supplier', billId) as unknown as Href);
+    step.clear();
+    setVoiding(rules ?? null);
+  }
 
   return (
     <PermissionGate permission="shop:read">
-      <Screen>
-        {query.isLoading ? (
-          <DetailSkeleton />
-        ) : query.isError || !bill ? (
-          <ErrorState message="Could not load this bill." onRetry={() => query.refetch()} />
-        ) : (
-          <ScrollView refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}>
-            <Title>{bill.billNumber}</Title>
-            <StatusBadge status={bill.status} />
-            <Card>
-              <DetailField label="Bill date" value={formatDate(bill.billDate)} />
-              <DetailField label={overdue ? 'Due date (overdue)' : 'Due date'} value={formatDate(bill.dueDate)} />
-              {bill.supplierInvoiceNumber ? <DetailField label="Supplier's invoice" value={`${bill.supplierInvoiceNumber}${bill.supplierInvoiceDate ? ` · ${formatDate(bill.supplierInvoiceDate)}` : ''}`} /> : null}
-              {bill.reverseCharge ? <DetailField label="Reverse charge" value="You pay the GST" /> : null}
-            </Card>
+      <RecordPage
+        query={query}
+        about="this supplier bill"
+        head={(one) => ({ title: one.billNumber, statuses: [documentStatus('supplier-bill', one.status)], who: billSupplierName(one), amount: formatMoney(one.totalValue, one.currency) })}
+        actions={can}
+        onAction={onAction}
+        step={step}
+        instead={bill ? voidHint(bill, now) : null}
+        onPull={seesPayments ? () => paymentsQuery.refetch() : undefined}
+        handOver={({ id: documentId, billNumber: number, status, updatedAt }) => ({ paper: paperOf('supplier-bill', { id: documentId, number, status, version: updatedAt ?? status }, (permission) => hasPermission(user, permission)) })}
+      >
+        {(one) => {
+          const money = (value: number) => formatMoney(value, one.currency);
+          const accounts = accountsOf(one);
+          return (
+            <>
+              <Section>
+                <DetailField label="Bill date" value={formatDate(one.billDate)} />
+                {one.dueDate ? <DetailField label={isOverdue(one, companyToday()) ? 'Due date (overdue)' : 'Due date'} value={formatDate(one.dueDate)} /> : null}
+                {one.supplierInvoiceNumber ? <DetailField label="Supplier’s invoice" value={[one.supplierInvoiceNumber, one.supplierInvoiceDate ? formatDate(one.supplierInvoiceDate) : null].filter(Boolean).join(' · ')} /> : null}
+                {one.reverseCharge ? <DetailField label="Reverse charge" value="You pay the GST" /> : null}
+                {one.remarks ? <DetailField label="Remarks" value={one.remarks} /> : null}
+              </Section>
 
-            <Subtitle>Amounts</Subtitle>
-            <Card>
-              <DetailField label="Total" value={money(bill.totalValue)} />
-              {bill.tdsAmount ? <DetailField label="TDS deducted" value={money(bill.tdsAmount)} /> : null}
-              <DetailField label="Paid" value={money(bill.paidValue)} />
-              {bill.debitedValue ? <DetailField label="Returns set against it" value={money(bill.debitedValue)} /> : null}
-              <DetailField label="Still to pay" value={money(billToPay(bill))} />
-            </Card>
+              <Section title="Amounts">
+                <DetailField label="Total" value={money(one.totalValue)} />
+                {one.tdsAmount ? <DetailField label="TDS deducted" value={money(one.tdsAmount)} /> : null}
+                <DetailField label="Paid" value={money(one.paidValue)} />
+                {one.debitedValue ? <DetailField label="Returns set against it" value={money(one.debitedValue)} /> : null}
+                <DetailField label="Still to pay" value={money(one.toPay)} />
+              </Section>
 
-            {canPay && isPayable(bill.status, billToPay(bill)) ? (
-              <Button
-                label="Pay this bill"
-                icon="cash-outline"
-                onPress={() => router.push(recordPaymentRoute('supplier', bill.id) as never)}
-              />
-            ) : null}
+              {one.items?.length ? <ServerTotalsCard currency={one.currency} lines={one.items.map((line) => ({ ...line, description: line.description ?? line.product?.productCode ?? null }))} totals={totalsOf(one)} /> : null}
+              {accounts.length > 0 ? <Muted>{`Charged to ${accounts.join(', ')}`}</Muted> : null}
 
-            {bill.items?.length ? (
-              <>
-                <Subtitle>Lines</Subtitle>
-                <ServerTotalsCard
-                  currency={bill.currency}
-                  lines={bill.items.map((line) => ({ ...line, description: line.description ?? line.product?.productCode ?? null }))}
-                  totals={{
-                    totalValue: bill.totalValue,
-                    taxableValue: bill.taxableValue ?? 0,
-                    totalCgst: bill.totalCgst ?? 0,
-                    totalSgst: bill.totalSgst ?? 0,
-                    totalIgst: bill.totalIgst ?? 0,
-                    totalCess: bill.totalCess ?? 0,
-                  }}
+              {payments.length > 0 ? <SectionHeader title="Payments" count={payments.length} icon="cash-outline" /> : null}
+              {payments.map(({ id: paymentId, number, amount, date, method, reference, reversedAt }) => (
+                <OpenCard
+                  key={paymentId}
+                  title={`${number} · ${money(amount)}`}
+                  about={[formatDate(date), method ? methodLabel(method) : null, reference].filter(Boolean).join(' · ')}
+                  statuses={reversedAt ? [documentStatus('supplier-payment', 'REVERSED')] : []}
+                  hint="Opens the payment"
+                  onPress={() => router.push(`/supplier-payments/${paymentId}` as Href)}
                 />
-                {bill.items.some((l) => l.account) ? (
-                  <Muted>{`Charged to ${[...new Set(bill.items.map((l) => (l.account ? `${l.account.code} ${l.account.name}` : null)).filter(Boolean))].join(', ')}`}</Muted>
-                ) : null}
-              </>
-            ) : null}
+              ))}
+              {paymentsQuery.isError && !paymentsQuery.data ? <Muted>Could not load its payments. Pull down to try again.</Muted> : null}
 
-            {bill.supplier ? (
-              <>
-                <Subtitle>Supplier</Subtitle>
-                <Link href={`/suppliers/${bill.supplier.id}` as Href} asChild>
-                  <ListRow title={billSupplierName(bill)} subtitle={bill.purchaseOrder?.oneTimeSupplierName ? 'One-time supplier' : (bill.supplier.supplierCode ?? '')} />
-                </Link>
-              </>
-            ) : null}
-            {bill.goodsReceipt ? (
-              <>
-                <Subtitle>Goods receipt</Subtitle>
-                <Link href={`/goods-receipts/${bill.goodsReceipt.id}` as Href} asChild>
-                  <ListRow title={bill.goodsReceipt.grNumber} subtitle="The goods this bill is for" />
-                </Link>
-              </>
-            ) : null}
-            {bill.remarks ? <Muted>{bill.remarks}</Muted> : null}
-
-            <PdfDownloadButton url={`/documents/supplier-bill/${bill.id}/pdf`} filename={`${bill.billNumber}.pdf`} label="Share as PDF" />
-          </ScrollView>
-        )}
-      </Screen>
+              {one.supplier ? (
+                <OpenCard title={billSupplierName(one)} about={one.purchaseOrder?.oneTimeSupplierName ? 'One-time supplier' : (one.supplier.supplierCode ?? 'Supplier')} hint="Opens the supplier" onPress={() => router.push(`/suppliers/${one.supplier?.id}` as Href)} />
+              ) : null}
+              {one.goodsReceipt ? <OpenCard title={one.goodsReceipt.grNumber} about="The goods receipt it is for" hint="Opens the goods receipt" onPress={() => router.push(`/goods-receipts/${one.goodsReceipt?.id}` as Href)} /> : null}
+            </>
+          );
+        }}
+      </RecordPage>
+      {bill && voiding ? (
+        <StepSheet
+          title={`Void ${bill.billNumber}?`}
+          text="It stays in the list, marked void, and the books are corrected today. The supplier’s invoice number is free again, so the bill can be entered anew."
+          warning={bill.goodsReceipt ? 'The goods stay in stock. Their receipt can be billed again.' : undefined}
+          reason={{ hint: 'It is written on the bill.' }}
+          isDanger
+          confirmLabel="Void the bill"
+          step={step}
+          onConfirm={(reason) => step.take(bill, { id: 'void', rules: voiding, send: (headers) => voidSupplierBill(bill.id, reason, headers) })}
+          onClose={() => setVoiding(null)}
+        />
+      ) : null}
     </PermissionGate>
   );
 }

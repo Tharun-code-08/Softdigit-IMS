@@ -1,22 +1,20 @@
-import { appliesTo } from '@/lib/kit/actions';
-import { PURCHASE_ORDER_ACTIONS, type PurchaseOrderAction } from '@/lib/kit/actions/purchase-order';
-
-/**
- * Which steps on a purchase order to offer, for a page that still draws its buttons by hand, and what emailing it came to. The
- * rules stand in lib/kit/actions/purchase-order. Tested in purchase-order-actions.test.ts.
- */
-export function purchaseOrderActions(status: string, may: { create: boolean; approve: boolean }) {
-  const can = (id: PurchaseOrderAction) => appliesTo(PURCHASE_ORDER_ACTIONS, id, { id: '', poNumber: '', status, lifecycleStatus: status });
-  return {
-    confirm: can('confirm') && may.create && may.approve,
-    cancel: can('cancel') && may.create,
-    email: can('email') && (may.create || may.approve),
-  };
-}
+/** What "Save & Send" and the email of a purchase order come to. Tested in purchase-order-actions.test.ts. */
 
 /** The server may hold the email to send it a little later: say so instead of "emailed". */
 export function emailedWords(reply: { sent?: boolean; queued?: boolean; to?: string } | null | undefined): string {
   const to = reply?.to ? ` to ${reply.to}` : '';
   if (reply?.queued && !reply.sent) return `Email queued${to}. It goes in a little while.`;
   return `Purchase order emailed${to}`;
+}
+
+/** The page opens right after the save. Who comes to it later looks at the order, and does not send it. */
+const OPENS_WITHIN_MS = 15_000;
+const waiting = new Map<string, number>();
+/** The order that "Save & Send" has just made: its page confirms and emails it when it opens. Only in memory, so that no link can ask for it. */
+export const sendOnOpening = (id: string, now = Date.now()): void => void waiting.set(id, now);
+/** Answers true once. */
+export function takeSending(id: string, now = Date.now()): boolean {
+  const since = waiting.get(id);
+  waiting.delete(id);
+  return since !== undefined && now - since < OPENS_WITHIN_MS;
 }

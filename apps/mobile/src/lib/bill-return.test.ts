@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { restoredValues } from './kit/form-values';
 import {
+  billReturnProblems,
   canOfferHandBack,
   creditRows,
+  emptyBillReturn,
   emptyEntry,
   handBackProblem,
   isCashMethod,
+  isEmptyBillReturn,
   mayReturnWithoutBill,
   NOTHING_CHOSEN,
   returnableStatus,
@@ -44,36 +48,43 @@ describe('what can come back on a bill', () => {
   });
 
   it('sends the line and quantity, and no price the person did not lower', () => {
-    expect(returnItems([line()], { '1': typed('2') }, new Set()).items).toEqual([{ productId: 'p1', billLineNo: 1, quantity: 2, condition: 'SELLABLE' }]);
-    expect(returnItems([line()], { '1': typed('2', '100') }, new Set()).items?.[0]).not.toHaveProperty('unitPrice');
-    expect(returnItems([line()], { '1': typed('1', '90.50') }, new Set()).items?.[0]).toMatchObject({ unitPrice: 90.5 });
+    expect(returnItems([line()], { '1': typed('2') }, new Set())).toEqual([{ productId: 'p1', billLineNo: 1, quantity: 2, condition: 'SELLABLE' }]);
+    expect(returnItems([line()], { '1': typed('2', '100') }, new Set())?.[0]).not.toHaveProperty('unitPrice');
+    expect(returnItems([line()], { '1': typed('1', '90.50') }, new Set())?.[0]).toMatchObject({ unitPrice: 90.5 });
   });
 
   it('refuses more than was billed, in price or in quantity', () => {
-    expect(returnItems([line()], { '1': typed('1', '101') }, new Set()).problem).toMatch(/at most 100.00/);
-    expect(returnItems([line()], { '1': typed('5') }, new Set()).problem).toMatch(/only 4/);
-    expect(returnItems([line()], { '1': typed('abc') }, new Set()).problem).toMatch(/as a number/);
+    const wrong = (entry: ReturnType<typeof typed>) => billReturnProblems([line()], { '1': entry }, new Set());
+    expect(wrong(typed('1', '101'))).toEqual({ 'entries.1.price': expect.stringMatching(/At most 100.00/) });
+    expect(wrong(typed('5'))).toEqual({ 'entries.1.quantity': expect.stringMatching(/Only 4/) });
+    expect(Object.keys(wrong(typed('abc', 'x')))).toEqual(['entries.1.quantity', 'entries.1.price']);
+    expect(returnItems([line()], { '1': typed('5') }, new Set())).toBeNull();
   });
 
   it('keeps the two lines of one product apart, and leaves out the untouched', () => {
     const lines = [line(), line({ billLineNo: 2, netUnitPrice: 80 })];
-    expect(returnItems(lines, { '2': typed('1') }, new Set()).items).toEqual([{ productId: 'p1', billLineNo: 2, quantity: 1, condition: 'SELLABLE' }]);
-    expect(returnItems(lines, { '1': typed('0') }, new Set()).problem).toBe(NOTHING_CHOSEN);
-    expect(returnItems(lines, {}, new Set()).problem).toBe(NOTHING_CHOSEN);
+    expect(returnItems(lines, { '2': typed('1') }, new Set())).toEqual([{ productId: 'p1', billLineNo: 2, quantity: 1, condition: 'SELLABLE' }]);
+    for (const entries of [{ '1': typed('0') }, {}]) expect([billReturnProblems(lines, entries, new Set()), returnItems(lines, entries, new Set())]).toEqual([{ entries: NOTHING_CHOSEN }, null]);
   });
 
   it('leaves out what was typed on a line that has since had everything returned', () => {
     const lines = [line({ remaining: 0 }), line({ billLineNo: 2 })];
-    expect(returnItems(lines, { '1': typed('2'), '2': typed('1') }, new Set()).items).toEqual([{ productId: 'p1', billLineNo: 2, quantity: 1, condition: 'SELLABLE' }]);
-    expect(returnItems(lines, { '1': typed('2') }, new Set()).problem).toBe(NOTHING_CHOSEN);
+    expect(returnItems(lines, { '1': typed('2'), '2': typed('1') }, new Set())).toEqual([{ productId: 'p1', billLineNo: 2, quantity: 1, condition: 'SELLABLE' }]);
+    expect(billReturnProblems(lines, { '1': typed('2') }, new Set())).toEqual({ entries: NOTHING_CHOSEN });
   });
 
   it('asks for a serial per unit of a serial-numbered product, and nothing of a service', () => {
-    expect(returnItems([line()], { '1': typed('2') }, new Set(['p1'])).problem).toMatch(/serial/);
+    expect(billReturnProblems([line()], { '1': typed('2') }, new Set(['p1']))).toEqual({ 'entries.1.serials': expect.stringMatching(/serial/) });
     const withSerials = { ...typed('2'), serials: ['S1', 'S2'] };
-    expect(returnItems([line()], { '1': withSerials }, new Set(['p1'])).items?.[0]?.serialNumbers).toEqual(['S1', 'S2']);
-    const service = returnItems([line({ isService: true })], { '1': typed('1') }, new Set(['p1'])).items?.[0];
+    expect(returnItems([line()], { '1': withSerials }, new Set(['p1']))?.[0]?.serialNumbers).toEqual(['S1', 'S2']);
+    const service = returnItems([line({ isService: true })], { '1': typed('1') }, new Set(['p1']))?.[0];
     expect(service).toEqual({ productId: 'p1', billLineNo: 1, quantity: 1 });
+  });
+
+  it('comes back from what an older version of the app kept, and is worth keeping once a quantity is typed', () => {
+    const kept = { entries: { '1': typed('2') }, reason: 'Broken' };
+    expect(restoredValues(emptyBillReturn(), kept)).toEqual(kept);
+    expect([isEmptyBillReturn(emptyBillReturn()), isEmptyBillReturn({ entries: { '1': typed('', '90') }, reason: ' ' }), isEmptyBillReturn(kept)]).toEqual([true, true, false]);
   });
 });
 

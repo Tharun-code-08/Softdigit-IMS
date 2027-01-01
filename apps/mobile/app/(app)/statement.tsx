@@ -1,129 +1,116 @@
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
-import { Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
-import { ErrorState } from '@/components/ErrorState';
-import { PdfDownloadButton } from '@/components/PdfDownloadButton';
+import { StyleSheet, Text } from 'react-native';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { DetailField } from '@/components/DetailField';
+import { HandOver } from '@/components/kit/HandOver';
+import { HeadedList } from '@/components/kit/HeadedList';
+import { OpenCard } from '@/components/kit/OpenCard';
+import { Section, Words } from '@/components/kit/Parts';
 import { PeriodPicker } from '@/components/PeriodPicker';
 import { ShopChips } from '@/components/ShopChips';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
-import { useAuthStore } from '@/store/authStore';
+import { Button, Muted, Screen } from '@/components/ui';
+import { useActionContext } from '@/hooks/use-actions';
+import { useOpenPayment } from '@/hooks/use-open-payment';
+import { usePaper } from '@/hooks/use-paper';
 import { useAccountingAccess, useFiscalYearStart, useMoney, useStatement } from '@/hooks/use-party-money';
-import { balanceText, kindLabel, statementFileName, statementPdfUrl, statementShop, type PartyType } from '@/lib/party-money';
-import { getApiErrorMessage } from '@/lib/api-error';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useWholeList } from '@/hooks/use-whole-list';
 import { formatDate } from '@/lib/format';
+import { balanceText, entryRoute, kindLabel, paymentIn, statementFileName, statementPdfUrl, statementShop, type PartyType, type StatementEntry } from '@/lib/party-money';
 import type { DateRange } from '@/lib/periods';
-import { colors, spacing, typography } from '@/theme';
+import { homeShop } from '@/lib/working-shop';
+import { useAuthStore } from '@/store/authStore';
+import { colors, typography } from '@/theme';
+
+/** An entry, with its place in the statement: one record can stand there twice, such as a bill and the TDS of it. */
+type Row = StatementEntry & { at: number };
 
 /**
- * A customer's or supplier's statement (mobile roadmap 2.2, N1): opening balance, every entry with
- * its running balance, and the closing balance, for a period. "Share as PDF" opens the phone's
- * share sheet (approved choice 3) with the website's statement template. A supplier's statement is
- * for one shop, which is asked for when the person is not tied to one.
+ * A customer's or supplier's statement: opening balance, every entry with its running balance, and the closing balance, for a period.
+ * An entry opens its record. A supplier's statement is for one shop: the one the person works in, or another one of theirs.
  */
 export default function StatementScreen() {
   const params = useLocalSearchParams<{ type?: string; id?: string; name?: string }>();
   const type: PartyType = params.type === 'SUPPLIER' ? 'SUPPLIER' : 'CUSTOMER';
   const id = params.id ?? '';
   const name = params.name ?? (type === 'CUSTOMER' ? 'Customer' : 'Supplier');
+  const user = useAuthStore((s) => s.user);
   const fyStart = useFiscalYearStart();
   const access = useAccountingAccess();
+  const now = useActionContext();
   const money = useMoney();
   const [range, setRange] = useState<DateRange | null>(null);
-  const ownShopId = useAuthStore((s) => s.user?.shopId);
   const [picked, setPicked] = useState('');
-  const shop = statementShop(type, ownShopId, picked);
-  const shopList = useShops();
-  const shops = (shopList.data ?? []).filter((s) => s.isActive);
-  useSoleShop(shops, picked, setPicked);
-  const query = useStatement(type, id, range, { id: shop.shopId, ready: shop.ready });
-  const pdfUrl = range ? statementPdfUrl(type, id, range) : null;
+  const [isHandingOver, setHandingOver] = useState(false);
+  const { shops, shopId } = useShopScope();
+  const shop = statementShop(type, picked || shopId, homeShop(user, shops));
+  const query = useStatement(type, id, range, { id: shop.shopId, ready: shop.isReady });
+  const { data: statement } = query;
+  const side = type === 'CUSTOMER' ? 'customer' : 'supplier';
+  const payment = useOpenPayment(side);
+  const opensPayments = now.sees(side === 'customer' ? 'payments' : 'supplier-payments');
+
+  const list = useWholeList<Row>(query, (statement?.entries ?? []).map((entry, at) => ({ ...entry, at })), ({ at }) => String(at));
+  const url = range && statement && access.statementPdf && shop.hasPdf ? statementPdfUrl(type, id, range) : null;
+  const paper = range && url ? { url, filename: statementFileName(name, range), version: String(query.dataUpdatedAt) } : null;
+  const pdf = usePaper(paper);
+
+  function renderEntry(entry: Row) {
+    const { type: kind, reference, date, description, debit, credit, balance } = entry;
+    const label = kindLabel(kind);
+    const title = `${label} · ${reference}`;
+    const about = [formatDate(date), description && description !== label ? description : null].filter(Boolean).join(' · ');
+    const amounts = [debit ? `Debit ${money(debit)}` : null, credit ? `Credit ${money(credit)}` : null, `Balance ${money(balance)}`].filter(Boolean).join(' · ');
+    const route = entryRoute(type, entry);
+    const paymentId = opensPayments ? paymentIn(entry) : null;
+    if (!route && !paymentId) {
+      return (
+        <Section>
+          <Words tone="strong">{title}</Words>
+          <Words tone="muted">{about}</Words>
+          <Words>{amounts}</Words>
+        </Section>
+      );
+    }
+    return (
+      <OpenCard title={title} about={paymentId !== null && payment.opening === paymentId ? 'Opening…' : about} hint="Opens the record" onPress={() => (route ? router.push(route as Href) : void payment.open(paymentId ?? ''))}>
+        <Words>{amounts}</Words>
+      </OpenCard>
+    );
+  }
 
   return (
     <Screen style={styles.screen}>
-      <FlatList
-        data={query.data?.entries ?? []}
-        keyExtractor={(item, index) => `${item.reference}-${index}`}
-        contentContainerStyle={styles.content}
-        ListHeaderComponent={
-          <View style={styles.header}>
+      <HeadedList
+        list={shop.isReady ? list : { ...list, view: 'empty' }}
+        about="the statement"
+        readAgain={['statement', type, id]}
+        empty={shop.isReady ? { icon: 'document-text-outline', message: 'Nothing in this period.' } : { icon: 'storefront-outline', message: shops.length > 0 ? 'Choose the shop this statement is for.' : 'No shop to show this statement for.' }}
+        renderItem={renderEntry}
+        head={
+          <>
             <Text style={styles.title} accessibilityRole="header">{name}</Text>
-            <PeriodPicker kinds={['this-month', 'last-month', 'this-fy', 'custom']} initial="this-fy" fyStartMonth={fyStart} onChange={(r) => setRange(r)} />
-            {shop.mustPick && shops.length > 1 ? <ShopChips shops={shops} value={picked} onChange={setPicked} /> : null}
-            {shop.mustPick && !picked && shops.length > 1 ? <Muted>Choose the shop this statement is for.</Muted> : null}
-            {shop.mustPick && shops.length === 0 ? (
-              shopList.isPending ? (
-                <ActivityIndicator color={colors.primary} />
-              ) : shopList.isError ? (
-                <ErrorState message={getApiErrorMessage(shopList.error, 'Could not load your shops.')} onRetry={() => void shopList.refetch()} />
-              ) : (
-                <Muted>No shop to show this statement for.</Muted>
-              )
-            ) : null}
+            <PeriodPicker kinds={['this-month', 'last-month', 'this-fy', 'custom']} initial="this-fy" fyStartMonth={fyStart} onChange={(next) => setRange(next)} />
+            {shop.asks && shops.length > 1 ? <ShopChips shops={shops} value={shop.shopId ?? ''} onChange={setPicked} /> : null}
             {range ? <Muted>{`${formatDate(range.from)} – ${formatDate(range.to)}`}</Muted> : null}
-            {query.data ? (
-              <Card style={styles.card}>
-                <Row label="Opening balance" value={money(query.data.openingBalance)} />
-                <Row label="Closing balance" value={money(Math.abs(query.data.closingBalance))} strong />
-                <Muted style={styles.balanceText}>{balanceText(type, query.data.closingBalance)}</Muted>
-              </Card>
+            {statement ? (
+              <Section>
+                <DetailField label="Opening balance" value={money(statement.openingBalance)} />
+                <DetailField label="Closing balance" value={money(Math.abs(statement.closingBalance))} />
+                <Words tone="muted">{balanceText(type, statement.closingBalance)}</Words>
+              </Section>
             ) : null}
-            {access.statementPdf && shop.pdf && pdfUrl && query.data ? <PdfDownloadButton url={pdfUrl} filename={statementFileName(name, range!)} label="Share as PDF" /> : null}
-            {query.data?.entries.length ? <Subtitle>Entries</Subtitle> : null}
-          </View>
+            {paper ? <Button label="Send or print" icon="share-outline" variant="secondary" onPress={() => setHandingOver(true)} /> : null}
+            {statement && access.statementPdf && !shop.hasPdf ? <Muted>It can be shared or printed for your home shop only.</Muted> : null}
+          </>
         }
-        ListEmptyComponent={
-          query.isFetching && !query.data ? (
-            <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
-          ) : query.isError ? (
-            <ErrorState message={getApiErrorMessage(query.error, 'Could not load the statement.')} onRetry={() => query.refetch()} />
-          ) : query.data ? (
-            <EmptyState icon="document-text-outline" message="Nothing in this period." />
-          ) : undefined
-        }
-        renderItem={({ item }) => (
-          <Card style={styles.entry}>
-            <View style={styles.entryHead}>
-              <Text style={styles.entryTitle}>{`${kindLabel(item.type)} · ${item.reference}`}</Text>
-              <Text style={styles.entryBalance}>{money(item.balance)}</Text>
-            </View>
-            <Muted style={styles.small}>{[formatDate(item.date), item.description && item.description !== kindLabel(item.type) ? item.description : null].filter(Boolean).join(' · ')}</Muted>
-            <View style={styles.entryAmounts}>
-              {item.debit ? <Muted style={styles.small}>{`Debit ${money(item.debit)}`}</Muted> : null}
-              {item.credit ? <Muted style={styles.small}>{`Credit ${money(item.credit)}`}</Muted> : null}
-            </View>
-          </Card>
-        )}
       />
+      {isHandingOver && paper ? <HandOver title={`Statement of ${name}`} to={{ paper }} pdf={pdf} onClose={() => setHandingOver(false)} /> : null}
     </Screen>
-  );
-}
-
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
-  return (
-    <View style={styles.row}>
-      <Muted style={styles.rowLabel}>{label}</Muted>
-      <Text style={[styles.rowValue, strong && styles.strong]}>{value}</Text>
-    </View>
   );
 }
 
 const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
-  content: { gap: spacing.sm, paddingBottom: spacing.xl },
-  header: { gap: spacing.md },
   title: { fontSize: typography.size.xl, fontWeight: '700', color: colors.text },
-  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
-  card: { gap: spacing.xs },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
-  rowLabel: { fontSize: typography.size.sm },
-  rowValue: { fontSize: typography.size.base, color: colors.text },
-  strong: { fontWeight: '700', fontSize: typography.size.lg },
-  balanceText: { textAlign: 'right', fontSize: typography.size.sm },
-  entry: { gap: 2 },
-  entryHead: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
-  entryTitle: { flex: 1, fontSize: typography.size.base, fontWeight: '600', color: colors.text },
-  entryBalance: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },
-  entryAmounts: { flexDirection: 'row', gap: spacing.md },
-  small: { fontSize: typography.size.xs },
 });

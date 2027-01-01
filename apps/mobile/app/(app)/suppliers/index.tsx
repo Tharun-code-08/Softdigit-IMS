@@ -1,74 +1,51 @@
-import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, router, Stack, type Href } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
-import { SearchBar } from '@/components/SearchBar';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { ListFooterLoader } from '@/components/ListFooterLoader';
-import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
+import { Screen } from '@/components/ui';
+import { useListAddress } from '@/hooks/use-list-address';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useSupplierList } from '@/hooks/use-suppliers';
 import { hasPermission } from '@/lib/permissions';
+import { NOT_IN_USE } from '@/lib/supplier-form';
 import { useAuthStore } from '@/store/authStore';
-import { useSuppliersInfinite } from '@/hooks/use-master-data';
-import { colors } from '@/theme';
 
+/** Procurement › Suppliers, and Accounting › Parties. */
 export default function SuppliersScreen() {
-  const canCreate = hasPermission(useAuthStore((st) => st.user), 'supplier:write');
-  const [search, setSearch] = useState('');
-  const query = useSuppliersInfinite(search);
-  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
+  const user = useAuthStore((s) => s.user);
+  const isReadOnly = useReadOnlyPlan();
+  const canCreate = !isReadOnly && hasPermission(user, 'supplier:write');
+  const findsNumbers = useServerCan('document-search');
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
+  const list = useSupplierList({ search: asked.search });
 
   return (
     <PermissionGate permission="supplier:read">
-      {/* Mobile 3.3: add a supplier. */}
-      <Stack.Screen
-        options={{ headerRight: canCreate ? () => <Button label="New supplier" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/suppliers/edit' as Href)} /> : undefined }}
-      />
       <Screen style={styles.screen}>
-        <SearchBar placeholder="Search supplier name or code…" onSearch={setSearch} />
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message="Could not load suppliers." onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={items}
-            keyExtractor={(item) => item.id}
-            refreshControl={
-              <RefreshControl
-                refreshing={query.isRefetching && !query.isFetchingNextPage}
-                onRefresh={() => void query.refetch()}
-              />
-            }
-            onEndReached={() => {
-              if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
-            }}
-            onEndReachedThreshold={0.5}
-            ListFooterComponent={<ListFooterLoader loading={query.isFetchingNextPage} />}
-            ListEmptyComponent={
-              <EmptyState
-                icon="business-outline"
-                message={search.trim() ? 'No suppliers match your search.' : 'No suppliers yet.'}
-              />
-            }
-            renderItem={({ item }) => (
-              <Link href={`/suppliers/${item.id}` as Href} asChild>
-                <ListRow
-                  title={item.supplierName}
-                  subtitle={[item.supplierCode, item.contactPerson, item.city].filter(Boolean).join(' · ')}
-                  left={<Ionicons name="business-outline" size={26} color={colors.primary} />}
-                  right={item.isActive ? undefined : <Badge label="INACTIVE" tone="danger" />}
-                />
-              </Link>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the suppliers"
+          part={JSON.stringify(asked)}
+          search={{ value: asked.search, placeholder: findsNumbers ? 'Search by name, code or phone' : 'Search by name or code', onSearch: (search) => change({ search }) }}
+          empty={{ icon: 'business-outline', title: 'No suppliers yet', message: 'Add whoever you buy from, to order from them and to record their bills.' }}
+          add={canCreate ? { label: 'New supplier', onPress: () => router.push('/suppliers/edit' as Href) } : null}
+          isFiltered={isFiltered}
+          onShowAll={showAll}
+          renderItem={({ id, supplierName, supplierCode, contactPerson, city, isActive }) => (
+            <OpenCard
+              title={supplierName}
+              about={[supplierCode, contactPerson, city].filter(Boolean).join(' · ')}
+              statuses={isActive ? [] : [NOT_IN_USE]}
+              hint="Opens the supplier"
+              onPress={() => router.push(`/suppliers/${id}` as Href)}
+            />
+          )}
+        />
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

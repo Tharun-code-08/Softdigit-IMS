@@ -1,76 +1,53 @@
-import { useMemo, useState } from 'react';
-import { FlatList, RefreshControl, StyleSheet } from 'react-native';
-import { Link, router, Stack, type Href } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet } from 'react-native';
+import { router, type Href } from 'expo-router';
+import { ListPage } from '@/components/kit/ListPage';
+import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
-import { SearchBar } from '@/components/SearchBar';
-import { ListSkeleton } from '@/components/ListSkeleton';
-import { ErrorState } from '@/components/ErrorState';
-import { ListFooterLoader } from '@/components/ListFooterLoader';
-import { Badge, Button, EmptyState, ListRow, Screen } from '@/components/ui';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
-import { useCustomersInfinite } from '@/hooks/use-master-data';
+import { Screen } from '@/components/ui';
+import { useCustomerList } from '@/hooks/use-customers';
+import { useListAddress } from '@/hooks/use-list-address';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { colors } from '@/theme';
+import { useServerCan } from '@/hooks/use-server-can';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { hasPermission } from '@/lib/permissions';
+import { NOT_IN_USE } from '@/lib/supplier-form';
+import { useAuthStore } from '@/store/authStore';
 
+/** Sales › Customers, and Accounting › Parties. */
 export default function CustomersScreen() {
-  const [search, setSearch] = useState('');
-  const query = useCustomersInfinite(search);
-  const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
-  const readOnly = useReadOnlyPlan();
-  const canCreate = hasPermission(useAuthStore((s) => s.user), 'shop:write') && !readOnly;
+  const user = useAuthStore((s) => s.user);
+  const isReadOnly = useReadOnlyPlan();
+  const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
+  const findsNumbers = useServerCan('document-search');
+  const { shops, listShopId } = useShopScope();
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
+  const list = useCustomerList({ shopId: listShopId, search: asked.search });
 
   return (
     <PermissionGate permission="shop:read">
-      {/* Mobile 3.2: add a customer. */}
-      <Stack.Screen
-        options={{ headerRight: canCreate ? () => <Button label="New customer" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/customers/edit' as Href)} /> : undefined }}
-      />
       <Screen style={styles.screen}>
-        <SearchBar placeholder="Search customer name or code…" onSearch={setSearch} />
-        {query.isLoading ? (
-          <ListSkeleton />
-        ) : query.isError ? (
-          <ErrorState message="Could not load customers." onRetry={() => query.refetch()} />
-        ) : (
-          <FlatList
-            data={items}
-            keyExtractor={(item) => item.id}
-            refreshControl={
-              <RefreshControl
-                refreshing={query.isRefetching && !query.isFetchingNextPage}
-                onRefresh={() => void query.refetch()}
-              />
-            }
-            onEndReached={() => {
-              if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
-            }}
-            onEndReachedThreshold={0.5}
-            ListFooterComponent={<ListFooterLoader loading={query.isFetchingNextPage} />}
-            ListEmptyComponent={
-              <EmptyState
-                icon="people-outline"
-                message={search.trim() ? 'No customers match your search.' : 'No customers yet.'}
-              />
-            }
-            renderItem={({ item }) => (
-              <Link href={`/customers/${item.id}` as Href} asChild>
-                <ListRow
-                  title={item.customerName}
-                  subtitle={[item.customerCode, item.phone, item.city].filter(Boolean).join(' · ')}
-                  left={<Ionicons name="person-outline" size={26} color={colors.primary} />}
-                  right={item.isActive ? undefined : <Badge label="INACTIVE" tone="danger" />}
-                />
-              </Link>
-            )}
-          />
-        )}
+        <ListPage
+          list={list}
+          about="the customers"
+          part={JSON.stringify(asked)}
+          search={{ value: asked.search, placeholder: findsNumbers ? 'Search by name, code or mobile' : 'Search by name or code', onSearch: (search) => change({ search }) }}
+          empty={{ icon: 'people-outline', title: 'No customers yet', message: 'Add whoever you sell to by name, to take their orders and to bill them.' }}
+          add={canCreate ? { label: 'New customer', onPress: () => router.push('/customers/edit' as Href) } : null}
+          isFiltered={isFiltered}
+          onShowAll={showAll}
+          renderItem={({ id, customerName, customerCode, phone, city, shop, isActive }) => (
+            <OpenCard
+              title={customerName}
+              about={[customerCode, phone, city, shops.length > 1 ? shop?.shopName : null].filter(Boolean).join(' · ')}
+              statuses={isActive ? [] : [NOT_IN_USE]}
+              hint="Opens the customer"
+              onPress={() => router.push(`/customers/${id}` as Href)}
+            />
+          )}
+        />
       </Screen>
     </PermissionGate>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { paddingBottom: 0 },
-});
+const styles = StyleSheet.create({ screen: { paddingBottom: 0 } });

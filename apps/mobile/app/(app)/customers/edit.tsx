@@ -1,87 +1,42 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { CustomerFields } from '@/components/forms/CustomerFields';
+import { EditFooter } from '@/components/kit/EditFooter';
+import { FormPage } from '@/components/kit/FormPage';
 import { SaveFooter } from '@/components/SaveFooter';
-import { ShopChips } from '@/components/ShopChips';
-import { showToast } from '@/components/Toast';
-import { Button, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
-import { useCustomer } from '@/hooks/use-master-data';
-import { postCustomer, useUpdateCustomer, type SavedCustomer } from '@/hooks/use-save-customer';
-import { useFieldErrors } from '@/hooks/use-field-errors';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { customerBody, duplicateCustomerId, EMPTY_CUSTOMER, type CustomerForm } from '@/lib/customer-form';
-import { restoredValues } from '@/lib/kit/form-values';
-import { isOnline } from '@/lib/network';
-import { customerKeys } from '@/lib/query-keys';
+import { Button, EmptyState, Screen } from '@/components/ui';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { readCustomer, useCustomer, useRefreshCustomers, type Customer } from '@/hooks/use-customers';
+import { useEditForm } from '@/hooks/use-edit-form';
+import { patchCustomer, postCustomer, type SavedCustomer } from '@/hooks/use-save-customer';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useSoleShop } from '@/hooks/use-shops';
+import { asSent } from '@/lib/as-sent';
+import { companyProblems, ownBody } from '@/lib/company-fields';
+import { customerBody, customerEntry, customerPatch, customerProblems, CUSTOMER_ALIKE, CUSTOMER_LABELS, duplicateCustomerId, emptyCustomer, type CustomerEntry } from '@/lib/customer-form';
+import { bothChangedText, type Opened } from '@/lib/kit/edit-rules';
+import { knownFields } from '@/lib/kit/form-values';
+import { rereadRecord } from '@/lib/kit/reread';
+import { STEP_OFFLINE } from '@/lib/kit/step-rules';
+import { useIsOnline } from '@/lib/network';
+import { answersOf, sameAnswers, touchedAnswers } from '@/lib/own-answers';
 import { hasPermission } from '@/lib/permissions';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
+import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
+import { customerKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing } from '@/theme';
 
-/** Add a customer, or change one (mobile 3.2, R4). Credit limits stay on the website (they need a credit controller). */
+const OWN = { names: { customFields: 'own' }, groups: ['own'] } as const;
+
+/** Add a customer, or change one. */
 export default function EditCustomerScreen() {
   const user = useAuthStore((s) => s.user);
   // Without `id`, what was typed of them elsewhere comes along (components/QuickParty).
-  const params = useLocalSearchParams<{ id?: string; shopId?: string } & Partial<CustomerForm>>();
-  const id = params.id || undefined;
-  const existing = useCustomer(id ?? '');
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [shopId, setShopId] = useState(defaultShopId(user) || (params.shopId ?? ''));
-  useSoleShop(id ? [] : shops, shopId, setShopId);
-  const [form, setForm] = useState<CustomerForm>(() => (id ? EMPTY_CUSTOMER : restoredValues(EMPTY_CUSTOMER, params)));
-  const [loaded, setLoaded] = useState(!id);
-  const queryClient = useQueryClient();
-  const update = useUpdateCustomer();
-  const wrong = useFieldErrors();
-  /** The customer a refused add turned out to be. */
-  const twin = useRef<{ id: string; message: string } | null>(null);
-
-  const create = useSaveOnce<Record<string, string | null>, SavedCustomer>({
-    // A change needs no key: sending it again changes nothing more.
-    form: id ? null : 'customer-new',
-    quiet: true,
-    send: async (body, key) => {
-      try {
-        return await postCustomer(body, key);
-      } catch (error) {
-        wrong.show(error);
-        const found = duplicateCustomerId(error);
-        twin.current = found ? { id: found, message: getApiErrorMessage(error) } : null;
-        throw error;
-      }
-    },
-    onSaved: (saved, screenOpen) => {
-      void queryClient.invalidateQueries({ queryKey: customerKeys.all });
-      showToast(saved.via === 'send' ? `${saved.result.customerName} added` : 'Customer added');
-      if (screenOpen()) router.replace(`/customers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
-  });
-  const locked = !id && create.locked;
-  const set = (patch: Partial<CustomerForm>) => {
-    create.clearRefusal();
-    setForm((f) => ({ ...f, ...patch }));
-    wrong.clear(patch);
-  };
-
-  // An add from an earlier visit that got no answer: the form shows what was sent.
-  useEffect(() => {
-    if (!create.unknown) return;
-    const sent = create.unknown.body;
-    setForm((f) => Object.fromEntries(Object.keys(f).map((field) => [field, sent[field] ?? ''])) as CustomerForm);
-    if (sent.shopId) setShopId(sent.shopId);
-  }, [create.unknown]);
-
-  useEffect(() => {
-    if (!id || loaded || !existing.data) return;
-    const c = existing.data;
-    setForm({ customerName: c.customerName, phone: c.phone ?? '', email: c.email ?? '', taxId: c.taxId ?? '', pan: c.pan ?? '', street: c.street ?? '', city: c.city ?? '', state: c.state ?? '', postalCode: c.postalCode ?? '' });
-    setLoaded(true);
-  }, [id, loaded, existing.data]);
-
+  const { id, ...given } = useLocalSearchParams<{ id?: string } & Partial<Record<keyof CustomerEntry, string>>>();
   if (!hasPermission(user, 'shop:write')) {
     return (
       <Screen>
@@ -89,84 +44,126 @@ export default function EditCustomerScreen() {
       </Screen>
     );
   }
+  return id ? <ChangeCustomer id={id} /> : <NewCustomer given={knownFields(emptyCustomer(''), given)} />;
+}
 
-  const checked = customerBody(form, Boolean(id));
+function NewCustomer({ given }: { given: Partial<CustomerEntry> }) {
+  const isOnline = useIsOnline();
+  const scope = useShopScope();
+  const company = useCompanyFields('customers');
+  const refreshCustomers = useRefreshCustomers();
+  /** Who a refused one turned out to be: they are there already. */
+  const [twin, setTwin] = useState<string | null>(null);
+  const hasGiven = Object.keys(given).length > 0;
 
-  function offerTwin(found: { id: string; message: string }) {
-    Alert.alert('Already a customer', found.message, [
-      { text: 'Stay here', style: 'cancel' },
-      { text: 'Open the customer', onPress: () => router.replace(`/customers/${found.id}` as Href) },
-    ]);
+  const form = useCreateForm<CustomerEntry, Record<string, unknown>, SavedCustomer>({
+    form: 'customer-new',
+    start: () => emptyCustomer(scope.shopId),
+    // The shop alone is not worth keeping.
+    isEmpty: ({ shopId: _shopId, own, isActive: _isActive, ...texts }) => Object.keys(own).length === 0 && !Object.values(texts).some((text) => text.trim()),
+    // An older draft would take the place of what comes along, and be written over by it.
+    keepsDraft: !hasGiven,
+    send: async (body, key) => {
+      setTwin(null);
+      try {
+        return await postCustomer(body, key);
+      } catch (error) {
+        setTwin(duplicateCustomerId(error));
+        throw error;
+      }
+    },
+    // An older version of the app kept only what was sent.
+    shownFrom: (request) => request as Partial<CustomerEntry>,
+    route: (id) => `/customers/${id}` as Href,
+    what: 'customer',
+    saved: (customer) => `${customer?.customerName ?? 'Customer'} added`,
+    onSaved: refreshCustomers,
+    company,
+    ...OWN,
+  });
+  useSoleShop(scope.shops, form.values.shopId, (only) => form.fillOver({ shopId: only }));
+
+  const isGiven = useRef(false);
+  const { isFresh, set } = form;
+  useEffect(() => {
+    if (!hasGiven || !isFresh || isGiven.current) return;
+    isGiven.current = true;
+    // Somebody has typed it, so it is not left without a question.
+    set(given);
+  }, [hasGiven, isFresh, set, given]);
+
+  function save() {
+    const { own, isActive: _isActive, shopId, ...values } = form.values;
+    const wrong = { ...customerProblems(form.values, { isNew: true }), ...companyProblems(company, 'customers', {}, { own }) };
+    const { body } = customerBody(values, false);
+    void form.submit({ ...body, shopId, ...ownBody(company.own, own) }, wrong);
   }
-
-  async function onSave() {
-    if (!checked.body) return;
-    if (!id) {
-      if (!shopId) return void Alert.alert('Choose the shop', 'Pick the shop this customer buys from.');
-      twin.current = null;
-      const end = await create.submit({ ...checked.body, shopId });
-      if (end.end === 'refused' && twin.current) offerTwin(twin.current);
-      return;
-    }
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Customers are saved only while connected.');
-    try {
-      const saved = await update.mutateAsync({ id, body: checked.body });
-      showToast('Customer saved');
-      router.replace(`/customers/${saved.id}` as Href);
-    } catch (error) {
-      wrong.show(error);
-      const found = duplicateCustomerId(error);
-      if (found) offerTwin({ id: found, message: getApiErrorMessage(error) });
-      else Alert.alert('Not saved', getApiErrorMessage(error));
-    }
-  }
-
-  const problem = checked.problem && form.customerName ? checked.problem : null;
 
   return (
-    <Screen
-      footer={
-        id ? (
-          <>
-            {problem ? <Muted style={styles.problem}>{problem}</Muted> : null}
-            <Button label="Save changes" onPress={() => void onSave()} loading={update.isPending} disabled={!!checked.problem || update.isPending || !loaded} />
-          </>
-        ) : (
-          <SaveFooter save={create} what="customer" label="Add customer" onSave={() => void onSave()} reason={problem} wrong disabled={!!checked.problem} onStartOver={() => setForm(EMPTY_CUSTOMER)} marked={Object.keys(EMPTY_CUSTOMER)} />
-        )
+    <FormPage
+      form={form}
+      foot={
+        <>
+          <SaveFooter {...form.foot} label="Add customer" onSave={save} reason={isOnline ? null : hasGiven ? STEP_OFFLINE : 'You’re offline. The customer is kept on this phone until you’re connected.'} />
+          {twin && form.save.refusal ? <Button label="Open the customer" icon="open-outline" variant="secondary" onPress={() => router.replace(`/customers/${twin}` as Href)} /> : null}
+        </>
       }
     >
-      <ScrollView keyboardShouldPersistTaps="handled">
-        {!id && shops.length > 1 ? (
-          <>
-            <Subtitle>Shop</Subtitle>
-            <ShopChips shops={shops} value={shopId} onChange={setShopId} disabled={isShopOnlyUser(user) || locked} />
-          </>
-        ) : null}
-        <Input editable={!locked} label="Name" error={wrong.fields.customerName} value={form.customerName} onChangeText={(customerName) => set({ customerName })} autoCapitalize="words" />
-        <Input editable={!locked} label="Phone" error={wrong.fields.phone} value={form.phone} onChangeText={(phone) => set({ phone })} keyboardType="phone-pad" />
-        <Input editable={!locked} label="Email" error={wrong.fields.email} value={form.email} onChangeText={(email) => set({ email })} keyboardType="email-address" autoCapitalize="none" />
-        <Subtitle>Tax</Subtitle>
-        <Input editable={!locked} label="GSTIN" error={wrong.fields.taxId} value={form.taxId} onChangeText={(taxId) => set({ taxId })} autoCapitalize="characters" maxLength={15} hint="For a registered business; it decides CGST + SGST or IGST" />
-        <Input editable={!locked} label="PAN" error={wrong.fields.pan} value={form.pan} onChangeText={(pan) => set({ pan })} autoCapitalize="characters" maxLength={10} />
-        <Subtitle>Address</Subtitle>
-        <Input editable={!locked} label="Street" error={wrong.fields.street} value={form.street} onChangeText={(street) => set({ street })} />
-        <View style={styles.row}>
-          <View style={styles.grow}>
-            <Input editable={!locked} label="City" error={wrong.fields.city} value={form.city} onChangeText={(city) => set({ city })} />
-          </View>
-          <View style={styles.grow}>
-            <Input editable={!locked} label="PIN code" error={wrong.fields.postalCode} value={form.postalCode} onChangeText={(postalCode) => set({ postalCode })} keyboardType="number-pad" maxLength={6} />
-          </View>
-        </View>
-        <Input editable={!locked} label="State" error={wrong.fields.state} value={form.state} onChangeText={(state) => set({ state })} hint="Without a GSTIN, the state decides where goods are supplied" />
-      </ScrollView>
-    </Screen>
+      <CustomerFields form={form} own={company.own} shops={scope.shops} />
+    </FormPage>
   );
 }
 
-const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: spacing.sm },
-  grow: { flex: 1 },
-  problem: { color: colors.danger },
-});
+function ChangeCustomer({ id }: { id: string }) {
+  const query = useCustomer(id);
+  if (query.data) return <ChangeForm customer={query.data} />;
+  return <Screen>{query.isError ? <ErrorState message="Could not load this customer." onRetry={() => void query.refetch()} /> : <DetailSkeleton />}</Screen>;
+}
+
+function ChangeForm({ customer }: { customer: Customer }) {
+  const { id } = customer;
+  const queryClient = useQueryClient();
+  const company = useCompanyFields('customers');
+  const refreshCustomers = useRefreshCustomers();
+  /** The own fields of the record as it was read last. */
+  const stored = useRef(customer.customFields);
+  const sent = useRef<CustomerEntry | null>(null);
+
+  const openedOf = (now: Customer): Opened<CustomerEntry> => ({ version: now.updatedAt ?? '', values: customerEntry(now, answersOf(company.own, now.customFields)) });
+  const form = useEditForm<CustomerEntry>({
+    form: `customer-edit:${id}`,
+    opened: openedOf(customer),
+    read: async () => {
+      const now = await rereadRecord(queryClient, customerKeys.detail(id), () => readCustomer(id));
+      if (!now) throw new Error('This customer is no longer there.');
+      stored.current = now.customFields;
+      const { version, values } = openedOf(now);
+      return { version, values: asSent(values, sent.current, CUSTOMER_ALIKE) };
+    },
+    send: async ({ typed, values, opened }) => {
+      sent.current = values;
+      await patchCustomer(id, { ...customerPatch(typed), ...ownBody(company.own, touchedAnswers(opened.values.own, values.own), stored.current ?? null) });
+    },
+    // The server does not compare versions of a customer.
+    askFirst: (clashes) => confirmAction({ title: 'Save over it?', message: `Somebody changed this customer while you were typing.${bothChangedText(clashes, CUSTOMER_LABELS)}`, confirmLabel: 'Save my changes', cancelLabel: 'Back' }),
+    what: 'customer',
+    saved: 'Customer saved',
+    onSaved: refreshCustomers,
+    route: `/customers/${id}` as Href,
+    labels: CUSTOMER_LABELS,
+    same: { own: sameAnswers },
+    company,
+    ...OWN,
+  });
+
+  function save() {
+    const { values, opened } = form;
+    void form.submit({ ...customerProblems(values, { isNew: false }), ...companyProblems(company, 'customers', {}, { own: touchedAnswers(opened.values.own, values.own), stored: customer.customFields ?? null }) });
+  }
+
+  return (
+    <FormPage form={form} foot={<EditFooter {...form.foot} label="Save changes" onSave={save} />}>
+      <CustomerFields form={form} own={company.own} stored={customer.customFields ?? null} isChange isWalkIn={customer.customerCode === WALK_IN_CUSTOMER_CODE} />
+    </FormPage>
+  );
+}

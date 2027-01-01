@@ -1,178 +1,40 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import type { Href } from 'expo-router';
+import { CustomerPicker } from '@/components/CustomerPicker';
+import { PickedParty } from '@/components/forms/PickedParty';
+import { MarkedGroup, TextField } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
+import { LineHeader } from '@/components/LineHeader';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
-import { SerialLineButton } from '@/components/SerialLineButton';
-import { useSerialsOn } from '@/hooks/use-serials';
-import { serialProblem } from '@/lib/serials';
-import { CustomerPicker } from '@/components/CustomerPicker';
-import { LineHeader } from '@/components/LineHeader';
 import { SaveFooter } from '@/components/SaveFooter';
+import { SerialLineButton } from '@/components/SerialLineButton';
+import { ChoiceChips, ShopChips } from '@/components/ShopChips';
+import { Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { postCustomerReturnDraft, useRefreshCustomerReturns, type CustomerReturn } from '@/hooks/use-customer-returns';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
-import { mayReturnWithoutBill, type ReturnPreview } from '@/lib/bill-return';
+import { useSerialsOn } from '@/hooks/use-serials';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useSoleShop } from '@/hooks/use-shops';
+import { useUndo } from '@/hooks/use-undo';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
-import { useCreateCustomerReturn, type CreateCustomerReturnPayload, type CustomerReturn, type ReturnCondition } from '@/hooks/use-customer-returns';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import type { Customer } from '@/hooks/use-master-data';
-import type { Product } from '@/hooks/use-products';
-import { useAuthStore } from '@/store/authStore';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
+import { mayReturnWithoutBill, RETURN_CONDITIONS, type CustomerReturnBody, type ReturnPreview } from '@/lib/bill-return';
+import { pickedCustomer } from '@/lib/customer-choice';
+import type { FieldErrors } from '@/lib/errors';
 import { formatCurrency } from '@/lib/format';
-import { localDateString } from '@/lib/local-date';
-import { parseQuantity } from '@/lib/quantity';
-import { colors, spacing, typography } from '@/theme';
-import { showToast } from '@/components/Toast';
+import { companyToday } from '@/lib/kit/clock';
+import { useIsOnline } from '@/lib/network';
+import { addReturned, backAgain, emptyNoBill, isEmptyNoBill, noBillBody, noBillProblems, RETURNED_LINE_MARKS, withReturning, type NoBillForm, type ReturnedLine } from '@/lib/return-without-bill';
+import { useAuthStore } from '@/store/authStore';
+import { colors, spacing } from '@/theme';
 
-type Line = {
-  productId: string;
-  label: string;
-  uom: string;
-  quantity: string;
-  unitPrice: string;
-  condition: ReturnCondition;
-  /** Mobile 3.4: the serials coming back (a serial-numbered product). */
-  serialised?: boolean;
-  serials?: string[];
-};
-
-type Shown = { shopId: string; customer: Customer | null; reason: string; lines: Line[] };
-
-const CONDITIONS: { key: ReturnCondition; label: string }[] = [
-  { key: 'SELLABLE', label: 'Back to stock' },
-  { key: 'DAMAGED', label: 'Damaged' },
-];
+/** A field keeps this much room, times the size of the text: with large text they stand below each other. */
+const FIELD_WIDTH = 110;
 
 /** Goods coming back with no bill to name: an owner or a manager only. No GST is reversed, and the prices are typed. */
 export default function ReturnWithoutBillScreen() {
   const user = useAuthStore((s) => s.user);
-  const lockedShopId = defaultShopId(user);
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [shopId, setShopId] = useState(lockedShopId);
-  const [customer, setCustomer] = useState<Customer | null>(null);
-  const [reason, setReason] = useState('');
-  const [lines, setLines] = useState<Line[]>([]);
-  const create = useCreateCustomerReturn();
-  const serialsOn = useSerialsOn();
-  const queryClient = useQueryClient();
-  const save = useSaveOnce<{ request: CreateCustomerReturnPayload; shown: Shown }, CustomerReturn>({
-    form: 'customer-return-new',
-    send: (body, key) => create.mutateAsync({ key, payload: body.request }),
-    onSaved: (saved, screenOpen) => {
-      // Found by asking: the lists have not heard of it yet.
-      if (saved.via === 'check') void queryClient.invalidateQueries();
-      showToast('Return saved as draft');
-      if (screenOpen()) router.replace(`/returns/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
-  });
-  const locked = save.locked;
-  useSoleShop(shops, shopId, setShopId);
-
-  // A save from an earlier visit that got no answer: the form shows what was sent.
-  useEffect(() => {
-    if (!save.unknown) return;
-    const sent = save.unknown.body.shown;
-    setShopId(sent.shopId);
-    setCustomer(sent.customer);
-    setReason(sent.reason);
-    setLines(sent.lines);
-    // Once for each held save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save.unknown?.firstSentAt]);
-
-  const update = (productId: string, patch: Partial<Line>) =>
-    setLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
-
-  function addProduct(product: Product) {
-    setLines((prev) =>
-      prev.some((l) => l.productId === product.id)
-        ? prev.map((l) =>
-            l.productId === product.id ? { ...l, quantity: String((parseQuantity(l.quantity) || 0) + 1) } : l,
-          )
-        : [
-            ...prev,
-            {
-              productId: product.id,
-              label: `${product.productCode} — ${product.description}`,
-              uom: product.uom,
-              quantity: '1',
-              unitPrice: String(product.sellingPrice ?? 0),
-              condition: 'SELLABLE',
-              serialised: serialsOn && Boolean(product.isSerialised),
-              serials: [],
-            },
-          ],
-    );
-  }
-
-  const priced = lines.length > 0 && lines.every((l) => parseQuantity(l.quantity) > 0 && l.unitPrice.trim() !== '' && Number(l.unitPrice) >= 0);
-  const request: CreateCustomerReturnPayload | null =
-    shopId && customer && priced
-      ? {
-          customerId: customer.id,
-          shopId,
-          returnDate: localDateString(),
-          reason: reason.trim() || undefined,
-          items: lines.map((l) => ({
-            productId: l.productId,
-            quantity: parseQuantity(l.quantity),
-            unitPrice: Number(l.unitPrice),
-            uom: l.uom,
-            condition: l.condition,
-            ...(l.serialised ? { serialNumbers: l.serials ?? [] } : {}),
-          })),
-        }
-      : null;
-  // The server's own total; serial numbers don't change it and are checked on saving.
-  const preview = useDocumentPreview<ReturnPreview>('/returns/customer/preview', request);
-  const current = request !== null && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
-
-  function onSave() {
-    if (!shopId) {
-      Alert.alert('Shop required', 'Choose the shop receiving the return.');
-      return;
-    }
-    if (!customer) {
-      Alert.alert('Customer required', 'Search for the customer and select them.');
-      return;
-    }
-    if (lines.length === 0) {
-      Alert.alert('Lines required', 'Add at least one returned product.');
-      return;
-    }
-    const badQty = lines.find((l) => !(parseQuantity(l.quantity) > 0));
-    if (badQty) {
-      Alert.alert('Check quantity', `${badQty.label}: enter a quantity greater than 0.`);
-      return;
-    }
-    const badPrice = lines.find((l) => !Number.isFinite(Number(l.unitPrice)) || Number(l.unitPrice) < 0 || l.unitPrice.trim() === '');
-    if (badPrice) {
-      Alert.alert('Check price', `${badPrice.label}: enter the unit price being refunded.`);
-      return;
-    }
-    const serialIssue = lines.map((l) => (l.serialised ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean);
-    if (serialIssue) {
-      Alert.alert('Serial numbers', serialIssue);
-      return;
-    }
-    if (!request) return;
-    void save.submit({
-      request,
-      shown: { shopId, customer, reason, lines },
-    });
-  }
-
-  const startOver = () => {
-    setCustomer(null);
-    setReason('');
-    setLines([]);
-  };
-
   if (!mayReturnWithoutBill(user)) {
     return (
       <Screen>
@@ -180,131 +42,129 @@ export default function ReturnWithoutBillScreen() {
       </Screen>
     );
   }
+  return <PermissionGate permission="shop:write"><NoBillReturn /></PermissionGate>;
+}
 
+function NoBillReturn() {
+  const isOnline = useIsOnline();
+  const serialsOn = useSerialsOn();
+  const scope = useShopScope();
+  const refreshReturns = useRefreshCustomerReturns();
+
+  const form = useCreateForm<NoBillForm, CustomerReturnBody, CustomerReturn>({
+    form: 'customer-return-new',
+    start: () => emptyNoBill(scope.shopId),
+    isEmpty: isEmptyNoBill,
+    send: postCustomerReturnDraft,
+    route: (id) => `/returns/${id}` as Href,
+    what: 'return',
+    saved: (one) => `${one?.returnNumber ? `Return ${one.returnNumber}` : 'Return'} saved as a draft. Post it to give the credit.`,
+    onSaved: refreshReturns,
+    names: { items: 'lines', customerId: 'customer' },
+    lines: { lines: RETURNED_LINE_MARKS },
+  });
+  const { shopId, customer, lines } = form.values;
+  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
+
+  // The server's own total. Serial numbers that are still missing do not change it.
+  const body = noBillBody(form.values, companyToday());
+  const preview = useDocumentPreview<ReturnPreview>('/returns/customer/preview', body);
+  const isCurrent = body !== null && preview.isOfNow && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
+  const refusal = body === null || !preview.isOfNow ? null : preview.isError ? getApiErrorMessage(preview.error) : isCurrent ? (preview.data?.refusal ?? null) : null;
+
+  const offerUndo = useUndo(!form.locked);
+  const change = (productId: string, more: Partial<ReturnedLine>) => form.set((now) => ({ lines: now.lines.map((line) => (line.productId === productId ? { ...line, ...more } : line)) }));
+  function remove(line: ReturnedLine, at: number) {
+    form.set((now) => ({ lines: now.lines.filter(({ productId }) => productId !== line.productId) }));
+    offerUndo('Line removed', () => form.set((now) => ({ lines: backAgain(now.lines, line, at) })));
+  }
+
+  function save() {
+    const wrong = noBillProblems(form.values);
+    // What is missing is marked in the form, all of it at once.
+    if (Object.keys(wrong).length > 0) return form.mark(wrong);
+    if (body && isCurrent) void form.submit(body);
+  }
+
+  function waitsFor(): string | null {
+    if (!isOnline) return 'You’re offline. What you typed is kept on this phone until you’re connected.';
+    // The button shows what is missing.
+    if (!body) return null;
+    return refusal ?? (isCurrent ? null : 'Working out the credit…');
+  }
+
+  const marks = form.lineErrors('lines');
   return (
-    <PermissionGate permission="shop:write">
-      <Screen
-        footer={
-          <SaveFooter
-            save={save}
-            what="return"
-            label="Save draft"
-            onSave={onSave}
-            onStartOver={startOver}
-            reason={preview.isError ? getApiErrorMessage(preview.error) : current ? (preview.data?.refusal ?? null) : null}
-            wrong
-          />
-        }
-      >
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-
+    <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} label="Save draft" onSave={save} reason={waitsFor()} wrong={refusal !== null} />}>
+      {scope.shops.length > 1 || form.field('shopId').error ? (
+        <MarkedGroup error={form.field('shopId').error}>
           <Subtitle>Shop</Subtitle>
-          <ShopChips shops={shops} value={shopId} onChange={setShopId} disabled={isShopOnlyUser(user) || locked} />
+          {/* The goods come back to the shop of the customer. */}
+          <ShopChips shops={scope.shops} value={shopId} onChange={form.field('shopId').onChange} disabled={form.locked || Boolean(customer?.shopId)} />
+        </MarkedGroup>
+      ) : null}
 
-          <Subtitle>Customer</Subtitle>
-          {customer ? (
-            <Card>
-              <Text style={styles.name}>{customer.customerName}</Text>
-              <Muted>{[customer.customerCode, customer.phone].filter(Boolean).join(' · ')}</Muted>
-              {locked ? null : <Button label="Change customer" variant="secondary" size="sm" onPress={() => setCustomer(null)} />}
-            </Card>
-          ) : locked ? null : (
-            <CustomerPicker onPick={setCustomer} />
-          )}
+      <MarkedGroup error={form.field('customer').error}>
+        <Subtitle>Customer</Subtitle>
+        {customer ? (
+          <PickedParty name={customer.customerName} detail={[customer.customerCode, customer.shopName].filter(Boolean).join(' · ')} changeLabel="Change customer" onChange={form.locked ? undefined : () => form.set({ customer: null })} />
+        ) : form.locked ? null : <CustomerPicker adds={{ shopId }} onPick={(picked) => form.set(withReturning(pickedCustomer(picked)))} />}
+      </MarkedGroup>
 
-          <Input placeholder="Reason for return (optional)" value={reason} editable={!locked} onChangeText={setReason} />
+      <TextField label="Reason for return (optional)" {...form.field('reason')} maxLength={300} />
 
-          <Subtitle>{`Returned items (${lines.length})`}</Subtitle>
-          {lines.map((line) => (
-            <Card key={line.productId}>
-              <LineHeader
-                title={line.label}
-                onRemove={locked ? undefined : () => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
-              />
-              <View style={styles.row}>
-                <View style={styles.field}>
-                  <Input
-                    label={`Quantity (${line.uom})`}
-                    keyboardType="decimal-pad"
-                    value={line.quantity}
-                    editable={!locked}
-                    onChangeText={(quantity) => update(line.productId, { quantity })}
-                    accessibilityLabel={`Quantity for ${line.label}`}
-                  />
-                </View>
-                <View style={styles.field}>
-                  <Input
-                    label="Unit price"
-                    keyboardType="decimal-pad"
-                    value={line.unitPrice}
-                    editable={!locked}
-                    onChangeText={(unitPrice) => update(line.productId, { unitPrice })}
-                    accessibilityLabel={`Unit price for ${line.label}`}
-                  />
-                </View>
-              </View>
-              {line.serialised ? (
-                <SerialLineButton
-                  label={line.label}
-                  quantity={line.quantity}
-                  mode="in"
-                  productId={line.productId}
-                  shopId={shopId || undefined}
-                  value={line.serials ?? []}
-                  disabled={locked}
-                  onChange={(serials) => update(line.productId, { serials })}
-                />
-              ) : null}
-              <View style={styles.conditions} accessibilityRole="radiogroup">
-                {CONDITIONS.map((c) => {
-                  const selected = line.condition === c.key;
-                  return (
-                    <Pressable
-                      key={c.key}
-                      onPress={() => !locked && update(line.productId, { condition: c.key })}
-                      style={[styles.chip, selected && styles.chipSelected]}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                    >
-                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </Card>
-          ))}
-          {current && preview.data && !preview.data.refusal ? (
-            <Muted style={styles.total}>{`Credit: ${formatCurrency(preview.data.totalValue)} (no GST is reversed)`}</Muted>
-          ) : null}
+      <MarkedGroup error={form.field('lines').error}>
+        <Subtitle>{`Returned items (${lines.length})`}</Subtitle>
+        {lines.map((line, index) => (
+          <ReturnedLineCard key={line.productId} line={line} wrong={marks(index)} shopId={shopId || undefined} disabled={form.locked} onChange={(more) => change(line.productId, more)} onRemove={form.locked ? undefined : () => remove(line, index)} />
+        ))}
+      </MarkedGroup>
+      {body && preview.data && !preview.data.refusal ? <Muted style={[styles.total, !isCurrent && styles.old]}>{`Credit: ${formatCurrency(preview.data.totalValue)} (no GST is reversed)`}</Muted> : null}
 
-          {locked ? null : (
-            <>
-              <Subtitle>Add product</Subtitle>
-              <ProductPicker shopId={shopId || undefined} onPick={addProduct} />
-            </>
-          )}
-        </ScrollView>
-      </Screen>
-    </PermissionGate>
+      {form.locked ? null : (
+        <>
+          <Subtitle>Add product</Subtitle>
+          <ProductPicker shopId={shopId || undefined} onPick={(product) => form.set((now) => ({ lines: addReturned(now.lines, product, serialsOn) }))} />
+        </>
+      )}
+    </FormPage>
+  );
+}
+
+/** One product that comes back: how many, for how much, and in what state. */
+function ReturnedLineCard({ line: { productId, label, uom, quantity, unitPrice, condition, serialised, serials = [] }, wrong, shopId, disabled, onChange, onRemove }: {
+  line: ReturnedLine;
+  wrong: FieldErrors;
+  shopId: string | undefined;
+  disabled: boolean;
+  onChange: (more: Partial<ReturnedLine>) => void;
+  onRemove?: () => void;
+}) {
+  const basis = { flexBasis: FIELD_WIDTH * useWindowDimensions().fontScale };
+  return (
+    <Card>
+      <LineHeader title={label} onRemove={onRemove} />
+      <View style={styles.row}>
+        <View style={[styles.field, basis]}>
+          <TextField label={`Quantity (${uom})`} value={quantity} onChange={(text) => onChange({ quantity: text })} error={wrong.quantity} keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Quantity for ${label}`} />
+        </View>
+        <View style={[styles.field, basis]}>
+          <TextField label="Unit price" value={unitPrice} onChange={(text) => onChange({ unitPrice: text })} error={wrong.unitPrice} keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Unit price for ${label}`} />
+        </View>
+      </View>
+      {serialised ? (
+        <MarkedGroup error={wrong.serialNumbers}>
+          <SerialLineButton label={label} quantity={quantity} mode="in" productId={productId} shopId={shopId} value={serials} disabled={disabled} onChange={(next) => onChange({ serials: next })} />
+        </MarkedGroup>
+      ) : null}
+      <ChoiceChips options={RETURN_CONDITIONS} value={condition} disabled={disabled} onChange={(next) => onChange({ condition: next })} />
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  name: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  row: { flexDirection: 'row', gap: spacing.md },
-  field: { flex: 1 },
-  conditions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
-  chip: {
-    minHeight: 44,
-    paddingHorizontal: spacing.base,
-    justifyContent: 'center',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  chipSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  chipText: { fontSize: typography.size.base, color: colors.text },
-  chipTextSelected: { color: colors.primary, fontWeight: typography.weight.semibold as '600' },
-  total: { marginBottom: spacing.md, textAlign: 'right' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md },
+  field: { flexGrow: 1, flexShrink: 1 },
+  total: { marginBottom: spacing.md, textAlign: 'right', color: colors.text },
+  old: { opacity: 0.6 },
 });

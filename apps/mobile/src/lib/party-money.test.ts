@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { balanceText, creditState, documentRoute, kindLabel, lateness, statementFileName, statementPdfUrl, statementShop, statementUrl, toPartyFinance, toStatement } from './party-money';
+import { balanceText, creditState, documentRoute, entryRoute, kindLabel, lateness, paymentIn, statementFileName, statementPdfUrl, statementShop, statementUrl, toPartyFinance, toStatement } from './party-money';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 const range = { from: '2026-04-01', to: '2026-11-29' };
@@ -42,12 +42,21 @@ describe('Customer and supplier money on the phone (mobile 2.2, N1)', () => {
     expect(statementFileName('Asha Stores & Co.', range)).toBe('Statement-Asha-Stores-Co-2026-11-29.pdf');
   });
 
-  it('asks a supplier statement for its shop, and offers its PDF only for the person’s own', () => {
+  it('asks a supplier statement for its shop, and offers its PDF only for the home shop', () => {
     expect(statementUrl('SUPPLIER', ID, range, ID)).toBe(`/statements/suppliers/${ID}?date_from=2026-04-01&date_to=2026-11-29&shop_id=${ID}`);
-    expect(statementShop('SUPPLIER', null, '')).toEqual({ mustPick: true, shopId: undefined, ready: false, pdf: false });
-    expect(statementShop('SUPPLIER', null, ID)).toMatchObject({ shopId: ID, ready: true, pdf: false });
-    expect(statementShop('SUPPLIER', ID, '')).toMatchObject({ mustPick: false, ready: true, pdf: true });
-    expect(statementShop('CUSTOMER', null, '')).toMatchObject({ mustPick: false, ready: true, pdf: true });
+    expect(statementShop('SUPPLIER', '', '')).toEqual({ asks: true, shopId: undefined, isReady: false, hasPdf: false });
+    expect(statementShop('SUPPLIER', ID, 'home')).toMatchObject({ shopId: ID, isReady: true, hasPdf: false });
+    expect(statementShop('SUPPLIER', ID, ID)).toMatchObject({ shopId: ID, isReady: true, hasPdf: true });
+    expect(statementShop('CUSTOMER', ID, '')).toEqual({ asks: false, shopId: undefined, isReady: true, hasPdf: true });
+  });
+
+  it('opens the records of a statement that it knows the page of', () => {
+    expect([entryRoute('CUSTOMER', { type: 'INVOICE', sourceId: ID }), entryRoute('CUSTOMER', { type: 'CREDIT_NOTE', sourceId: ID })]).toEqual([`/invoices/${ID}`, `/credit-notes/${ID}`]);
+    expect([entryRoute('SUPPLIER', { type: 'BILL', sourceId: ID }), entryRoute('SUPPLIER', { type: 'RETURN', sourceId: ID })]).toEqual([`/supplier-bills/${ID}`, `/supplier-returns/${ID}`]);
+    // Money handed back names the refund, and a payment can be one of two things.
+    for (const type of ['REFUND', 'PAYMENT', 'TDS', 'OPENING_BALANCE']) expect(entryRoute('CUSTOMER', { type, sourceId: ID })).toBeNull();
+    expect([entryRoute('CUSTOMER', { type: 'INVOICE' }), entryRoute('CUSTOMER', { type: 'INVOICE', sourceId: '../x' })]).toEqual([null, null]);
+    expect([paymentIn({ type: 'PAYMENT', sourceId: ID }), paymentIn({ type: 'PAYMENT' }), paymentIn({ type: 'INVOICE', sourceId: ID })]).toEqual([ID, null, null]);
   });
 
   it('reads the statement numbers as numbers and the balance in words', () => {

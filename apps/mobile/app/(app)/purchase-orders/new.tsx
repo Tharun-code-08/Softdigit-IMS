@@ -1,169 +1,93 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
-import { DateField } from '@/components/DateField';
-import { EarlierSavePanel } from '@/components/EarlierSavePanel';
-import { FormSection } from '@/components/FormSection';
-import { PoLinesEditor } from '@/components/PoLinesEditor';
-import { SelectField } from '@/components/SelectField';
-import { ChoiceChips } from '@/components/ShopChips';
-import { SupplierPicker } from '@/components/SupplierPicker';
+import { useEffect, useRef } from 'react';
+import { useLocalSearchParams, type Href } from 'expo-router';
+import { confirmAction } from '@/components/ConfirmSheet';
+import { PurchaseOrderFields } from '@/components/forms/PurchaseOrderFields';
+import { WebsiteOnly } from '@/components/forms/WebsiteOnly';
+import { FormPage } from '@/components/kit/FormPage';
+import { SaveFooter } from '@/components/SaveFooter';
 import { showToast } from '@/components/Toast';
-import { RefusalText } from '@/components/RefusalText';
-import { UnknownSavePanel } from '@/components/UnknownSavePanel';
-import { Button, Card, EmptyState, Input, Muted, Screen } from '@/components/ui';
-import { useFormDraft } from '@/hooks/use-form-draft';
-import { useSupplier } from '@/hooks/use-master-data';
-import { useConfirmPO, useCreatePO, useSendPO, type PurchaseOrder, type PurchaseOrderBody } from '@/hooks/use-purchase-orders';
-import { emailedWords } from '@/lib/purchase-order-actions';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import { useShops } from '@/hooks/use-shops';
+import { Button, EmptyState, Screen } from '@/components/ui';
+import { useCompanyFields } from '@/hooks/use-company-fields';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { postPurchaseOrder, useRefreshPurchaseOrders, type PurchaseOrder } from '@/hooks/use-purchase-orders';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
+import { useSupplier } from '@/hooks/use-suppliers';
 import { usePricesIncludeTax } from '@/hooks/use-tax-pricing';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { draftKey } from '@/lib/form-draft';
-import { localDateString } from '@/lib/local-date';
+import { companyProblems, ownBody, websiteOnly } from '@/lib/company-fields';
+import { companyToday } from '@/lib/kit/clock';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
-import {
-  DEFAULT_PAYMENT_TERMS,
-  DEPARTMENT_OPTIONS,
-  FOB_OPTIONS,
-  PAYMENT_TERMS,
-  PO_TYPES,
-  poDateProblem,
-  purchaseOrderBody,
-  purchaseOrderProblem,
-  restorePoDraft,
-  SHIP_VIA_OPTIONS,
-  SHIPPING_TERMS_OPTIONS,
-  type PoFormValues,
-  type PoType,
-} from '@/lib/po-form';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
+import { emptyPurchaseOrder, isEmptyPurchaseOrder, PO_LINE_MARKS, PO_NAMES, purchaseOrderBody, purchaseOrderProblems, quantityPlaces, restorePoDraft, sendProblems, type PoEntry } from '@/lib/po-form';
+import { isGuestHouse } from '@/lib/pos/till';
+import { sendOnOpening } from '@/lib/purchase-order-actions';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing, typography } from '@/theme';
 
-/** `key` and `unconfirmed`: a draft an earlier version of the app kept, the second after a save got no answer. */
-type Draft = PoFormValues & { key?: string; unconfirmed?: boolean };
-
-const freshDraft = (shopId: string, requisitioner: string, deliveryAddress: string): Draft => ({
-  shopId,
-  poDate: localDateString(),
-  poType: 'DIRECT',
-  supplier: null,
-  oneTime: { name: '', phone: '', email: '' },
-  deliveryAddress,
-  paymentTerms: DEFAULT_PAYMENT_TERMS,
-  requisitioner,
-  department: '',
-  shipVia: '',
-  fob: '',
-  shippingTerms: '',
-  useManualPoNumber: false,
-  poNumber: '',
-  remarks: '',
-  lines: [],
-});
-
-const optionList = (items: readonly string[]) => items.map((value) => ({ value, label: value }));
-/** Optional pickers get a way back to "nothing chosen", as the web's clearable selects do. */
-const withNone = (items: readonly { value: string; label: string }[]) => [{ value: '', label: 'None' }, ...items];
+type Body = Parameters<typeof postPurchaseOrder>[0];
 
 /**
- * New purchase order, laid out as on the web: Order Details & Delivery, Shipping, Remarks, then the Line Items with
- * their Stock, Order Qty, UOM, Rate and GST %, and the order's Subtotal (Excl. GST), GST / Tax and Gross Amount.
- * Saved once as a draft. The fields the printed order needs are stored the way the web stores them, so an order made
- * here reads the same there. (PO Priority is on the web form but is never saved there, so it is not here.)
+ * New purchase order, with the fields of the web. It is saved once as a draft. The fields that the printed order needs are stored
+ * the way the web stores them, so an order made here reads the same there. (PO Priority is on the web form and never saved there, so
+ * it is not here.) "Save & Send" also confirms it and emails it to the supplier: its page does that, so that what became of each step
+ * stands there.
  */
 export default function NewPurchaseOrderScreen() {
   const user = useAuthStore((s) => s.user);
   const params = useLocalSearchParams<{ supplierId?: string }>();
-  const online = useIsOnline();
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
+  const isOnline = useIsOnline();
+  const scope = useShopScope();
+  // Its address is where the goods go, and its contact stands on the printed order.
+  const plants = useShops().data ?? [];
   const pricesIncludeTax = usePricesIncludeTax();
-  const queryClient = useQueryClient();
-  const [draft, setDraft] = useState<Draft>(() => freshDraft(defaultShopId(user), user?.name ?? '', ''));
-  const lineSeq = useRef(0);
-  const create = useCreatePO();
-  const confirmPO = useConfirmPO();
-  const sendPO = useSendPO();
-  /** "Save & Send" was tapped here: the saved order is then confirmed and emailed. */
-  const sendAfter = useRef(false);
+  const company = useCompanyFields('purchase-orders');
+  const places = quantityPlaces(isGuestHouse(useMobileConfig({ passive: true }).data));
+  const refreshOrders = useRefreshPurchaseOrders();
+  const addressOf = (shopId: string) => plants.find(({ id }) => id === shopId)?.address?.trim() ?? '';
+  /** "Save & Send" was tapped, and not "Save as Draft". */
+  const isToSend = useRef(false);
 
-  const save = useSaveOnce<{ request: PurchaseOrderBody; shown: Draft }, PurchaseOrder>({
+  const form = useCreateForm<PoEntry, Body, PurchaseOrder>({
     form: 'purchase-order-new',
-    send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved, screenOpen) => {
-      const sendNow = sendAfter.current;
-      sendAfter.current = false;
-      // Found by asking: the lists have not heard of it yet.
-      if (saved.via === 'check') void queryClient.invalidateQueries();
-      await drafts.clear();
-      setDraft(emptied);
-      const id = saved.via === 'send' ? saved.result.id : saved.id;
-      const number = saved.via === 'send' ? saved.result.poNumber : 'The purchase order';
-      if (sendNow && saved.via === 'send') {
-        let confirmed = false;
-        try {
-          // Confirm the draft first, then email it with its PDF.
-          await confirmPO.mutateAsync(id);
-          confirmed = true;
-          showToast(`${number} confirmed. ${emailedWords(await sendPO.mutateAsync(id))}`);
-        } catch (error) {
-          Alert.alert(
-            'Saved, not sent',
-            `${number} is ${confirmed ? 'confirmed' : 'saved as a draft'}. ${getApiErrorMessage(error, confirmed ? 'It could not be emailed.' : 'It could not be confirmed and sent.')} Send it from the order.`,
-          );
-        }
-      } else {
-        showToast(sendNow ? `${number} is saved as a draft. Send it from the order.` : `${number} is saved as a draft`);
-      }
-      if (screenOpen()) router.replace(`/purchase-orders/${id}` as Href);
+    start: () => emptyPurchaseOrder({ shopId: scope.shopId, today: companyToday(), requisitioner: user?.name ?? '', address: addressOf(scope.shopId) }),
+    isEmpty: isEmptyPurchaseOrder,
+    restore: restorePoDraft,
+    send: postPurchaseOrder,
+    route: (id) => `/purchase-orders/${id}` as Href,
+    what: 'purchase order',
+    saved: (po) => `${po?.poNumber ?? 'The purchase order'} is saved as a draft`,
+    onSaved: (id, po, isHere) => {
+      refreshOrders();
+      if (!isToSend.current) return;
+      isToSend.current = false;
+      // Found by asking, or the person has gone on meanwhile: then it is theirs to send.
+      if (po && isHere) sendOnOpening(id);
+      else showToast(`${po?.poNumber ?? 'The purchase order'} is saved as a draft. Send it from the order.`);
     },
+    names: PO_NAMES,
+    lines: { lines: PO_LINE_MARKS },
+    groups: ['own', 'oneTime'],
+    company,
   });
-  const set = (patch: Partial<Draft>) => {
-    save.clearRefusal();
-    setDraft((d) => ({ ...d, ...patch }));
-  };
-  /** A fresh form that keeps the plant. */
-  const emptied = (d: Draft): Draft => freshDraft(d.shopId, user?.name ?? '', shops.find((s) => s.id === d.shopId)?.address?.trim() ?? '');
+  const { values, isFresh, fill } = form;
+  const { shopId, supplier, deliveryAddress } = values;
+  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
 
-  const drafts = useFormDraft<Draft>({
-    key: draftKey('purchase-order-new', user),
-    value: draft,
-    isEmpty: (d) => !d.supplier && !d.oneTime?.name && (d.lines?.length ?? 0) === 0,
-    // A draft kept by an earlier version of the form has other fields and lines: lay it over a fresh one.
-    restore: (d) => {
-      setDraft((current) => ({ ...restorePoDraft(d, current), ...(typeof d.key === 'string' ? { key: d.key } : {}), ...(d.unconfirmed ? { unconfirmed: true } : {}) }));
-      // A key that may hold an earlier version's save is only asked about, never sent again.
-      if (!d.unconfirmed) save.adoptKey(d.key);
-    },
-  });
-
-  // A save from an earlier visit that got no answer: the form shows what was sent.
+  // The address of the plant, once it is known, and as long as nobody has written another one.
+  const plantAddress = addressOf(shopId);
+  const { isReady, locked } = form;
   useEffect(() => {
-    if (save.unknown) setDraft(save.unknown.body.shown);
-    // Once for each held save.
+    if (isReady && !locked && plantAddress && !deliveryAddress.trim()) fill({ deliveryAddress: plantAddress });
+    // Once for each plant: an address that somebody takes out stays out.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save.unknown?.firstSentAt]);
+  }, [isReady, shopId, plantAddress]);
 
-  const chosenSupplier = useSupplier(draft.supplier?.id ?? '');
-  const linked = useSupplier(params.supplierId ?? '');
+  // Opened from a supplier's page: that supplier, unless something is in the form already.
+  const { data: linked } = useSupplier(params.supplierId ?? '');
   useEffect(() => {
-    if (!drafts.ready || drafts.restored || draft.supplier || save.locked || !linked.data) return;
-    set({ supplier: { id: linked.data.id, supplierName: linked.data.supplierName } });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drafts.ready, drafts.restored, save.locked, linked.data]);
-
-  // With a plant chosen and no address typed yet, the plant's address is the delivery address (as on the web).
-  const plant = shops.find((s) => s.id === draft.shopId);
-  useEffect(() => {
-    if (!draft.shopId && shops.length) set({ shopId: shops[0].id, deliveryAddress: shops[0].address?.trim() ?? '' });
-    else if (plant && !draft.deliveryAddress.trim() && plant.address?.trim()) set({ deliveryAddress: plant.address.trim() });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shops.length, plant?.id]);
+    if (isFresh && linked) fill({ supplier: { id: linked.id, supplierName: linked.supplierName } });
+  }, [isFresh, linked, fill]);
+  const { data: chosen } = useSupplier(supplier?.id ?? '');
 
   if (!hasPermission(user, 'purchase_order:create')) {
     return (
@@ -172,168 +96,45 @@ export default function NewPurchaseOrderScreen() {
       </Screen>
     );
   }
+  const elsewhere = websiteOnly(company, 'purchase-orders');
+  // An unfinished save keeps its way out.
+  if (elsewhere && !form.save.unknown) return <WebsiteOnly message={elsewhere} path="/purchase-orders/new" />;
 
-  const editable = !save.locked && !draft.unconfirmed;
-  // Sending confirms the order, which needs approval permission (as on the web).
+  // Sending confirms the order, which needs the right to approve it, as on the web.
   const canSend = hasPermission(user, 'purchase_order:approve');
-  const today = localDateString();
-  const busy = save.busy || confirmPO.isPending || sendPO.isPending;
-  const values: PoFormValues = { ...draft, pricesIncludeTax };
-  const problem = !online ? 'You’re offline. The order is kept on this phone until you’re connected.' : purchaseOrderProblem(values, today);
 
-  async function submit(sendNow: boolean) {
-    if (problem) return;
-    if (sendNow) {
-      // The same checks as the web's Save & Send, before anything is saved.
-      if (draft.poType === 'ONE_TIME' && !draft.oneTime.email.trim()) return void Alert.alert('Email needed', 'Add the one-time supplier’s email to send them the purchase order.');
-      if (draft.poType !== 'ONE_TIME' && chosenSupplier.data && !chosenSupplier.data.email) return void Alert.alert('Email needed', 'Add an email address to the supplier before sending.');
+  async function save(isSending: boolean) {
+    const priced = { ...values, pricesIncludeTax };
+    const body: Body = { ...purchaseOrderBody(priced, plants.find(({ id }) => id === shopId)), ...ownBody(company.own, values.own) };
+    const wrong = {
+      ...purchaseOrderProblems(priced, { today: companyToday(), places }),
+      // The remarks that are sent also hold the fields of the printed order, so what was typed is looked at.
+      ...companyProblems(company, 'purchase-orders', { ...body, remarks: values.remarks }, { own: values.own, names: PO_NAMES }),
+      ...(isSending ? sendProblems(values, supplier && chosen?.id === supplier.id ? (chosen.email ?? null) : undefined) : {}),
+    };
+    if (Object.keys(wrong).length > 0) return form.mark(wrong);
+    if (isSending) {
+      const to = values.poType === 'ONE_TIME' ? values.oneTime.email.trim() : (chosen?.email ?? supplier?.supplierName);
+      const isSure = await confirmAction({ title: 'Save and send this order?', message: `It is confirmed, and emailed with its PDF to ${to}.`, confirmLabel: 'Save & Send', icon: 'send-outline' });
+      if (!isSure) return;
     }
-    sendAfter.current = sendNow;
-    const request = purchaseOrderBody(values, plant ? { shopName: plant.shopName, address: plant.address, contactPerson: plant.contactPerson, mobile: plant.mobile, email: plant.email } : null);
-    await save.submit({ request, shown: draft });
+    isToSend.current = isSending;
+    await form.submit(body);
   }
 
-  /** A save an earlier version sent turns out to be there: the form was it. */
-  function earlierFound(id: string): void {
-    void drafts.clear();
-    setDraft(emptied);
-    void queryClient.invalidateQueries();
-    router.replace(`/purchase-orders/${id}` as Href);
-  }
-
-  const startOver = async () => {
-    // With a used key, what is on screen was never saved: it stays to be saved.
-    const keep = save.unknown?.why === 'key-used';
-    await save.startNew();
-    sendAfter.current = false;
-    // The form stays, without a key an earlier version left in it: that one is not taken up again.
-    if (keep) return setDraft((d) => ({ ...d, key: undefined }));
-    await drafts.clear();
-    setDraft(emptied);
-  };
-
+  const reason = isOnline ? null : 'You’re offline. The order is kept on this phone until you’re connected.';
   return (
-    <Screen
-      footer={
-        draft.unconfirmed ? (
-          <EarlierSavePanel
-            oldKey={draft.key}
-            what="purchase order"
-            onFound={(_kind, id) => earlierFound(id)}
-            onRelease={() => set({ unconfirmed: false, key: undefined })}
-          />
-        ) : save.unknown ? (
-          <UnknownSavePanel save={{ ...save, startNew: startOver }} what="purchase order" />
-        ) : (
-          <>
-            <RefusalText refusal={save.refusal} />
-            {problem ? <Muted>{problem}</Muted> : null}
-            {/* Side by side, so that the bar stays low on a small phone. */}
-            <View style={styles.footerRow}>
-              <View style={styles.footerButton}>
-                <Button label="Save as Draft" variant={canSend ? 'secondary' : 'primary'} onPress={() => void submit(false)} loading={save.busy && !sendAfter.current} disabled={!!problem || busy || !save.ready || !drafts.ready} />
-              </View>
-              {canSend ? (
-                <View style={styles.footerButton}>
-                  <Button label="Save & Send" icon="send-outline" onPress={() => void submit(true)} loading={busy && sendAfter.current} disabled={!!problem || busy || !save.ready || !drafts.ready} />
-                </View>
-              ) : null}
-            </View>
-          </>
-        )
+    <FormPage
+      form={form}
+      hidesKeyboard
+      foot={
+        <>
+          <SaveFooter {...form.foot} label={canSend ? 'Save & Send' : 'Save as Draft'} onSave={() => void save(canSend)} reason={reason} />
+          {canSend && !form.save.unknown ? <Button label="Save as Draft" variant="secondary" size="sm" onPress={() => void save(false)} disabled={reason !== null || !isReady || locked} /> : null}
+        </>
       }
     >
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        <FormSection title="Order Details & Delivery">
-          <SelectField
-            label="PO Type"
-            value={draft.poType}
-            options={PO_TYPES.map((t) => ({ value: t.value, label: t.label }))}
-            disabled={!editable}
-            onChange={(poType) => set({ poType: poType as PoType, supplier: poType === 'ONE_TIME' ? null : draft.supplier })}
-          />
-
-          {draft.poType === 'ONE_TIME' ? (
-            <>
-              <Input label="Supplier name *" value={draft.oneTime.name} editable={editable} maxLength={120} onChangeText={(name) => set({ oneTime: { ...draft.oneTime, name } })} />
-              <Input label="Mobile number *" value={draft.oneTime.phone} editable={editable} keyboardType="phone-pad" onChangeText={(phone) => set({ oneTime: { ...draft.oneTime, phone } })} />
-              <Input label="Email (optional)" value={draft.oneTime.email} editable={editable} keyboardType="email-address" autoCapitalize="none" onChangeText={(email) => set({ oneTime: { ...draft.oneTime, email } })} />
-            </>
-          ) : (
-            <View style={styles.block}>
-              <Text style={styles.label}>Supplier *</Text>
-              {draft.supplier ? (
-                <Card>
-                  <Text style={styles.strong}>{draft.supplier.supplierName}</Text>
-                  {editable ? <Button label="Change supplier" variant="secondary" size="sm" onPress={() => set({ supplier: null })} /> : null}
-                </Card>
-              ) : editable ? (
-                <SupplierPicker excludeOneTime onPick={(s) => set({ supplier: { id: s.id, supplierName: s.supplierName } })} />
-              ) : null}
-            </View>
-          )}
-
-          {shops.length > 0 ? (
-            <SelectField
-              label="Delivery Plant"
-              required
-              placeholder="Select plant"
-              value={draft.shopId}
-              options={shops.map((s) => ({ value: s.id, label: s.shopName }))}
-              disabled={isShopOnlyUser(user) || !editable}
-              onChange={(shopId) => set({ shopId, deliveryAddress: shops.find((s) => s.id === shopId)?.address?.trim() ?? '' })}
-            />
-          ) : null}
-          <Input label="Delivery address" value={draft.deliveryAddress} editable={editable} multiline onChangeText={(deliveryAddress) => set({ deliveryAddress })} />
-          <DateField label="PO Date" value={draft.poDate} onChange={(poDate) => editable && set({ poDate })} error={draft.poDate ? poDateProblem(draft.poDate, today) : null} />
-          <SelectField label="Payment Terms" placeholder="Payment terms" value={draft.paymentTerms} options={optionList(PAYMENT_TERMS)} disabled={!editable} onChange={(paymentTerms) => set({ paymentTerms })} />
-          <Input label="Requested By" value={draft.requisitioner} editable={editable} placeholder="Name" onChangeText={(requisitioner) => set({ requisitioner })} />
-          <SelectField label="Department" placeholder="Department" value={draft.department} options={withNone(optionList(DEPARTMENT_OPTIONS))} disabled={!editable} onChange={(department) => set({ department })} />
-
-          <View style={styles.block}>
-            <Text style={styles.label}>PO number</Text>
-            <ChoiceChips
-              options={[
-                { value: 'auto', label: 'Automatic' },
-                { value: 'manual', label: 'Type my own' },
-              ]}
-              value={draft.useManualPoNumber ? 'manual' : 'auto'}
-              disabled={!editable}
-              onChange={(mode) => set({ useManualPoNumber: mode === 'manual' })}
-            />
-            {draft.useManualPoNumber ? <Input value={draft.poNumber} editable={editable} placeholder="PO-0001" autoCapitalize="characters" onChangeText={(poNumber) => set({ poNumber })} accessibilityLabel="PO number" /> : null}
-          </View>
-        </FormSection>
-
-        <FormSection title="Shipping (PDF)">
-          <SelectField label="Ship via" placeholder="Select carrier" value={draft.shipVia} options={withNone(SHIP_VIA_OPTIONS)} disabled={!editable} onChange={(shipVia) => set({ shipVia })} />
-          <SelectField label="F.O.B." placeholder="Select F.O.B." value={draft.fob} options={withNone(FOB_OPTIONS)} disabled={!editable} onChange={(fob) => set({ fob })} />
-          <SelectField label="Shipping terms" placeholder="Select terms" value={draft.shippingTerms} options={withNone(SHIPPING_TERMS_OPTIONS)} disabled={!editable} onChange={(shippingTerms) => set({ shippingTerms })} />
-        </FormSection>
-
-        <FormSection title="Remarks">
-          <Input value={draft.remarks} editable={editable} multiline placeholder="Optional notes…" maxLength={500} onChangeText={(remarks) => set({ remarks })} accessibilityLabel="Remarks" />
-        </FormSection>
-
-        <FormSection title="Line Items">
-          <PoLinesEditor
-            lines={draft.lines}
-            onChange={(lines) => set({ lines })}
-            plantId={draft.shopId}
-            pricesIncludeTax={pricesIncludeTax}
-            editable={editable}
-            newKey={() => `po-${Date.now()}-${(lineSeq.current += 1)}`}
-          />
-        </FormSection>
-      </ScrollView>
-    </Screen>
+      <PurchaseOrderFields form={form} shops={scope.shops} plants={plants} company={company} pricesIncludeTax={pricesIncludeTax} />
+    </FormPage>
   );
 }
-
-const styles = StyleSheet.create({
-  strong: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  label: { fontSize: 13, fontWeight: '600', color: colors.text, marginBottom: 4 },
-  block: { marginBottom: 12 },
-  footerRow: { flexDirection: 'row', gap: spacing.sm },
-  footerButton: { flex: 1 },
-});

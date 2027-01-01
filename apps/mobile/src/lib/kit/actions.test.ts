@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { actionsFor, appliesTo, isOffered, needs, withoutAction, type ActionContext, type RecordAction } from './actions';
 import { CREDIT_NOTE_ACTIONS } from './actions/credit-note';
+import { CUSTOMER_ACTIONS } from './actions/customer';
 import { CUSTOMER_RETURN_ACTIONS } from './actions/customer-return';
 import { DAMAGE_REPORT_ACTIONS } from './actions/damage-report';
 import { DELIVERY_NOTE_ACTIONS } from './actions/delivery-note';
@@ -8,17 +9,18 @@ import { cancelledAs, EWAY_BILL_ACTIONS, ewayHint, movedTo, recordedAs, type Ewa
 import { GOODS_ISSUE_ACTIONS } from './actions/goods-issue';
 import { GOODS_RECEIPT_ACTIONS } from './actions/goods-receipt';
 import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
-import { MATERIAL_REQUEST_ACTIONS } from './actions/material-request';
-import { PAYMENT_ACTIONS } from './actions/payment';
+import { MATERIAL_REQUEST_ACTIONS, newOrderOf, orderedFrom, requestHint, sentTo } from './actions/material-request';
+import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentFacts } from './actions/payment';
 import { closedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
-import { PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
+import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
 import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
 import { isUnreachable, QUOTATION_ACTIONS } from './actions/sales-quotation';
 import { STOCK_COUNT_ACTIONS } from './actions/stock-count';
 import { STOCK_TRANSFER_ACTIONS } from './actions/stock-transfer';
 import { STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
-import { SUPPLIER_BILL_ACTIONS } from './actions/supplier-bill';
-import { SUPPLIER_PAYMENT_ACTIONS } from './actions/supplier-payment';
+import { SUPPLIER_ACTIONS } from './actions/supplier';
+import { SUPPLIER_BILL_ACTIONS, voidHint } from './actions/supplier-bill';
+import { SUPPLIER_PAYMENT_ACTIONS, supplierPaymentHint } from './actions/supplier-payment';
 import { SUPPLIER_RETURN_ACTIONS } from './actions/supplier-return';
 import { filesIn } from './source-files';
 
@@ -205,12 +207,31 @@ describe('an e-way bill', () => {
   });
 });
 
-it('a purchase order needs both rights to be confirmed, and is emailed and received once it is', () => {
-  const po = (status: string, lifecycleStatus = status) => ({ id: 'p1', poNumber: 'PO-1', status, lifecycleStatus });
-  expect(offer(PURCHASE_ORDER_ACTIONS, po('DRAFT'))).toEqual(['confirm', ['cancel']]);
-  expect(offer(PURCHASE_ORDER_ACTIONS, po('DRAFT'), withRights('purchase_order:create'))).toEqual([null, ['cancel']]);
-  expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'PARTIALLY_RECEIVED'))).toEqual(['receive', ['email']]);
-  expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'FULLY_RECEIVED'))).toEqual([null, ['email']]);
+describe('a purchase order', () => {
+  const po = (status: string, lifecycleStatus = status, more: object = {}) => ({ id: 'p1', poNumber: 'PO-1', status, lifecycleStatus, ...more });
+
+  it('needs both rights to be confirmed, and is emailed and received once it is', () => {
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('DRAFT'))).toEqual(['confirm', ['change', 'cancel']]);
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('DRAFT'), withRights('purchase_order:create'))).toEqual(['change', ['cancel']]);
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('DRAFT'), person({ serverCan: () => false }))).toEqual(['confirm', ['cancel']]);
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'PARTIALLY_RECEIVED'))).toEqual(['receive', ['email']]);
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED', 'FULLY_RECEIVED'))).toEqual([null, ['email']]);
+  });
+
+  it('is cancelled until goods have come, and then it has gone out already', () => {
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('CONFIRMED'))).toEqual(['receive', ['email', 'cancel']]);
+    expect(offer(PURCHASE_ORDER_ACTIONS, po('CANCELLED'))).toEqual([null, []]);
+    expect([isCommitted(po('DRAFT')), isCommitted(po('CONFIRMED'))]).toEqual([false, true]);
+  });
+
+  it('is changed on the website when it was made from a quote or a contract', () => {
+    for (const more of [{ rfqId: 'q1' }, { contractId: 'c1' }]) {
+      expect(offer(PURCHASE_ORDER_ACTIONS, po('DRAFT', 'DRAFT', more))).toEqual(['confirm', ['cancel']]);
+      expect(changeHint(po('DRAFT', 'DRAFT', more))).toMatch(/website/);
+      expect(changeHint(po('CONFIRMED', 'CONFIRMED', more))).toBeNull();
+    }
+    expect(changeHint(po('DRAFT'))).toBeNull();
+  });
 });
 
 describe('a quote', () => {
@@ -290,11 +311,92 @@ describe('other documents', () => {
     expect(offer(MATERIAL_REQUEST_ACTIONS, request)).toEqual(['order', ['cancel']]);
     expect(offer(MATERIAL_REQUEST_ACTIONS, { ...request, items: [{ quantity: 5, orderedQuantity: 5 }] })).toEqual([null, ['cancel']]);
     expect(offer(MATERIAL_REQUEST_ACTIONS, { ...request, status: 'PENDING_APPROVAL' })).toEqual([null, []]);
+    expect([requestHint(request), requestHint({ ...request, status: 'PENDING_APPROVAL' }), requestHint({ ...request, purpose: 'TRANSFER' })]).toEqual([null, expect.stringMatching(/approver/), expect.stringMatching(/website/)]);
   });
 
-  it('what is owed on a supplier bill is paid', () => {
-    const bill = { id: 'b1', billNumber: 'SB-1', status: 'ISSUED', toPay: 10 };
-    expect([offer(SUPPLIER_BILL_ACTIONS, bill), offer(SUPPLIER_BILL_ACTIONS, { ...bill, toPay: 0 })]).toEqual([['pay', []], [null, []]]);
+  it('a request that a colleague sent to somebody else, or ordered elsewhere, is not one’s own doing', () => {
+    const request = { id: 'm1', requestNumber: 'MR-1', status: 'PENDING_APPROVAL', purpose: 'PURCHASE', approvalAssigneeId: 'asha' };
+    expect([sentTo('asha')(request), sentTo('ravi')(request), sentTo('asha')({ ...request, status: 'REJECTED' }), sentTo('asha')(null)]).toEqual(['done', 'other', 'open', 'open']);
+    const ordered = { ...request, status: 'ORDERED', purchaseOrders: [{ id: 'old', supplier: 'Kumar' }, { id: 'new', supplier: 'Sri Traders' }] };
+    expect(newOrderOf(ordered, ['old'])?.id).toBe('new');
+    expect([orderedFrom('Sri Traders ', ['old'])(ordered), orderedFrom('Kumar', ['old'])(ordered), orderedFrom('Kumar', ['old', 'new'])(ordered), orderedFrom('Kumar', [])({ ...request, status: 'APPROVED' })]).toEqual(['done', 'other', 'other', 'open']);
+  });
+
+  it('a supplier bill is paid while something is owed, and voided before', () => {
+    const bill = { id: 'b1', billNumber: 'SB-1', status: 'ISSUED', toPay: 10, paidValue: 0, debitedValue: 0 };
+    expect(offer(SUPPLIER_BILL_ACTIONS, bill)).toEqual(['pay', ['void']]);
+    expect(offer(SUPPLIER_BILL_ACTIONS, { ...bill, status: 'PARTIALLY_PAID', paidValue: 5 })).toEqual(['pay', []]);
+    expect(offer(SUPPLIER_BILL_ACTIONS, { ...bill, status: 'PAID', toPay: 0, paidValue: 10 })).toEqual([null, []]);
+    expect(offer(SUPPLIER_BILL_ACTIONS, { ...bill, debitedValue: 3 })).toEqual(['pay', []]);
+    // An older server would write the reason over the remarks of the bill.
+    expect(offer(SUPPLIER_BILL_ACTIONS, bill, person({ serverCan: () => false }))).toEqual(['pay', []]);
+  });
+
+  it('a supplier bill that cannot be voided says what comes first, to whoever could do it', () => {
+    const paid = { id: 'b1', billNumber: 'SB-1', status: 'PAID', toPay: 0, paidValue: 10, debitedValue: 0 };
+    expect(voidHint(paid, person())).toMatch(/reverse its payment/);
+    expect(voidHint({ ...paid, status: 'ISSUED', paidValue: 0, debitedValue: 3 }, person())).toMatch(/went back/);
+    expect([voidHint({ ...paid, status: 'ISSUED', paidValue: 0 }, person()), voidHint({ ...paid, status: 'VOID' }, person()), voidHint(paid, withRights()), voidHint(paid, person({ isReadOnly: true }))]).toEqual([null, null, null, null]);
+  });
+
+  it('a customer is billed, ordered for and quoted to while in use', () => {
+    const customer = { id: 'c1', isActive: true };
+    expect(offer(CUSTOMER_ACTIONS, customer)).toEqual(['new-invoice', ['new-order', 'new-quote', 'edit']]);
+    expect(offer(CUSTOMER_ACTIONS, { ...customer, isActive: false })).toEqual([null, ['edit']]);
+    expect(offer(CUSTOMER_ACTIONS, customer, person({ off: ['quotations'] }))).toEqual(['new-invoice', ['new-order', 'edit']]);
+    expect(offer(CUSTOMER_ACTIONS, customer, withRights('billing:write'))).toEqual(['new-invoice', []]);
+  });
+
+  it('a supplier is ordered from and billed while in use', () => {
+    const supplier = { id: 's1', supplierCode: 'S-1', isActive: true };
+    expect(offer(SUPPLIER_ACTIONS, supplier)).toEqual(['new-order', ['new-bill', 'edit']]);
+    expect(offer(SUPPLIER_ACTIONS, { ...supplier, isActive: false })).toEqual([null, ['edit']]);
+    // An order to this one names the seller, which is chosen in the form.
+    expect(offer(SUPPLIER_ACTIONS, { ...supplier, supplierCode: 'ONE-TIME' })).toEqual(['new-bill', ['edit']]);
+    expect(offer(SUPPLIER_ACTIONS, supplier, person({ off: ['purchase-orders', 'supplier-bills'] }))).toEqual([null, ['edit']]);
+  });
+});
+
+describe('a payment', () => {
+  const payment = (more: Partial<PaymentFacts> = {}): PaymentFacts => ({
+    id: 'p1', number: 'RCPT-12', party: { email: 'a@anand.in' }, bill: { status: 'PAID' }, paymentEntryId: null, isCounterSale: false, reversedAt: null, reversedById: null, reversalReason: null, ...more,
+  });
+  const reversed = payment({ reversedAt: '2027-01-02T05:00:00Z', reversedById: 'me', reversalReason: 'Entered twice' });
+
+  it('of a customer is taken back by whoever keeps the books, and by nobody else', () => {
+    expect(offer(PAYMENT_ACTIONS, payment())).toEqual([null, ['email', 'reverse']]);
+    expect(offer(PAYMENT_ACTIONS, payment(), withRights('billing:write'))).toEqual([null, ['email', 'reverse']]);
+    expect(offer(PAYMENT_ACTIONS, payment(), withRights('shop:write'))).toEqual([null, ['email']]);
+    // An older server cannot do it.
+    expect(offer(PAYMENT_ACTIONS, payment(), person({ serverCan: () => false }))).toEqual([null, ['email']]);
+    expect(offer(PAYMENT_ACTIONS, payment(), person({ isReadOnly: true }))).toEqual([null, []]);
+  });
+
+  it('to a supplier is taken back by both sides, also with an older server', () => {
+    expect(offer(SUPPLIER_PAYMENT_ACTIONS, payment(), person({ serverCan: () => false }))).toEqual([null, ['email', 'reverse']]);
+    expect(offer(SUPPLIER_PAYMENT_ACTIONS, payment(), withRights('shop:write'))).toEqual([null, ['email', 'reverse']]);
+    expect(offer(SUPPLIER_PAYMENT_ACTIONS, payment(), withRights('shop:read'))).toEqual([null, []]);
+  });
+
+  it('is emailed only to an address, and one that was taken back not at all', () => {
+    expect(offer(PAYMENT_ACTIONS, payment({ party: { email: ' ' } }))).toEqual([null, ['reverse']]);
+    for (const actions of [PAYMENT_ACTIONS, SUPPLIER_PAYMENT_ACTIONS]) expect(offer(actions, reversed)).toEqual([null, []]);
+  });
+
+  it('that cannot be taken back here says what to do instead, to whoever could do it', () => {
+    for (const [more, said] of [[{ paymentEntryId: 'e1' }, /payment entry/], [{ isCounterSale: true }, /return/], [{ bill: { status: 'VOID' } }, /void/]] as const) {
+      expect(offer(PAYMENT_ACTIONS, payment(more))[1]).not.toContain('reverse');
+      expect(receiptHint(payment(more), person())).toMatch(said);
+    }
+    expect(supplierPaymentHint(payment({ paymentEntryId: 'e1' }), person())).toMatch(/website/);
+    const made = payment({ paymentEntryId: 'e1' });
+    expect([receiptHint(payment(), person()), receiptHint(reversed, person()), receiptHint(made, withRights('shop:write')), receiptHint(made, person({ serverCan: () => false })), supplierPaymentHint(made, person({ isReadOnly: true }))]).toEqual([null, null, null, null, null]);
+  });
+
+  it('was taken back by oneself only with the same reason and the same person', () => {
+    expect(reversedAs('Entered twice', 'me')(reversed)).toBe('done');
+    expect([reversedAs('Wrong bill', 'me')(reversed), reversedAs('Entered twice', 'asha')(reversed)]).toEqual(['other', 'other']);
+    expect([reversedAs('Entered twice', 'me')(payment()), reversedAs('Entered twice', 'me')(null)]).toEqual(['open', 'open']);
   });
 });
 
@@ -321,10 +423,10 @@ describe('counted cash', () => {
 
 describe('every kind', () => {
   const ALL: Record<string, readonly RecordAction<never>[]> = {
-    'credit-note': CREDIT_NOTE_ACTIONS, 'customer-return': CUSTOMER_RETURN_ACTIONS, 'damage-report': DAMAGE_REPORT_ACTIONS, 'delivery-note': DELIVERY_NOTE_ACTIONS, 'eway-bill': EWAY_BILL_ACTIONS,
+    'credit-note': CREDIT_NOTE_ACTIONS, customer: CUSTOMER_ACTIONS, 'customer-return': CUSTOMER_RETURN_ACTIONS, 'damage-report': DAMAGE_REPORT_ACTIONS, 'delivery-note': DELIVERY_NOTE_ACTIONS, 'eway-bill': EWAY_BILL_ACTIONS,
     'goods-issue': GOODS_ISSUE_ACTIONS, 'goods-receipt': GOODS_RECEIPT_ACTIONS, invoice: INVOICE_ACTIONS, 'material-request': MATERIAL_REQUEST_ACTIONS, payment: PAYMENT_ACTIONS, 'pos-shift': POS_SHIFT_ACTIONS,
     'purchase-order': PURCHASE_ORDER_ACTIONS, 'sales-order': SALES_ORDER_ACTIONS, 'sales-quotation': QUOTATION_ACTIONS, 'stock-count': STOCK_COUNT_ACTIONS, 'stock-transfer': STOCK_TRANSFER_ACTIONS,
-    'store-day': STORE_DAY_ACTIONS, 'supplier-bill': SUPPLIER_BILL_ACTIONS, 'supplier-payment': SUPPLIER_PAYMENT_ACTIONS, 'supplier-return': SUPPLIER_RETURN_ACTIONS,
+    'store-day': STORE_DAY_ACTIONS, supplier: SUPPLIER_ACTIONS, 'supplier-bill': SUPPLIER_BILL_ACTIONS, 'supplier-payment': SUPPLIER_PAYMENT_ACTIONS, 'supplier-return': SUPPLIER_RETURN_ACTIONS,
   };
 
   it('has its file, and stands in this test', () => {
@@ -335,8 +437,8 @@ describe('every kind', () => {
   it('has a key for each time where a step sends an email, or can come again after it was sent back', () => {
     const again = Object.entries(ALL).flatMap(([kind, actions]) => actions.filter(({ step }) => step?.isRepeatable).map(({ id }) => `${kind} ${id}`));
     expect(again.sort()).toEqual([
-      'eway-bill change-vehicle', 'invoice email', 'material-request submit', 'purchase-order email', 'sales-quotation resend', 'sales-quotation send', 'stock-count send-back', 'stock-count submit', 'store-day send-back',
-      'store-day submit', 'supplier-return email-again', 'supplier-return submit',
+      'eway-bill change-vehicle', 'invoice email', 'material-request submit', 'payment email', 'purchase-order email', 'sales-quotation resend', 'sales-quotation send', 'stock-count send-back', 'stock-count submit', 'store-day send-back',
+      'store-day submit', 'supplier-payment email', 'supplier-return email-again', 'supplier-return submit',
     ]);
     // What the record does not show can only be tried again, so it needs such a key.
     for (const actions of Object.values(ALL)) for (const { step } of actions) if (step && !step.stands) expect(step.isRepeatable).toBe(true);

@@ -80,6 +80,14 @@ export const quoteKeys = {
   detail: (id: string) => [...quoteKeys.all, 'detail', id] as const,
 };
 
+/** Money received from customers and paid to suppliers, by side. */
+export const paymentKeys = {
+  all: ['payments'] as const,
+  lists: () => [...paymentKeys.all, 'list'] as const,
+  list: (side: string, filters: Record<string, unknown>) => [...paymentKeys.lists(), side, filters] as const,
+  detail: (side: string, id: string) => [...paymentKeys.all, 'detail', side, id] as const,
+};
+
 export const supplierKeys = {
   all: ['suppliers'] as const,
   lists: () => [...supplierKeys.all, 'list'] as const,
