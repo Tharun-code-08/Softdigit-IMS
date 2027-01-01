@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
 import { DataTablePagination, EmptyState, KpiCard, PageHeader, QueryState, SearchInput } from '@/components/shared';
@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Calendar, Check, Clock, Download, Leads, Plus, Trash2, Upload } from '@/components/ui/icons';
 import { useCrmAccess } from '@/features/crm/access';
-import { AddLeadSheet } from '@/features/crm/components/AddLeadSheet';
+import { AddLeadSheet, type KnownPerson } from '@/features/crm/components/AddLeadSheet';
 import { Chips } from '@/features/crm/components/bits';
 import { LeadBoard, LeadTable } from '@/features/crm/components/LeadList';
 import { SavedViews } from '@/features/crm/components/SavedViews';
@@ -37,6 +37,8 @@ const MOST_SHOPS = 12;
 export function LeadsPage({ adding = false }: { adding?: boolean }) {
   const access = useCrmAccess();
   const navigate = useNavigate();
+  // From the page of a person: kept out of the address, which ends up in histories and logs.
+  const known = (useLocation().state as { person?: KnownPerson } | null)?.person;
   const [params, setParams] = useSearchParams();
   const { board, filters, page } = readListState(params);
   const bin = params.get('view') === 'bin' && access.manage;
@@ -171,7 +173,7 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
           )}
         </QueryState>
       )}
-      <AddLeadSheet open={addOpen} onClose={closeAdd} />
+      <AddLeadSheet open={addOpen} start={adding ? known : undefined} onClose={closeAdd} />
       {move.dialog}
     </AppLayout>
   );

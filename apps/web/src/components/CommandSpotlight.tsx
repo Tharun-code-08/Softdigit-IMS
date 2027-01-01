@@ -67,9 +67,7 @@ function SearchContent({ open, close }: { open: boolean; close: () => void }) {
           const code = String(row[source.code] ?? '');
           // A document opens its own page when documentPath has one for the record; otherwise the list opens on the record.
           const docPath = 'document' in source ? documentPath(source.document, id) : null;
-          // A lead and a deal have a page; people and companies are found in their list.
-          const crmPath = /leads|deals/.test(source.path) ? `${source.path}/${id}` : `${source.path}?${new URLSearchParams({ q: label })}`;
-          const path = crm ? crmPath : docPath && docPath !== source.path ? docPath : source.path + '?' + new URLSearchParams({ search: code || label, record: id });
+          const path = crm ? `${source.path}/${id}` : docPath && docPath !== source.path ? docPath : source.path + '?' + new URLSearchParams({ search: code || label, record: id });
           return { id, label, code, kind: source.name, path, icon: source.icon } satisfies SearchRecord;
         }).filter(row => row.id);
       }));

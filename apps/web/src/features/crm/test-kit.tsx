@@ -4,7 +4,7 @@ import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { Mock } from 'vitest';
 import { useAuthStore } from '@/store/authStore';
-import type { Deal, DealDetail, Lead, LeadDetail, Setup } from './types';
+import type { CustomerParts, Deal, DealDetail, Lead, LeadDetail, OrganisationDetail, PersonDetail, Setup } from './types';
 
 /** Made-up answers of the CRM API for the tests of its pages, and the frame they are shown in. */
 
@@ -38,6 +38,7 @@ export const setup = (more: Partial<Setup['document']> = {}, mayChange: Setup['m
     assignment: [],
     conversion: { keepSalesPerson: true, askGstin: true, startQuotation: false, customerGroupId: null },
     shopSeesAll: false,
+    customerMoney: false,
     ownerMay: [],
     scoring: { points: { saidNeed: 20, saidBudget: 20, saidWhen: 15, soon: 25, business: 10, askedPrice: 10, onlyLooking: -20 }, hotFrom: 60, warmFrom: 30 },
     features: { aiScore: false, aiChat: false, import: true, export: true, dashboard: true, quotations: true, comments: true, assistant: true, inbox: false, email: false, forms: false, hooks: false, googleLeads: false, metaLeads: false, deals: false, automations: false, reportBuilder: false, campaigns: false, care: false, insights: false },
@@ -83,6 +84,17 @@ export const dealDetail = (more: Partial<DealDetail> = {}): DealDetail => ({
   quotations: [],
   approval: null,
   ...more,
+});
+
+const none = { total: 0, items: [] };
+export const parts = (more: Partial<CustomerParts> = {}): CustomerParts => ({ leads: none, deals: none, chats: null, quotations: none, orders: none, complaints: none, care: none, money: null, ...more });
+export const person = (more: Partial<PersonDetail> = {}): PersonDetail => ({
+  id: 'c-ravi', name: 'Ravi Kumar', phone: '+91 90000 12345', email: null, city: 'Chennai', createdAt: '2026-12-28T04:42:00.000Z', organisation: { id: 'o-sri', name: 'Sri Lakshmi Interiors', mayOpen: true },
+  customer: null, isCustomer: false, shop: SHOP, owner: null, permissions: detail().permissions, knownElsewhere: false, manages: false, parts: parts(), ...more,
+});
+export const company = (more: Partial<OrganisationDetail> = {}): OrganisationDetail => ({
+  id: 'o-sri', name: 'Sri Lakshmi Interiors', gstin: null, gstinWrong: false, city: 'Chennai', createdAt: '2026-12-28T04:42:00.000Z', shop: SHOP, parent: null, branches: [],
+  people: [{ id: 'c-ravi', name: 'Ravi Kumar', phone: '+91 90000 12345', email: null, isCustomer: false }], manages: false, parts: parts(), ...more,
 });
 
 export const page = <T,>(items: T[], total = items.length) => ({ items, total, page: 1, limit: 25 });

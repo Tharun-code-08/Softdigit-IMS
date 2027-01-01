@@ -33,27 +33,29 @@ type Typed = {
 };
 const empty = (): Typed => ({ phone: '', name: '', need: '', organisation: '', gstin: '', email: '', city: '', productGroup: '', budget: '', neededBy: '', agreed: CONSENT.map(() => false), followUp: plannedFor(dayFromToday(1)), answers: {} });
 
+export type KnownPerson = Pick<Typed, 'name' | 'phone' | 'email' | 'organisation' | 'city'>;
+
 const digits = (text: string) => text.replace(/\D/g, '');
 const looksLikeEmail = (text: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text);
 
 /** Adding a lead by hand: the phone number first, because it says whether the person is known already. */
-export function AddLeadSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function AddLeadSheet({ open, start, onClose }: { open: boolean; /** Of a person who is known already. */ start?: KnownPerson; onClose: () => void }) {
   return (
     <Sheet open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
       <SheetContent className="sm:w-full sm:max-w-md">
-        {open ? <AddLeadForm onClose={onClose} /> : null}
+        {open ? <AddLeadForm start={start} onClose={onClose} /> : null}
       </SheetContent>
     </Sheet>
   );
 }
 
-function AddLeadForm({ onClose }: { onClose: () => void }) {
+function AddLeadForm({ start, onClose }: { start?: KnownPerson; onClose: () => void }) {
   const id = useId();
   const navigate = useNavigate();
   const access = useCrmAccess();
   const setup = useSetup();
   const create = useCreateLead();
-  const [typed, setTyped] = useState(empty);
+  const [typed, setTyped] = useState(() => ({ ...empty(), ...start }));
   const [source, setSource] = useState<string | null>(null);
   const [shop, setShop] = useState(access.homeShopId ?? NO_SHOP);
   const [owner, setOwner] = useState('me');
