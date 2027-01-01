@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 import { RETURN_IMAGE_ALLOWED_MIME, RETURN_IMAGE_MAX_BYTES } from './return-image-multer.options';
 import { TenantStorageService } from '../observability/tenant-storage.service';
 import { TenantContext } from '../tenant/tenant-context';
+import { stripImageMetadata } from './strip-image-metadata';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const JPEG_SIG = Buffer.from([0xff, 0xd8, 0xff]);
@@ -71,6 +72,7 @@ export class ReturnImageStorageService {
     if (declared === 'jpg' ? detected !== 'jpeg' : declared !== detected) {
       throw new BadRequestException('Return image declared MIME does not match its bytes');
     }
+    const image = await stripImageMetadata(file.buffer, detected, 'Return image could not be decoded as an image');
 
     const ext = detected === 'jpeg' ? 'jpg' : detected;
     const relativeDir = path.join('returns', returnId);
@@ -82,9 +84,9 @@ export class ReturnImageStorageService {
     const fullPath = this.resolveDiskPath(relativePath);
     const tenant = companyId ?? TenantContext.get()?.companyId;
     if (this.accounting && !tenant) throw new ForbiddenException('Tenant scope required for return image');
-    const write = () => fs.writeFile(fullPath, file.buffer, { mode: 0o644 });
+    const write = () => fs.writeFile(fullPath, image, { mode: 0o644 });
     const cleanup = async () => { try { await fs.unlink(fullPath); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; } };
-    if (this.accounting && tenant) await this.accounting.store(tenant, TenantStorageService.localKind('uploads', this.baseDir()), relativePath.replace(/\\/g, '/'), file.buffer, write, cleanup);
+    if (this.accounting && tenant) await this.accounting.store(tenant, TenantStorageService.localKind('uploads', this.baseDir()), relativePath.replace(/\\/g, '/'), image, write, cleanup);
     else await write();
 
     return {

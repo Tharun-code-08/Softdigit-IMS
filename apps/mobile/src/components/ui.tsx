@@ -239,6 +239,8 @@ export const Input = forwardRef<TextInputInstance, InputProps>(function Input(
   const textField = (
     <TextInput
       ref={ref}
+      // Once the eye shows a password it is a normal field to the keyboard, which would capitalise and correct it.
+      {...(secureToggle ? ({ autoCapitalize: 'none', autoCorrect: false, spellCheck: false } as const) : null)}
       {...props}
       secureTextEntry={secureToggle ? !revealed : props.secureTextEntry}
       accessibilityLabel={props.accessibilityLabel ?? label}

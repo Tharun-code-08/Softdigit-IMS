@@ -7,6 +7,7 @@ import { AppModal } from '@/components/AppModal';
 import { Button, Input, Muted } from '@/components/ui';
 import { PHOTO_WORDS } from '@/lib/assistant-words';
 import { MAX_PHOTOS, PHOTO_NOTE_MAX, usablePhoto, type LocalPhoto } from '@/lib/chat-photos';
+import { clearPhotoTags, PHOTO_NOT_CLEARED } from '@/lib/photo-tags';
 import { colors, radius, spacing, typography } from '@/theme';
 
 const OPTIONS: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.6, exif: false };
@@ -20,10 +21,14 @@ export function PhotoSheet({ visible, onClose, onSend }: { visible: boolean; onC
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [note, setNote] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
+  // While picked photos are made ready: sending then would leave them behind.
+  const [adding, setAdding] = useState(false);
   const full = photos.length >= MAX_PHOTOS;
 
   async function add(source: 'camera' | 'gallery') {
     setProblem(null);
+    // From the start: the picker is gone from the screen before it has handed its photos over.
+    setAdding(true);
     try {
       const permission = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
@@ -38,12 +43,20 @@ export function PhotoSheet({ visible, onClose, onSend }: { visible: boolean; onC
       const picked: LocalPhoto[] = [];
       for (const asset of result.assets) {
         const checked = usablePhoto(asset);
-        if ('problem' in checked) setProblem(checked.problem);
-        else picked.push(checked.photo);
+        if ('problem' in checked) {
+          setProblem(checked.problem);
+          continue;
+        }
+        // One at a time, to hold only one in memory.
+        const cleared = await clearPhotoTags(checked.photo.uri, checked.photo.name);
+        if (cleared) picked.push({ ...checked.photo, ...cleared });
+        else setProblem(PHOTO_NOT_CLEARED);
       }
       setPhotos((held) => [...held, ...picked].slice(0, MAX_PHOTOS));
     } catch {
       setProblem(PHOTO_WORDS.pickFailed);
+    } finally {
+      setAdding(false);
     }
   }
 
@@ -93,10 +106,10 @@ export function PhotoSheet({ visible, onClose, onSend }: { visible: boolean; onC
                 {problem}
               </Text>
             ) : null}
-            <Button label={PHOTO_WORDS.take} icon="camera-outline" variant="secondary" disabled={full} onPress={() => void add('camera')} />
-            <Button label={PHOTO_WORDS.choose} icon="images-outline" variant="secondary" disabled={full} onPress={() => void add('gallery')} />
+            <Button label={PHOTO_WORDS.take} icon="camera-outline" variant="secondary" disabled={full || adding} onPress={() => void add('camera')} />
+            <Button label={PHOTO_WORDS.choose} icon="images-outline" variant="secondary" disabled={full || adding} onPress={() => void add('gallery')} />
             <Input value={note} onChangeText={setNote} placeholder={PHOTO_WORDS.note} accessibilityLabel={PHOTO_WORDS.note} maxLength={PHOTO_NOTE_MAX} />
-            <Button label={PHOTO_WORDS.send} disabled={!photos.length} onPress={send} />
+            <Button label={PHOTO_WORDS.send} loading={adding} disabled={!photos.length || adding} onPress={send} />
           </ScrollView>
         </View>
       </KeyboardAvoidingView>

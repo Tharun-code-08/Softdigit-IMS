@@ -17,6 +17,13 @@ eas build --platform android --profile test
 eas build --platform android --profile production
 ```
 
+`eas build` also reads the app config on your computer, where the server addresses kept in EAS may not be there
+yet. If a test or robot build stops with `config --json exited with non-zero code: 1`, set
+`EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_WEB_URL` in that terminal too.
+
+The text for the Google Play submission (listing, Data safety form, content rating and reviewer sign-in) is in
+[`store/`](store/).
+
 The store, test and robot builds take `https://` addresses only. A test or robot build without both the server
 and the website address, or with a `softdigitconsulting.com` address (any subdomain) for either, stops while it
 is being built, so that it can never reach the live service. An update published that way does not start.
