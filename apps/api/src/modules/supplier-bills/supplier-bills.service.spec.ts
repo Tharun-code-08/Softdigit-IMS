@@ -124,6 +124,7 @@ describe('SupplierBillsService.voidBill', () => {
       shopId: 'shop-1',
       status: SupplierBillStatus.ISSUED,
       paidValue: new Prisma.Decimal(0),
+      remarks: 'Freight to be claimed',
     } as any);
     prisma.supplierBillHeader.findUnique.mockResolvedValue({ paidValue: new Prisma.Decimal(0) });
     tx.supplierBillHeader.updateMany.mockResolvedValue({ count: 1 });
@@ -139,7 +140,8 @@ describe('SupplierBillsService.voidBill', () => {
     const result = await service.voidBill(user, 'bill-1', { reason: 'Duplicate bill' });
 
     expect(result.status).toBe(SupplierBillStatus.VOID);
-    expect(tx.supplierBillHeader.updateMany).toHaveBeenCalled();
+    // The reason goes under the bill's own remarks, not over them.
+    expect(tx.supplierBillHeader.updateMany.mock.calls[0][0].data.remarks).toBe('Freight to be claimed\nVoided: Duplicate bill');
   });
 
   it('blocks void when payments exist', async () => {

@@ -168,6 +168,9 @@ const WAREHOUSE_STAFF_PERMISSIONS = [
   'stock_transfer:create',
   'damage:read',
   'damage:create',
+  // Counting stock and asking for goods, without shop:write. Mirrors the migration 20270826002700_warehouse_staff_counts.
+  'stock_count:write',
+  'material_request:write',
   'report:view',
   EWAY_BILL_WRITE,
 ];

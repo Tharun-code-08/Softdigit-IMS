@@ -21,10 +21,12 @@ import { asMoney, roundMoney } from '../../common/utils/money';
 import { baseCurrencyForShop, normalizeCurrencyCode } from '../../common/utils/base-currency';
 import { formatPlaceOfSupply } from '../../common/utils/gst-states';
 import { parsePlaceOfSupply, placeOfSupplyFor, shopGstStateCode, supplyTypeFor } from '../../common/utils/place-of-supply';
-import { computeSalesOrderLineTotals, forLine, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { computeSalesOrderLineTotals, forLine, onSupplySide, productGstRateToLinePercents } from '../../common/utils/sales-order-gst';
+import { asOf, assertAsOf, recordChanged, unmodifiedSince } from '../../common/utils/record-version';
 import { itemTaxFor, loadHsnRates } from '../../common/tax/item-tax';
 import { exactUnitRate, toStockLines } from '../units/unit-conversion';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { customersByPhone, searchTerm } from '../../common/utils/list-search';
 import { AuditService } from '../audit/audit.service';
 import { SO_LINE_ORDER } from './line-order';
 import { DocumentNumberService } from '../stock/document-number.service';
@@ -57,11 +59,14 @@ export type SalesOrderListQuery = {
   shop_id?: string;
   status?: SalesOrderStatus;
   customer_id?: string;
+  search?: string;
   date_from?: string;
   date_to?: string;
   cursor?: string;
   take?: number;
 };
+
+const ORDER_CHANGED = 'This order was changed in the meantime. Load it again.';
 
 @Injectable()
 export class SalesOrdersService {
@@ -94,6 +99,15 @@ export class SalesOrdersService {
     };
     if (query.status) where.status = query.status;
     if (query.customer_id) where.customerId = query.customer_id;
+    const search = searchTerm(query.search);
+    if (search) {
+      const byPhone = await customersByPhone(this.prisma, user, search);
+      where.OR = [
+        { soNumber: { contains: search, mode: 'insensitive' } },
+        { customer: { customerName: { contains: search, mode: 'insensitive' } } },
+        ...(byPhone.length ? [{ customerId: { in: byPhone } }] : []),
+      ];
+    }
     if (query.date_from || query.date_to) {
       where.orderDate = {};
       if (query.date_from) where.orderDate.gte = new Date(query.date_from);
@@ -104,7 +118,8 @@ export class SalesOrdersService {
       where: withCustomFieldFilter(where, query.cf) as Prisma.SalesOrderHeaderWhereInput,
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-      orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }],
+      // id is the unique tiebreaker that keeps cursor paging stable.
+      orderBy: [{ orderDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       select: {
         customFields: true,
         id: true,
@@ -238,7 +253,14 @@ export class SalesOrdersService {
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
     await this.subscriptions.assertFeatureForShop(shopId, 'sales_orders');
-    const w = await this.workOut(user, dto, shopId);
+    return this.previewOf(shopId, await this.workOut(user, dto, shopId));
+  }
+
+  /** What a preview answers, of a new order and of a changed draft. */
+  private async previewOf(
+    shopId: string,
+    w: { orderDate: Date; placeOfSupply: string | null; pricesIncludeTax: boolean } & ReturnType<SalesOrdersService['computeLineTotals']>,
+  ) {
     const products = await this.prisma.product.findMany({ where: { id: { in: [...new Set(w.lines.map((l) => l.productId))] } }, select: { id: true, productCode: true, description: true } });
     const productOf = new Map(products.map((p) => [p.id, p]));
     return {
@@ -515,28 +537,40 @@ export class SalesOrdersService {
     return so;
   }
 
-  async update(user: RequestUser, id: string, dto: UpdateSalesOrderDto) {
+  /** A draft order with these changes, as it would be saved (the order's own price basis, its GST, its totals). */
+  async previewUpdate(user: RequestUser, id: string, dto: UpdateSalesOrderDto) {
     const so = await this.get(user, id);
+    this.assertDraft(so);
+    return this.previewOf(so.shopId, await this.workOutUpdate(user, so, dto));
+  }
+
+  private assertDraft(so: { status: SalesOrderStatus }) {
     if (so.status !== SalesOrderStatus.DRAFT) {
       throw new BadRequestException('Only DRAFT sales orders can be updated');
     }
+  }
 
+  /** What a draft becomes with these changes: customer, supply, lines and totals (update and its preview). */
+  private async workOutUpdate(user: RequestUser, so: Awaited<ReturnType<SalesOrdersService['get']>>, dto: UpdateSalesOrderDto) {
     const orderDate = dto.orderDate ? new Date(dto.orderDate) : so.orderDate;
     const customerId = dto.customerId ?? so.customerId;
-    if (dto.customerId && dto.customerId !== so.customerId) {
+    const customerChanged = customerId !== so.customerId;
+    if (customerChanged) {
       const customer = await this.prisma.customer.findUnique({
-        where: { id: dto.customerId },
+        where: { id: customerId },
         select: { shopId: true },
       });
       if (!customer || customer.shopId !== so.shopId) {
         throw new BadRequestException('Customer must belong to the selected shop');
       }
     }
-    // Kept where it was supplied unless a new place (or supply type) is given.
+    // Kept where it was supplied, unless a new place (or supply type) is given. Another customer without a place named
+    // is supplied where they are, as on a new order.
+    const keepsPlace = dto.placeOfSupply === undefined && !customerChanged;
     const { supplyType, placeOfSupply } = await this.resolveSupplyType(so.shopId, customerId, {
-      placeOfSupply: dto.placeOfSupply !== undefined ? parsePlaceOfSupply(dto.placeOfSupply) : so.placeOfSupply,
-      supplyType: dto.gstSupplyType ?? (dto.placeOfSupply !== undefined ? undefined : so.gstSupplyType),
-      gstinsOnly: dto.placeOfSupply === undefined && !so.placeOfSupply,
+      placeOfSupply: keepsPlace ? so.placeOfSupply : parsePlaceOfSupply(dto.placeOfSupply),
+      supplyType: dto.gstSupplyType ?? (keepsPlace ? so.gstSupplyType : undefined),
+      gstinsOnly: keepsPlace && !so.placeOfSupply,
     });
     const given = dto.items ?? so.items.map((line) => ({
       productId: line.productId,
@@ -553,8 +587,33 @@ export class SalesOrdersService {
       cessPerUnit: Number(line.cessPerUnit ?? 0),
       isFree: line.isFree,
     }));
-    const { items, entries } = await this.stockItems(user, given);
+    const { items: stockLines, entries } = await this.stockItems(user, given);
+    // A line sent with no GST rate takes its product's, as on a new order. Where the supply changed sides, the rates of
+    // the other side move over.
+    const taxed = await this.withProductGst(requireCompanyId(user), stockLines, supplyType);
+    const items = supplyType === so.gstSupplyType ? taxed : taxed.map((line) => onSupplySide(line, supplyType));
+    const totals = this.computeLineTotals(
+      items,
+      supplyType,
+      // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c).
+      await this.linePricing.priceDocumentLines(user, { shopId: so.shopId, customerId, date: orderDate }, items, so.items.map((line) => storedPricing({ ...line, unitPrice: exactUnitRate(line) }))),
+      so.pricesIncludeTax,
+    );
+    return { orderDate, customerId, placeOfSupply, pricesIncludeTax: so.pricesIncludeTax, entries, ...totals };
+  }
+
+  /** `ifUnmodifiedSince`: the `updatedAt` the form was opened with; an order changed since is refused (RECORD_CHANGED). */
+  async update(user: RequestUser, id: string, dto: UpdateSalesOrderDto, ifUnmodifiedSince?: string) {
+    const since = unmodifiedSince(ifUnmodifiedSince);
+    const so = await this.get(user, id);
+    assertAsOf(so.updatedAt, since, ORDER_CHANGED);
+    this.assertDraft(so);
     const {
+      orderDate,
+      customerId,
+      supplyType,
+      placeOfSupply,
+      entries,
       lines,
       total,
       totalDiscount,
@@ -564,26 +623,26 @@ export class SalesOrdersService {
       totalSgst,
       totalIgst,
       totalCess,
-    } = this.computeLineTotals(
-      items,
-      supplyType,
-      // Lines kept as they were keep their suggestion and flags (edits never reprice, B2.1c).
-      await this.linePricing.priceDocumentLines(user, { shopId: so.shopId, customerId, date: orderDate }, items, so.items.map((line) => storedPricing({ ...line, unitPrice: exactUnitRate(line) }))),
-      so.pricesIncludeTax,
-    );
+    } = await this.workOutUpdate(user, so, dto);
 
     const updatedSalesPersonId =
       dto.salesPersonId !== undefined ? ((await assignableNode(this.prisma, requireCompanyId(user), 'salesPerson', dto.salesPersonId)) ?? null) : undefined;
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // First of all take the order as it was read: one confirmed or changed meanwhile keeps its lines.
+      const claimed = await tx.salesOrderHeader.updateMany({
+        where: { id, status: SalesOrderStatus.DRAFT, ...asOf(since) },
+        data: { updatedById: user.id },
+      });
+      if (claimed.count === 0) throw recordChanged(ORDER_CHANGED);
       await tx.salesOrderItem.deleteMany({ where: { soHeaderId: id } });
       const updated = await tx.salesOrderHeader.update({
         where: { id },
         data: {
           customFields: customFieldsInput(dto.customFields),
           orderDate,
-          expectedDate: dto.expectedDate ? new Date(dto.expectedDate) : so.expectedDate,
-          customerId: dto.customerId ?? so.customerId,
+          expectedDate: dto.expectedDate === undefined ? so.expectedDate : dto.expectedDate ? new Date(dto.expectedDate) : null,
+          customerId,
           salesPersonId: updatedSalesPersonId,
           remarks: dto.remarks !== undefined ? dto.remarks : so.remarks,
           discountAmount: totalDiscount,

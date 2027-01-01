@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { convertLine, loadProductUnits } from '../units/unit-conversion';
 import { AuditAction, Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -31,6 +31,7 @@ import { EmailNotificationsService } from '../email-notifications/email-notifica
 import { purchaseOrderDefaults } from '../email-notifications/email-notifications.outbound';
 import { getIdempotentResult, setIdempotentResult, tryGetIdempotentResult, trySetIdempotentResult, lockIdempotencyKey, assertSamePhoneRequest, requestFingerprint } from '../../common/utils/idempotency';
 import { assertNotFuture } from '../../common/utils/date-guards';
+import { asOf, assertAsOf, recordChanged } from '../../common/utils/record-version';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto';
 import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto';
 import type { PurchaseOrderEmailContent } from '../../common/mail/purchase-order-supplier.template';
@@ -58,6 +59,8 @@ const ITEM_WITH_PRODUCT = {
     product: { select: { id: true, productCode: true, description: true, uom: true } },
   },
 } as const;
+
+const PO_CHANGED = 'Purchase order has been modified by another user. Refresh and try again.';
 
 function isUniqueViolationForFields(error: unknown, fields: string[]): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
@@ -879,7 +882,6 @@ export class PurchaseOrdersService {
 
   async update(user: RequestUser, id: string, dto: UpdatePurchaseOrderDto) {
     const existing = await this.get(user, id);
-    assertPoAction(existing.status, PurchaseOrderAction.EDIT);
     if (dto.shopId) {
       assertShopScope(user, dto.shopId);
       await verifyShopInTenant(this.prisma, user, dto.shopId);
@@ -888,6 +890,8 @@ export class PurchaseOrdersService {
     if (expectedUpdatedAt && Number.isNaN(expectedUpdatedAt.getTime())) {
       throw new BadRequestException('Invalid optimistic lock timestamp');
     }
+    assertAsOf(existing.updatedAt, expectedUpdatedAt, PO_CHANGED);
+    assertPoAction(existing.status, PurchaseOrderAction.EDIT);
 
     const nextRfqId = dto.rfqId ?? existing.rfqId ?? null;
     await this.assertPoMutationAllowed({ poId: id, action: 'update', existing, dto });
@@ -896,17 +900,12 @@ export class PurchaseOrdersService {
     assertNotFuture(poDate, 'PO date');
 
     return this.prisma.$transaction(async (tx) => {
-      if (expectedUpdatedAt) {
-        const claimed = await tx.purchaseOrderHeader.updateMany({
-          where: { id, updatedAt: expectedUpdatedAt },
-          data: { updatedById: user.id },
-        });
-        if (claimed.count === 0) {
-          throw new ConflictException(
-            'Purchase order has been modified by another user. Refresh and try again.',
-          );
-        }
-      }
+      // First of all take the order as it was read: one confirmed or changed meanwhile keeps its lines.
+      const claimed = await tx.purchaseOrderHeader.updateMany({
+        where: { id, status: PurchaseOrderStatus.DRAFT, ...asOf(expectedUpdatedAt) },
+        data: { updatedById: user.id },
+      });
+      if (claimed.count === 0) throw recordChanged(PO_CHANGED);
 
       const shopId = dto.shopId ?? existing.shopId;
       if (nextRfqId) {
@@ -1072,7 +1071,8 @@ export class PurchaseOrdersService {
     });
   }
 
-  async cancel(user: RequestUser, id: string, idempotencyKey?: string) {
+  /** `reason`: why, in the person's words, for the audit log. */
+  async cancel(user: RequestUser, id: string, idempotencyKey?: string, reason?: string) {
     const po = await this.get(user, id);
     if (po.status === PurchaseOrderStatus.CANCELLED) return po;
     assertPoAction(po.status, PurchaseOrderAction.CANCEL);
@@ -1119,7 +1119,7 @@ export class PurchaseOrdersService {
           entityId: updated.id,
           fromStatus: po.status,
           toStatus: updated.status,
-          reason: 'cancel',
+          reason: reason?.trim() || 'cancel',
         }),
         tx,
       );

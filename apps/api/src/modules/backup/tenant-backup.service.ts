@@ -738,6 +738,7 @@ export class TenantBackupService {
           paidValue: new Prisma.Decimal(String(row.paidValue ?? 0)),
           dueDate: row.dueDate ? new Date(String(row.dueDate)) : null,
           remarks: (row.remarks as string | null) ?? null,
+          fromTill: row.fromTill === true,
           createdById: userId,
         },
       });

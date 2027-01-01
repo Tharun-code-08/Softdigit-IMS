@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { DeliveryNoteStatus } from '@prisma/client';
+import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
 
 export class DeliveryNoteLineDto {
   @ApiProperty()
@@ -76,7 +77,7 @@ export class UpdateDeliveryNoteDto {
   notes?: string;
 }
 
-export class ListDeliveryNotesDto {
+export class ListDeliveryNotesDto extends CursorPageDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()
@@ -91,6 +92,12 @@ export class ListDeliveryNotesDto {
   @IsOptional()
   @IsEnum(DeliveryNoteStatus)
   status?: DeliveryNoteStatus;
+
+  @ApiPropertyOptional({ description: 'Delivery note number, customer name or order number contains (case-insensitive)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }
 
 /** B3.5d: the notes to pick (`?ids=a,b`). */

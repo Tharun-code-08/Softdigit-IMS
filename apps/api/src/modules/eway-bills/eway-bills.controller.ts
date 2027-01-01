@@ -40,11 +40,13 @@ export class EwayBillsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: "List e-way bills for the current shop/company, each with whether its shop's GSTIN generates them through the GST portal" })
+  @ApiOperation({ summary: "List e-way bills for the current shop/company, each with whether its shop's GSTIN generates them through the GST portal; page by page with take or cursor, else all of them" })
   async list(@Query() filter: EwayBillFilterDto, @CurrentUser() user: RequestUser) {
-    const bills = await this.service.list(user, filter);
+    const found = await this.service.list(user, filter);
+    const bills = Array.isArray(found) ? found : found.data;
     const portal = await this.portal.statusForShops(bills.map((b) => b.shopId));
-    return bills.map((b) => ({ ...b, portal: portal.get(b.shopId) ?? null }));
+    const data = bills.map((b) => ({ ...b, portal: portal.get(b.shopId) ?? null }));
+    return Array.isArray(found) ? data : { data, meta: found.meta };
   }
 
   @Get('stats/summary')

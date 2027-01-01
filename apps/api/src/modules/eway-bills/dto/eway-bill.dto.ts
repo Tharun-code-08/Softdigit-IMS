@@ -27,6 +27,8 @@ import {
   EwayVehicleType,
 } from '@prisma/client';
 
+import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
+
 // ─── Item ────────────────────────────────────────────────────────────────────
 
 export class EwayBillItemDto {
@@ -267,7 +269,7 @@ export class CancelEwayBillDto {
 
 // ─── Filter ──────────────────────────────────────────────────────────────────
 
-export class EwayBillFilterDto {
+export class EwayBillFilterDto extends CursorPageDto {
   @ApiPropertyOptional({ enum: EwayBillStatus })
   @IsEnum(EwayBillStatus) @IsOptional() status?: EwayBillStatus;
 
@@ -278,6 +280,9 @@ export class EwayBillFilterDto {
 
   @ApiPropertyOptional({ example: '2026-12-31' })
   @IsDateString() @IsOptional() toDate?: string;
+
+  @ApiPropertyOptional({ description: 'E-way bill number, document number or the other party contains (case-insensitive)' })
+  @IsString() @IsOptional() @MaxLength(100) search?: string;
 }
 
 // ─── Through the GST portal (accounting roadmap 4.5b) ─────────────────────────

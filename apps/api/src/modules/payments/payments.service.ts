@@ -12,6 +12,8 @@ import { asMoney, assertNonNegativeMoney, assertPositiveMoney, roundMoney } from
 import { getIdempotentResult, setIdempotentResult, keyReused } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import type { ListPaymentsDto } from './dto/list-payments.dto';
+import { searchTerm } from '../../common/utils/list-search';
 import { SubscriptionService } from '../billing/subscription.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { paymentReceivedDefaults } from '../email-notifications/email-notifications.outbound';
@@ -42,13 +44,29 @@ export class PaymentsService {
     @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
   ) {}
 
-  async list(
-    user: RequestUser,
-    query: { cursor?: string; take?: number; invoice_id?: string } = {},
-  ) {
+  async list(user: RequestUser, query: ListPaymentsDto = {}) {
     const take = query.take && query.take > 0 ? Math.min(query.take, 100) : 20;
+    if (query.shop_id) assertShopScope(user, query.shop_id);
     const where: Prisma.PaymentReceiptWhereInput = { shop: shopListWhere(user) };
+    if (query.shop_id) where.shopId = query.shop_id;
     if (query.invoice_id) where.invoiceId = query.invoice_id;
+    if (query.customer_id) where.invoice = { customerId: query.customer_id };
+    const search = searchTerm(query.search);
+    if (search) {
+      where.OR = [
+        { receiptNumber: { contains: search, mode: 'insensitive' } },
+        { reference: { contains: search, mode: 'insensitive' } },
+        { invoice: { invoiceNumber: { contains: search, mode: 'insensitive' } } },
+        { invoice: { walkInName: { contains: search, mode: 'insensitive' } } },
+        { invoice: { customer: { customerName: { contains: search, mode: 'insensitive' } } } },
+      ];
+    }
+    if (query.date_from || query.date_to) {
+      where.receiptDate = {
+        ...(query.date_from ? { gte: new Date(query.date_from) } : {}),
+        ...(query.date_to ? { lte: new Date(query.date_to) } : {}),
+      };
+    }
 
     const rows = await this.prisma.paymentReceipt.findMany({
       where,
@@ -61,19 +79,32 @@ export class PaymentsService {
         receiptNumber: true,
         receiptDate: true,
         amount: true,
+        currency: true,
         method: true,
         reference: true,
         invoiceId: true,
         shopId: true,
         paymentEntryId: true,
         reversedAt: true,
-        invoice: { select: { id: true, invoiceNumber: true, totalValue: true, paidValue: true, creditedValue: true } },
+        invoice: {
+          select: {
+            id: true,
+            invoiceNumber: true,
+            totalValue: true,
+            paidValue: true,
+            creditedValue: true,
+            walkInName: true,
+            customer: { select: { id: true, customerCode: true, customerName: true } },
+          },
+        },
       },
     });
     const hasMore = rows.length > take;
     const items = hasMore ? rows.slice(0, take) : rows;
     const nextCursor = hasMore ? items[items.length - 1]?.id ?? null : null;
-    return { data: items, meta: { nextCursor, limit: take, hasMore } };
+    // Who paid stands on the row itself: the customer, and a walk-in buyer by their own name.
+    const data = items.map(({ invoice: { customer, walkInName, ...invoice }, ...row }) => ({ ...row, customer, walkInName, invoice }));
+    return { data, meta: { nextCursor, limit: take, hasMore } };
   }
 
   async create(user: RequestUser, dto: CreatePaymentDto) {

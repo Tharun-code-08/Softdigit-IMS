@@ -12,6 +12,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { assertCompanyId } from '../../common/utils/assert-company-id';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
@@ -236,7 +237,7 @@ export class GoodsReceiptsService {
 
   async list(
     user: RequestUser,
-    query: { cf?: string; shop_id?: string; date_from?: string; date_to?: string; status?: DocumentStatus; cursor?: string; take?: number },
+    query: { cf?: string; shop_id?: string; search?: string; date_from?: string; date_to?: string; status?: DocumentStatus; cursor?: string; take?: number },
   ) {
     const take = clampTake(query.take);
     if (query.shop_id) assertShopScope(user, query.shop_id);
@@ -251,12 +252,20 @@ export class GoodsReceiptsService {
       if (query.date_from) where.grDate.gte = new Date(query.date_from);
       if (query.date_to) where.grDate.lte = new Date(query.date_to);
     }
+    const search = searchTerm(query.search);
+    if (search) {
+      where.OR = [
+        { grNumber: { contains: search, mode: 'insensitive' } },
+        { supplierName: { contains: search, mode: 'insensitive' } },
+        { purchaseOrder: { oneTimeSupplierName: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
 
     const rows = await this.prisma.goodsReceiptHeader.findMany({
       where: withCustomFieldFilter(where, query.cf) as Prisma.GoodsReceiptHeaderWhereInput,
       take: take + 1,
       ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         shop: true,
         // A receipt against a one-time supplier's order shows the seller's own name.

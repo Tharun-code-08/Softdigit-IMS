@@ -6,6 +6,7 @@ import { BillingCycle, RoleName, SubscriptionPlan, SubscriptionStatus } from '@p
 import * as bcrypt from 'bcrypt';
 import request = require('supertest');
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { PHONE_ABILITIES } from '../src/modules/me-config/phone-abilities';
 import { MIN_VERSIONS_KEY, PHONE_SWITCHES_KEY, PlatformReleasesService } from '../src/modules/platform-notifications/platform-releases.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -152,10 +153,15 @@ describe('Phone app: minimum version, switched-off sections, registration (e2e)'
     // The plan in words goes the same way: to a build that names its version, and to nobody else.
     expect(unwrap<object>(web.body)).not.toHaveProperty('plan');
     expect(unwrap<object>(unversioned.body)).not.toHaveProperty('plan');
-    const planned = unwrap<{ plan?: Record<string, unknown> }>((await config(phone('2.4.0')).expect(200)).body).plan;
+    const named = unwrap<{ plan?: Record<string, unknown>; serverCan?: string[] }>((await config(phone('2.4.0')).expect(200)).body);
+    const planned = named.plan;
     expect(planned).toMatchObject({ state: 'active', reason: null, limits: expect.any(Object), usage: { branches: 1 } });
     expect(typeof planned?.name).toBe('string');
     expect(planned?.validUntil).toEqual(expect.any(String));
+    // So does what this server can do that an older one cannot; the list is sent even when it is empty.
+    expect(unwrap<object>(web.body)).not.toHaveProperty('serverCan');
+    expect(unwrap<object>(unversioned.body)).not.toHaveProperty('serverCan');
+    expect(named.serverCan).toEqual([...PHONE_ABILITIES]);
     const publicOff = async (query: string, headers: Record<string, string> = {}) => offIn(await http().get(`/api/v1/app/minimum-version${query}`).set(headers).expect(200));
     expect(await publicOff('?version=2.4.0')).toEqual(['pos', 'sign-up']);
     expect(await publicOff('?version=2.5.0%2B7')).toEqual(['sign-up']);

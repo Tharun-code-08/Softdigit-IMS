@@ -322,6 +322,7 @@ function uploadSteps(config, sha) {
   upload(file('seed.mjs', script(join(root, 'apps/api/scripts/seed-demo-data.mjs'))), config.bucket, `code/${sha}/seed.mjs`);
   upload(file('seed-hr.mjs', script(join(root, 'apps/api/scripts/seed-demo-hr.mjs'))), config.bucket, `code/${sha}/seed-hr.mjs`);
   upload(file('seed-pay.mjs', script(join(root, 'apps/api/scripts/seed-demo-pay.mjs'))), config.bucket, `code/${sha}/seed-pay.mjs`);
+  upload(file('seed-fields.mjs', script(join(root, 'apps/api/scripts/seed-demo-own-fields.mjs'))), config.bucket, `code/${sha}/seed-fields.mjs`);
 }
 
 const step = (config, sha, mode) => [

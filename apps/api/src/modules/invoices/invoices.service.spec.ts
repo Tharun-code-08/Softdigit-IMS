@@ -313,6 +313,7 @@ describe('InvoicesService.voidInvoice', () => {
       ewayBill: { count: jest.fn().mockResolvedValue(counts.eway) },
       creditNote: { count: jest.fn().mockResolvedValue(counts.credit) },
       invoiceDiscountingInvoice: { findUnique: jest.fn().mockResolvedValue(pledgedIn ? { discounting: { discountingNumber: pledgedIn } } : null) },
+      paymentRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     };
     const audit = auditFactory();
     const service = makeInvoicesService({ $transaction: async (fn: (t: any) => any) => fn(tx) }, audit);
@@ -328,6 +329,14 @@ describe('InvoicesService.voidInvoice', () => {
       data: expect.objectContaining({ status: InvoiceStatus.VOID, voidedById: 'user-admin', voidReason: 'Wrong customer', voidedAt: expect.any(Date) }),
     });
     expect(audit.logTenant.mock.calls[0][1]).toEqual(expect.objectContaining({ entityType: 'INVOICE', entityId: 'inv-1', newValues: expect.objectContaining({ status: InvoiceStatus.VOID }) }));
+  });
+
+  it('ends the payment requests that still ask for it', async () => {
+    const { service, tx, audit } = setup();
+    tx.paymentRequest.updateMany.mockResolvedValue({ count: 2 });
+    await service.voidInvoice(adminUser, 'inv-1', { reason: 'Wrong customer' });
+    expect(tx.paymentRequest.updateMany).toHaveBeenCalledWith({ where: { invoiceId: 'inv-1', status: 'OPEN' }, data: { status: 'CANCELLED', cancelledAt: expect.any(Date) } });
+    expect(audit.logTenant.mock.calls[0][1].newValues).toMatchObject({ paymentRequestsCancelled: 2 });
   });
 
   it('refuses a paid, partly paid or credited invoice', async () => {

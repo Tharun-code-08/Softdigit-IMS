@@ -180,6 +180,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
     capabilities: [
       { label: 'Receive stock', level: 'full' },
       { label: 'Dispatch orders', level: 'full' },
+      { label: 'Count stock and ask for goods', level: 'full' },
       { label: 'Edit product data', level: 'none' },
       { label: 'Reports & analytics', level: 'none' },
     ],

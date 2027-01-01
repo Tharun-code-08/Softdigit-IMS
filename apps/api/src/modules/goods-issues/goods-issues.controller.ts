@@ -31,9 +31,11 @@ export class GoodsIssuesController {
     @Query('cursor') cursor?: string,
     @Query('take') take?: string,
     @Query('cf') cf?: string,
+    @Query('search') search?: string,
   ) {
     return this.service.list(user, {
       cf,
+      search,
       shop_id: shopId,
       date_from: dateFrom,
       date_to: dateTo,

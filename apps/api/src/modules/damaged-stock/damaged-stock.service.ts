@@ -7,6 +7,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, shopListWhere } from '../../common/utils/shop-scope';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
+import { searchTerm } from '../../common/utils/list-search';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockService } from '../stock/stock.service';
@@ -36,7 +37,7 @@ export class DamagedStockService {
     return s?.currentStock ?? new Prisma.Decimal(0);
   }
 
-  async list(user: RequestUser, query: { shop_id?: string; cursor?: string; take?: number }) {
+  async list(user: RequestUser, query: { shop_id?: string; search?: string; cursor?: string; take?: number }) {
     const take = clampTake(query.take);
     if (query.shop_id) assertShopScope(user, query.shop_id);
 
@@ -44,6 +45,15 @@ export class DamagedStockService {
       shop: shopListWhere(user),
       ...(query.shop_id ? { shopId: query.shop_id } : {}),
     };
+    // A report names no party but one product, so it is found by its number or by that product.
+    const search = searchTerm(query.search);
+    if (search) {
+      where.OR = [
+        { damageNumber: { contains: search, mode: 'insensitive' } },
+        { product: { productCode: { contains: search, mode: 'insensitive' } } },
+        { product: { description: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
 
     const rows = await this.prisma.damagedStock.findMany({
       where,

@@ -15,7 +15,7 @@ import { UpdatePurchaseOrderDto } from './dto/update-purchase-order.dto';
 import { ListPurchaseOrdersDto } from './dto/list-purchase-orders.dto';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PoCancelService } from './po-cancel.service';
-import { RequestPoCancelDto, ConfirmPoCancelDto } from './dto/cancel-purchase-order.dto';
+import { CancelPurchaseOrderDto, RequestPoCancelDto, ConfirmPoCancelDto } from './dto/cancel-purchase-order.dto';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { ModuleFields, ModuleFieldsWrite } from '../../common/config/module-fields.interceptor';
 import { CustomFieldsWrite } from '../../common/config/custom-field-values';
@@ -111,8 +111,13 @@ export class PurchaseOrdersController {
 
   @RequirePermission('purchase_order:create')
   @Post(':id/cancel')
-  cancel(@CurrentUser() user: RequestUser, @Param('id') id: string, @Headers('x-idempotency-key') idempotencyKey?: string) {
-    return this.service.cancel(user, id, idempotencyKey);
+  cancel(
+    @CurrentUser() user: RequestUser,
+    @Param('id') id: string,
+    @Body() dto: CancelPurchaseOrderDto = {},
+    @Headers('x-idempotency-key') idempotencyKey?: string,
+  ) {
+    return this.service.cancel(user, id, idempotencyKey, dto?.reason);
   }
 
   @RequireAnyPermission('purchase_order:create', 'purchase_order:approve')

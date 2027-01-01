@@ -146,6 +146,17 @@ const ADDED_SINCE_BASELINE: { field: string; value: unknown | ((row: Record<stri
   { field: 'salesPersonId', value: null, on: (row) => 'customerCode' in row || 'soNumber' in row || 'invoiceNumber' in row },
   // POS invoices record the till shift they were sold in (B4b). None for other invoices.
   { field: 'posShiftId', value: null, on: (row) => 'invoiceNumber' in row && 'salesOrderId' in row },
+  // Invoices say whether they were sold at the till. This one was not.
+  { field: 'fromTill', value: false, on: (row) => 'invoiceNumber' in row },
+  // The payment list names who paid and the currency. A payment's own answer had its currency already, so only list
+  // rows (no brandingMode) match.
+  { field: 'currency', value: 'INR', on: (row) => 'receiptNumber' in row && !('brandingMode' in row) },
+  { field: 'walkInName', value: null, on: (row) => 'receiptNumber' in row && !('brandingMode' in row) },
+  {
+    field: 'customer',
+    value: { id: '<uuid>', customerCode: 'CUS-E2E-RUN', customerName: 'E2E Customer E2E-RUN' },
+    on: (row) => 'receiptNumber' in row && !('brandingMode' in row),
+  },
   // Goods receipt lines keep the unit they were entered in when it isn't the stock unit (B3.1b). None here.
   { field: 'entryUom', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
   { field: 'entryFactor', value: null, on: (row) => 'grHeaderId' in row && 'purchaseRate' in row },
@@ -297,10 +308,11 @@ const CHANGED_SINCE_BASELINE: { field: string; now: unknown; was: unknown; on: (
   // the form offers pcs, kg, l and imports carried PCS, KG. GST unit codes are looked up
   // case-insensitively (uqcFor), so filings are unchanged. Document lines keep the unit they were sent.
   { field: 'uom', now: 'pcs', was: 'PCS', on: (row) => 'productCode' in row },
-  // The product form's unit must be present and at most 40 characters (#563).
+  // The product form's unit must be present and at most 40 characters (#563). Its code may be left out: the product then
+  // gets the next one of the company's series.
   {
     field: 'message',
-    now: 'productCode must match /^[A-Z0-9_-]{1,40}$/ regular expression, productCode must be a string, description must be shorter than or equal to 200 characters, description must be longer than or equal to 2 characters, description must be a string, uom must be shorter than or equal to 40 characters, uom should not be empty, uom must be a string, category must be a string, purchasePrice must not be less than 0, sellingPrice must not be less than 0, plants must contain at least 1 elements, plants must be an array',
+    now: 'description must be shorter than or equal to 200 characters, description must be longer than or equal to 2 characters, description must be a string, uom must be shorter than or equal to 40 characters, uom should not be empty, uom must be a string, category must be a string, purchasePrice must not be less than 0, sellingPrice must not be less than 0, plants must contain at least 1 elements, plants must be an array',
     was: 'productCode must match /^[A-Z0-9_-]{1,40}$/ regular expression, productCode must be a string, description must be shorter than or equal to 200 characters, description must be longer than or equal to 2 characters, description must be a string, uom must be a string, category must be a string, purchasePrice must not be less than 0, sellingPrice must not be less than 0, plants must contain at least 1 elements, plants must be an array',
     on: (row) => row.code === 'BAD_REQUEST',
   },
