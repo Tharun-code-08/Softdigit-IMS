@@ -9,7 +9,8 @@
   "globalTeardown": "<rootDir>/test/global-teardown-e2e.ts",
   "setupFilesAfterEnv": [
     "<rootDir>/test/helpers/system-access.ts",
-    "<rootDir>/test/helpers/reset-throttle.ts"
+    "<rootDir>/test/helpers/reset-throttle.ts",
+    "<rootDir>/test/helpers/hr-parts-off.ts"
   ],
   "forceExit": true,
   "testTimeout": 600000,

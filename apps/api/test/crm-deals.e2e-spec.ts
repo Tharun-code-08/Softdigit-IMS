@@ -54,6 +54,7 @@ describe('CRM deals (e2e)', () => {
   it('is refused on every route while the feature is off', async () => {
     if (!E2E_DB_ENABLED) return;
     const off = await crmCompany(app);
+    await off.publish({ features: { ...STARTER_SETUP.features, deals: false } });
     const ids = { dealId: NEVER, leadId: NEVER };
     for (const [route, { path, body }] of Object.entries(ONE)) expect(await off.call(off.owner.token, route.toLowerCase().split(' ')[0] as 'get', path(ids), 403, body)).toMatchObject({ code: 'CRM_FEATURE_OFF' });
     for (const path of Object.values(LISTS)) await off.call(off.owner.token, 'get', path, 403);

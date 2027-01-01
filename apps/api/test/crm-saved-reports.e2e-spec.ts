@@ -52,9 +52,10 @@ describe('saved reports (e2e)', () => {
   const save = (crm: CrmCompany, body: Json) => crm.call(crm.owner.token, 'post', '/crm/saved-reports', 201, body);
   const run = (crm: CrmCompany, token: string, id: string, status = 200) => crm.call(token, 'get', `/crm/saved-reports/${id}/run`, status);
 
-  it('is off until SoftDigit switches it on', async () => {
+  it('is refused on every route where SoftDigit switched it off', async () => {
     if (!E2E_DB_ENABLED) return;
     const crm = await crmCompany(app);
+    await crm.publish({ features: { ...STARTER_SETUP.features, reportBuilder: false } });
     await crm.call(crm.owner.token, 'get', '/crm/saved-reports', 403);
     await crm.call(crm.owner.token, 'post', '/crm/saved-reports', 403, { name: 'x', definition: list() });
     await crm.call(crm.owner.token, 'post', '/crm/saved-reports/preview', 403, { definition: list() });
