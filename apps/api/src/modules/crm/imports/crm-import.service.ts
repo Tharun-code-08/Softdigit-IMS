@@ -241,7 +241,7 @@ export class CrmImportService {
     if (what === 'deals' && !pipeline) throw new BadRequestException('There is no sales pipeline to put the deals into');
     return rows.map(({ cells, row }) => {
       const read = readRow(cells, columns, row, what);
-      return read.problem ? read : { ...read, problem: this.ownProblem(setup, read) ?? (pipeline ? dealProblem(pipeline, read) : null) };
+      return read.problem ? read : { ...read, problem: this.ownProblem(setup, read) ?? (pipeline ? dealProblem(setup, pipeline, read) : null) };
     });
   }
 
@@ -333,7 +333,7 @@ export class CrmImportService {
     // (see `reusable`), so a list never opens a colleague's words to somebody else.
     const assigner = new Assigner(tx, companyId, setup);
     const given = new Map<number, { userId: string; rule?: string } | null>();
-    for (const one of rows) given.set(one.row, dto.owner === 'rule' ? await assigner.ownerFor({ shopId, city: one.city, productGroup: one.productGroup }) : dto.owner === 'none' ? null : { userId: dto.owner });
+    for (const one of rows) given.set(one.row, dto.owner === 'rule' ? await assigner.ownerFor({ shopId, city: one.city, productGroup: one.productGroup, sourceKey: dto.sourceKey }) : dto.owner === 'none' ? null : { userId: dto.owner });
     const contactKey = (personId: string, ownerId: string | null) => (setup.shopSeesAll ? personId : `${personId}:${ownerId ?? ''}`);
     const contacts = new Map<string, { id: string; personId: string; customerId: string | null }>();
     for (const { leads: theirs, ...contact } of await tx.crmContact.findMany({ where: { companyId, shopId, personId: { in: [...new Set(persons.values())] } }, orderBy: { createdAt: 'asc' }, select: { id: true, personId: true, customerId: true, ownerId: true, leads: { distinct: ['ownerId'], select: { ownerId: true } } } })) {

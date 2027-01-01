@@ -6,7 +6,7 @@ import { getApiErrorCode } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import type {
   Agreed, Automation, AutomationChoices, AutomationPreview, AutomationRun, BatchResult, BinOf, BinRow, BoardColumn, CallOutcome, CheckAnswer, ColumnMap, CustomerMatch, Dashboard, Duplicate, DuplicatesOf, Deal, DealBoard, DealDetail, DealFilters, DealInput, DealMove, DealRole, GivenAway, ImportBatch, ImportCheck, ImportChoices, ImportKind, ImportResult, Lead,
-  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, ManyDeals, ManyLeads, MyDay, Named, NewLead, OrganisationDetail, OrganisationInput, OrganisationRow, Page, Permission, PersonDetail, PersonInput, PersonRow, ReadFile, Setup, SetupChanges, Summary, VerifyResult,
+  LeadChanges, LeadDetail, LeadFilters, LeadQuotation, ManyDeals, ManyLeads, MyDay, Named, NewLead, OrganisationDetail, OrganisationInput, OrganisationRow, Page, Permission, PersonDetail, PersonInput, PersonRow, ReadFile, Setup, SetupChanges, SetupVersion, Summary, VerifyResult,
 } from './types';
 
 /** Not `crm`: that is the customer groups' (hooks/use-crm.ts), which refreshes and patches everything under it. */
@@ -274,6 +274,19 @@ export function useChangeSetup() {
     // asks for it, because the new version would throw away what is typed.
     onSuccess: () => qc.invalidateQueries({ queryKey: key() }),
   });
+}
+
+/** Both work at once and make a new version, as a saved change does. */
+function useVersionWrite<I, O>(url: string) {
+  const qc = useQueryClient();
+  const key = useCrmKey();
+  return useMutation({ mutationFn: (input: I) => post<O>(url, input as object), onSuccess: () => qc.invalidateQueries({ queryKey: key() }) });
+}
+export const useMergeStage = () => useVersionWrite<{ version: number; pipelineKey: string; from: string; into: string }, { version: number; moved: number }>('/crm/setup/merge-stage');
+export const useGoBack = () => useVersionWrite<{ version: number; to: number }, { version: number; moved: number }>('/crm/setup/go-back');
+export function useSetupVersions() {
+  const key = useCrmKey();
+  return useQuery({ queryKey: key('setup-versions'), queryFn: () => get<SetupVersion[]>('/crm/setup/versions') });
 }
 
 // ── import: the file stays in the browser and goes along with each step ─────

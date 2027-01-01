@@ -1,6 +1,6 @@
 import type { CrmAutomationRun, CrmDeal, Prisma } from '@prisma/client';
 import { addDealEvent } from '../deals/deal-events';
-import { dropRequest } from '../deals/deal-move';
+import { NOT_WAITING, dropRequest } from '../deals/deal-move';
 import { addEvent } from '../leads/lead-store';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 
@@ -20,7 +20,7 @@ export async function openRunsOf(tx: Tx, of: { leadId: string } | { dealId: stri
 /** Puts one locked deal into the Bin. What it waited for is no question any more. */
 export async function putDealIn(tx: Tx, setup: CrmSetup, deal: CrmDeal, at: Date, actorId: string): Promise<void> {
   await dropRequest(tx, deal, 'The deal was deleted');
-  const gone = await tx.crmDeal.update({ where: { id: deal.id }, data: { deletedAt: at, deletedById: actorId, approvalId: null, pendingStageKey: null } });
+  const gone = await tx.crmDeal.update({ where: { id: deal.id }, data: { deletedAt: at, deletedById: actorId, ...NOT_WAITING } });
   await addDealEvent(tx, setup, gone, 'DELETED', actorId);
 }
 

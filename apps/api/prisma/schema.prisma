@@ -835,6 +835,8 @@ model Company {
   crmEmailTemplates     CrmEmailTemplate[]
   crmErasures           CrmErasure[]
   crmErasedPoints       CrmErasedPoint[]
+  crmTargets            CrmTarget[]
+  crmDashboards         CrmDashboard[]
   crmImports            CrmImport[]
   crmConversations      CrmConversation[]
   crmPeriods            CrmPeriod[]
@@ -849,6 +851,8 @@ model Company {
   crmLeadScores CrmLeadScore[]
   crmAiRuns     CrmAiRun[]
   crmMetaPages          CrmMetaPage[]
+  crmMarketplaces       CrmMarketplace[]
+  crmMarketplaceEnquiries CrmMarketplaceEnquiry[]
   crmDeals              CrmDeal[]
   crmAutomationRuns     CrmAutomationRun[]
   crmAutomationSteps    CrmAutomationStep[]
@@ -1287,6 +1291,7 @@ model Shop {
   crmPeriods       CrmPeriod[]
   crmDeals         CrmDeal[]
   crmTasks         CrmTask[]
+  crmTargets       CrmTarget[]
   crmSegments      CrmSegment[]
   crmCampaigns     CrmCampaign[]
   crmCareRules     CrmCareRule[]
@@ -1969,6 +1974,8 @@ model User {
   crmDealsOwned CrmDeal[]      @relation("CrmDealOwner")
   crmTasksToDo  CrmTask[]      @relation("CrmTaskAssignee")
   crmTasksMade  CrmTask[]      @relation("CrmTaskAuthor")
+  crmTargets    CrmTarget[]
+  crmDashboards CrmDashboard[]
 
   @@index([deletedAt])
   @@index([phoneE164])
@@ -17037,6 +17044,52 @@ model CrmEmailTemplate {
   @@map("crm_email_templates")
 }
 
+/// What one person is to reach in one month, in one shop (#1173). A team's target is the sum of its people.
+model CrmTarget {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  shopId    String   @map("shop_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// The first day of the month.
+  month     DateTime @db.Date
+  wonValue  Decimal? @map("won_value") @db.Decimal(18, 2)
+  dealsWon  Int?     @map("deals_won")
+  newLeads  Int?     @map("new_leads")
+  calls     Int?
+  /// The goal of a single day, beside the target of the month.
+  callsADay Int?     @map("calls_a_day")
+  setById   String?  @map("set_by_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  shop    Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, shopId, userId, month])
+  @@index([companyId, month])
+  @@index([shopId])
+  @@index([userId])
+  @@map("crm_targets")
+}
+
+/// The boxes one person chose for their own CRM dashboard, in their order. Without one they see the company's.
+model CrmDashboard {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  boxes     String[] @default([])
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, userId])
+  @@index([userId])
+  @@map("crm_dashboards")
+}
+
 /// A person's data that was deleted on request. It does not say who the person was.
 model CrmErasure {
   id        String   @id @default(uuid()) @db.Uuid
@@ -17610,6 +17663,7 @@ model CrmFormVersion {
 model CrmSubmission {
   id          String             @id @default(uuid()) @db.Uuid
   companyId   String             @map("company_id") @db.Uuid
+  /// The form it was sent to; of a marketplace, the connection it came through (CrmMarketplace), which may be gone.
   formId      String             @map("form_id") @db.Uuid
   shopId      String             @map("shop_id") @db.Uuid
   via         CrmSubmissionVia
@@ -17658,6 +17712,7 @@ enum CrmSubmissionVia {
   HOOK
   GOOGLE
   META
+  MARKETPLACE
 }
 
 /// A Facebook Page whose lead forms feed the CRM (#1092). A Page belongs to one company only.
@@ -17681,6 +17736,59 @@ model CrmMetaPage {
 
   @@index([companyId])
   @@map("crm_meta_pages")
+}
+
+/// A shop's own account at a marketplace such as IndiaMART, whose enquiries become leads (#1174).
+model CrmMarketplace {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @map("company_id") @db.Uuid
+  shopId       String    @map("shop_id") @db.Uuid
+  /// Which one: a key of `marketplaces/registry.ts`. Text, so another marketplace needs no change here.
+  marketplace  String
+  /// In the address the marketplace sends to.
+  publicKey    String    @unique @map("public_key")
+  /// SHA-256 of the secret in that address. Shown once, never readable again. None: nothing can be sent here.
+  secretHash   String?   @map("secret_hash")
+  /// What we fetch with. Encrypted via common/crypto/secret-cipher.ts (never plaintext). None: nothing is fetched.
+  credentials  String?
+  /// False: paused by the shop.
+  active       Boolean   @default(true)
+  /// Everything up to this moment was fetched.
+  fetchedTo    DateTime? @map("fetched_to") @db.Timestamptz(6)
+  /// None while there are keys: the marketplace refused them, and nothing is fetched until new ones are entered.
+  nextFetchAt  DateTime? @map("next_fetch_at") @db.Timestamptz(6)
+  /// When it was last asked, whatever came of it: a marketplace blocks whoever asks too often.
+  triedAt      DateTime? @map("tried_at") @db.Timestamptz(6)
+  /// When it last answered as it should.
+  answeredAt   DateTime? @map("answered_at") @db.Timestamptz(6)
+  /// Tries without an answer since then. The wait grows with them.
+  failures     Int       @default(0)
+  /// What went wrong last, in our own words for the shop. Never what the marketplace wrote.
+  lastError    String?   @map("last_error")
+  createdById  String?   @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, shopId, marketplace])
+  @@index([nextFetchAt])
+  @@map("crm_marketplaces")
+}
+
+/// An enquiry that was taken from a marketplace, so the same one never makes a second lead, also not after its person
+/// was deleted or the account was connected again. Only a mark of the marketplace's own number for it.
+model CrmMarketplaceEnquiry {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  marketplace String
+  mark        String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, marketplace, mark])
+  @@map("crm_marketplace_enquiries")
 }
 
 enum CrmSubmissionState {
@@ -17719,6 +17827,10 @@ model CrmDeal {
   /// The request a move is waiting on, and the stage it asks for.
   approvalId      String?  @unique @map("approval_id") @db.Uuid
   pendingStageKey String?  @map("pending_stage_key")
+  /// Who is asked after the one who has the request now, in this order. Fixed when it was asked for.
+  approvalsLeft   String[] @default([]) @map("approvals_left") @db.Uuid
+  /// Asked for by a rule of the shop, not by the stage.
+  approvalByRule  Boolean  @default(false) @map("approval_by_rule")
   /// In the Bin since. The same moment as its lead's when they went together: then they come back together.
   deletedAt   DateTime?    @map("deleted_at") @db.Timestamptz(6)
   deletedById String?      @map("deleted_by_id") @db.Uuid

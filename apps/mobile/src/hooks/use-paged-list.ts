@@ -17,6 +17,8 @@ export type PagedListOptions<T> = {
   rowId: (row: T) => string;
   enabled?: boolean;
   staleTime?: number;
+  /** For a list that looks for new rows by itself: how often, in milliseconds. */
+  refetchInterval?: number | false;
 };
 
 export type PagedList<T> = {
@@ -42,11 +44,12 @@ export type PagedList<T> = {
 
 /** A list from the server, page by page to the very end (show it with components/PagedList). */
 export function usePagedList<T>(options: PagedListOptions<T>): PagedList<T> {
-  const { queryKey, path, params, pageSize = 25, sizeParam = 'limit', map, rowId, enabled = true, staleTime } = options;
+  const { queryKey, path, params, pageSize = 25, sizeParam = 'limit', map, rowId, enabled = true, staleTime, refetchInterval = false } = options;
   const query = useInfiniteQuery({
     queryKey,
     enabled,
     ...(staleTime !== undefined ? { staleTime } : {}),
+    refetchInterval,
     initialPageParam: null as PageAt,
     queryFn: async ({ pageParam }) => {
       const filters = Object.fromEntries(Object.entries(params ?? {}).filter(([, value]) => value !== undefined && value !== ''));

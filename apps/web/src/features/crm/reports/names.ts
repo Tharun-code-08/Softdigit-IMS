@@ -14,5 +14,7 @@ export const REPORT_NAMES: { key: ReportKey; name: string }[] = [
   { key: 'first_answer', name: 'First answer' },
   { key: 'lead_age', name: 'How old the open leads are' },
   { key: 'followups', name: 'Follow-ups' },
+  { key: 'forecast', name: 'Forecast against target' },
+  { key: 'revenue_source', name: 'Revenue by source' },
 ];
 export const reportName = (key: ReportKey) => REPORT_NAMES.find((one) => one.key === key)?.name ?? key;

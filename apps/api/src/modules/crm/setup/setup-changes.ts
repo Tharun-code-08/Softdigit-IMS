@@ -11,11 +11,11 @@ export type Names = ReadonlyMap<string, string>;
 
 const FIELD_TYPE = { text: 'text', number: 'number', date: 'date', yes_no: 'yes or no', choice: 'choice', money: 'money', phone: 'phone number', email: 'email address', link: 'web address', calculated: 'worked out', person: 'team member', product: 'product', file: 'file' } as const;
 const NEEDS = { value: 'what it is worth', expectedOn: 'a date', products: 'products', quotation: 'a quotation', approval: 'an approval' } as const;
-const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', moreFields: 'Fields of deals, people and companies', checks: 'Rules for what may be saved' } as const;
+const PART = { statuses: 'Status names and order', sources: 'Lead sources', fields: 'Simple fields', assignment: 'Who receives which lead', questions: 'When a lead is qualified', scoring: 'What the AI\'s points are worth', automations: 'Automations', customerMoney: 'Money on customer pages', cleanup: 'Cleaning up old leads', moreFields: 'Fields of deals, people and companies', checks: 'Rules for what may be saved', pipelines: 'Sales stages', lostReasons: 'Why a sale is lost', dealRules: 'Which deals need an approval' } as const;
 
-function ruleInWords(rule: CrmSetup['assignment'][number], names: Names): string {
+function ruleInWords(rule: CrmSetup['assignment'][number], names: Names, sources: CrmSetup['sources']): string {
   const name = (id: string) => names.get(id) ?? 'somebody who left';
-  const when = [rule.shopIds.map(name).join(' or '), rule.cities.join(' or '), rule.productGroups.join(' or ')].filter(Boolean).join(', ');
+  const when = [rule.shopIds.map(name).join(' or '), (rule.sources ?? []).map((key) => sources.find((one) => one.key === key)?.name ?? key).join(' or '), rule.cities.join(' or '), rule.productGroups.join(' or ')].filter(Boolean).join(', ');
   return `${when || 'Every lead'} to ${rule.userIds.map(name).join(' and ')}${rule.userIds.length > 1 ? ', in turn' : ''}`;
 }
 
@@ -31,7 +31,7 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
   ['Which fields does a lead have?', (s) => s.fields.filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : one.type === 'calculated' ? `${FIELD_TYPE[one.type]}: ${one.formula ?? ''}` : FIELD_TYPE[one.type]})`)],
   ...(['deal', 'person', 'company'] as const).map((of): [string, (setup: CrmSetup) => string[]] => [`Which fields of its own does a ${of} have?`, (s) => s.moreFields[of].filter((one) => one.active).map((one) => `${one.label} (${one.type === 'choice' ? one.choices.join(' / ') : FIELD_TYPE[one.type]})`)]),
   ['What must be right before something is saved?', (s) => s.checks.filter((one) => one.active).map((one) => `A ${one.of}: ${checkText(s, one)}`)],
-  ['Who receives which lead?', (s, names) => s.assignment.map((rule, i) => `${i + 1}. ${ruleInWords(rule, names)}`)],
+  ['Who receives which lead?', (s, names) => s.assignment.map((rule, i) => `${i + 1}. ${ruleInWords(rule, names, s.sources)}`)],
   ['What happens when a lead becomes a customer?', ({ conversion: c }, names) => [
     ...(c.keepSalesPerson ? ['Keep the salesperson'] : []),
     ...(c.askGstin ? ['Ask for the GSTIN of a company'] : []),
@@ -66,6 +66,11 @@ const QUESTIONS: [string, (setup: CrmSetup, names: Names) => string[]][] = [
     })),
     ...(dealApproverId ? [`Approved by ${names.get(dealApproverId) ?? 'somebody who left'}`] : []),
   ] : [])],
+  ['Which deals need an approval?', ({ features, dealRules, pipelines }, names) => (features.deals ? dealRules.map((rule) => {
+    const where = rule.stages.map((ref) => pipelines.flatMap((one) => one.stages.flatMap((stage) => (`${one.key}:${stage.key}` === ref ? [`${one.name}, ${stage.name}`] : [])))[0] ?? ref);
+    const from = rule.by === 'amount' ? `worth ₹${rule.from.toLocaleString('en-IN')} or more` : `${rule.from}% or more below the normal price`;
+    return `${from}, before ${where.length > 0 ? where.join(' or ') : 'it is won'}: ${rule.approverIds.map((id) => names.get(id) ?? 'somebody who left').join(', then ')}`;
+  }) : [])],
   ['Which reports do managers and salespeople see?', ({ staffReports }) => staffReports.map((key) => REPORTS[key].title)],
   ['Which boxes are on the dashboard?', ({ dashboardBoxes }) => dashboardBoxes.map((key, i) => `${i + 1}. ${REPORTS[key].title}`)],
   ['Why can a sale be lost?', ({ features, lostReasons }) => (features.deals ? lostReasons.filter((one) => one.active).map((one) => one.name) : [])],

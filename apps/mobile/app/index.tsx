@@ -54,7 +54,7 @@ export default function Index() {
     if (business === undefined) return null;
     if (business && business === user.companyId && !needsSetup(user)) return <Redirect href={'/welcome/business' as Href} />;
     if (lastApp === undefined) return null;
-    if ((lastApp === 'accounting' || lastApp === 'hr') && !needsSetup(user) && !worksOnlyForHr(user)) return <Redirect href={phoneApp(lastApp).homeRoute} />;
+    if ((lastApp === 'accounting' || lastApp === 'crm' || lastApp === 'hr') && !needsSetup(user) && !worksOnlyForHr(user)) return <Redirect href={phoneApp(lastApp).homeRoute} />;
   }
   return <Redirect href={startRoute(accessToken, user) as Href} />;
 }

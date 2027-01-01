@@ -3,9 +3,11 @@ import { CrmStageKind, CrmStatusKind, MembershipStatus, Prisma, type CrmDeal, ty
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { companyToday } from '../../../common/utils/tenant-today';
+import { holdSave, rememberSave, savedId, saveSlot } from '../../../common/utils/saves';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type CrmScope, managesShop, visibleContacts, visibleDeals } from '../access/crm-access';
 import { cleanAnswers } from '../leads/answers';
+import { holdStep, rememberStep, stepSlot, wasTaken } from '../access/one-step';
 import { changesOf } from '../leads/changes';
 import { LeadsService } from '../leads/leads.service';
 import { assertChecks } from '../setup/checks';
@@ -13,6 +15,7 @@ import { assertFeature } from '../setup/crm-features';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { addDealEvent } from './deal-events';
 import { assertNeeds, moveIn } from './deal-move';
+import { discountOf, measure } from './deal-rules';
 import { DealApprovalService } from './deal-approval.service';
 import { DealPricesService } from './deal-prices.service';
 import { scoreDeal, type DealScore } from './deal-score';
@@ -136,7 +139,11 @@ export class DealsService {
 
   // ── changing ──────────────────────────────────────────────────────────────
 
-  async create(user: RequestUser, leadId: string, dto: CreateDealDto) {
+  /** With a key, a send again gives back the deal the first one made. */
+  async create(user: RequestUser, leadId: string, dto: CreateDealDto, key?: string) {
+    const slot = saveSlot('crm-deal', user, key);
+    const before = await savedId(this.prisma, slot);
+    if (before) return this.get(user, before);
     const { scope, setup, row: lead } = await this.leads.visible(user, leadId);
     const shopId = lead.shopId;
     if (!shopId) throw new BadRequestException({ code: 'NO_SHOP', message: 'Give the lead to a shop first' });
@@ -147,6 +154,8 @@ export class DealsService {
     const answers = ownAnswers(setup, dto.answers);
     const items = await this.lines(scope.companyId, { shopId, customerId: lead.customerId }, dto.items ?? []);
     const made = await this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return held;
       await this.leads.lockVisible(tx, scope, leadId);
       const deal = await tx.crmDeal.create({
         data: {
@@ -159,9 +168,10 @@ export class DealsService {
       assertChecks(setup, 'deal', checkedValues(deal, items));
       await assertNeeds(tx, deal, stage);
       await addDealEvent(tx, setup, deal, 'CREATED', user.id);
-      return deal;
+      await rememberSave(tx, slot, deal.id);
+      return deal.id;
     });
-    return this.get(user, made.id);
+    return this.get(user, made);
   }
 
   async change(user: RequestUser, id: string, dto: ChangeDealDto) {
@@ -170,6 +180,7 @@ export class DealsService {
     await this.locked(user, id, async (tx, deal, { scope, setup }) => {
       const answers = ownAnswers(setup, dto.answers);
       const data: Prisma.CrmDealUncheckedUpdateInput = {};
+      const measures = await measure(tx, deal);
       const was: Record<string, unknown> = { title: deal.title, expectedOn: deal.expectedOn, value: deal.value, ...(deal.answers as object) };
       const now: Record<string, unknown> = { ...answers };
       if (dto.title !== undefined) data.title = dto.title;
@@ -190,16 +201,22 @@ export class DealsService {
         if (dto.value === undefined && follows && sum !== null) data.value = sum;
       }
       const changed = await tx.crmDeal.update({ where: { id: deal.id }, data });
-      assertChecks(setup, 'deal', checkedValues(changed, priced ?? (await tx.crmDealItem.findMany({ where: { dealId: id } })).map((one) => ({ price: one.price === null ? null : Number(one.price), listPrice: one.listPrice === null ? null : Number(one.listPrice) }))));
+      assertChecks(setup, 'deal', checkedValues(changed, priced ?? (await tx.crmDealItem.findMany({ where: { dealId: id } })).map((one) => ({ quantity: Number(one.quantity), price: one.price === null ? null : Number(one.price), listPrice: one.listPrice === null ? null : Number(one.listPrice) }))));
       const fields = [...Object.keys(dto).filter((key) => key !== 'answers' && dto[key as keyof ChangeDealDto] !== undefined), ...Object.keys(answers)];
       for (const key of ['title', 'expectedOn', 'value'] as const) if (data[key] !== undefined) now[key] = changed[key];
       if (fields.length > 0) await addDealEvent(tx, setup, changed, 'CHANGED', user.id, { data: { fields: fields.join(', '), changes: changesOf(was, now) } });
+      if (dto.value !== undefined || dto.items) await this.approvals.changed(tx, setup, measures, changed, user);
     });
     return this.get(user, id);
   }
 
-  async move(user: RequestUser, id: string, dto: MoveDealDto) {
+  /** With a key, a move sent again does not take the deal back from where a colleague has put it since. */
+  async move(user: RequestUser, id: string, dto: MoveDealDto, key?: string) {
+    const slot = stepSlot(user, key);
+    if (await wasTaken(this.prisma, slot, id)) return this.get(user, id);
     await this.locked(user, id, async (tx, deal, { setup }) => {
+      if (await holdStep(tx, slot, id)) return;
+      await rememberStep(tx, slot, id);
       const stage = setup.pipelines.find((one) => one.key === deal.pipelineKey)?.stages.find((one) => one.key === dto.stageKey && one.active);
       if (!stage) throw new BadRequestException('This stage does not exist');
       if (stage.key === deal.stageKey) return;
@@ -207,7 +224,8 @@ export class DealsService {
       if (lost && !setup.lostReasons.some((one) => one.active && one.key === dto.lostReason)) throw new BadRequestException({ code: 'LOST_REASON', message: 'Say why the sale was lost' });
       await assertNeeds(tx, deal, stage);
       // The approver moving it is the approval; anybody else asks, and the deal waits.
-      if (stage.needs.approval && setup.dealApproverId && setup.dealApproverId !== user.id) return this.approvals.ask(tx, setup, deal, stage, setup.dealApproverId, user.id);
+      const asked = await this.approvals.needed(tx, setup, deal, stage, user);
+      if (asked.people.length > 0) return this.approvals.ask(tx, setup, deal, stage, asked, user.id);
       await moveIn(tx, setup, deal, stage, user.id, { lostReason: dto.lostReason, lostNote: dto.lostNote });
     });
     return this.get(user, id);
@@ -349,10 +367,9 @@ type Priced = { productId: string; name: string; quantity: number; price: number
 
 const ownAnswers = (setup: CrmSetup, given: Record<string, unknown> = {}) => cleanAnswers({ questions: [], fields: setup.moreFields.deal }, given);
 
-/** What the shop's own rules look at. The discount is that of the line with the largest. */
-function checkedValues(deal: Pick<CrmDeal, 'answers' | 'value' | 'expectedOn'>, items: Pick<Priced, 'price' | 'listPrice'>[]): Record<string, unknown> {
-  const discounts = items.flatMap(({ price, listPrice }) => (price !== null && listPrice ? [Math.round((1 - price / listPrice) * 10_000) / 100] : []));
-  return { ...(deal.answers as object), value: deal.value, expected_on: deal.expectedOn, discount: discounts.length > 0 ? Math.max(0, ...discounts) : null };
+/** What the shop's own rules look at. The discount is the one the approval rules know (`deal-rules.ts`). */
+function checkedValues(deal: Pick<CrmDeal, 'answers' | 'value' | 'expectedOn'>, items: Pick<Priced, 'quantity' | 'price' | 'listPrice'>[]): Record<string, unknown> {
+  return { ...(deal.answers as object), value: deal.value, expected_on: deal.expectedOn, discount: discountOf(items.map(({ quantity, price, listPrice }) => ({ quantity, price, normal: listPrice ?? 0 })), deal.value === null ? null : Number(deal.value)) };
 }
 
 /** The products in one line, for the history. */

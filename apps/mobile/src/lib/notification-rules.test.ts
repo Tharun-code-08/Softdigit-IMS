@@ -33,6 +33,12 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(afterTapWords(pushTarget({ notificationId: ID, deepLink }).route, null)).toBe('Opens on the website.');
   });
 
+  it('opens the record of a notice of the CRM', () => {
+    expect(pushTarget({ notificationId: ID, companyId: 'co-1', deepLink: `/crm/leads/${ID}`, referenceType: 'crm_lead', referenceId: ID }).route).toBe(`/crm/lead?id=${ID}`);
+    expect(notificationRoute({ deepLink: '/crm/my-day?view=tasks', referenceType: 'crm_task', referenceId: ID })).toBe('/crm/tasks');
+    expect(notificationRoute({ deepLink: `/crm/inbox/${ID}`, referenceType: 'crm_period', referenceId: ID })).toBe(`/crm/chat?id=${ID}`);
+  });
+
   it('stays on the inbox for paths the phone does not have, or that look wrong', () => {
     expect(phoneRouteFor('/accounting/fiscal-years')).toBeNull();
     expect(phoneRouteFor(`/rfqs/${ID}`)).toBeNull();

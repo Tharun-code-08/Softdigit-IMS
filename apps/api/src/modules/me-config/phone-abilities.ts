@@ -7,6 +7,8 @@
  * change as everything it promises, and stays for as long as an app in use may ask for it.
  */
 export const PHONE_ABILITIES: readonly string[] = [
+  // What the phone app does in the CRM is done once for each key (`x-idempotency-key`), and a call can say when it was made.
+  'crm',
   // Search and pages on every document list, people by their phone number, `shop_id` on quotes and returns, and the filters and parties of payments.
   'document-search',
   // Changing a draft order or quote: a preview of it, the refusal RECORD_CHANGED, and the GST of lines sent without a rate.

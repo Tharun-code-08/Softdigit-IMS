@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
+import { SaveKey } from '../../../common/decorators/save-key.decorator';
 import type { RequestUser } from '../../../common/types/request-user';
 import { CrmFeature, CrmFeatureGuard } from '../setup/crm-feature.guard';
 import { DealPricesService } from './deal-prices.service';
@@ -74,8 +75,8 @@ export class DealsController {
 
   @RequirePermission('crm_lead:write')
   @Post('leads/:id/deals')
-  create(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: CreateDealDto) {
-    return this.deals.create(user, id, dto);
+  create(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: CreateDealDto, @SaveKey() key?: string) {
+    return this.deals.create(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')
@@ -87,8 +88,8 @@ export class DealsController {
   @RequirePermission('crm_lead:write')
   @Post('deals/:id/stage')
   @HttpCode(200)
-  move(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: MoveDealDto) {
-    return this.deals.move(user, id, dto);
+  move(@CurrentUser() user: RequestUser, @Param('id', uuid) id: string, @Body() dto: MoveDealDto, @SaveKey() key?: string) {
+    return this.deals.move(user, id, dto, key);
   }
 
   @RequirePermission('crm_lead:write')

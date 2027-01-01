@@ -1,5 +1,6 @@
 import type { SetupChanges, SetupDocument, SetupPart } from '../types';
-import { conditionsFilled, everyStepFilled } from './automation-words';
+import { automationProblem } from './automation-words';
+import { dealRuleProblem } from './deal-rule-problem';
 
 export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'statuses', title: 'Status names and order', hint: 'Use your own words. The program still moves a lead by itself, for example after an answered call.' },
@@ -13,13 +14,17 @@ export const PARTS: { part: SetupPart; title: string; hint: string }[] = [
   { part: 'cleanup', title: 'Cleaning up old leads', hint: 'Closed leads that never bought anything go to the Bin by themselves. You can take one back for 30 days, then it is removed for good.' },
   { part: 'dashboardBoxes', title: 'Dashboard boxes', hint: 'The reports shown on the first page, in this order.' },
   { part: 'automations', title: 'Automations', hint: 'What the program does by itself. A change counts for what happens from now on.' },
+  { part: 'pipelines', title: 'Sales stages', hint: 'The steps of a deal, in order. The chance says how likely a deal in that stage is won; the forecast uses it. A stage with deals in it cannot be switched off: merge it into another.' },
+  { part: 'lostReasons', title: 'Why a sale is lost', hint: 'What staff choose from when they mark a deal as lost.' },
+  { part: 'dealRules', title: 'Which deals need an approval', hint: 'By what a deal is worth, or by the discount on its products. It is asked on the Approvals page, and holds for everybody, also through the API. A deal without products has no discount to look at.' },
   { part: 'scoring', title: 'How leads are scored', hint: 'The AI only says what it sees in an enquiry. These numbers decide whether a lead is Hot, Warm or Cold. A change counts from the next lead judged.' },
 ];
 export const MOST_FIELDS = 10;
+export const MOST_STAGES = 20;
 
 export type Draft = Required<SetupChanges>;
 /** The parts of the setup that this page can change. */
-export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, moreFields, checks }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, moreFields, checks });
+export const draftOf = ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, moreFields, checks, pipelines, lostReasons, dealRules }: SetupDocument): Draft => ({ statuses, sources, fields, questions, assignment, scoring, dashboardBoxes, automations, customerMoney, cleanup, moreFields, checks, pipelines, lostReasons, dealRules });
 
 /** The parts that differ from what is live, each as a whole, the way the API takes them. */
 export function changedParts(live: SetupDocument, draft: Draft, may: readonly SetupPart[]): SetupChanges {
@@ -39,8 +44,19 @@ export function draftProblem(draft: Draft): string | null {
   if (fields.some((one) => !one.label.trim())) return 'Give every field a name';
   const bare = fields.find((one) => one.type === 'choice' && one.choices.length === 0);
   if (bare) return `Type the choices of "${bare.label}"`;
-  const unfinished = draft.automations.find((one) => !one.name.trim() || one.steps.length === 0 || !conditionsFilled(one.when) || !everyStepFilled(one.steps));
-  if (unfinished) return `Fill in every step of "${unfinished.name || 'the automation without a name'}"`;
+  const unfinished = draft.automations.map(automationProblem).find((one) => one !== null);
+  if (unfinished) return unfinished;
+  for (const pipeline of draft.pipelines) {
+    if (!pipeline.name.trim() || pipeline.stages.some((one) => !one.name.trim())) return 'Give every pipeline and stage a name';
+    const odd = pipeline.stages.find((one) => !Number.isInteger(one.chance) || one.chance < 0 || one.chance > 100);
+    if (odd) return `Type the chance of "${odd.name}" as a whole number up to 100`;
+    for (const [kind, word] of [['OPEN', 'open'], ['WON', 'won'], ['LOST', 'lost']] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) return `Keep a stage of "${pipeline.name}" on where a deal is ${word}`;
+  }
+  if (!draft.pipelines.some((one) => one.active)) return 'Keep at least one pipeline on';
+  if (draft.lostReasons.some((one) => !one.name.trim())) return 'Give every reason a name';
+  if (!draft.lostReasons.some((one) => one.active)) return 'Keep at least one reason for a lost sale on';
+  const unruly = dealRuleProblem(draft.dealRules);
+  if (unruly) return unruly;
   const nobody = draft.assignment.findIndex((rule) => rule.userIds.length === 0);
   return nobody >= 0 ? `Choose who gets the leads of rule ${nobody + 1}` : null;
 }

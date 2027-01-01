@@ -11,10 +11,12 @@ import { ChatDeskService } from '../inbox/chat-desk.service';
 import { ContactPermissionService } from '../contact/contact-permission.service';
 import { INBOX_QUEUE } from '../inbox/inbox.queue';
 import { clean } from '../inbox/wa-payload';
+import { erasedAmong } from '../erasure/erased-points';
 import { Assigner } from '../leads/lead-assignment';
 import { statusOf } from '../leads/lead-status';
 import { addEvent, dueForAi, judgeAgain } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
+import { marketplaceOf } from '../marketplaces/registry';
 import { findOrMakePerson, lockPerson, personWith, pointsOf, reusable, type Point } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
@@ -24,7 +26,13 @@ import type { Typed } from './form-content';
 
 type Tx = Prisma.TransactionClient;
 export type TakenFile = { name: string; contentType: string; content: Buffer };
-export type Incoming = { form: CrmForm; via: CrmSubmissionVia; externalId: string; typed: Typed; isTest?: boolean; files?: TakenFile[] };
+/** Where it came in: a form, or a shop's connection to a marketplace. */
+export type Door = Pick<CrmForm, 'id' | 'companyId' | 'shopId'>;
+/**
+ * `marketplace`: written down for good as taken, by its `externalId`, so that it is not taken again once it is gone from here.
+ * `quiet`: one of many, and the queue is told after the last one.
+ */
+export type Incoming = { form: Door; via: CrmSubmissionVia; externalId: string; typed: Typed; isTest?: boolean; files?: TakenFile[]; marketplace?: string; quiet?: boolean };
 
 /** Minutes to wait after it came in, by how often it has failed. After the last one it is given up and shown as failed. */
 const WAIT_MINUTES = [0, 1, 5, 15, 60, 240, 720, 1440];
@@ -37,6 +45,9 @@ const CLOSED: CrmStatusKind[] = [CrmStatusKind.CLOSED, CrmStatusKind.CONVERTED];
 const AGAIN_MS = 10 * 60_000;
 /** Strangers' files one form stores in an hour. */
 const MOST_FILE_BYTES_AN_HOUR = 100 * 1024 * 1024;
+/** What of a form is used for its lead. A marketplace has none: what there is to know stands in what it sent, so a lead is made also after disconnecting. */
+type FormWords = Pick<CrmForm, 'name' | 'sourceKey' | 'version'>;
+const wordsOfMarketplace = ({ marketplace = 'other' }: Typed): FormWords => ({ name: marketplaceOf(marketplace)?.name ?? marketplace, sourceKey: marketplace, version: 0 });
 /** Everything that was typed, ticked and attached, in a fixed order: the database reorders the keys of what it keeps. */
 const fingerprint = (typed: Typed, files: string[]) =>
   JSON.stringify([typed.name, typed.phone, typed.email, typed.city, typed.message, typed.answers.map((one) => [one.question, one.answer]), typed.ticks.map((one) => `${one.channel}:${one.purpose}`), [...files].sort()]);
@@ -68,13 +79,13 @@ export class IntakeService {
     return TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => await work());
   }
 
-  /** How many came in through this door of a form in the last hour. */
-  lastHour(form: CrmForm, via: CrmSubmissionVia): Promise<number> {
+  /** How many came in through this door in the last hour. */
+  lastHour(form: Door, via: CrmSubmissionVia): Promise<number> {
     return this.in(form.companyId, () => this.prisma.crmSubmission.count({ where: { companyId: form.companyId, formId: form.id, via, createdAt: { gte: new Date(Date.now() - 3_600_000) } } }));
   }
 
   /** Keeps what came in. False when the same was kept before: the sender gets the same answer either way. */
-  async keep({ form, via, externalId, typed, isTest = false, files = [] }: Incoming): Promise<boolean> {
+  async keep({ form, via, externalId, typed, isTest = false, files = [], marketplace, quiet = false }: Incoming): Promise<boolean> {
     const companyId = form.companyId;
     const id = randomUUID();
     const stored: { fileName: string; contentType: string; sizeBytes: number; storageKey: string }[] = [];
@@ -94,9 +105,13 @@ export class IntakeService {
       }
       try {
         const data = { ...typed, ...(files.length > 0 ? { filesLost: files.length - stored.length } : {}) };
-        await this.prisma.crmSubmission.create({
-          data: { id, companyId, formId: form.id, shopId: form.shopId, via, externalId, isTest, data: data as unknown as Prisma.InputJsonValue, files: { create: stored.map((file) => ({ ...file, companyId })) } },
-        });
+        const row = { data: { id, companyId, formId: form.id, shopId: form.shopId, via, externalId, isTest, data: data as unknown as Prisma.InputJsonValue, files: { create: stored.map((file) => ({ ...file, companyId })) } } };
+        if (marketplace) {
+          await this.prisma.$transaction(async (tx) => {
+            await tx.crmMarketplaceEnquiry.create({ data: { companyId, marketplace, mark: externalId } });
+            await tx.crmSubmission.create(row);
+          });
+        } else await this.prisma.crmSubmission.create(row);
         return true;
       } catch (error) {
         for (const file of stored) await this.accounting.remove(companyId, this.storage.kind(), file.storageKey, () => this.storage.remove(file.storageKey)).catch(() => undefined);
@@ -105,18 +120,22 @@ export class IntakeService {
         throw error;
       }
     });
-    // Worked through at once; the sweep takes what this misses.
-    if (kept) await this.queue.add('crm-intake', {}, { removeOnComplete: true, removeOnFail: true }).catch((error: Error) => this.logger.warn(`The queue was not told of a new lead: ${error.message}`));
+    if (kept && !quiet) await this.wake();
     return kept;
   }
 
-  private async sentJustNow(form: CrmForm, typed: Typed, files: TakenFile[]): Promise<boolean> {
+  /** What was kept is worked through at once; the sweep takes what this misses. */
+  async wake(): Promise<void> {
+    await this.queue.add('crm-intake', {}, { removeOnComplete: true, removeOnFail: true }).catch((error: Error) => this.logger.warn(`The queue was not told of a new lead: ${error.message}`));
+  }
+
+  private async sentJustNow(form: Door, typed: Typed, files: TakenFile[]): Promise<boolean> {
     const recent = await this.prisma.crmSubmission.findMany({ where: { companyId: form.companyId, formId: form.id, via: 'FORM', createdAt: { gte: new Date(Date.now() - AGAIN_MS) } }, orderBy: { createdAt: 'desc' }, take: 200, select: { data: true, files: { select: { fileName: true, sizeBytes: true } } } });
     const sent = fingerprint(typed, files.map((file) => `${file.content.length}:${file.name}`));
     return recent.some((row) => fingerprint(row.data as unknown as Typed, row.files.map((file) => `${file.sizeBytes}:${file.fileName}`)) === sent);
   }
 
-  private async fileBytesLastHour(form: CrmForm): Promise<number> {
+  private async fileBytesLastHour(form: Door): Promise<number> {
     const total = await this.prisma.crmSubmissionFile.aggregate({ where: { companyId: form.companyId, submission: { formId: form.id, createdAt: { gte: new Date(Date.now() - 3_600_000) } } }, _sum: { sizeBytes: true } });
     return total._sum.sizeBytes ?? 0;
   }
@@ -156,9 +175,13 @@ export class IntakeService {
       await tx.crmSubmission.update({ where: { id }, data: done });
       return;
     }
-    const form = await tx.crmForm.findUniqueOrThrow({ where: { id: row.formId } });
     const typed = row.data as unknown as Typed;
+    const form: FormWords = row.via === 'MARKETPLACE' ? wordsOfMarketplace(typed) : await tx.crmForm.findUniqueOrThrow({ where: { id: row.formId } });
     const points = pointsOf(typed);
+    if (typed.askedAt && (await this.erasedSince(tx, row.companyId, points, new Date(typed.askedAt)))) {
+      await tx.crmSubmission.delete({ where: { id } });
+      return;
+    }
     const known = await personWith(tx, row.companyId, points);
     const personId = known ?? (await findOrMakePerson(tx, row.companyId, points));
     await lockPerson(tx, personId);
@@ -174,10 +197,19 @@ export class IntakeService {
     await tx.crmSubmission.update({ where: { id }, data: { ...done, personId, leadId } });
   }
 
-  private async leadFor(tx: Tx, setup: CrmSetup, row: CrmSubmission, form: CrmForm, typed: Typed, personId: string, theirs: Point[]): Promise<{ leadId: string; made: boolean }> {
+  /** An enquiry from before the person had their data deleted, which only arrives now: it is not a new one of theirs. */
+  private async erasedSince(tx: Tx, companyId: string, points: Point[], askedAt: Date): Promise<boolean> {
+    const erased = await erasedAmong(tx, companyId, points.map((one) => one.value));
+    return [...erased.values()].some((at) => at >= askedAt);
+  }
+
+  private async leadFor(tx: Tx, setup: CrmSetup, row: CrmSubmission, form: FormWords, typed: Typed, personId: string, theirs: Point[]): Promise<{ leadId: string; made: boolean }> {
     const { companyId, shopId } = row;
     const sourceKey = row.via === 'GOOGLE' ? 'google_ads' : row.via === 'META' ? (typed.platform ?? 'facebook') : form.sourceKey;
-    const need = clean([typed.message, ...typed.answers.map((one) => `${one.question}: ${one.answer}`)].filter(Boolean).join(' · '), 500);
+    const enquiryAt = typed.askedAt ? new Date(typed.askedAt) : row.createdAt;
+    // A marketplace says what was asked for. What else it says stands beside the lead and is not the need.
+    const asked = typed.marketplace ? [typed.product, typed.message].filter(Boolean).join(': ') : '';
+    const need = clean(asked || [typed.message, ...typed.answers.map((one) => `${one.question}: ${one.answer}`)].filter(Boolean).join(' · '), 500);
     const data = {
       source: setup.sources.find((one) => one.key === sourceKey)?.name ?? sourceKey,
       form: form.name,
@@ -192,7 +224,7 @@ export class IntakeService {
     const open = await tx.crmLead.findFirst({ where: { companyId, personId, shopId, deletedAt: null, statusKind: { notIn: CLOSED } }, orderBy: { createdAt: 'desc' } });
     if (open) {
       // Somebody enquired again: status, owner and what is written on the lead stay as they are.
-      await tx.crmLead.update({ where: { id: open.id }, data: { latestSourceKey: sourceKey, ...(open.enquiryAt < row.createdAt ? { enquiryAt: row.createdAt } : {}) } });
+      await tx.crmLead.update({ where: { id: open.id }, data: { latestSourceKey: sourceKey, ...(open.enquiryAt < enquiryAt ? { enquiryAt } : {}) } });
       await addEvent(tx, open, 'ENQUIRED_AGAIN', null, { data });
       await judgeAgain(tx, setup, open.id);
       return { leadId: open.id, made: false };
@@ -203,12 +235,12 @@ export class IntakeService {
     const previous = await tx.crmLead.findFirst({ where: { companyId, personId, shopId, deletedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true } });
     const lead = await tx.crmLead.create({
       data: {
-        companyId, shopId, personId, contactId: contact.id, customerId: contact.customerId, need, statusKey: first.key, statusKind: first.kind,
-        sourceKey, latestSourceKey: sourceKey, campaign: typed.campaign, enquiryAt: row.createdAt, previousLeadId: previous?.id ?? null, ...dueForAi(setup, new Date()),
+        companyId, shopId, personId, contactId: contact.id, customerId: contact.customerId, need, productGroup: typed.productGroup ?? null, statusKey: first.key, statusKind: first.kind,
+        sourceKey, latestSourceKey: sourceKey, campaign: typed.campaign, enquiryAt, previousLeadId: previous?.id ?? null, ...dueForAi(setup, new Date()),
       },
     });
     await addEvent(tx, lead, 'CREATED', null, { toStatusKey: first.key, data });
-    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: contact.city, productGroup: null });
+    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: contact.city ?? typed.city, productGroup: typed.productGroup, sourceKey });
     if (owner) await this.leads.giveIn(tx, setup, lead, owner.userId, null, owner.rule);
     return { leadId: lead.id, made: true };
   }
@@ -224,7 +256,7 @@ export class IntakeService {
   }
 
   /** What was ticked, for the number or email that was typed. A stop said before stays: a form cannot take it back. */
-  private async ticked(tx: Tx, row: CrmSubmission, form: CrmForm, typed: Typed, personId: string, theirs: { id: string; kind: Point['kind']; value: string }[]): Promise<void> {
+  private async ticked(tx: Tx, row: CrmSubmission, form: FormWords, typed: Typed, personId: string, theirs: { id: string; kind: Point['kind']; value: string }[]): Promise<void> {
     if (typed.ticks.length === 0 || theirs.length === 0) return;
     const stops = await this.permissions.stopped(tx, row.companyId, theirs);
     for (const tick of typed.ticks) {

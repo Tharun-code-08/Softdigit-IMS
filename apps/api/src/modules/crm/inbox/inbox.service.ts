@@ -158,13 +158,13 @@ export class InboxService {
 
   async list(user: RequestUser, query: InboxListDto) {
     const { scope } = await this.open(user);
-    const page = query.page ?? 1;
+    const [page, limit] = [query.page ?? 1, query.limit ?? PAGE];
     const where = this.filter(scope, query);
     const [rows, total] = await Promise.all([
-      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 11 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * PAGE, take: PAGE }),
+      this.prisma.crmPeriod.findMany({ where, include: { ...ROW, messages: { orderBy: [{ at: 'desc' }, { createdAt: 'desc' }], take: 11 } }, orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
       this.prisma.crmPeriod.count({ where }),
     ]);
-    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit: PAGE };
+    return { items: (await this.withOwnLeads(scope, rows)).map((row) => rowJson(row, preview(row.messages))), total, page, limit };
   }
 
   /** The counts beside the filters, and how many messages went out this month, because Meta charges for them. */
@@ -456,7 +456,7 @@ export class InboxService {
       }
       const ended = await tx.crmPeriod.updateMany({ where: { id, endedAt: null }, data: { endedAt: new Date(), state: 'RESOLVED', waitingSince: null } });
       if (ended.count === 0) throw new ConflictException({ code: 'HANDED_OVER', message: 'This chat was handed to another shop' });
-      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId });
+      const owner = await new Assigner(tx, scope.companyId, setup).ownerFor({ shopId, sourceKey: row.conversation.channel === 'EMAIL' ? 'email' : 'whatsapp' });
       const at = row.conversation.channel === 'EMAIL' ? { email: row.conversation.address } : { phone: row.conversation.address };
       const contact = await findOrMakeContact(tx, { companyId: scope.companyId, shopId, personId, ownerId: owner?.userId ?? null, shared: setup.shopSeesAll }, { name: row.conversation.profileName || row.conversation.address, ...at });
       const next = await tx.crmPeriod.create({ data: { companyId: scope.companyId, conversationId: row.conversationId, shopId, contactId: contact.id, ownerId: owner?.userId ?? null, startedAt: new Date(), lastMessageAt: new Date() } });

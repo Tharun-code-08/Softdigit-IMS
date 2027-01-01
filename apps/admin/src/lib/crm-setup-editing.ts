@@ -1,5 +1,5 @@
 import { automationProblems } from './crm-automation-words';
-import type { AiSignal, CrmCheckOf, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
+import type { AiSignal, CrmCheckOf, CrmFeature, CrmQuestion, CrmReportKey, CrmRule, CrmSetup, CrmShop, CrmSource, CrmStatusKind, CustomerGroup, OwnerMay, SampleLead } from './crm-setup-api';
 
 export type SetupPart = keyof CrmSetup;
 /** Only the parts touched on the page, so loading again keeps them on top of what somebody else saved. */
@@ -7,7 +7,7 @@ export type SetupEdits = Partial<CrmSetup>;
 export type SetupProblem = { part: SetupPart; message: string };
 
 /** As in the API's schema. */
-export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, moreFields: 20, checks: 30, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
+export const MOST = { statuses: 30, sources: 40, questions: 20, fields: 50, moreFields: 20, checks: 30, assignment: 50, choices: 30, cities: 50, productGroups: 50, pipelines: 10, stages: 20, lostReasons: 30, dealRules: 20, automations: 50, steps: 30, depth: 3, conditions: 5 } as const;
 export const NAME_LENGTH = 60;
 export const REASON_LENGTH = { min: 3, max: 500 } as const;
 
@@ -24,6 +24,9 @@ export const OWNER_PARTS: { part: OwnerMay; label: string }[] = [
   { part: 'cleanup', label: 'Cleaning up old closed leads' },
   { part: 'moreFields', label: 'Fields of deals, people and companies' },
   { part: 'checks', label: 'Rules for what may be saved' },
+  { part: 'pipelines', label: 'Sales stages and their chances' },
+  { part: 'lostReasons', label: 'Why a sale is lost' },
+  { part: 'dealRules', label: 'Which deals need an approval' },
 ];
 
 /** As the server titles them. */
@@ -40,6 +43,8 @@ export const REPORTS: { key: CrmReportKey; name: string }[] = [
   { key: 'first_answer', name: 'First answer' },
   { key: 'lead_age', name: 'How old the open leads are' },
   { key: 'followups', name: 'Follow-ups' },
+  { key: 'forecast', name: 'Forecast against target' },
+  { key: 'revenue_source', name: 'Revenue by source' },
 ];
 
 /** As the server names them for the model. */
@@ -68,6 +73,7 @@ export const FEATURES: { key: CrmFeature; label: string; note?: string }[] = [
   { key: 'hooks', label: 'Leads from other systems', note: 'A secret address per form that another program sends leads to. Off until you switch it on' },
   { key: 'googleLeads', label: 'Leads from Google Ads forms', note: 'Google sends the leads of its ad forms. Off until you switch it on' },
   { key: 'metaLeads', label: 'Leads from Facebook and Instagram forms', note: 'The company connects its Facebook Page. Needs Lead forms on. Off until you switch it on' },
+  { key: 'marketplaces', label: 'Leads from IndiaMART, TradeIndia and JustDial', note: 'The shop connects its own seller account, and each enquiry becomes a lead. Off until you switch it on' },
   { key: 'deals', label: 'Deals and sales stages', note: 'Staff follow each sale stage by stage, from offer to won or lost. Off until you switch it on' },
   { key: 'automations', label: 'Automations', note: 'The program follows up, gives leads away and sends approved messages by itself. Off until you switch it on' },
   { key: 'reportBuilder', label: 'Report builder', note: 'Managers build their own reports, put them on the dashboard and have them emailed. Off until you switch it on' },
@@ -100,6 +106,7 @@ export const PART_LABEL: Record<SetupPart, string> = {
   pipelines: 'Sales stages',
   lostReasons: 'Why a sale is lost',
   dealApproverId: 'Who approves deals',
+  dealRules: 'Which deals need an approval',
   staffReports: 'Which reports staff see',
   dashboardBoxes: 'Dashboard boxes',
   automations: 'Automations',
@@ -279,13 +286,14 @@ export function packName(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export const isCatchAll = (rule: CrmRule) => rule.shopIds.length + rule.cities.length + rule.productGroups.length === 0;
+export const isCatchAll = (rule: CrmRule) => rule.shopIds.length + (rule.sources?.length ?? 0) + rule.cities.length + rule.productGroups.length === 0;
 
-export function ruleConditions(rule: CrmRule, shops: CrmShop[]): string {
+export function ruleConditions(rule: CrmRule, shops: CrmShop[], sources: CrmSource[] = []): string {
   if (isCatchAll(rule)) return 'Every lead';
   const shopNames = rule.shopIds.map((id) => shops.find((one) => one.id === id)?.name ?? 'a closed shop');
   const parts = [
     shopNames.length > 0 && `shop is ${inWords(shopNames, 'or')}`,
+    Boolean(rule.sources?.length) && `source is ${inWords(rule.sources!.map((key) => sources.find((one) => one.key === key)?.name ?? key), 'or')}`,
     rule.cities.length > 0 && `city is ${inWords(rule.cities, 'or')}`,
     rule.productGroups.length > 0 && `product group is ${inWords(rule.productGroups, 'or')}`,
   ].filter((one) => one !== false);
@@ -349,6 +357,12 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
   if (blank(setup.pipelines.flatMap((one) => [one.name, ...one.stages.map((stage) => stage.name)]))) add('pipelines', 'Give every pipeline and stage a name.');
   if (!setup.pipelines.some((one) => one.active)) add('pipelines', 'Keep at least one pipeline on.');
   if (!setup.dealApproverId && setup.pipelines.some((one) => one.active && one.stages.some((stage) => stage.active && stage.needs.approval))) add('dealApproverId', 'Name who approves deals.');
+  const people = new Set(peopleOf(shops).map((one) => one.id));
+  setup.dealRules.forEach((rule, i) => {
+    if (!Number.isFinite(rule.from) || rule.from <= 0 || (rule.by === 'discount' && rule.from > 100)) add('dealRules', `Approval rule ${i + 1}: type the limit.`);
+    if (rule.approverIds.length === 0) add('dealRules', `Approval rule ${i + 1}: choose who approves.`);
+    if (rule.approverIds.some((id) => !people.has(id))) add('dealRules', `Approval rule ${i + 1} names somebody who cannot work leads any more. Choose another.`);
+  });
   for (const pipeline of setup.pipelines) {
     for (const [kind, word] of [['OPEN', 'open'], ['WON', 'won'], ['LOST', 'lost']] as const) if (!pipeline.stages.some((one) => one.active && one.kind === kind)) add('pipelines', `Keep a stage on in "${pipeline.name}" for a deal that is ${word}.`);
     for (const stage of pipeline.stages) if (!Number.isInteger(stage.chance) || stage.chance < 0 || stage.chance > 100) add('pipelines', `Type the chance of "${stage.name}" as a whole number up to 100.`);
@@ -375,10 +389,10 @@ export function setupProblems(setup: CrmSetup, shops: CrmShop[], customerGroups:
 /** Questions a sample lead must answer besides the need, the budget and the delivery date, which have their own box. */
 export const extraQuestions = (questions: CrmQuestion[]) => questions.filter((one) => one.needed && !(one.key in BUILTIN_WORDS));
 
-const filled = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ''));
+const filled = (values: Record<string, string | undefined>) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value?.trim() ?? '']).filter(([, value]) => value !== ''));
 
 /** A sample as the API takes it: what is empty is left out, because an empty shop is not a shop. */
-export function sampleToSend({ answers, ...sample }: Required<SampleLead>, questions: CrmQuestion[]): SampleLead {
+export function sampleToSend({ answers, ...sample }: Required<Omit<SampleLead, 'source'>> & Pick<SampleLead, 'source'>, questions: CrmQuestion[]): SampleLead {
   const asked = extraQuestions(questions).map((one) => one.key);
   const given = filled(Object.fromEntries(Object.entries(answers).filter(([key]) => asked.includes(key))));
   return { ...filled(sample), ...(Object.keys(given).length > 0 ? { answers: given } : {}) };

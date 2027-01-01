@@ -2,19 +2,22 @@ import { CrmStageKind, CrmStatusKind, Prisma } from '@prisma/client';
 import { startOfDayIn } from '../../../common/utils/business-date';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
+import { expectedWithin } from '../targets/target-math';
 import type { ReportKey } from './report-keys';
 
 /** The records behind one figure. The figure is counted from this filter, and the same filter lists them. */
 export type Cell = { of: 'leads'; where: Prisma.CrmLeadWhereInput } | { of: 'deals'; where: Prisma.CrmDealWhereInput; sum?: 'value' | 'weighted' };
-export type ReportRow = { key: string; label: string; money?: boolean; cells: Record<string, Cell> };
-/** `ratio` is a share of two other columns, in percent. It opens the records of the first of the two. */
-export type Column = { key: string; label: string; money?: boolean; ratio?: [string, string]; /** Left out while deals are switched off. */ deals?: boolean };
+/** `plain`: figures that are not counted from records, such as a target. Nothing opens behind them. */
+export type ReportRow = { key: string; label: string; money?: boolean; cells: Record<string, Cell>; plain?: Record<string, number | null> };
+/** `ratio` is a share of two other columns, in percent. It opens the records of the first of the two. `sum` adds two others up. */
+export type Column = { key: string; label: string; money?: boolean; plain?: true; sum?: [string, string]; ratio?: [string, string]; /** Left out while deals are switched off. */ deals?: boolean };
 export type ReportContext = {
   prisma: PrismaService;
   setup: CrmSetup;
   /** What this person may see: every figure starts from these. */
   leads: Prisma.CrmLeadWhereInput;
   deals: Prisma.CrmDealWhereInput;
+  targets: Prisma.CrmTargetWhereInput;
   timeZone: string;
   /** Days in the company's calendar, as `yyyy-mm-dd`. */
   fromDay: string;
@@ -280,6 +283,55 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
       return owners
         .map((ownerId) => ({ key: ownerId ?? 'none', label: name(ownerId), cells: { today: leads(ctx, due({ gte: starts, lt: ends }), { ownerId }), late: leads(ctx, due({ lt: starts }), { ownerId }) } as Record<string, Cell> }))
         .sort((a, b) => a.label.localeCompare(b.label));
+    },
+  },
+  forecast: {
+    title: 'Forecast against target',
+    formula: 'Won: deals won on the chosen days, for whoever owns them now. Open × chance: open deals expected by the end of the last chosen month, late ones too, each times the chance of its stage; deals without an expected date are left out, and a month that is over expects nothing. Target: the sum of the targets set for the chosen months.',
+    periodic: true,
+    deals: true,
+    columns: [
+      { key: 'won', label: 'Won', money: true }, { key: 'weighted', label: 'Open × chance', money: true }, { key: 'forecast', label: 'Together', money: true, sum: ['won', 'weighted'] },
+      { key: 'target', label: 'Target', money: true, plain: true }, { key: 'reached', label: 'Won of the target', ratio: ['won', 'target'] },
+    ],
+    rows: async (ctx) => {
+      const won = { stageKind: CrmStageKind.WON, closedAt: between(ctx) };
+      const within = expectedWithin(ctx.fromDay, ctx.toDay, ctx.today);
+      // A month that is over: no deal counts, which the filter has to say as well.
+      const open: Prisma.CrmDealWhereInput = within ? { stageKind: CrmStageKind.OPEN, expectedOn: within } : { id: { in: [] } };
+      const [fromWon, fromOpen, targets] = await Promise.all([
+        ctx.prisma.crmDeal.groupBy({ by: ['ownerId'], where: { AND: [ctx.deals, won] }, _count: { _all: true }, orderBy: { ownerId: 'asc' } }),
+        ctx.prisma.crmDeal.groupBy({ by: ['ownerId'], where: { AND: [ctx.deals, open] }, _count: { _all: true }, orderBy: { ownerId: 'asc' } }),
+        ctx.prisma.crmTarget.groupBy({ by: ['userId'], where: { AND: [ctx.targets, { wonValue: { not: null }, month: { gte: date(month(ctx.fromDay, 0)), lt: date(month(ctx.toDay, 1)) } }] }, _sum: { wonValue: true }, orderBy: { userId: 'asc' } }),
+      ]);
+      const owners = [...new Set([...[...fromWon, ...fromOpen].map((one) => one.ownerId), ...targets.map((one) => one.userId)])];
+      const name = await namesOf(ctx.prisma, owners);
+      return owners
+        .map((ownerId) => ({
+          key: ownerId ?? 'none', label: name(ownerId),
+          cells: { won: deals(ctx, { ...won, ownerId }, 'value'), weighted: deals(ctx, { ...open, ownerId }, 'weighted') } as Record<string, Cell>,
+          plain: { target: targets.find((one) => one.userId === ownerId)?._sum.wonValue?.toNumber() ?? null },
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+    },
+  },
+  revenue_source: {
+    title: 'Revenue by source',
+    formula: 'Deals won on the chosen days and what they were worth, by the source of the lead they came from. A deal whose lead is gone, or that you may not see, stands under "No lead".',
+    periodic: true,
+    deals: true,
+    columns: [{ key: 'count', label: 'Deals won' }, { key: 'value', label: 'Worth won', money: true }],
+    rows: async (ctx) => {
+      const won = { stageKind: CrmStageKind.WON, closedAt: between(ctx) };
+      const found = await ctx.prisma.crmLead.groupBy({ by: ['sourceKey'], where: { AND: [ctx.leads, { deals: { some: { AND: [ctx.deals, won] } } }] }, _count: { _all: true }, orderBy: { sourceKey: 'asc' } });
+      const order = (key: string) => ctx.setup.sources.findIndex((one) => one.key === key);
+      // The source is a fact of the lead, so it is told only of a lead the reader may see.
+      const row = (key: string, label: string, where: Prisma.CrmDealWhereInput): ReportRow => ({ key, label, cells: { count: deals(ctx, where), value: deals(ctx, where, 'value') } });
+      const alone = { ...won, NOT: { lead: ctx.leads } };
+      return [
+        ...found.sort((a, b) => order(a.sourceKey) - order(b.sourceKey)).map(({ sourceKey }) => row(sourceKey, ctx.setup.sources.find((one) => one.key === sourceKey)?.name ?? sourceKey, { ...won, lead: { AND: [ctx.leads, { sourceKey }] } })),
+        ...((await ctx.prisma.crmDeal.count({ where: { AND: [ctx.deals, alone] } })) > 0 ? [row('no-lead', 'No lead', alone)] : []),
+      ];
     },
   },
 };

@@ -38,7 +38,7 @@ FIELDS.crmLeadScores = ['id', 'leadId', 'temperature', 'points', 'reason', 'next
 FIELDS.crmDeals = ['id', 'shopId', 'contactId', 'leadId', 'ownerId', 'title', 'pipelineKey', 'stageKey', 'stageKind', 'value', 'expectedOn', 'answers', 'lostReason', 'lostNote', 'stageAt', 'closedAt', 'deletedAt', 'deletedById', 'createdById', 'createdAt'];
 FIELDS.crmDealItems = ['id', 'dealId', 'productId', 'name', 'quantity', 'price', 'listPrice', 'position'];
 FIELDS.crmDealEvents = ['id', 'dealId', 'type', 'pipelineKey', 'fromStageKey', 'stageKey', 'stageName', 'stageKind', 'chance', 'value', 'shopId', 'ownerId', 'data', 'actorId', 'sourceKey', 'createdAt'];
-// Not in a file: the files of chats and forms, the addresses and secrets of forms, and the connections to Meta.
+// Not in a file: the files of chats and forms, the addresses and secrets of forms, and the connections to Meta and to marketplaces.
 FIELDS.crmConversations = ['id', 'channel', 'account', 'address', 'personId', 'profileName', 'lastInboundAt', 'createdAt'];
 FIELDS.crmPeriods = ['id', 'conversationId', 'shopId', 'ownerId', 'contactId', 'leadId', 'state', 'labels', 'waitingSince', 'lastMessageAt', 'sharesEarlier', 'startedAt', 'endedAt'];
 FIELDS.crmMessages = ['id', 'conversationId', 'periodId', 'direction', 'kind', 'body', 'externalId', 'status', 'error', 'sentById', 'byAi', 'at', 'mediaType', 'fileName', 'sizeBytes', 'createdAt'];
@@ -59,6 +59,8 @@ FIELDS.crmReferrals = ['id', 'leadId', 'customerId', 'createdById', 'createdAt']
 FIELDS.crmTasks = ['id', 'shopId', 'title', 'note', 'dueAt', 'repeat', 'repeatDay', 'assigneeId', 'createdById', 'doneAt', 'doneById', 'remindedAt', 'leadId', 'dealId', 'contactId', 'organisationId', 'createdAt'];
 FIELDS.crmDealContacts = ['id', 'dealId', 'contactId', 'role', 'createdAt'];
 FIELDS.crmNotSame = ['id', 'aId', 'bId', 'createdById', 'createdAt'];
+FIELDS.crmTargets = ['id', 'shopId', 'userId', 'month', 'wonValue', 'dealsWon', 'newLeads', 'calls', 'callsADay', 'setById', 'createdAt'];
+FIELDS.crmDashboards = ['id', 'userId', 'boxes', 'createdAt'];
 FIELDS.crmAutomationRuns = ['id', 'automationKey', 'setupVersion', 'recordType', 'recordId', 'leadId', 'dealId', 'sourceKey', 'chain', 'at', 'state', 'reason', 'seq', 'attempts', 'createdAt'];
 FIELDS.crmAutomationSteps = ['id', 'runId', 'seq', 'at', 'what', 'state', 'note', 'error', 'createdAt', 'finishedAt'];
 const SECRET_KEY = /password|secret|token|credential|private.?key|api.?key|smtp|encrypted|authorization|session/i;

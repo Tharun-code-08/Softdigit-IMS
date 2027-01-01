@@ -10,6 +10,7 @@ export class InboxListDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) label?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() shopId?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(10_000) page?: number;
+  @ApiPropertyOptional({ description: '30 when left out' }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);

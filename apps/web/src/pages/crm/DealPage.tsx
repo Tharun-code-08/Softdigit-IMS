@@ -68,7 +68,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
 
       {deal.approval ? (
         <p role="status" className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-muted px-4 py-3 text-sm">
-          Waiting for {deal.approval.mine ? 'you' : deal.approval.approver} to approve the move to {nameOf(deal.approval.stageKey)}.
+          Waiting for {deal.approval.mine ? 'you' : deal.approval.approver} to approve the move to {nameOf(deal.approval.stageKey)}.{deal.approval.then?.length ? ` Then ${deal.approval.then.join(', ')} is asked.` : ''}
           {deal.approval.mine ? <Button asChild size="sm" variant="outline" className="ml-auto"><Link to="/approvals">Open Approvals</Link></Button> : null}
         </p>
       ) : null}
@@ -177,9 +177,12 @@ function said(event: DealEvent, deal: DealDetail, setup: Setup | undefined): str
   if (event.type === 'DELETED') return `${actor} moved it to the Bin`;
   if (event.type === 'RESTORED') return event.data.why ? `It came back from the Bin: ${event.data.why}` : `${actor} restored it from the Bin`;
   if (event.type === 'DEALS_MERGED') return `${actor} merged the deal ${event.data.from ?? ''} into this one`;
+  if (event.type === 'MERGED') return event.data.back ? `The stages were taken apart again: it is back in ${event.data.to}` : `${event.data.from} became part of ${event.data.to}, and the deal with it`;
   if (event.type === 'APPROVAL') {
+    if (event.data.state === 'agreed') return `${actor} approved the move to ${event.data.to}. Now ${event.data.approver} is asked`;
+    if (event.data.state === 'dropped') return `The approval was taken back: ${event.data.reason}`;
     return event.data.state === 'asked'
-      ? `${actor} asked ${event.data.approver} to approve moving it to ${event.data.to}`
+      ? `${actor} asked ${event.data.approver} to approve moving it to ${event.data.to}${event.data.then ? `, and then ${event.data.then}` : ''}`
       : `${actor} did not approve the move${event.data.reason ? `: ${event.data.reason}` : ''}`;
   }
   if (event.type === 'STAGE') {

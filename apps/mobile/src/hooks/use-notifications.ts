@@ -6,6 +6,8 @@ import { unwrapData } from '@/lib/envelope';
 import { notificationKeys } from '@/lib/query-keys';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
 import { afterTapWords, needsWorkspaceSwitch, pushFromElsewhere, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
+import { crmKeys } from '@/lib/crm/crm-keys';
+import { isCrmLink } from '@/lib/crm/crm-links';
 import { isHrLink } from '@/lib/hr/hr-links';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { openHrWebsite } from '@/lib/hr/open-page';
@@ -115,7 +117,8 @@ export function useNotificationListener() {
   useEffect(() => {
     const refresh = (data: Record<string, unknown>) => {
       void qc.invalidateQueries({ queryKey: notificationKeys.all });
-      // Something new waits in HR: a page that shows it is read again.
+      // Something new waits in the CRM or in HR: a page that shows it is read again.
+      if (isCrmLink(data?.deepLink)) void qc.invalidateQueries({ queryKey: crmKeys.all });
       if (isHrLink(data?.deepLink)) for (const queryKey of [hrKeys.approvals, hrKeys.payChanges, hrKeys.payChangesCount]) void qc.invalidateQueries({ queryKey });
     };
     return subscribeToNotifications({
