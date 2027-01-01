@@ -15,6 +15,7 @@ import { Assigner } from '../leads/lead-assignment';
 import { statusOf } from '../leads/lead-status';
 import { addEvent, dueForAi, judgeAgain } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
+import { joinBooking } from '../meetings/meeting-store';
 import { findOrMakePerson, lockPerson, personWith, pointsOf, reusable, type Point } from '../people/same-person';
 import { FACT_STATUS, type CrmSetup } from '../setup/crm-setup.schema';
 import { CrmSetupService } from '../setup/crm-setup.service';
@@ -105,9 +106,18 @@ export class IntakeService {
         throw error;
       }
     });
-    // Worked through at once; the sweep takes what this misses.
-    if (kept) await this.queue.add('crm-intake', {}, { removeOnComplete: true, removeOnFail: true }).catch((error: Error) => this.logger.warn(`The queue was not told of a new lead: ${error.message}`));
+    if (kept) await this.wake();
     return kept;
+  }
+
+  /** Keeps what came in with something else that has to stand or fall with it, such as a booked time. `wake` it after the commit. */
+  async keepIn(tx: Tx, form: CrmForm, externalId: string, typed: Typed): Promise<string> {
+    return (await tx.crmSubmission.create({ data: { companyId: form.companyId, formId: form.id, shopId: form.shopId, via: 'FORM', externalId, data: typed as unknown as Prisma.InputJsonValue }, select: { id: true } })).id;
+  }
+
+  /** Worked through at once; the sweep takes what this misses. */
+  async wake(): Promise<void> {
+    await this.queue.add('crm-intake', {}, { removeOnComplete: true, removeOnFail: true }).catch((error: Error) => this.logger.warn(`The queue was not told of a new lead: ${error.message}`));
   }
 
   private async sentJustNow(form: CrmForm, typed: Typed, files: TakenFile[]): Promise<boolean> {
@@ -165,8 +175,10 @@ export class IntakeService {
     // Only what is this person's already (all of it, for somebody new) goes on their contact and permissions.
     const have = await tx.crmContactPoint.findMany({ where: { companyId: row.companyId, personId }, select: { id: true, kind: true, value: true } });
     const theirs = have.filter((one) => points.some((point) => point.kind === one.kind && point.value === one.value));
-    const { leadId, made } = await this.leadFor(tx, setup, row, form, typed, personId, theirs);
+    const meeting = await tx.crmMeeting.findUnique({ where: { submissionId: id } });
+    const { leadId, contactId, made } = await this.leadFor(tx, setup, row, form, typed, personId, theirs, meeting?.hostId ?? null);
     await this.ticked(tx, row, form, typed, personId, theirs);
+    if (meeting) await joinBooking(tx, setup, meeting, { leadId, contactId, invite: typed.ticks.length > 0 });
     // Only somebody new who ticked WhatsApp themselves; never from an ad system.
     const phone = theirs.find((one) => one.kind === 'PHONE');
     const ticked = typed.ticks.filter((tick) => tick.channel === 'WHATSAPP').map((tick) => tick.purpose);
@@ -174,7 +186,7 @@ export class IntakeService {
     await tx.crmSubmission.update({ where: { id }, data: { ...done, personId, leadId } });
   }
 
-  private async leadFor(tx: Tx, setup: CrmSetup, row: CrmSubmission, form: CrmForm, typed: Typed, personId: string, theirs: Point[]): Promise<{ leadId: string; made: boolean }> {
+  private async leadFor(tx: Tx, setup: CrmSetup, row: CrmSubmission, form: CrmForm, typed: Typed, personId: string, theirs: Point[], hostId: string | null): Promise<{ leadId: string; contactId: string; made: boolean }> {
     const { companyId, shopId } = row;
     const sourceKey = row.via === 'GOOGLE' ? 'google_ads' : row.via === 'META' ? (typed.platform ?? 'facebook') : form.sourceKey;
     const need = clean([typed.message, ...typed.answers.map((one) => `${one.question}: ${one.answer}`)].filter(Boolean).join(' · '), 500);
@@ -195,7 +207,7 @@ export class IntakeService {
       await tx.crmLead.update({ where: { id: open.id }, data: { latestSourceKey: sourceKey, ...(open.enquiryAt < row.createdAt ? { enquiryAt: row.createdAt } : {}) } });
       await addEvent(tx, open, 'ENQUIRED_AGAIN', null, { data });
       await judgeAgain(tx, setup, open.id);
-      return { leadId: open.id, made: false };
+      return { leadId: open.id, contactId: open.contactId, made: false };
     }
 
     const contact = await this.contactFor(tx, setup, row, typed, personId, theirs);
@@ -208,9 +220,10 @@ export class IntakeService {
       },
     });
     await addEvent(tx, lead, 'CREATED', null, { toStatusKey: first.key, data });
-    const owner = await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: contact.city, productGroup: null });
+    // Whoever they booked with has the lead. Everybody else's goes by the rules.
+    const owner = hostId ? { userId: hostId, rule: 'Booking page' } : await new Assigner(tx, companyId, setup).ownerFor({ shopId, city: contact.city, productGroup: null });
     if (owner) await this.leads.giveIn(tx, setup, lead, owner.userId, null, owner.rule);
-    return { leadId: lead.id, made: true };
+    return { leadId: lead.id, contactId: contact.id, made: true };
   }
 
   /** The shop's relationship with the person: a kept one is used as it is, never filled in from here. */

@@ -2,8 +2,8 @@ import { randomBytes } from 'node:crypto';
 import type { Response } from 'express';
 import type { FormContent } from './form-content';
 
-const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const TURNSTILE = 'https://challenges.cloudflare.com';
+export const escapeHtml = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+export const TURNSTILE = 'https://challenges.cloudflare.com';
 
 const STYLE = `
 *{box-sizing:border-box}
@@ -39,7 +39,7 @@ export type FormView = {
  * These pages are shown inside other people's websites, so they alone may be framed. They run nothing but the check
  * that a person is there, load nothing else, and send only to this server.
  */
-function send(res: Response, status: number, language: string, title: string, body: (nonce: string) => string, css = '') {
+export function sendPage(res: Response, status: number, language: string, title: string, body: (nonce: string) => string, css = '') {
   const nonce = randomBytes(16).toString('base64');
   res.removeHeader('X-Frame-Options');
   res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'nonce-${nonce}'; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; form-action 'self'; base-uri 'none'; frame-ancestors *`);
@@ -60,14 +60,14 @@ function send(res: Response, status: number, language: string, title: string, bo
 
 /** A title and a sentence: the thank-you, or why nothing can be sent. */
 export const sendMessagePage = (res: Response, status: number, language: string, title: string, message: string) =>
-  send(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
+  sendPage(res, status, language, title, () => `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>`);
 
 export type FeedbackView = { shop: string; error?: string; rating?: string; words?: string };
 const STARS = ['Very bad', 'Bad', 'All right', 'Good', 'Very good'];
 /** A question after a sale: one choice, and words if somebody wants to write some. */
 export function sendFeedbackPage(res: Response, status: number, { shop, error, rating, words }: FeedbackView) {
   const title = `How was it at ${shop}?`;
-  return send(res, status, 'en', title, () => `
+  return sendPage(res, status, 'en', title, () => `
 <h1>${escapeHtml(title)}</h1>
 ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
 <form method="post" accept-charset="utf-8">
@@ -107,7 +107,7 @@ export function sendFormPage(res: Response, status: number, view: FormView) {
   });
   const ticks = content.ticks.map((tick, i) => `<label class="tick"><input type="checkbox" name="tick${i}" value="yes"${values[`tick${i}`] ? ' checked' : ''}><span>${escapeHtml(tick.text)}</span></label>`);
 
-  return send(res, status, content.language, content.title, () => `
+  return sendPage(res, status, content.language, content.title, () => `
 <h1>${escapeHtml(content.title)}</h1>
 ${content.intro ? `<p>${escapeHtml(content.intro)}</p>` : ''}
 ${view.error ? `<p class="error" role="alert">${escapeHtml(view.error)}</p>` : ''}

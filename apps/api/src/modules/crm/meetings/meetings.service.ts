@@ -227,7 +227,7 @@ export class MeetingsService {
 
   /**
    * The record a meeting is about is told only to whoever may open it, as with tasks. Who of the customer comes is told to
-   * everybody who sees the meeting, because they meet them; the number only to who may open the person.
+   * everybody who sees the meeting, because they meet them; the number only to who may open the person, and to whom they booked with.
    */
   private async json(scope: CrmScope, rows: Row[]) {
     const open = await this.tasks.mayOpen(scope, [...rows, ...rows.flatMap((row) => row.people.map(({ contactId }) => ({ contactId })))]);
@@ -241,7 +241,7 @@ export class MeetingsService {
       id: row.id, title: row.title, startsAt: row.startsAt, endsAt: row.endsAt, place: row.place, link: row.link, note: row.note, state: row.state, outcome: row.outcome,
       host: who(row.host), shop: { id: row.shop.id, name: row.shop.shopName }, about: about(row), booked: row.bookingPageId !== null || row.submissionId !== null,
       colleagues: row.people.flatMap((one) => (one.user ? [who(one.user)!] : [])),
-      people: row.people.flatMap((one) => (one.contact ? [{ id: open.has(one.contact.id) ? one.contact.id : null, name: one.contact.name, phone: open.has(one.contact.id) ? one.contact.phone : null, invite: one.invite, inviteNote: one.inviteNote, invitedAt: one.invitedAt }] : [])),
+      people: row.people.flatMap((one) => (one.contact ? [{ id: open.has(one.contact.id) ? one.contact.id : null, name: one.contact.name, phone: open.has(one.contact.id) || (row.submissionId !== null && row.hostId === scope.userId) ? one.contact.phone : null, invite: one.invite, inviteNote: one.inviteNote, invitedAt: one.invitedAt }] : [])),
     }));
   }
 }

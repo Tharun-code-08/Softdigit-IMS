@@ -37,6 +37,13 @@ export async function writeHistory(tx: Tx, setup: CrmSetup, meeting: CrmMeeting,
   if (deal) await addDealEvent(tx, setup, deal, 'MEETING', actorId, { data });
 }
 
+/** A booked time gets its lead and its person, once the intake has made them. The mail goes with the next round of the invitations. */
+export async function joinBooking(tx: Tx, setup: CrmSetup, meeting: CrmMeeting, { leadId, contactId, invite }: { leadId: string; contactId: string; invite: boolean }): Promise<void> {
+  const now = await tx.crmMeeting.update({ where: { id: meeting.id }, data: { leadId } });
+  await tx.crmMeetingPerson.createMany({ data: [{ companyId: meeting.companyId, meetingId: meeting.id, contactId, invite: invite && meeting.state === 'PLANNED' ? 'WAITING' : 'NONE' }], skipDuplicates: true });
+  await writeHistory(tx, setup, now, 'BOOKED', null);
+}
+
 /** A moment as a person in this time zone reads it: "Tuesday, 5 January 2027, 10:30 am". */
 export const momentText = (at: Date, timeZone: string): string =>
   `${new Intl.DateTimeFormat('en-IN', { timeZone, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(at)}, ${clockText(at, timeZone)}`;

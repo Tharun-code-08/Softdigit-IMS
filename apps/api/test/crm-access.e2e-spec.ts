@@ -11,6 +11,7 @@ import { InsightsController } from '../src/modules/crm/insights/insights.control
 import { ErasureController } from '../src/modules/crm/erasure/erasure.controller';
 import { EmailController } from '../src/modules/crm/email/email.controller';
 import { ListExportsController } from '../src/modules/crm/reports/list-exports.controller';
+import { BookingController } from '../src/modules/crm/booking/booking.controller';
 import { MeetingsController } from '../src/modules/crm/meetings/meetings.controller';
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
@@ -115,6 +116,9 @@ const TASK_ROUTES = ['DELETE tasks/:id', 'GET shops/:id/staff', 'GET tasks', 'PA
 /** Meetings and the person's own calendar address (#1176): seen by who comes, who planned them and who sees the record. Tested in crm-meetings. */
 const MEETING_ROUTES = ['DELETE calendar-feed', 'GET calendar-feed', 'GET meetings', 'GET meetings/people', 'PATCH meetings/:id', 'POST calendar-feed', 'POST meetings', 'POST meetings/:id/finish'];
 
+/** Booking pages (#1176): one's own, and as a manager those of the shop. Tested in crm-booking. */
+const BOOKING_ROUTES = ['DELETE booking-pages/:id', 'GET booking-pages', 'POST booking-pages', 'PUT booking-pages/:id'];
+
 /** Mail that staff start, and its templates (#1171). Tested in crm-email-start. */
 const EMAIL_ROUTES = ['DELETE email-templates/:id', 'GET email-templates', 'GET email-templates/:id/filled', 'PATCH email-templates/:id', 'POST email-templates', 'POST emails'];
 
@@ -156,6 +160,7 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(BatchController).sort()).toEqual(BATCH_ROUTES);
     expect(routesOf(TasksController).sort()).toEqual(TASK_ROUTES);
     expect(routesOf(MeetingsController).sort()).toEqual(MEETING_ROUTES);
+    expect(routesOf(BookingController).sort()).toEqual(BOOKING_ROUTES);
     expect(routesOf(EmailController).sort()).toEqual(EMAIL_ROUTES);
     // Only the Owner. Tested in crm-erasure.
     expect(routesOf(ErasureController).sort()).toEqual(['GET erasures', 'GET people/:id/erase', 'POST people/:id/erase']);
