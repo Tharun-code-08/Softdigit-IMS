@@ -3,7 +3,7 @@
 //   node scripts/practice-server/run.mjs setup           creates what is missing (safe to run again)
 //   node scripts/practice-server/run.mjs deploy [ref]    builds that commit on it and starts it (default: HEAD)
 //   node scripts/practice-server/run.mjs deploy [ref] --reset   the same, on an empty database with new demo data
-//   node scripts/practice-server/run.mjs seed            adds the demo data that is missing, and HR check-ins up to now
+//   node scripts/practice-server/run.mjs seed            adds the demo data and payroll that are missing, and HR check-ins up to now
 //   node scripts/practice-server/run.mjs status | logs
 //   node scripts/practice-server/run.mjs stop | start    stopped, only the disk and the address are paid for
 //   node scripts/practice-server/run.mjs remove --yes    deletes everything it made
@@ -321,6 +321,7 @@ function uploadSteps(config, sha) {
   upload(file('deploy.sh', script(join(here, 'deploy.sh'))), config.bucket, `code/${sha}/deploy.sh`);
   upload(file('seed.mjs', script(join(root, 'apps/api/scripts/seed-demo-data.mjs'))), config.bucket, `code/${sha}/seed.mjs`);
   upload(file('seed-hr.mjs', script(join(root, 'apps/api/scripts/seed-demo-hr.mjs'))), config.bucket, `code/${sha}/seed-hr.mjs`);
+  upload(file('seed-pay.mjs', script(join(root, 'apps/api/scripts/seed-demo-pay.mjs'))), config.bucket, `code/${sha}/seed-pay.mjs`);
 }
 
 const step = (config, sha, mode) => [

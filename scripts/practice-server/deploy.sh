@@ -148,7 +148,17 @@ seed_hr() {
   fi
 }
 
-for name in seed seed-hr; do
+# After the HR data, whose people it pays. It makes each thing once, and nothing once somebody works with payroll here.
+seed_pay() {
+  say 'demo payroll'
+  if ! as_app env API_URL=http://127.0.0.1:3000/api/v1 DATABASE_URL="postgresql://retail:$DB_OWNER@127.0.0.1:5433/retail_ims" \
+    DEMO_API_DIR="$BASE/current/apps/api" DEMO_USER_PASSWORD="$DEMO_PASSWORD" node "$BASE/seed-pay.mjs"; then
+    echo 'The demo payroll is not complete (the server itself works); see the log.' >&3
+    tail -n 20 "$LOG" | tail -c 8000 >&3
+  fi
+}
+
+for name in seed seed-hr seed-pay; do
   aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/$name.mjs" "$BASE/$name.mjs"
   chown practice:practice "$BASE/$name.mjs"
 done
@@ -156,6 +166,7 @@ done
 if [ "$MODE" = seed ]; then
   seed
   seed_hr
+  seed_pay
   say 'done'
   exit 0
 fi
@@ -276,6 +287,7 @@ if [ ! -f "$STATE/seeded" ]; then
   seed
 fi
 seed_hr
+seed_pay
 
 # Keep the running release and the one before it.
 find "$BASE/releases" -mindepth 1 -maxdepth 1 | sort | head -n -2 | xargs -r rm -rf
