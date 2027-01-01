@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, IsUUID } from 'class-validator';
 import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
 import { CustomFieldFilterProperty } from '../../../common/config/custom-field-values';
 
@@ -11,4 +11,9 @@ export class ListCustomersDto extends CursorPageDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  @ApiPropertyOptional({ description: "Only this shop's customers." })
+  @IsOptional()
+  @IsUUID()
+  shop_id?: string;
 }

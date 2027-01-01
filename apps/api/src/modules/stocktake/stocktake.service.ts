@@ -30,6 +30,7 @@ import type {
 } from './dto/stocktake.dto';
 import { memberOf, paidMemberships } from '../../common/auth/company-members';
 import { CANCELLABLE, COUNTABLE, flagFor, parseThresholds, THRESHOLDS_KEY, type CountFlag } from './stocktake-rules';
+import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } from '../../common/utils/saves';
 
 type Tx = Prisma.TransactionClient;
 
@@ -59,7 +60,28 @@ export class StocktakeService {
     @Optional() private readonly approvals?: ApprovalService,
   ) {}
 
-  async create(user: RequestUser, dto: CreateStocktakeDto) {
+  /** With a key, a send again gives back the count the first one made, with the clashes it has now. */
+  async create(user: RequestUser, dto: CreateStocktakeDto, idempotencyKey?: string) {
+    const slot = saveSlot('stock-count', user, idempotencyKey);
+    return replayOr(() => this.madeBefore(user, slot), () => this.createNew(user, dto, slot));
+  }
+
+  private async madeBefore(user: RequestUser, slot: SaveSlot | undefined) {
+    if (!slot) return null;
+    return this.prisma.$transaction(async (tx) => {
+      const id = await savedId(tx, slot);
+      return id ? this.asCreated(tx, user, id) : null;
+    });
+  }
+
+  /** A count as the answer to its creation: the session and the products another count holds. */
+  private async asCreated(tx: Tx, user: RequestUser, id: string) {
+    const session = await tx.stockCountSession.findUniqueOrThrow({ where: { id }, include: WITH_ITEMS });
+    assertShopScope(user, session.shopId);
+    return { ...session, clashes: await this.clashes(tx, session.companyId, session.shopId, session.items.map((i) => i.productId), session.id) };
+  }
+
+  private async createNew(user: RequestUser, dto: CreateStocktakeDto, slot: SaveSlot | undefined) {
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId || !user.companyId) throw new BadRequestException('A company-linked shop is required');
     const companyId = user.companyId;
@@ -71,12 +93,15 @@ export class StocktakeService {
     const problem = await this.approverProblem(this.prisma, companyId, shopId, dto.approvalAssigneeId);
     if (problem) throw new BadRequestException(problem);
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return this.asCreated(tx, user, held);
       const number = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'STC', date: new Date() });
       const plants = await tx.productPlant.findMany({ where: { shopId, isActive: true, ...(dto.productIds?.length ? { productId: { in: dto.productIds } } : {}), product: { isActive: true, ...(dto.categoryFilter ? { category: dto.categoryFilter } : {}) } }, select: { productId: true } });
       if (!plants.length) throw new BadRequestException('No products match this stocktake');
       // The system quantity is not copied here: each line takes it when its count is saved.
       const session = await tx.stockCountSession.create({ data: { sessionNumber: number, companyId, shopId, name: dto.name?.trim() || null, scheduledDate: dto.scheduledDate ? new Date(dto.scheduledDate.slice(0, 10)) : null, countType: dto.countType ?? 'FULL', categoryFilter: dto.categoryFilter ?? null, assignedCounterIds: dto.assignedCounterIds ?? [], approvalAssigneeId: dto.approvalAssigneeId, status: StockCountStatus.DRAFT, remarks: dto.remarks ?? null, startedById: user.id, items: { create: plants.map((p) => ({ productId: p.productId, countedQty: 0 })) } }, include: WITH_ITEMS });
       await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'STOCKTAKE', entityId: session.id, newValues: { sessionNumber: number, itemCount: plants.length, countType: session.countType } }, tx);
+      await rememberSave(tx, slot, session.id);
       // A draft only warns about products another count holds; they are held when counting starts.
       return { ...session, clashes: await this.clashes(tx, companyId, shopId, plants.map((p) => p.productId), session.id) };
     });

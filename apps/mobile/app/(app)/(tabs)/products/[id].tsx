@@ -3,7 +3,7 @@ import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { PermissionGate } from '@/components/PermissionGate';
-import { useProduct, resolveProductStock } from '@/hooks/use-products';
+import { useProduct, resolveProductStock, type Product } from '@/hooks/use-products';
 import { useProductBarcodes } from '@/hooks/use-barcodes';
 import { useStockLedger } from '@/hooks/use-stock-ledger';
 import { useShops } from '@/hooks/use-shops';
@@ -16,6 +16,14 @@ import { Badge, Button, Card, Muted, Screen, Subtitle, Title } from '@/component
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { DetailField } from '@/components/DetailField';
 import { spacing } from '@/theme';
+
+/** The product's GST, and the rate its documents use when its HSN code sets another. */
+function gstText(product: Product): string {
+  if (product.taxPreference === 'NON_TAXABLE') return 'Not taxable';
+  const own = product.gstRate ?? 0;
+  const used = product.effectiveGstRate;
+  return used !== undefined && used !== own ? `${used}% (from the HSN code; the product says ${own}%)` : `${own}%`;
+}
 
 export default function ProductDetailScreen() {
   const params = useLocalSearchParams<{ id: string | string[] }>();
@@ -70,6 +78,8 @@ export default function ProductDetailScreen() {
                 <DetailField label="Unit" value={product.uom} />
                 <DetailField label="Selling price" value={formatCurrency(product.sellingPrice)} />
                 <DetailField label="Purchase price" value={formatCurrency(product.purchasePrice)} />
+                <DetailField label="GST rate" value={gstText(product)} />
+                <DetailField label="HSN code" value={product.hsnCode || '—'} />
               </Card>
               {stockBreakdown.length > 0 ? (
                 <Card>

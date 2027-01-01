@@ -1,7 +1,7 @@
 import { createPublicKey, randomBytes, verify } from 'crypto';
 import nacl from 'tweetnacl';
 import { describe, expect, it } from 'vitest';
-import { errorCode, fromBase64Url, isStepUpRequired, passStillGood, stepUpMessage, toBase64Url } from './step-up-rules';
+import { codeWays, errorCode, fromBase64Url, isStepUpRequired, passStillGood, stepUpMessage, toBase64Url } from './step-up-rules';
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
@@ -27,6 +27,12 @@ describe('Step-up on the phone (mobile P10)', () => {
       expect(Array.from(fromBase64Url(toBase64Url(bytes)))).toEqual(Array.from(bytes));
     }
     expect(() => fromBase64Url('not base64!')).toThrow();
+  });
+
+  it('offers the emailed code only when the server allows it', () => {
+    expect(codeWays({ authenticator: true, emailCode: false })).toEqual({ authenticator: true, email: false });
+    expect(codeWays({ authenticator: false, emailCode: true })).toEqual({ authenticator: false, email: true });
+    expect(codeWays({ authenticator: true })).toEqual({ authenticator: true, email: true });
   });
 
   it('recognises the server asking to confirm, and its other codes', () => {

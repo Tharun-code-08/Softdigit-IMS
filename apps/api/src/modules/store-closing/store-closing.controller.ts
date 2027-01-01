@@ -7,6 +7,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CreateClosingDto, RejectClosingDto, SubmitClosingDto } from './dto/store-closing.dto';
 import { StoreClosingService } from './store-closing.service';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
 
 @ApiTags('store-closing')
 @ApiBearerAuth()
@@ -14,7 +15,7 @@ import { StoreClosingService } from './store-closing.service';
 @Controller('store-closings')
 export class StoreClosingController {
   constructor(private readonly service: StoreClosingService) {}
-  @Post() @RequirePermission('shop:write') create(@CurrentUser() user: RequestUser, @Body() dto: CreateClosingDto) { return this.service.create(user, dto); }
+  @Post() @RequirePermission('shop:write') create(@CurrentUser() user: RequestUser, @Body() dto: CreateClosingDto, @SaveKey() idempotencyKey?: string) { return this.service.create(user, dto, idempotencyKey); }
   @Get() @RequirePermission('shop:read') list(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) { return this.service.list(user, shopId); }
   @Post(':id/submit') @RequirePermission('shop:write') submit(@CurrentUser() user: RequestUser, @Param('id') id: string, @Body() dto: SubmitClosingDto) { return this.service.submit(user, id, dto); }
   @Post(':id/approve') @RequirePermission('shop:write') @RequireStepUp() approve(@CurrentUser() user: RequestUser, @Param('id') id: string) { return this.service.approve(user, id); }

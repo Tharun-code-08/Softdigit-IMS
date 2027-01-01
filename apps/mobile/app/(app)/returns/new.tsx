@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductPicker } from '@/components/ProductPicker';
 import { SerialLineButton } from '@/components/SerialLineButton';
@@ -8,15 +9,16 @@ import { useSerialsOn } from '@/hooks/use-serials';
 import { serialProblem } from '@/lib/serials';
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { LineHeader } from '@/components/LineHeader';
+import { SaveFooter } from '@/components/SaveFooter';
 import { ShopChips } from '@/components/ShopChips';
-import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
-import { useShops } from '@/hooks/use-shops';
-import { useCreateCustomerReturn, type ReturnCondition } from '@/hooks/use-customer-returns';
+import { Button, Card, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { useShops, useSoleShop } from '@/hooks/use-shops';
+import { useCreateCustomerReturn, type CreateCustomerReturnPayload, type CustomerReturn, type ReturnCondition } from '@/hooks/use-customer-returns';
+import { useSaveOnce } from '@/hooks/use-save-once';
 import type { Customer } from '@/hooks/use-master-data';
 import type { Product } from '@/hooks/use-products';
 import { useAuthStore } from '@/store/authStore';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
-import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency } from '@/lib/format';
 import { localDateString } from '@/lib/local-date';
 import { parseQuantity } from '@/lib/quantity';
@@ -35,6 +37,8 @@ type Line = {
   serials?: string[];
 };
 
+type Shown = { shopId: string; customer: Customer | null; reason: string; lines: Line[] };
+
 const CONDITIONS: { key: ReturnCondition; label: string }[] = [
   { key: 'SELLABLE', label: 'Back to stock' },
   { key: 'DAMAGED', label: 'Damaged' },
@@ -51,6 +55,31 @@ export default function NewCustomerReturnScreen() {
   const [lines, setLines] = useState<Line[]>([]);
   const create = useCreateCustomerReturn();
   const serialsOn = useSerialsOn();
+  const queryClient = useQueryClient();
+  const save = useSaveOnce<{ request: CreateCustomerReturnPayload; shown: Shown }, CustomerReturn>({
+    form: 'customer-return-new',
+    send: (body, key) => create.mutateAsync({ key, payload: body.request }),
+    onSaved: (saved, screenOpen) => {
+      // Found by asking: the lists have not heard of it yet.
+      if (saved.via === 'check') void queryClient.invalidateQueries();
+      showToast('Return saved as draft');
+      if (screenOpen()) router.replace(`/returns/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+    },
+  });
+  const locked = save.locked;
+  useSoleShop(shops, shopId, setShopId);
+
+  // A save from an earlier visit that got no answer: the form shows what was sent.
+  useEffect(() => {
+    if (!save.unknown) return;
+    const sent = save.unknown.body.shown;
+    setShopId(sent.shopId);
+    setCustomer(sent.customer);
+    setReason(sent.reason);
+    setLines(sent.lines);
+    // Once for each held save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [save.unknown?.firstSentAt]);
 
   const update = (productId: string, patch: Partial<Line>) =>
     setLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
@@ -79,7 +108,7 @@ export default function NewCustomerReturnScreen() {
 
   const total = lines.reduce((sum, l) => sum + (parseQuantity(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
 
-  async function onSave() {
+  function onSave() {
     if (!shopId) {
       Alert.alert('Shop required', 'Choose the shop receiving the return.');
       return;
@@ -107,8 +136,8 @@ export default function NewCustomerReturnScreen() {
       Alert.alert('Serial numbers', serialIssue);
       return;
     }
-    try {
-      const created = await create.mutateAsync({
+    void save.submit({
+      request: {
         customerId: customer.id,
         shopId,
         returnDate: localDateString(),
@@ -121,102 +150,106 @@ export default function NewCustomerReturnScreen() {
           condition: l.condition,
           ...(l.serialised ? { serialNumbers: l.serials ?? [] } : {}),
         })),
-      });
-      showToast('Return saved as draft');
-      router.replace(`/returns/${created.id}` as Href);
-    } catch (err) {
-      Alert.alert('Could not save', getApiErrorMessage(err));
-    }
+      },
+      shown: { shopId, customer, reason, lines },
+    });
   }
+
+  const startOver = () => {
+    setCustomer(null);
+    setReason('');
+    setLines([]);
+  };
 
   return (
     <PermissionGate permission="shop:write">
-      <Screen>
-        <KeyboardAvoider>
-          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <Screen footer={<SaveFooter save={save} what="return" label="Save draft" onSave={onSave} onStartOver={startOver} />}>
+        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
 
-            <Subtitle>Shop</Subtitle>
-            <ShopChips shops={shops} value={shopId} onChange={setShopId} disabled={isShopOnlyUser(user)} />
+          <Subtitle>Shop</Subtitle>
+          <ShopChips shops={shops} value={shopId} onChange={setShopId} disabled={isShopOnlyUser(user) || locked} />
 
-            <Subtitle>Customer</Subtitle>
-            {customer ? (
-              <Card>
-                <Text style={styles.name}>{customer.customerName}</Text>
-                <Muted>{[customer.customerCode, customer.phone].filter(Boolean).join(' · ')}</Muted>
-                <Button label="Change customer" variant="secondary" size="sm" onPress={() => setCustomer(null)} />
-              </Card>
-            ) : (
-              <CustomerPicker onPick={setCustomer} />
-            )}
+          <Subtitle>Customer</Subtitle>
+          {customer ? (
+            <Card>
+              <Text style={styles.name}>{customer.customerName}</Text>
+              <Muted>{[customer.customerCode, customer.phone].filter(Boolean).join(' · ')}</Muted>
+              {locked ? null : <Button label="Change customer" variant="secondary" size="sm" onPress={() => setCustomer(null)} />}
+            </Card>
+          ) : locked ? null : (
+            <CustomerPicker onPick={setCustomer} />
+          )}
 
-            <Input placeholder="Reason for return (optional)" value={reason} onChangeText={setReason} />
+          <Input placeholder="Reason for return (optional)" value={reason} editable={!locked} onChangeText={setReason} />
 
-            <Subtitle>{`Returned items (${lines.length})`}</Subtitle>
-            {lines.map((line) => (
-              <Card key={line.productId}>
-                <LineHeader
-                  title={line.label}
-                  onRemove={() => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
-                />
-                <View style={styles.row}>
-                  <View style={styles.field}>
-                    <Input
-                      label={`Quantity (${line.uom})`}
-                      keyboardType="decimal-pad"
-                      value={line.quantity}
-                      onChangeText={(quantity) => update(line.productId, { quantity })}
-                      accessibilityLabel={`Quantity for ${line.label}`}
-                    />
-                  </View>
-                  <View style={styles.field}>
-                    <Input
-                      label="Unit price"
-                      keyboardType="decimal-pad"
-                      value={line.unitPrice}
-                      onChangeText={(unitPrice) => update(line.productId, { unitPrice })}
-                      accessibilityLabel={`Unit price for ${line.label}`}
-                    />
-                  </View>
-                </View>
-                {line.serialised ? (
-                  <SerialLineButton
-                    label={line.label}
-                    quantity={line.quantity}
-                    mode="in"
-                    productId={line.productId}
-                    shopId={shopId || undefined}
-                    value={line.serials ?? []}
-                    onChange={(serials) => update(line.productId, { serials })}
+          <Subtitle>{`Returned items (${lines.length})`}</Subtitle>
+          {lines.map((line) => (
+            <Card key={line.productId}>
+              <LineHeader
+                title={line.label}
+                onRemove={locked ? undefined : () => setLines((prev) => prev.filter((l) => l.productId !== line.productId))}
+              />
+              <View style={styles.row}>
+                <View style={styles.field}>
+                  <Input
+                    label={`Quantity (${line.uom})`}
+                    keyboardType="decimal-pad"
+                    value={line.quantity}
+                    editable={!locked}
+                    onChangeText={(quantity) => update(line.productId, { quantity })}
+                    accessibilityLabel={`Quantity for ${line.label}`}
                   />
-                ) : null}
-                <View style={styles.conditions} accessibilityRole="radiogroup">
-                  {CONDITIONS.map((c) => {
-                    const selected = line.condition === c.key;
-                    return (
-                      <Pressable
-                        key={c.key}
-                        onPress={() => update(line.productId, { condition: c.key })}
-                        style={[styles.chip, selected && styles.chipSelected]}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected }}
-                      >
-                        <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c.label}</Text>
-                      </Pressable>
-                    );
-                  })}
                 </View>
-              </Card>
-            ))}
-            {lines.length > 0 ? <Muted style={styles.total}>{`Refund value: ${formatCurrency(total)}`}</Muted> : null}
+                <View style={styles.field}>
+                  <Input
+                    label="Unit price"
+                    keyboardType="decimal-pad"
+                    value={line.unitPrice}
+                    editable={!locked}
+                    onChangeText={(unitPrice) => update(line.productId, { unitPrice })}
+                    accessibilityLabel={`Unit price for ${line.label}`}
+                  />
+                </View>
+              </View>
+              {line.serialised ? (
+                <SerialLineButton
+                  label={line.label}
+                  quantity={line.quantity}
+                  mode="in"
+                  productId={line.productId}
+                  shopId={shopId || undefined}
+                  value={line.serials ?? []}
+                  disabled={locked}
+                  onChange={(serials) => update(line.productId, { serials })}
+                />
+              ) : null}
+              <View style={styles.conditions} accessibilityRole="radiogroup">
+                {CONDITIONS.map((c) => {
+                  const selected = line.condition === c.key;
+                  return (
+                    <Pressable
+                      key={c.key}
+                      onPress={() => !locked && update(line.productId, { condition: c.key })}
+                      style={[styles.chip, selected && styles.chipSelected]}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected }}
+                    >
+                      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{c.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Card>
+          ))}
+          {lines.length > 0 ? <Muted style={styles.total}>{`Refund value: ${formatCurrency(total)}`}</Muted> : null}
 
-            <Subtitle>Add product</Subtitle>
-            <ProductPicker shopId={shopId || undefined} onPick={addProduct} />
-
-            <View style={styles.save}>
-              <Button label="Save draft" onPress={onSave} loading={create.isPending} />
-            </View>
-          </ScrollView>
-        </KeyboardAvoider>
+          {locked ? null : (
+            <>
+              <Subtitle>Add product</Subtitle>
+              <ProductPicker shopId={shopId || undefined} onPick={addProduct} />
+            </>
+          )}
+        </ScrollView>
       </Screen>
     </PermissionGate>
   );
@@ -240,5 +273,4 @@ const styles = StyleSheet.create({
   chipText: { fontSize: typography.size.base, color: colors.text },
   chipTextSelected: { color: colors.primary, fontWeight: typography.weight.semibold as '600' },
   total: { marginBottom: spacing.md, textAlign: 'right' },
-  save: { marginTop: spacing.lg, marginBottom: spacing.xl },
 });

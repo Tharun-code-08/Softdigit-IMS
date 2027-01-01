@@ -1,20 +1,28 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { Button, Input, Muted, Screen, Title, colors } from '@/components/ui';
+import { Button, Input, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
+import { showToast } from '@/components/Toast';
 import { api } from '@/api/client';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { newPasswordProblem } from '@/lib/auth/sign-in-rules';
+import { setEmailHint } from '@/lib/auth/legacy-cleanup';
+import { completePasswordReset } from '@/lib/session';
+import { useAuthStore } from '@/store/authStore';
+import { useSignInStore } from '@/store/signInStore';
 import { spacing } from '@/theme';
 
-type Step = 'email' | 'reset' | 'success';
+type Step = 'email' | 'reset';
 
-/** Reset a forgotten password with a 6-digit code sent by email. */
+/** Reset a forgotten password with a 6-digit code sent by email, and be signed in. */
 export default function ForgotPasswordScreen() {
   const params = useLocalSearchParams<{ email?: string }>();
   const [step, setStep] = useState<Step>('email');
-  const [email, setEmail] = useState(params.email ?? '');
+  const [typedEmail, setEmail] = useState(params.email ?? '');
+  // Signed in (from Settings): only that account's password. Another email would sign this person out.
+  const ownEmail = useAuthStore((s) => (s.accessToken ? s.user?.email : undefined));
+  const email = ownEmail || typedEmail;
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -22,8 +30,13 @@ export default function ForgotPasswordScreen() {
   const [loading, setLoading] = useState(false);
   const passwordRef = useRef<TextInputInstance>(null);
   const confirmRef = useRef<TextInputInstance>(null);
+  const signedIn = useAuthStore((s) => Boolean(s.accessToken));
 
-  const backToSignIn = () => router.replace('/(auth)/sign-in' as Href);
+  // Settings opens this screen too: then Back returns there.
+  const back = () => {
+    if (signedIn && router.canGoBack()) router.back();
+    else router.replace('/(auth)/sign-in' as Href);
+  };
 
   async function onRequestCode() {
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
@@ -43,6 +56,7 @@ export default function ForgotPasswordScreen() {
   }
 
   async function onReset() {
+    if (loading) return;
     if (!/^\d{6}$/.test(code.trim())) {
       setError('Enter the 6-digit code from the email.');
       return;
@@ -55,8 +69,15 @@ export default function ForgotPasswordScreen() {
     setError(null);
     setLoading(true);
     try {
-      await api.post('/auth/password-reset/otp/complete', { email: email.trim(), otp: code.trim(), newPassword });
-      setStep('success');
+      const result = await completePasswordReset(email.trim(), code.trim(), newPassword);
+      await setEmailHint(email);
+      showToast('Password changed');
+      if (result.status === 'mfa-required') {
+        useSignInStore.getState().setChallenge(result.challenge, email.trim());
+        router.replace('/(auth)/two-step' as Href);
+        return;
+      }
+      router.replace('/');
     } catch (err) {
       setError(getApiErrorMessage(err, 'Could not reset the password. Try again.'));
     } finally {
@@ -66,8 +87,8 @@ export default function ForgotPasswordScreen() {
 
   return (
     <Screen style={{ justifyContent: 'center' }}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <View style={styles.brand}>
             <AppLogo height={56} />
           </View>
@@ -75,7 +96,7 @@ export default function ForgotPasswordScreen() {
           {step === 'email' && (
             <>
               <Title style={styles.center}>Reset your password</Title>
-              <Muted style={[styles.center, styles.gap]}>We will email you a 6-digit code.</Muted>
+              <Muted style={[styles.center, styles.gap]}>We will email you a 6-digit code. A new password signs your other devices out.</Muted>
               <Input
                 label="Email"
                 autoCapitalize="none"
@@ -85,12 +106,13 @@ export default function ForgotPasswordScreen() {
                 returnKeyType="done"
                 placeholder="you@company.com"
                 value={email}
+                editable={!ownEmail}
                 onChangeText={setEmail}
                 onSubmitEditing={() => void onRequestCode()}
               />
               {error ? <Text style={styles.error}>{error}</Text> : null}
               <Button label="Send code" onPress={() => void onRequestCode()} loading={loading} />
-              <Button label="Back to sign in" variant="ghost" onPress={backToSignIn} />
+              <Button label={signedIn ? 'Back' : 'Back to sign in'} variant="ghost" onPress={back} />
             </>
           )}
 
@@ -141,16 +163,8 @@ export default function ForgotPasswordScreen() {
               <Button label="Send a new code" variant="ghost" onPress={() => { setStep('email'); setCode(''); setError(null); }} />
             </>
           )}
-
-          {step === 'success' && (
-            <>
-              <Title style={styles.center}>Password changed</Title>
-              <Muted style={[styles.center, styles.gap]}>Sign in with your new password. Other devices signed in to this account have been signed out.</Muted>
-              <Button label="Sign in" onPress={backToSignIn} />
-            </>
-          )}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

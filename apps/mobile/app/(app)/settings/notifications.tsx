@@ -15,7 +15,7 @@ export default function NotificationPreferencesScreen() {
   const save = useSaveNotificationPreferences();
 
   function toggle(key: PreferenceKey, value: boolean) {
-    save.mutate({ [key]: value }, { onError: (err) => showToast(getApiErrorMessage(err, 'Not saved. Try again.')) });
+    save.mutate({ [key]: value }, { onError: (err) => showToast(getApiErrorMessage(err, 'Not saved. Try again.'), 'error') });
   }
   const value = (key: PreferenceKey) => (save.isPending && save.variables && key in save.variables ? !!save.variables[key] : !!prefs.data?.[key]);
 

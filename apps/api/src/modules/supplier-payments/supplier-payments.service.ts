@@ -12,7 +12,7 @@ import { assertCompanyId } from '../../common/utils/assert-company-id';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { asMoney, assertNonNegativeMoney, assertPositiveMoney, roundMoney } from '../../common/utils/money';
-import { getIdempotentResult, setIdempotentResult } from '../../common/utils/idempotency';
+import { getIdempotentResult, setIdempotentResult, keyReused } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { CreateSupplierPaymentDto } from './dto/create-supplier-payment.dto';
 import { ReverseSupplierPaymentDto } from './dto/reverse-supplier-payment.dto';
@@ -29,6 +29,7 @@ import {
   buildDocumentActionAudit,
   buildStatusTransitionAudit,
 } from '../../common/state-machines/document-audit';
+import { isPhoneAppRequest } from '../../common/context/phone-app-request';
 
 @Injectable()
 export class SupplierPaymentsService {
@@ -120,8 +121,9 @@ export class SupplierPaymentsService {
         });
         if (prior) {
           assertShopScope(user, prior.shopId);
-          if (prior.supplierBillId !== dto.supplierBillId) {
-            throw new ConflictException('Idempotency key was already used for a different payment');
+          // A phone app is also told when the same key names another amount.
+          if (prior.supplierBillId !== dto.supplierBillId || (isPhoneAppRequest() && !asMoney(prior.amount).eq(amount))) {
+            throw keyReused('Idempotency key was already used for a different payment');
           }
           return prior;
         }

@@ -18,6 +18,8 @@ import {
 } from './dto/stocktake.dto';
 import { blindForCounter, blindItem, cannotSendReasons, COUNTABLE } from './stocktake-rules';
 import { StocktakeService } from './stocktake.service';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
+import { RequireStepUp } from '../../common/auth/step-up';
 
 @ApiTags('stocktake')
 @ApiBearerAuth()
@@ -28,8 +30,8 @@ export class StocktakeController {
 
   @Post()
   @RequirePermission('shop:write')
-  async create(@CurrentUser() user: RequestUser, @Body() dto: CreateStocktakeDto) {
-    return blindForCounter(user.id, await this.service.create(user, dto));
+  async create(@CurrentUser() user: RequestUser, @Body() dto: CreateStocktakeDto, @SaveKey() idempotencyKey?: string) {
+    return blindForCounter(user.id, await this.service.create(user, dto, idempotencyKey));
   }
 
   @Get()
@@ -76,6 +78,7 @@ export class StocktakeController {
 
   @Post(':id/approve')
   @RequirePermission('shop:write')
+  @RequireStepUp()
   approve(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ApproveStocktakeDto, @Headers('x-client-capabilities') capabilities?: string) {
     return this.service.approve(user, id, dto, { fromPhoneApp: cannotSendReasons(user.appDeviceId, capabilities) });
   }
@@ -100,5 +103,6 @@ export class StocktakeController {
 
   @Post(':id/post')
   @RequirePermission('shop:write')
+  @RequireStepUp()
   post(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) { return this.service.post(user, id); }
 }

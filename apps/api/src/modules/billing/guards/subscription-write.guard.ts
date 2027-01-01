@@ -67,7 +67,8 @@ export class SubscriptionWriteGuard implements CanActivate {
     const reason = await this.subscriptions.writeBlockReason(companyId);
     if (reason) {
       if (req.method === 'POST' && CHECK_IN.test(path) && (await this.subscriptions.endedLately(companyId))) return true;
-      throw new ForbiddenException({ code: 'SUBSCRIPTION_READ_ONLY', message: reason });
+      const { plan } = await this.subscriptions.entitlements(companyId);
+      throw new ForbiddenException({ code: 'SUBSCRIPTION_READ_ONLY', message: reason, details: { plan } });
     }
     return true;
   }

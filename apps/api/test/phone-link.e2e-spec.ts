@@ -33,7 +33,9 @@ describe('Adding a mobile number (e2e)', () => {
   const asUser = (who: 'a' | 'b', deviceId = `device-${who}-${tag.toLowerCase()}-01`) => ({
     Authorization: `Bearer ${users[who].token}`, 'X-Client': 'mobile-app', 'X-Device-Id': deviceId,
   });
-  const start = (who: 'a' | 'b', phone: string, deviceId?: string) => http().post('/api/v1/me/phone/start').set(asUser(who, deviceId)).send({ phone });
+  // Adding a number is confirmed on the phone: the pass is for the device the person signed in on.
+  const confirmed = (who: 'a' | 'b') => ({ 'X-Step-Up': signStepUpPass(app.get(ConfigService), users[who].id, `device-${who}-${tag.toLowerCase()}-01`).token });
+  const start = (who: 'a' | 'b', phone: string, deviceId?: string) => http().post('/api/v1/me/phone/start').set({ ...asUser(who, deviceId), ...confirmed(who) }).send({ phone });
   const verify = (who: 'a' | 'b', ticket: string, code = '000000') => http().post('/api/v1/me/phone/verify').set(asUser(who)).send({ ticket, code });
   const data = <T>(res: request.Response) => unwrap<T>(res.body) as T;
   const message = (res: request.Response) => JSON.stringify(res.body);
@@ -78,6 +80,13 @@ describe('Adding a mobile number (e2e)', () => {
     expect(status).toEqual({ phone: null, phoneVerifiedAt: null, canAdd: true, testMode: true });
     expect(message(await start('a', '12345').expect(400))).toContain('valid mobile number');
     expect(message(await start('a', '+14155550123').expect(400))).toContain('Indian');
+    expect(await prisma.phoneVerification.count({ where: { userId: users.a.id } })).toBe(0);
+  });
+
+  it('sends no code until the person has confirmed it is them', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const refused = await http().post('/api/v1/me/phone/start').set(asUser('a')).send({ phone: number() }).expect(403);
+    expect(message(refused)).toContain('STEP_UP_REQUIRED');
     expect(await prisma.phoneVerification.count({ where: { userId: users.a.id } })).toBe(0);
   });
 

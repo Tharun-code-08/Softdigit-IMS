@@ -1,10 +1,13 @@
 /**
- * Walk-in buyers at the till (mirrors the API's casual-parties rules): a sale to the shop's walk-in customer asks for
- * the buyer's name, and their mobile number if they give it; both go on the bill.
+ * Walk-in buyers at the till (mirrors the API's casual-parties rules): a sale to the shop's walk-in customer may carry
+ * the buyer's name and mobile number, both printed on the bill. A buyer who gives no name is a "Cash customer".
  */
 
 /** The shop's walk-in customer record. */
 export const WALK_IN_CUSTOMER_CODE = 'WALK-IN';
+
+/** The name on the bill when the walk-in buyer gives none. */
+export const CASH_CUSTOMER_NAME = 'Cash customer';
 
 const NAME_MAX = 120;
 const PHONE_PATTERN = /^\+?[0-9(][0-9\s\-()]*$/;
@@ -22,10 +25,15 @@ export function sellsToWalkIn(
   return !till?.defaultCustomer || till.defaultCustomer.customerCode === WALK_IN_CUSTOMER_CODE;
 }
 
-/** What is wrong with a walk-in buyer's details, or null: the name is required, the mobile number optional. */
+/** What a walk-in sale sends about its buyer. */
+export function walkInFields(name: string | null | undefined, phone: string | null | undefined): { walkIn: true; walkInName: string; walkInPhone?: string } {
+  const mobile = (phone ?? '').trim();
+  return { walkIn: true, walkInName: (name ?? '').trim() || CASH_CUSTOMER_NAME, ...(mobile ? { walkInPhone: mobile } : {}) };
+}
+
+/** What is wrong with a walk-in buyer's details, or null: both the name and the mobile number are optional. */
 export function walkInProblem(name: string | null | undefined, phone: string | null | undefined): string | null {
   const trimmed = (name ?? '').trim();
-  if (!trimmed) return 'Enter the walk-in customer’s name.';
   if (trimmed.length > NAME_MAX) return `The name is too long (at most ${NAME_MAX} characters).`;
   const mobile = (phone ?? '').trim();
   if (!mobile) return null;

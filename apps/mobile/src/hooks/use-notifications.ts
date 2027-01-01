@@ -7,8 +7,10 @@ import { notificationKeys } from '@/lib/query-keys';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
 import { needsWorkspaceSwitch, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
 import { switchWorkspace } from '@/lib/session';
+import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { useAuthStore } from '@/store/authStore';
 import { showToast } from '@/components/Toast';
+import { getApiErrorMessage } from '@/lib/api-error';
 
 const PAGE = 20;
 
@@ -94,6 +96,8 @@ export function useNotificationSetup() {
   useEffect(() => {
     void (async () => {
       await setupNotifications();
+      // The permission question must not come up over the unlock prompt.
+      if (!(await whenUnlocked())) return;
       await registerPushToken();
     })();
   }, [userId, companyId]);
@@ -112,14 +116,20 @@ export function useNotificationListener() {
       onOpen: (notification) => {
         void (async () => {
           const target = pushTarget(notification.request.content.data as Record<string, unknown>);
+          // The tap is kept while the app is locked, and dropped if the person signs out instead.
+          if (!(await whenUnlocked())) return;
           const current = useAuthStore.getState().user?.companyId;
           if (needsWorkspaceSwitch(target, current)) {
             try {
               await switchWorkspace(target.companyId!);
             } catch (err) {
-              showToast(err instanceof Error ? err.message : 'Could not switch workspace.');
+              showToast(getApiErrorMessage(err, 'Could not switch workspace.'), 'error');
               return;
             }
+            // Pages opened before belong to the other workspace.
+            if (router.canDismiss()) router.dismissAll();
+            const name = useAuthStore.getState().user?.workspaces?.find((w) => w.companyId === target.companyId)?.companyName;
+            if (name) showToast(`Now in ${name}`, 'info');
           }
           if (target.notificationId) await api.patch(`/notifications/${target.notificationId}/read`).catch(() => undefined);
           refresh();

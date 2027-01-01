@@ -16,6 +16,7 @@ import { DocumentEmailService } from '../../document-email/document-email.servic
 import { documentRecipient, sendExtras, type DocumentSendOptions } from '../../document-email/document-email.compose';
 import { EmailNotificationsService } from '../../email-notifications/email-notifications.service';
 import { partyStatementDefaults } from '../../email-notifications/email-notifications.outbound';
+import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } from '../../../common/utils/saves';
 
 const MAX_RUN_CUSTOMERS = 500;
 const money = (n: Prisma.Decimal.Value) => new Prisma.Decimal(n).toNumber().toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -284,7 +285,19 @@ export class CollectionsService {
   // ---------------------------------------------------------------- payment requests
 
   /** Email a customer asking them to pay an invoice (its open balance, or part of it). */
-  async requestPayment(user: RequestUser, companyId: string, dto: { invoiceId: string; amount?: number; message?: string; recipient?: string }) {
+  async requestPayment(user: RequestUser, companyId: string, dto: { invoiceId: string; amount?: number; message?: string; recipient?: string }, idempotencyKey?: string) {
+    // With a key, a send again gives back the request the first one made: the customer is mailed once.
+    const slot = saveSlot('payment-request', user, idempotencyKey);
+    return replayOr(() => this.requestMadeBefore(companyId, slot), () => this.sendPaymentRequest(user, companyId, dto, slot));
+  }
+
+  private async requestMadeBefore(companyId: string, slot: SaveSlot | undefined) {
+    if (!slot) return null;
+    const id = await this.prisma.$transaction((tx) => savedId(tx, slot));
+    return id ? ((await this.requests(companyId, { id }))[0] ?? null) : null;
+  }
+
+  private async sendPaymentRequest(user: RequestUser, companyId: string, dto: { invoiceId: string; amount?: number; message?: string; recipient?: string }, slot: SaveSlot | undefined) {
     const invoice = await this.prisma.invoiceHeader.findFirst({
       where: { id: dto.invoiceId, shop: { companyId } },
       include: { customer: { select: { customerName: true, email: true } } },
@@ -309,6 +322,10 @@ export class CollectionsService {
       documentNumber: invoice.invoiceNumber,
       templateId: 'payment_request',
       trigger: DocumentEmailTrigger.MANUAL,
+      // Two sends of one key at once give one mail. One that failed for good does not hold the key: the person may put
+      // the address right and send again.
+      idempotencyKey: slot ? `payment-request:${invoice.id}:${slot.key}` : undefined,
+      resendFailed: true,
       message: {
         to: recipient,
         ...paymentRequestEmail({
@@ -322,10 +339,21 @@ export class CollectionsService {
         fromName: company?.companyName,
       },
     });
+    // Another send of this key has not said how its mail went: a request recorded now could be one nobody was told of.
+    if (outcome.inFlight) throw new ConflictException({ code: 'SAVE_IN_PROGRESS', message: 'This is still being sent. Check again in a moment.' });
     if (!outcome.sent && !outcome.queued) throw new BadRequestException(outcome.error ?? 'The email could not be sent');
-    const request = await this.prisma.paymentRequest.create({ data: { companyId, invoiceId: invoice.id, amount, recipient, message, createdById: user.id } });
-    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'PAYMENT_REQUEST', entityId: request.id, newValues: { invoiceId: invoice.id, amount: amount.toFixed(2), recipient } });
-    return (await this.requests(companyId, { id: request.id }))[0];
+    const create = (db: Prisma.TransactionClient) => db.paymentRequest.create({ data: { companyId, invoiceId: invoice.id, amount, recipient, message, createdById: user.id } });
+    const { id, isNew } = !slot
+      ? { id: (await create(this.prisma)).id, isNew: true }
+      : await this.prisma.$transaction(async (tx) => {
+          const held = await holdSave(tx, slot);
+          if (held) return { id: held, isNew: false };
+          const made = await create(tx);
+          await rememberSave(tx, slot, made.id);
+          return { id: made.id, isNew: true };
+        });
+    if (isNew) await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'PAYMENT_REQUEST', entityId: id, newValues: { invoiceId: invoice.id, amount: amount.toFixed(2), recipient } });
+    return (await this.requests(companyId, { id }))[0];
   }
 
   /** Payment requests, newest first; a request is PAID once its invoice has nothing open. */

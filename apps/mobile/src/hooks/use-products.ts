@@ -4,6 +4,7 @@ import { unwrapData } from '@/lib/envelope';
 import { queryClient } from '@/lib/query-client';
 import { dashboardKeys } from '@/lib/query-keys';
 import { isNetworkError, savedProductList } from '@/lib/saved-products';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 export type Product = {
   id: string;
@@ -18,6 +19,8 @@ export type Product = {
   /** Mobile 3.4: stock moves one serial number per unit (with the serials module on). */
   isSerialised?: boolean;
   isActive: boolean;
+  /** Only groups its sizes or colours: it is not sold or stocked itself. */
+  isTemplate?: boolean;
   stockByShop?: Record<string, number>;
   totalStock?: number;
   currentStock?: number;
@@ -27,6 +30,9 @@ export type Product = {
   effectiveGstRate?: number;
   /** NON_TAXABLE products charge no GST. */
   taxPreference?: string | null;
+  hsnCode?: string | null;
+  /** Whether its stock needs expiry dates. */
+  expiryTracking?: 'NONE' | 'OPTIONAL' | 'MANDATORY';
 };
 
 export type ProductFilters = {
@@ -86,6 +92,7 @@ function normalizeProduct(raw: unknown): Product {
     thumbnailUrl: (p.thumbnailUrl as string) ?? null,
     isActive: Boolean(p.isActive ?? true),
     isSerialised: Boolean(p.isSerialised),
+    isTemplate: Boolean(p.isTemplate),
     stockByShop: p.stockByShop as Record<string, number> | undefined,
     totalStock: p.totalStock != null ? normalizeNumber(p.totalStock) :
         p.availableQty != null ? normalizeNumber(p.availableQty) :
@@ -95,6 +102,8 @@ function normalizeProduct(raw: unknown): Product {
     gstRate: p.gstRate != null ? normalizeNumber(p.gstRate) : undefined,
     effectiveGstRate: p.effectiveGstRate != null ? normalizeNumber(p.effectiveGstRate) : undefined,
     taxPreference: (p.taxPreference as string) ?? null,
+    hsnCode: (p.hsnCode as string) ?? null,
+    expiryTracking: (p.expiryTracking as Product['expiryTracking']) ?? undefined,
   };
 }
 
@@ -202,13 +211,15 @@ export function useProductsInfinite(filters: Omit<ProductFilters, 'page'> = {}) 
   });
 }
 
+export async function fetchProduct(id: string): Promise<Product> {
+  const res = await api.get(`/products/${id}`);
+  return normalizeProduct(unwrapData(res.data));
+}
+
 export function useProduct(id: string) {
   return useQuery({
     queryKey: productKeys.detail(id),
-    queryFn: async () => {
-      const res = await api.get(`/products/${id}`);
-      return normalizeProduct(unwrapData(res.data));
-    },
+    queryFn: () => fetchProduct(id),
     enabled: !!id,
   });
 }
@@ -229,25 +240,16 @@ export function resolveProductStock(product: Product, shopId?: string): number {
   return product.totalStock ?? product.currentStock ?? 0;
 }
 
-/**
- * Adds a product (mobile audit: products could only be added on the website). The product code is unique in
- * the company, so a retry after a lost answer is refused as a duplicate code; the screen then opens the product
- * that the first try made (`findByCode`).
- */
+export type CreatedProduct = { id: string; productCode: string; gstRate?: number | string };
+
+/** Adds a product. The key makes a resend return the product the first try made. */
 export function useCreateProduct() {
   return useMutation({
-    mutationFn: async (body: import('@/lib/product-form').ProductBody) => unwrapData<{ id: string; productCode: string }>((await api.post('/products', body)).data),
+    mutationFn: async ({ key, body }: { key: string; body: import('@/lib/product-form').ProductBody }) =>
+      unwrapData<CreatedProduct>((await api.post('/products', body, { headers: idempotencyHeaders(key) })).data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: productKeys.all });
       void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
     },
   });
-}
-
-/** The product with exactly this code, if any. */
-export async function findByCode(code: string): Promise<{ id: string } | null> {
-  const res = await api.get('/products', { params: { search: code, limit: 10 } });
-  const payload = unwrapData<{ data?: { id: string; productCode: string }[] } | { id: string; productCode: string }[]>(res.data);
-  const rows = Array.isArray(payload) ? payload : (payload.data ?? []);
-  return rows.find((p) => p.productCode.toUpperCase() === code.toUpperCase()) ?? null;
 }

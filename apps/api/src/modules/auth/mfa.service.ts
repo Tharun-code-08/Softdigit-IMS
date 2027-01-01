@@ -4,6 +4,9 @@ import { AuthChallengePurpose, MfaMethod, OnboardingStage, type Prisma, type Rol
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { HrDoor } from '../../common/auth/hr-door.service';
 import { isOwnSignIn } from '../../common/auth/pay-logins';
+import { isPhoneAppSignIn } from '../../common/auth/phone-app-sign-in';
+import { assertStepUp } from '../../common/auth/step-up';
+import type { RequestUser } from '../../common/types/request-user';
 import { realEmail } from '../../common/auth/no-email';
 import { mfaRequiredFor, stageAfterSecurity } from '../../common/auth/onboarding-stage';
 import { refusal, type SignInRefusal } from '../../common/auth/sign-in-refusals';
@@ -87,6 +90,14 @@ export class MfaService {
     @Optional() private readonly share?: PhoneShareService,
     @Optional() private readonly hrDoor?: HrDoor,
   ) {}
+
+  /** The phone app confirms it is the person before two-step gives their account its first number. */
+  async assertFirstNumberConfirmed(user: RequestUser, headers: Record<string, unknown> | undefined): Promise<void> {
+    if (user.onboardingStage && user.onboardingStage !== OnboardingStage.DONE) return;
+    if (!(await isPhoneAppSignIn(this.prisma, user))) return;
+    const account = await this.findActiveUser(user.id);
+    if (!account.phoneE164) assertStepUp(this.config, headers, user);
+  }
 
   /** Some roles keep two-step on, and so does whoever sees salaries. Turning it off to set it up anew may be the way there. */
   async whyItStaysOn(userId: string, roleName: RoleName, sessionId?: string): Promise<string | null> {

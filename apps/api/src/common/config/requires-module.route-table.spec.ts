@@ -23,6 +23,7 @@ const EXEMPT: Record<string, string> = {
   WelcomeController: 'first-run plan choice before a company exists (no modules to gate yet)',
   UsersController: 'user admin and /users/me',
   SupportSessionController: 'support access review must stay reachable, like user admin',
+  SavesController: "what the caller's own saves made; the ids only, whatever module they belong to",
   ComplianceController: 'needs e-way bills or GST & TDS (either); the service checks both and refuses when neither is on',
   FinanceOverviewController: 'one overview across invoices, bills, payments and accounting; each part is shown only when its own module is on',
   DeviceRegistrationController: 'personal devices',

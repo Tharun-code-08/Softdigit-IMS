@@ -85,7 +85,7 @@ describe('PlanFeatureGuard', () => {
       expect((error as ForbiddenException).getResponse()).toMatchObject({
         code: 'PLAN_FEATURE_REQUIRED',
         message: 'Dispatch requires a higher plan. Upgrade from Settings → Upgrade.',
-        details: { feature: 'dispatch', module: 'dispatch' },
+        details: { feature: 'dispatch', module: 'dispatch', requiredPlan: 'PLUS' },
       });
     }
     // A feature only Plus has names Plus, on the trial and on Pro alike.

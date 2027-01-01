@@ -34,6 +34,13 @@ function RuledPage({ route, children }: { route: string; children: ReactElement 
 
   if (state.kind === 'open') return children;
   if (state.kind === 'switched-off') return <NotOnThisPhone />;
+  if (state.kind === 'no-till') {
+    return (
+      <Screen>
+        <EmptyState icon="restaurant-outline" message="This business sells from its canteen menu. Make these sales on the website." />
+      </Screen>
+    );
+  }
   if (state.kind === 'loading') {
     return (
       <Screen>

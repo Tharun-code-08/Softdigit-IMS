@@ -7,6 +7,7 @@
  * Pure rules.
  */
 import { isSwitchedOff, type PhoneSwitch } from '@/lib/phone-switches';
+import { isGuestHouse } from '@/lib/pos/till';
 
 export type RouteRule = {
   /** A `/me/config` module that must be usable. */
@@ -51,12 +52,14 @@ export type ModuleState = { usable: boolean; blockedBy?: string | null; required
 export type GateState =
   | { kind: 'open' }
   | { kind: 'switched-off' }
+  /** The till, for a business that sells from a canteen menu (a guest house). */
+  | { kind: 'no-till' }
   | { kind: 'loading' }
   | { kind: 'blocked'; module?: ModuleState };
 
 export type GateInput = {
   /** `/me/config`, when it has loaded (now or saved from before). */
-  config: { modules?: Record<string, ModuleState | undefined> } | null | undefined;
+  config: { modules?: Record<string, ModuleState | undefined>; businessTemplate?: string | null } | null | undefined;
   phoneOff: readonly string[];
   /** The config is being asked for the first time. */
   loading: boolean;
@@ -86,5 +89,6 @@ export function gateFor(routeName: string, input: GateInput): GateState {
   }
   const module = config.modules?.[rule.module];
   if (module && !module.usable) return { kind: 'blocked', module };
+  if (key === 'pos' && isGuestHouse(config)) return { kind: 'no-till' };
   return { kind: 'open' };
 }

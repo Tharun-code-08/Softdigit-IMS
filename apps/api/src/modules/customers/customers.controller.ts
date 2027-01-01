@@ -11,6 +11,7 @@ import { CustomersService } from './customers.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CustomFieldsWrite } from '../../common/config/custom-field-values';
 import { CustomFieldsFilter } from '../../common/config/custom-field-values';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
 
 @ApiTags('customers')
 @ApiBearerAuth()
@@ -31,8 +32,8 @@ export class CustomersController {
   @CustomFieldsWrite('create')
   @Post()
   @ApiOperation({ summary: 'Create a customer' })
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateCustomerDto) {
-    return this.customers.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateCustomerDto, @SaveKey() key?: string) {
+    return this.customers.create(user, dto, key);
   }
 
   @RequirePermission('shop:read')

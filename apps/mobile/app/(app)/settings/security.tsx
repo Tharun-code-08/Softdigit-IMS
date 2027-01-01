@@ -153,7 +153,7 @@ export default function SecurityScreen() {
         </Card>
 
         <ListRow
-            left={<IconCircle name="notifications-outline" tone="default" size={36} />} title="Registered phones" subtitle="Phones signed in to the app" onPress={() => router.push('/settings/devices' as Href)} />
+            left={<IconCircle name="notifications-outline" tone="default" size={36} />} title="Notification devices" subtitle="Phones that get notifications" onPress={() => router.push('/settings/devices' as Href)} />
       </ScrollView>
     </Screen>
   );

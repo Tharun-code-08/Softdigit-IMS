@@ -67,7 +67,7 @@ function UpdateScreen() {
         <AppLogo height={56} />
         <Title style={styles.center}>Update the app</Title>
         <Muted style={styles.center}>
-          {`This version of SoftdigitIMS is too old. Update it ${android ? 'from Google Play ' : 'from the App Store '}to carry on. Anything not yet sent stays saved on this phone.`}
+          {`This version of SoftdigitIMS is too old. Update it ${android ? 'from Google Play ' : 'from the App Store '}to carry on. Anything not yet sent stays saved on this phone. Signing out removes drafts.`}
         </Muted>
         <Muted style={styles.center}>{`Your version: ${appVersion() ?? 'unknown'}`}</Muted>
       </View>

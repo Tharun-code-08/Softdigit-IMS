@@ -94,7 +94,7 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
                         variant="ghost"
                         fullWidth={false}
                         accessibilityLabel={`${side === 'customer' ? 'Receive payment for' : 'Pay'} ${doc.number}`}
-                        onPress={() => router.push(recordPaymentRoute(side, doc, partyName) as never)}
+                        onPress={() => router.push(recordPaymentRoute(side, doc.id) as never)}
                       />
                     ) : null}
                   </View>

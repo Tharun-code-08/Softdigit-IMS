@@ -1,80 +1,121 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { CustomerPicker } from '@/components/CustomerPicker';
+import { EarlierSavePanel } from '@/components/EarlierSavePanel';
 import { LineHeader } from '@/components/LineHeader';
+import { HeldSaleSummary } from '@/components/pos/HeldSaleSummary';
+import { ParkedSaleCard } from '@/components/pos/ParkedSaleCard';
+import { TillUnknownPanel } from '@/components/pos/TillUnknownPanel';
 import { SerialLineButton } from '@/components/SerialLineButton';
-import { serialProblem } from '@/lib/serials';
 import { ProductPicker } from '@/components/ProductPicker';
+import { RefusalText } from '@/components/RefusalText';
 import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ChoiceChips, ShopChips } from '@/components/ShopChips';
 import { showToast } from '@/components/Toast';
-import { Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
-import { lookupBarcode } from '@/hooks/use-barcodes';
+import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { scanForDocument } from '@/hooks/use-barcodes';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
 import { useFormDraft } from '@/hooks/use-form-draft';
-import { useCompleteSale, useShifts, useTills, type SaleBody, type SalePreview } from '@/hooks/use-pos';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { useParkedSales } from '@/hooks/use-parked-sales';
+import { postSale, refreshTillPreview, useRefreshAfterSale, useShifts, useTills, type CompletedSale, type HeldSale, type SaleBody, type SalePreview, type SaleRequest } from '@/hooks/use-pos';
+import { usePaymentModes } from '@/hooks/use-record-payment';
+import { useSaveOnce } from '@/hooks/use-save-once';
 import { useShops } from '@/hooks/use-shops';
-import { newDocumentKey, saveOutcome } from '@/lib/documents/save-outcome';
-import { draftKey } from '@/lib/form-draft';
+import { draftKey, saveDraft } from '@/lib/form-draft';
 import { formatMoney } from '@/lib/format';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
-import { sellsToWalkIn, walkInProblem } from '@/lib/pos/walk-in';
-import { addToCart, changeDue, methodLabel, tillLines, tillMethods, tillPayments, tillRefusal, type CartLine } from '@/lib/pos/till';
+import { CASH_CUSTOMER_NAME, sellsToWalkIn, walkInFields, walkInProblem } from '@/lib/pos/walk-in';
+import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, withHeldSale, withReferences, type TillDraft } from '@/lib/pos/till';
+import { serialProblem } from '@/lib/serials';
+import type { Saved, SaveRecord } from '@/lib/save-once';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
-type Draft = {
-  shopId: string;
-  tillId: string;
-  customer: { id: string; customerName: string } | null;
-  /** Sell to the walk-in customer even though the till has another default customer. */
-  walkIn: boolean;
-  /** A walk-in buyer's name (asked for) and mobile number (optional), printed on the bill. */
-  walkInName: string;
-  walkInPhone: string;
-  cart: CartLine[];
-  method: string;
-  split: { method: string; amount: string } | null;
-  received: string;
-  /** One key per sale, kept until the server answers. */
-  key: string;
-  /** A sale got no answer: it may be done. The cart is held until charging again is answered. */
-  unconfirmed: boolean;
-};
+/** After this long without an answer the next buyer need not wait for it. */
+const SLOW_SEND_MS = 5_000;
 
-const freshSale = (shopId: string, tillId = '', method = ''): Draft => ({ shopId, tillId, customer: null, walkIn: false, walkInName: '', walkInPhone: '', cart: [], method, split: null, received: '', key: newDocumentKey('pos'), unconfirmed: false });
+const freshSale = (shopId: string, tillId = '', method = ''): TillDraft => ({ shopId, tillId, customer: null, walkIn: false, walkInName: '', walkInPhone: '', cart: [], method, split: null, received: '', references: {} });
 
 /**
- * Inventory › Sales › Point of sale (mobile 3.1, S1): scan or search products, the server's total, payment by the
- * till's methods (split allowed) with change, and the sale saved once. Online only.
+ * Inventory › Sales › Point of sale: scan or search products, the server's total, payment by the till's
+ * methods (split allowed) with change, and the sale saved once. A sale whose end is not known can be
+ * charged again, asked about, or set aside so the next buyer is served. Online only.
  */
 export default function TillScreen() {
   const user = useAuthStore((s) => s.user);
   const online = useIsOnline();
+  const guestHouse = isGuestHouse(useMobileConfig().data);
   const shopsQuery = useShops();
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [draft, setDraft] = useState<Draft>(() => freshSale(defaultShopId(user)));
-  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const [draft, setDraft] = useState<TillDraft>(() => freshSale(defaultShopId(user)));
   const [scanning, setScanning] = useState(false);
+  const [scanNote, setScanNote] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [pickCustomer, setPickCustomer] = useState(false);
-  const complete = useCompleteSale();
+  const refresh = useRefreshAfterSale();
+  const queryClient = useQueryClient();
+  const parked = useParkedSales();
+  const sentSale = useRef<HeldSale | null>(null);
+  const sentAt = useRef(0);
 
-  const drafts = useFormDraft<Draft>({
-    key: draftKey('pos-sale', user?.id),
-    value: draft,
-    isEmpty: (d) => d.cart.length === 0 && !d.customer && !d.walkInName?.trim() && !d.walkInPhone?.trim(),
-    restore: (d) => setDraft(d),
+  const save = useSaveOnce<HeldSale, CompletedSale>({
+    form: 'pos-sale',
+    quiet: true,
+    send: (sale, key) => postSale(sale.request, key),
+    onSaved: (saved, screenOpen) => finish(saved, screenOpen),
   });
+
+  const drafts = useFormDraft<TillDraft>({
+    key: draftKey('pos-sale', user),
+    value: draft,
+    isEmpty: (d) => emptySale(d) || cartExpired(d.editedAt),
+    restore: (d) => {
+      setDraft({ ...freshSale(defaultShopId(user)), ...d, editedAt: d.editedAt ?? Date.now() });
+      // A key that may hold an earlier version's sale is only asked about, never sent again.
+      if (!d.unconfirmed) save.adoptKey(d.key);
+    },
+  });
+
+  /** A change the person made. */
+  const edit = (change: Partial<TillDraft> | ((d: TillDraft) => Partial<TillDraft>)) => {
+    save.clearRefusal();
+    setDraft((d) => ({ ...d, ...(typeof change === 'function' ? change(d) : change), editedAt: Date.now() }));
+  };
 
   // The shop: the person's own, else the first active one.
   useEffect(() => {
-    if (!draft.shopId && shops.length) set({ shopId: shops[0].id });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shops.length]);
+    if (!draft.shopId && shops.length) setDraft((d) => ({ ...d, shopId: d.shopId || shops[0].id }));
+  }, [draft.shopId, shops]);
+
+  // A sale held from an earlier visit: its change is shown if the server turns out to hold it, and its cart comes back
+  // if the phone no longer has it.
+  useEffect(() => {
+    const held = save.unknown?.body;
+    if (!held) return;
+    sentSale.current = held;
+    setDraft((d) => withHeldSale(d, held.form, save.key));
+  }, [save.unknown, save.key]);
+
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (save.phase !== 'sending') {
+      setSlow(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), SLOW_SEND_MS);
+    return () => clearTimeout(timer);
+  }, [save.phase]);
+
+  // A refused sale may mean the shift, the stock or a price changed: the total is worked out again.
+  useEffect(() => {
+    if (save.refusal) void refreshTillPreview(queryClient);
+  }, [save.refusal, queryClient]);
 
   const tillsQuery = useTills(draft.shopId);
   const tills = tillsQuery.data ?? [];
@@ -83,22 +124,177 @@ export default function TillScreen() {
   const shift = (shiftsQuery.data ?? []).find((s) => (s.posProfileId ?? null) === (till?.id ?? null)) ?? null;
   const methods = tillMethods(till?.paymentMethods);
   const method = methods.includes(draft.method) ? draft.method : methods[0];
+  const cashNames = cashMethodNames(usePaymentModes('customer').data);
 
   const lines = tillLines(draft.cart);
-  // A walk-in sale (no customer, and no other till default or "Sell to walk-in" asked for) names its buyer.
+  // A walk-in sale: no customer, and no other till default, or "Sell to walk-in" asked for.
   const walkIn = sellsToWalkIn(draft, till);
   const body: SaleBody | null =
     draft.shopId && lines.lines
       ? { shopId: draft.shopId, ...(till ? { posProfileId: till.id } : {}), ...(draft.customer ? { customerId: draft.customer.id } : walkIn ? { walkIn: true } : {}), lines: lines.lines }
       : null;
   const walkInIssue = walkIn ? walkInProblem(draft.walkInName, draft.walkInPhone) : null;
-  const preview = useDocumentPreview<SalePreview>('/pos/sales/preview', body);
+  const preview = useDocumentPreview<SalePreview>('/pos/sales/preview', save.unknown ? null : body);
   const current = body !== null && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
   const p = preview.data;
   const payments = p ? tillPayments(p.totals.totalValue, method, draft.split) : null;
-  const cashPart = payments?.payments?.find((x) => x.method === 'CASH')?.amount ?? 0;
-  const change = cashPart > 0 ? changeDue(cashPart, draft.received) : null;
-  const editable = !draft.unconfirmed && !complete.isPending;
+  const cash = p && payments?.payments ? cashTaken(p.totals.totalValue, payments.payments, cashNames, draft.received) : null;
+  const editable = !save.locked && !draft.unconfirmed;
+
+  // Serial-numbered lines (the preview says which) are sold with their serials.
+  const needsSerials = (productId: string) => Boolean(p?.lines.find((l) => l.productId === productId)?.needsSerials);
+  const serialIssue = p ? (draft.cart.map((l) => (needsSerials(l.productId) ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean) ?? null) : null;
+
+  const request: SaleRequest | null =
+    body && payments?.payments
+      ? {
+          ...body,
+          ...(walkIn ? walkInFields(draft.walkInName, draft.walkInPhone) : {}),
+          // The serials go with the sale (not the preview, which would be asked again at every scan).
+          lines: body.lines.map((l, i) => (needsSerials(l.productId) ? { ...l, serialNumbers: draft.cart[i]?.serials ?? [] } : l)),
+          payments: withReferences(payments.payments, draft.references ?? {}, cashNames),
+          ...(cash && cash.amountReceived !== null ? { amountReceived: cash.amountReceived } : {}),
+        }
+      : null;
+  const sale: HeldSale | null =
+    request && p
+      ? {
+          request,
+          form: draft,
+          summary: {
+            total: Number(p.totals.totalValue),
+            currency: p.currency,
+            customer: walkIn ? draft.walkInName?.trim() || CASH_CUSTOMER_NAME : (draft.customer?.customerName ?? p.customer.customerName),
+            lines: draft.cart.map((l) => ({ label: l.label, quantity: l.quantity })),
+            change: cash?.change ?? null,
+          },
+        }
+      : null;
+
+  const problem = !online
+    ? 'You’re offline. The till sells only while connected.'
+    : lines.problem
+      ? lines.problem
+      : tillsQuery.isLoading
+        ? 'Loading the till…'
+        : preview.isError
+          ? tillRefusal(preview.error, 'Could not work out the total.')
+          : !current
+            ? 'Working out the total…'
+            : p?.shiftRequired
+              ? `Open a shift on ${till?.name ?? 'this till'} before selling.`
+              : (serialIssue ??
+                walkInIssue ??
+                (p?.shortfalls.length
+                  ? `Not enough stock: ${p.shortfalls.map((s) => `${s.productCode} (${Number(s.available)} left)`).join(', ')}.`
+                  : (payments?.problem ?? cash?.problem ?? null)));
+
+  /**
+   * The server holds the sale. The sold cart is emptied and the next key taken together, with no
+   * wait in between, so that there is never a moment where it can be charged a second time.
+   */
+  function finish(saved: Saved<CompletedSale>, screenOpen: () => boolean): void {
+    const change = sentSale.current?.summary.change ?? null;
+    void drafts.clear().catch(() => undefined);
+    setDraft((d) => freshSale(d.shopId, d.tillId, d.method));
+    setPickCustomer(false);
+    save.again();
+    refresh();
+    const changeText = change !== null ? String(change) : '';
+    if (screenOpen()) router.push({ pathname: '/pos/receipt', params: { invoiceId: saved.via === 'send' ? saved.result.invoice.id : saved.id, change: changeText } } as never);
+    // Gone to another screen meanwhile: the change to give back is still said.
+    else showToast(change ? `Sale saved. Change ${formatMoney(change, sentSale.current?.summary.currency)}` : 'Sale saved', 'success', 6000);
+  }
+
+  /** A sale an earlier version sent turns out to be saved: the cart is that sale, so it is done with. */
+  function earlierFound(invoiceId: string): void {
+    void drafts.clear().catch(() => undefined);
+    setDraft((d) => freshSale(d.shopId, d.tillId, d.method));
+    refresh();
+    router.push({ pathname: '/pos/receipt', params: { invoiceId, change: '' } } as never);
+  }
+
+  /** A set-aside sale goes back into the cart, under the key it was sent with. */
+  async function putBack(held: HeldSale, key: string | undefined): Promise<boolean> {
+    if (!drafts.ready || save.locked || !emptySale(draft)) {
+      Alert.alert('Finish this sale first', 'Complete or clear the sale in the cart, then put the other one back.');
+      return false;
+    }
+    const next = putBackSale(held.form, key);
+    const at = draftKey('pos-sale', user);
+    try {
+      // Written at once: the set-aside copy is removed next.
+      if (at) await saveDraft(AsyncStorage, at, next);
+    } catch {
+      Alert.alert('Not put back', 'The phone could not keep the cart. Try again.');
+      return false;
+    }
+    setDraft(next);
+    save.adoptKey(key);
+    save.clearRefusal();
+    return true;
+  }
+
+  function confirmCharge() {
+    if (!sale) return;
+    const { currency, change } = sale.summary;
+    const how = sale.request.payments.map((x) => `${formatMoney(x.amount, currency)} by ${methodLabel(x.method)}`).join(' and ');
+    Alert.alert('Complete the sale?', `${how}${change ? `. Change: ${formatMoney(change, currency)}` : ''}.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Complete',
+        onPress: () => {
+          sentSale.current = sale;
+          sentAt.current = Date.now();
+          void save.submit(sale);
+        },
+      },
+    ]);
+  }
+
+  /** The unconfirmed sale is kept aside (same key), and the till is free for the next buyer. */
+  async function startNewSale() {
+    // Held for want of an answer, or still on its way.
+    const held = save.unknown ?? (save.phase === 'sending' && sentSale.current ? { body: sentSale.current, firstSentAt: sentAt.current, why: 'no-answer' } : null);
+    if (!held) return;
+    const record: SaveRecord<HeldSale> = { v: 1, key: save.key, body: held.body, firstSentAt: held.firstSentAt, ...(held.why === 'key-used' ? { keyUsed: true as const } : {}) };
+    if (!(await parked.park(record))) {
+      Alert.alert('Not set aside', 'The phone could not keep this sale. Check it, or try again.');
+      return;
+    }
+    // Together, as in `finish`: the cart is emptied as the next key is taken.
+    void drafts.clear().catch(() => undefined);
+    setDraft((d) => freshSale(d.shopId, d.tillId, d.method));
+    setPickCustomer(false);
+    void save.startNew();
+  }
+
+  async function onScanned(code: string) {
+    try {
+      const result = await scanForDocument(code, draft.shopId || undefined);
+      if (result.kind === 'repeat') return;
+      if (result.kind === 'unknown') return setScanNote({ text: 'No product has that barcode', tone: 'error' });
+      if (result.kind === 'refused') return setScanNote({ text: result.message, tone: 'error' });
+      edit((d) => ({ cart: addToCart(d.cart, result.product, result.quantity) }));
+      setScanNote({ text: result.message, tone: 'success' });
+    } catch (error) {
+      setScanNote({ text: tillRefusal(error, 'Could not look up the barcode.'), tone: 'error' });
+    }
+  }
+
+  const closeScanner = () => {
+    setScanning(false);
+    setScanNote(null);
+  };
+
+  const unconfirmed = parked.forms.length ? (
+    <View>
+      <Subtitle>Unconfirmed sales</Subtitle>
+      {parked.forms.map((form) => (
+        <ParkedSaleCard key={form} form={form} onGone={() => void parked.reload()} onPutBack={putBack} />
+      ))}
+    </View>
+  ) : null;
 
   if (!hasPermission(user, 'shop:write')) {
     return (
@@ -107,243 +303,204 @@ export default function TillScreen() {
       </Screen>
     );
   }
-  if (tillsQuery.isError) {
+  if (guestHouse) {
     return (
       <Screen>
-        <EmptyState icon="storefront-outline" message={tillRefusal(tillsQuery.error, 'Could not open the till.')} />
+        <EmptyState icon="restaurant-outline" message="This business sells from its canteen menu. Make these sales on the website." />
+      </Screen>
+    );
+  }
+  // A held sale is shown even when the till cannot load: its way out must not need the till.
+  if (tillsQuery.isError && !tillsQuery.data && !save.unknown) {
+    return (
+      <Screen>
+        <ScrollView>
+          {unconfirmed}
+          <EmptyState icon="storefront-outline" message={tillRefusal(tillsQuery.error, 'Could not open the till.')} />
+          <Button label="Try again" variant="secondary" onPress={() => void tillsQuery.refetch()} />
+        </ScrollView>
       </Screen>
     );
   }
 
-  async function onScanned(code: string) {
-    try {
-      const result = await lookupBarcode(code, draft.shopId || undefined);
-      if (result.duplicate) return;
-      if (!result.found) {
-        showToast('No product has that barcode', 'error');
-        return;
-      }
-      setDraft((d) => ({ ...d, cart: addToCart(d.cart, result.product) }));
-      showToast(`${result.product.productCode} added`);
-    } catch (error) {
-      setScanning(false);
-      Alert.alert('Not found', tillRefusal(error, 'Could not look up the barcode.'));
-    }
-  }
-
-  async function charge() {
-    if (!body || !payments?.payments || !p) return;
-    if (!online) {
-      Alert.alert('You’re offline', 'The till sells only while connected, so stock and payments are recorded at once. The cart is kept on this phone.');
-      return;
-    }
-    try {
-      // The serials go with the sale (not the preview, which would be asked again at every scan).
-      const withSerials = {
-        ...body,
-        ...(walkIn ? { walkInName: (draft.walkInName ?? '').trim(), ...((draft.walkInPhone ?? '').trim() ? { walkInPhone: (draft.walkInPhone ?? '').trim() } : {}) } : {}),
-        lines: body.lines.map((l, i) => (needsSerials(l.productId) ? { ...l, serialNumbers: draft.cart[i]?.serials ?? [] } : l)),
-      };
-      const sale = await complete.mutateAsync({ key: draft.key, body: withSerials, payments: payments.payments });
-      await drafts.clear();
-      setDraft(freshSale(draft.shopId, till?.id ?? '', method));
-      router.push({
-        pathname: '/pos/receipt',
-        params: { invoiceId: sale.invoice.id, number: sale.invoice.invoiceNumber, total: String(sale.invoice.totalValue), change: change !== null ? String(change) : '' },
-      } as never);
-    } catch (error) {
-      if (saveOutcome(error) === 'refused') {
-        set({ unconfirmed: false });
-        Alert.alert('Sale not completed', tillRefusal(error, 'The server refused the sale.'));
-      } else {
-        set({ unconfirmed: true });
-        Alert.alert('Not confirmed', 'We couldn’t confirm the sale went through. Tap Charge again to check: it won’t be charged twice.');
-      }
-    }
-  }
-
-  function confirmCharge() {
-    if (!p || !payments?.payments) return;
-    if (draft.unconfirmed) return void charge();
-    const how = payments.payments.map((x) => `${formatMoney(x.amount, p.currency)} by ${methodLabel(x.method)}`).join(' and ');
-    Alert.alert('Complete the sale?', `${how}${change ? `. Change: ${formatMoney(change, p.currency)}` : ''}.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Complete', onPress: () => void charge() },
-    ]);
-  }
-
-  // Mobile 3.4: serial-numbered lines (the preview says which) are sold with their serials.
-  const needsSerials = (productId: string) => Boolean(p?.lines.find((l) => l.productId === productId)?.needsSerials);
-  const serialIssue = p ? draft.cart.map((l) => (needsSerials(l.productId) ? serialProblem(l.label, l.quantity, l.serials ?? []) : null)).find(Boolean) ?? null : null;
-  const problem = !online
-    ? 'You’re offline. The till sells only while connected.'
-    : lines.problem
-      ? lines.problem
-      : preview.isError
-        ? tillRefusal(preview.error, 'Could not work out the total.')
-        : !current
-          ? 'Working out the total…'
-          : p?.shiftRequired
-            ? `Open a shift on ${till?.name ?? 'this till'} before selling.`
-            : serialIssue
-              ? serialIssue
-              : walkInIssue
-                ? walkInIssue
-              : p?.shortfalls.length
-                ? `Not enough stock: ${p.shortfalls.map((s) => `${s.productCode} (${Number(s.available)} left)`).join(', ')}.`
-                : payments?.problem
-                  ? payments.problem
-                  : null;
-
   return (
-    <Screen>
-      <KeyboardAvoider>
-        <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-          {draft.unconfirmed ? (
-            <Card style={styles.warning}>
-              <Text style={styles.strong}>Sale not confirmed</Text>
-              <Muted>The last charge got no answer, so the sale may be done. Charge again to check: the server returns the sale instead of charging twice.</Muted>
-            </Card>
-          ) : null}
-
-          {shops.length > 1 ? <ShopChips shops={shops} value={draft.shopId} onChange={(shopId) => set({ shopId, tillId: '' })} disabled={isShopOnlyUser(user) || !editable || draft.cart.length > 0} /> : null}
-          {tills.length > 1 ? (
-            <ChoiceChips options={tills.map((t) => ({ value: t.id, label: t.name }))} value={till?.id ?? ''} onChange={(tillId) => set({ tillId })} disabled={!editable} />
-          ) : null}
-          <Card>
-            <Text style={styles.strong}>{till ? till.name : 'Shop counter'}</Text>
-            <Muted>
-              {shift
-                ? `Shift open · float ${formatMoney(Number(shift.openingCash))} · ${shift.salesCount} sale${shift.salesCount === 1 ? '' : 's'}`
-                : till?.requiresShift
-                  ? 'No shift open: open one before selling.'
-                  : 'No shift needed on this till.'}
-            </Muted>
-            <Button label={shift ? 'Shift and closing' : 'Open a shift'} variant="ghost" size="sm" onPress={() => router.push({ pathname: '/pos/shift', params: { shopId: draft.shopId, tillId: till?.id ?? '' } } as never)} />
-          </Card>
-
-          <View style={styles.row}>
-            <View style={styles.grow}>
-              <ProductPicker shopId={draft.shopId || undefined} onPick={(product) => editable && set({ cart: addToCart(draft.cart, product) })} />
-            </View>
-          </View>
-          {editable ? <Button label="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => setScanning(true)} /> : null}
-
-          <Subtitle>{`Cart (${draft.cart.length})`}</Subtitle>
-          {draft.cart.map((line) => (
-            <Card key={line.productId}>
-              <LineHeader title={line.label} onRemove={editable ? () => set({ cart: draft.cart.filter((l) => l.productId !== line.productId) }) : undefined} />
-              <View style={styles.row}>
-                <View style={styles.grow}>
-                  <Input label={`Quantity (${line.uom})`} keyboardType="decimal-pad" value={line.quantity} editable={editable} onChangeText={(quantity) => set({ cart: draft.cart.map((l) => (l === line ? { ...l, quantity } : l)) })} />
-                </View>
-                <View style={styles.grow}>
-                  <Input label="Discount" keyboardType="decimal-pad" value={line.discount} placeholder="0" editable={editable} onChangeText={(discount) => set({ cart: draft.cart.map((l) => (l === line ? { ...l, discount } : l)) })} />
-                </View>
-              </View>
-              {needsSerials(line.productId) ? (
-                <SerialLineButton
-                  label={line.label}
-                  quantity={line.quantity}
-                  mode="out"
-                  productId={line.productId}
-                  shopId={draft.shopId || undefined}
-                  value={line.serials ?? []}
-                  disabled={!editable}
-                  onChange={(serials) => set({ cart: draft.cart.map((l) => (l === line ? { ...l, serials } : l)) })}
-                />
-              ) : null}
-            </Card>
-          ))}
-
-          <Subtitle>Customer</Subtitle>
-          {draft.customer ? (
-            <Card>
-              <Text style={styles.strong}>{draft.customer.customerName}</Text>
-              {editable ? <Button label="Sell to walk-in instead" variant="ghost" size="sm" onPress={() => set({ customer: null, walkIn: true })} /> : null}
-            </Card>
-          ) : pickCustomer && editable ? (
-            <CustomerPicker
-              onPick={(c) => {
-                set({ customer: { id: c.id, customerName: c.customerName }, walkIn: false });
-                setPickCustomer(false);
-              }}
-            />
-          ) : walkIn ? (
-            <Card>
-              <Text style={styles.strong}>Walk-in customer</Text>
-              <Input
-                label="Customer’s name"
-                value={draft.walkInName ?? ''}
-                editable={editable}
-                maxLength={120}
-                autoCapitalize="words"
-                autoComplete="off"
-                onChangeText={(walkInName) => set({ walkInName })}
-              />
-              <Input
-                label="Mobile number (optional)"
-                keyboardType="phone-pad"
-                value={draft.walkInPhone ?? ''}
-                editable={editable}
-                maxLength={20}
-                autoComplete="off"
-                onChangeText={(walkInPhone) => set({ walkInPhone })}
-              />
-              {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
-            </Card>
-          ) : (
-            <Card>
-              <Muted>{p ? p.customer.customerName : (till?.defaultCustomer?.customerName ?? 'Walk-in customer')}</Muted>
-              {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
-              {editable ? <Button label="Sell to walk-in" variant="ghost" size="sm" onPress={() => set({ walkIn: true })} /> : null}
-            </Card>
-          )}
-
-          {p && body ? (
-            <>
-              <Subtitle>Total</Subtitle>
-              <ServerTotalsCard lines={p.lines} totals={p.totals} pricesIncludeTax={p.pricesIncludeTax} placeOfSupply={p.placeOfSupply} currency={p.currency} stale={!current} />
-
-              <Subtitle>Payment</Subtitle>
-              <ChoiceChips options={methods.map((m) => ({ value: m, label: methodLabel(m) }))} value={method} onChange={(m) => set({ method: m })} disabled={!editable} />
-              {draft.split ? (
-                <Card>
-                  <Muted>Second way to pay</Muted>
-                  <ChoiceChips
-                    options={methods.filter((m) => m !== method).map((m) => ({ value: m, label: methodLabel(m) }))}
-                    value={draft.split.method}
-                    onChange={(m) => set({ split: { ...draft.split!, method: m } })}
-                    disabled={!editable}
-                  />
-                  <Input label={`Paid by ${methodLabel(draft.split.method)}`} keyboardType="decimal-pad" value={draft.split.amount} editable={editable} onChangeText={(amount) => set({ split: { ...draft.split!, amount } })} />
-                  {payments?.payments ? <Muted>{`${methodLabel(method)}: ${formatMoney(payments.payments[0].amount, p.currency)}`}</Muted> : null}
-                  {editable ? <Button label="Pay one way" variant="ghost" size="sm" onPress={() => set({ split: null })} /> : null}
-                </Card>
-              ) : methods.length > 1 && editable ? (
-                <Button label="Split the payment" variant="ghost" size="sm" onPress={() => set({ split: { method: methods.find((m) => m !== method) ?? methods[0], amount: '' } })} />
-              ) : null}
-              {cashPart > 0 ? (
-                <>
-                  <Input label="Cash received" keyboardType="decimal-pad" value={draft.received} editable={editable} placeholder={cashPart.toFixed(2)} onChangeText={(received) => set({ received })} />
-                  {change !== null ? <Text style={styles.change}>{`Change to give: ${formatMoney(change, p.currency)}`}</Text> : null}
-                </>
-              ) : null}
-            </>
-          ) : null}
-
-          <View style={styles.save}>
+    <Screen
+      resetKey={scanning}
+      footer={
+        draft.unconfirmed ? (
+          <EarlierSavePanel
+            oldKey={draft.key}
+            what="sale"
+            onFound={(_kind, id) => earlierFound(id)}
+            onRelease={() => edit({ unconfirmed: false, key: undefined })}
+          />
+        ) : save.unknown ? (
+          <TillUnknownPanel save={save} onNewSale={() => void startNewSale()} />
+        ) : (
+          <>
+            <RefusalText refusal={save.refusal} />
             {problem ? <Muted style={preview.isError || p?.shortfalls.length || serialIssue || p?.shiftRequired ? styles.problem : undefined}>{problem}</Muted> : null}
+            {preview.isError ? <Button label="Try again" variant="ghost" size="sm" onPress={() => void preview.refetch()} /> : null}
             <Button
-              label={draft.unconfirmed ? 'Charge again' : p && current ? `Charge ${formatMoney(Number(p.totals.totalValue), p.currency)}` : 'Charge'}
+              label={p && current ? `Charge ${formatMoney(Number(p.totals.totalValue), p.currency)}` : 'Charge'}
               onPress={confirmCharge}
-              loading={complete.isPending}
-              disabled={!!problem || complete.isPending}
+              loading={save.busy}
+              disabled={!!problem || !sale || save.locked || !drafts.ready}
             />
-          </View>
-        </ScrollView>
-      </KeyboardAvoider>
-      <BarcodeScanner visible={scanning} onClose={() => setScanning(false)} onScanned={onScanned} continuous title="Scan products" />
+            {slow && save.busy ? <Button label="Start a new sale" variant="ghost" size="sm" onPress={() => void startNewSale()} /> : null}
+          </>
+        )
+      }
+    >
+      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+        {unconfirmed}
+        {save.unknown ? (
+          <Card style={styles.warning}>
+            <HeldSaleSummary sale={save.unknown.body} />
+          </Card>
+        ) : (
+          <>
+            {shops.length > 1 ? (
+              <ShopChips shops={shops} value={draft.shopId} onChange={(shopId) => edit({ shopId, tillId: '', customer: null })} disabled={isShopOnlyUser(user) || !editable || draft.cart.length > 0} />
+            ) : null}
+            {tills.length > 1 ? <ChoiceChips options={tills.map((t) => ({ value: t.id, label: t.name }))} value={till?.id ?? ''} onChange={(tillId) => edit({ tillId })} disabled={!editable} /> : null}
+            <Card>
+              <Text style={styles.strong}>{till ? till.name : 'Shop counter'}</Text>
+              <Muted>
+                {shift
+                  ? `Shift open · float ${formatMoney(Number(shift.openingCash))} · ${shift.salesCount} sale${shift.salesCount === 1 ? '' : 's'}`
+                  : till?.requiresShift
+                    ? 'No shift open: open one before selling.'
+                    : 'No shift needed on this till.'}
+              </Muted>
+              <Button label={shift ? 'Shift and closing' : 'Open a shift'} variant="ghost" size="sm" onPress={() => router.push({ pathname: '/pos/shift', params: { shopId: draft.shopId, tillId: till?.id ?? '' } } as never)} />
+            </Card>
+
+            <ProductPicker shopId={draft.shopId || undefined} onPick={(product) => editable && edit((d) => ({ cart: addToCart(d.cart, product) }))} />
+            {editable ? <Button label="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => setScanning(true)} /> : null}
+
+            <Subtitle>{`Cart (${draft.cart.length})`}</Subtitle>
+            {draft.cart.map((line) => (
+              <Card key={line.productId}>
+                <LineHeader title={line.label} onRemove={editable ? () => edit((d) => ({ cart: d.cart.filter((l) => l.productId !== line.productId) })) : undefined} />
+                <View style={styles.row}>
+                  <View style={styles.grow}>
+                    <Input label={`Quantity (${line.uom})`} keyboardType="decimal-pad" value={line.quantity} editable={editable} onChangeText={(quantity) => edit((d) => ({ cart: d.cart.map((l) => (l.productId === line.productId ? { ...l, quantity } : l)) }))} />
+                  </View>
+                  <View style={styles.grow}>
+                    <Input label="Discount" keyboardType="decimal-pad" value={line.discount} placeholder="0" editable={editable} onChangeText={(discount) => edit((d) => ({ cart: d.cart.map((l) => (l.productId === line.productId ? { ...l, discount } : l)) }))} />
+                  </View>
+                </View>
+                {needsSerials(line.productId) ? (
+                  <SerialLineButton
+                    label={line.label}
+                    quantity={line.quantity}
+                    mode="out"
+                    productId={line.productId}
+                    shopId={draft.shopId || undefined}
+                    value={line.serials ?? []}
+                    disabled={!editable}
+                    onChange={(serials) => edit((d) => ({ cart: d.cart.map((l) => (l.productId === line.productId ? { ...l, serials } : l)) }))}
+                  />
+                ) : null}
+              </Card>
+            ))}
+
+            <Subtitle>Customer</Subtitle>
+            {draft.customer ? (
+              <Card>
+                <Text style={styles.strong}>{draft.customer.customerName}</Text>
+                {editable ? <Button label="Sell to walk-in instead" variant="ghost" size="sm" onPress={() => edit({ customer: null, walkIn: true })} /> : null}
+              </Card>
+            ) : pickCustomer && editable ? (
+              <CustomerPicker
+                shopId={draft.shopId || undefined}
+                onPick={(c) => {
+                  edit({ customer: { id: c.id, customerName: c.customerName }, walkIn: false });
+                  setPickCustomer(false);
+                }}
+              />
+            ) : walkIn ? (
+              <Card>
+                <Text style={styles.strong}>Walk-in customer</Text>
+                <Input
+                  label="Customer’s name (optional)"
+                  placeholder={CASH_CUSTOMER_NAME}
+                  value={draft.walkInName ?? ''}
+                  editable={editable}
+                  maxLength={120}
+                  autoCapitalize="words"
+                  autoComplete="off"
+                  onChangeText={(walkInName) => edit({ walkInName })}
+                />
+                <Input
+                  label="Mobile number (optional)"
+                  keyboardType="phone-pad"
+                  value={draft.walkInPhone ?? ''}
+                  editable={editable}
+                  maxLength={20}
+                  autoComplete="off"
+                  onChangeText={(walkInPhone) => edit({ walkInPhone })}
+                />
+                {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
+              </Card>
+            ) : (
+              <Card>
+                <Muted>{p ? p.customer.customerName : (till?.defaultCustomer?.customerName ?? 'Walk-in customer')}</Muted>
+                {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
+                {editable ? <Button label="Sell to walk-in" variant="ghost" size="sm" onPress={() => edit({ walkIn: true })} /> : null}
+              </Card>
+            )}
+
+            {p && body ? (
+              <>
+                <Subtitle>Total</Subtitle>
+                <ServerTotalsCard lines={p.lines} totals={p.totals} pricesIncludeTax={p.pricesIncludeTax} placeOfSupply={p.placeOfSupply} currency={p.currency} stale={!current} />
+
+                <Subtitle>Payment</Subtitle>
+                <ChoiceChips options={methods.map((m) => ({ value: m, label: methodLabel(m) }))} value={method} onChange={(m) => edit({ method: m })} disabled={!editable} />
+                {draft.split ? (
+                  <Card>
+                    <Muted>Second way to pay</Muted>
+                    <ChoiceChips
+                      options={methods.filter((m) => m !== method).map((m) => ({ value: m, label: methodLabel(m) }))}
+                      value={draft.split.method}
+                      onChange={(m) => edit((d) => ({ split: d.split ? { ...d.split, method: m } : null }))}
+                      disabled={!editable}
+                    />
+                    <Input label={`Paid by ${methodLabel(draft.split.method)}`} keyboardType="decimal-pad" value={draft.split.amount} editable={editable} onChangeText={(amount) => edit((d) => ({ split: d.split ? { ...d.split, amount } : null }))} />
+                    {payments?.payments ? <Muted>{`${methodLabel(method)}: ${formatMoney(payments.payments[0].amount, p.currency)}`}</Muted> : null}
+                    {editable ? <Button label="Pay one way" variant="ghost" size="sm" onPress={() => edit({ split: null })} /> : null}
+                  </Card>
+                ) : methods.length > 1 && editable ? (
+                  <Button label="Split the payment" variant="ghost" size="sm" onPress={() => edit({ split: { method: methods.find((m) => m !== method) ?? methods[0], amount: '' } })} />
+                ) : null}
+                {cash && cash.cashPart > 0 ? (
+                  <>
+                    <Input label="Cash received" keyboardType="decimal-pad" value={draft.received} editable={editable} placeholder={cash.cashPart.toFixed(2)} onChangeText={(received) => edit({ received })} />
+                    {cash.change !== null ? <Text style={styles.change}>{`Change to give: ${formatMoney(cash.change, p.currency)}`}</Text> : null}
+                  </>
+                ) : null}
+                {(payments?.payments ?? [])
+                  .filter((x) => !cashNames.has(x.method))
+                  .map((x) => (
+                    <Input
+                      key={x.method}
+                      label={`${methodLabel(x.method)} reference (optional)`}
+                      placeholder="Slip or transaction number"
+                      value={draft.references?.[x.method] ?? ''}
+                      editable={editable}
+                      maxLength={100}
+                      autoCapitalize="characters"
+                      onChangeText={(reference) => edit((d) => ({ references: { ...d.references, [x.method]: reference } }))}
+                    />
+                  ))}
+              </>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+      <BarcodeScanner visible={scanning} onClose={closeScanner} onScanned={onScanned} continuous title="Scan products" statusMessage={scanNote?.text ?? null} statusTone={scanNote?.tone ?? 'info'} />
     </Screen>
   );
 }
@@ -355,5 +512,4 @@ const styles = StyleSheet.create({
   change: { fontSize: typography.size.lg, fontWeight: typography.weight.semibold as '600', color: colors.text, marginBottom: spacing.sm },
   row: { flexDirection: 'row', gap: spacing.sm },
   grow: { flex: 1 },
-  save: { marginTop: spacing.lg, marginBottom: spacing.xl, gap: spacing.sm },
 });

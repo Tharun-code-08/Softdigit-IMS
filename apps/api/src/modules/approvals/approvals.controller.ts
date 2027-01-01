@@ -35,6 +35,7 @@ import {
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { isShopScopedRole } from '../../common/utils/shop-scope';
 import { cannotSendReasons } from '../stocktake/stocktake-rules';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
 
 @ApiTags('Approvals')
 @RequiresModule('approvals')
@@ -47,8 +48,8 @@ export class ApprovalController {
 
   constructor(private readonly approvalService: ApprovalService, private readonly config: ConfigService) {}
 
-  /** Money approvals from the phone app need a step-up pass (mobile A10); others do not. */
-  private static readonly STEP_UP_TYPES: readonly ApprovalType[] = [ApprovalType.JOURNAL_ENTRY, ApprovalType.PAYMENT_ENTRY];
+  /** Approvals from the phone app that move money or stock need a step-up pass (mobile A10); others do not. */
+  private static readonly STEP_UP_TYPES: readonly ApprovalType[] = [ApprovalType.JOURNAL_ENTRY, ApprovalType.PAYMENT_ENTRY, ApprovalType.INVENTORY_ADJUSTMENT];
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -172,8 +173,9 @@ export class ApprovalController {
     @Param('approvalId') approvalId: string,
     @Body() dto: AddApprovalCommentDto,
     @CurrentUser() user: RequestUser,
+    @SaveKey() idempotencyKey?: string,
   ): Promise<ApprovalCommentResponseDto> {
-    return this.approvalService.addComment(approvalId, user.id, requireCompanyId(user), dto.comment, participantOf(user));
+    return this.approvalService.addComment(approvalId, user.id, requireCompanyId(user), dto.comment, participantOf(user), idempotencyKey);
   }
 
   // ========== REASSIGNING ==========

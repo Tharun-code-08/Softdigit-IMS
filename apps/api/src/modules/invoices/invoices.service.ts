@@ -18,7 +18,7 @@ import { rateFor } from '../accounting/fx/rate-for';
 import { documentRate, linesInBase } from '../accounting/posting/document-fx';
 import { shopToday } from '../../common/utils/tenant-today';
 import { buildMeta, clampTake } from '../../common/utils/pagination';
-import { lockIdempotencyKey, tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { lockIdempotencyKey, tryGetIdempotentResult, trySetIdempotentResult, assertSamePhoneRequest, requestFingerprint } from '../../common/utils/idempotency';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { CreateInvoiceDto, type ExportDetailsDto } from './dto/create-invoice.dto';
@@ -386,6 +386,8 @@ export class InvoicesService {
     dto: CreateInvoiceDto,
     internal?: { skipCreditLimit?: boolean; afterCreate?: (tx: Prisma.TransactionClient, invoice: { id: string; invoiceNumber: string; totalValue: Prisma.Decimal }) => Promise<void> },
   ) {
+    // What was sent, before anything works on it: a repeat of the key is compared with this.
+    const fingerprint = requestFingerprint(dto);
     const prepared = await this.prepareCreate(user, dto);
     const { shopId, customer, deliveryNote, givenPlace, overTheCounter, invoiceType, debitNote, clientTotal, now, invoiceDate, exportFields, givenSalesPerson, sent, dimensions, walkIn } = prepared;
     dto = prepared.dto;
@@ -402,11 +404,12 @@ export class InvoicesService {
     const { invoice, replayed, emailHeld } = await this.prisma.$transaction(async (tx) => {
       // A retry sent while the first request is still running waits for it, then replays its invoice.
       await lockIdempotencyKey(tx, idempotencyCacheKey, idempotencyScope);
-      const existing = await tryGetIdempotentResult<{ invoiceId: string }>(
+      const existing = await tryGetIdempotentResult<{ invoiceId: string; fingerprint?: string }>(
         tx,
         idempotencyCacheKey,
         idempotencyScope,
       );
+      assertSamePhoneRequest(existing, fingerprint);
       if (existing?.invoiceId) {
         const prior = await tx.invoiceHeader.findUnique({
           where: { id: existing.invoiceId },
@@ -661,7 +664,7 @@ export class InvoicesService {
       await trySetIdempotentResult(
         tx,
         idempotencyCacheKey,
-        { invoiceId: invoice.id },
+        { invoiceId: invoice.id, fingerprint },
         user.id,
         idempotencyScope,
       );

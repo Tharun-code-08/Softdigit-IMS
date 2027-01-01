@@ -13,7 +13,7 @@ export default function PartiesTab() {
   const links = [...customers, ...suppliers];
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Parties" subtitle="Customers and suppliers" app="accounting" />
+      <AppBar title="Parties" app="accounting" />
       <ScrollView contentContainerStyle={styles.content}>
         {links.length ? (
           <ListGroup>

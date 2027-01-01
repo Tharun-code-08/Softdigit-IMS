@@ -36,6 +36,8 @@ import {
   buildReassignAudit,
 } from '../../../common/state-machines/approval-audit';
 import { memberOf } from '../../../common/auth/company-members';
+import { keyReused } from '../../../common/utils/idempotency';
+import { holdSave, rememberSave, saveSlot } from '../../../common/utils/saves';
 
 /** Public-safe user fields for embedding in approval responses (never the full row). */
 const USER_SUMMARY_SELECT = { id: true, name: true, email: true } satisfies Prisma.UserSelect;
@@ -363,15 +365,24 @@ export class ApprovalService {
     companyId: string,
     comment: string,
     participantId?: string,
+    /** A send again with this key gives back the comment the first one made. */
+    idempotencyKey?: string,
   ): Promise<ApprovalComment> {
     await this.getApproval(approvalId, companyId, participantId);
 
-    return this.prisma.approvalComment.create({
-      data: {
-        approvalId,
-        userId,
-        comment,
-      },
+    const data = { approvalId, userId, comment };
+    const slot = saveSlot('approval-comment', { id: userId, companyId }, idempotencyKey);
+    if (!slot) return this.prisma.approvalComment.create({ data });
+    return this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) {
+        const made = await tx.approvalComment.findUniqueOrThrow({ where: { id: held } });
+        if (made.approvalId !== approvalId) throw keyReused('Idempotency key was already used for a comment on another request');
+        return made;
+      }
+      const created = await tx.approvalComment.create({ data });
+      await rememberSave(tx, slot, created.id);
+      return created;
     });
   }
 

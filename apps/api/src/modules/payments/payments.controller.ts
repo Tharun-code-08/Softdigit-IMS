@@ -13,6 +13,7 @@ import { listPaymentModes } from '../../common/finance/payment-modes';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { TrialDocumentCap } from '../billing/decorators/trial-document-cap.decorator';
+import { assertPaymentMethodFromPhone } from '../../common/utils/payment-method';
 
 @ApiTags('payments')
 @ApiBearerAuth()
@@ -65,6 +66,7 @@ export class PaymentsController {
     @Body() dto: CreatePaymentDto,
     @Headers('x-idempotency-key') idempotencyKey?: string,
   ) {
+    assertPaymentMethodFromPhone(dto.method);
     return this.payments.create(user, {
       ...dto,
       idempotencyKey: dto.idempotencyKey ?? idempotencyKey,

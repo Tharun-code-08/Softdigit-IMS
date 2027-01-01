@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { Redirect, Stack, type Href } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
@@ -26,14 +27,28 @@ function SignedInJobs() {
   return null;
 }
 
-/** Sends the receipts and issues saved while there was no signal. */
+/** How often a waiting document is tried again while the app stays in front. With none waiting the server is not asked. */
+const RETRY_QUEUED_MS = 60_000;
+
+/** Sends the receipts and issues saved while there was no signal: now, after a switch of company, when the app comes to
+ * the front and from time to time while it stays there (a returning connection is handled in lib/query-lifecycle). */
 function useQueuedDocumentSync() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const companyId = useAuthStore((s) => s.user?.companyId);
   useEffect(() => {
     const sync = () => { void syncWarehouseQueue().catch(() => undefined); };
     sync();
-    const timer = setInterval(sync, 15000);
-    return () => clearInterval(timer);
-  }, []);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') sync();
+    });
+    const retry = setInterval(() => {
+      if (AppState.currentState === 'active') sync();
+    }, RETRY_QUEUED_MS);
+    return () => {
+      subscription.remove();
+      clearInterval(retry);
+    };
+  }, [userId, companyId]);
 }
 
 export default function AppLayout() {
@@ -56,7 +71,8 @@ export default function AppLayout() {
           <SignedInJobs />
           {/* Navigation lives in the bottom tabs and the More tab; sections push onto this stack. Every
               page is checked as it opens (module, phone switches), however the person got there. */}
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} screenLayout={gateScreenLayout}>
+          {/* Keyed by the company: after a switch no screen keeps what was typed in the other one. */}
+          <Stack key={user?.companyId ?? 'none'} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} screenLayout={gateScreenLayout}>
             <Stack.Screen name="(tabs)" options={{ title: 'Home' }} />
             {/* Single-file routes have no stack of their own, so they take this stack's header. */}
             <Stack.Screen name="notifications" options={{ ...sectionRootOptions, title: 'Notifications', headerShown: true }} />

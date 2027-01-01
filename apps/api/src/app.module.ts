@@ -165,6 +165,7 @@ import { OpeningBalancesModule } from './modules/opening-balances/opening-balanc
 import { SupportSessionGuard } from './modules/support-access/support-session.guard';
 import { SupportSessionAuditInterceptor } from './modules/support-access/support-session-audit.interceptor';
 import { redisConnectionOptions } from './common/cache/redis-connection';
+import { SavesModule } from './modules/saves/saves.module';
 
 const envFileCandidates = resolveEnvFilePaths(__dirname);
 
@@ -352,6 +353,7 @@ const envFileCandidates = resolveEnvFilePaths(__dirname);
     OpeningBalancesModule,
     DataImportModule,
     OnboardingModule,
+    SavesModule,
   ],
   providers: [
     // The throttler, recording each refusal (429) as a security event.

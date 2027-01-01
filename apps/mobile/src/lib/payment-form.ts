@@ -13,14 +13,30 @@ export type PaymentForm = {
   method: string;
   reference: string;
   remarks: string;
-  /** One key per payment being recorded, kept across retries and restarts (saved with the draft). */
-  idempotencyKey: string;
 };
+
+export type PaymentProblems = Partial<Record<keyof PaymentForm, string>>;
 
 export const QUICK_METHODS = ['Cash', 'UPI', 'Bank transfer', 'Cheque'];
 
-export function emptyForm(today: string, idempotencyKey: string, balance?: number): PaymentForm {
-  return { amount: balance && balance > 0 ? balance.toFixed(2) : '', date: today, method: '', reference: '', remarks: '', idempotencyKey };
+export function emptyForm(today: string, balance?: number): PaymentForm {
+  return { amount: balance && balance > 0 ? balance.toFixed(2) : '', date: today, method: '', reference: '', remarks: '' };
+}
+
+/**
+ * The method a payment is saved with: the one chosen, else cash. Where the books have modes of
+ * payment, "cash" is the cash mode's own name; with no cash mode among them the form asks.
+ */
+export function effectiveMethod(chosen: string, modes: readonly { name: string; type: string }[]): string {
+  if (chosen.trim()) return chosen;
+  if (!modes.length) return 'Cash';
+  return modes.find((m) => m.type === 'CASH')?.name ?? modes.find((m) => m.name.trim().toLowerCase() === 'cash')?.name ?? '';
+}
+
+/** Where the money of a mode of payment goes, or null when the books do not say. */
+export function accountText(method: string, modes: readonly { name: string; account?: { code: string; name: string } }[]): string | null {
+  const account = modes.find((m) => m.name === method)?.account;
+  return account ? `Account: ${account.code} ${account.name}` : null;
 }
 
 /** Nothing typed beyond what the form starts with: no draft is kept. */
@@ -37,33 +53,70 @@ export function parseAmount(raw: string): number | null {
 }
 
 /**
- * A problem with the form in plain words, or null. `balance` is what the server says is open on the
- * bill; the server checks again when it records the payment.
+ * What is wrong with the form, by field, in plain words. `balance` is what the server says is open on
+ * the bill; the server checks again when it records the payment.
  */
-export function paymentProblem(form: PaymentForm, balance: number, today: string): string | null {
+export function paymentProblems(form: PaymentForm, balance: number, today: string): PaymentProblems {
+  const problems: PaymentProblems = {};
   const amount = parseAmount(form.amount);
-  if (amount === null) return 'Enter the amount, like 1500 or 1500.50.';
-  if (amount <= 0) return 'The amount must be more than zero.';
-  if (amount > balance + 0.004) return `That is more than is open on this bill (${balance.toFixed(2)}).`;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) return 'Enter the date as YYYY-MM-DD.';
-  if (form.date > today) return 'The date can’t be in the future.';
-  if (form.reference.length > 100) return 'Keep the reference under 100 characters.';
-  if (form.remarks.length > 500) return 'Keep the note under 500 characters.';
-  return null;
+  if (amount === null) problems.amount = 'Enter the amount, like 1500 or 1500.50.';
+  else if (amount <= 0) problems.amount = 'The amount must be more than zero.';
+  else if (amount > balance + 0.004) problems.amount = `That is more than is open on this bill (${balance.toFixed(2)}).`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date)) problems.date = 'Enter the date as YYYY-MM-DD.';
+  else if (form.date > today) problems.date = 'The date can’t be in the future.';
+  if (!form.method.trim()) problems.method = 'Choose how it was paid.';
+  if (form.reference.length > 100) problems.reference = 'Keep the reference under 100 characters.';
+  if (form.remarks.length > 500) problems.remarks = 'Keep the note under 500 characters.';
+  return problems;
 }
 
-/** What the server takes for each kind of payment. */
+/** The first thing wrong with the form, or null. */
+export function paymentProblem(form: PaymentForm, balance: number, today: string): string | null {
+  return Object.values(paymentProblems(form, balance, today))[0] ?? null;
+}
+
+/** The server's field names that the form shows under its own fields. */
+const SERVER_FIELDS: Record<string, keyof PaymentForm> = {
+  amount: 'amount',
+  method: 'method',
+  reference: 'reference',
+  remarks: 'remarks',
+  receiptDate: 'date',
+  paymentDate: 'date',
+};
+
+export function paymentFieldProblems(fields: Record<string, string>): PaymentProblems {
+  const problems: PaymentProblems = {};
+  for (const [path, message] of Object.entries(fields)) {
+    const field = SERVER_FIELDS[path];
+    if (field) problems[field] = message;
+  }
+  return problems;
+}
+
+/** What the server takes for each kind of payment; the save's key is added when it is sent. */
 export function paymentBody(side: PaymentSide, documentId: string, form: PaymentForm): Record<string, unknown> {
   const common = {
     amount: parseAmount(form.amount),
     method: form.method.trim() || undefined,
     reference: form.reference.trim() || undefined,
     remarks: form.remarks.trim() || undefined,
-    idempotencyKey: form.idempotencyKey,
   };
   return side === 'customer'
     ? { invoiceId: documentId, receiptDate: form.date, ...common }
     : { supplierBillId: documentId, paymentDate: form.date, ...common };
+}
+
+/** The form as it was sent: shown, held, while the end of a save is not known. */
+export function formFromBody(body: Record<string, unknown>): PaymentForm {
+  const text = (value: unknown) => (typeof value === 'string' ? value : '');
+  return {
+    amount: typeof body.amount === 'number' ? body.amount.toFixed(2) : '',
+    date: text(body.receiptDate) || text(body.paymentDate),
+    method: text(body.method),
+    reference: text(body.reference),
+    remarks: text(body.remarks),
+  };
 }
 
 export const paymentPath = (side: PaymentSide) => (side === 'customer' ? '/payments' : '/supplier-payments');

@@ -1,6 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { clearDraft, loadDraft, saveDraft } from '@/lib/form-draft';
+import { fetchShops, shopKeys, type Shop } from '@/hooks/use-shops';
+import { clearDraft, loadDraft, saveDraft, takesEarlierDraft } from '@/lib/form-draft';
+import { isOnline } from '@/lib/network';
+import { queryClient } from '@/lib/query-client';
+import { useAuthStore } from '@/store/authStore';
+
+/** The open company's shops, from the saved copy or else the server; null when neither has them. */
+async function openShopIds(): Promise<string[] | null> {
+  try {
+    const shops = queryClient.getQueryData<Shop[]>(shopKeys.lists()) ?? (isOnline() ? await fetchShops(10_000) : null);
+    return shops ? shops.map((shop) => shop.id) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Keeps a form's state in device storage while it is being filled in.
@@ -13,6 +28,10 @@ import { clearDraft, loadDraft, saveDraft } from '@/lib/form-draft';
  *
  * Pass `key = null` to turn it off (signed out, or a mode that should not be
  * drafted).
+ *
+ * What is still waiting to be written is written when the screen closes, when
+ * the form moves to another key and when the app is put away, so going back
+ * straight after typing loses nothing.
  */
 export function useFormDraft<T>(options: {
   key: string | null;
@@ -21,29 +40,48 @@ export function useFormDraft<T>(options: {
   restore: (value: T) => void;
 }): { ready: boolean; restored: boolean; clear: () => Promise<void>; discard: () => Promise<void> } {
   const { key, value, isEmpty, restore } = options;
-  const [ready, setReady] = useState(key === null);
+  // The key whose draft has been read: until then nothing is written over it.
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const ready = key === null || loaded === key;
   const [restored, setRestored] = useState(false);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const isEmptyRef = useRef(isEmpty);
   isEmptyRef.current = isEmpty;
   // After clear()/discard(), ignore state changes until the form is edited again.
   const suspended = useRef(false);
+  const pending = useRef<{ key: string; serialized: string; isEmpty: (value: T) => boolean } | null>(null);
+
+  const write = useCallback(() => {
+    const waiting = pending.current;
+    if (!waiting) return;
+    pending.current = null;
+    const current = JSON.parse(waiting.serialized) as T;
+    if (waiting.isEmpty(current)) void clearDraft(AsyncStorage, waiting.key);
+    else void saveDraft(AsyncStorage, waiting.key, current);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    if (!key) {
-      setReady(true);
-      return;
-    }
-    setReady(false);
-    void loadDraft<T>(AsyncStorage, key).then((draft) => {
+    setRestored(false);
+    setLoaded(null);
+    if (!key) return;
+    // A session an earlier version kept may not list the companies: not known is not one.
+    const takes = (data: unknown) =>
+      takesEarlierDraft(key, data, {
+        workspaces: useAuthStore.getState().user?.workspaces?.length ?? Number.POSITIVE_INFINITY,
+        shopIds: openShopIds,
+        filled: () => !isEmptyRef.current(valueRef.current),
+      });
+    void loadDraft<T>(AsyncStorage, key, Date.now(), takes).then((draft) => {
       if (cancelled) return;
       if (draft !== null && !isEmptyRef.current(draft)) {
         restoreRef.current(draft);
         setRestored(true);
       }
-      setReady(true);
+      setLoaded(key);
     });
     return () => {
       cancelled = true;
@@ -52,21 +90,28 @@ export function useFormDraft<T>(options: {
 
   const serialized = JSON.stringify(value);
   useEffect(() => {
-    if (!key || !ready) return;
-    if (suspended.current) {
-      suspended.current = false;
+    if (!key || !ready || suspended.current) {
+      if (key && ready) suspended.current = false;
+      pending.current = null;
       return;
     }
-    const timer = setTimeout(() => {
-      const current = JSON.parse(serialized) as T;
-      if (isEmptyRef.current(current)) void clearDraft(AsyncStorage, key);
-      else void saveDraft(AsyncStorage, key, current);
-    }, 400);
+    pending.current = { key, serialized, isEmpty: isEmptyRef.current };
+    const timer = setTimeout(write, 400);
     return () => clearTimeout(timer);
-  }, [key, ready, serialized]);
+  }, [key, ready, serialized, write]);
+
+  // Leaving the screen or changing key writes what is still waiting.
+  useEffect(() => write, [key, write]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') write();
+    });
+    return () => subscription.remove();
+  }, [write]);
 
   const clear = useCallback(async () => {
     suspended.current = true;
+    pending.current = null;
     setRestored(false);
     if (key) await clearDraft(AsyncStorage, key);
   }, [key]);

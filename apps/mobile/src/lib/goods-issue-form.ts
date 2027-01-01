@@ -1,12 +1,23 @@
 /**
  * The goods issue form, as on the web (apps/web/src/pages/GoodsIssueCreatePage.tsx): the same issue types, the sales
- * order link that fills the lines, the date, storage location, batch and stock checks, and the same remarks.
+ * order link that fills the lines, the date, storage location, batch and serial fields, and the same remarks.
  * Pure, tested in goods-issue-form.test.ts.
  */
+import type { FieldErrors } from '@/lib/errors';
 import { parseQuantity } from '@/lib/quantity';
 
-export const ISSUE_TYPES = ['Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage', 'Others'] as const;
+export const ISSUE_TYPES = ['Usage', 'Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage', 'Others'] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
+
+/** Types that carry a written reason. */
+export const needsReason = (type: IssueType): boolean => type === 'Others' || type === 'Usage';
+
+/** The reason the website fills in for Usage: what was issued, and when it was entered. */
+export function buildUsageReason(at: Date = new Date()): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const hour = at.getHours() % 12 || 12;
+  return `Usage of the stock on ${two(at.getDate())}/${two(at.getMonth() + 1)}/${at.getFullYear()} and ${two(hour)}:${two(at.getMinutes())} ${at.getHours() < 12 ? 'AM' : 'PM'}`;
+}
 
 export type GiLineDraft = {
   productId: string;
@@ -80,23 +91,69 @@ export function issuedLines(lines: GiLineDraft[]): GiLineDraft[] {
   return lines.filter((line) => line.productId && parseQuantity(line.issueQty) > 0);
 }
 
-/**
- * The first thing to fix before saving, in the web's words; null when it can be saved. `stock` is what the plant
- * holds of each product that is known.
- */
-export function goodsIssueProblem(values: GiFormValues, stock: ReadonlyMap<string, number>, today: string): string | null {
+/** The first thing to fix before saving, in the web's words; null when it can be saved. */
+export function goodsIssueProblem(values: GiFormValues, today: string): string | null {
   if (!values.shopId) return 'Select a plant before saving';
   if (!values.giDate || values.giDate > today) return 'Issue date cannot be in the future';
-  if (values.issueType === 'Others' && !values.otherReason.trim()) return 'Enter the other reason for this issue';
-  const lines = issuedLines(values.lines);
-  if (lines.length === 0) return 'Add at least one line with an issue quantity greater than zero';
-  // A product whose stock is not known here is left to the server, which refuses an issue the plant cannot cover.
-  const over = lines.find((line) => {
+  if (needsReason(values.issueType) && !values.otherReason.trim()) {
+    return values.issueType === 'Usage' ? 'Enter the usage reason for this issue' : 'Enter the other reason for this issue';
+  }
+  if (issuedLines(values.lines).length === 0) return 'Add at least one line with an issue quantity greater than zero';
+  return null;
+}
+
+/**
+ * A warning, not a refusal: the phone's stock figure may be old, so the server decides. `stock` is what the plant
+ * holds of each product that is known here.
+ */
+export function stockWarning(values: GiFormValues, stock: ReadonlyMap<string, number>): string | null {
+  const over = issuedLines(values.lines).filter((line) => {
     const available = stock.get(line.productId);
     return available !== undefined && parseQuantity(line.issueQty) > available;
   });
-  if (over) return `Issue quantity cannot exceed available stock at the selected plant (${over.label.split(' — ')[0]}: ${stock.get(over.productId)} available)`;
-  return null;
+  if (!over.length) return null;
+  const first = over[0]!;
+  const more = over.length > 1 ? ` and ${over.length - 1} more` : '';
+  return `This phone shows ${stock.get(first.productId)} of ${first.label.split(' — ')[0]} here${more}: less than you are issuing.`;
+}
+
+/** The server's "items.0.quantity" as the fields of this form's lines (only lines with a quantity are sent). */
+export function issueLineErrors(fields: FieldErrors, lines: GiLineDraft[]): Record<string, Record<string, string>> {
+  const sent = issuedLines(lines);
+  const out: Record<string, Record<string, string>> = {};
+  for (const [path, message] of Object.entries(fields)) {
+    const match = /^items\.(\d+)\.(.+)$/.exec(path);
+    const line = match ? sent[Number(match[1])] : undefined;
+    if (line && match) (out[line.productId] ??= {})[match[2]!] = message;
+  }
+  return out;
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
+
+/** A queued document without its form (kept by an earlier build): the form filled from what was to be sent. */
+export function giFormFromPayload(payload: Record<string, unknown>): GiFormValues {
+  const type = text(payload.issueType ?? payload.issueReason) as IssueType;
+  const items = Array.isArray(payload.items) ? (payload.items as Record<string, unknown>[]) : [];
+  return {
+    issueType: (ISSUE_TYPES as readonly string[]).includes(type) ? type : 'Sales Order',
+    otherReason: text(payload.otherReason),
+    salesOrder: null,
+    shopId: text(payload.shopId),
+    storageLocation: null,
+    giDate: text(payload.giDate),
+    notes: text(payload.remarks),
+    lines: items.map((item) => ({
+      productId: text(item.productId),
+      label: 'Product',
+      soQty: 0,
+      batch: '',
+      issueQty: text(item.quantity),
+      uom: text(item.uom),
+      serialised: Array.isArray(item.serialNumbers),
+      serials: Array.isArray(item.serialNumbers) ? (item.serialNumbers as string[]) : [],
+    })),
+  };
 }
 
 export type GoodsIssueBody = {
@@ -119,7 +176,7 @@ export function goodsIssueBody(values: GiFormValues): GoodsIssueBody {
     giDate: values.giDate,
     shopId: values.shopId,
     issueType: values.issueType,
-    ...(values.issueType === 'Others' ? { otherReason: values.otherReason.trim() } : {}),
+    ...(needsReason(values.issueType) ? { otherReason: values.otherReason.trim() } : {}),
     ...(remarks ? { remarks } : {}),
     items: lines.map((line) => ({ productId: line.productId, quantity: parseQuantity(line.issueQty), uom: line.uom, ...(line.serialised ? { serialNumbers: line.serials ?? [] } : {}) })),
   };

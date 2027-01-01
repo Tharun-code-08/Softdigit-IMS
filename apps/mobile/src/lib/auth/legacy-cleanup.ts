@@ -32,3 +32,12 @@ export async function setEmailHint(email: string): Promise<void> {
     // a hint only
   }
 }
+
+/** Signing out: the next person does not see who used the phone. */
+export async function clearEmailHint(): Promise<void> {
+  try {
+    await SecureStore.deleteItemAsync(EMAIL_HINT_KEY);
+  } catch {
+    // a hint only
+  }
+}

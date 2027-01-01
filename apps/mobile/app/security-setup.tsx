@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { Button, Card, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { Button, Card, Muted, Screen, Subtitle, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { CodeInput } from '@/components/CodeInput';
 import { showToast } from '@/components/Toast';
 import { confirmTwoStepSetup, logoutSession, newBackupCodes, startTwoStepSetup, turnOffTwoStep, type TwoStepSetup } from '@/lib/session';
@@ -95,7 +95,7 @@ export default function SecuritySetupScreen() {
 
   return (
     <Screen>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoider>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Title style={styles.center}>{codes.length ? 'Save your backup codes' : title}</Title>
 
@@ -158,7 +158,7 @@ export default function SecuritySetupScreen() {
             <Button label="Cancel" variant="ghost" onPress={() => router.back()} />
           ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

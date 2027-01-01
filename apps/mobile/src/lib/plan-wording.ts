@@ -12,7 +12,16 @@ const FALLBACK: Record<string, string> = {
   PLAN_LIMIT_REACHED: 'Your plan’s limit is reached.',
 };
 
-type ErrorBody = { code?: unknown; message?: unknown; error?: { code?: unknown; message?: unknown } | null } | null | undefined;
+type ErrorBody = { code?: unknown; message?: unknown; details?: unknown; error?: { code?: unknown; message?: unknown; details?: unknown } | null } | null | undefined;
+
+/** Some limit and feature checks answer a plain 403 and name the plan in the details. */
+function planInDetails(code: string | undefined, details: unknown): string | undefined {
+  if (code !== 'FORBIDDEN' || !details || typeof details !== 'object') return undefined;
+  const d = details as { plan?: unknown; feature?: unknown; limit?: unknown };
+  if (typeof d.plan !== 'string') return undefined;
+  if (d.limit !== undefined) return 'PLAN_LIMIT_REACHED';
+  return d.feature !== undefined ? 'PLAN_FEATURE_REQUIRED' : undefined;
+}
 
 /**
  * The phone's words for a server refusal about the plan, or undefined for any other error. The
@@ -25,8 +34,9 @@ export function planRefusalMessage(body: unknown): string | undefined {
   const inner = raw.error && typeof raw.error === 'object' ? raw.error : raw;
   const code = typeof inner.code === 'string' ? inner.code : undefined;
   if (code === 'SUBSCRIPTION_READ_ONLY') return READ_ONLY_MESSAGE;
-  if (!code || !(code in FALLBACK)) return undefined;
+  const kind = code && code in FALLBACK ? code : planInDetails(code, inner.details);
+  if (!kind) return undefined;
   const first = typeof inner.message === 'string' ? /^.*?\.(?=\s|$)/.exec(inner.message.trim())?.[0] : undefined;
-  const said = first && !/\b(upgrade|subscribe|renew|buy|pay)\b/i.test(first) ? first : FALLBACK[code];
+  const said = first && !/\b(upgrade|subscribe|renew|buy|pay)\b/i.test(first) ? first : FALLBACK[kind];
   return `${said} ${PLANS_ON_WEBSITE}`;
 }

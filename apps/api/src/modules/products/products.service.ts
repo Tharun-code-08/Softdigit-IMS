@@ -36,6 +36,7 @@ import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { expiryDay, normalizeUom } from './product-normalize';
 import { gstCategoryRulesPayload, suggestGstRate } from '../../common/gst/category-gst-rules';
+import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } from '../../common/utils/saves';
 
 export type GstCategoryChange = {
   id: string;
@@ -570,8 +571,25 @@ export class ProductsService {
     };
   }
 
-  /** `generateCode`: give the product the next code of the company's series (the code in `dto` is ignored). */
-  async create(user: RequestUser, dto: CreateProductDto, options: { generateCode?: boolean } = {}) {
+  /**
+   * `generateCode`: give the product the next code of the company's series (the code in `dto` is ignored).
+   * With an `idempotencyKey`, a send again gives back the product the first one made.
+   */
+  async create(user: RequestUser, dto: CreateProductDto, options: { generateCode?: boolean; idempotencyKey?: string } = {}) {
+    const slot = saveSlot('product', user, options.idempotencyKey);
+    return replayOr(() => this.madeBefore(user, slot), () => this.createNew(user, dto, options, slot));
+  }
+
+  private async madeBefore(user: RequestUser, slot: SaveSlot | undefined) {
+    if (!slot) return null;
+    const row = await this.prisma.$transaction(async (tx) => {
+      const id = await savedId(tx, slot);
+      return id ? tx.product.findFirst({ where: { id, companyId: requireCompanyId(user) }, include: PRODUCT_INCLUDE }) : null;
+    });
+    return row ? this.serializeProduct(row) : null;
+  }
+
+  private async createNew(user: RequestUser, dto: CreateProductDto, options: { generateCode?: boolean }, slot: SaveSlot | undefined) {
     if (Number(dto.sellingPrice) < Number(dto.purchasePrice)) {
       // Spec: warn, don't block. Surfaced via response interceptor in the
       // future; today we silently accept.
@@ -584,6 +602,8 @@ export class ProductsService {
     const defaultGstRate = dto.gstRate ?? ((await companyIsGuestHouse(this.prisma, companyId)) ? 0 : suggestGstRate(dto).rate);
 
     return this.prisma.$transaction(async (tx) => {
+      const held = await holdSave(tx, slot);
+      if (held) return this.serializeProduct(await tx.product.findUniqueOrThrow({ where: { id: held }, include: PRODUCT_INCLUDE }));
       // In the creating transaction, so concurrent creates can't both pass the limit.
       await this.subscriptions.assertSkuLimit(companyId, tx);
       const productCode = options.generateCode
@@ -663,6 +683,7 @@ export class ProductsService {
         }),
         tx,
       );
+      await rememberSave(tx, slot, product.id);
 
       return this.serializeProduct(product);
     });

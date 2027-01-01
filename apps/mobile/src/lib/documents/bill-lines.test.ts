@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billItems, billToPay, newBillLine, receiptBillLines } from './bill-lines';
+import { billItems, billSupplierName, billToPay, newBillLine, receiptBillLines } from './bill-lines';
 
 describe('expense bill lines', () => {
   const line = { ...newBillLine('l1'), description: 'Shop electricity', unitCost: '2,000', accountId: 'a1', accountLabel: '5100 Power' };
@@ -34,5 +34,14 @@ describe('supplier prices on a bill from a goods receipt', () => {
   it('sends only the prices typed; the rest stay at the receipt’s rate', () => {
     expect(receiptBillLines({ a: '52.5', b: '', c: ' ' })).toEqual({ lines: [{ grItemId: 'a', unitCost: 52.5 }], problem: null });
     expect(receiptBillLines({ a: 'x' }, { a: 'SKU-1' }).problem).toBe('SKU-1: enter the supplier’s price as a number.');
+  });
+});
+
+describe('who a bill is from', () => {
+  it('names a one-time seller by their own name', () => {
+    const supplier = { supplierName: 'One Time Supplier' };
+    expect(billSupplierName({ supplier, purchaseOrder: { oneTimeSupplierName: ' Ravi Stores ' } })).toBe('Ravi Stores');
+    expect(billSupplierName({ supplier: { supplierName: 'Kumar Traders' }, purchaseOrder: { oneTimeSupplierName: null } })).toBe('Kumar Traders');
+    expect(billSupplierName({ supplier: null })).toBe('Supplier');
   });
 });

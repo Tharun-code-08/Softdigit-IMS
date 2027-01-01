@@ -1,21 +1,24 @@
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
+import { SaveFooter } from '@/components/SaveFooter';
 import { showToast } from '@/components/Toast';
-import { Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
-import { useCreateDeliveryNote } from '@/hooks/use-delivery-notes';
+import { Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { useCreateDeliveryNote, type DeliveryNote } from '@/hooks/use-delivery-notes';
 import { SerialLineButton } from '@/components/SerialLineButton';
+import { useSaveOnce } from '@/hooks/use-save-once';
 import { useSerialsOn } from '@/hooks/use-serials';
 import { useSalesOrder } from '@/hooks/use-sales-orders';
 import { deliveryItems, leftToShip, type OrderLineLeft } from '@/lib/delivery-lines';
-import { newDocumentKey, saveOutcome } from '@/lib/documents/save-outcome';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing, typography } from '@/theme';
+import { colors, typography } from '@/theme';
+
+type Shown = { typed: Record<string, string>; serials: Record<string, string[]> };
+type Body = { salesOrderId: string; items: NonNullable<ReturnType<typeof deliveryItems>['items']>; shown: Shown };
 
 /**
  * Deliver from a confirmed order (mobile 3.2, R3): the quantity of each line to send (what is left, or less). Saved
@@ -28,9 +31,27 @@ export default function DeliverScreen() {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [serials, setSerials] = useState<Record<string, string[]>>({});
   const serialsOn = useSerialsOn();
-  const [key] = useState(() => newDocumentKey('dn'));
-  const [unconfirmed, setUnconfirmed] = useState(false);
   const create = useCreateDeliveryNote();
+  const queryClient = useQueryClient();
+  const save = useSaveOnce<Body, DeliveryNote>({
+    form: params.orderId ? `delivery-note:${params.orderId}` : null,
+    send: ({ salesOrderId, items }, key) => create.mutateAsync({ key, salesOrderId, items }),
+    onSaved: (saved, screenOpen) => {
+      // Found by asking: the lists have not heard of it yet.
+      if (saved.via === 'check') void queryClient.invalidateQueries();
+      showToast(saved.via === 'send' ? `Delivery ${saved.result.dnNumber} saved: pick and post it` : 'Delivery saved: pick and post it');
+      if (screenOpen()) router.replace(`/delivery-notes/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+    },
+  });
+
+  // A save from an earlier visit that got no answer: the form shows what was sent.
+  useEffect(() => {
+    if (!save.unknown) return;
+    setTyped(save.unknown.body.shown.typed);
+    setSerials(save.unknown.body.shown.serials);
+    // Once for each held save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [save.unknown?.firstSentAt]);
 
   if (!hasPermission(user, 'shop:write')) {
     return (
@@ -52,71 +73,57 @@ export default function DeliverScreen() {
   const checked = deliveryItems(lines, typed, serials);
   const productOf = new Map(so.items.map((i) => [i.id, i.productId]));
 
-  async function save() {
-    if (!checked.items) return;
-    if (!isOnline()) return void Alert.alert('You’re offline', 'Deliveries are saved only while connected.');
-    try {
-      const note = await create.mutateAsync({ key, salesOrderId: so.id, items: checked.items });
-      showToast(`Delivery ${note.dnNumber} saved: pick and post it`);
-      router.replace(`/delivery-notes/${note.id}` as Href);
-    } catch (error) {
-      if (saveOutcome(error) === 'refused') Alert.alert('Not saved', getApiErrorMessage(error));
-      else {
-        setUnconfirmed(true);
-        Alert.alert('Not confirmed', 'We couldn’t confirm the delivery was saved. Tap Save again to check: it won’t be saved twice.');
-      }
-    }
-  }
+  const onSave = () => {
+    if (checked.items) void save.submit({ salesOrderId: so.id, items: checked.items, shown: { typed, serials } });
+  };
+  const startOver = () => {
+    setTyped({});
+    setSerials({});
+  };
 
   return (
-    <Screen>
-      <KeyboardAvoider>
-        <ScrollView keyboardShouldPersistTaps="handled">
-          <Card>
-            <Text style={styles.strong}>{so.soNumber}</Text>
-            <Muted>{so.customer?.customerName ?? ''}</Muted>
-          </Card>
-          <Subtitle>What to deliver</Subtitle>
-          {lines.map((line) => {
-            const left = leftToShip(line);
-            return (
-              <Card key={line.id}>
-                <Text style={styles.strong}>{line.label}</Text>
-                <Muted>{`Ordered ${line.ordered} · delivered ${line.shipped} · left ${left}`}</Muted>
-                {left > 0 ? (
-                  <>
-                    <Input label="Deliver now" keyboardType="decimal-pad" value={typed[line.id] ?? String(left)} editable={!unconfirmed} onChangeText={(v) => setTyped((t) => ({ ...t, [line.id]: v }))} />
-                    {line.serialised ? (
-                      <SerialLineButton
-                        label={line.label}
-                        quantity={typed[line.id] ?? String(left)}
-                        mode="out"
-                        productId={productOf.get(line.id) ?? ''}
-                        shopId={so.shopId}
-                        value={serials[line.id] ?? []}
-                        disabled={unconfirmed}
-                        onChange={(list) => setSerials((s) => ({ ...s, [line.id]: list }))}
-                      />
-                    ) : null}
-                  </>
-                ) : (
-                  <Muted>All delivered.</Muted>
-                )}
-              </Card>
-            );
-          })}
-          <View style={styles.save}>
-            {checked.problem ? <Muted style={styles.problem}>{checked.problem}</Muted> : null}
-            <Button label={unconfirmed ? 'Save again' : 'Save delivery note'} onPress={save} loading={create.isPending} disabled={!!checked.problem || create.isPending} />
-          </View>
-        </ScrollView>
-      </KeyboardAvoider>
+    <Screen
+      footer={<SaveFooter save={save} what="delivery" label="Save delivery note" onSave={onSave} reason={checked.problem} wrong onStartOver={startOver} />}
+    >
+      <ScrollView keyboardShouldPersistTaps="handled">
+        <Card>
+          <Text style={styles.strong}>{so.soNumber}</Text>
+          <Muted>{so.customer?.customerName ?? ''}</Muted>
+        </Card>
+        <Subtitle>What to deliver</Subtitle>
+        {lines.map((line) => {
+          const left = leftToShip(line);
+          return (
+            <Card key={line.id}>
+              <Text style={styles.strong}>{line.label}</Text>
+              <Muted>{`Ordered ${line.ordered} · delivered ${line.shipped} · left ${left}`}</Muted>
+              {left > 0 ? (
+                <>
+                  <Input label="Deliver now" keyboardType="decimal-pad" value={typed[line.id] ?? String(left)} editable={!save.locked} onChangeText={(v) => setTyped((t) => ({ ...t, [line.id]: v }))} />
+                  {line.serialised ? (
+                    <SerialLineButton
+                      label={line.label}
+                      quantity={typed[line.id] ?? String(left)}
+                      mode="out"
+                      productId={productOf.get(line.id) ?? ''}
+                      shopId={so.shopId}
+                      value={serials[line.id] ?? []}
+                      disabled={save.locked}
+                      onChange={(list) => setSerials((s) => ({ ...s, [line.id]: list }))}
+                    />
+                  ) : null}
+                </>
+              ) : (
+                <Muted>All delivered.</Muted>
+              )}
+            </Card>
+          );
+        })}
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   strong: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  problem: { color: colors.danger },
-  save: { marginTop: spacing.lg, marginBottom: spacing.xl, gap: spacing.sm },
 });

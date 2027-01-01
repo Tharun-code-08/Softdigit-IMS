@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { router, type Href } from 'expo-router';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { getPhoneStatus } from '@/lib/session';
+import { lockShowing } from '@/lib/auth/app-lock-rules';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
 
@@ -15,7 +16,7 @@ const KEY_PREFIX = 'add_number_prompted_';
  */
 export function useAddNumberPrompt() {
   const userId = useAuthStore((s) => s.user?.id);
-  const locked = useLockStore((s) => s.locked);
+  const locked = useLockStore(lockShowing);
   const ready = useLockStore((s) => s.ready);
   const asked = useRef(false);
 

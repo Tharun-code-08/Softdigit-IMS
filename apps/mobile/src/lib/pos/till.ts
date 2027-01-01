@@ -3,10 +3,49 @@
  * request, split a payment exactly to the paisa, and work out the change handed back.
  */
 import { PLANS_ON_WEBSITE } from '@/lib/plan-wording';
+import { addQuantity } from '@/lib/scan-add';
 
 export type CartLine = { productId: string; label: string; uom: string; quantity: string; discount: string; /** Mobile 3.4: serials of a serial-numbered product. */ serials?: string[] };
 export type TillLine = { productId: string; quantity: number; discountAmount?: number; serialNumbers?: string[] };
-export type TillPayment = { method: string; amount: number };
+export type TillPayment = { method: string; amount: number; /** Slip or UPI number. */ reference?: string };
+
+/** The till's cart and choices: what is kept while a sale is put together, and with a sale that was sent. */
+export type TillDraft = {
+  shopId: string;
+  tillId: string;
+  customer: { id: string; customerName: string } | null;
+  /** Sell to the walk-in customer even though the till has another default customer. */
+  walkIn: boolean;
+  /** A walk-in buyer's name and mobile number, both optional, printed on the bill. */
+  walkInName: string;
+  walkInPhone: string;
+  cart: CartLine[];
+  method: string;
+  split: { method: string; amount: string } | null;
+  received: string;
+  /** Slip or UPI numbers, by payment method. */
+  references: Record<string, string>;
+  /** When the person last changed the sale. Opening the till does not count. */
+  editedAt?: number;
+  /** An earlier version of the app charged this cart and got no answer. */
+  unconfirmed?: boolean;
+  /** The save key this cart was, or may have been, sent with. */
+  key?: string;
+};
+
+export const emptySale = (d: TillDraft): boolean => d.cart.length === 0 && !d.customer && !d.walkInName?.trim() && !d.walkInPhone?.trim();
+
+/** A set-aside sale as the cart again, under the key it was sent with (none: a new one), so it cannot be sold twice. */
+export function putBackSale(form: TillDraft, key: string | undefined, now: number = Date.now()): TillDraft {
+  const { key: _old, unconfirmed: _sent, ...sale } = form;
+  return { ...sale, editedAt: now, ...(key ? { key } : {}) };
+}
+
+/**
+ * The cart while a sale is held: the one on screen, or the held sale's own when there is none (signed out, or the kept
+ * cart is over a week old), under the key it was sent with, so that a refused "Charge again" does not lose the sale.
+ */
+export const withHeldSale = (cart: TillDraft, held: TillDraft, key: string, now?: number): TillDraft => (emptySale(cart) ? putBackSale(held, key, now) : cart);
 
 const decimal = (value: string): number | null => {
   const text = value.trim().replace(/,/g, '');
@@ -32,12 +71,13 @@ export function tillMethods(profileMethods: string[] | null | undefined): string
   return own.length ? [...new Set(own)] : ['CASH', 'UPI', 'CARD'];
 }
 
-export function addToCart(cart: CartLine[], product: { id: string; productCode: string; description: string; uom: string }): CartLine[] {
+/** Adds a product; `quantity` is more than one when the scanned barcode was on a pack. */
+export function addToCart(cart: CartLine[], product: { id: string; productCode: string; description: string; uom: string }, quantity = 1): CartLine[] {
   const existing = cart.find((l) => l.productId === product.id);
   if (existing) {
-    return cart.map((l) => (l === existing ? { ...l, quantity: String((decimal(l.quantity) || 0) + 1) } : l));
+    return cart.map((l) => (l === existing ? { ...l, quantity: String(addQuantity(decimal(l.quantity) || 0, quantity)) } : l));
   }
-  return [...cart, { productId: product.id, label: `${product.productCode} — ${product.description}`, uom: product.uom, quantity: '1', discount: '' }];
+  return [...cart, { productId: product.id, label: `${product.productCode} — ${product.description}`, uom: product.uom, quantity: String(quantity), discount: '' }];
 }
 
 /** The sale's lines, or the first problem to fix. Prices are never sent: the till charges the server's price. */
@@ -76,6 +116,53 @@ export function changeDue(cashPart: number, received: string): number | null {
   if (given === null || !Number.isFinite(given)) return null;
   const back = paise(given) - paise(cashPart);
   return back >= 0 ? back / 100 : null;
+}
+
+/** The methods that are cash: CASH, and the cash-type modes of payment, as the server counts them. */
+export function cashMethodNames(modes: readonly { name: string; type: string }[] | null | undefined): Set<string> {
+  return new Set(['CASH', ...(modes ?? []).filter((m) => m.type === 'CASH').map((m) => m.name.trim().toUpperCase())]);
+}
+
+/** The payments with the slip or UPI number typed for each non-cash method. */
+export function withReferences(payments: TillPayment[], references: Record<string, string>, cash: ReadonlySet<string>): TillPayment[] {
+  return payments.map((payment) => {
+    const reference = cash.has(payment.method) ? '' : (references[payment.method] ?? '').trim();
+    return reference ? { ...payment, reference } : payment;
+  });
+}
+
+export type CashTaken = {
+  /** How much of the total is paid in cash. */
+  cashPart: number;
+  /** To hand back, once the cash received is typed. */
+  change: number | null;
+  /** What the buyer handed over against the whole bill (the other methods included), for the bill. */
+  amountReceived: number | null;
+  problem: string | null;
+};
+
+/** What the cash typed comes to. Nothing typed means exact money, and no amount goes on the bill. */
+export function cashTaken(total: string | number, payments: readonly TillPayment[], cash: ReadonlySet<string>, received: string): CashTaken {
+  const cashPaise = payments.filter((p) => cash.has(p.method)).reduce((sum, p) => sum + paise(p.amount), 0);
+  const none: CashTaken = { cashPart: cashPaise / 100, change: null, amountReceived: null, problem: null };
+  if (!cashPaise || !received.trim()) return none;
+  const given = decimal(received);
+  if (given === null || !Number.isFinite(given)) return { ...none, problem: 'Enter the cash received as a number.' };
+  const back = paise(given) - cashPaise;
+  if (back < 0) return { ...none, problem: `The cash received is less than the ${(cashPaise / 100).toFixed(2)} to be paid in cash.` };
+  return { ...none, change: back / 100, amountReceived: (paise(Number(total)) + back) / 100 };
+}
+
+/** A sale not touched by the person for this long is dropped. Opening the till does not count. */
+export const CART_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function cartExpired(editedAt: number | undefined, now: number = Date.now()): boolean {
+  return typeof editedAt === 'number' && now - editedAt > CART_MAX_AGE_MS;
+}
+
+/** Guest houses sell from a canteen menu, which the phone does not have (`businessTemplate` of /me/config). */
+export function isGuestHouse(config: unknown): boolean {
+  return (config as { businessTemplate?: unknown } | null | undefined)?.businessTemplate === 'guest-house';
 }
 
 /** Why the server refused the till, in plain words (a plan without the point of sale says where plans are bought). */

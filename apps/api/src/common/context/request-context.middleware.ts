@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import { readIdempotencyKey } from './idempotency-header';
 import { RequestContextStore } from './request-context';
 import { readNativeClient } from '../auth/app-session';
 import { readAppVersion } from '../auth/app-version';
@@ -53,10 +54,7 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
     const userAgent =
       typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
 
-    // A client-chosen key for "this request, once": printable ASCII, not too long.
-    const rawKey = req.headers['idempotency-key'] ?? req.headers['x-idempotency-key'];
-    const keyText = (Array.isArray(rawKey) ? rawKey[0] : rawKey)?.trim();
-    const idempotencyKey = keyText && keyText.length <= 128 && /^[\x21-\x7e]+$/.test(keyText) ? keyText : null;
+    const idempotencyKey = readIdempotencyKey(req.headers);
 
     const { client } = readNativeClient(req.headers);
     const appVersion = client ? readAppVersion(req.headers) : null;

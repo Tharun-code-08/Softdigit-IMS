@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ post: vi.fn(), queue: [] as Array<{ owner: string; state: string }>, clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), clearChat: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), clearChat: vi.fn() }));
 
 vi.mock('@/api/client', () => ({
   api: { post: h.post },
@@ -11,8 +11,8 @@ vi.mock('@/api/client', () => ({
 vi.mock('@/lib/secure-storage', () => ({ clearSession: vi.fn(), loadSession: vi.fn(), saveSession: h.saveSession }));
 vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: vi.fn(), clearWorkspaceChat: h.clearChat }));
 vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache }));
-vi.mock('@/lib/warehouse-queue', () => ({ warehouseQueue: { list: async () => h.queue } }));
-vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: vi.fn() }));
+vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: vi.fn(), clearEmailHint: vi.fn() }));
+vi.mock('@/lib/auth/sign-out-data', () => ({ removePersonalData: vi.fn() }));
 vi.mock('@/lib/auth/app-lock', () => ({ initAppLock: vi.fn() }));
 vi.mock('@/lib/auth/device-token', () => ({ deviceTokenHeaders: async () => ({}), setDeviceToken: vi.fn() }));
 vi.mock('@/lib/device-info', () => ({ unregisterCurrentDevice: vi.fn() }));
@@ -21,14 +21,15 @@ vi.mock('@/lib/auth/step-up', () => ({ clearStepUp: vi.fn(), registerStepUpKey: 
 vi.mock('@/lib/auth/workspace-choice', () => ({ setPhoneWorkspace: h.remember, useWorkspaceChoice: { getState: () => ({ setPending: h.setPending }) } }));
 
 import { switchWorkspace } from './session';
+import { useAccessStore } from '@/store/accessStore';
 import { useAuthStore } from '@/store/authStore';
+import { useLockStore } from '@/store/lockStore';
 
 const user = { id: 'u1', email: 'r@example.com', name: 'Ravi', role: 'ADMIN', shopId: 'shop-a', permissions: [], companyId: 'A' };
 
 describe('Switching workspace on the phone', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    h.queue = [];
     useAuthStore.getState().setSession('access', 'refresh-1', user);
   });
 
@@ -46,16 +47,17 @@ describe('Switching workspace on the phone', () => {
     expect(h.remember).toHaveBeenCalledWith('u1', 'B');
   });
 
-  it('refuses while this person has documents not sent yet', async () => {
-    h.queue = [{ owner: 'u1:shop-a', state: 'pending' }, { owner: 'u1:shop-a', state: 'conflict' }, { owner: 'u1:shop-a', state: 'done' }];
-    await expect(switchWorkspace('B')).rejects.toThrow('2 documents not sent yet');
-    expect(h.post).not.toHaveBeenCalled();
-    expect(h.clearChat).not.toHaveBeenCalled();
+  it('does not carry "plan ended" to the other company', async () => {
+    useAccessStore.getState().markReadOnly();
+    h.post.mockResolvedValue({ data: { accessToken: 'a', refreshToken: 'r', user: { ...user, companyId: 'B' } } });
+    await switchWorkspace('B');
+    expect(useAccessStore.getState().readOnlySince).toBeNull();
   });
 
-  it("another person's leftovers on a shared phone do not block", async () => {
-    h.queue = [{ owner: 'u2:shop-x', state: 'pending' }];
-    h.post.mockResolvedValue({ data: { accessToken: 'a', refreshToken: 'r', user } });
-    await expect(switchWorkspace('B')).resolves.toBeUndefined();
+  it('never opens the app lock', async () => {
+    useLockStore.setState({ locked: true, canLock: true });
+    h.post.mockResolvedValue({ data: { accessToken: 'a', refreshToken: 'r', user: { ...user, companyId: 'B' } } });
+    await switchWorkspace('B');
+    expect(useLockStore.getState().locked).toBe(true);
   });
 });

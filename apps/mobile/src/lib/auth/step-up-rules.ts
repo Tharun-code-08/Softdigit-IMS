@@ -24,6 +24,14 @@ export function errorCode(body: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** GET /me/step-up: how this person can confirm on this phone. */
+export type StepUpOptions = { deviceKey: boolean; authenticator: boolean; emailMasked: string; emailCode?: boolean };
+
+/** Which codes the screen may offer. A server that does not say allows the emailed one. */
+export function codeWays(options: Pick<StepUpOptions, 'authenticator' | 'emailCode'>): { authenticator: boolean; email: boolean } {
+  return { authenticator: options.authenticator === true, email: options.emailCode !== false };
+}
+
 export type StepUpPass = { token: string; expiresAt: number; userId: string };
 
 /** A pass is reused while it has more than 20 seconds left, for the same person. */

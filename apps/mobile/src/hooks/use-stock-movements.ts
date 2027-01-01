@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 const PAGE_SIZE = 30;
 
@@ -152,7 +153,7 @@ export function useCreateStockTransfer() {
       const res = await api.post(
         '/stock-transfers',
         { ...payload, idempotencyKey },
-        { headers: { 'x-idempotency-key': idempotencyKey } },
+        { headers: idempotencyHeaders(idempotencyKey) },
       );
       return toTransfer(unwrapData<Record<string, unknown>>(res.data));
     },
@@ -165,7 +166,8 @@ export function usePostStockTransfer() {
   return useMutation({
     mutationFn: async (id: string) =>
       toTransfer(unwrapData<Record<string, unknown>>((await api.post(`/stock-transfers/${id}/post`)).data)),
-    onSuccess: () => {
+    // Also after a failure: a lost answer does not mean nothing was posted.
+    onSettled: () => {
       // Posting moves stock between shops: product and dashboard figures change too.
       void qc.invalidateQueries({ queryKey: transferKeys.all });
       void qc.invalidateQueries({ queryKey: productKeys.all });
@@ -207,8 +209,8 @@ export type CreateDamagePayload = {
 export function useCreateDamagedStock() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateDamagePayload) =>
-      toDamage(unwrapData<Record<string, unknown>>((await api.post('/damaged-stock', payload)).data)),
+    mutationFn: async ({ key, body }: { key: string; body: CreateDamagePayload }) =>
+      toDamage(unwrapData<Record<string, unknown>>((await api.post('/damaged-stock', body, { headers: idempotencyHeaders(key) })).data)),
     onSuccess: () => qc.invalidateQueries({ queryKey: damageKeys.all }),
   });
 }
@@ -218,7 +220,8 @@ export function usePostDamagedStock() {
   return useMutation({
     mutationFn: async (id: string) =>
       toDamage(unwrapData<Record<string, unknown>>((await api.post(`/damaged-stock/${id}/post`)).data)),
-    onSuccess: () => {
+    // Also after a failure: a lost answer does not mean nothing was posted.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: damageKeys.all });
       void qc.invalidateQueries({ queryKey: productKeys.all });
       void qc.invalidateQueries({ queryKey: dashboardKeys.all });

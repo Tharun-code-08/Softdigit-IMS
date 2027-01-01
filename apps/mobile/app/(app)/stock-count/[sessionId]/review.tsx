@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { Alert, FlatList, KeyboardAvoidingView, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { AppModal } from '@/components/AppModal';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { ErrorState } from '@/components/ErrorState';
@@ -16,6 +17,7 @@ import {
 } from '@/hooks/use-stock-count';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
+import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { showToast } from '@/components/Toast';
 import { colors, spacing, typography } from '@/theme';
@@ -82,6 +84,19 @@ export default function StockCountReviewScreen() {
     }
   }
 
+  /** For what changes stock: a lost answer is not a refusal, so the count is read again. */
+  async function runPosting(action: () => Promise<unknown>, failure: string, success: string) {
+    try {
+      await action();
+      showToast(success);
+    } catch (err) {
+      const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
+      if (end === 'done') showToast(success);
+      else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
+      else Alert.alert(failure, getApiErrorMessage(err));
+    }
+  }
+
   /** Records the lines not counted as 0, after the person has agreed that is what they want. */
   function askSetRestToZero(uncounted: number) {
     if (!stocktake) return;
@@ -145,7 +160,7 @@ export default function StockCountReviewScreen() {
         {
           text: 'Approve and post',
           style: 'destructive',
-          onPress: () => void run(() => approve.mutateAsync({ id: stocktake.id, reasons: reasonsBody(items, reasons) }), 'Not approved', 'Approved and posted. Stock updated.'),
+          onPress: () => void runPosting(() => approve.mutateAsync({ id: stocktake.id, reasons: reasonsBody(items, reasons) }), 'Not approved', 'Approved and posted. Stock updated.'),
         },
       ],
     );
@@ -156,7 +171,7 @@ export default function StockCountReviewScreen() {
     if (!stocktake) return;
     confirmAlert('Post adjustments', 'This changes stock to the counted quantities and cannot be undone. Continue?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Post', style: 'destructive', onPress: () => void run(() => post.mutateAsync(stocktake.id), 'Not posted', 'Adjustments posted. Stock updated.') },
+      { text: 'Post', style: 'destructive', onPress: () => void runPosting(() => post.mutateAsync(stocktake.id), 'Not posted', 'Adjustments posted. Stock updated.') },
     ]);
   }
 
@@ -323,8 +338,8 @@ export default function StockCountReviewScreen() {
           </>
         )}
 
-        <Modal visible={dialog !== null} transparent animationType="fade" onRequestClose={() => setDialog(null)}>
-          <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.modalBackdrop}>
+        <AppModal visible={dialog !== null} transparent animationType="fade" onRequestClose={() => setDialog(null)}>
+          <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
             <View style={styles.modalCard}>
               <Subtitle>{dialog === 'reject' ? 'Send back for a recount' : 'Cancel this count'}</Subtitle>
               <Muted>
@@ -345,7 +360,7 @@ export default function StockCountReviewScreen() {
               </View>
             </View>
           </KeyboardAvoidingView>
-        </Modal>
+        </AppModal>
       </Screen>
     </PermissionGate>
   );

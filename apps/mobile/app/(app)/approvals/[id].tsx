@@ -1,13 +1,17 @@
-import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { Badge, Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import { Badge, Button, Card, EmptyState, Input, Muted, Screen, Subtitle, KeyboardAvoider } from '@/components/ui';
 import { RejectApprovalSheet } from '@/components/RejectApprovalSheet';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { NotOnThisPhone } from '@/components/Unavailable';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
-import { useAddApprovalComment, useApproval, useApprovalComments, useApproveApproval } from '@/hooks/use-approvals';
+import { sendApprovalComment, useApproval, useApprovalComments, useApproveApproval } from '@/hooks/use-approvals';
+import { useSaveOnce } from '@/hooks/use-save-once';
+import { UnknownSavePanel } from '@/components/UnknownSavePanel';
+import { approvalKeys } from '@/lib/query-keys';
 import { approvalLabel, approvalTitle, approveHint, commentProblem, documentRoute, isMoneyApproval, isOverdue, needsCountReview, pendingFor } from '@/lib/approval-rules';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate } from '@/lib/format';
@@ -23,11 +27,30 @@ export default function ApprovalScreen() {
   const approval = useApproval(id);
   const comments = useApprovalComments(id);
   const approve = useApproveApproval();
-  const addComment = useAddApprovalComment(id ?? '');
+  const qc = useQueryClient();
+  const commentSave = useSaveOnce<{ comment: string }, void>({
+    form: id ? `approval-comment:${id}` : null,
+    send: (body, key) => sendApprovalComment(id ?? '', body.comment, key),
+    onSaved: () => qc.invalidateQueries({ queryKey: approvalKeys.comments(id ?? '') }),
+    quiet: true,
+  });
   const moneyOff = usePhoneSwitchedOff('money-approvals');
   const [comment, setComment] = useState('');
   const [commentError, setCommentError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
+  // The page stays open after a comment is saved: clear the box and be ready for the next one.
+  const { phase: commentPhase, again: nextComment } = commentSave;
+  useEffect(() => {
+    if (commentPhase !== 'saved') return;
+    setComment('');
+    nextComment();
+  }, [commentPhase, nextComment]);
+  // A comment held from an earlier visit: the box holds what was sent, and keeps it when the key was used for another.
+  useEffect(() => {
+    if (commentSave.unknown) setComment(commentSave.unknown.body.comment);
+    // Once for each held save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commentSave.unknown?.firstSentAt]);
 
   if (approval.isPending) {
     return <Screen><View style={styles.loading}><ActivityIndicator color={colors.primary} /></View></Screen>;
@@ -68,17 +91,16 @@ export default function ApprovalScreen() {
   async function onComment() {
     const problem = commentProblem(comment);
     if (problem) return setCommentError(problem);
-    try {
-      await addComment.mutateAsync(comment.trim());
-      setComment('');
-    } catch (err) {
-      setCommentError(getApiErrorMessage(err, 'Comment not added. Try again.'));
-    }
+    await commentSave.submit({ comment: comment.trim() });
   }
+
+  // While it is not known whether a comment was added, the box shows what was sent.
+  const shownComment = commentSave.unknown ? commentSave.unknown.body.comment : comment;
+  const shownCommentError = commentError ?? commentSave.refusal?.message;
 
   return (
     <Screen>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
+      <KeyboardAvoider>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <View style={styles.badges}>
             <Badge label={approvalLabel(a.approvalType)} tone="primary" />
@@ -121,13 +143,25 @@ export default function ApprovalScreen() {
             )}
             <Input
               placeholder="Add a comment"
-              value={comment}
-              onChangeText={(v) => { setComment(v); if (commentError) setCommentError(null); }}
+              value={shownComment}
+              onChangeText={(v) => { setComment(v); setCommentError(null); commentSave.clearRefusal(); }}
+              editable={!commentSave.locked}
               multiline
               accessibilityLabel="Add a comment"
             />
-            {commentError ? <Text style={styles.error} accessibilityRole="alert">{commentError}</Text> : null}
-            <Button label="Add comment" variant="secondary" size="sm" loading={addComment.isPending} onPress={() => void onComment()} />
+            {shownCommentError ? <Text style={styles.error} accessibilityRole="alert">{shownCommentError}</Text> : null}
+            {commentSave.unknown ? (
+              <UnknownSavePanel
+                save={commentSave}
+                what="comment"
+                onStartOver={() => {
+                  setComment('');
+                  setCommentError(null);
+                }}
+              />
+            ) : (
+              <Button label="Add comment" variant="secondary" size="sm" loading={commentSave.busy} disabled={!commentSave.ready} onPress={() => void onComment()} />
+            )}
           </Card>
 
           {pending ? (
@@ -146,7 +180,7 @@ export default function ApprovalScreen() {
             </>
           ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
       <RejectApprovalSheet approval={rejecting ? a : null} onClose={() => setRejecting(false)} onRejected={() => router.back()} />
     </Screen>
   );

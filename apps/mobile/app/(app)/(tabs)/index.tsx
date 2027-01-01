@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { getWebOrigin } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { useDashboard } from '@/hooks/use-dashboard';
+import { useUnsentCount } from '@/hooks/use-queued-documents';
 import { useShops } from '@/hooks/use-shops';
 import { hasPermission } from '@/lib/permissions';
 import { AppBar } from '@/components/AppBar';
@@ -12,25 +13,13 @@ import { ListGroup } from '@/components/ListGroup';
 import { SelectSheet } from '@/components/SelectSheet';
 import { Badge, Button, IconCircle, ListRow, Screen, type Tone } from '@/components/ui';
 import { ErrorState } from '@/components/ErrorState';
+import { JobButtons } from '@/components/JobButtons';
+import { useLinkFilter } from '@/hooks/use-apps';
+import { INVENTORY_JOBS } from '@/lib/home-jobs';
 import { ColumnChart, DonutChart, HBarChart } from '@/components/charts';
 import { StatusBadge } from '@/components/StatusBadge';
 import { recentActivity } from '@/lib/activity';
-import { haptics } from '@/lib/haptics';
 import { colors, radius, spacing, typography } from '@/theme';
-
-type QuickAction = {
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  route: Href;
-  permission: string;
-};
-
-const QUICK_ACTIONS: QuickAction[] = [
-  { label: 'New issue', icon: 'exit-outline', route: '/goods-issues/new', permission: 'goods_issue:create' },
-  { label: 'Receive', icon: 'enter-outline', route: '/goods-receipts/new', permission: 'goods_receipt:create' },
-  { label: 'Stock count', icon: 'clipboard-outline', route: '/stock-count', permission: 'shop:read' },
-  { label: 'Transfer', icon: 'swap-horizontal-outline', route: '/stock-transfers/new', permission: 'stock_transfer:create' },
-];
 
 type Attention = { key: string; icon: keyof typeof Ionicons.glyphMap; tone: Tone; title: string; detail: string; badge: string; route: Href };
 
@@ -51,7 +40,9 @@ export default function HomeScreen() {
   const query = useDashboard(shopId);
   const canViewReports = hasPermission(user, 'report:view');
   const data = query.data;
-  const actions = QUICK_ACTIONS.filter((a) => hasPermission(user, a.permission));
+  const visibleLink = useLinkFilter();
+  const jobs = INVENTORY_JOBS.filter(visibleLink);
+  const unsent = useUnsentCount();
   const activity = useMemo(() => recentActivity(data, 5), [data]);
   const activeShops = (shops.data ?? []).filter((s) => s.isActive);
   const shopLabel = shopId ? activeShops.find((s) => s.id === shopId)?.shopName ?? 'Warehouse' : 'All warehouses';
@@ -104,24 +95,7 @@ export default function HomeScreen() {
 
   return (
     <Screen style={styles.screen}>
-      <AppBar
-        title={greeting()}
-        subtitle={
-          <Pressable
-            onPress={() => setPickerOpen(true)}
-            hitSlop={8}
-            style={styles.shopPicker}
-            accessibilityRole="button"
-            accessibilityLabel={`Showing ${shopLabel}. Change warehouse`}
-          >
-            <Ionicons name="storefront-outline" size={14} color={colors.muted} />
-            <Text style={styles.shopPickerText} numberOfLines={1}>
-              {shopLabel}
-            </Text>
-            <Ionicons name="chevron-down" size={14} color={colors.muted} />
-          </Pressable>
-        }
-      />
+      <AppBar title={greeting()} shopChoice={{ id: shopId, onPress: () => setPickerOpen(true) }} />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.onRefresh()} tintColor={colors.primary} />}
@@ -135,6 +109,19 @@ export default function HomeScreen() {
           <Ionicons name="search" size={18} color={colors.muted} />
           <Text style={styles.searchText}>Search products, customers, suppliers…</Text>
         </Pressable>
+
+        <JobButtons jobs={jobs} />
+
+        {unsent > 0 ? (
+          <ListGroup>
+            <ListRow
+              left={<IconCircle name="cloud-upload-outline" tone="warning" size={36} />}
+              title={`${plural(unsent, 'document')} not sent yet`}
+              subtitle="Kept on this phone. See Sync status."
+              onPress={() => router.push('/sync-status' as Href)}
+            />
+          </ListGroup>
+        ) : null}
 
         {canViewReports ? (
           query.isError && !data ? (
@@ -153,28 +140,6 @@ export default function HomeScreen() {
               <Kpi label="Goods received" value={String(receivedNow)} hint={trend(months.map((m) => m.receipts))} onPress={() => router.push('/goods-receipts' as Href)} />
             </View>
           )
-        ) : null}
-
-        {actions.length > 0 ? (
-          <View style={styles.actions}>
-            {actions.map((action) => (
-              <Pressable
-                key={action.label}
-                onPress={() => {
-                  haptics.tap();
-                  router.push(action.route);
-                }}
-                style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
-                accessibilityRole="button"
-                accessibilityLabel={action.label}
-              >
-                <Ionicons name={action.icon} size={22} color={colors.primaryText} />
-                <Text style={styles.actionLabel} numberOfLines={2}>
-                  {action.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
         ) : null}
 
         {data && data.totalProducts === 0 ? (
@@ -352,8 +317,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 const styles = StyleSheet.create({
   screen: { padding: 0 },
   content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
-  shopPicker: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2, alignSelf: 'flex-start', minHeight: 24 },
-  shopPickerText: { fontSize: typography.size.sm, color: colors.muted, fontWeight: '500', maxWidth: 200 },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -383,19 +346,6 @@ const styles = StyleSheet.create({
   kpiLabel: { fontSize: typography.size.sm, color: colors.muted, fontWeight: '500' },
   kpiValue: { fontSize: typography.size['3xl'], fontWeight: '700', color: colors.text, marginTop: spacing.xs },
   kpiHint: { fontSize: typography.size.xs, color: colors.muted, marginTop: 2 },
-  actions: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.lg },
-  action: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: spacing.md,
-    borderRadius: radius.lg,
-    backgroundColor: colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  actionPressed: { backgroundColor: colors.pressed },
-  actionLabel: { fontSize: typography.size.xs, fontWeight: '600', color: colors.text, textAlign: 'center', paddingHorizontal: 2 },
   allClear: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.base },
   allClearText: { flex: 1, fontSize: typography.size.base, color: colors.textSecondary },
   section: { marginBottom: spacing.lg },

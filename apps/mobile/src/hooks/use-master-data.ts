@@ -66,7 +66,7 @@ export type Invoice = {
   /** GST invoice type (REGULAR, EXPORT_WITH_TAX, …); an export's e-way bill needs the port of export. */
   invoiceType?: string | null;
   salesOrder?: { id: string; soNumber?: string } | null;
-  payments?: Array<{ id: string; amount: number; paymentDate?: string; method?: string | null; reference?: string | null }>;
+  payments?: Array<{ id: string; amount: number; method?: string | null; reference?: string | null }>;
   /** Detail only (mobile 2.4): the lines as saved, and credit notes against the invoice. */
   items?: Array<{ lineNo: number; productId: string | null; description: string; quantity: number; uom: string; unitPrice: number; gstRate: number; lineValue: number }>;
   creditNotes?: Array<{ id: string; creditNumber: string; creditDate: string; amount: number; status: string }>;
@@ -191,7 +191,6 @@ function toInvoice(r: Record<string, unknown>): Invoice {
       ? (r.payments as Record<string, unknown>[]).map((p) => ({
           id: String(p.id ?? ''),
           amount: num(p.amount),
-          paymentDate: (p.paymentDate as string) ?? undefined,
           method: (p.method as string) ?? null,
           reference: (p.reference as string) ?? null,
         }))

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { Button, Card, Input, Muted, Screen, Subtitle, colors } from '@/components/ui';
+import { Button, Card, Input, Muted, Screen, Subtitle, colors, KeyboardAvoider } from '@/components/ui';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { changePassword } from '@/lib/session';
 import { newPasswordProblem, PASSWORD_HELP } from '@/lib/auth/invite-rules';
@@ -50,7 +50,7 @@ export default function PasswordScreen() {
 
   return (
     <Screen>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoider>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Subtitle>Change password</Subtitle>
           <Card style={styles.card}>
@@ -62,13 +62,18 @@ export default function PasswordScreen() {
             <Button label="Change password" size="lg" loading={busy} onPress={submit} />
           </Card>
 
-          <Subtitle>No password yet?</Subtitle>
-          <Card style={styles.card}>
-            <Muted>If you made your account with Google or your number, set a password with a code sent to {email || 'your email'}.</Muted>
-            <Button label="Set a password by email" variant="secondary" onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email } } as never)} />
-          </Card>
+          {/* The code goes by email: an account made with a number has none to send it to. */}
+          {email ? (
+            <>
+              <Subtitle>No password yet?</Subtitle>
+              <Card style={styles.card}>
+                <Muted>If you made your account with Google or your number, set a password with a code sent to {email}.</Muted>
+                <Button label="Set a password by email" variant="secondary" onPress={() => router.push({ pathname: '/(auth)/forgot-password', params: { email } } as never)} />
+              </Card>
+            </>
+          ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

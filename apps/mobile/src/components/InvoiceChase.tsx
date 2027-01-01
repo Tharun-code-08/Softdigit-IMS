@@ -1,14 +1,18 @@
-import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { KeyboardAvoidingView, StyleSheet, Text, View } from 'react-native';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { AppModal } from '@/components/AppModal';
+import { SaveFooter } from '@/components/SaveFooter';
 import { Button, Input, Muted, Subtitle } from '@/components/ui';
 import { PdfDownloadButton } from '@/components/PdfDownloadButton';
 import { showToast } from '@/components/Toast';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { useSaveOnce } from '@/hooks/use-save-once';
 import { canAskForPayment, canEmailInvoice, chaseAccess, invoicePdfUrl, requestBody, requestProblem, type RequestForm } from '@/lib/invoice-chase';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { isOnline } from '@/lib/network';
+import { idempotencyHeaders } from '@/lib/save-once';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing } from '@/theme';
@@ -43,7 +47,7 @@ export function InvoiceChase({ invoice, balance }: { invoice: { id: string; invo
           onPress={() =>
             email.mutate(undefined, {
               onSuccess: () => showToast('Invoice emailed to the customer'),
-              onError: (err) => showToast(getApiErrorMessage(err, 'The invoice was not emailed.')),
+              onError: (err) => showToast(getApiErrorMessage(err, 'The invoice was not emailed.'), 'error'),
             })
           }
         />
@@ -55,50 +59,71 @@ export function InvoiceChase({ invoice, balance }: { invoice: { id: string; invo
   );
 }
 
+const EMPTY_REQUEST: RequestForm = { amount: '', recipient: '', message: '' };
+
 function AskForPaymentSheet({ open, invoiceId, invoiceNumber, balance, onClose }: { open: boolean; invoiceId: string; invoiceNumber: string; balance: number; onClose: () => void }) {
-  const [form, setForm] = useState<RequestForm>({ amount: '', recipient: '', message: '' });
-  const [error, setError] = useState<string | null>(null);
-  const send = useMutation({
-    mutationFn: async () => {
-      if (!isOnline()) throw new Error(OFFLINE);
-      await api.post('/accounting/payment-requests', requestBody(invoiceId, form));
+  const [form, setForm] = useState<RequestForm>(EMPTY_REQUEST);
+  const [problem, setProblem] = useState<string | null>(null);
+  // Asked once: a repeat of the key does not mail the customer twice.
+  const save = useSaveOnce<Record<string, unknown>, unknown>({
+    form: `payment-request:${invoiceId}`,
+    quiet: true,
+    send: (body, key) => api.post('/accounting/payment-requests', body, { headers: idempotencyHeaders(key) }),
+    onSaved: () => {
+      showToast('Payment request emailed');
+      setForm(EMPTY_REQUEST);
+      onClose();
     },
   });
+
+  // The invoice stays open: the next request is a new one.
+  useEffect(() => {
+    if (save.phase === 'saved') save.again();
+  }, [save.phase, save.again]);
+
+  // A request from an earlier visit that got no answer: the form shows what was sent.
+  useEffect(() => {
+    if (!save.unknown) return;
+    const sent = save.unknown.body;
+    setForm({ amount: sent.amount === undefined ? '' : String(sent.amount), recipient: String(sent.recipient ?? ''), message: String(sent.message ?? '') });
+  }, [save.unknown]);
+
   const set = (patch: Partial<RequestForm>) => {
     setForm((f) => ({ ...f, ...patch }));
-    if (error) setError(null);
+    setProblem(null);
+    save.clearRefusal();
   };
 
   function submit() {
-    const problem = requestProblem(form, balance);
-    if (problem) return setError(problem);
-    send.mutate(undefined, {
-      onSuccess: () => {
-        showToast('Payment request emailed');
-        setForm({ amount: '', recipient: '', message: '' });
-        onClose();
-      },
-      onError: (err) => setError(getApiErrorMessage(err, 'The request was not sent.')),
-    });
+    const found = requestProblem(form, balance);
+    if (found) return setProblem(found);
+    void save.submit(requestBody(invoiceId, form));
   }
 
   return (
-    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
+    <AppModal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
         <View style={styles.card}>
           <Subtitle>{`Ask for payment · ${invoiceNumber}`}</Subtitle>
           <Muted>The customer gets an email asking them to pay. Leave the amount empty for the full balance.</Muted>
-          <Input label="Amount" placeholder={balance.toFixed(2)} value={form.amount} onChangeText={(v) => set({ amount: v })} keyboardType="decimal-pad" />
-          <Input label="Email" placeholder="The customer’s email" value={form.recipient} onChangeText={(v) => set({ recipient: v })} keyboardType="email-address" autoCapitalize="none" />
-          <Input label="Message" placeholder="Optional" value={form.message} onChangeText={(v) => set({ message: v })} multiline maxLength={1000} />
-          {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-          <View style={styles.row}>
-            <View style={styles.flex}><Button label="Cancel" variant="secondary" fullWidth onPress={onClose} /></View>
-            <View style={styles.flex}><Button label="Send" fullWidth loading={send.isPending} onPress={submit} /></View>
-          </View>
+          <Input label="Amount" placeholder={balance.toFixed(2)} value={form.amount} editable={!save.locked} onChangeText={(v) => set({ amount: v })} keyboardType="decimal-pad" />
+          <Input label="Email" placeholder="The customer’s email" value={form.recipient} editable={!save.locked} onChangeText={(v) => set({ recipient: v })} keyboardType="email-address" autoCapitalize="none" />
+          <Input label="Message" placeholder="Optional" value={form.message} editable={!save.locked} onChangeText={(v) => set({ message: v })} multiline maxLength={1000} />
+          {problem ? <Text style={styles.error} accessibilityRole="alert">{problem}</Text> : null}
+          <SaveFooter
+            save={save}
+            what="payment request"
+            label="Send"
+            onSave={submit}
+            onStartOver={() => {
+              setForm(EMPTY_REQUEST);
+              setProblem(null);
+            }}
+          />
+          <Button label={save.unknown ? 'Close' : 'Cancel'} variant="secondary" onPress={onClose} />
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </AppModal>
   );
 }
 
@@ -106,7 +131,5 @@ const styles = StyleSheet.create({
   actions: { gap: spacing.sm },
   backdrop: { flex: 1, justifyContent: 'center', padding: spacing.lg, backgroundColor: colors.overlay },
   card: { backgroundColor: colors.card, borderRadius: 12, padding: spacing.lg, gap: spacing.md },
-  row: { flexDirection: 'row', gap: spacing.sm },
-  flex: { flex: 1 },
   error: { color: colors.dangerSolid, fontSize: 14 },
 });

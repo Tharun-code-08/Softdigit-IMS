@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tansta
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { productKeys, dashboardKeys } from '@/lib/query-keys';
-import { createWarehouseIntent } from '@/lib/warehouse-queue';
+import { createWarehouseIntent, type IntentOptions } from '@/lib/warehouse-queue';
+import { documentOf } from '@/lib/offline-queue';
+import type { GoodsIssueBody } from '@/lib/goods-issue-form';
 
 export type GoodsIssueStatus = 'DRAFT' | 'POSTED';
 
@@ -30,18 +32,6 @@ export type GoodsIssueFilters = {
   shopId?: string;
   status?: GoodsIssueStatus;
   take?: number;
-};
-
-export type CreateGoodsIssuePayload = {
-  giDate: string;
-  shopId: string;
-  issueType: string;
-  /** The reason for an issue of type Others. */
-  otherReason?: string;
-  /** Older field kept for drafts queued by earlier versions. */
-  issueReason?: string;
-  remarks?: string;
-  items: Array<{ productId: string; quantity: number; uom: string; serialNumbers?: string[] }>;
 };
 
 export const giKeys = {
@@ -107,14 +97,13 @@ export function useGoodsIssue(id: string) {
   });
 }
 
+/** Saves an issue through the phone's queue, and posts it when asked (see lib/warehouse-queue). */
 export function useCreateGoodsIssue() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      idempotencyKey,
-      ...payload
-    }: CreateGoodsIssuePayload & { idempotencyKey?: string }) => {
-      return unwrapData<GoodsIssue>(await createWarehouseIntent('/goods-issues', payload, idempotencyKey));
+    mutationFn: async ({ idempotencyKey, post, form, replaces, ...payload }: GoodsIssueBody & IntentOptions & { idempotencyKey?: string }) => {
+      const saved = await createWarehouseIntent('/goods-issues', payload, idempotencyKey, { post, form, replaces });
+      return { ...saved, documentNumber: documentOf(saved.answer).number };
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: giKeys.lists() });
@@ -130,7 +119,8 @@ export function usePostGoodsIssue() {
       const res = await api.post(`/goods-issues/${id}/post`);
       return unwrapData<GoodsIssue>(res.data);
     },
-    onSuccess: (_data, id) => {
+    // Also after a failure: a lost answer does not mean nothing was posted.
+    onSettled: (_data, _error, id) => {
       qc.invalidateQueries({ queryKey: giKeys.lists() });
       qc.invalidateQueries({ queryKey: giKeys.detail(id) });
       qc.invalidateQueries({ queryKey: productKeys.all });

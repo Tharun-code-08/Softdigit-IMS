@@ -1,20 +1,22 @@
-import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
+import { SaveFooter } from '@/components/SaveFooter';
 import { showToast } from '@/components/Toast';
-import { Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen } from '@/components/ui';
+import { Card, EmptyState, Input, Muted, Screen } from '@/components/ui';
 import { useDeliveryNote } from '@/hooks/use-delivery-notes';
-import { useCreateEwayBill } from '@/hooks/use-eway-bills';
+import { useCreateEwayBill, type EwayBill } from '@/hooks/use-eway-bills';
 import { useInvoice } from '@/hooks/use-master-data';
-import { getApiErrorMessage } from '@/lib/api-error';
-import { newDocumentKey, saveOutcome } from '@/lib/documents/save-outcome';
-import { emptyTransport, transportBody, type TransportForm } from '@/lib/eway-bill';
-import { isOnline } from '@/lib/network';
+import { useSaveOnce } from '@/hooks/use-save-once';
+import { emptyTransport, transportBody, type TransportBody, type TransportForm } from '@/lib/eway-bill';
 import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing, typography } from '@/theme';
+import { colors, typography } from '@/theme';
+
+type Body = { from: { invoiceId: string } | { deliveryNoteId: string }; body: TransportBody; shown: TransportForm };
 
 /**
  * A draft e-way bill from an invoice or a posted delivery note (mobile 3.4, V4): the server takes the goods, values
@@ -26,9 +28,26 @@ export default function NewEwayBillScreen() {
   const invoiceQuery = useInvoice(params.invoiceId ?? '');
   const noteQuery = useDeliveryNote(params.deliveryNoteId ?? '');
   const [form, setForm] = useState<TransportForm>(emptyTransport);
-  const [key] = useState(() => newDocumentKey('ewb'));
-  const [unconfirmed, setUnconfirmed] = useState(false);
   const create = useCreateEwayBill();
+  const queryClient = useQueryClient();
+  const source = params.invoiceId || params.deliveryNoteId;
+  const save = useSaveOnce<Body, EwayBill>({
+    form: source ? `eway-bill:${source}` : null,
+    send: ({ from, body }, key) => create.mutateAsync({ key, from, body }),
+    onSaved: (saved, screenOpen) => {
+      // Found by asking: the lists have not heard of it yet.
+      if (saved.via === 'check') void queryClient.invalidateQueries();
+      showToast(saved.via === 'send' ? `Draft e-way bill made from ${saved.result.documentNumber}` : 'Draft e-way bill made');
+      if (screenOpen()) router.replace(`/eway-bills/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+    },
+  });
+
+  // A save from an earlier visit that got no answer: the form shows what was sent.
+  useEffect(() => {
+    if (save.unknown) setForm(save.unknown.body.shown);
+    // Once for each held save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [save.unknown?.firstSentAt]);
 
   if (!hasPermission(user, 'shop:write') && !hasPermission(user, 'eway_bill:write')) {
     return (
@@ -46,56 +65,48 @@ export default function NewEwayBillScreen() {
   const note = params.deliveryNoteId ? noteQuery.data : undefined;
   const exported = invoice?.invoiceType === 'EXPORT_WITH_TAX' || invoice?.invoiceType === 'EXPORT_UNDER_LUT';
   const checked = transportBody(form);
-  const set = (patch: Partial<TransportForm>) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<TransportForm>) => {
+    save.clearRefusal();
+    setForm((f) => ({ ...f, ...patch }));
+  };
 
-  async function save() {
+  const onSave = () => {
     if (!checked.body) return;
-    if (!isOnline()) return void Alert.alert('You’re offline', 'E-way bills are made only while connected.');
     const from = invoice ? { invoiceId: invoice.id } : { deliveryNoteId: note!.id };
-    try {
-      const bill = await create.mutateAsync({ key, from, body: checked.body });
-      showToast(`Draft e-way bill made from ${bill.documentNumber}`);
-      router.replace(`/eway-bills/${bill.id}` as Href);
-    } catch (error) {
-      if (saveOutcome(error) === 'refused') Alert.alert('Not made', getApiErrorMessage(error));
-      else {
-        setUnconfirmed(true);
-        Alert.alert('Not confirmed', 'We couldn’t confirm the e-way bill was made. Tap Save again to check: it won’t be made twice.');
-      }
-    }
-  }
+    void save.submit({ from, body: checked.body, shown: form });
+  };
 
   return (
-    <Screen>
-      <KeyboardAvoider>
-        <ScrollView keyboardShouldPersistTaps="handled">
-          <Card>
-            <Text style={styles.strong}>{invoice ? `Invoice ${invoice.invoiceNumber}` : `Delivery ${note?.dnNumber}`}</Text>
-            <Muted>{(invoice ? invoice.customer?.customerName : note?.customer?.customerName) ?? ''}</Muted>
-            <Muted>The goods, values and addresses come from this document.</Muted>
-          </Card>
-          {exported ? (
-            <EmptyState icon="boat-outline" message="This is an export: its e-way bill goes to the port of export. Make it on the website, where the port is asked for." />
-          ) : (
-            <>
-              <Input label="Vehicle number" value={form.vehicleNumber} autoCapitalize="characters" placeholder="KA01AB1234" editable={!unconfirmed} onChangeText={(vehicleNumber) => set({ vehicleNumber })} />
-              <Input label="Distance (km)" value={form.distanceKm} keyboardType="number-pad" placeholder="1 to 4000" editable={!unconfirmed} onChangeText={(distanceKm) => set({ distanceKm })} />
-              <Input label="Transporter name (optional)" value={form.transporterName} editable={!unconfirmed} maxLength={100} onChangeText={(transporterName) => set({ transporterName })} />
-              <Input label="Transporter GSTIN (optional)" value={form.transporterGstin} autoCapitalize="characters" maxLength={15} editable={!unconfirmed} onChangeText={(transporterGstin) => set({ transporterGstin })} />
-              <Muted>The vehicle and distance can wait for the draft, but the GST portal needs both to generate the bill.</Muted>
-              <View style={styles.save}>
-                {checked.problem ? <Muted>{checked.problem}</Muted> : null}
-                <Button label={unconfirmed ? 'Save again' : 'Make the draft'} onPress={save} loading={create.isPending} disabled={!!checked.problem || create.isPending} />
-              </View>
-            </>
-          )}
-        </ScrollView>
-      </KeyboardAvoider>
+    <Screen
+      footer={
+        // An export has no draft to make here.
+        exported && !save.unknown ? null : (
+          <SaveFooter save={save} what="e-way bill" label="Make the draft" onSave={onSave} reason={checked.problem} onStartOver={() => setForm(emptyTransport)} />
+        )
+      }
+    >
+      <ScrollView keyboardShouldPersistTaps="handled">
+        <Card>
+          <Text style={styles.strong}>{invoice ? `Invoice ${invoice.invoiceNumber}` : `Delivery ${note?.dnNumber}`}</Text>
+          <Muted>{(invoice ? invoice.customer?.customerName : note?.customer?.customerName) ?? ''}</Muted>
+          <Muted>The goods, values and addresses come from this document.</Muted>
+        </Card>
+        {exported ? (
+          <EmptyState icon="boat-outline" message="This is an export: its e-way bill goes to the port of export. Make it on the website, where the port is asked for." />
+        ) : (
+          <>
+            <Input label="Vehicle number" value={form.vehicleNumber} autoCapitalize="characters" placeholder="KA01AB1234" editable={!save.locked} onChangeText={(vehicleNumber) => set({ vehicleNumber })} />
+            <Input label="Distance (km)" value={form.distanceKm} keyboardType="number-pad" placeholder="1 to 4000" editable={!save.locked} onChangeText={(distanceKm) => set({ distanceKm })} />
+            <Input label="Transporter name (optional)" value={form.transporterName} editable={!save.locked} maxLength={100} onChangeText={(transporterName) => set({ transporterName })} />
+            <Input label="Transporter GSTIN (optional)" value={form.transporterGstin} autoCapitalize="characters" maxLength={15} editable={!save.locked} onChangeText={(transporterGstin) => set({ transporterGstin })} />
+            <Muted>The vehicle and distance can wait for the draft, but the GST portal needs both to generate the bill.</Muted>
+          </>
+        )}
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   strong: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  save: { marginTop: spacing.lg, marginBottom: spacing.xl, gap: spacing.sm },
 });

@@ -52,6 +52,11 @@ export function billToPay(bill: { totalValue: number; paidValue: number; debited
   return Math.max(0, Math.round((bill.totalValue - bill.paidValue - bill.debitedValue - bill.tdsAmount) * 100) / 100);
 }
 
+/** Who the bill is from: a one-time seller by their own name, not the shared "One Time Supplier" record. */
+export function billSupplierName(bill: { supplier?: { supplierName: string } | null; purchaseOrder?: { oneTimeSupplierName?: string | null } | null }): string {
+  return bill.purchaseOrder?.oneTimeSupplierName?.trim() || bill.supplier?.supplierName || 'Supplier';
+}
+
 /**
  * The supplier's own prices on a bill from a goods receipt: only the lines where one was typed (the rest stay at
  * the receipt's rate), or the first problem.

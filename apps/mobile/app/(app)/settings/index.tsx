@@ -1,12 +1,15 @@
 import { humanizeCode } from '@/lib/format';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
 import { lockActive } from '@/lib/auth/app-lock-rules';
-import { logoutSession, switchWorkspace } from '@/lib/session';
+import { switchWorkspace } from '@/lib/session';
+import { waitingByCompany } from '@/lib/auth/workspace-rules';
+import { warehouseQueue } from '@/lib/warehouse-queue';
+import { requestSignOut } from '@/components/SignOutSheet';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { hasPermission } from '@/lib/permissions';
 import { Badge, Button, Card, IconCircle, ListRow, Muted, Screen, Subtitle } from '@/components/ui';
@@ -26,9 +29,20 @@ export default function SettingsScreen() {
   const canLock = useLockStore((s) => s.canLock);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const workspaces = user?.workspaces ?? [];
+  // Unsent documents stay with their workspace: each one says how many wait there.
+  const [waiting, setWaiting] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!user?.id) return;
+    void warehouseQueue
+      .list()
+      .then((rows) => setWaiting(waitingByCompany(rows, user.id)))
+      .catch(() => undefined);
+  }, [user?.id, user?.companyId]);
 
   function handleSwitch(companyId: string, companyName: string) {
-    confirmAlert('Switch workspace', `Open ${companyName}? You will see its products, stock and documents.`, [
+    const here = user?.companyId ? (waiting[user.companyId] ?? 0) : 0;
+    const left = here > 0 ? ` ${here} document${here === 1 ? '' : 's'} not sent yet ${here === 1 ? 'waits' : 'wait'} until you come back here.` : '';
+    confirmAlert('Switch workspace', `Open ${companyName}? You will see its products, stock and documents.${left}`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Switch',
@@ -36,7 +50,10 @@ export default function SettingsScreen() {
           setSwitchingTo(companyId);
           try {
             await switchWorkspace(companyId);
+            // Back to the start: pages opened before belong to the other workspace.
+            if (router.canDismiss()) router.dismissAll();
             router.replace('/' as Href);
+            showToast(`Now in ${companyName}`, 'info');
           } catch (err) {
             confirmAlert('Could not switch', getApiErrorMessage(err, 'Try again.'), [{ text: 'OK' }]);
           } finally {
@@ -48,17 +65,7 @@ export default function SettingsScreen() {
   }
 
   async function handleSignOut() {
-    confirmAlert('Sign out', 'Leave this session?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign out',
-        style: 'destructive',
-        onPress: async () => {
-          await logoutSession();
-          router.replace('/(auth)/sign-in');
-        },
-      },
-    ]);
+    if (await requestSignOut()) router.replace('/(auth)/sign-in');
   }
 
   return (
@@ -89,7 +96,7 @@ export default function SettingsScreen() {
                   key={w.companyId}
                   left={<IconCircle name="business-outline" tone={w.active ? 'primary' : 'default'} size={36} />}
                   title={w.companyName}
-                  subtitle={humanizeCode(w.role)}
+                  subtitle={[humanizeCode(w.role), waiting[w.companyId] ? `${waiting[w.companyId]} not sent yet` : null].filter(Boolean).join(' · ')}
                   right={w.active ? <Badge label="Current" tone="primary" /> : switchingTo === w.companyId ? <Badge label="Switching…" tone="default" /> : undefined}
                   onPress={w.active || switchingTo ? undefined : () => handleSwitch(w.companyId, w.companyName)}
                 />
@@ -159,7 +166,7 @@ export default function SettingsScreen() {
         </Card>
 
         <View style={styles.signOutWrap}>
-          <Button label="Sign out" variant="danger" onPress={handleSignOut} />
+          <Button label="Sign out" variant="danger" onPress={() => void handleSignOut()} />
         </View>
       </ScrollView>
     </Screen>

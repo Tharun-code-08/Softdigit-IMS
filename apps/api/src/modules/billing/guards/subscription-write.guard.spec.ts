@@ -9,7 +9,7 @@ function ctx(method: string, url: string, companyId: string | null = 'c1') {
 }
 
 describe('SubscriptionWriteGuard', () => {
-  const blocked = { writeBlockReason: jest.fn().mockResolvedValue('expired') };
+  const blocked = { writeBlockReason: jest.fn().mockResolvedValue('expired'), entitlements: jest.fn().mockResolvedValue({ plan: 'TRIAL' }) };
   const active = { writeBlockReason: jest.fn().mockResolvedValue(null) };
 
   it('lets reads through on an expired plan', async () => {
@@ -20,6 +20,12 @@ describe('SubscriptionWriteGuard', () => {
     await expect(
       new SubscriptionWriteGuard(blocked as never).canActivate(ctx('POST', '/api/v1/purchase-orders')),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('names the plan in the refusal', async () => {
+    await expect(new SubscriptionWriteGuard(blocked as never).canActivate(ctx('POST', '/api/v1/purchase-orders'))).rejects.toMatchObject({
+      response: { code: 'SUBSCRIPTION_READ_ONLY', message: 'expired', details: { plan: 'TRIAL' } },
+    });
   });
 
   it('keeps billing, auth and exports writable', async () => {

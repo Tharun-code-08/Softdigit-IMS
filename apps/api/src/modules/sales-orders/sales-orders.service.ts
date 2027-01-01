@@ -35,7 +35,7 @@ import { StockValuationService } from '../stock/stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
-import { tryGetIdempotentResult, trySetIdempotentResult } from '../../common/utils/idempotency';
+import { tryGetIdempotentResult, trySetIdempotentResult, assertSamePhoneRequest, requestFingerprint } from '../../common/utils/idempotency';
 import { shopToday } from '../../common/utils/tenant-today';
 import { CreateSalesOrderDto, CreateSalesOrderItemDto } from './dto/create-sales-order.dto';
 import { UpdateSalesOrderDto } from './dto/update-sales-order.dto';
@@ -348,6 +348,8 @@ export class SalesOrdersService {
   }
 
   async create(user: RequestUser, dto: CreateSalesOrderDto) {
+    // What was sent, before anything works on it: a repeat of the key is compared with this.
+    const fingerprint = requestFingerprint(dto);
     const shopId = dto.shopId ?? user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     assertShopScope(user, shopId);
@@ -384,11 +386,12 @@ export class SalesOrdersService {
       : undefined;
 
     return runSerializableTxWithRetry(this.prisma, async (tx) => {
-      const existing = await tryGetIdempotentResult<{ soId: string }>(
+      const existing = await tryGetIdempotentResult<{ soId: string; fingerprint?: string }>(
         tx,
         idempotencyCacheKey,
         idempotencyScope,
       );
+      assertSamePhoneRequest(existing, fingerprint);
       if (existing?.soId) {
         const prior = await tx.salesOrderHeader.findUnique({
           where: { id: existing.soId },
@@ -480,7 +483,7 @@ export class SalesOrdersService {
       await trySetIdempotentResult(
         tx,
         idempotencyCacheKey,
-        { soId: created.id },
+        { soId: created.id, fingerprint },
         user.id,
         idempotencyScope,
       );

@@ -1,17 +1,28 @@
 /**
- * Serial numbers on a stock line (mobile 3.4, V1): one per unit of a serial-numbered product, trimmed as the server
- * keeps them (case matters), never twice. Coming in (a receipt) they are new; going out they are serials in stock.
+ * Serial numbers on a stock line (mobile 3.4, V1): one per unit of a serial-numbered product, trimmed, never twice.
+ * As on the server, letter case does not tell two serials apart. Coming in (a receipt) they are new; going out they
+ * are serials in stock.
  */
 export function cleanSerial(value: string): string {
   return value.trim();
 }
 
+/** The most serials in stock the server lists at once: past that, the list may be incomplete. */
+const STOCK_LIST_LIMIT = 500;
+
+const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
+
 /** Adds a scanned or typed serial; the reason when it cannot be added. */
 export function addSerial(list: string[], value: string, max: number | null, inStock?: ReadonlySet<string>): { list: string[]; problem: string | null } {
-  const serial = cleanSerial(value);
+  let serial = cleanSerial(value);
   if (!serial) return { list, problem: null };
-  if (list.includes(serial)) return { list, problem: `${serial} is already on this line.` };
-  if (inStock && !inStock.has(serial)) return { list, problem: `${serial} is not in stock here.` };
+  if (list.some((s) => same(s, serial))) return { list, problem: `${serial} is already on this line.` };
+  if (inStock && !inStock.has(serial)) {
+    // Written as the stock has it. A list that may be cut short is left to the server.
+    const held = [...inStock].find((s) => same(s, serial));
+    if (held) serial = held;
+    else if (inStock.size < STOCK_LIST_LIMIT) return { list, problem: `${serial} is not in stock here.` };
+  }
   if (max !== null && list.length >= max) return { list, problem: `This line needs ${max} serial${max === 1 ? '' : 's'}; remove one first.` };
   return { list: [...list, serial], problem: null };
 }
@@ -27,7 +38,7 @@ export function serialProblem(label: string, quantity: string | number, serials:
   const needed = serialsNeeded(quantity);
   if (needed === null) return `${label}: a serial-numbered product is counted in whole units.`;
   if (serials.length !== needed) return `${label}: scan ${needed} serial${needed === 1 ? '' : 's'} (${serials.length} so far).`;
-  if (new Set(serials).size !== serials.length) return `${label}: a serial is listed twice.`;
+  if (new Set(serials.map((s) => s.toUpperCase())).size !== serials.length) return `${label}: a serial is listed twice.`;
   return null;
 }
 

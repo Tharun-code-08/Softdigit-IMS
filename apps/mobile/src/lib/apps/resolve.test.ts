@@ -21,6 +21,13 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect(linkVisible(link({ phoneSwitch: 'pos' }), ctx())).toBe(true);
   });
 
+  it('has no till for a guest house, which sells from its canteen menu', () => {
+    const pos = link({ id: 'pos' });
+    expect(linkVisible(pos, ctx({ config: { businessTemplate: 'guest-house' } }))).toBe(false);
+    expect(linkVisible(pos, ctx({ config: { businessTemplate: null } }))).toBe(true);
+    expect(linkVisible(link({ id: 'customers' }), ctx({ config: { businessTemplate: 'guest-house' } }))).toBe(true);
+  });
+
   it('offers the phone apps the server allows, in order, never Compliance or Admin', () => {
     expect(usableApps({ apps: [{ id: 'admin', usable: true }, { id: 'accounting', usable: true }, { id: 'inventory', usable: true }, { id: 'compliance', usable: true }] })).toEqual(['inventory', 'accounting']);
     expect(usableApps({ apps: [{ id: 'inventory', usable: false }, { id: 'accounting', usable: true }] })).toEqual(['accounting']);

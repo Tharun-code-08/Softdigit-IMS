@@ -1,5 +1,6 @@
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { poKeys, dashboardKeys, alertKeys } from '@/lib/query-keys';
 import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
@@ -16,7 +17,7 @@ export type PurchaseOrderItem = {
   orderQty: number;
   rate: number;
   lineValue: number;
-  product?: { id: string; productCode: string; description: string };
+  product?: { id: string; productCode: string; description: string; uom?: string };
 };
 
 export type ReceiptProgress = {
@@ -98,7 +99,8 @@ function normalizePOList(payload: unknown, filters: POFilters): POListResult {
       ? (envelope as any).items
       : [];
   const items = (rows as unknown[]).map(normalizePO);
-  const meta = (envelope as any)?.meta;
+  // Paging sits beside the rows, so it is read from the whole answer.
+  const meta = (payload as any)?.meta ?? (envelope as any)?.meta;
   const limit = Math.max(1, meta?.limit ?? filters.limit ?? PAGE_SIZE);
   const total = meta?.total ?? items.length;
   const page = meta?.page ?? filters.page ?? 1;
@@ -130,21 +132,15 @@ export function usePurchaseOrders(filters: POFilters = {}) {
   });
 }
 
-/** Page-numbered PO list that appends the next page on demand. */
-export function usePurchaseOrdersInfinite(filters: Omit<POFilters, 'page'> = {}) {
-  return useInfiniteQuery({
-    queryKey: [...poKeys.list(filters), 'infinite'],
-    initialPageParam: 1,
-    queryFn: async ({ pageParam }) => {
-      const params: Record<string, string | number> = { page: pageParam };
-      params.limit = filters.limit ?? PAGE_SIZE;
-      if (filters.search) params.search = filters.search;
-      if (filters.shopId) params.shop_id = filters.shopId;
-      if (filters.status) params.status = filters.status;
-      const res = await api.get('/purchase-orders', { params });
-      return normalizePOList(res.data, { ...filters, page: pageParam });
-    },
-    getNextPageParam: (last) => (last.meta.page < last.meta.totalPages ? last.meta.page + 1 : undefined),
+/** The purchase order list, page by page to the end. */
+export function usePurchaseOrderList(filters: Omit<POFilters, 'page'> = {}) {
+  return usePagedList({
+    queryKey: [...poKeys.list(filters), 'pages'],
+    path: '/purchase-orders',
+    params: { search: filters.search, shop_id: filters.shopId, status: filters.status },
+    pageSize: filters.limit ?? PAGE_SIZE,
+    map: normalizePO,
+    rowId: (po) => po.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
 }

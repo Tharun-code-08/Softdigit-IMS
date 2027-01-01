@@ -45,6 +45,7 @@ export class CreditNotesController {
 
   @RequireAnyPermission('shop:write', 'billing:write')
   @TrialDocumentCap('invoices')
+  @RequireStepUp()
   @Post()
   @ApiOperation({ summary: 'Make a credit note without a return (price adjustment, discount), with lines and GST (idempotent with a key)' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateCreditNoteDto, @Headers('x-idempotency-key') idempotencyKey?: string) {

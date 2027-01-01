@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { MODULE_REGISTRY, type ModuleKey } from '../../../common/config/module-registry';
 import { REQUIRES_MODULE_KEY } from '../../../common/config/requires-module.decorator';
 import { entitledTo } from '../../../common/plans/feature-grants';
-import { planNeededFor, TRIAL_DOCUMENT_CAPS, type PlanFeature, type TrialDocumentKind } from '../../../common/plans/plan-config';
+import { lowestPaidPlanWith, planNeededFor, TRIAL_DOCUMENT_CAPS, type PlanFeature, type TrialDocumentKind } from '../../../common/plans/plan-config';
 import type { RequestUser } from '../../../common/types/request-user';
 import { REQUIRES_PLAN_FEATURE_KEY, type PlanFeatureRequirement } from '../decorators/requires-plan-feature.decorator';
 import { TRIAL_DOCUMENT_CAP_KEY } from '../decorators/trial-document-cap.decorator';
@@ -82,7 +82,7 @@ export class PlanFeatureGuard implements CanActivate {
         code: 'PLAN_FEATURE_REQUIRED',
         message: `${label} requires ${planNeededFor(feature)}. Upgrade from Settings → Upgrade.`,
         // In details, which the exception filter passes to the client.
-        details: { feature, ...(key ? { module: key } : {}) },
+        details: { feature, ...(key ? { module: key } : {}), plan, requiredPlan: lowestPaidPlanWith(feature) },
       });
     }
     return true;

@@ -39,25 +39,25 @@ export default function ActiveDevicesScreen() {
 
   async function onRevokeDevice(device: RegisteredDevice) {
     if (device.isCurrent) {
-      Alert.alert('Cannot revoke', 'You cannot revoke the current device. Sign out instead.');
+      Alert.alert('This phone', 'To stop notifications on this phone, turn them off in Settings › Notifications.');
       return;
     }
 
     confirmAlert(
-      'Revoke device',
-      `Remove ${device.deviceName}? It stops receiving notifications for this account. To sign it out, use "Log out from all other devices".`,
+      'Stop notifications',
+      `${device.deviceName} stops getting notifications for this account. It stays signed in: to sign it out, use Settings › Security.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Revoke',
+          text: 'Stop',
           style: 'destructive',
           onPress: async () => {
             try {
               await revokeDevice(device.deviceId);
               await loadDevices();
-              showToast('Device signed out');
+              showToast('Notifications stopped for that phone');
             } catch {
-              Alert.alert('Not signed out', 'Could not sign out that device. Try again.');
+              Alert.alert('Not stopped', 'Could not stop notifications for that phone. Try again.');
             }
           },
         },
@@ -92,7 +92,7 @@ export default function ActiveDevicesScreen() {
     <Screen>
       <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
         <Muted style={{ marginBottom: spacing.lg }}>
-          Manage devices logged into your account
+          Phones that get notifications for your account. To sign a phone out, use Settings › Security.
         </Muted>
 
         {loading ? (
@@ -139,7 +139,7 @@ export default function ActiveDevicesScreen() {
                 <DetailField label="OS Version" value={device.osVersion} />
                 {!device.isCurrent && (
                   <Button
-                    label="Revoke"
+                    label="Stop notifications"
                     variant="secondary"
                     onPress={() => onRevokeDevice(device)}
                   />

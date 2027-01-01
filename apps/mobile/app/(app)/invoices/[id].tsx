@@ -5,7 +5,8 @@ import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { DetailField } from '@/components/DetailField';
 import { StatusBadge } from '@/components/StatusBadge';
-import { Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { Badge, Button, Card, ListRow, Muted, Screen, Subtitle, Title } from '@/components/ui';
+import { useInvoicePayments } from '@/hooks/use-invoice-payments';
 import { canMakeBills } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { invoiceBalance, useInvoice } from '@/hooks/use-master-data';
@@ -22,6 +23,8 @@ export default function InvoiceDetailScreen() {
   const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
   const query = useInvoice(id);
   const invoice = query.data;
+  const paymentsQuery = useInvoicePayments(id);
+  const payments = paymentsQuery.data ?? [];
   const user = useAuthStore((s) => s.user);
   // Mobile 2.4: credit on an issued invoice (the server refuses what it cannot credit, e.g. a foreign-currency one).
   const canCredit = canMakeBills(user) && !!invoice && invoice.status !== 'VOID' && invoice.status !== 'DRAFT';
@@ -44,7 +47,15 @@ export default function InvoiceDetailScreen() {
           <ErrorState message="Could not load this invoice." onRetry={() => query.refetch()} />
         ) : (
           <ScrollView
-            refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
+            refreshControl={
+              <RefreshControl
+                refreshing={query.isRefetching}
+                onRefresh={() => {
+                  void query.refetch();
+                  void paymentsQuery.refetch();
+                }}
+              />
+            }
           >
             <Title>{invoice.invoiceNumber}</Title>
             <StatusBadge status={invoice.status} />
@@ -108,7 +119,7 @@ export default function InvoiceDetailScreen() {
               <Button
                 label="Receive payment"
                 icon="cash-outline"
-                onPress={() => router.push(recordPaymentRoute('customer', { id: invoice.id, number: invoice.invoiceNumber, open: invoiceBalance(invoice).toFixed(2) }, invoice.customer?.customerName) as never)}
+                onPress={() => router.push(recordPaymentRoute('customer', invoice.id) as never)}
               />
             ) : null}
             <InvoiceChase invoice={invoice} balance={invoiceBalance(invoice)} />
@@ -132,10 +143,13 @@ export default function InvoiceDetailScreen() {
             ) : null}
 
             <Subtitle>Payments</Subtitle>
-            {invoice.payments && invoice.payments.length > 0 ? (
-              invoice.payments.map((payment) => (
+            {payments.length > 0 ? (
+              payments.map((payment) => (
                 <Card key={payment.id}>
-                  <DetailField label={formatDate(payment.paymentDate)} value={money(payment.amount)} />
+                  {payment.reversed ? <Badge label="REVERSED" tone="danger" /> : null}
+                  <View style={payment.reversed ? styles.reversed : undefined}>
+                    <DetailField label={formatDate(payment.date)} value={money(payment.amount)} />
+                  </View>
                   {payment.method || payment.reference ? (
                     <Muted>{[payment.method ? methodLabel(payment.method) : null, payment.reference].filter(Boolean).join(' · ')}</Muted>
                   ) : null}
@@ -143,7 +157,7 @@ export default function InvoiceDetailScreen() {
               ))
             ) : (
               <Card>
-                <Muted>No payments recorded.</Muted>
+                <Muted>{paymentsQuery.isError ? 'Could not load the payments. Pull down to try again.' : paymentsQuery.isLoading ? 'Loading…' : 'No payments recorded.'}</Muted>
               </Card>
             )}
 
@@ -163,6 +177,7 @@ export default function InvoiceDetailScreen() {
 }
 
 const styles = StyleSheet.create({
+  reversed: { opacity: 0.5 },
   line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: spacing.md, paddingVertical: spacing.sm },
   lineDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   lineText: { flex: 1, gap: 2 },

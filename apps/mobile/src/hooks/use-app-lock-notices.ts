@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { saveLockSettings } from '@/lib/auth/app-lock';
+import { lockShowing } from '@/lib/auth/app-lock-rules';
 import { useLockStore } from '@/store/lockStore';
 
 /**
@@ -9,7 +10,7 @@ import { useLockStore } from '@/store/lockStore';
  */
 export function useAppLockNotices() {
   const ready = useLockStore((s) => s.ready);
-  const locked = useLockStore((s) => s.locked);
+  const locked = useLockStore(lockShowing);
   const canLock = useLockStore((s) => s.canLock);
   const settings = useLockStore((s) => s.settings);
 

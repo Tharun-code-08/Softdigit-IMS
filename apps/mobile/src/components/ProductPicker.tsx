@@ -23,7 +23,8 @@ export function ProductPicker({
   const [search, setSearch] = useState('');
   const term = useDebounce(search, 350).trim();
   const query = useProducts({ shopId: shopId || undefined, isActive: true, search: term || undefined, limit: 15, page: 1 });
-  const items = term ? (query.data?.items ?? []) : [];
+  // A product that only groups sizes or colours is not stocked itself, so it is never offered.
+  const items = term ? (query.data?.items ?? []).filter((item) => !item.isTemplate) : [];
 
   return (
     <View>

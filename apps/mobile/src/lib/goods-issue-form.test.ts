@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildBatchRemark, buildGiRemarks, goodsIssueBody, goodsIssueProblem, issuedLines, linesFromSalesOrder, manualLine, type GiFormValues, type GiLineDraft } from './goods-issue-form';
+import { buildBatchRemark, buildGiRemarks, buildUsageReason, giFormFromPayload, goodsIssueBody, goodsIssueProblem, issuedLines, issueLineErrors, linesFromSalesOrder, manualLine, stockWarning, type GiFormValues, type GiLineDraft } from './goods-issue-form';
 
 const line = (over: Partial<GiLineDraft> = {}): GiLineDraft => ({ productId: 'p1', label: 'RICE1 — Basmati', soQty: 0, batch: '', issueQty: '2', uom: 'KG', ...over });
 const values = (over: Partial<GiFormValues> = {}): GiFormValues => ({
@@ -38,21 +38,36 @@ describe('the sales order fills the lines', () => {
 
 describe('what must be fixed before saving, in the web’s words', () => {
   it('needs a plant, a date that is not in the future, and a reason for Others', () => {
-    expect(goodsIssueProblem(values({ shopId: '' }), stock, '2026-12-18')).toBe('Select a plant before saving');
-    expect(goodsIssueProblem(values({ giDate: '2026-12-19' }), stock, '2026-12-18')).toBe('Issue date cannot be in the future');
-    expect(goodsIssueProblem(values({ giDate: '' }), stock, '2026-12-18')).toBe('Issue date cannot be in the future');
-    expect(goodsIssueProblem(values({ issueType: 'Others', otherReason: '  ' }), stock, '2026-12-18')).toBe('Enter the other reason for this issue');
-    expect(goodsIssueProblem(values({ issueType: 'Others', otherReason: 'Sample' }), stock, '2026-12-18')).toBeNull();
+    expect(goodsIssueProblem(values({ shopId: '' }), '2026-12-18')).toBe('Select a plant before saving');
+    expect(goodsIssueProblem(values({ giDate: '2026-12-19' }), '2026-12-18')).toBe('Issue date cannot be in the future');
+    expect(goodsIssueProblem(values({ giDate: '' }), '2026-12-18')).toBe('Issue date cannot be in the future');
+    expect(goodsIssueProblem(values({ issueType: 'Others', otherReason: '  ' }), '2026-12-18')).toBe('Enter the other reason for this issue');
+    expect(goodsIssueProblem(values({ issueType: 'Usage' }), '2026-12-18')).toBe('Enter the usage reason for this issue');
+    expect(goodsIssueProblem(values({ issueType: 'Others', otherReason: 'Sample' }), '2026-12-18')).toBeNull();
   });
 
-  it('needs a line with a quantity above 0 that the plant can cover', () => {
-    expect(goodsIssueProblem(values({ lines: [] }), stock, '2026-12-18')).toBe('Add at least one line with an issue quantity greater than zero');
-    expect(goodsIssueProblem(values({ lines: [line({ issueQty: '0' })] }), stock, '2026-12-18')).toMatch(/at least one line/);
-    expect(goodsIssueProblem(values({ lines: [line({ issueQty: '11' })] }), stock, '2026-12-18')).toMatch(/cannot exceed available stock at the selected plant \(RICE1: 10 available\)/);
-    expect(goodsIssueProblem(values({ lines: [line({ issueQty: '10' })] }), stock, '2026-12-18')).toBeNull();
-    // A product the plant holds none of can not be issued; one whose stock is not known here is left to the server.
-    expect(goodsIssueProblem(values({ lines: [line({ productId: 'p9' })] }), new Map([['p9', 0]]), '2026-12-18')).toMatch(/0 available/);
-    expect(goodsIssueProblem(values({ lines: [line({ productId: 'p9' })] }), stock, '2026-12-18')).toBeNull();
+  it('needs a line with a quantity above 0', () => {
+    expect(goodsIssueProblem(values({ lines: [] }), '2026-12-18')).toBe('Add at least one line with an issue quantity greater than zero');
+    expect(goodsIssueProblem(values({ lines: [line({ issueQty: '0' })] }), '2026-12-18')).toMatch(/at least one line/);
+  });
+
+  it('warns, without refusing, when the phone shows less stock than is issued', () => {
+    const over = values({ lines: [line({ issueQty: '11' })] });
+    expect(goodsIssueProblem(over, '2026-12-18')).toBeNull();
+    expect(stockWarning(over, stock)).toBe('This phone shows 10 of RICE1 here: less than you are issuing.');
+    expect(stockWarning(values({ lines: [line({ issueQty: '10' })] }), stock)).toBeNull();
+    // A product whose stock is not known here is left to the server.
+    expect(stockWarning(values({ lines: [line({ productId: 'p9' })] }), stock)).toBeNull();
+  });
+
+  it('puts the server’s field messages on the line that was sent', () => {
+    expect(issueLineErrors({ 'items.0.quantity': 'Too many', giDate: 'Late' }, [line({ productId: 'p0', issueQty: '0' }), line()])).toEqual({ p1: { quantity: 'Too many' } });
+  });
+
+  it('writes the usage reason and fills the form again from a queued request', () => {
+    expect(buildUsageReason(new Date(2027, 0, 5, 14, 7))).toBe('Usage of the stock on 05/01/2027 and 02:07 PM');
+    expect(goodsIssueBody(values({ issueType: 'Usage', otherReason: 'Used' }))).toMatchObject({ issueType: 'Usage', otherReason: 'Used' });
+    expect(giFormFromPayload({ shopId: 's1', giDate: '2027-01-01', issueType: 'Damage', items: [{ productId: 'p1', quantity: 2, uom: 'KG' }] })).toMatchObject({ issueType: 'Damage', lines: [{ productId: 'p1', issueQty: '2' }] });
   });
 
   it('leaves out lines with no quantity, as the web does', () => {

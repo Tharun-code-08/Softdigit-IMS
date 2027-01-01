@@ -7,6 +7,8 @@ import type { RequestUser } from '../../common/types/request-user';
 import { CreateDamagedStockDto } from './dto/create-damaged-stock.dto';
 import { UpdateDamagedStockDto } from './dto/update-damaged-stock.dto';
 import { DamagedStockService } from './damaged-stock.service';
+import { SaveKey } from '../../common/decorators/save-key.decorator';
+import { RequireStepUp } from '../../common/auth/step-up';
 
 @ApiTags('damaged-stock')
 @ApiBearerAuth()
@@ -27,8 +29,8 @@ export class DamagedStockController {
 
   @RequirePermission('damage:create')
   @Post()
-  create(@CurrentUser() user: RequestUser, @Body() dto: CreateDamagedStockDto) {
-    return this.service.create(user, dto);
+  create(@CurrentUser() user: RequestUser, @Body() dto: CreateDamagedStockDto, @SaveKey() idempotencyKey?: string) {
+    return this.service.create(user, dto, idempotencyKey);
   }
 
   @SkipEnvelope()
@@ -52,6 +54,7 @@ export class DamagedStockController {
   }
 
   @RequirePermission('damage:create')
+  @RequireStepUp()
   @Post(':id/post')
   post(@CurrentUser() user: RequestUser, @Param('id') id: string) {
     return this.service.post(user, id);

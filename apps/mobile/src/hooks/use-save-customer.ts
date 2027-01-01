@@ -2,18 +2,20 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { customerKeys } from '@/lib/query-keys';
+import { idempotencyHeaders } from '@/lib/save-once';
 
-/**
- * Adds or changes a customer (mobile 3.2, R4). A second customer with the same name in the shop is refused with
- * the existing one's id, so a retried add never makes a twin.
- */
-export function useSaveCustomer() {
+export type SavedCustomer = { id: string; customerName: string };
+
+/** A new customer; the key makes a retry return the one already added. */
+export async function postCustomer(body: Record<string, string | null>, key: string): Promise<SavedCustomer> {
+  return unwrapData<SavedCustomer>((await api.post('/customers', body, { headers: idempotencyHeaders(key) })).data);
+}
+
+/** Changes a customer. A second one with the same name in the shop is refused with the existing one's id. */
+export function useUpdateCustomer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, shopId, body }: { id?: string; shopId?: string; body: Record<string, string | null> }) =>
-      unwrapData<{ id: string; customerName: string }>(
-        (id ? await api.patch(`/customers/${id}`, body) : await api.post('/customers', { ...body, ...(shopId ? { shopId } : {}) })).data,
-      ),
+    mutationFn: async ({ id, body }: { id: string; body: Record<string, string | null> }) => unwrapData<SavedCustomer>((await api.patch(`/customers/${id}`, body)).data),
     onSuccess: () => void qc.invalidateQueries({ queryKey: customerKeys.all }),
   });
 }

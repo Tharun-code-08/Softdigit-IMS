@@ -3,6 +3,7 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { approvalKeys, dashboardKeys, productKeys } from '@/lib/query-keys';
 import { toStocktake, toStocktakeItem, type CountType, type LineReason, type Stocktake } from '@/lib/stock-count';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 /**
  * Stock counts use the API's stocktake workflow:
@@ -55,7 +56,8 @@ function useStocktakeMutation<TArgs, TResult = unknown>(run: (args: TArgs) => Pr
   const qc = useQueryClient();
   return useMutation({
     mutationFn: run,
-    onSuccess: () => {
+    // Also after a failure: a lost answer does not mean nothing happened.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: stockCountKeys.all });
       void qc.invalidateQueries({ queryKey: approvalKeys.all });
       if (touchesStock) {
@@ -66,10 +68,12 @@ function useStocktakeMutation<TArgs, TResult = unknown>(run: (args: TArgs) => Pr
   });
 }
 
+export type NewStocktake = CreateStocktakePayload & { counterId: string };
+
 export function useCreateStocktake() {
-  return useStocktakeMutation(async (payload: CreateStocktakePayload & { counterId: string }): Promise<Stocktake> => {
-    const { counterId, ...rest } = payload;
-    const res = await api.post('/stocktakes', { ...rest, assignedCounterIds: [counterId] });
+  return useStocktakeMutation(async ({ key, body }: { key: string; body: NewStocktake }): Promise<Stocktake> => {
+    const { counterId, ...rest } = body;
+    const res = await api.post('/stocktakes', { ...rest, assignedCounterIds: [counterId] }, { headers: idempotencyHeaders(key) });
     return toStocktake(unwrapData<Record<string, unknown>>(res.data));
   });
 }

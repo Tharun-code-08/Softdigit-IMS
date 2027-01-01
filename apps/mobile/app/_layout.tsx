@@ -3,7 +3,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { bootstrapSession } from '@/lib/session';
-import { asyncStoragePersister, queryClient } from '@/lib/query-client';
+import { asyncStoragePersister, OFFLINE_KEPT_MS, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
 // expo-router 56 has its own copy of the navigation theme (it no longer works with @react-navigation).
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
@@ -41,8 +41,9 @@ const navigationTheme: Theme = {
   },
 };
 
-// mobile-config is saved too, so module access is known when the app starts offline.
-const PERSISTED_KEYS = ['dashboard', 'products', 'alerts', 'shops', 'mobile-config'];
+// mobile-config is saved too, so module access is known when the app starts offline; storage locations, because a
+// goods receipt made offline needs one on every line.
+const PERSISTED_KEYS = ['dashboard', 'products', 'alerts', 'shops', 'storage-locations', 'mobile-config'];
 
 export default function RootLayout() {
   const [booting, setBooting] = useState(true);
@@ -75,6 +76,8 @@ export default function RootLayout() {
       client={queryClient}
       persistOptions={{
         persister: asyncStoragePersister,
+        // Without this the saved copy is thrown away after a day.
+        maxAge: OFFLINE_KEPT_MS,
         dehydrateOptions: {
           shouldDehydrateQuery: (query) => {
             const key = query.queryKey[0];

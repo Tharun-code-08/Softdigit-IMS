@@ -11,6 +11,7 @@ import { useGoodsReceipt, usePostGoodsReceipt } from '@/hooks/use-goods-receipts
 import { useAuthStore } from '@/store/authStore';
 import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { useSectionLinks } from '@/hooks/use-apps';
+import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
 import { Button, Card, ListRow, Muted, Screen, Title } from '@/components/ui';
@@ -43,7 +44,14 @@ export default function GoodsReceiptDetailScreen() {
             await postGr.mutateAsync(id);
             showToast('Goods receipt posted. Stock updated.');
           } catch (err) {
-            Alert.alert('Not posted', getApiErrorMessage(err));
+            const end = await settleAction(err, async () => (await query.refetch()).data?.status === 'POSTED');
+            if (end === 'done') showToast('Goods receipt posted. Stock updated.');
+            else if (end === 'unknown') Alert.alert('Not known yet', NOT_KNOWN_WORDS);
+            else {
+              const said = getApiErrorMessage(err);
+              // The phone cannot change a saved draft: a missing date is added on the website.
+              Alert.alert('Not posted', /expiry date is required/i.test(said) ? `${said}. Add the date to this draft on the website, then post it.` : said);
+            }
           }
         },
       },

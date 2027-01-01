@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
-import { Button, Muted, Screen, Title, colors } from '@/components/ui';
+import { Button, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { CodeInput } from '@/components/CodeInput';
 import { verifyPhoneEmailCode } from '@/lib/session';
@@ -57,8 +57,8 @@ export default function EmailCodeScreen() {
 
   return (
     <Screen style={{ justifyContent: 'center' }}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <AppLogo height={56} />
           </View>
@@ -94,7 +94,7 @@ export default function EmailCodeScreen() {
             <Text style={styles.muted}>Back to sign in</Text>
           </Pressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

@@ -13,6 +13,8 @@ export type MobileConfig = {
   regional?: { currency?: string | null };
   /** Sections of the phone app switched off for this build (see lib/phone-switches). */
   phoneOff?: string[];
+  /** The kind of business the company is set up as ("guest-house"). */
+  businessTemplate?: string | null;
 };
 export async function fetchMobileConfig(): Promise<MobileConfig> {
   return unwrapData<MobileConfig>((await api.get('/me/config')).data);

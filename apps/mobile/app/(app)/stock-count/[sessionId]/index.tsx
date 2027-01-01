@@ -8,7 +8,8 @@ import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { SearchBar } from '@/components/SearchBar';
 import { Badge, Button, Card, EmptyState, Input, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useCountItem, useCountSerials, useStartStocktake, useStocktake } from '@/hooks/use-stock-count';
-import { lookupBarcode } from '@/hooks/use-barcodes';
+import { scanForDocument } from '@/hooks/use-barcodes';
+import { addQuantity } from '@/lib/scan-add';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { parseQuantity } from '@/lib/quantity';
 import { hasPermission } from '@/lib/permissions';
@@ -141,13 +142,17 @@ export default function StockCountScreen() {
     scanTimer.current = setTimeout(() => setScanStatus(null), 2500);
   }
 
-  /** Each scan adds one to that product's count. */
+  /** Each scan adds one to that product's count, or the pieces in a scanned pack. */
   async function onScanned(code: string) {
     try {
-      const result = await lookupBarcode(code, stocktake?.shopId);
-      if (result.duplicate) return;
-      if (!result.found) {
+      const result = await scanForDocument(code, stocktake?.shopId);
+      if (result.kind === 'repeat') return;
+      if (result.kind === 'unknown') {
         flash(`Unknown barcode: ${code}`, 'error');
+        return;
+      }
+      if (result.kind === 'refused') {
+        flash(result.message, 'error');
         return;
       }
       const item = items.find((i) => i.productId === result.product.id);
@@ -159,8 +164,8 @@ export default function StockCountScreen() {
         flash(`${item.productCode} was not sent back for a recount`, 'error');
         return;
       }
-      const next = (item.counted ? item.countedQty : 0) + 1;
-      if (await save(item, next)) flash(`✓ ${item.productCode}: ${next}`, 'success');
+      const next = addQuantity(item.counted ? item.countedQty : 0, result.quantity);
+      if (await save(item, next)) flash(`✓ ${item.productCode}: ${next}${result.pack ? ` (${result.pack})` : ''}`, 'success');
     } catch (err) {
       flash(getApiErrorMessage(err, 'Could not look up the barcode.'), 'error');
     }

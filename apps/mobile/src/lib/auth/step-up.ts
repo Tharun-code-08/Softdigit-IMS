@@ -5,7 +5,10 @@ import { getDeviceId } from '@/lib/device-id';
 import { unwrapData } from '@/lib/envelope';
 import { createStepUpKey, forgetStepUpKey, hasStepUpKey, signWithStepUpKey } from '@/lib/auth/step-up-key';
 import { errorCode, passStillGood, stepUpMessage, type StepUpPass } from '@/lib/auth/step-up-rules';
+import { lockShowing } from '@/lib/auth/app-lock-rules';
+import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { useAuthStore } from '@/store/authStore';
+import { useLockStore } from '@/store/lockStore';
 
 /**
  * Step-up in the phone app (mobile roadmap P10). When the server answers a sensitive action with
@@ -16,6 +19,14 @@ import { useAuthStore } from '@/store/authStore';
  */
 let cached: StepUpPass | null = null;
 let inFlight: Promise<string | null> | null = null;
+
+// A pass is not kept past the sign-in it was given in, nor past a locking of the app.
+useAuthStore.subscribe((state) => {
+  if (cached && state.user?.id !== cached.userId) cached = null;
+});
+useLockStore.subscribe((state) => {
+  if (cached && lockShowing(state)) cached = null;
+});
 
 type Waiting = { resolve: (token: string | null) => void } | null;
 /** The "Confirm it's you" screen resolves the request it was opened for. */
@@ -56,6 +67,8 @@ export function obtainStepUpPass(): Promise<string | null> {
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
+      // Never two prompts at once: the app's own unlock goes first.
+      if (!(await whenUnlocked())) return null;
       const viaKey = await passWithKey(user.id);
       if (viaKey?.token) return keep(viaKey.token, viaKey.expiresAt, user.id);
       const token = await askForCode();

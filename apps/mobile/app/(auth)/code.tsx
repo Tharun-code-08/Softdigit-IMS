@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
-import { Button, Muted, Screen, Title, colors } from '@/components/ui';
+import { Button, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { CodeInput } from '@/components/CodeInput';
 import { startPhoneSignIn, verifyPhoneSignIn } from '@/lib/session';
@@ -89,8 +89,8 @@ export default function PhoneCodeScreen() {
 
   return (
     <Screen style={{ justifyContent: 'center' }}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView keyboardShouldPersistTaps="handled">
+      <KeyboardAvoider>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
             <AppLogo height={56} />
           </View>
@@ -126,7 +126,7 @@ export default function PhoneCodeScreen() {
             <Text style={styles.muted}>Use a different number or sign in another way</Text>
           </Pressable>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAvoider>
     </Screen>
   );
 }

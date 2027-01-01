@@ -17,7 +17,7 @@ export type TransferFormValues = {
   lines: TransferLineDraft[];
 };
 
-/** The first thing to fix before saving, in the web's words (and the stock check the phone adds); null when fine. */
+/** The first thing to fix before saving, in the web's words; null when fine. */
 export function transferProblem(values: TransferFormValues, today: string): string | null {
   if (!values.fromShopId || !values.toShopId) return 'Select from and to plants';
   if (values.fromShopId === values.toShopId) return 'From and to plants must differ';
@@ -25,9 +25,13 @@ export function transferProblem(values: TransferFormValues, today: string): stri
   const bad = values.lines.find((l) => !(parseQuantity(l.quantity) > 0));
   if (bad) return `${bad.label}: enter a quantity greater than 0.`;
   if (!values.transferDate || values.transferDate > today) return 'Transfer date cannot be in the future';
-  const over = values.lines.find((l) => parseQuantity(l.quantity) > l.available);
-  if (over) return `${over.label}: only ${over.available} ${over.uom} available to send.`;
   return null;
+}
+
+/** A warning, not a refusal: the phone's stock figure may be old, so the server decides. */
+export function transferWarning(values: TransferFormValues): string | null {
+  const over = values.lines.find((l) => parseQuantity(l.quantity) > l.available);
+  return over ? `${over.label}: this phone shows ${over.available} ${over.uom} to send.` : null;
 }
 
 /** Swapping from and to also swaps their storage locations, and clears the lines (they were chosen from the old source). */

@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { invoiceKeys } from '@/lib/query-keys';
-import { canRecord, paymentBody, paymentPath, type PaymentForm, type PaymentSide } from '@/lib/payment-form';
+import { canRecord, paymentPath, type PaymentSide } from '@/lib/payment-form';
+import { NotSentError } from '@/lib/errors';
+import { idempotencyHeaders } from '@/lib/save-once';
+import { supplierBillKeys } from '@/hooks/use-supplier-bills';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
@@ -23,33 +26,39 @@ export function usePaymentModes(side: PaymentSide) {
   });
 }
 
-export class OfflineError extends Error {
+export class OfflineError extends NotSentError {
   constructor() {
     super('You’re offline. Nothing was recorded. Try again when you’re connected.');
   }
 }
 
 /**
- * Records a payment (mobile 2.3). Online only. The idempotency key goes in the body and the header,
- * so a retry after a dropped answer returns the payment already recorded instead of a second one.
+ * Records a payment (mobile 2.3). Online only. The screen's save key goes in the header and the
+ * body, so sending the same one again returns the payment already recorded instead of a second one.
  * "Confirm it's you" is asked by the API client when the server requires it (A10/P10).
  */
-export function useRecordPayment(side: PaymentSide) {
+export async function postPayment(side: PaymentSide, body: Record<string, unknown>, key: string): Promise<Record<string, unknown>> {
+  if (!isOnline()) throw new OfflineError();
+  const res = await api.post(paymentPath(side), { ...body, idempotencyKey: key }, { headers: idempotencyHeaders(key) });
+  return unwrapData<Record<string, unknown>>(res.data);
+}
+
+/** A recorded payment, for one found by asking about its key. */
+export async function fetchPayment(side: PaymentSide, id: string): Promise<Record<string, unknown>> {
+  return unwrapData<Record<string, unknown>>((await api.get(`${paymentPath(side)}/${id}`)).data);
+}
+
+/** Everything that shows what is owed, after a payment. */
+export function useRefreshMoney() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ documentId, form }: { documentId: string; form: PaymentForm }) => {
-      if (!isOnline()) throw new OfflineError();
-      const res = await api.post(paymentPath(side), paymentBody(side, documentId, form), { headers: { 'x-idempotency-key': form.idempotencyKey } });
-      return unwrapData<Record<string, unknown>>(res.data);
-    },
-    onSuccess: () =>
-      Promise.all([
-        qc.invalidateQueries({ queryKey: invoiceKeys.all }),
-        qc.invalidateQueries({ queryKey: ['party-finance'] }),
-        qc.invalidateQueries({ queryKey: ['finance-overview'] }),
-        qc.invalidateQueries({ queryKey: ['statement'] }),
-      ]),
-  });
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: invoiceKeys.all }),
+      qc.invalidateQueries({ queryKey: supplierBillKeys.all }),
+      qc.invalidateQueries({ queryKey: ['party-finance'] }),
+      qc.invalidateQueries({ queryKey: ['finance-overview'] }),
+      qc.invalidateQueries({ queryKey: ['statement'] }),
+    ]);
 }
 
 /** Emails the customer their receipt with its PDF (the server's own email). */
@@ -69,7 +78,7 @@ export function useCanRecordPayment(side: PaymentSide): boolean {
   return canRecord(side, config.data?.modules, (p) => hasPermission(user, p));
 }
 
-/** Opens the payment screen for one invoice or bill. */
-export function recordPaymentRoute(side: PaymentSide, doc: { id: string; number: string; open: number | string }, party?: string) {
-  return { pathname: '/record-payment', params: { side, docId: doc.id, number: doc.number, party: party ?? '', balance: String(doc.open) } };
+/** Opens the payment screen for one invoice or bill. The screen reads the rest from the server. */
+export function recordPaymentRoute(side: PaymentSide, docId: string) {
+  return { pathname: '/record-payment', params: { side, docId } };
 }

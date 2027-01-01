@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
+import { idempotencyHeaders } from '@/lib/save-once';
 import { dashboardKeys, productKeys } from '@/lib/query-keys';
 
 export type ReturnCondition = 'SELLABLE' | 'DAMAGED';
@@ -99,11 +100,12 @@ export type CreateCustomerReturnPayload = {
   items: Array<{ productId: string; quantity: number; unitPrice: number; uom: string; condition: ReturnCondition; serialNumbers?: string[] }>;
 };
 
+/** Saves a draft return; the key makes a retry return the one it already made. */
 export function useCreateCustomerReturn() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: CreateCustomerReturnPayload) =>
-      toReturn(unwrapData<Record<string, unknown>>((await api.post('/returns/customer', payload)).data)),
+    mutationFn: async ({ key, payload }: { key: string; payload: CreateCustomerReturnPayload }) =>
+      toReturn(unwrapData<Record<string, unknown>>((await api.post('/returns/customer', payload, { headers: idempotencyHeaders(key) })).data)),
     onSuccess: (created) => {
       qc.setQueryData(customerReturnKeys.detail(created.id), created);
       void qc.invalidateQueries({ queryKey: customerReturnKeys.list() });
@@ -119,6 +121,9 @@ export function usePostCustomerReturn() {
     onSuccess: (posted) => {
       const previous = qc.getQueryData<CustomerReturn>(customerReturnKeys.detail(posted.id));
       qc.setQueryData(customerReturnKeys.detail(posted.id), { ...posted, items: posted.items ?? previous?.items });
+    },
+    // Also after a failure: a lost answer does not mean nothing was posted.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: customerReturnKeys.list() });
       // Sellable returns go back into stock.
       void qc.invalidateQueries({ queryKey: productKeys.all });

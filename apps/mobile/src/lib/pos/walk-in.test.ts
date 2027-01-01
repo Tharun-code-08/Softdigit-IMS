@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sellsToWalkIn, walkInProblem } from './walk-in';
+import { sellsToWalkIn, walkInFields, walkInProblem } from './walk-in';
 
 describe('sellsToWalkIn', () => {
   const walkInTill = { defaultCustomer: { customerCode: 'WALK-IN' } };
@@ -22,9 +22,10 @@ describe('sellsToWalkIn', () => {
 });
 
 describe('walkInProblem', () => {
-  it('asks for the name; the mobile number is optional', () => {
-    expect(walkInProblem('', '')).toMatch(/name/);
-    expect(walkInProblem('   ', '9876543210')).toMatch(/name/);
+  it('asks for neither the name nor the mobile number', () => {
+    expect(walkInProblem('', '')).toBeNull();
+    expect(walkInProblem('   ', '9876543210')).toBeNull();
+    expect(walkInProblem('x'.repeat(121), '')).toMatch(/too long/);
     expect(walkInProblem('Ravi', '')).toBeNull();
     expect(walkInProblem('Ravi', '+91 98765-43210')).toBeNull();
   });
@@ -33,5 +34,12 @@ describe('walkInProblem', () => {
     expect(walkInProblem('Ravi', '98765abc')).toMatch(/digits, spaces/);
     expect(walkInProblem('Ravi', '12345')).toMatch(/7 to 15/);
     expect(walkInProblem('Ravi', '1234567890123456')).toMatch(/7 to 15/);
+  });
+});
+
+describe('walkInFields', () => {
+  it('names a buyer who gave no name, and leaves an empty number out', () => {
+    expect(walkInFields('  ', '')).toEqual({ walkIn: true, walkInName: 'Cash customer' });
+    expect(walkInFields(' Ravi ', ' 9876543210 ')).toEqual({ walkIn: true, walkInName: 'Ravi', walkInPhone: '9876543210' });
   });
 });

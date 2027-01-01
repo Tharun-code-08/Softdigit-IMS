@@ -1,10 +1,12 @@
 import { PHONE_APPS, type PhoneAppId, type PhoneLink } from './manifest';
 import { isSwitchedOff } from '@/lib/phone-switches';
+import { isGuestHouse } from '@/lib/pos/till';
 
 /** What the resolver needs from `/me/config` (absent until it has loaded once). */
 export type AppsConfig = {
   modules?: Record<string, { usable: boolean } | undefined>;
   apps?: Array<{ id: string; usable: boolean }>;
+  businessTemplate?: string | null;
 } | null | undefined;
 
 export type LinkContext = {
@@ -17,9 +19,10 @@ export type LinkContext = {
 /**
  * Whether a link shows (mobile 2.1): its module is usable (a module the server reports as not
  * usable hides it; before the config has loaded the API still guards every page), it is not
- * switched off for phones and the person holds its permission.
+ * switched off for phones and the person holds its permission. A guest house has no till here.
  */
 export function linkVisible(link: PhoneLink, ctx: LinkContext): boolean {
+  if (link.id === 'pos' && isGuestHouse(ctx.config)) return false;
   const mod = link.module ? ctx.config?.modules?.[link.module] : undefined;
   if (mod && !mod.usable) return false;
   if (link.phoneSwitch && isSwitchedOff(ctx.phoneOff ?? [], link.phoneSwitch)) return false;

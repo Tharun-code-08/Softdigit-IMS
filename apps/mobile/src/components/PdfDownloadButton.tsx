@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert } from 'react-native';
 import { Button } from './ui';
 import { downloadAndSharePdf } from '@/lib/pdf-download';
+import { getApiErrorMessage } from '@/lib/api-error';
 
 export function PdfDownloadButton({
   url,
@@ -19,7 +20,7 @@ export function PdfDownloadButton({
     try {
       await downloadAndSharePdf(url, filename);
     } catch (err) {
-      Alert.alert('PDF Error', err instanceof Error ? err.message : 'Could not download PDF.');
+      Alert.alert('PDF not downloaded', getApiErrorMessage(err, 'Could not download the PDF.'));
     } finally {
       setLoading(false);
     }

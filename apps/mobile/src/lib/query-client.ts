@@ -1,13 +1,19 @@
 import { QueryClient } from '@tanstack/react-query';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { CACHE, QUERY_STALE_TIME } from '@/lib/constants';
+import { QUERY_STALE_TIME } from '@/lib/constants';
+
+/**
+ * How long the copy kept on the phone lasts, so that receiving still works after days with no signal. The same
+ * time is given to the persister (`maxAge`): a cached answer dropped from memory sooner would leave the copy too.
+ */
+export const OFFLINE_KEPT_MS = 7 * 24 * 60 * 60_000;
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: QUERY_STALE_TIME.lists,
-      gcTime: CACHE.GC_TIME,
+      gcTime: OFFLINE_KEPT_MS,
       retry: 1,
     },
   },

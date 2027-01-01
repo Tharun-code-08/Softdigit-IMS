@@ -5,6 +5,8 @@ import { Button, Muted, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { promptUnlock } from '@/lib/auth/app-lock';
 import { unlockMessage } from '@/lib/auth/app-lock-rules';
+import { readHeldWork } from '@/lib/auth/sign-out-data';
+import { heldWords, type HeldWork } from '@/lib/auth/sign-out-rules';
 import { logoutSession } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
@@ -13,6 +15,9 @@ import { spacing } from '@/theme';
 /** Covers the app until the person confirms it is them (fingerprint, face or phone PIN). */
 export function LockScreen() {
   const email = useAuthStore((s) => s.user?.email);
+  const userId = useAuthStore((s) => s.user?.id);
+  // Asked here on the screen, not in a sheet: what the person has not sent can only be kept from here.
+  const [leaving, setLeaving] = useState<HeldWork | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const prompted = useRef(false);
@@ -33,6 +38,13 @@ export function LockScreen() {
     void unlock();
   }, [unlock]);
 
+  const askSignOut = async () => {
+    setBusy(true);
+    const held = userId ? await readHeldWork(userId).catch(() => null) : null;
+    setBusy(false);
+    setLeaving(held ?? { unsent: 0, unconfirmed: 0 });
+  };
+
   const signOut = async () => {
     setBusy(true);
     await logoutSession();
@@ -52,7 +64,17 @@ export function LockScreen() {
             {message}
           </Text>
         ) : null}
-        <Button label="Sign out" variant="ghost" onPress={() => void signOut()} disabled={busy} />
+        {leaving ? (
+          <>
+            <Muted style={styles.center}>
+              {`Sign out? Drafts and downloaded files are removed from this phone.${heldWords(leaving) ? ` It has ${heldWords(leaving)}: kept for you.` : ''}`}
+            </Muted>
+            <Button label="Sign out" variant="danger" onPress={() => void signOut()} disabled={busy} />
+            <Button label="Cancel" variant="ghost" onPress={() => setLeaving(null)} disabled={busy} />
+          </>
+        ) : (
+          <Button label="Sign out" variant="ghost" onPress={() => void askSignOut()} disabled={busy} />
+        )}
       </View>
     </View>
   );

@@ -32,7 +32,16 @@ export default function AppLockScreen() {
     await saveLockSettings({ ...settings, enabled: next });
   };
 
-  const choose = (minutes: LockAfterMinutes) => void saveLockSettings({ ...settings, lockAfterMinutes: minutes });
+  const choose = async (minutes: LockAfterMinutes) => {
+    if (minutes === settings.lockAfterMinutes) return;
+    setMessage(null);
+    const result = await promptUnlock('Confirm it is you to change when the app locks');
+    if (!result.success) {
+      setMessage(unlockMessage(result));
+      return;
+    }
+    await saveLockSettings({ ...useLockStore.getState().settings, lockAfterMinutes: minutes });
+  };
 
   return (
     <Screen>
@@ -63,7 +72,7 @@ export default function AppLockScreen() {
                   key={minutes}
                   title={`${minutes} minute${minutes === 1 ? '' : 's'} away`}
                   right={settings.lockAfterMinutes === minutes ? <Badge label="Selected" tone="primary" /> : undefined}
-                  onPress={() => choose(minutes)}
+                  onPress={() => void choose(minutes)}
                 />
               ))}
             </View>

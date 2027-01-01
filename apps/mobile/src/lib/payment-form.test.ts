@@ -1,18 +1,39 @@
 import { describe, expect, it } from 'vitest';
-import { canRecord, emptyForm, isPayable, isUntouched, parseAmount, paymentBody, paymentNumber, paymentPath, paymentPdfUrl, paymentProblem } from './payment-form';
+import { accountText, canRecord, effectiveMethod, emptyForm, formFromBody, isPayable, isUntouched, parseAmount, paymentBody, paymentFieldProblems, paymentNumber, paymentPath, paymentPdfUrl, paymentProblem, paymentProblems } from './payment-form';
 
 const TODAY = '2026-11-30';
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
-const form = (extra: Partial<ReturnType<typeof emptyForm>> = {}) => ({ ...emptyForm(TODAY, 'm-key-1', 10000), ...extra });
+const form = (extra: Partial<ReturnType<typeof emptyForm>> = {}) => ({ ...emptyForm(TODAY, 10000), method: 'Cash', ...extra });
 
 describe('Recording a payment on the phone (mobile 2.3)', () => {
-  it('starts with the open balance and today, and one key', () => {
-    expect(emptyForm(TODAY, 'k', 10000)).toEqual({ amount: '10000.00', date: TODAY, method: '', reference: '', remarks: '', idempotencyKey: 'k' });
-    expect(emptyForm(TODAY, 'k').amount).toBe('');
+  it('starts with the open balance and today', () => {
+    expect(emptyForm(TODAY, 10000)).toEqual({ amount: '10000.00', date: TODAY, method: '', reference: '', remarks: '' });
+    expect(emptyForm(TODAY).amount).toBe('');
+  });
+
+  it('asks how it was paid, and marks each wrong field', () => {
+    expect(paymentProblems(emptyForm(TODAY, 10000), 10000, TODAY)).toEqual({ method: 'Choose how it was paid.' });
+    expect(Object.keys(paymentProblems(form({ amount: '', date: '', method: ' ' }), 10000, TODAY))).toEqual(['amount', 'date', 'method']);
+    expect(paymentFieldProblems({ paymentDate: 'Too old', method: 'Required', invoiceId: 'Unknown' })).toEqual({ date: 'Too old', method: 'Required' });
+  });
+
+  it('saves with cash until another method is chosen', () => {
+    const modes = [{ name: 'HDFC', type: 'BANK', account: { code: '1100', name: 'HDFC Bank' } }, { name: 'Till cash', type: 'CASH', account: { code: '1000', name: 'Cash' } }];
+    expect(effectiveMethod('', [])).toBe('Cash');
+    expect(effectiveMethod('', modes)).toBe('Till cash');
+    expect(effectiveMethod('HDFC', modes)).toBe('HDFC');
+    expect(effectiveMethod('', [modes[0]])).toBe('');
+    expect(accountText('HDFC', modes)).toBe('Account: 1100 HDFC Bank');
+    expect(accountText('Cheque', modes)).toBeNull();
+  });
+
+  it('shows again exactly what was sent', () => {
+    const sent = form({ amount: '4000', method: 'UPI', reference: 'UTR1' });
+    expect(formFromBody(paymentBody('supplier', ID, sent))).toEqual({ ...sent, amount: '4000.00' });
   });
 
   it('keeps no draft until something is typed', () => {
-    const start = form();
+    const start = emptyForm(TODAY, 10000);
     expect(isUntouched(start, start)).toBe(true);
     expect(isUntouched({ ...start, reference: 'UTR123' }, start)).toBe(false);
     expect(isUntouched({ ...start, amount: '5000' }, start)).toBe(false);
@@ -37,10 +58,10 @@ describe('Recording a payment on the phone (mobile 2.3)', () => {
     expect(paymentProblem(form({ reference: 'x'.repeat(101) }), 10000, TODAY)).toMatch(/100/);
   });
 
-  it('sends what each server route takes, with the key', () => {
+  it('sends what each server route takes', () => {
     const f = form({ amount: '4000', method: 'UPI', reference: ' UTR123 ' });
-    expect(paymentBody('customer', ID, f)).toEqual({ invoiceId: ID, receiptDate: TODAY, amount: 4000, method: 'UPI', reference: 'UTR123', remarks: undefined, idempotencyKey: 'm-key-1' });
-    expect(paymentBody('supplier', ID, f)).toMatchObject({ supplierBillId: ID, paymentDate: TODAY, amount: 4000, idempotencyKey: 'm-key-1' });
+    expect(paymentBody('customer', ID, f)).toEqual({ invoiceId: ID, receiptDate: TODAY, amount: 4000, method: 'UPI', reference: 'UTR123', remarks: undefined });
+    expect(paymentBody('supplier', ID, f)).toMatchObject({ supplierBillId: ID, paymentDate: TODAY, amount: 4000 });
     expect(paymentPath('customer')).toBe('/payments');
     expect(paymentPath('supplier')).toBe('/supplier-payments');
   });

@@ -42,7 +42,7 @@ export default function ChooseWorkspaceScreen() {
         return;
       }
       if (next.action === 'switch') {
-        // Unsent documents on this phone, or the server refused: stay where the server opened.
+        // Offline, or the server refused: stay where the server opened.
         await switchWorkspace(next.companyId).catch(() => undefined);
       } else {
         await setPhoneWorkspace(user.id, next.remember);

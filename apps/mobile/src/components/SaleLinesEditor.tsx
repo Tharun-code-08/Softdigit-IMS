@@ -21,6 +21,7 @@ export function SaleLinesEditor({
   freeLines = true,
   discounts = true,
   priceKind = 'selling',
+  rates,
 }: {
   lines: SaleLineDraft[];
   onChange: (lines: SaleLineDraft[]) => void;
@@ -37,6 +38,8 @@ export function SaleLinesEditor({
   discounts?: boolean;
   /** Which price fills a new product line: selling (sales) or purchase (a purchase order). */
   priceKind?: 'selling' | 'purchase';
+  /** The server's price for lines with none typed, by line key (orders and quotes with price lists). */
+  rates?: Record<string, number>;
 }) {
   const update = (key: string, patch: Partial<SaleLineDraft>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -66,7 +69,7 @@ export function SaleLinesEditor({
                 keyboardType="decimal-pad"
                 value={line.unitPrice}
                 editable={editable}
-                placeholder={line.productId ? (line.defaultPrice ?? 'Usual price') : ''}
+                placeholder={line.productId ? (rates?.[line.key] !== undefined ? String(rates[line.key]) : (line.defaultPrice ?? 'Usual price')) : ''}
                 onChangeText={(unitPrice) => update(line.key, { unitPrice })}
                 accessibilityLabel={`Price for ${line.label || 'line'}`}
               />
