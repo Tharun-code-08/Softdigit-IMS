@@ -16,7 +16,6 @@ import { money } from '@/features/crm/deals/DealList';
 import { DEAL_ROLE, DealPeople } from '@/features/crm/deals/DealPeople';
 import { DealQuotations } from '@/features/crm/deals/DealQuotations';
 import { TasksCard } from '@/features/crm/tasks/Tasks';
-import { useStaff } from '@/features/crm/tasks/hooks';
 import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
 import type { DealDetail, DealEvent, Setup } from '@/features/crm/types';
@@ -49,7 +48,6 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
   const move = useStageMove(setup);
   const navigate = useNavigate();
   const [changing, setChanging] = useState(false);
-  const staff = useStaff(deal.shop.id, setup?.document.features.comments === true);
   const who = deal.contact.organisation ?? deal.contact.name;
   const reason = setup?.document.lostReasons.find((one) => one.key === deal.lostReason)?.name ?? deal.lostReason;
   const nameOf = (key: string | null) => stagesOf(setup, deal.pipelineKey).find((one) => one.key === key)?.name ?? key ?? '';
@@ -115,7 +113,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
         </div>
         <div className="min-w-0 space-y-4">
           <DealPeople deal={deal} mayWrite={access.write} />
-          {setup?.document.features.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/deals" recordId={deal.id} people={staff.data} /></Card> : null}
+          {setup?.document.features.comments ? <Card className="min-w-0 p-4"><CommentsPanel kind="crm/deals" recordId={deal.id} /></Card> : null}
           <Panel title="What happened">
             <ol className="space-y-3 text-sm">
               {[...deal.events].reverse().map((event) => (

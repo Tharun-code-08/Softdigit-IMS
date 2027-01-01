@@ -50,7 +50,7 @@ function setup() {
     remove: jest.fn(async (_company, _kind, _key, remove: () => Promise<unknown>) => remove()),
   };
   const scanner = { scan: jest.fn().mockResolvedValue(undefined) };
-  const service = new RecordCommentsService(prisma as never, access as never, storage as never, accounting as never, scanner as never, { check: jest.fn(), tell: jest.fn() } as never);
+  const service = new RecordCommentsService(prisma as never, access as never, storage as never, accounting as never, scanner as never, { people: jest.fn(), check: jest.fn(), tell: jest.fn() } as never);
   return { prisma, access, service, storage, accounting, scanner };
 }
 

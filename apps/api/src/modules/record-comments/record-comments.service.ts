@@ -84,6 +84,12 @@ export class RecordCommentsService {
     return all.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
+  /** Who can be told with an @ here. Only on leads and deals; nobody anywhere else. */
+  async people(user: RequestUser, type: CommentedRecordType, recordId: string): Promise<{ id: string; name: string }[]> {
+    const { companyId } = await this.access.require(user, type, recordId);
+    return this.mentions.people(companyId, type, recordId);
+  }
+
   async add(user: RequestUser, type: CommentedRecordType, recordId: string, dto: AddCommentDto): Promise<CommentDto> {
     const { companyId } = await this.access.require(user, type, recordId);
     const body = dto.body?.trim() || null;
