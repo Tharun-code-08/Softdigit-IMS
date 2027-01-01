@@ -18,7 +18,7 @@ export const RETRY_POLICY: Readonly<Record<string, RetryPolicy>> = {
   'hr-punch-cleanup': { retry: true, why: 'Deletes photos and map points of check-ins older than 6 months. A second run finds only what is left.' },
   'crm-inbox': { retry: true, why: 'Works through saved WhatsApp messages. Each is kept once by its Meta id, so a second run adds nothing.' },
   'crm-automations': { retry: true, why: 'Turns new history into automation runs and carries them on. A run is one per source and a message is written before it is sent, so a second run sends nothing twice.' },
-  'crm-bin': { retry: true, why: 'Removes leads and deals that were in the Bin for 30 days. Each is checked again under a lock, so a second run finds only what is left.' },
+  'crm-bin': { retry: true, why: 'Removes leads and deals that were in the Bin for 30 days and old places of visits, and counts points of sales. Each is done once, so a second run finds only what is left.' },
   'crm-deal-quotations': { retry: true, why: 'Writes news of a quotation into its deal. Each piece of news has a key, so a second run writes nothing twice.' },
   'crm-follow-ups': { retry: true, why: 'Reminds of follow-ups that are due. Each is marked with its reminder, so a second run sends nothing twice.' },
   'crm-report-sends': { retry: false, why: 'Emails reports that are due: the next run, five minutes later, looks again.' },

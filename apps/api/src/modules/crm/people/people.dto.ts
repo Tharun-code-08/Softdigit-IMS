@@ -14,6 +14,7 @@ export class AddPersonDto {
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(100) city?: string | null;
   @ApiPropertyOptional({ nullable: true, description: 'The company by name; made when the shop has none of this name' }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(150) organisation?: string | null;
   @ApiPropertyOptional({ description: 'The company itself, in place of its name' }) @IsOptional() @IsUUID() organisationId?: string;
+  @ApiPropertyOptional({ nullable: true, description: 'MM-DD, or YYYY-MM-DD when the year is known' }) @IsOptional() @Transform(emptyIsNone) @IsString() @MaxLength(10) birthday?: string | null;
   @ApiProperty() @IsUUID() shopId!: string;
   @ApiPropertyOptional({ type: [AgreedDto], description: 'What the person agreed to' }) @IsOptional() @IsArray() @ArrayMaxSize(15) @ValidateNested({ each: true }) @Type(() => AgreedDto) agreed?: AgreedDto[];
 }

@@ -3,6 +3,8 @@ import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common'
 import type { Queue } from 'bullmq';
 import { removeStaleJobSchedulers } from '../../../common/queue/job-schedulers';
 import { TenantContext } from '../../../common/tenant/tenant-context';
+import { LoyaltyService } from '../loyalty/loyalty.service';
+import { VisitPlaces } from '../visits/visit-places.service';
 import { BinService } from './bin.service';
 
 export const BIN_QUEUE = 'crm-bin';
@@ -27,12 +29,22 @@ export class BinScheduler implements OnApplicationBootstrap {
 
 @Processor(BIN_QUEUE, { concurrency: 1 })
 export class BinProcessor extends WorkerHost {
-  constructor(private readonly bin: BinService) {
+  constructor(
+    private readonly bin: BinService,
+    private readonly loyalty: LoyaltyService,
+    private readonly places: VisitPlaces,
+  ) {
     super();
   }
 
   process() {
     // To find the companies. Each company is then worked on as that company.
-    return TenantContext.runWithSystemAccess(async () => (await this.bin.sweep()) + (await this.bin.cleanUp()));
+    return TenantContext.runWithSystemAccess(async () => {
+      const removed = (await this.bin.sweep()) + (await this.bin.cleanUp());
+      // The other work of each hour. Each looks after its own failures.
+      await this.places.cleanUp();
+      await this.loyalty.sweep();
+      return removed;
+    });
   }
 }

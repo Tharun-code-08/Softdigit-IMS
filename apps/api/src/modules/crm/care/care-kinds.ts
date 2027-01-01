@@ -1,9 +1,9 @@
 /** What a shop can have done after a sale. */
-export const KINDS = ['WARRANTY', 'RENEWAL', 'SERVICE', 'REPEAT', 'FEEDBACK'] as const;
+export const KINDS = ['WARRANTY', 'RENEWAL', 'SERVICE', 'REPEAT', 'FEEDBACK', 'BIRTHDAY'] as const;
 export type CareKind = (typeof KINDS)[number];
 
-/** Which permission a message needs. "Time to buy again" is an offer, and so is anything Meta does not call a service. */
-export const purposeOf = (kind: string, category: string): 'PROMOTION' | 'SERVICE' => (kind === 'REPEAT' || category !== 'UTILITY' ? 'PROMOTION' : 'SERVICE');
+/** Which permission a message needs. "Time to buy again" is an offer, a greeting was not asked for either, and so is anything Meta does not call a service. */
+export const purposeOf = (kind: string, category: string): 'PROMOTION' | 'SERVICE' => (kind === 'REPEAT' || kind === 'BIRTHDAY' || category !== 'UTILITY' ? 'PROMOTION' : 'SERVICE');
 /** What becomes of one that was not sent. Nobody is phoned only to be asked for an opinion, nor after a stop. */
 export const unsent = (kind: string, stopped = false): 'SKIPPED' | 'TASK' => (stopped || kind === 'FEEDBACK' ? 'SKIPPED' : 'TASK');
 

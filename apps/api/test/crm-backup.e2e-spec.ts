@@ -67,7 +67,19 @@ describe('the CRM in a workspace backup (e2e)', () => {
     await crm.call(crm.owner.token, 'post', '/crm/organisations', 201, { name: 'Ravi Branch', shopId: crm.shopA, parentId: group.id });
     await crm.call(crm.owner.token, 'post', '/crm/people', 201, { name: 'By Hand', shopId: crm.shopA });
 
+    // A meeting with a place on a booking page behind it, and a visit with where somebody was.
+    await as(crm.owner.companyId, async () => {
+      const companyId = crm.owner.companyId;
+      const form = await crm.prisma.crmForm.create({ data: { companyId, shopId: crm.shopA, name: 'Visit us', publicKey: randomUUID(), waCode: 'B0B0B0', sourceKey: 'website' } });
+      const page = await crm.prisma.crmBookingPage.create({ data: { companyId, shopId: crm.shopA, formId: form.id, publicKey: 'old-address', title: 'Visit us', hostIds: [priya.id, crm.owner.user.id], minutes: 30, gapMinutes: 0, noticeHours: 2, daysAhead: 7, active: true } });
+      await crm.prisma.crmMeeting.create({ data: { companyId, shopId: crm.shopA, title: 'Look at chairs', startsAt: new Date('2027-05-04T10:00:00Z'), endsAt: new Date('2027-05-04T10:30:00Z'), hostId: crm.owner.user.id, leadId: first.id, bookingPageId: page.id, people: { create: [{ companyId, contactId: first.contactId, invite: 'SENT', invitedAt: new Date() }, { companyId, userId: priya.id }] } } });
+      await crm.prisma.crmVisit.create({ data: { companyId, shopId: crm.shopA, userId: crm.owner.user.id, onDay: new Date('2027-01-04'), contactId: first.contactId, checkedInAt: new Date(), places: { create: { companyId, at: 'IN', latitude: 13, longitude: 80, accuracy: 10, takenAt: new Date() } } } });
+      await crm.prisma.crmCalendarFeed.create({ data: { companyId, userId: crm.owner.user.id, tokenHash: randomUUID() } });
+      await crm.prisma.crmContact.update({ where: { id: first.contactId }, data: { birthDay: 5, birthMonth: 12 } });
+    });
+
     const payload = await throughFile();
+    expect(JSON.stringify(payload)).not.toMatch(/old-address|latitude|tokenHash/);
     expect(payload.crmOrganisations).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Ravi Branch', parentId: group.id, ownerId: crm.owner.user.id })]));
     expect(payload.crmContacts).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'By Hand', ownerId: crm.owner.user.id, createdById: crm.owner.user.id })]));
     expect(payload.crmLeads).toHaveLength(3);
@@ -105,6 +117,12 @@ describe('the CRM in a workspace backup (e2e)', () => {
     // Priya is not a member here. Her rule goes, and does not turn into one for everybody.
     const setup = await read(() => crm.prisma.crmSetupVersion.findFirstOrThrow({ where: { companyId: target, state: 'PUBLISHED' } }));
     expect(setup.document).toMatchObject({ assignment: [], sources: expect.arrayContaining([{ key: 'fair', name: 'Fair', active: true }]) });
+
+    // Nothing can be booked or is sent from the copy, and where somebody was is not in the file.
+    const meetings = await read(() => crm.prisma.crmMeeting.findMany({ where: { companyId: target }, include: { people: true, bookingPage: true } }));
+    expect(meetings).toMatchObject([{ title: 'Look at chairs', leadId: chairs.id, hostId: crm.owner.user.id, bookingPage: { active: false, hostIds: [crm.owner.user.id] }, people: [{ contactId: chairs.contactId, invite: 'SENT', invitedAt: null }] }]);
+    expect(await read(() => crm.prisma.crmVisit.findMany({ where: { companyId: target }, include: { places: true } }))).toMatchObject([{ contactId: chairs.contactId, places: [] }]);
+    expect(chairs.contact).toMatchObject({ birthDay: 5, birthMonth: 12, birthYear: null });
 
     // The company it came from is as it was.
     expect((await crm.call(priya.token, 'get', `/crm/leads/${first.id}`, 200)).owner.name).toBe('Priya');

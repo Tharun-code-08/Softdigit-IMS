@@ -71,7 +71,8 @@ export class CareService {
   }
 
   private async ruleParts(user: RequestUser, dto: CareRuleDto) {
-    const { scope } = await this.manage(user);
+    const { scope, setup } = await this.manage(user);
+    if (dto.kind === 'BIRTHDAY') assertFeature(setup, 'loyalty');
     if (!managesShop(scope, dto.shopId) || !(await this.prisma.shop.count({ where: { id: dto.shopId, companyId: scope.companyId, isActive: true } }))) throw new ForbiddenException('You do not manage this shop');
     const template = dto.templateId ? await this.prisma.crmWaTemplate.findFirst({ where: { id: dto.templateId, companyId: scope.companyId } }) : null;
     if (dto.templateId && !template) throw new NotFoundException('Message not found');
@@ -81,7 +82,7 @@ export class CareService {
       if (!template?.variables.some((one) => one.trim().toLowerCase() === 'link')) throw new BadRequestException('Choose a message with {{link}}: it takes the customer to the question');
       if (dto.active && !this.sweep.base()) throw new BadRequestException('Feedback cannot be asked yet: SoftDigit has to set the address of the page');
     }
-    return { companyId: scope.companyId, data: { name: dto.name, kind: dto.kind, category: dto.kind === 'RENEWAL' ? '' : (dto.category ?? ''), days: dto.days, templateId: template?.id ?? null } };
+    return { companyId: scope.companyId, data: { name: dto.name, kind: dto.kind, category: dto.kind === 'RENEWAL' || dto.kind === 'BIRTHDAY' ? '' : (dto.category ?? ''), days: dto.days, templateId: template?.id ?? null } };
   }
 
   async addRule(user: RequestUser, dto: CareRuleDto) {
