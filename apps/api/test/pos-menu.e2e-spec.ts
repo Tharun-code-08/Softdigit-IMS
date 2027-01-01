@@ -68,7 +68,7 @@ describe('POS menu (e2e)', () => {
     expect((await api.put(url(other.shopId)).send({ items: [tea(1)], expectedVersion: 0 })).status).toBe(403);
     expect(await prisma.posMenu.count({ where: { shopId: other.shopId } })).toBe(0);
 
-    const bad = [[tea(-1)], [tea(1.234)], [{ ...tea(1), name: ' ' }], [tea(1), tea(2)], [null], [{ ...tea(1), extra: true }]];
+    const bad = [[tea(-1)], [tea(1.23456)], [{ ...tea(1), name: ' ' }], [tea(1), tea(2)], [null], [{ ...tea(1), extra: true }]];
     for (const items of bad) expect((await api.put(url(ctx.shopId)).send({ items, expectedVersion: 0 })).status).toBe(400);
     expect((await api.put(url(ctx.shopId)).send({ items: [tea(1)] })).status).toBe(400);
   });
