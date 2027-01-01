@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
 import { usePagedList } from '@/hooks/use-paged-list';
-import { useShops } from '@/hooks/use-shops';
+import { useShopScope } from '@/hooks/use-shop-scope';
 import { crmKeys } from '@/lib/crm/crm-keys';
 import type { Chat, ChatRow, CheckAnswer, CustomerMatch, Deal, DealDetail, Lead, LeadDetail, MyDay, Named, QuickReply, RecordComment, Setup, Task, Template } from '@/lib/crm/types';
 import { unwrapData } from '@/lib/envelope';
@@ -13,6 +13,7 @@ import { haptics } from '@/lib/haptics';
 import { hasPermission } from '@/lib/permissions';
 import { requestKeyFor, type RequestKey } from '@/lib/request-key';
 import { newSaveKey } from '@/lib/save-key';
+import { idempotencyHeaders } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
 
 /** What the pages of the CRM read from the server. What somebody does there without a connection too is in use-crm-steps. */
@@ -22,22 +23,20 @@ const get = async <T,>(path: string, params?: object) => unwrapData<T>((await ap
 /** What this person may do with leads. It only decides what is shown: the server checks every request itself. */
 export function useCrmAccess() {
   const user = useAuthStore((s) => s.user);
-  const all = useShops().data;
+  const { shops: mine, shopId } = useShopScope();
   return useMemo(() => {
     const can = (right: string) => hasPermission(user, `crm_lead:${right}`);
-    const listed: Named[] = (all ?? []).filter((shop) => shop.isActive !== false).map((shop) => ({ id: shop.id, name: shop.shopName }));
-    // A role can work with leads and not be allowed the list of shops, and without a connection it may not be here.
-    const shops = listed.length > 0 || !user?.shopId ? listed : [{ id: user.shopId, name: user.shop?.shopName ?? 'Your shop' }];
+    const shops: Named[] = mine.map((shop) => ({ id: shop.id, name: shop.shopName }));
     return {
       userId: user?.id ?? '',
       shops,
       /** The shop a new lead goes to unless another is chosen. */
-      homeShopId: shops.find((shop) => shop.id === user?.shopId)?.id ?? (shops.length === 1 ? shops[0].id : ''),
+      homeShopId: shopId,
       write: can('write'),
       company: can('company'),
       convert: can('convert'),
     };
-  }, [user, all]);
+  }, [user, mine, shopId]);
 }
 
 /** The setup of the company's CRM, as this person may see it. */
@@ -131,7 +130,7 @@ export function useCrmAction() {
     setBusy(true);
     setProblem(null);
     try {
-      const answer = unwrapData<T>((await api.request({ method, url: path, data: body ?? {}, headers: { 'x-idempotency-key': sent.current.key } })).data);
+      const answer = unwrapData<T>((await api.request({ method, url: path, data: body ?? {}, headers: idempotencyHeaders(sent.current.key) })).data);
       sent.current = null;
       onDone?.(answer);
       void client.invalidateQueries({ queryKey: crmKeys.all });
