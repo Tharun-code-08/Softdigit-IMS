@@ -16,6 +16,7 @@ import {
   toReturnableBill,
   type ReturnableLine,
   type ReturnPreview,
+  type ReturnEntries,
 } from './bill-return';
 
 const line = (patch: Partial<ReturnableLine> = {}): ReturnableLine => ({
@@ -64,7 +65,8 @@ describe('what can come back on a bill', () => {
   it('keeps the two lines of one product apart, and leaves out the untouched', () => {
     const lines = [line(), line({ billLineNo: 2, netUnitPrice: 80 })];
     expect(returnItems(lines, { '2': typed('1') }, new Set())).toEqual([{ productId: 'p1', billLineNo: 2, quantity: 1, condition: 'SELLABLE' }]);
-    for (const entries of [{ '1': typed('0') }, {}]) expect([billReturnProblems(lines, entries, new Set()), returnItems(lines, entries, new Set())]).toEqual([{ entries: NOTHING_CHOSEN }, null]);
+    const untouched: ReturnEntries[] = [{ '1': typed('0') }, {}];
+    for (const entries of untouched) expect([billReturnProblems(lines, entries, new Set()), returnItems(lines, entries, new Set())]).toEqual([{ entries: NOTHING_CHOSEN }, null]);
   });
 
   it('leaves out what was typed on a line that has since had everything returned', () => {
