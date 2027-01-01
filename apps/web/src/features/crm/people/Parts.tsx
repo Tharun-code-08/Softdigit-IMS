@@ -58,7 +58,7 @@ export function SalesParts({ parts, setup, many }: { parts: CustomerParts; setup
         <Row key={one.id} end={<span className="tabular-nums">{money(one.total)}</span>}><span className="font-medium">{one.number}</span><StatusBadge status={one.status} /><Small>{plainDayText(one.createdAt.slice(0, 10))}</Small></Row>
       )} />
       {parts.money ? <Money parts={parts.money} /> : null}
-      {nothing.length > 0 ? <p className="px-1 text-sm text-muted-foreground">There is {nothing.join(', ')} yet.</p> : null}
+      {nothing.length > 0 ? <p className="px-1 text-sm text-muted-foreground">There is {nothing.length > 1 ? `${nothing.slice(0, -1).join(', ')} and ${nothing[nothing.length - 1]}` : nothing[0]} yet.</p> : null}
     </>
   );
 }

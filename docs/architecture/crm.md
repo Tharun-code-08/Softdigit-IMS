@@ -135,6 +135,47 @@ The backup holds every CRM list except files, secrets, connections to Meta and t
 nothing: forms are closed, campaigns and automations stopped. Whoever had their data deleted after the file was made is
 left out of it, as long as the workspace the file is from still exists.
 
+## Service desk (round 2, step 5)
+
+`CrmComplaint` is the ticket; there is no second list. Each has a number in its company. With `serviceDesk` on it also has a
+kind (`TICKET_KINDS`), a priority and a deadline: `service.hours` of the setup, counted in working hours
+(`afterWorkingMinutes`). `TicketDeadlines` runs with the `crm-care` job and tells a manager once about a late one
+(`raisedAt`, outbox `crm.ticket-late`). `visibleTickets` in `crm-access.ts` says who sees it; comments and files are
+record comments (`TICKET`). The care rule `SOLVED` asks a customer with the feedback link whether it was solved; "no" opens
+the same ticket again. The reports are `tickets` and `ticket_kinds`.
+
+## Campaigns to leads, by email, and later (round 2, step 5)
+
+A group is of customers (`{ all }`) or of open leads (`{ of: 'leads', all }`). Of leads it holds only those its approver may
+see, and no condition reads a field that can be hidden. `SCHEDULED` waits for `startAt`; the sweep then makes it `RUNNING`,
+and working hours and the daily limit count as always. `campaign-list.ts` takes the next person from the list for both
+channels; `CampaignSender` does WhatsApp and `CampaignMailer` email.
+
+Mail the program sends by itself goes through `email/offer-mail.service.ts`: only from the shop's own server or domain, only
+with a permission on record, never after any stop on that channel, never to an address that bounced or complained
+(`CompanyEmailSuppression`), and at most `emailOffers.aDay` in 24 hours. The stop link (`stop-link.ts`) is a signed contact
+point, works without signing in and never ends; opening it changes nothing, posting to it stops offers (RFC 8058). It is
+recorded for offers only, so bills still go. `emailCampaigns` is off until SoftDigit's owner allows it for a workspace.
+
+## Series and the email step (round 2, step 5)
+
+A series is an automation with the trigger `by_hand`, started for one lead by staff (`POST crm/leads/:id/series`). Before every
+step `series.ts` looks whether the person answered on any channel, was spoken to, enquired again, said stop or became a
+customer, and then ends it. A step that writes is passed over after any stop on its channel, whatever that stop was for.
+The `email` step (`auto-mail.service.ts`) is written into the chat and the history like a mail of staff.
+
+## Chat box for a website (round 2, step 5)
+
+`CrmSiteChat` belongs to a shop and names the web addresses it works on. `box.js` only makes a button and a frame; the page
+in it has `frame-ancestors` with those addresses and talks to this server alone. A visitor has a token in the browser;
+`CrmConversation.visitorHash` is its hash, and every read needs it. The chat is a `WEBSITE` conversation in the inbox with the
+rules of all chats. What a visitor types is not checked: staff get a note that says so, a known person is not changed by it,
+and "stop" counts for that chat only (`visitor-chat.ts`). The page asks for news every five seconds. Files are not taken.
+
+## Help articles (round 2, step 5)
+
+`CrmArticle`: one list for the company, read by everybody who works with leads, written by managers. Never public.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.
