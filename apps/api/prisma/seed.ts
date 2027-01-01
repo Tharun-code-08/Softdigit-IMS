@@ -84,7 +84,7 @@ const ALL_PERMISSIONS = [
   'stock_count:write',
   'material_request:read',
   'material_request:write',
-  // Selling at the till, without its totals: see withNarrowStock.
+  // Selling at the till, without past bills and reports: see withNarrowStock.
   'pos:sell',
   'report:view',
   'report:export',
@@ -235,7 +235,7 @@ const ACCOUNTANT_PERMISSIONS = [
 ];
 
 /**
- * Guest houses only: stock and buying, and billing guests at the till without seeing its totals. So no shop:read, shop:write
+ * Guest houses only: stock and buying, and billing guests at the till. So no shop:read, shop:write
  * or report:view (each opens bills or sales totals), no customers, no approval of orders. Mirrors the migrations
  * 20270825000100_supervisor_role and 20270826000000_till_permission.
  */
