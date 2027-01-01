@@ -95,6 +95,19 @@ statement of Accounting, shown only when the owner switched it on (`customerMone
 Companies stand in each other through `parent_id`; changes to that take one lock per shop, so no circle can form.
 `GET /crm/duplicates` lists pairs for managers; "Not the same" is kept in `crm_not_same`, which is not in the backup yet.
 
+## Tasks and the work on a deal
+
+A task (`CrmTask`, `crm/tasks/`, #1171) is work to be done by a day; a follow-up stays the next contact with a lead.
+`visibleTasks` decides who sees one: whoever has it, whoever gave it, their team leader, and those who see every lead of
+the shop. It hangs on at most one record, and that record's name is told only to who may open it, because a task can be
+given to a colleague who may not see the lead. Ticking a repeating task makes the next one (`previous_id` is unique, so
+it is made once); taking the tick back removes it again. Reminders go out with those of the follow-ups.
+
+Deals carry comments and files like leads (`DEAL` in `record-kinds.ts`). A comment on a lead or a deal can name people of
+the shop (`CommentMentions`); each gets a notice. `CrmDealContact` keeps what a person has to say in a deal, and makes
+that person visible to whoever sees the deal. `CHANGED` events carry `data.changes` (`{ field, from, to }`), written by
+`leads/changes.ts` and cut for hidden fields by `shownChanges`; older events only have `data.fields`.
+
 ## Jobs
 
 `crm-follow-ups` runs every minute and reminds owners of follow-ups that are due, once each, through the outbox.

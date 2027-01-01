@@ -10,6 +10,7 @@ import { isNotFound, usePerson, useSetup } from '../hooks';
 import { PermissionList } from '../lead/PersonCard';
 import type { PersonDetail } from '../types';
 import { telLink } from '../words';
+import { TasksCard } from '../tasks/Tasks';
 import { ChangePerson } from './forms';
 import { SalesParts, ServiceParts, inShort } from './Parts';
 
@@ -36,7 +37,7 @@ function View({ person }: { person: PersonDetail }) {
         {access.write ? <Button onClick={addLead}><Plus aria-hidden="true" /> Add lead</Button> : null}
       </PageHeader>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-4"><SalesParts parts={person.parts} setup={setup} many={false} /></div>
+        <div className="min-w-0 space-y-4"><SalesParts parts={person.parts} setup={setup} many={false} /><TasksCard of={{ contactId: person.id }} shopId={person.shop?.id ?? null} /></div>
         <div className="min-w-0 space-y-4">
           <Panel title="Person">
             <Facts rows={[
