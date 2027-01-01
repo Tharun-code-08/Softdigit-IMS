@@ -86,7 +86,7 @@ export class MeetingInvites {
       if (mine.count === 0) continue;
       const row = await this.prisma.crmMeetingPerson.findFirst({ where: { id }, include: ROW });
       if (!row?.contact) continue;
-      const settled = await this.send(row).catch((error: unknown) => ({ invite: 'FAILED', inviteNote: (error instanceof Error ? error.message : String(error)).slice(0, 300) }));
+      const settled = await this.send(row).catch((error: unknown) => ({ invite: 'FAILED', inviteNote: (error instanceof Error ? error.message : String(error)).slice(0, 300), invitedAt: row.invitedAt }));
       // Moved again while the mail was on its way: then it waits once more, and the newer one goes too.
       if (row.removedAt && settled.invite !== 'FAILED') await this.prisma.crmMeetingPerson.deleteMany({ where: { id, invite: 'SENDING' } });
       else await this.prisma.crmMeetingPerson.updateMany({ where: { id, invite: 'SENDING' }, data: settled });
@@ -120,6 +120,12 @@ export class MeetingInvites {
       id: meeting.id, sequence: meeting.sequence, title: meeting.title, startsAt: meeting.startsAt, endsAt: meeting.endsAt, changedAt: new Date(), place: meeting.place, link: meeting.link, cancelled: off,
       ...(organiser ? { organiser: { name: companyName, email: organiser }, guest: to } : {}),
     }]);
+    // Written down before it goes: whoever cancels while it is on its way has to know that there is somebody to tell. When
+    // the meeting was changed in the meantime, this one does not go, and the next round has the new words.
+    if (!off) {
+      const still = await this.prisma.crmMeetingPerson.updateMany({ where: { id: row.id, invite: 'SENDING', removedAt: null, meeting: { sequence: meeting.sequence, state: 'PLANNED' } }, data: { invitedAt: row.invitedAt ?? new Date() } });
+      if (still.count === 0) return { invite: 'WAITING', inviteNote: null };
+    }
     await this.mail.start({
       companyId, to, toName: contact!.name, subject: `${news}: ${meeting.title}`, text,
       attachment: { filename: 'meeting.ics', content: Buffer.from(file, 'utf8'), contentType: `text/calendar; charset=utf-8; method=${organiser ? (off ? 'CANCEL' : 'REQUEST') : 'PUBLISH'}` },

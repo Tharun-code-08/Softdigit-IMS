@@ -144,6 +144,31 @@ describe('CRM meetings (e2e)', () => {
     expect(await db(() => crm.prisma.crmMeetingPerson.count({ where: { meetingId: made.id } }))).toBe(0);
   });
 
+  it('tells of a cancellation that came while the invitation was on its way', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const lead = await crm.lead(priya.token, { name: 'Quick change', email: address() });
+    const made = await plan(priya.token, { title: 'Short notice', leadId: lead.id, contactIds: [lead.contactId] });
+    let arrive = () => undefined as void;
+    sent.mockImplementationOnce(async (_company, args) => { await new Promise<void>((done) => { arrive = done; }); return { messageId: `<${randomUUID()}@out.test>`, to: args.to, from: 'shop@mail.test' } as never; });
+    const first = call(priya.token, 'patch', `/meetings/${made.id}`, 200, { invite: true });
+    for (let tries = 0; tries < 100 && sent.mock.calls.length === 0; tries += 1) await new Promise((done) => setTimeout(done, 50));
+    await call(priya.token, 'post', `/meetings/${made.id}/finish`, 200, { state: 'CANCELLED' });
+    arrive();
+    await first;
+    await app.get(MeetingInvites, { strict: false }).sweep();
+    expect(sent.mock.calls.map(([, args]) => (args as Json).subject)).toEqual(['Meeting: Short notice', 'Cancelled: Short notice']);
+  });
+
+  it('a colleague takes out neither whom they may not see, nor anybody by taking themselves out', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const lead = await crm.lead(priya.token, { name: 'Unseen Guest', email: address() });
+    const made = await plan(priya.token, { leadId: lead.id, contactIds: [lead.contactId], invite: true, colleagueIds: [arun.id] });
+    sent.mockClear();
+    expect((await call(arun.token, 'patch', `/meetings/${made.id}`, 200, { contactIds: [] })).people).toEqual([expect.objectContaining({ id: null, name: 'Unseen Guest', phone: null })]);
+    expect(await call(arun.token, 'patch', `/meetings/${made.id}`, 200, { colleagueIds: [] })).toEqual({ id: made.id, givenAway: true });
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   it('a meeting that took place is a talk with the person, and is asked about in My day until somebody says so', async () => {
     if (!E2E_DB_ENABLED) return;
     const lead = await crm.lead(priya.token);

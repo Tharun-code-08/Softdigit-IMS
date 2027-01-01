@@ -38,7 +38,10 @@ export async function writeHistory(tx: Tx, setup: CrmSetup, meeting: CrmMeeting,
 }
 
 /** A booked time gets its lead and its person, once the intake has made them. The mail goes with the next round of the invitations. */
-export async function joinBooking(tx: Tx, setup: CrmSetup, meeting: CrmMeeting, { leadId, contactId, invite }: { leadId: string; contactId: string; invite: boolean }): Promise<void> {
+export async function joinBooking(tx: Tx, setup: CrmSetup, meeting: CrmMeeting, { leadId, contactId, email }: { leadId: string; contactId: string; /** Typed, with the tick for a mail. */ email: string | null }): Promise<void> {
+  // A number that is known can come with an address that is not theirs: the mail goes only to the one that was typed and is.
+  const contact = email ? await tx.crmContact.findUnique({ where: { id: contactId }, select: { email: true } }) : null;
+  const invite = email !== null && contact?.email?.trim().toLowerCase() === email;
   const now = await tx.crmMeeting.update({ where: { id: meeting.id }, data: { leadId } });
   await tx.crmMeetingPerson.createMany({ data: [{ companyId: meeting.companyId, meetingId: meeting.id, contactId, invite: invite && meeting.state === 'PLANNED' ? 'WAITING' : 'NONE' }], skipDuplicates: true });
   await writeHistory(tx, setup, now, 'BOOKED', null);

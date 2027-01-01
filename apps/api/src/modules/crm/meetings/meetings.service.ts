@@ -127,6 +127,9 @@ export class MeetingsService {
     const fresh = [...(dto.hostId && dto.hostId !== before.hostId ? [dto.hostId] : []), ...colleagues.filter((one) => !had.includes(one))];
     if (fresh.length > 0) await this.tasks.assertWorksIn(companyId, before.shopId, ...fresh);
     const hadContacts = before.people.flatMap((one) => one.contactId ?? []);
+    // Somebody this person may not open is not on their screen, so leaving them out there takes nobody out.
+    const open = await this.tasks.mayOpen(scope, hadContacts.map((contactId) => ({ contactId })));
+    const gone = dto.contactIds ? hadContacts.filter((one) => open.has(one) && !dto.contactIds!.includes(one)) : [];
     const added = await this.contactsIn(scope, before.shopId, (dto.contactIds ?? []).filter((one) => !hadContacts.includes(one)));
     const mayInvite = this.mayInvite(user, dto.invite);
     const clash = await this.prisma.$transaction(async (tx) => {
@@ -142,7 +145,7 @@ export class MeetingsService {
         await tx.crmMeetingPerson.deleteMany({ where: { meetingId: id, userId: { not: null, notIn: colleagues } } });
         await tx.crmMeetingPerson.createMany({ data: colleagues.filter((one) => !had.includes(one)).map((userId) => ({ companyId, meetingId: id, userId })), skipDuplicates: true });
       }
-      if (dto.contactIds) await this.invites.takeOut(tx, { meetingId: id, removedAt: null, contactId: { not: null, notIn: dto.contactIds } });
+      if (gone.length > 0) await this.invites.takeOut(tx, { meetingId: id, removedAt: null, contactId: { in: gone } });
       for (const contactId of added) await tx.crmMeetingPerson.upsert({ where: { meetingId_contactId: { meetingId: id, contactId } }, create: { companyId, meetingId: id, contactId }, update: { removedAt: null } });
       if (told) await this.invites.changed(tx, id);
       if (mayInvite && endsAt > new Date()) await tx.crmMeetingPerson.updateMany({ where: { meetingId: id, contactId: { not: null }, removedAt: null, invite: { in: ['NONE', 'NOT_ALLOWED', 'FAILED'] } }, data: { invite: 'WAITING', inviteNote: null } });
@@ -152,7 +155,11 @@ export class MeetingsService {
       return moved && hostId ? ((await takenTimes(tx, companyId, [hostId], startsAt, endsAt, id)).get(hostId) ?? []).length > 0 : false;
     });
     await this.invites.deliver(companyId, { meetingId: id });
-    return { ...(await this.get(scope, id)), clash };
+    // Whoever took themselves out of it may no longer see it.
+    return this.get(scope, id).then((saved) => ({ ...saved, clash }), (error: unknown) => {
+      if (error instanceof NotFoundException) return { id, givenAway: true as const };
+      throw error;
+    });
   }
 
   /** What became of it. A meeting that took place is a talk with the person, and moves the lead like an answered call. */

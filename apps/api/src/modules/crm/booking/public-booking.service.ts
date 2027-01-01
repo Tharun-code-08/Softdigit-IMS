@@ -18,7 +18,8 @@ import type { BookingView } from './booking-page';
 import { bookingDays, bookingSpan, freeTimes, type BookingRule } from './booking-times';
 
 type Tx = Prisma.TransactionClient;
-type Host = { id: string; name: string };
+/** `name`: as they wrote it themselves. Without one, nothing is shown: what stands for it elsewhere is their email. */
+type Host = { id: string; name: string | null };
 type Opened = { page: CrmBookingPage; form: CrmForm; content: FormContent; rule: BookingRule; hosts: Host[]; shop: string };
 export type Booked = { title: string; text: string };
 
@@ -28,7 +29,7 @@ const MOST_AN_HOUR = 30;
 const MOST_OF_ONE = 3;
 const DAY = 86_400_000;
 const notOpen = () => new NotFoundException('This page is not open.');
-const firstName = (name: string) => name.trim().split(/\s+/)[0]!;
+const firstName = (name: string | null | undefined) => name?.trim().split(/\s+/)[0] || null;
 const dayText = (day: string) => new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(day));
 
 /**
@@ -59,7 +60,8 @@ export class PublicBookingService {
     return this.in(page.companyId, async () => {
       const { document } = await this.setups.live(page.companyId);
       const able = await assignees(this.prisma, page.companyId, page.shopId);
-      const hosts = page.hostIds.flatMap((id) => able.find((one) => one.id === id) ?? []);
+      const users = await this.prisma.user.findMany({ where: { id: { in: page.hostIds.filter((id) => able.some((one) => one.id === id)) } }, select: { id: true, name: true } });
+      const hosts = page.hostIds.flatMap((id) => users.find((one) => one.id === id) ?? []);
       if (!document.features.meetings || hosts.length === 0) throw notOpen();
       const [version, shop] = await Promise.all([
         this.prisma.crmFormVersion.findUniqueOrThrow({ where: { formId_version: { formId: form.id, version: form.version } } }),
@@ -137,14 +139,14 @@ export class PublicBookingService {
     if (!taken) return again('This time was just taken, or it is over. Please choose another one.');
     await this.intake.wake();
     const { timeZone } = rule;
-    return { booked: { title: 'Your meeting is booked', text: [`${content.title}, ${opened.shop}`, `${momentText(taken.startsAt, timeZone)} to ${clockText(taken.endsAt, timeZone)} (${zoneText(timeZone, taken.startsAt)})`, taken.host && `With ${firstName(taken.host)}`, page.place, page.link, '', 'Please write the time down.'].filter((one) => one !== null && one !== undefined).join('\n') } };
+    return { booked: { title: 'Your meeting is booked', text: [`${content.title}, ${opened.shop}`, `${momentText(taken.startsAt, timeZone)} to ${clockText(taken.endsAt, timeZone)} (${zoneText(timeZone, taken.startsAt)})`, taken.host && `With ${taken.host}`, page.place, page.link, '', 'Please write the time down.'].filter((one) => one !== null && one !== undefined).join('\n') } };
   }
 
   /** Takes the time for this customer. Null when it is not free any more, or never was offered. */
-  private async take(opened: Opened, { at, nonce, typed }: { at: string; nonce: string; typed: Typed }): Promise<{ startsAt: Date; endsAt: Date; host: string | undefined } | null> {
+  private async take(opened: Opened, { at, nonce, typed }: { at: string; nonce: string; typed: Typed }): Promise<{ startsAt: Date; endsAt: Date; host: string | null } | null> {
     const { page, form, rule, hosts, content } = opened;
     const companyId = page.companyId;
-    const nameOf = (id: string | null) => hosts.find((one) => one.id === id)?.name;
+    const nameOf = (id: string | null) => firstName(hosts.find((one) => one.id === id)?.name);
     return this.prisma.$transaction(async (tx) => {
       await lockTimeOf(tx, hosts.map((one) => one.id));
       // The same page sent twice is one booking.

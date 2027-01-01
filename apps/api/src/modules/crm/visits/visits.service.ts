@@ -4,7 +4,7 @@ import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { businessDate } from '../../../common/utils/business-date';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { managesShop, seesPlace, visibleVisits, type CrmScope } from '../access/crm-access';
+import { managesShop, seesPlace, visibleContacts, visibleVisits, type CrmScope } from '../access/crm-access';
 import { addEvent, applyFact, lockLead, qualifyIfReady } from '../leads/lead-store';
 import { LeadsService } from '../leads/leads.service';
 import { TasksService } from '../tasks/tasks.service';
@@ -54,7 +54,7 @@ export class VisitsService {
     const last = to ? dayOf(to) : first;
     const which: Prisma.CrmVisitWhereInput = leadId ? { leadId } : contactId ? { OR: [{ contactId }, { lead: { contactId } }] } : { onDay: { gte: first, lte: last }, ...(userId ? { userId } : of === 'mine' ? { userId: scope.userId } : {}) };
     const rows = await this.prisma.crmVisit.findMany({ where: { AND: [visibleVisits(scope), which] }, include: ROW, orderBy: [{ onDay: leadId || contactId ? 'desc' : 'asc' }, { userId: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], take: MOST });
-    return this.json(scope, rows);
+    return this.json(user, scope, rows);
   }
 
   async add(user: RequestUser, dto: AddVisitDto) {
@@ -67,7 +67,7 @@ export class VisitsService {
     await this.tasks.assertWorksIn(scope.companyId, shopId, userId);
     const onDay = dayOf(dto.onDay);
     const { id } = await this.prisma.$transaction(async (tx) => tx.crmVisit.create({ data: { companyId: scope.companyId, shopId, userId, onDay, position: await this.lastOf(tx, scope.companyId, userId, onDay), purpose: dto.purpose ?? '', createdById: scope.userId, ...linked } }));
-    return this.get(scope, id);
+    return this.get(user, scope, id);
   }
 
   async change(user: RequestUser, id: string, dto: ChangeVisitDto) {
@@ -85,7 +85,7 @@ export class VisitsService {
       await tx.crmVisit.update({ where: { id }, data: { purpose: dto.purpose, userId, onDay, ...(moved ? { position: await this.lastOf(tx, scope.companyId, userId, onDay) } : {}) } });
     });
     // Given to a colleague, it may no longer be this person's to see.
-    return this.get(scope, id).catch((error: unknown) => {
+    return this.get(user, scope, id).catch((error: unknown) => {
       if (error instanceof NotFoundException) return { id, givenAway: true };
       throw error;
     });
@@ -127,7 +127,7 @@ export class VisitsService {
       await tx.crmVisit.update({ where: { id }, data: { checkedInAt: at, onDay } });
       await this.keepPlace(tx, visit, 'IN', at, dto.place);
     });
-    return this.get(scope, id);
+    return this.get(user, scope, id);
   }
 
   /** Left again, with what came of it, and what is to be done next. */
@@ -151,7 +151,7 @@ export class VisitsService {
     });
     // Only by the check-out that counted, so that sending it twice makes one task.
     if (done && task) await this.nextTask(user, scope, done, task);
-    return this.get(scope, id);
+    return this.get(user, scope, id);
   }
 
   // ── inside ────────────────────────────────────────────────────────────────
@@ -189,9 +189,11 @@ export class VisitsService {
 
   private async nextTask(user: RequestUser, scope: CrmScope, visit: CrmVisit, task: NonNullable<CheckOutDto['task']>): Promise<void> {
     const open = await this.tasks.mayOpen(scope, [visit]);
-    const on = visit.leadId && open.has(visit.leadId) ? { leadId: visit.leadId } : visit.contactId && open.has(visit.contactId) ? { contactId: visit.contactId } : { shopId: visit.shopId };
-    const customer = visit.customerId ? await this.prisma.customer.findUnique({ where: { id: visit.customerId }, select: { customerName: true } }) : null;
-    await this.tasks.add(user, { title: task.title, dueAt: task.dueAt, ...on, ...(customer ? { note: `After the visit at ${customer.customerName}` } : {}) });
+    // At a customer: the person of the CRM who stands for them, if there is one this colleague may open.
+    const person = visit.customerId ? await this.prisma.crmContact.findFirst({ where: { AND: [visibleContacts(scope), { customerId: visit.customerId, shopId: visit.shopId }] }, orderBy: { createdAt: 'asc' }, select: { id: true } }) : null;
+    const contactId = person?.id ?? (visit.contactId && open.has(visit.contactId) ? visit.contactId : null);
+    const on = visit.leadId && open.has(visit.leadId) ? { leadId: visit.leadId } : contactId ? { contactId } : { shopId: visit.shopId };
+    await this.tasks.add(user, { title: task.title, dueAt: task.dueAt, ...on });
   }
 
   private async keepPlace(tx: Tx, { id, companyId }: CrmVisit, at: 'IN' | 'OUT', takenAt: Date, place?: PlaceDto): Promise<void> {
@@ -211,14 +213,16 @@ export class VisitsService {
     return visit;
   }
 
-  private async get(scope: CrmScope, id: string) {
+  private async get(user: RequestUser, scope: CrmScope, id: string) {
     const row = await this.prisma.crmVisit.findFirst({ where: { AND: [visibleVisits(scope), { id }] }, include: ROW });
     if (!row) throw notFound();
-    return (await this.json(scope, [row]))[0]!;
+    return (await this.json(user, scope, [row]))[0]!;
   }
 
   /** Whom a visit is at is told to whoever goes there, and else only to who may open the record. */
-  private async json(scope: CrmScope, rows: Row[]) {
+  private async json(user: RequestUser, scope: CrmScope, rows: Row[]) {
+    // Where a colleague was is for people, not for another system nor for support.
+    const inPerson = !user.apiKeyId && !user.supportSessionId;
     const open = await this.tasks.mayOpen(scope, rows);
     const placeOf = (row: Row, at: string) => {
       const place = row.places.find((one) => one.at === at);
@@ -235,7 +239,7 @@ export class VisitsService {
         about: !told ? null : row.customer
           ? { kind: 'customer' as const, id: row.customer.id, name: row.customer.customerName, phone: row.customer.phone, address: row.customer.shippingAddress ?? row.customer.city }
           : { kind: row.leadId ? 'lead' as const : 'person' as const, id: mayOpen ? recordId : null, name: person!.name, phone: person!.phone, address: person!.city },
-        mine: row.userId === scope.userId, mayPlan: this.mayPlan(scope, row), places: seesPlace(scope, row) ? { in: placeOf(row, 'IN'), out: placeOf(row, 'OUT') } : null,
+        mine: row.userId === scope.userId, mayPlan: this.mayPlan(scope, row), places: inPerson && seesPlace(scope, row) ? { in: placeOf(row, 'IN'), out: placeOf(row, 'OUT') } : null,
       };
     });
   }

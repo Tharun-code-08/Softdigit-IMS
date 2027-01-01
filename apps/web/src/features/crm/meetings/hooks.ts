@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { apiData } from '@/lib/api-data';
 import { useCrmKey, useWrite } from '../hooks';
-import type { Named } from '../types';
+import type { GivenAway, Named } from '../types';
 
 export type MeetingState = 'PLANNED' | 'HELD' | 'NO_SHOW' | 'CANCELLED';
 export type Invite = 'NONE' | 'WAITING' | 'SENDING' | 'SENT' | 'NOT_ALLOWED' | 'FAILED';
@@ -34,7 +34,7 @@ export function useMeetingChoices(of: MeetingOf | null) {
   return useQuery({ queryKey: key('meeting-people', of), queryFn: () => get<MeetingChoice[]>('/crm/meetings/people', of!), enabled: of !== null });
 }
 export const useAddMeeting = () => useWrite(async (meeting: MeetingInput & (MeetingOf | { shopId: string })) => apiData<Saved>(await api.post('/crm/meetings', meeting)));
-export const useChangeMeeting = () => useWrite(async ({ id, ...changes }: MeetingInput & { id: string }) => apiData<Saved>(await api.patch(`/crm/meetings/${id}`, changes)));
+export const useChangeMeeting = () => useWrite(async ({ id, ...changes }: MeetingInput & { id: string }) => apiData<Saved | GivenAway>(await api.patch(`/crm/meetings/${id}`, changes)));
 export const useFinishMeeting = () => useWrite(async ({ id, ...end }: { id: string; state: MeetingState; outcome?: string }) => apiData<Meeting>(await api.post(`/crm/meetings/${id}/finish`, end)));
 
 export function useBookingPages(enabled = true) {

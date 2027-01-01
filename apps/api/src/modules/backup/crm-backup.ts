@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { businessDate } from '../../common/utils/business-date';
 import { restoreMore } from './crm-backup-more';
 
 /**
@@ -245,8 +246,12 @@ function movedSetup(document: Row, shops: Ids, members: ReadonlySet<string>): Ro
     return userIds.length === 0 || (rule.shopIds.length > 0 && shopIds.length === 0) ? [] : [{ ...rule, shopIds, userIds }];
   });
   // Customer groups are not in the file.
+  // Points that were counted come with the file. Older sales do not count again: of what came back, and of balances taken
+  // on from another system, the file says too little.
+  const loyalty = document.loyalty as { startsOn: string | null } | undefined;
+  const today = businessDate(new Date()).toISOString().slice(0, 10);
   const whatsapp = document.whatsapp as { shopId: string | null } | undefined;
   // Automations come back switched off: they name people, messages and connections, and they act by themselves.
   const automations = document.automations as Row[] | undefined;
-  return { ...document, assignment, ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
+  return { ...document, assignment, ...(loyalty?.startsOn && loyalty.startsOn < today ? { loyalty: { ...loyalty, startsOn: today } } : {}), ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
 }

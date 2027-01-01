@@ -40,9 +40,9 @@ export class BinProcessor extends WorkerHost {
   process() {
     // To find the companies. Each company is then worked on as that company.
     return TenantContext.runWithSystemAccess(async () => {
-      const removed = (await this.bin.sweep()) + (await this.bin.cleanUp());
-      // The other work of each hour. Each looks after its own failures.
+      // First, so that nothing that fails below keeps a place longer than was promised.
       await this.places.cleanUp();
+      const removed = (await this.bin.sweep()) + (await this.bin.cleanUp());
       await this.loyalty.sweep();
       return removed;
     });

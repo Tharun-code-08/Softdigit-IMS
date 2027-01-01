@@ -9,6 +9,7 @@ import { MeetingInvites } from '../src/modules/crm/meetings/meeting-invites.serv
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { settleRelay } from './helpers/relay';
 
 const features = { ...STARTER_SETUP.features, meetings: true, booking: true, forms: true };
 const ALWAYS = { days: [0, 1, 2, 3, 4, 5, 6], from: '08:00', to: '20:00', holidays: [] };
@@ -120,8 +121,8 @@ describe('CRM booking page (e2e)', () => {
     expect(mine).toMatchObject({ booked: true, about: { kind: 'lead', name: 'Ravi Kumar' }, people: [{ name: 'Ravi Kumar', phone: `+91${phone}` }] });
     const lead = await crm.call(priya.token, 'get', `/crm/leads/${meeting!.leadId}`, 200);
     expect(lead.timeline.map((one: Json) => one.type)).toEqual(expect.arrayContaining(['CREATED', 'MEETING']));
-    const customers = (await crm.prisma.notification.findMany({ where: { userId: priya.id, title: 'A customer booked a meeting with you' } })).length;
-    expect(customers).toBeGreaterThanOrEqual(0);
+    await settleRelay(app, crm.owner.companyId);
+    expect(await crm.prisma.notification.findMany({ where: { userId: priya.id, referenceId: meeting!.id } })).toMatchObject([{ title: 'A customer booked a meeting with you' }]);
 
     const quiet = `q-${randomUUID().slice(0, 8)}@example.com`;
     await book(page.url, other, { email: quiet });
@@ -132,6 +133,29 @@ describe('CRM booking page (e2e)', () => {
     await call(priya.token, 'delete', `/booking-pages/${page.id}`, 400);
     await call(priya.token, 'put', `/booking-pages/${page.id}`, 200, rules([priya.id], { active: false }));
     await web().get(page.url).expect(404);
+  });
+
+  it('writes only to an address that is the customer\'s, and never shows the address of a colleague', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const page = await make(priya.token, [priya.id]);
+    const [phone, theirs, strange] = [digits(), `t-${randomUUID().slice(0, 8)}@example.com`, `s-${randomUUID().slice(0, 8)}@example.com`];
+    await crm.lead(priya.token, { name: 'Known Buyer', phone, email: theirs });
+    const at = timesOf(await show(page.url))[15]!;
+    await book(page.url, at, { phone, email: strange, tick0: 'yes' });
+    await work();
+    await app.get(MeetingInvites, { strict: false }).sweep();
+    expect((await meetingsAt(at))[0]).toMatchObject({ people: [{ invite: 'NONE' }] });
+    expect(sent.mock.calls.filter(([, args]) => [theirs, strange].includes(args.to))).toEqual([]);
+
+    // Somebody who never typed a name is called by their email elsewhere.
+    const { name } = await crm.prisma.user.update({ where: { id: priya.id }, data: { name: null } });
+    expect(name).toBeNull();
+    const html = await show(page.url);
+    expect(html).not.toMatch(/With |e2e\.local/);
+    const done = (await book(page.url, timesOf(html)[3]!)).text;
+    expect(done).toContain('is booked');
+    expect(done).not.toMatch(/With |e2e\.local/);
+    await crm.prisma.user.update({ where: { id: priya.id }, data: { name: 'Priya' } });
   });
 
   it('gives one time to one customer, however many press at the same moment', async () => {

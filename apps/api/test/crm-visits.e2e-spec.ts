@@ -1,6 +1,8 @@
 import type { INestApplication } from '@nestjs/common';
+import { resolveRequestUser } from '../src/common/auth/membership-resolver';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
+import { VisitsService } from '../src/modules/crm/visits/visits.service';
 import { VisitPlaces } from '../src/modules/crm/visits/visit-places.service';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -106,6 +108,17 @@ describe('CRM visits (e2e)', () => {
     await call(priya.token, 'get', '/visits', 403);
     await crm.publish({ visits: { keepPlaceDays: 90 }, features });
     expect(await find(priya.token, made.id)).toMatchObject({ checkedInAt: expect.any(String), places: { in: null, out: null } });
+  });
+
+  it('another system gets the visits without where people were', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const made = await visit(crm.owner.token, { contactId: (await crm.lead(crm.owner.token)).contactId });
+    await call(crm.owner.token, 'post', `/visits/${made.id}/check-in`, 200, { place: PLACE });
+    const user = (await db(async () => resolveRequestUser(crm.prisma, await crm.prisma.user.findUniqueOrThrow({ where: { id: crm.owner.user.id }, include: { role: true } }), crm.owner.companyId)))!;
+    const visits = app.get(VisitsService, { strict: false });
+    const places = async (more: object) => (await db(() => visits.list({ ...user, ...more } as never, { of: 'all' }))).find((one) => one.id === made.id)!.places;
+    expect(await places({})).toMatchObject({ in: { accuracy: 12 } });
+    for (const more of [{ apiKeyId: 'k' }, { supportSessionId: 's' }]) expect(await places(more)).toBeNull();
   });
 
   it('a customer who is no lead can be visited too', async () => {

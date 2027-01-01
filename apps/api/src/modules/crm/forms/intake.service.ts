@@ -178,7 +178,7 @@ export class IntakeService {
     const meeting = await tx.crmMeeting.findUnique({ where: { submissionId: id } });
     const { leadId, contactId, made } = await this.leadFor(tx, setup, row, form, typed, personId, theirs, meeting?.hostId ?? null);
     await this.ticked(tx, row, form, typed, personId, theirs);
-    if (meeting) await joinBooking(tx, setup, meeting, { leadId, contactId, invite: typed.ticks.length > 0 });
+    if (meeting) await joinBooking(tx, setup, meeting, { leadId, contactId, email: typed.ticks.length > 0 ? typed.email : null });
     // Only somebody new who ticked WhatsApp themselves; never from an ad system.
     const phone = theirs.find((one) => one.kind === 'PHONE');
     const ticked = typed.ticks.filter((tick) => tick.channel === 'WHATSAPP').map((tick) => tick.purpose);

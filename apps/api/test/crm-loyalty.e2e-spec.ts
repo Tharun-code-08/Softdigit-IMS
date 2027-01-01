@@ -4,6 +4,7 @@ import { TenantContext } from '../src/common/tenant/tenant-context';
 import { TenantBackupService } from '../src/modules/backup/tenant-backup.service';
 import { CareSweep } from '../src/modules/crm/care/care-sweep.service';
 import { LoyaltyService } from '../src/modules/crm/loyalty/loyalty.service';
+import { CrmSetupService } from '../src/modules/crm/setup/crm-setup.service';
 import { STARTER_SETUP, type LoyaltyRule } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -136,6 +137,8 @@ describe('CRM points and birthdays (e2e)', () => {
     await from.publish({ features, loyalty: RULE });
     const { id } = await from.call(from.owner.token, 'post', '/customers', 201, { customerName: 'Kept', shopId: from.shopA });
     await as(from.owner.companyId, () => from.prisma.invoiceHeader.create({ data: { invoiceNumber: 'B-1', invoiceDate: dayFrom(-1), customerId: id, shopId: from.shopA, status: 'ISSUED', currency: 'INR', totalValue: 1000 } }));
+    // Neither of these gives points, and the file does not say why: one is a balance from before, the other came back whole.
+    for (const more of [{ invoiceNumber: 'B-2', isOpening: true }, { invoiceNumber: 'B-3', creditedValue: 1000 }]) await as(from.owner.companyId, () => from.prisma.invoiceHeader.create({ data: { invoiceDate: dayFrom(-1), customerId: id, shopId: from.shopA, status: 'ISSUED', currency: 'INR', totalValue: 1000, ...more } }));
     await from.call(from.owner.token, 'post', `/crm/loyalty/customers/${id}/used`, 200, { points: 5, key: randomUUID() });
     const backups = app.get(TenantBackupService, { strict: false });
     const payload = backups.parseBackupBuffer(backups.serializeBackup(await as(from.owner.companyId, () => backups.exportCompany(from.owner.companyId))));
@@ -143,7 +146,9 @@ describe('CRM points and birthdays (e2e)', () => {
     const target = (await TenantContext.runWithSystemAccess(async () => await from.prisma.company.create({ data: { companyCode: `RST-${tag}`, companyName: `Restored ${tag}`, isActive: false, subscriptionPlan: 'PLUS', subscriptionStatus: 'ACTIVE', billingCycle: 'YEARLY' } }))).id;
     await as(target, () => backups.applyTenantReplace(target, { ...payload, shops: payload.shops.map((shop, i) => ({ ...shop, shopNumber: `RST-${i}-${tag}` })) }, from.owner.user.id));
     const loyalty = app.get(LoyaltyService, { strict: false }) as unknown as { count: (companyId: string, rule: LoyaltyRule) => Promise<number> };
-    await as(target, () => loyalty.count(target, { ...RULE, pointsPer100: 9 }));
+    const { document } = await as(target, () => app.get(CrmSetupService, { strict: false }).live(target));
+    expect(document.loyalty).toEqual({ ...RULE, startsOn: dayText(0) });
+    await as(target, () => loyalty.count(target, document.loyalty));
     const rows = await as(target, () => from.prisma.crmLoyaltyEntry.findMany({ where: { companyId: target }, orderBy: { points: 'asc' } }));
     expect(rows.map((one) => [one.kind, one.points])).toEqual([['USED', -5], ['SALE', 20]]);
   });

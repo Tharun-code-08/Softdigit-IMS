@@ -137,7 +137,11 @@ export class LoyaltyService {
         FROM invoice_header i
         JOIN shops s ON s.id = i.shop_id AND s.company_id = ${companyId}::uuid
         JOIN customers c ON c.id = i.customer_id AND c.customer_code <> 'WALK-IN'
-        LEFT JOIN LATERAL (SELECT sum(n.amount) AS amount FROM credit_notes n WHERE n.invoice_id = i.id AND n.status IN ('ISSUED', 'APPLIED')) back ON true
+        LEFT JOIN (
+          SELECT n.invoice_id, sum(n.amount) AS amount FROM credit_notes n JOIN shops ns ON ns.id = n.shop_id AND ns.company_id = ${companyId}::uuid
+          WHERE n.invoice_id IS NOT NULL AND n.status IN ('ISSUED', 'APPLIED') ${customerId ? Prisma.sql`AND n.customer_id = ${customerId}::uuid` : Prisma.empty}
+          GROUP BY n.invoice_id
+        ) back ON back.invoice_id = i.id
         WHERE i.status <> 'DRAFT' AND i.kind = 'INVOICE' AND NOT i.is_opening ${customerId ? Prisma.sql`AND i.customer_id = ${customerId}::uuid` : Prisma.empty}
           AND (${counts} OR ${known})
       )

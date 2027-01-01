@@ -16,6 +16,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { useCrmAccess } from '../access';
 import { Chips, Panel } from '../components/bits';
 import { FollowUpField } from '../components/FollowUpField';
+import { isGivenAway } from '../hooks';
 import { useStaff } from '../tasks/hooks';
 import { dayFromToday, fromMoment, plannedFor, timeText, toMoment, whenText } from '../when';
 import { telLink } from '../words';
@@ -154,8 +155,8 @@ export function MeetingDialog({ meeting, of, shopId, onClose }: { meeting?: Meet
           ...(same(colleagues, hadStaff) ? {} : { colleagueIds: colleagues }), ...(same(people, hadPeople) ? {} : { contactIds: people }), ...(invite ? { invite } : {}),
         })
         : await add.mutateAsync({ title: title.trim(), startsAt, minutes, place: place.trim() || null, link: link.trim() || null, note: note.trim() || null, hostId: host, colleagueIds: colleagues.filter((one) => one !== host), contactIds: people, ...(invite ? { invite } : {}), ...(of ?? { shopId: shop }) });
-      toast.success(meeting ? 'Meeting saved' : 'Meeting planned');
-      if (saved.clash) toast.message('There is another meeting at this time.');
+      toast.success(isGivenAway(saved) ? 'Meeting saved. You are not part of it any more.' : meeting ? 'Meeting saved' : 'Meeting planned');
+      if (!isGivenAway(saved) && saved.clash) toast.message('There is another meeting at this time.');
       onClose();
     } catch (error) {
       setProblem(getApiErrorMessage(error, 'Could not save the meeting'));
