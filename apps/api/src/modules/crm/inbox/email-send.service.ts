@@ -4,7 +4,7 @@ import { MailService } from '../../../common/mail/mail.service';
 import { StorageService } from '../../../common/storage/storage.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceMailService } from '../../email-senders/workspace-mail.service';
-import { stripSubjectPrefixes, subjectKey } from '../../mail-inbox/mail-inbound.rules';
+import { stripSubjectPrefixes } from '../../mail-inbox/mail-inbound.rules';
 import { MailRepliesService } from '../../mail-inbox/mail-replies.service';
 import { MAIL_FILE } from './email-capture.service';
 
@@ -28,9 +28,8 @@ export class EmailSendService {
   /** A first mail, not an answer. Its conversation in Mail is made once it has gone, so that their answer finds it. */
   async start({ companyId, to, toName, subject, text }: { companyId: string; to: string; toName: string; subject: string; text: string }): Promise<string | null> {
     const sent = await this.post(companyId, { to, subject, text });
-    await this.prisma.mailThread
-      .create({ data: { companyId, subject, subjectKey: subjectKey(subject), counterpartyEmail: to, counterpartyName: toName, lastMessageAt: new Date() }, select: { id: true } })
-      .then(({ id }) => this.replies.record({ companyId, threadId: id, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null }))
+    await this.replies
+      .start({ companyId, toName, from: sent.from, to, subject, text, messageId: sent.messageId ?? null, providerMessageId: sent.providerMessageId ?? null })
       .catch((error) => this.logger.warn(`A mail started by company ${companyId} was not filed in Mail: ${error instanceof Error ? error.message : String(error)}`));
     return sent.messageId ? `mailout:${sent.messageId}` : null;
   }

@@ -37,8 +37,8 @@ type Chosen = Omit<ImportChoices, 'agreed'> & { agreed: ImportChoices['agreed'] 
 function useTakeBack() {
   const takeBack = useTakeBackImport();
   const { confirm, confirmDialog } = useConfirm();
-  const ask = async (batch: Pick<ImportBatch, 'id' | 'fileName'>): Promise<boolean> => {
-    if (!(await confirm({ title: `Take back ${batch.fileName}?`, description: 'The leads of this import are removed. Leads that staff have already worked on stay.', confirmLabel: 'Take back', variant: 'destructive' }))) return false;
+  const ask = async (batch: Pick<ImportBatch, 'id' | 'fileName' | 'what'>): Promise<boolean> => {
+    if (!(await confirm({ title: `Take back ${batch.fileName}?`, description: `The ${KINDS[batch.what ?? 'leads'].many} of this import are removed. Those that staff have already worked on stay.`, confirmLabel: 'Take back', variant: 'destructive' }))) return false;
     try {
       const { removed, kept } = await takeBack.mutateAsync(batch.id);
       const { one, many } = KINDS[batch.what ?? 'leads'];
