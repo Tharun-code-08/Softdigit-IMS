@@ -63,7 +63,7 @@ export const PHONE_APPS: PhoneApp[] = [
           { id: 'goods-issues', webId: 'goods-issues', label: 'Goods issues', description: 'Stock going out of a warehouse', icon: 'exit-outline', route: r('/goods-issues'), module: 'goods-issues', permission: 'goods_issue:read', createRoute: r('/goods-issues/new'), createPermission: 'goods_issue:create' },
           { id: 'goods-receipts', webId: 'goods-receipts', label: 'Goods receipts', description: 'Stock coming in, against a PO or not', icon: 'enter-outline', route: r('/goods-receipts'), module: 'goods-receipts', permission: 'goods_receipt:read', createRoute: r('/goods-receipts/new'), createPermission: 'goods_receipt:create' },
           { id: 'stock-transfers', webId: 'stock-transfers', label: 'Stock transfers', description: 'Moves between warehouses', icon: 'swap-horizontal-outline', route: r('/stock-transfers'), module: 'stock-transfers', permission: 'stock_transfer:read', createRoute: r('/stock-transfers/new'), createPermission: 'stock_transfer:create' },
-          { id: 'stock-count', webId: 'stocktakes', label: 'Stock counts', description: 'Count, approve and post adjustments', icon: 'clipboard-outline', route: r('/stock-count'), module: 'warehouse', permission: 'shop:read' },
+          { id: 'stock-count', webId: 'stocktakes', label: 'Stock counts', description: 'Count, approve and post adjustments', icon: 'clipboard-outline', route: r('/stock-count'), module: 'warehouse', permission: 'shop:read', fallback: { module: 'warehouse', permission: 'stock:read' } },
           { id: 'damaged-stock', label: 'Damaged stock', description: 'Write off broken or expired items', icon: 'warning-outline', route: r('/damaged-stock'), permission: 'damage:read', createRoute: r('/damaged-stock/new'), createPermission: 'damage:create' },
         ],
       },
@@ -72,7 +72,7 @@ export const PHONE_APPS: PhoneApp[] = [
         title: 'Procurement',
         links: [
           { id: 'purchase-orders', webId: 'purchase-orders', label: 'Purchase orders', icon: 'document-text-outline', route: r('/purchase-orders'), module: 'purchase-orders', permission: 'purchase_order:read' },
-          { id: 'material-requests', webId: 'material-requests', label: 'Material requests', description: 'Ask for goods to buy or move, with approval', icon: 'clipboard-outline', route: r('/material-requests'), module: 'purchase-orders', permission: 'shop:read' },
+          { id: 'material-requests', webId: 'material-requests', label: 'Material requests', description: 'Ask for goods to buy or move, with approval', icon: 'clipboard-outline', route: r('/material-requests'), module: 'purchase-orders', permission: 'shop:read', fallback: { module: 'purchase-orders', permission: 'material_request:read' } },
           { id: 'supplier-returns', webId: 'returns', label: 'Supplier returns', description: 'Send goods back to a supplier, with photos', icon: 'arrow-undo-outline', route: r('/supplier-returns'), module: 'returns', permission: 'shop:read', phoneSwitch: 'supplier-returns' },
           { id: 'suppliers', webId: 'suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read' },
         ],
@@ -95,7 +95,7 @@ export const PHONE_APPS: PhoneApp[] = [
         id: 'inventory',
         title: 'Inventory',
         links: [
-          { id: 'warehouses', webId: 'warehouse', label: 'Warehouses', icon: 'storefront-outline', route: r('/warehouses'), module: 'warehouse', permission: 'shop:read' },
+          { id: 'warehouses', webId: 'warehouse', label: 'Warehouses', icon: 'storefront-outline', route: r('/warehouses'), module: 'warehouse', permission: 'shop:read', fallback: { module: 'warehouse', permission: 'store:read' } },
           { id: 'alerts', label: 'Low stock alerts', icon: 'alert-circle-outline', route: r('/alerts'), permission: 'report:view' },
           { id: 'barcode-print', webId: 'barcode-print', label: 'Print labels', icon: 'pricetags-outline', route: r('/barcode-print'), module: 'barcode-print', permission: 'product:read' },
           { id: 'barcode-management', label: 'Barcode mappings', icon: 'barcode-outline', route: r('/barcode-management'), module: 'products', permission: 'product:read' },

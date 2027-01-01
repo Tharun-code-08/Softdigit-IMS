@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useCountSettings, useSaveCountSettings, useStocktakeList, type CountThresholds } from '@/hooks/use-stocktakes';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { countName, TYPE_LABEL } from '@/lib/stocktake';
 import { useAuthStore } from '@/store/authStore';
 
@@ -20,7 +20,7 @@ export function StocktakePage() {
   const user = useAuthStore((s) => s.user);
   const list = useStocktakeList(user?.shopId ?? '');
   const [settings, setSettings] = useState(false);
-  const canCount = hasPermission(user, 'shop:write');
+  const canCount = hasAnyPermission(user, 'shop:write', 'stock_count:write');
   const canSet = String(user?.role) === 'OWNER' || String(user?.role) === 'ADMIN';
 
   return (

@@ -19,7 +19,8 @@ export class OpeningBalancesController {
   ) {}
 
   @Get('summary')
-  @RequirePermission('company:read')
+  // What customers and suppliers owed at the start is money, so the company profile alone does not open it.
+  @RequirePermission('company:read', 'shop:read')
   @ApiOperation({ summary: 'Opening balances by account, net of reversals, with journal totals' })
   @ApiQuery({ name: 'shopId', required: false })
   async summary(@CurrentUser() user: RequestUser, @Query('shopId') shopId?: string) {

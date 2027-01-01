@@ -12,7 +12,7 @@ import { scanForDocument } from '@/hooks/use-barcodes';
 import { addQuantity } from '@/lib/scan-add';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { parseQuantity } from '@/lib/quantity';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import {
   canEditLine,
   clashesFromError,
@@ -49,8 +49,8 @@ export default function StockCountScreen() {
   const [serialDrafts, setSerialDrafts] = useState<Record<string, string[]>>({});
   const stocktake = query.data;
   const user = useAuthStore((s) => s.user);
-  // The API needs shop:write to count; the assigned approver must not count their own approval.
-  const canCount = hasPermission(user, 'shop:write') && stocktake?.approvalAssigneeId !== user?.id;
+  // The API needs shop:write or stock_count:write to count; the assigned approver must not count their own approval.
+  const canCount = hasAnyPermission(user, 'shop:write', 'stock_count:write') && stocktake?.approvalAssigneeId !== user?.id;
   const [search, setSearch] = useState('');
   // Typed-but-unsaved quantities, by item id.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -172,7 +172,7 @@ export default function StockCountScreen() {
   }
 
   return (
-    <PermissionGate permission="shop:read">
+    <PermissionGate permission={['shop:read', 'stock:read']}>
       <Screen style={styles.screen}>
         {query.isLoading ? (
           <ListSkeleton />

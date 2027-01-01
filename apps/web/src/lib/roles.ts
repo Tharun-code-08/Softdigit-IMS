@@ -11,7 +11,8 @@ export type SystemRoleName =
   | 'VIEWER'
   | 'VENDOR'
   | 'SHOP_USER'
-  | 'ACCOUNTANT';
+  | 'ACCOUNTANT'
+  | 'SUPERVISOR';
 
 export function normalizeRole(role: string | null | undefined): string {
   return String(role ?? '').toUpperCase();
@@ -53,6 +54,7 @@ export function isShopScopedUser(user: AuthUser | null | undefined): boolean {
       role === 'EMPLOYEE' ||
       role === 'SALES' ||
       role === 'VIEWER' ||
+      role === 'SUPERVISOR' ||
       role === 'VENDOR') &&
     !!user?.shopId
   );
@@ -71,6 +73,7 @@ export function roleDisplayLabel(role: string | null | undefined): string {
     VENDOR: 'Vendor / supplier',
     SHOP_USER: 'Warehouse staff',
     ACCOUNTANT: 'Accountant',
+    SUPERVISOR: 'Supervisor',
   };
   const key = normalizeRole(role);
   return map[key] ?? key.replace(/_/g, ' ').toLowerCase();
@@ -82,6 +85,7 @@ export function dashboardHomePath(role: string | null | undefined): string {
     case 'ADMIN':
       return '/dashboard';
     case 'INVENTORY_MANAGER':
+    case 'SUPERVISOR':
       return '/warehouse';
     case 'PURCHASE_MANAGER':
       return '/purchase-orders';

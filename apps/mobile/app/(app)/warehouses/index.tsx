@@ -13,7 +13,7 @@ export default function WarehousesScreen() {
   const shops = query.data ?? [];
 
   return (
-    <PermissionGate permission="shop:read">
+    <PermissionGate permission={['shop:read', 'store:read']}>
       <Screen style={styles.screen}>
         <FlatList
           data={shops}

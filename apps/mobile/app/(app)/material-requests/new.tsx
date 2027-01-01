@@ -18,7 +18,7 @@ import { useShops } from '@/hooks/use-shops';
 import { draftKey } from '@/lib/form-draft';
 import { haptics } from '@/lib/haptics';
 import { addRequestLine, PURPOSES, requestItems, requestProblem, type RequestLine } from '@/lib/material-request';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing } from '@/theme';
@@ -77,7 +77,7 @@ export default function NewMaterialRequestScreen() {
     if (!form.shopId && shops.length) setForm((d) => ({ ...d, shopId: shops[0]!.id }));
   }, [form.shopId, shops]);
 
-  if (!hasPermission(user, 'shop:write')) {
+  if (!hasAnyPermission(user, 'shop:write', 'material_request:write')) {
     return (
       <Screen>
         <EmptyState icon="lock-closed-outline" message="Your role can’t raise material requests." />
