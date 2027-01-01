@@ -1,3 +1,4 @@
+import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import {
   Controller,
   Get,
@@ -34,6 +35,7 @@ export class DeviceRegistrationController {
 
   constructor(private readonly deviceService: DeviceRegistrationService) {}
 
+  @AllowHrAlone()
   @Post('/register')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Register a device, with or without a push notification token' })
@@ -49,6 +51,7 @@ export class DeviceRegistrationController {
     return this.deviceService.registerDevice(user.id, user.companyId!, { ...dto, appVersion });
   }
 
+  @AllowHrAlone()
   @Get()
   @ApiOperation({ summary: 'Get all devices for current user' })
   @ApiResponse({ status: 200, type: DeviceListResponseDto })
@@ -126,6 +129,7 @@ export class DeviceRegistrationController {
     return this.deviceService.deactivateDevice(user.id, deviceId);
   }
 
+  @AllowHrAlone()
   @Delete(':deviceId')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Unregister a device' })

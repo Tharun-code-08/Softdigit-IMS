@@ -6,6 +6,7 @@ import { OnboardingStage } from '@prisma/client';
 import type { Request } from 'express';
 import { readNativeClient } from '../../common/auth/app-session';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { AllowHrAlone } from '../../common/decorators/allow-hr-alone.decorator';
 import { AllowDuringOnboarding } from '../../common/decorators/onboarding-stage.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { StepUpService } from './step-up.service';
@@ -47,6 +48,7 @@ export class StepUpController {
   }
 
   // Confirming it is you is open during onboarding (not registering a key): closing a workspace asks for it.
+  @AllowHrAlone()
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Get()
   @ApiOperation({ summary: 'Phone app: what this phone can use to confirm (its key, an authenticator, an emailed code)' })
@@ -55,6 +57,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowHrAlone()
   @Post('key')
   @ApiOperation({ summary: 'Phone app: register this phone’s key (within 10 minutes of a full sign-in, or with a pass from a code)' })
   registerKey(@CurrentUser() user: RequestUser, @Body() dto: StepUpKeyDto, @Req() req: Request) {
@@ -62,6 +65,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @AllowHrAlone()
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('challenge')
   @ApiOperation({ summary: 'Phone app: a one-time challenge to sign after fingerprint / face / PIN (60 seconds)' })
@@ -70,6 +74,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 20 } })
+  @AllowHrAlone()
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('verify')
   @ApiOperation({ summary: 'Phone app: the signed challenge; returns a 5-minute step-up pass' })
@@ -78,6 +83,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 3 } })
+  @AllowHrAlone()
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('email/start')
   @ApiOperation({ summary: 'Phone app: email a code to confirm (when this phone has no key and two-step is off)' })
@@ -86,6 +92,7 @@ export class StepUpController {
   }
 
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowHrAlone()
   @AllowDuringOnboarding(OnboardingStage.PROFILE, OnboardingStage.PLAN, OnboardingStage.SECURITY)
   @Post('code')
   @ApiOperation({ summary: 'Phone app: confirm with the emailed code (with its ticket) or the authenticator code; returns a 5-minute pass' })

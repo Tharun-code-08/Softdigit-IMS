@@ -137,11 +137,25 @@ seed() {
   fi
 }
 
-aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/seed.mjs" "$BASE/seed.mjs"
-chown practice:practice "$BASE/seed.mjs"
+# After every deploy, also without an empty database: it makes what is not there yet, and then only adds the check-ins
+# since the last time. It never runs db:seed, which would set the owner's password back.
+seed_hr() {
+  say 'demo HR data'
+  if ! as_app env API_URL=http://127.0.0.1:3000/api/v1 DATABASE_URL="postgresql://retail:$DB_OWNER@127.0.0.1:5433/retail_ims" \
+    DEMO_API_DIR="$BASE/current/apps/api" DEMO_USER_PASSWORD="$DEMO_PASSWORD" node "$BASE/seed-hr.mjs"; then
+    echo 'The demo HR data is not complete (the server itself works); see the log.' >&3
+    tail -n 20 "$LOG" | tail -c 8000 >&3
+  fi
+}
+
+for name in seed seed-hr; do
+  aws s3 cp --only-show-errors --region "$REGION" "s3://$BUCKET/code/$SHA/$name.mjs" "$BASE/$name.mjs"
+  chown practice:practice "$BASE/$name.mjs"
+done
 
 if [ "$MODE" = seed ]; then
   seed
+  seed_hr
   say 'done'
   exit 0
 fi
@@ -261,6 +275,7 @@ allow_web_address
 if [ ! -f "$STATE/seeded" ]; then
   seed
 fi
+seed_hr
 
 # Keep the running release and the one before it.
 find "$BASE/releases" -mindepth 1 -maxdepth 1 | sort | head -n -2 | xargs -r rm -rf

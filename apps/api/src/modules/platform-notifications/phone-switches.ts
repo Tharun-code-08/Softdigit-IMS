@@ -13,6 +13,7 @@ export const PHONE_SECTIONS = [
   'assistant-lists',
   'assistant-photos',
   'sign-up',
+  'hr',
 ] as const;
 export type PhoneSection = (typeof PHONE_SECTIONS)[number];
 

@@ -3,6 +3,7 @@ import { MembershipStatus, RoleName } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../tenant/tenant-context';
 import type { RequestUser } from '../types/request-user';
+import { MOBILE_APP_CLIENT } from './app-session';
 import { HrOffice, hrRefusal } from './hr-office.service';
 import { resolveRequestUser } from './membership-resolver';
 import { isOwnSignIn, LOGIN_PROOF, loginProblem, type LoginProblem } from './pay-logins';
@@ -11,7 +12,7 @@ import { holdsPermission, OWNER_GRANTED_PERMISSIONS } from './permission-catalog
 export const HR_CODE_MINUTES = 5;
 const CODE_MS = HR_CODE_MINUTES * 60_000;
 
-export type HrDoorState = 'OPEN' | 'SIGN_IN_AGAIN' | 'EMAIL_REQUIRED' | 'OWN_PASSWORD_REQUIRED' | 'TWO_STEP_REQUIRED' | 'NEW_TWO_STEP_REQUIRED' | 'WEBSITE_ONLY';
+export type HrDoorState = 'OPEN' | 'SIGN_IN_AGAIN' | 'EMAIL_REQUIRED' | 'OWN_PASSWORD_REQUIRED' | 'TWO_STEP_REQUIRED' | 'NEW_TWO_STEP_REQUIRED' | 'OTHER_SIGN_IN_REQUIRED' | 'WEBSITE_ONLY';
 const STATE_OF: Record<LoginProblem, HrDoorState> = {
   HR_NEEDS_EMAIL: 'EMAIL_REQUIRED', HR_NEEDS_OWN_PASSWORD: 'OWN_PASSWORD_REQUIRED', HR_NEEDS_TWO_STEP: 'TWO_STEP_REQUIRED', HR_NEEDS_NEW_TWO_STEP: 'NEW_TWO_STEP_REQUIRED',
 };
@@ -24,11 +25,12 @@ export type HrDoorView = {
 /** Each text is enough alone: an older desktop app shows only that. */
 const REFUSALS = {
   WEBSITE_ONLY: ['HR_WEBSITE_ONLY', 'HR works on the website. Open it in the browser.'],
-  TWO_STEP_REQUIRED: ['HR_TWO_STEP_REQUIRED', 'HR needs two-step verification. Sign in on the website with your email and password, turn it on in your account settings, then sign in once more.'],
+  TWO_STEP_REQUIRED: ['HR_TWO_STEP_REQUIRED', 'HR needs two-step verification. Sign in with your email and password, turn it on in your account settings, then sign in once more.'],
   EMAIL_REQUIRED: ['HR_NEEDS_EMAIL', 'Your login has no email address yet. HR needs one.'],
   OWN_PASSWORD_REQUIRED: ['HR_NEEDS_OWN_PASSWORD', 'You can see salaries, so first show that this login is yours alone: sign out, choose a new password with "Forgot password", and sign in with it.'],
-  NEW_TWO_STEP_REQUIRED: ['HR_NEEDS_NEW_TWO_STEP', 'Set up two-step verification again: sign in on the website with your email and password, turn it off and on in your account settings, then sign in once more.'],
-  SIGN_IN_AGAIN: ['HR_SIGN_IN_AGAIN', 'Your two-step verification was changed. Sign in once more to open HR.'],
+  NEW_TWO_STEP_REQUIRED: ['HR_NEEDS_NEW_TWO_STEP', 'Set up two-step verification again: sign in with your email and password, turn it off and on in your account settings, then sign in once more.'],
+  SIGN_IN_AGAIN: ['HR_SIGN_IN_AGAIN', 'Sign in once more to open HR.'],
+  OTHER_SIGN_IN_REQUIRED: ['HR_NEEDS_OTHER_SIGN_IN', 'To open HR, sign in with your email and password or with Google, or use your authenticator app for the second step.'],
 } as const;
 
 export function hrDoorRefusal(state: Exclude<HrDoorState, 'OPEN'>) {
@@ -38,7 +40,7 @@ export function hrDoorRefusal(state: Exclude<HrDoorState, 'OPEN'>) {
 
 /** For a step that depends on what is sent, such as changing a bank account. HrDoorGuard has worked out whether a code is needed. */
 export function assertHrCode(user: Pick<RequestUser, 'hrCodeNeeded'>): void {
-  if (user.hrCodeNeeded) throw hrRefusal('HR_CODE_REQUIRED', 'This step needs your code again. Open HR on the website and type it there.');
+  if (user.hrCodeNeeded) throw hrRefusal('HR_CODE_REQUIRED', 'This step needs your code again. Open HR and type it there.');
 }
 
 /**
@@ -46,6 +48,10 @@ export function assertHrCode(user: Pick<RequestUser, 'hrCodeNeeded'>): void {
  * passes when the person has two-step and it is newer than that two-step; no code is asked to open the pages. The login
  * must also be proven to be the person's own (pay-logins.ts); not the Owner's, which nobody else can change. Everybody
  * else passes freely. Steps marked @RequireHrCode still ask for a code, and it counts for the sign-in it was typed in.
+ *
+ * The phone app of the business passes the same door, and its sign-in must also say what its two-step check was passed
+ * with: a phone stays signed in for months. The HR app has no HR pages. A mobile number and a code to the same number
+ * prove one thing, so that sign-in does not open HR, and does not set up another way to sign in (mayAddWayIn).
  */
 @Injectable()
 export class HrDoor {
@@ -89,17 +95,16 @@ export class HrDoor {
   look(user: RequestUser): Promise<HrDoorView> {
     return TenantContext.runWithSystemAccess(async () => {
       const closed = (state: HrDoorState): HrDoorView => ({ state, codeUntil: null });
-      // The phone apps have no HR pages.
-      if (user.appDeviceId) return closed('WEBSITE_ONLY');
       const now = Date.now();
       const session = user.sessionId
         ? await this.prisma.session.findFirst({
             where: { id: user.sessionId, userId: user.id, revokedAt: null },
-            select: { createdAt: true, expiresAt: true, hrCodeAt: true, user: { select: { ...LOGIN_PROOF, mfaEnrolledAt: true } } },
+            select: { createdAt: true, expiresAt: true, hrCodeAt: true, client: true, secondStep: true, user: { select: { ...LOGIN_PROOF, mfaEnrolledAt: true } } },
           })
         : null;
       // An access token from before it named its sign-in: the website renews it by itself after a 401.
       if (!session || (session.expiresAt && session.expiresAt.getTime() <= now)) throw new UnauthorizedException();
+      if (user.appDeviceId && session.client !== MOBILE_APP_CLIENT) return closed('WEBSITE_ONLY');
       if (user.role !== RoleName.OWNER) {
         const problem = loginProblem(session.user);
         if (problem) return closed(STATE_OF[problem]);
@@ -107,9 +112,18 @@ export class HrDoor {
       if (!session.user.mfaEnabled) return closed('TWO_STEP_REQUIRED');
       // Two-step set up inside this sign-in proves nothing about who opened it.
       if (session.user.mfaEnrolledAt && session.createdAt < session.user.mfaEnrolledAt) return closed('SIGN_IN_AGAIN');
+      if (user.appDeviceId && !session.secondStep) return closed('SIGN_IN_AGAIN');
+      if (session.secondStep === 'same_phone') return closed('OTHER_SIGN_IN_REQUIRED');
       const codeUntil = session.hrCodeAt ? new Date(session.hrCodeAt.getTime() + CODE_MS) : null;
       return { state: 'OPEN', codeUntil: codeUntil && codeUntil.getTime() > now ? codeUntil : null };
     });
+  }
+
+  /** Whether this sign-in may add another way to prove who the person is, such as an authenticator app, backup codes or Google. */
+  async mayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<boolean> {
+    if (!user.sessionId) return true;
+    const session = await TenantContext.runWithSystemAccess(() => this.prisma.session.findFirst({ where: { id: user.sessionId, userId: user.id }, select: { secondStep: true } }));
+    return session?.secondStep !== 'same_phone' || !(await this.isNeededBy(user.id));
   }
 
   /** A code was typed now: steps that need a fresh one go through. */

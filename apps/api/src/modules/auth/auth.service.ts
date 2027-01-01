@@ -30,6 +30,7 @@ import {
   type SessionClient,
 } from '../../common/auth/app-session';
 import { ACCESS_ENDED_NO_HR, signInEnded, type SignInEnd } from '../../common/auth/hr-app-refusals';
+import type { SecondStep } from '../../common/auth/second-step';
 import { DEFAULT_REFRESH_EXPIRES, webSessionTtlMs } from '../../common/auth/session-cookie';
 import {
   idleTimeoutHoursFor,
@@ -109,6 +110,8 @@ export type LoginContext = {
   appLockOff?: boolean;
   /** A password was typed or chosen for this sign-in: when that password was set. Never for Google, a number or HR's code. */
   passwordSetAt?: Date | null;
+  /** The two-step check was passed for this sign-in, and with what. */
+  secondStep?: SecondStep;
   /** The sign-in the request belongs to. */
   sessionId?: string;
 };
@@ -426,6 +429,7 @@ export class AuthService {
         client: app?.client ?? null,
         deviceId: app?.deviceId ?? null,
         ...(ctx.passwordSetAt ? { passwordSetAt: ctx.passwordSetAt } : {}),
+        ...(ctx.secondStep ? { secondStep: ctx.secondStep } : {}),
       },
     });
     await this.enforceSessionLimit(userId, session.id, activeCompanyId);

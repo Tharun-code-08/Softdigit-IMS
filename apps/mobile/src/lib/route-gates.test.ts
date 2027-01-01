@@ -49,6 +49,13 @@ describe('gateFor', () => {
     expect(gateFor('credit-notes', input({ config: { modules: { invoices: { usable: true } } } }))).toEqual({ kind: 'open' });
   });
 
+  it('closes HR with its module and with its switch', () => {
+    const module = { usable: false, blockedBy: 'permission', label: 'Employees' };
+    expect(gateFor('hr', input({ config: { modules: { employees: module } } }))).toEqual({ kind: 'blocked', module });
+    expect(gateFor('hr', input({ phoneOff: ['hr'] }))).toEqual({ kind: 'switched-off' });
+    expect(gateFor('hr', input())).toEqual({ kind: 'open' });
+  });
+
   it('waits for the first answer, and lets the page open when there is none to be had', () => {
     expect(gateFor('pos', input({ config: undefined, loading: true }))).toEqual({ kind: 'loading' });
     expect(gateFor('pos', input({ config: undefined }))).toEqual({ kind: 'open' });

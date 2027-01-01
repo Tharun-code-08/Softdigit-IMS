@@ -352,6 +352,7 @@ describe('somebody who has to do something first', () => {
     ['NEW_TWO_STEP_REQUIRED', 'Set up two-step verification again', /off, and then on again/, true, true],
     ['SIGN_IN_AGAIN', 'Sign in once more', /changed after you signed in/, false, true],
     ['EMAIL_REQUIRED', 'Your login has no email address', /Ask the Owner/, false, false],
+    ['OTHER_SIGN_IN_REQUIRED', 'Sign in another way', /with your email and password or with Google/, false, true],
     ['WEBSITE_ONLY', 'HR works on the website', /Open the website in the browser/, false, false],
   ] as const)('is told what it is: %s', async (state, title, text, settings, signOut) => {
     closeBy(state);

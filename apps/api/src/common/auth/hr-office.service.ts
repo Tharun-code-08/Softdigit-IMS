@@ -15,6 +15,7 @@ export type HrRefusal =
   | 'HR_NEEDS_EMAIL'
   | 'HR_NEEDS_OWN_PASSWORD'
   | 'HR_NEEDS_NEW_TWO_STEP'
+  | 'HR_NEEDS_OTHER_SIGN_IN'
   /** The pages are open, but this step needs a code typed in the last minutes. */
   | 'HR_CODE_REQUIRED';
 

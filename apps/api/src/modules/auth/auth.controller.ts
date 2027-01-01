@@ -836,16 +836,19 @@ export class AuthController {
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 10 } })
+  @AllowHrAlone()
   @Post('mobile/google/link/start')
   @ApiOperation({ summary: 'Phone app: connect Google to the signed-in account (step-up); returns the begin link for the secure browser tab' })
-  mobileGoogleLinkStart(@CurrentUser() user: RequestUser, @Body() dto: MobileGoogleLinkStartDto) {
+  async mobileGoogleLinkStart(@CurrentUser() user: RequestUser, @Body() dto: MobileGoogleLinkStartDto) {
     if (!user.appDeviceId) throw new BadRequestException('This works in the SoftdigitIMS phone app.');
+    await this.mfa.assertMayAddWayIn(user);
     return this.googleOnboarding.startAppLink(user.id, dto.returnUrl, user.appDeviceId);
   }
 
   @ApiBearerAuth()
   @RequireStepUp()
   @Throttle({ auth: { ttl: 60_000, limit: 5 } })
+  @AllowHrAlone()
   @Post('mobile/sessions/sign-out-everywhere')
   @ApiOperation({ summary: 'Phone app: sign out every other device (step-up); also forgets their remembered-phone and step-up keys, trusted two-step devices and notification registrations' })
   async mobileSignOutEverywhere(@CurrentUser() user: RequestUser, @Body() dto: MobileLogoutDto, @Req() req: Request) {
@@ -871,6 +874,7 @@ export class AuthController {
   @Post('google/link/start')
   @ApiOperation({ summary: 'Connect Google to the signed-in account (redirects through Google, then back to Settings)' })
   async googleLinkStart(@CurrentUser() user: RequestUser, @Res({ passthrough: true }) res: Response) {
+    await this.mfa.assertMayAddWayIn(user);
     const result = await this.googleOnboarding.startLink(user.id);
     res.cookie('google_onboarding', result.session, { httpOnly: true, secure: this.isProd(), sameSite: 'lax', path: '/api/v1/auth/onboarding', maxAge: 10 * 60_000 });
     res.setHeader('Cache-Control', 'no-store');
@@ -893,6 +897,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Start authenticator setup for the current user from settings' })
   async mfaSettingsEnrollStart(@CurrentUser() user: RequestUser, @Req() req: Request, @Body() dto: MfaAppStartDto) {
     await this.staffJoin.assertOwnSignIn(user);
+    await this.mfa.assertMayAddWayIn(user);
     return this.mfa.startAccountEnrollment(user.id, this.loginCtx(req), dto?.currentCode);
   }
 
@@ -950,6 +955,7 @@ export class AuthController {
     @Body() dto: MfaEnrollVerifyDto,
   ) {
     await this.staffJoin.assertOwnSignIn(user);
+    await this.mfa.assertMayAddWayIn(user);
     return this.mfa.verifyAccountEnrollment(user.id, dto, { ...this.loginCtx(req), sessionId: user.sessionId });
   }
 
@@ -964,6 +970,7 @@ export class AuthController {
     @Body() dto: MfaSettingsVerifyDto,
     @Req() req: Request,
   ) {
+    await this.mfa.assertMayAddWayIn(user);
     return this.mfa.regenerateBackupCodes(user.id, dto, this.loginCtx(req));
   }
 
