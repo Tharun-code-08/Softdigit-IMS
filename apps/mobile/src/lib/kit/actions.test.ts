@@ -12,13 +12,13 @@ import { GOODS_RECEIPT_ACTIONS } from './actions/goods-receipt';
 import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
 import { MATERIAL_REQUEST_ACTIONS, newOrderOf, orderedFrom, requestHint, sentTo } from './actions/material-request';
 import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentFacts } from './actions/payment';
-import { closedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
+import { closedAs, openedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
 import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
 import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
 import { isUnreachable, QUOTATION_ACTIONS } from './actions/sales-quotation';
 import { STOCK_COUNT_ACTIONS } from './actions/stock-count';
 import { STOCK_TRANSFER_ACTIONS } from './actions/stock-transfer';
-import { STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
+import { startedAs, STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
 import { SUPPLIER_ACTIONS } from './actions/supplier';
 import { SUPPLIER_BILL_ACTIONS, voidHint as supplierBillHint } from './actions/supplier-bill';
 import { SUPPLIER_PAYMENT_ACTIONS, supplierPaymentHint } from './actions/supplier-payment';
@@ -416,12 +416,34 @@ describe('counted cash', () => {
     expect(closedAs(500, 'me')({ id: 's', status: 'OPEN', actualCash: null })).toBe('open');
   });
 
+  it('at the start of a shift is one’s own only with the same cash and the same person', () => {
+    const till = (shift: { openedById: string; openingCash: string } | null) => ({ id: 't', shift });
+    expect(openedAs(500, 'me')(till({ openedById: 'me', openingCash: '500.00' }))).toBe('done');
+    expect(openedAs(500, 'me')(till({ openedById: 'me', openingCash: '0.00' }))).toBe('other');
+    expect(openedAs(500, 'me')(till({ openedById: 'asha', openingCash: '500.00' }))).toBe('other');
+    expect([openedAs(500, 'me')(till(null)), openedAs(500, 'me')(null)]).toEqual(['open', 'open']);
+  });
+
+  it('at the start of a day stands for everybody, but says so when it is another amount', () => {
+    const shop = (openingCash: string | null) => ({ id: 's', day: openingCash === null ? null : { openingCash } });
+    expect([startedAs(500)(shop('500.00')), startedAs(null)(shop('730.00'))]).toEqual(['done', 'done']);
+    expect(startedAs(500)(shop('730.00'))).toBe('other');
+    expect([startedAs(null)(shop(null)), startedAs(500)(null)]).toEqual(['open', 'open']);
+  });
+
   it('is approved by an owner or admin who did not count it, and sent in once every shift is closed', () => {
     expect(offer(STORE_DAY_ACTIONS, day({ submittedById: 'asha' }))).toEqual(['approve', ['send-back']]);
     expect(offer(STORE_DAY_ACTIONS, day({}))).toEqual([null, []]);
     expect(offer(STORE_DAY_ACTIONS, day({ submittedById: 'asha' }), person({ me: { id: 'me', role: 'SALES' } }))).toEqual([null, []]);
     expect(offer(STORE_DAY_ACTIONS, day({ status: 'DRAFT', shifts: [{ status: 'OPEN' }] }))).toEqual([null, []]);
     expect(offer(STORE_DAY_ACTIONS, day({ status: 'DRAFT', shifts: [{ status: 'CLOSED' }] }))).toEqual(['submit', []]);
+  });
+
+  it('names what goes into the books before the day is completed', () => {
+    const ask = STORE_DAY_ACTIONS.find(({ id }) => id === 'complete')?.step?.ask;
+    expect(['-5.00', '5', '0.00'].map((variance) => ask?.(day({ variance })).message)).toEqual([
+      'The day is closed, and the cash short ₹5.00 goes into the books.', 'The day is closed, and the cash over ₹5.00 goes into the books.', 'The day is closed.',
+    ]);
   });
 });
 

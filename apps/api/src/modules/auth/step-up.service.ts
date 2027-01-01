@@ -12,6 +12,9 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { PrismaService } from '../../prisma/prisma.service';
 import { MfaService } from './mfa.service';
 import { maskEmail } from './phone-sign-in.service';
+import { tooManyCodes, WrongCodes } from './wrong-codes';
+
+export { MAX_WRONG_CODES, WRONG_CODES_MS } from './wrong-codes';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 /** A key registers without a code only this soon after a full sign-in on that phone. */
@@ -19,9 +22,6 @@ export const FRESH_SIGN_IN_MS = 10 * 60_000;
 export const CHALLENGE_TTL_MS = 60_000;
 export const EMAIL_CODE_TTL_MS = 10 * 60_000;
 export const EMAIL_CODE_MAX_ATTEMPTS = 5;
-/** So many wrong codes of one person within this time, on all their phones and of every kind; then no code is taken until it is over. */
-export const MAX_WRONG_CODES = 5;
-export const WRONG_CODES_MS = 30 * 60_000;
 /** Ed25519 public keys in SPKI DER: this prefix + the 32 raw bytes. */
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
@@ -52,6 +52,7 @@ type Ctx = { ip?: string | null; userAgent?: string | null; deviceName?: string 
 @Injectable()
 export class StepUpService {
   private readonly logger = new Logger(StepUpService.name);
+  private readonly wrongCodes: WrongCodes;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -59,7 +60,9 @@ export class StepUpService {
     private readonly mfa: MfaService,
     private readonly mail: MailService,
     private readonly otp: OtpService,
-  ) {}
+  ) {
+    this.wrongCodes = new WrongCodes(prisma, 'step-up-tries');
+  }
 
   private device(user: StepUpUser): string {
     if (!user.appDeviceId) throw new BadRequestException('Confirming sensitive actions works in the SoftdigitIMS phone app.');
@@ -227,66 +230,18 @@ export class StepUpService {
   }
 
   /**
-   * Every check of a typed code goes through here. Wrong ones add up for the person, and a right one clears them. Too many
-   * close this way for a while, not the login; the fingerprint does not count and goes on working.
+   * Every check of a typed code goes through here, of every kind. Too many wrong ones close this way for a while, not the login; the
+   * fingerprint does not count and goes on working.
    */
   private async tryCode(userId: string, deviceId: string, isRight: () => Promise<boolean>): Promise<void> {
-    // Counted before the code is looked at, so that guesses sent at the same moment do not get around the limit.
-    const { tries, until } = await this.countTry(userId);
-    if (tries > MAX_WRONG_CODES) throw await this.tooManyCodes(userId, deviceId, until);
-    let right: boolean;
-    try {
-      right = await isRight();
-    } catch (error) {
-      // Not a wrong code: one that has ended meanwhile, or a fault of the server.
-      await this.takeTryBack(userId);
-      throw error;
-    }
-    if (right) return this.forgetTries(userId);
-    throw tries === MAX_WRONG_CODES ? await this.tooManyCodes(userId, deviceId, until) : new BadRequestException('That code is not correct.');
+    const check = await this.wrongCodes.check(userId, isRight);
+    if (check.end === 'wrong') throw new BadRequestException('That code is not correct.');
+    if (check.end === 'closed') throw await this.closedFor(userId, deviceId, check.until);
   }
 
-  /** The row that counts. Challenges to sign have a hash in its place, so the two never meet. */
-  private triesOf(userId: string) {
-    return { userId, purpose: AuthChallengePurpose.STEP_UP, tokenHash: `step-up-tries:${userId}`, consumedAt: null };
-  }
-
-  /** How many tries were made, this one included: one more than the limit when there was none left. */
-  private countTry(userId: string): Promise<{ tries: number; until: Date }> {
-    return this.system(() =>
-      this.prisma.$transaction(async (tx) => {
-        // One at a time for each person: two requests with the last try take turns.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`step-up-tries:${userId}`}::text))`;
-        const open = await tx.authChallenge.findFirst({ where: { ...this.triesOf(userId), expiresAt: { gt: new Date() } }, select: { id: true, attemptCount: true, expiresAt: true } });
-        if (!open) {
-          const until = new Date(Date.now() + WRONG_CODES_MS);
-          await tx.authChallenge.create({ data: { ...this.triesOf(userId), attemptCount: 1, expiresAt: until } });
-          return { tries: 1, until };
-        }
-        if (open.attemptCount < MAX_WRONG_CODES) await tx.authChallenge.update({ where: { id: open.id }, data: { attemptCount: { increment: 1 } } });
-        return { tries: open.attemptCount + 1, until: open.expiresAt };
-      }),
-    );
-  }
-
-  private async takeTryBack(userId: string): Promise<void> {
-    await this.system(() => this.prisma.authChallenge.updateMany({ where: { ...this.triesOf(userId), attemptCount: { gt: 0 } }, data: { attemptCount: { decrement: 1 } } }));
-  }
-
-  private async forgetTries(userId: string): Promise<void> {
-    await this.system(() => this.prisma.authChallenge.updateMany({ where: this.triesOf(userId), data: { consumedAt: new Date() } }));
-  }
-
-  private async tooManyCodes(userId: string, deviceId: string, until: Date) {
-    const retryAfterSeconds = Math.max(1, Math.ceil((until.getTime() - Date.now()) / 1000));
-    const minutes = Math.ceil(retryAfterSeconds / 60);
+  private async closedFor(userId: string, deviceId: string, until: Date) {
     const key = await this.system(() => this.prisma.stepUpDevice.findUnique({ where: { userId_deviceId: { userId, deviceId } }, select: { id: true } }));
     this.logger.warn(JSON.stringify({ event: 'STEP_UP_TOO_MANY_CODES', userId }));
-    return new BadRequestException({
-      statusCode: 400,
-      code: 'TOO_MANY_CODES',
-      message: `Too many wrong codes. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}${key ? ', or use your fingerprint' : ''}.`,
-      details: { retryAfterSeconds },
-    });
+    return tooManyCodes(until, key ? ', or use your fingerprint' : '');
   }
 }

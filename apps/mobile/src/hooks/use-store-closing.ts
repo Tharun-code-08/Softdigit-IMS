@@ -1,11 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import type { Shift } from '@/hooks/use-pos';
 import { unwrapData } from '@/lib/envelope';
-import { posKeys, type Shift } from '@/hooks/use-pos';
+import { rereadRecord } from '@/lib/kit/reread';
+import type { CountBody } from '@/lib/pos/cash-count';
+import { closingKeys, posKeys } from '@/lib/query-keys';
+
+export { closingKeys };
 
 export type ClosingStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
 
-/** A store day. Before it is submitted the takings and expected cash are the server's live figures (A15). */
+/** What a store day says of a till shift that was opened on it. */
+export type DayShift = Pick<Shift, 'id' | 'status' | 'posProfile' | 'openingCash' | 'openedAt' | 'closedAt' | 'expectedCash' | 'actualCash' | 'variance' | 'varianceReason'>;
+
+/** A store day. Before it is submitted the takings and the expected cash are the server's live figures. */
 export type Closing = {
   id: string;
   shopId: string;
@@ -22,7 +31,7 @@ export type Closing = {
   paymentTotals: Record<string, number> | null;
   submittedById: string | null;
   rejectionReason: string | null;
-  shifts: Shift[];
+  shifts: DayShift[];
 };
 
 export type DaySummary = {
@@ -33,23 +42,18 @@ export type DaySummary = {
   handedBack?: { byMethod: Record<string, number>; cash: string; total: string };
 };
 
-export const closingKeys = {
-  all: ['store-closings'] as const,
-  list: (shopId: string) => [...closingKeys.all, shopId] as const,
-  summary: (shopId: string, date: string) => [...closingKeys.all, 'summary', shopId, date] as const,
-};
-
-export function useClosings(shopId: string) {
-  return useQuery({
-    queryKey: closingKeys.list(shopId),
-    queryFn: async () => {
-      const rows = unwrapData<Closing[]>((await api.get('/store-closings', { params: { shop_id: shopId } })).data);
-      return Array.isArray(rows) ? rows : [];
-    },
-    enabled: !!shopId,
-    retry: false,
-  });
+async function readDays(shopId: string): Promise<Closing[]> {
+  const rows = unwrapData<Closing[]>((await api.get('/store-closings', { params: { shop_id: shopId } })).data);
+  return Array.isArray(rows) ? rows : [];
 }
+
+/** The store days of a shop, the newest first. */
+export function useClosings(shopId: string) {
+  return useQuery({ queryKey: closingKeys.list(shopId), queryFn: () => readDays(shopId), enabled: !!shopId, retry: false });
+}
+
+/** Reads the days of this shop anew. The server has no address for a single one. */
+export const rereadDays = (queryClient: QueryClient, shopId: string) => rereadRecord(queryClient, closingKeys.list(shopId), () => readDays(shopId));
 
 /** The day's sales and money taken (needs report:view). */
 export function useDaySummary(shopId: string, date: string, enabled: boolean) {
@@ -61,34 +65,26 @@ export function useDaySummary(shopId: string, date: string, enabled: boolean) {
   });
 }
 
-type Action =
-  | { kind: 'start'; shopId: string; openingCash?: number }
-  | { kind: 'submit'; id: string; actualCash: number; varianceReason?: string }
-  | { kind: 'approve'; id: string }
-  | { kind: 'reject'; id: string; reason: string }
-  | { kind: 'complete'; id: string };
+/**
+ * Starts the store day of today, or answers with it where it has been started. `openingCash` null: the cash that was counted last. Sent without a key, as a shop
+ * has one day for each date however often it is started: under a key kept from yesterday the server would give back the day of yesterday.
+ */
+export const startDay = async (shopId: string, openingCash: number | null): Promise<Closing> =>
+  unwrapData<Closing>((await api.post('/store-closings', { shopId, ...(openingCash === null ? {} : { openingCash }) })).data);
 
-/** Every step of a store day; approve and complete ask for a step-up on the phone (the client retries with it). */
-export function useClosingAction() {
+type Headers = Record<string, string>;
+/** The steps of a store day, for hooks/use-step. The server asks "Confirm it’s you" before it is approved or completed. */
+export const submitDay = (id: string, count: CountBody, headers: Headers) => api.post(`/store-closings/${id}/submit`, count, { headers });
+export const approveDay = (id: string, headers: Headers) => api.post(`/store-closings/${id}/approve`, undefined, { headers });
+/** It is counted again. */
+export const sendDayBack = (id: string, reason: string, headers: Headers) => api.post(`/store-closings/${id}/reject`, { reason }, { headers });
+/** Posts what the cash was over or short. */
+export const completeDay = (id: string, headers: Headers) => api.post(`/store-closings/${id}/complete`, undefined, { headers });
+
+/** After a step of a store day: its figures, the till, where no shift can be opened on a day that is counted, and the books. */
+export function useRefreshClosing(): () => void {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (action: Action) => {
-      switch (action.kind) {
-        case 'start':
-          return (await api.post('/store-closings', { shopId: action.shopId, ...(action.openingCash !== undefined ? { openingCash: action.openingCash } : {}) })).data;
-        case 'submit':
-          return (await api.post(`/store-closings/${action.id}/submit`, { actualCash: action.actualCash, ...(action.varianceReason ? { varianceReason: action.varianceReason } : {}) })).data;
-        case 'approve':
-          return (await api.post(`/store-closings/${action.id}/approve`)).data;
-        case 'reject':
-          return (await api.post(`/store-closings/${action.id}/reject`, { reason: action.reason })).data;
-        case 'complete':
-          return (await api.post(`/store-closings/${action.id}/complete`)).data;
-      }
-    },
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: closingKeys.all });
-      void queryClient.invalidateQueries({ queryKey: posKeys.all });
-    },
-  });
+  return useCallback(() => {
+    for (const queryKey of [closingKeys.all, posKeys.all, ['finance-overview']]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

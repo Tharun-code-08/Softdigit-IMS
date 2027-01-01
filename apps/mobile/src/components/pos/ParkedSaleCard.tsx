@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Alert } from 'react-native';
 import { router, type Href } from 'expo-router';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { HeldSaleSummary } from '@/components/pos/HeldSaleSummary';
 import { Button, Card, Muted } from '@/components/ui';
 import { postSale, useRefreshAfterSale, type CompletedSale, type HeldSale } from '@/hooks/use-pos';
@@ -10,8 +10,8 @@ import { savedRoute } from '@/lib/save-once';
 type Props = {
   form: string;
   onGone: () => void;
-  /** Puts the sale back in the till's cart, under `key` (none: a new one); false when it could not. */
-  onPutBack: (sale: HeldSale, key: string | undefined) => Promise<boolean>;
+  /** Puts the sale back in the till's cart, under `key` (none: a new one). Answers why it could not, or null. */
+  onPutBack: (sale: HeldSale, key: string | undefined) => Promise<string | null>;
 };
 
 /**
@@ -23,6 +23,7 @@ export function ParkedSaleCard({ form, onGone, onPutBack }: Props) {
   const refresh = useRefreshAfterSale();
   const [sold, setSold] = useState<string | null>(null);
   const [held, setHeld] = useState<HeldSale | null>(null);
+  const [notPutBack, setNotPutBack] = useState<string | null>(null);
   const save = useSaveOnce<HeldSale, CompletedSale>({
     form,
     quiet: true,
@@ -56,19 +57,20 @@ export function ParkedSaleCard({ form, onGone, onPutBack }: Props) {
 
   async function putBack() {
     if (!unknown) return;
-    if (!(await onPutBack(unknown.body, used ? undefined : save.key))) return;
+    const problem = await onPutBack(unknown.body, used ? undefined : save.key);
+    setNotPutBack(problem);
+    if (problem) return;
     await save.startNew();
     onGone();
   }
 
-  function remove() {
+  async function remove() {
     const words = unknown?.refused
       ? 'It was not sold. Removing it forgets the cart and the payment noted on this phone.'
       : 'It may have gone through. Removing it only forgets it on this phone, so look in Bills first.';
-    Alert.alert('Remove this sale from the list?', words, [
-      { text: 'Keep it', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => void save.startNew().then(onGone) },
-    ]);
+    if (!(await confirmAction({ title: 'Remove this sale from the list?', message: words, confirmLabel: 'Remove', cancelLabel: 'Keep it', tone: 'danger' }))) return;
+    await save.startNew();
+    onGone();
   }
 
   return (
@@ -80,8 +82,9 @@ export function ParkedSaleCard({ form, onGone, onPutBack }: Props) {
       {route ? <Button label="Open that bill" size="sm" onPress={() => router.push(route as Href)} disabled={busy} /> : null}
       {unknown.canResend ? <Button label="Charge again" size="sm" onPress={() => void save.resend()} loading={busy} disabled={busy} /> : null}
       <Button label="Check" variant="secondary" size="sm" onPress={() => void save.check()} disabled={busy} />
+      {notPutBack ? <Muted>{notPutBack}</Muted> : null}
       {unknown.refused || used ? <Button label="Put back in the cart" variant="secondary" size="sm" onPress={() => void putBack()} disabled={busy} /> : null}
-      <Button label="Remove from this list" variant="ghost" size="sm" onPress={remove} disabled={busy} />
+      <Button label="Remove from this list" variant="ghost" size="sm" onPress={() => void remove()} disabled={busy} />
     </Card>
   );
 }

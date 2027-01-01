@@ -150,6 +150,23 @@ describe('Two-step: mobile code and authenticator app together (e2e)', () => {
     await verify(challenge.challengeToken, { code: CODE, method: 'whatsapp' }).expect(400);
   });
 
+  it('five wrong codes as proof close the changes for a while, and the sign-in goes on', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const change = (code: string) => http().post('/api/v1/auth/mfa/settings/backup-codes/regenerate').set(bearer).send({ code, method: 'totp' });
+    for (let i = 1; i < 5; i += 1) expect(message(await change('000000').expect(400))).toContain('Invalid authenticator code.');
+    expect(reason(await change('000000').expect(400))).toBe('TOO_MANY_CODES');
+    expect(reason(await change(appCode()).expect(400))).toBe('TOO_MANY_CODES');
+
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { lockedUntil: true } })).lockedUntil).toBeNull();
+    await freshCodes();
+    const challenge = await signIn();
+    expect(data<Tokens>(await verify(challenge.challengeToken, { code: appCode(), method: 'totp' }).expect(201)).accessToken).toBeTruthy();
+
+    // Once the time is over codes are taken again.
+    await prisma.authChallenge.updateMany({ where: { userId, tokenHash: `two-step-tries:${userId}` }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    await change(appCode()).expect(201);
+  });
+
   it('removes the app and keeps mobile codes; the last way cannot be removed', async () => {
     if (!E2E_DB_ENABLED) return;
     await freshCodes();

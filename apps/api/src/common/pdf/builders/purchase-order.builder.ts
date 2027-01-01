@@ -229,7 +229,8 @@ export async function loadPurchaseOrderForPdf(prisma: PrismaService, id: string)
     where: { id },
     include: {
       shop: { select: { shopName: true } },
-      items: { include: { product: { select: { productCode: true, description: true, hsnCode: true } } } },
+      // As they were entered: the GST of each is found by its place.
+      items: { orderBy: { createdAt: 'asc' }, include: { product: { select: { productCode: true, description: true, hsnCode: true } } } },
     },
   });
   if (!po) throw new NotFoundException('Purchase order not found');

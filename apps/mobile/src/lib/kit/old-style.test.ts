@@ -25,10 +25,7 @@ const KINDS = Object.keys(OLD) as Kind[];
 type Count = Partial<Record<Kind, number>>;
 
 const MOST: Record<string, Count> = {
-  'app/pos': { alerts: 9, shops: 3 },
   'app/search': { lists: 1, shops: 1 },
-  'app/store-closing': { alerts: 3, states: 3, shops: 2 },
-  'components/pos/ParkedSaleCard': { alerts: 1 },
   'hooks/use-customers': { reads: 1 },
   'hooks/use-notifications': { reads: 1 },
   'hooks/use-products': { reads: 1 },

@@ -1,5 +1,5 @@
 /**
- * The phone till's own logic (mobile 3.1, S1). The total always comes from the server's preview; these only shape the
+ * The phone till's own logic. The total always comes from the server's preview; these only shape the
  * request, split a payment exactly to the paisa, and work out the change handed back.
  */
 import { PLANS_ON_WEBSITE } from '@/lib/plan-wording';
@@ -34,6 +34,15 @@ export type TillDraft = {
 };
 
 export const emptySale = (d: TillDraft): boolean => d.cart.length === 0 && !d.customer && !d.walkInName?.trim() && !d.walkInPhone?.trim();
+
+/**
+ * The shop the till sells from: that of the cart for as long as the person may sell there, else the one they work in, else the first. Where
+ * none is known yet the cart keeps its own.
+ */
+export function tillShop(cartShop: string, shops: readonly { id: string }[], workingShop: string): string {
+  if (shops.length === 0) return cartShop;
+  return [cartShop, workingShop].find((wanted) => shops.some(({ id }) => id === wanted)) ?? shops[0].id;
+}
 
 /** A set-aside sale as the cart again, under the key it was sent with (none: a new one), so it cannot be sold twice. */
 export function putBackSale(form: TillDraft, key: string | undefined, now: number = Date.now()): TillDraft {

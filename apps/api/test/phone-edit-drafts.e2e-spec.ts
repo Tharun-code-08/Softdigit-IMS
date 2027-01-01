@@ -216,6 +216,32 @@ describe('Phone: changing drafts, and payment terms (e2e)', () => {
     expect(await reasonOf(other.id)).toBe('cancel');
   });
 
+  it('keeps the lines of a purchase order in the order they were entered, as the GST of each goes by its place', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const lines = (rates: number[]) => rates.map((rate) => ({ productId: ctx.productId, orderQty: 1, rate }));
+    const { id } = ok<{ id: string }>(await api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: 'Draft Supplier', items: lines([30, 10, 20]) }));
+    type Lines = { id: string; items: { rate: number }[] };
+    /** On its page, and in the list, from which the website changes it. */
+    const shown = async () => {
+      const listed = ok<Lines[]>(await api.get('/api/v1/purchase-orders').query({ shop_id: ctx.shopId })).find((po) => po.id === id);
+      return [ok<Lines>(await api.get(`/api/v1/purchase-orders/${id}`)), listed].map((po) => po?.items.map(({ rate }) => rate));
+    };
+    /** Each has a time of its own. The first is then written once more, which can move it behind the others in the database. */
+    const moveFirst = () => asSystem(async () => {
+      const kept = await prisma.purchaseOrderItem.findMany({ where: { poHeaderId: id }, orderBy: { createdAt: 'asc' } });
+      expect(new Set(kept.map(({ createdAt }) => createdAt.getTime())).size).toBe(kept.length);
+      await prisma.purchaseOrderItem.update({ where: { id: kept[0].id }, data: { minStock: 1 } });
+    });
+
+    await moveFirst();
+    expect(await shown()).toEqual([[30, 10, 20], [30, 10, 20]]);
+    ok(await api.patch(`/api/v1/purchase-orders/${id}`).send({ items: lines([20, 30, 10, 40]) }));
+    await moveFirst();
+    expect(await shown()).toEqual([[20, 30, 10, 40], [20, 30, 10, 40]]);
+  });
+
   it('offers payment terms to those who make bills, and says when an invoice will be due', async () => {
     if (!E2E_DB_ENABLED) return;
     const ctx = await seedWorkflowMasterData(app);
