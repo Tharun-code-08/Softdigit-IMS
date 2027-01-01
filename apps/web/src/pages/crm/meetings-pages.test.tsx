@@ -14,6 +14,9 @@ const features = (more: object) => setup({ features: { ...setup().document.featu
 const DAY = { overdue: [], today: [], fresh: [], tasks: { overdue: [], today: [] }, meetings: { today: [], open: [] }, birthdays: [] };
 const STAFF = [{ id: 'u-arun', name: 'Arun M' }, { id: ME, name: 'Priya S' }];
 
+// The switch of a form measures itself.
+vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+
 beforeEach(() => {
   vi.clearAllMocks();
   signIn();
@@ -28,7 +31,7 @@ describe('meetings in My day', () => {
   it('shows who comes, and asks about one that is over', async () => {
     api.post.mockResolvedValue(ok(meeting({ state: 'HELD' })));
     open({ meetings: { today: [meeting({ people: [{ id: 'c-ravi', name: 'Ravi Kumar', phone: null, invite: 'NOT_ALLOWED', inviteNote: 'No email address', invitedAt: null }] })], open: [meeting({ id: 'm-old', title: 'Old talk', startsAt: '2026-01-02T10:00:00.000Z', endsAt: '2026-01-02T11:00:00.000Z' })] } });
-    expect(await screen.findByRole('region', { name: 'Meetings today' })).toHaveTextContent('Ravi Kumar (not invited: No email address)');
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Meetings today' })).toHaveTextContent('Ravi Kumar (not invited: No email address)'));
     fireEvent.click(within(screen.getByRole('region', { name: 'How did these meetings go?' })).getByRole('button', { name: 'How did it go? Old talk' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('What came of it?'), { target: { value: ' Wants teak ' } });
@@ -135,7 +138,8 @@ describe('the calendar', () => {
     api.post.mockResolvedValue(ok({ base: 'https://api.shop.test', path: '/api/v1/public/crm/calendar/secret' }));
     answerGet(api.get, { '/crm/setup': features({ meetings: true }), '/crm/calendar': month, '/crm/calendar-feed': { since: null } });
     show('/crm/calendar?view=booking', { '/crm/calendar': <CrmCalendarPage /> });
-    fireEvent.click(await screen.findByRole('button', { name: 'Make my address' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Make my address' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Make my address' }));
     expect(await screen.findByRole('textbox', { name: 'Your calendar address' })).toHaveValue('https://api.shop.test/api/v1/public/crm/calendar/secret');
     expect(screen.getByText(/shown only this once/)).toBeInTheDocument();
     expect(screen.queryByText('Booking pages')).toBeNull();

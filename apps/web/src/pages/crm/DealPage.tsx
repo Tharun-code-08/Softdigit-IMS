@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AppLayout } from '@/components/AppLayout';
@@ -15,7 +15,6 @@ import { DealForm, type DealValues } from '@/features/crm/deals/DealForm';
 import { money } from '@/features/crm/deals/DealList';
 import { DEAL_ROLE, DealPeople } from '@/features/crm/deals/DealPeople';
 import { DealQuotations } from '@/features/crm/deals/DealQuotations';
-import { MeetingsCard } from '@/features/crm/meetings/Meetings';
 import { TasksCard } from '@/features/crm/tasks/Tasks';
 import { StageSelect, stageName, stagesOf, useStageMove } from '@/features/crm/deals/StageMove';
 import { isGivenAway, isNotFound, useChangeDeal, useDeal, useGiveDeal, useSetup, useShopPeople } from '@/features/crm/hooks';
@@ -25,6 +24,9 @@ import { DeleteDeal } from '@/features/crm/many/DeleteOne';
 import { MEETING_NEWS, QUOTED, valueText } from '@/features/crm/history';
 import { useDocumentTitleOverride } from '@/hooks/use-document-title-override';
 import { getApiErrorMessage } from '@/lib/api-error';
+
+// Fetched only where meetings are on.
+const MeetingsCard = lazy(() => import('@/features/crm/meetings/Meetings').then((one) => ({ default: one.MeetingsCard })));
 
 export function DealPage() {
   const { id = '' } = useParams();
@@ -110,7 +112,7 @@ function DealView({ deal, setup }: { deal: DealDetail; setup: Setup | undefined 
             )}
           </Panel>
           <DealQuotations deal={deal} setup={setup} />
-          {setup?.document.features.meetings ? <MeetingsCard of={{ dealId: deal.id }} shopId={deal.shop.id} /> : null}
+          {setup?.document.features.meetings ? <Suspense fallback={null}><MeetingsCard of={{ dealId: deal.id }} shopId={deal.shop.id} /></Suspense> : null}
           <TasksCard of={{ dealId: deal.id }} shopId={deal.shop.id} />
         </div>
         <div className="min-w-0 space-y-4">

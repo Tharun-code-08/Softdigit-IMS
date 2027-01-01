@@ -63,6 +63,6 @@ describe('the points of a customer', () => {
     signIn({ permissions: SALES_RIGHTS, config: { modules: { crm: { usable: true } } } });
     answerGet(api.get, { '/crm/loyalty/customers/k-1': points(), '/crm/setup': setup({ features: { ...setup().document.features, loyalty: true } }) });
     show('/z', { '/z': <CustomerPoints customerId="k-1" /> });
-    expect(await screen.findByRole('region', { name: 'Points' })).toHaveTextContent('30 points');
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Points' })).toHaveTextContent('30 points'));
   });
 });
