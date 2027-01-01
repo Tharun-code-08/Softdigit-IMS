@@ -102,7 +102,7 @@ export function Steps({ steps, name, depth = 1, onChange, ...context }: Context 
                 <>
                   <Conditions conditions={step.all} name={own} least={1} onChange={(all) => change({ ...step, all })} {...context} />
                   {(['then', 'otherwise'] as const).map((branch) => (
-                    <div key={branch} className="space-y-2 border-l-2 border-border pl-3">
+                    <div key={branch} className="space-y-2 border-l border-border pl-3">
                       <p className="text-sm text-muted-foreground">{branch === 'then' ? 'If so' : 'Otherwise'}</p>
                       <Steps steps={step[branch]} name={`${own}, ${branch === 'then' ? 'if so' : 'otherwise'}`} depth={depth + 1} onChange={(next) => change({ ...step, [branch]: next })} {...context} />
                     </div>

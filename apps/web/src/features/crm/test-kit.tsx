@@ -125,7 +125,7 @@ export function performance(more: Partial<Performance> = {}): Performance {
 }
 
 /** What the cards on a page ask for besides the page itself. A test that is about them answers them itself. */
-const BESIDES: [RegExp, unknown][] = [[/^\/crm\/tasks$/, page([])], [/^\/crm\/shops\/[^/]+\/staff$/, []], [/^\/crm\/deals\/[^/]+\/comments$/, []], [/^\/crm\/erasures$/, []], [/^\/crm\/performance$/, performance()], [/^\/crm\/my-dashboard$/, { boxes: null }]];
+const BESIDES: [RegExp, unknown][] = [[/^\/crm\/tasks$/, page([])], [/^\/crm\/shops\/[^/]+\/staff$/, []], [/^\/crm\/deals\/[^/]+\/comments$/, []], [/^\/crm\/(leads|deals)\/[^/]+\/comments\/people$/, []], [/^\/crm\/erasures$/, []], [/^\/crm\/performance$/, performance()], [/^\/crm\/my-dashboard$/, { boxes: null }]];
 
 type Answers = Record<string, unknown>;
 /** Makes a mocked `api.get` answer by address; a function gets the query, an Error is thrown, and an unknown address fails. */

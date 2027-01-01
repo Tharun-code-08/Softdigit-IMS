@@ -51,10 +51,10 @@ export default function ErasePerson({ id, name, onClose }: { id: string; name: s
               <div>
                 <p className="font-medium">This stays</p>
                 <ul className="space-y-1 text-muted-foreground">
-                  {staysCustomer ? <li>The customer in Inventory with quotations, orders and invoices. The law asks you to keep them.</li> : null}
+                  {staysCustomer ? <li>The customer in Inventory, with quotations, orders and invoices. Tax documents have to be kept. A customer without any you can delete in Inventory.</li> : null}
                   {removed.closedDeals > 0 ? <li>{count(removed.closedDeals, 'won or lost deal', 'won or lost deals')} as a number in your reports, without a name.</li> : null}
                   <li>A mark that nobody can read, so that no list, campaign or reminder writes to this person again. If they write to you themselves, you can answer.</li>
-                  <li>Backup files made before today still hold the person until you delete them.</li>
+                  <li>Backup files made before today still hold the person until you delete them. Technical copies of emails go by themselves within 90 days.</li>
                 </ul>
               </div>
               <div className="space-y-1.5"><p className="font-medium">Who asked for it?</p><ChoiceSelect aria-label="Who asked for it?" value={askedBy} onValueChange={setAskedBy} options={Object.entries(ASKED_BY).map(([value, label]) => ({ value, label }))} /></div>

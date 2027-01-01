@@ -177,6 +177,8 @@ export class BinService {
         companyId, deletedAt: null, statusKind: CrmStatusKind.CLOSED, statusAt: { lt: before }, convertedAt: null,
         // Nothing was sold or is being sold, and nobody is still at work on it.
         deals: { none: { stageKind: { in: [CrmStageKind.OPEN, CrmStageKind.WON] } } }, activities: { none: { type: 'FOLLOW_UP', doneAt: null } }, tasks: { none: { doneAt: null } },
+        // One that somebody took back from the Bin is wanted: it waits its time once more.
+        events: { none: { type: 'RESTORED', createdAt: { gt: before } } },
       };
       binnedNow += await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => {
         let count = 0;

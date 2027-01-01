@@ -3,7 +3,9 @@ import type { CommentedRecordType, Prisma } from '@prisma/client';
 import { OutboxService } from '../../common/event-platform/outbox.service';
 import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
-import { assignees, holders } from '../crm/leads/lead-assignment';
+import { whoCanOpen } from '../crm/access/who-can-open';
+import type { Assignee } from '../crm/leads/lead-assignment';
+import { CrmSetupService } from '../crm/setup/crm-setup.service';
 
 /** The people named in a comment, checked, and the record it is about. */
 export type Mentioned = { userIds: string[]; record: { leadId: string } | { dealId: string }; name: string };
@@ -16,18 +18,29 @@ export class CommentMentions {
   constructor(
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
+    private readonly setups: CrmSetupService,
   ) {}
 
-  /** Only people who work with the leads of the record's shop, or its owner. Whether the writer may open the record was checked before. */
-  async check(companyId: string, type: CommentedRecordType, recordId: string, userIds: string[]): Promise<Mentioned> {
-    if (type !== 'LEAD' && type !== 'DEAL') throw new BadRequestException('Nobody can be named in a comment here');
+  /** Who can be named on this record: those who can open it, so that the notice does not lead to a closed door. */
+  async people(companyId: string, type: CommentedRecordType, recordId: string): Promise<Assignee[]> {
+    return type === 'LEAD' || type === 'DEAL' ? (await this.record(companyId, type, recordId)).people : [];
+  }
+
+  private async record(companyId: string, type: 'LEAD' | 'DEAL', recordId: string) {
     const select = { shopId: true, ownerId: true, contact: { select: { name: true } } } as const;
     const where = { id: recordId, companyId, deletedAt: null };
     const record = type === 'LEAD' ? await this.prisma.crmLead.findFirstOrThrow({ where, select }) : await this.prisma.crmDeal.findFirstOrThrow({ where, select });
-    const people = record.shopId ? await assignees(this.prisma, companyId, record.shopId) : await holders(this.prisma, companyId, null, 'crm_lead:company');
-    const able = new Set([...people.map((one) => one.id), ...(record.ownerId ? [record.ownerId] : [])]);
-    if (userIds.some((id) => !able.has(id))) throw new BadRequestException('Name somebody who works with the leads of this shop');
-    return { userIds: [...new Set(userIds)], record: type === 'LEAD' ? { leadId: recordId } : { dealId: recordId }, name: record.contact.name };
+    const { document } = await this.setups.live(companyId);
+    return { name: record.contact.name, people: await whoCanOpen(this.prisma, companyId, record, document) };
+  }
+
+  /** Whether the writer may open the record was checked before. */
+  async check(companyId: string, type: CommentedRecordType, recordId: string, userIds: string[]): Promise<Mentioned> {
+    if (type !== 'LEAD' && type !== 'DEAL') throw new BadRequestException('Nobody can be named in a comment here');
+    const { name, people } = await this.record(companyId, type, recordId);
+    const able = new Set(people.map((one) => one.id));
+    if (userIds.some((id) => !able.has(id))) throw new BadRequestException({ code: 'CANNOT_OPEN', message: `One of the people you named cannot open this ${type === 'LEAD' ? 'lead' : 'deal'}. Give them a task instead` });
+    return { userIds: [...new Set(userIds)], record: type === 'LEAD' ? { leadId: recordId } : { dealId: recordId }, name };
   }
 
   /** In the transaction that keeps the comment: one that is sent twice is kept, and told, once. */

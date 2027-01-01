@@ -130,22 +130,36 @@ describe('CRM tasks and deal work (e2e)', () => {
   it('a deal has comments under the rule of the deal, and a name in one tells that person', async () => {
     if (!E2E_DB_ENABLED) return;
     const { lead, deal } = await dealOf(priya, { name: 'Named Buyer' });
+    const head = { ...crm.owner.user, name: 'Owner', token: crm.owner.token } as Person;
     const key = randomUUID();
-    const said = { key, mentions: [arun.id] };
-    await comment(priya.token, `/deals/${deal.id}`, '@Arun can you price this?', 201, said);
-    await comment(priya.token, `/deals/${deal.id}`, '@Arun can you price this?', 201, said);
-    const [notice, ...more] = await noticesOf(arun, 'Priya named you: Named Buyer');
+    const said = { key, mentions: [head.id] };
+    await comment(priya.token, `/deals/${deal.id}`, '@Owner can you price this?', 201, said);
+    await comment(priya.token, `/deals/${deal.id}`, '@Owner can you price this?', 201, said);
+    const [notice, ...more] = await noticesOf(head, 'Priya named you: Named Buyer');
     expect(more).toEqual([]);
-    expect(notice).toMatchObject({ type: 'CRM_MENTION', message: '@Arun can you price this?', deepLink: `/crm/deals/${deal.id}` });
-    expect((await call(priya.token, 'get', `/deals/${deal.id}/comments`, 200)).map((one: Json) => one.body)).toEqual(['@Arun can you price this?']);
+    expect(notice).toMatchObject({ type: 'CRM_MENTION', message: '@Owner can you price this?', deepLink: `/crm/deals/${deal.id}` });
+    expect((await call(priya.token, 'get', `/deals/${deal.id}/comments`, 200)).map((one: Json) => one.body)).toEqual(['@Owner can you price this?']);
     for (const other of [arun, meera]) {
       await call(other.token, 'get', `/deals/${deal.id}/comments`, 404);
+      await call(other.token, 'get', `/deals/${deal.id}/comments/people`, 404);
       await comment(other.token, `/deals/${deal.id}`, 'x', 404);
     }
-    // Somebody of another shop is not told, on a deal or on a lead.
-    for (const path of [`/deals/${deal.id}`, `/leads/${lead.id}`]) await comment(priya.token, path, '@Meera', 400, { mentions: [meera.id] });
+    // Nobody is named who could not open the link: not a colleague whose deal it is not, nor another shop.
+    const named = async (path: string) => (await call(priya.token, 'get', `${path}/comments/people`, 200)).map((one: Json) => one.id);
+    for (const path of [`/deals/${deal.id}`, `/leads/${lead.id}`]) {
+      expect(await named(path)).toEqual(expect.arrayContaining([priya.id, head.id]));
+      for (const other of [arun, meera]) {
+        expect(await named(path)).not.toContain(other.id);
+        expect(await comment(priya.token, path, '@x', 400, { mentions: [other.id] })).toMatchObject({ code: 'CANNOT_OPEN' });
+      }
+    }
+    // Where everybody of a shop sees all leads, a colleague is named and can open it.
+    await crm.publish({ features, shopSeesAll: true });
+    expect(await named(`/leads/${lead.id}`)).toContain(arun.id);
     await comment(priya.token, `/leads/${lead.id}`, '@Arun', 201, { mentions: [arun.id] });
-    expect(await noticesOf(arun, 'Priya named you: Named Buyer')).toHaveLength(2);
+    const [told] = await noticesOf(arun, 'Priya named you: Named Buyer');
+    await call(arun.token, 'get', told!.deepLink!.replace('/crm', ''), 200);
+    await crm.publish({ features, shopSeesAll: false });
 
     await boss('delete', `/deals/${deal.id}`, 200);
     await call(priya.token, 'get', `/deals/${deal.id}/comments`, 404);
