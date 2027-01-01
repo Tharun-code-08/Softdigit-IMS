@@ -8,6 +8,9 @@ describe('what a sign-out finds on the phone', () => {
     expect(storedKind('form-draft:goods-issue:u1', 'u1')).toBe('draft');
     expect(storedKind('form-draft:credit-note:inv-1:u1', 'u1')).toBe('draft');
     expect(storedKind('record-payment:u1:customer:inv-1', 'u1')).toBe('draft');
+    expect(storedKind('working-shop:company:u1', 'u1')).toBe('draft');
+    expect(storedKind('recent-picks:company:customer:u1', 'u1')).toBe('draft');
+    expect(storedKind('working-shop:u1:u2', 'u1')).toBeNull();
     expect(storedKind('save-once:company:u1:payment:customer:inv-1', 'u1')).toBe('save');
     // A till sale set aside is a save without an answer too.
     expect(storedKind('save-once:company:u1:pos-parked:m-pos-1', 'u1')).toBe('save');

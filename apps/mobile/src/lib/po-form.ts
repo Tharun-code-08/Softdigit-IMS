@@ -252,6 +252,9 @@ export function documentFromForm(values: PoFormValues, plant?: PoPlant | null): 
   };
 }
 
+/** What PoLinesEditor can mark in a line, in the server's words (`lines` of hooks/use-create-form). */
+export const PO_LINE_MARKS = ['productId', 'lineDescription', 'orderQty', 'uom', 'rate'] as const;
+
 export type PurchaseOrderCreateBody = {
   shopId: string;
   poDate: string;

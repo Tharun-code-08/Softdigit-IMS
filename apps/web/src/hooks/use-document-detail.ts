@@ -12,7 +12,7 @@ import { apiData } from '@/lib/api-data';
 export type InvoiceDetail = Invoice & {
   customer?: { id: string; customerName: string; email?: string | null; gstin?: string | null };
   salesOrder?: { id: string; soNumber: string } | null;
-  payments: { id: string; receiptNumber: string; receiptDate: string; amount: string; method: string | null; reference?: string | null }[];
+  payments: { id: string; receiptNumber: string; receiptDate: string; amount: string; method: string | null; reference?: string | null; reversedAt?: string | null }[];
   creditNotes: { id: string; creditNumber: string; creditDate: string; amount: string; appliedAmt: string; status: string }[];
   ewayBills: { id: string; ewayBillNumber: string; status: string; validUpto: string | null }[];
   debitNotes: { id: string; invoiceNumber: string; invoiceDate: string; totalValue: string; status: string }[];
@@ -64,7 +64,6 @@ export type SupplierBillDetail = SupplierBill & {
 export type PaymentDetail = Payment & {
   invoiceId: string;
   currency?: string | null;
-  reversedAt?: string | null;
   reversalReason?: string | null;
   paymentEntryId?: string | null;
   invoice?: Payment['invoice'] & { customerId?: string; customer?: { id: string; customerName: string } | null };

@@ -71,6 +71,17 @@ describe('Invoice page', () => {
     expect(api.get).toHaveBeenCalledWith('/accounting/vouchers', { params: { sourceType: 'INVOICE', sourceId: 'i1' } });
   });
 
+  it('marks a receipt that was reversed', async () => {
+    modules = ['invoices'];
+    const [standing] = invoice.payments;
+    const user = show({ ...invoice, payments: [standing, { ...standing, id: 'p2', receiptNumber: 'RCPT-4', reversedAt: '2026-11-14T06:00:00Z' }] });
+    await screen.findByRole('heading', { name: 'INV-00015' });
+    await user.click(screen.getByRole('tab', { name: 'Payments' }));
+    const row = (number: string) => within(screen.getByRole('link', { name: number }).closest('tr')!);
+    expect(row('RCPT-4').getByText('Reversed')).toBeInTheDocument();
+    expect(row('RCPT-3').queryByText('Reversed')).toBeNull();
+  });
+
   it('opens a receipt from anywhere on its row', async () => {
     modules = ['invoices'];
     const user = show();

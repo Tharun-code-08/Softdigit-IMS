@@ -102,6 +102,7 @@ export function fakePrisma() {
     shop: table(),
     supplier: table(),
     goodsReceiptItem: table(),
+    paymentReceipt: table([], { reversedAt: null }),
     $transaction: async (ops: Array<Promise<unknown>>) => Promise.all(ops),
   };
   prisma.whatsAppIntakeDocument.onNested = async (row, nested) => {

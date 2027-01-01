@@ -747,6 +747,12 @@ export class DocumentEmailService {
     const outboxId = row.id;
     if (!row.entityId) throw new BadRequestException('This email is not about a document');
     const entityId = row.entityId;
+    // An email can wait hours for its next try. A receipt that was reversed meanwhile is not sent any more.
+    if (payload.kind === 'payment' && (await this.receiptReversed(entityId))) {
+      const message = 'The receipt was reversed, so this email is not sent.';
+      await this.businessMail.markFailed(outboxId, { code: 'STUCK', message });
+      throw new BadRequestException(message);
+    }
     let pdfBuffer: Buffer;
     let pdfFilename: string;
 
@@ -847,6 +853,11 @@ export class DocumentEmailService {
       }
       throw err instanceof Error ? err : new Error(failure.message, { cause: err });
     }
+  }
+
+  private async receiptReversed(id: string): Promise<boolean> {
+    const receipt = await this.prisma.paymentReceipt.findUnique({ where: { id }, select: { reversedAt: true } });
+    return Boolean(receipt?.reversedAt);
   }
 
   async scheduleBackgroundRetry(outboxId: string, lastError: string) {

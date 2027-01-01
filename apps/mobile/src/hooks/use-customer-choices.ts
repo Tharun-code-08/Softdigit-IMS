@@ -1,7 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import { api } from '@/api/client';
 import { fetchPage, type Customer } from '@/hooks/use-master-data';
 import { toCustomerChoice } from '@/lib/customer-choice';
+import { unwrapData } from '@/lib/envelope';
 import { customerKeys } from '@/lib/query-keys';
+
+/** One customer as they are now, with their shop. */
+export const readCustomerChoice = async (id: string): Promise<Customer> => toCustomerChoice(unwrapData<Record<string, unknown>>((await api.get(`/customers/${id}`)).data));
 
 /** The customers a form's picker offers, each with its shop; `shopId` keeps to one shop's. */
 export function useCustomerChoices(search: string, shopId?: string) {

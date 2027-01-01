@@ -745,6 +745,8 @@ export class TenantBackupService {
       });
       invoiceIdMap.set(String(row.id), saved.id);
     }
+    // Who reversed a receipt stays on it when they are somebody of this company.
+    const members = new Set((await tx.companyMembership.findMany({ where: { companyId }, select: { userId: true } })).map((one) => one.userId));
     for (const row of payload.paymentReceipts ?? []) {
       const shopId = shopIdMap.get(String(row.shopId));
       const invoiceId = invoiceIdMap.get(String(row.invoiceId));
@@ -762,6 +764,9 @@ export class TenantBackupService {
           method: (row.method as string | null) ?? null,
           reference: (row.reference as string | null) ?? null,
           remarks: (row.remarks as string | null) ?? null,
+          reversedAt: row.reversedAt ? new Date(String(row.reversedAt)) : null,
+          reversedById: members.has(String(row.reversedById)) ? String(row.reversedById) : null,
+          reversalReason: (row.reversalReason as string | null) ?? null,
           createdById: userId,
         },
       });

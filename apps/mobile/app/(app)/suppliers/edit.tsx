@@ -11,6 +11,7 @@ import { useFieldErrors } from '@/hooks/use-field-errors';
 import { useSaveOnce } from '@/hooks/use-save-once';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { duplicateRecordId } from '@/lib/customer-form';
+import { restoredValues } from '@/lib/kit/form-values';
 import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { supplierKeys } from '@/lib/query-keys';
@@ -21,10 +22,11 @@ import { colors, spacing } from '@/theme';
 /** Add a supplier, or change one (mobile 3.3, T3). Bank details and TDS stay on the website. */
 export default function EditSupplierScreen() {
   const user = useAuthStore((s) => s.user);
-  const params = useLocalSearchParams<{ id?: string }>();
+  // Without `id`, what was typed of them elsewhere comes along (components/QuickParty).
+  const params = useLocalSearchParams<{ id?: string } & Partial<SupplierForm>>();
   const id = params.id || undefined;
   const existing = useSupplier(id ?? '');
-  const [form, setForm] = useState<SupplierForm>(EMPTY_SUPPLIER);
+  const [form, setForm] = useState<SupplierForm>(() => (id ? EMPTY_SUPPLIER : restoredValues(EMPTY_SUPPLIER, params)));
   const [loaded, setLoaded] = useState(!id);
   const queryClient = useQueryClient();
   const update = useUpdateSupplier();

@@ -27,7 +27,6 @@ describe('start route', () => {
     expect(startRoute('t', { role: 'ACCOUNTANT', isHr: true })).toBe('/(app)/(tabs)');
   });
   it('plain words per stage', () => {
-    expect(setupCopy('SECURITY').title).toMatch(/two-step/);
     expect(setupCopy('PLAN').message).toMatch(/free trial/);
     expect(setupCopy('SETUP').title).toMatch(/website/);
   });

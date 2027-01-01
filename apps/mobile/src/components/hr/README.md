@@ -9,14 +9,19 @@ its test), requests in `src/hooks/use-hr-*.ts`, what is drawn here, and the page
   the page only leaves out what it would refuse.
 - "Today" is `companyToday()` (`lib/hr/clock`), not the day of the phone. Days are `YYYY-MM-DD`, months `YYYY-MM`.
 - Nothing about staff is written to the phone, but for a file that somebody shares, opens or saves (`lib/hr/share-file`). Every query key starts with a name from `lib/hr/hr-keys`, so that one call takes
-  all of it out of the memory. Nothing typed is kept either: no `use-form-draft` and no `use-save-once` here. Every request goes
-  through `api` (`api/client`), which asks that its answer is not kept by the phone's network client.
+  all of it out of the memory. Nothing typed is kept either: no `use-form-draft`, `use-save-once`, `use-create-form` or `use-edit-form` here
+  (`lib/kit/kit-imports.test.ts` looks that it stays so). Every request goes through `api` (`api/client`), which asks that its answer is not kept by the phone's network client.
 - What was opened with a code is in one component only. It goes when another page comes in front (`useFocusEffect`), and when the app
   goes to the background or locks (`useForgetOutOfSight`, `hooks/use-out-of-sight`). An answer that comes later than that is not shown.
 - Nothing is kept to be sent later. Requests go through `useHrSender`, or stop with `NotSentError` while there is no signal.
 - Show the sentence of the server for a refusal. Where it answers line by line, show what became of each line.
 
 ## The pieces
+
+What is not about staff belongs to the whole app and stands in `components/kit`, `lib/kit` and a few hooks: see the README there.
+HR uses it under its own names (`HrSheet`, `HrFields`, `HrList`, `HrHeadedList`, `HrFold`, `HrOpenCard`, `HrSteppers`, `HrTopButton`, most of
+`HrParts`; `useHrAddress`; `lib/hr/clock`, `dates`, `form-values`, `money-field`, `sort-rows`, `address`, `state-names`). A change of one of them
+is a change for every page of the app, and is made there.
 
 | For | Use |
 |---|---|

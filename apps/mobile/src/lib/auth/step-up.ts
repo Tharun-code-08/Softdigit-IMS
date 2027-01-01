@@ -4,7 +4,7 @@ import { api, setStepUpHandler } from '@/api/client';
 import { getDeviceId } from '@/lib/device-id';
 import { unwrapData } from '@/lib/envelope';
 import { createStepUpKey, forgetStepUpKey, hasStepUpKey, signWithStepUpKey } from '@/lib/auth/step-up-key';
-import { errorCode, passStillGood, stepUpMessage, type StepUpPass } from '@/lib/auth/step-up-rules';
+import { errorCode, keptPass, stepUpMessage, type StepUpPass } from '@/lib/auth/step-up-rules';
 import { lockShowing } from '@/lib/auth/app-lock-rules';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
 import { useAuthStore } from '@/store/authStore';
@@ -59,11 +59,17 @@ function askForCode(): Promise<string | null> {
   });
 }
 
-/** A 5-minute pass for the signed-in person, or null when they cancelled. */
-export function obtainStepUpPass(): Promise<string | null> {
+/**
+ * A 5-minute pass for the signed-in person, or null when they cancelled.
+ *
+ * `fresh`: asks also when there is a pass from a moment ago, for a step that is confirmed each time, such as undoing a payment.
+ * Send it with the request itself (`headers: { 'X-Step-Up': pass }`): then the request client does not ask a second time.
+ */
+export function obtainStepUpPass({ fresh = false }: { fresh?: boolean } = {}): Promise<string | null> {
   const user = useAuthStore.getState().user;
   if (!user) return Promise.resolve(null);
-  if (passStillGood(cached, user.id, Date.now())) return Promise.resolve(cached.token);
+  const kept = keptPass(cached, user.id, Date.now(), fresh);
+  if (kept) return Promise.resolve(kept);
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
@@ -108,4 +114,4 @@ export async function clearStepUp(userId: string | null | undefined): Promise<vo
   if (userId) await forgetStepUpKey(userId);
 }
 
-setStepUpHandler(obtainStepUpPass);
+setStepUpHandler(() => obtainStepUpPass());

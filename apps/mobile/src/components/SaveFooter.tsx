@@ -1,10 +1,10 @@
-import { StyleSheet } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 import { RefusalText } from '@/components/RefusalText';
 import { UnknownSavePanel } from '@/components/UnknownSavePanel';
 import { Button, Muted } from '@/components/ui';
 import type { Refusal } from '@/lib/errors';
 import type { UnknownSave } from '@/lib/save-once';
-import { colors } from '@/theme';
+import { colors, spacing } from '@/theme';
 
 type Props = {
   save: {
@@ -31,18 +31,25 @@ type Props = {
   onKeep?: () => unknown;
   /** The server's field names the form marks itself. */
   marked?: readonly string[];
+  /** Shows the field that the reason or the refusal is about: a tap on the words leads there. */
+  onLook?: () => void;
 };
 
 /** The foot of a create form on `useSaveOnce`: the save button, or the "not known yet" panel in its place. */
-export function SaveFooter({ save, what, label, onSave, reason, wrong, disabled, onStartOver, onKeep, marked }: Props) {
+export function SaveFooter({ save, what, label, onSave, reason, wrong, disabled, onStartOver, onKeep, marked, onLook }: Props) {
   if (save.unknown) return <UnknownSavePanel save={save} what={what} onStartOver={onStartOver} onKeep={onKeep} />;
-  return (
+  const words = (
     <>
       <RefusalText refusal={save.refusal} shown={marked} />
       {reason ? <Muted style={wrong ? styles.wrong : undefined}>{reason}</Muted> : null}
+    </>
+  );
+  return (
+    <>
+      {onLook && (save.refusal || reason) ? <Pressable onPress={onLook} style={styles.words} accessibilityRole="button" accessibilityHint="Shows the field">{words}</Pressable> : words}
       <Button label={label} onPress={onSave} loading={save.busy} disabled={disabled || !!reason || !save.ready || save.busy} />
     </>
   );
 }
 
-const styles = StyleSheet.create({ wrong: { color: colors.danger } });
+const styles = StyleSheet.create({ words: { gap: spacing.xs }, wrong: { color: colors.danger } });

@@ -67,6 +67,18 @@ const admin = {
 
 const storeUser = { ...admin, role: RoleName.SHOP_USER, shopId: 'shop-1' } as RequestUser;
 
+describe('cash on the executive dashboard', () => {
+  it('counts neither a receipt nor a supplier payment that was reversed', async () => {
+    const sum = (amount: number) => ({ aggregate: jest.fn().mockResolvedValue({ _sum: { amount, totalValue: 0 } }) });
+    const prisma = { invoiceHeader: sum(0), paymentReceipt: sum(900), supplierPayment: sum(300), paymentEntry: { groupBy: jest.fn().mockResolvedValue([]) }, $queryRaw: jest.fn().mockResolvedValue([]) };
+    const card = await (new DashboardService(prisma as never) as any).fetchFinancialCard(['shop-1']);
+    expect(card.cashAvailable).toBe(600);
+    for (const { aggregate } of [prisma.paymentReceipt, prisma.supplierPayment]) {
+      expect(aggregate).toHaveBeenCalledWith({ _sum: { amount: true }, where: { shopId: { in: ['shop-1'] }, reversedAt: null, paymentEntryId: null } });
+    }
+  });
+});
+
 describe('dashboard summary KPIs', () => {
   it('reports out-of-stock, period sales/purchases and pending purchase orders from source documents', async () => {
     const { service, queryRaw } = setup((text) => {

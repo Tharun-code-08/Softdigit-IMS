@@ -15,6 +15,8 @@ export const PHONE_ABILITIES: readonly string[] = [
   'product-code',
   // PATCH /products/:id/shops/:shopId/levels sets the minimum, maximum and reorder quantity of one shop.
   'product-levels',
+  // POST /payments/:id/reverse takes a customer receipt back, and no figure or list counts it as received any more.
+  'reverse-receipt',
   // GET /pos/sales, the bills of the till on one day.
   'till-sales',
 ];

@@ -7,6 +7,7 @@ import { RequirePermission } from '../../common/decorators/require-permission.de
 import type { RequestUser } from '../../common/types/request-user';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { ListPaymentsDto } from './dto/list-payments.dto';
+import { ReversePaymentDto } from './dto/reverse-payment.dto';
 import { PaymentsService } from './payments.service';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { listPaymentModes } from '../../common/finance/payment-modes';
@@ -71,6 +72,22 @@ export class PaymentsController {
       ...dto,
       idempotencyKey: dto.idempotencyKey ?? idempotencyKey,
     });
+  }
+
+  /** Undoing money received is for those who keep the books: shop:write alone records a receipt, and does not reverse one. */
+  @RequirePermission('billing:write')
+  @RequireStepUp()
+  @Post(':id/reverse')
+  @ApiOperation({ summary: 'Reverse a payment receipt: it is kept and marked, and its invoice is owed the money again' })
+  @ApiResponse({ status: 201, description: 'The reversed receipt, and what its invoice has paid now.' })
+  @ApiResponse({ status: 400, description: 'The invoice is void, the receipt is of a counter sale, or its money was handed back.' })
+  @ApiResponse({ status: 409, description: 'Already reversed, made by a payment entry, or the invoice changed meanwhile.' })
+  reverse(
+    @CurrentUser() user: RequestUser,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ReversePaymentDto,
+  ) {
+    return this.payments.reverse(user, id, dto);
   }
 
   @RequireAnyPermission('shop:write', 'billing:write')
