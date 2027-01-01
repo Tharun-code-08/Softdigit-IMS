@@ -59,7 +59,7 @@ export class StatementsService {
     const { start, end } = range(filters.from, filters.to); const shopId = customer.shopId;
     // A posted return is credited through its credit note, so returns are not listed separately (RET-05).
     // Receipts written by a payment entry's allocations are counted through the entry itself (whole amount, on its date).
-    const ownReceipts = { invoice: { customerId }, shopId, paymentEntryId: null };
+    const ownReceipts = { invoice: { customerId }, shopId, reversedAt: null, paymentEntryId: null };
     const entries = { paymentType: PaymentEntryType.RECEIVE, partyId: customerId, shopId, status: PaymentEntryStatus.SUBMITTED };
     const [beforeInvoices, beforePayments, beforeCredits, invoices, payments, credits, beforeEntries, entryRows, beforeRefunds, refunds] = await Promise.all([
       this.prisma.invoiceHeader.aggregate({ where: { customerId, shopId, invoiceDate: { lt: start }, status: billed }, _sum: { totalValue: true } }),

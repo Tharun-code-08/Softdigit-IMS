@@ -488,7 +488,7 @@ export class DashboardService {
           AND soh.status::text NOT IN ('CANCELLED', 'DRAFT')
       `),
       // Rows written by payment-entry allocations are counted through their entries (whole amounts, advances included).
-      this.prisma.paymentReceipt.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, paymentEntryId: null } }),
+      this.prisma.paymentReceipt.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null, paymentEntryId: null } }),
       this.prisma.supplierPayment.aggregate({ _sum: { amount: true }, where: { shopId: { in: shopIds }, reversedAt: null, paymentEntryId: null } }),
       this.prisma.paymentEntry.groupBy({ by: ['paymentType'], _sum: { amount: true, tdsAmount: true }, where: { shopId: { in: shopIds }, status: 'SUBMITTED' } }),
     ]);

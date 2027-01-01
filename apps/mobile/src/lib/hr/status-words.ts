@@ -1,5 +1,7 @@
+import type { Status, StatusTone } from '@/lib/kit/status';
+
 /** The words and colours for how something in HR stands: every one of the website's features/hr/ui/status, which a test holds it to. */
-export type HrTone = 'default' | 'success' | 'warning' | 'danger' | 'info' | 'primary';
+export type HrTone = StatusTone;
 
 const STATUS = {
   present: { label: 'Present', tone: 'success' },
@@ -122,3 +124,5 @@ export type StatusName = keyof typeof STATUS;
 export const SOMETHING_NEW = 'Something new';
 export const statusWord = (status: StatusName | undefined): string => (status && STATUS[status]?.label) ?? SOMETHING_NEW;
 export const statusTone = (status: StatusName | undefined): HrTone => (status && STATUS[status]?.tone) ?? 'default';
+/** The word and the colour together, as the pieces of components/kit take them. */
+export const statusOf = (status: StatusName | undefined): Status => ({ label: statusWord(status), tone: statusTone(status) });

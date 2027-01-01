@@ -557,7 +557,10 @@ export class IntakeService {
     return nextFix(doc.id, (doc.corrected ?? doc.extracted) as unknown as ExtractedData, matches, issues, { suppliers: suppliers.map((s) => ({ id: s.id, name: s.supplierName })), customers: customers.map((c) => ({ id: c.id, name: c.customerName })) });
   }
 
-  /** The same bill (or payment reference) already sent in another WhatsApp message that is not finished or dropped. */
+  /**
+   * The same bill (or payment reference) already sent in another WhatsApp message that is not finished or dropped. A
+   * payment whose receipt was reversed since may be sent again.
+   */
   private async duplicateIntake(doc: WhatsAppIntakeDocument, data: ExtractedData): Promise<IntakeIssue[]> {
     let path: string[] | null = null;
     let value: string | null = null;
@@ -577,11 +580,15 @@ export class IntakeService {
         status: { notIn: [WhatsAppIntakeStatus.REJECTED, WhatsAppIntakeStatus.FAILED] },
         OR: [{ extracted: { path, equals: value } }, { corrected: { path, equals: value } }],
       },
-      select: { id: true, status: true },
-      take: 1,
+      select: { id: true, status: true, appliedRefs: true },
+      take: 20,
     });
-    return others.length
-      ? [{ code: 'duplicate_document', severity: 'error', message: `This looks like a document already sent on WhatsApp (${value}, ${statusWords(others[0].status)}).` }]
+    const receiptOf = (other: (typeof others)[number]) => (other.appliedRefs as AppliedRefs | null)?.paymentId;
+    const receiptIds = others.flatMap((other) => receiptOf(other) ?? []);
+    const reversed = receiptIds.length ? await this.prisma.paymentReceipt.findMany({ where: { id: { in: receiptIds }, reversedAt: { not: null } }, select: { id: true } }) : [];
+    const standing = others.find((other) => !reversed.some((receipt) => receipt.id === receiptOf(other)));
+    return standing
+      ? [{ code: 'duplicate_document', severity: 'error', message: `This looks like a document already sent on WhatsApp (${value}, ${statusWords(standing.status)}).` }]
       : [];
   }
 

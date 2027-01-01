@@ -4,6 +4,7 @@ import { useAuthStore } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
 import { useAssistantStore } from '@/store/assistantStore';
 import { useSupportStore } from '@/store/supportStore';
+import { useWorkingShopStore } from '@/store/workingShopStore';
 
 /**
  * Removes everything that belongs to the signed-in user from this device:
@@ -15,6 +16,7 @@ import { useSupportStore } from '@/store/supportStore';
  */
 export async function clearLocalSession(): Promise<void> {
   useAuthStore.getState().clear();
+  useWorkingShopStore.getState().clear();
   // "Plan ended" was about this session's company; the reason for a forced sign-out stays, for the sign-in screen.
   useAccessStore.getState().dismissReadOnly();
   // The Ask AI chat goes with the session.

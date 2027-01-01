@@ -7,6 +7,7 @@ import { PaymentEntryBanner, PaymentMethodField, paymentMethodLabel } from '@/co
 import { AppLayout } from '@/components/AppLayout';
 import { DocumentReferenceSelect, PageHeader } from '@/components/shared';
 import { DocumentRowActions } from '@/components/shared/DocumentRowActions';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -98,6 +99,7 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
       { header: 'Invoice Paid', value: (payment) => csvMoney(payment.invoice?.paidValue) },
       { header: 'Invoice Due Date', value: (payment) => csvDate(payment.invoice?.dueDate) },
       { header: 'Remarks', value: (payment) => payment.remarks ?? '' },
+      { header: 'Status', value: (payment) => (payment.reversedAt ? 'Reversed' : 'Received') },
     ]);
     if (ok) toast.success('Payments exported');
     else if (ok === false) toast.error('No payments to export');
@@ -174,12 +176,12 @@ export function PaymentsPage({ createOnly = false }: { createOnly?: boolean }) {
               <TableBody>
                 {payments.length === 0 ? <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">No payments yet. Record one above against an issued invoice.</TableCell></TableRow> : payments.map((p) => (
                   <TableRow key={p.id} onOpen={() => navigate(`/payments/${p.id}`)}>
-                    <TableCell className="whitespace-nowrap"><Link to={`/payments/${p.id}`} className="font-medium hover:underline">{p.receiptNumber}</Link></TableCell>
+                    <TableCell className="whitespace-nowrap"><Link to={`/payments/${p.id}`} className="font-medium hover:underline">{p.receiptNumber}</Link>{p.reversedAt ? <Badge variant="destructive" className="ml-2">Reversed</Badge> : null}</TableCell>
                     <TableCell className="whitespace-nowrap">{formatRegionalDate(p.receiptDate)}</TableCell>
                     <TableCell className="whitespace-nowrap">{p.invoice?.invoiceNumber ?? '-'}</TableCell>
                     <TableCell className="whitespace-nowrap text-right tabular-nums">{amount(p.amount)}</TableCell>
                     <TableCell className="whitespace-nowrap">{paymentMethodLabel(p.method)}</TableCell>
-                    <TableCell><DocumentRowActions kind="payment" id={p.id} /></TableCell>
+                    <TableCell><DocumentRowActions kind="payment" id={p.id} canSend={!p.reversedAt} /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>

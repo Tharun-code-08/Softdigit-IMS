@@ -232,7 +232,7 @@ function Payments({ inv }: { inv: InvoiceDetail }) {
             <tbody>
               {inv.payments.map((p) => (
                 <tr key={p.id} className="border-b last:border-0" {...rowOpenProps(() => navigate(`/payments/${p.id}`))}>
-                  <td className="whitespace-nowrap px-3 py-2"><Link to={`/payments/${p.id}`} className="hover:underline">{p.receiptNumber}</Link></td>
+                  <td className="whitespace-nowrap px-3 py-2"><Link to={`/payments/${p.id}`} className="hover:underline">{p.receiptNumber}</Link>{p.reversedAt ? <Badge variant="destructive" className="ml-2">Reversed</Badge> : null}</td>
                   <td className="whitespace-nowrap px-3 py-2">{day(p.receiptDate)}</td>
                   <td className="px-3 py-2">{p.method ?? '—'}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{money(p.amount)}</td>

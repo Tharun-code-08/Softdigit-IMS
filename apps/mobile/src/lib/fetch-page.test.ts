@@ -13,14 +13,14 @@ describe('fetchPage', () => {
   it('asks for a page, leaves empty filters out, and hands on where the next one starts', async () => {
     h.get.mockResolvedValue({ data: { data: [{ name: 'Asha' }, { name: 'Ravi' }], meta: { hasMore: true, nextCursor: 'c2' } } });
     const page = await fetchPage('/customers', { search: '', status: undefined, shop_id: 's1' }, undefined, name);
-    expect(h.get).toHaveBeenCalledWith('/customers', { params: { take: 30, shop_id: 's1' } });
+    expect(h.get).toHaveBeenCalledWith('/customers', { params: { take: 25, shop_id: 's1' } });
     expect(page).toEqual({ items: ['Asha', 'Ravi'], nextCursor: 'c2' });
   });
 
   it('goes on from a cursor and stops at the last page', async () => {
     h.get.mockResolvedValue({ data: { data: [{ name: 'Meena' }], meta: { hasMore: false, nextCursor: 'c3' } } });
     const page = await fetchPage('/customers', {}, 'c2', name);
-    expect(h.get).toHaveBeenCalledWith('/customers', { params: { take: 30, cursor: 'c2' } });
+    expect(h.get).toHaveBeenCalledWith('/customers', { params: { take: 25, cursor: 'c2' } });
     expect(page).toEqual({ items: ['Meena'], nextCursor: undefined });
   });
 });

@@ -83,6 +83,20 @@ describe('DocumentFinderService.find', () => {
   });
 });
 
+describe('a receipt that was reversed', () => {
+  const receipt = (reversedAt: Date | null) => ({ id: 'r1', receiptNumber: 'RCPT-00012', amount: 1500, receiptDate: new Date('2026-12-10T00:00:00Z'), reversedAt });
+  const found = async (reversedAt: Date | null) => (await build([receipt(reversedAt)]).service.find(user, { kind: 'payment', latest: true, outstanding: false })).items[0];
+
+  it('says so in the list and under the PDF, and a standing one reads as before', async () => {
+    const reversed = await found(new Date('2026-12-11T00:00:00Z'));
+    expect(reversed.status).toBe('REVERSED');
+    expect([documentCaption(reversed), rowDescription(reversed)]).toEqual(['Payment receipt RCPT-00012 · ₹1,500 · reversed', 'reversed · ₹1,500 · 10 Dec 2026']);
+    const standing = await found(null);
+    expect(standing.status).toBe('RECEIVED');
+    expect([documentCaption(standing), rowDescription(standing)]).toEqual(['Payment receipt RCPT-00012 · ₹1,500', '₹1,500 · 10 Dec 2026']);
+  });
+});
+
 describe('DocumentFinderService.byId', () => {
   it('returns the document only when it is in the person’s shops', async () => {
     const { service, prisma } = build();

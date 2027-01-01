@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ post: vi.fn(), clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), clearChat: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), clearChat: vi.fn(), loadShop: vi.fn() }));
 
 vi.mock('@/api/client', () => ({
   api: { post: h.post },
@@ -13,6 +13,7 @@ vi.mock('@/lib/session-cleanup', () => ({ clearLocalSession: vi.fn(), clearWorks
 vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache }));
 vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: vi.fn(), clearEmailHint: vi.fn() }));
 vi.mock('@/lib/auth/sign-out-data', () => ({ removePersonalData: vi.fn() }));
+vi.mock('@/lib/working-shop-storage', () => ({ loadWorkingShop: h.loadShop }));
 vi.mock('@/lib/auth/app-lock', () => ({ initAppLock: vi.fn() }));
 vi.mock('@/lib/auth/device-token', () => ({ deviceTokenHeaders: async () => ({}), setDeviceToken: vi.fn() }));
 vi.mock('@/lib/device-info', () => ({ unregisterCurrentDevice: vi.fn() }));
@@ -63,6 +64,14 @@ describe('Switching workspace on the phone', () => {
     h.post.mockResolvedValue({ data: { accessToken: 'b', refreshToken: 'r', user } });
     await switchWorkspace('A');
     expect(useAuthStore.getState().user?.isHr).toBeUndefined();
+  });
+
+  it('has the shop of the other company before its pages ask for anything', async () => {
+    h.post.mockResolvedValue({ data: { accessToken: 'a', refreshToken: 'r', user: { ...user, companyId: 'B' } } });
+    h.loadShop.mockImplementationOnce(async () => expect(useAuthStore.getState().user?.companyId).toBe('A'));
+    await switchWorkspace('B');
+    expect(h.loadShop).toHaveBeenCalledWith(expect.objectContaining({ id: 'u1', companyId: 'B' }));
+    expect(useAuthStore.getState().user?.companyId).toBe('B');
   });
 
   it('never opens the app lock', async () => {
