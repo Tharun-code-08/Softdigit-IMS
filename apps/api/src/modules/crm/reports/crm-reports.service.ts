@@ -24,7 +24,7 @@ const day = (date: Date) => date.toISOString().slice(0, 10);
 const dayIn = (instant: Date, timeZone: string) => day(toDateOnly(calendarDateIn(instant, timeZone)));
 
 /** One figure of a row: counted, given as it is, or worked out from two others. */
-function figure({ key, ratio, sum, plain, hours }: Column, counted: Record<string, number>, given: Record<string, number | null> = {}): number | null {
+function figure({ key, ratio, sum, plain, hours }: Column, counted: Record<string, number | null>, given: Record<string, number | null> = {}): number | null {
   const of = (other: string) => counted[other] ?? given[other] ?? 0;
   if (sum) return Math.round((of(sum[0]) + of(sum[1])) * 100) / 100;
   if (ratio) return of(ratio[1]) > 0 ? Math.round((of(ratio[0]) / of(ratio[1])) * 1000) / 10 : null;
