@@ -34,13 +34,15 @@ const masterDataSections: BaselineSection[] = BASELINE.sections.flatMap((section
   if (section.id === 'master-data') {
     return [{ ...section, links: [...section.links, { label: 'Employees', path: '/employees', icon: 'employees', permission: 'employee:read' }] }];
   }
+  // The CRM is on by default from 2027-01-01; its leads stand first under sales.
+  if (section.id === 'sales-finance') return [{ ...section, links: [{ label: 'Leads', path: '/crm/leads', icon: 'leads', permission: 'crm_lead:read' }, ...section.links] }];
   if (section.id === 'operations') return [ACCOUNTING, section];
   return [section];
 });
 const SECTIONS = masterDataSections;
 
 /**
- * What the pre-project web app showed this user, plus Accounting. Platform Admin is
+ * What the pre-project web app showed this user, plus Accounting, Employees and the CRM. Platform Admin is
  * left out because it is not a tenant module: the web app still adds it itself.
  */
 const baselineSidebarFor = (isOrgAdmin: boolean, permissions: ReadonlySet<string>) =>

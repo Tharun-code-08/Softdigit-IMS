@@ -35,25 +35,25 @@ export const WORKFLOW_FEATURES = [
   'support-chat',
   // The 2027 pricing rules: yearly-only prices, GST, upgrade credit, downgrade at renewal, one promotion per order. Platform-only; one internal workspace first, then everyone.
   'new-pricing',
-  // Inviting staff to the HR phone app (HR, Login and phones). Platform-only; off until the app can sign people in.
+  // Inviting staff to the HR phone app (HR, Login and phones). Platform-only.
   'hr-app-logins',
-  // The HR role: who may change staff and pay, and what only the Owner does. Platform-only; off until all its parts are there.
+  // The HR role: who may change staff and pay, and what only the Owner does. Platform-only.
   'hr-office',
-  // Attendance in HR: shops and check-in rules, shifts, roster, holidays. Platform-only; off until the check-in exists.
+  // Attendance in HR: shops and check-in rules, shifts, roster, holidays. Platform-only.
   'hr-attendance',
-  // The settings of HR, changing departments, and the job history with the last day. Platform-only; off until the pages exist.
+  // The settings of HR, changing departments, and the job history with the last day. Platform-only.
   'hr-people',
   // The privacy notice for staff, and the yes for their bank account. Platform-only, off by default.
   'hr-notice',
-  // Leave: the types with their rules, and what each person has left. Platform-only, off by default.
+  // Leave: the types with their rules, and what each person has left. Platform-only.
   'hr-leave',
-  // Permission to be away for some of a shift, with its two limits. Platform-only, off by default.
+  // Permission to be away for some of a shift, with its two limits. Platform-only.
   'hr-permission',
-  // The new payroll, which works out PF, ESI and taxes from a month on that the Owner chooses. Platform-only; off until all its parts are there.
+  // The new payroll, which works out PF, ESI and taxes from a month on that the Owner chooses. Platform-only.
   'hr-payroll',
-  // What HR, the Owner and staff are told of: who joins and leaves, what waits, and the notices in the HR app. Platform-only, off by default.
+  // What HR, the Owner and staff are told of: who joins and leaves, what waits, and the notices in the HR app. Platform-only.
   'hr-messages',
-  // Extra time and work on paid holidays, which HR confirms before a month is closed. Platform-only; off until its pages exist.
+  // Extra time and work on paid holidays, which HR confirms before a month is closed. Platform-only.
   'hr-month-close',
   // Paying salaries from the company's own bank. Platform-only; off until a bank is connected.
   'hr-bank-pay',
@@ -80,22 +80,24 @@ const BUILTIN_DEFAULTS: Record<WorkflowFeature, boolean> = {
   'support-chat': false,
   // Staged rollout: on for one internal workspace first, then for all (Feature flags page). Off reproduces today's prices exactly.
   'new-pricing': false,
-  // Off: nobody can be invited yet. Logins that exist can still be blocked, unblocked and reset.
-  'hr-app-logins': false,
-  'hr-office': false,
+  // HRMS is on for every workspace since 2027-01-01, but for three parts: the privacy notice (no bank account can be written down
+  // before a company publishes its own), paying from a bank, and the face check.
+  // Off: nobody can be invited. Logins that exist can still be blocked, unblocked and reset.
+  'hr-app-logins': true,
+  'hr-office': true,
   // Off: the addresses answer 403 and the pages are not in the menu.
-  'hr-attendance': false,
+  'hr-attendance': true,
   // Off: nothing can be changed there, and no login closes by itself. Settings that were saved go on, and the job lines are kept all the same.
-  'hr-people': false,
+  'hr-people': true,
   'hr-notice': false,
-  'hr-leave': false,
-  'hr-permission': false,
+  'hr-leave': true,
+  'hr-permission': true,
   // Off: payroll is as it was before. A company that has started the new one makes no runs from its first month on.
-  'hr-payroll': false,
+  'hr-payroll': true,
   // Off: nobody is told, and the app has no list of notices. The notices about pay and bank details do not depend on it.
-  'hr-messages': false,
+  'hr-messages': true,
   // Off: nobody is asked for extra time, and work on a holiday asks for no choice. What was entered stays.
-  'hr-month-close': false,
+  'hr-month-close': true,
   // Off: nothing is released to a bank. What was released is still followed to its end.
   'hr-bank-pay': false,
   // Off: nothing is compared or sent anywhere, and nobody is asked. Pictures that were registered stay until the person leaves or takes the yes back.
