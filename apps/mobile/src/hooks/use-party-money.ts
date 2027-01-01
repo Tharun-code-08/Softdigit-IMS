@@ -17,9 +17,10 @@ export function useMoney(): (value: string | number | null | undefined) => strin
 
 /** A customer's or supplier's money panel from the server (mobile 2.2, N1). */
 export function usePartyFinance(type: PartyType, id: string) {
+  const mayRead = useAuthStore((state) => hasPermission(state.user, 'shop:read'));
   return useQuery({
     queryKey: ['party-finance', type, id],
-    enabled: !!id,
+    enabled: !!id && mayRead,
     queryFn: async () => toPartyFinance(unwrapData((await api.get(`/finance/${type === 'CUSTOMER' ? 'customers' : 'suppliers'}/${id}`)).data)),
   });
 }

@@ -16,7 +16,7 @@ import {
   useSubmitStocktake,
 } from '@/hooks/use-stock-count';
 import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { NOT_KNOWN_WORDS, settleAction } from '@/lib/action-outcome';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { showToast } from '@/components/Toast';
@@ -72,8 +72,9 @@ export default function StockCountReviewScreen() {
   const rows = useMemo(() => (counting ? countingOrder(items) : reviewOrder(items)), [counting, items]);
   const isApprover = !!stocktake && stocktake.approvalAssigneeId === user?.id;
   const canWrite = hasPermission(user, 'shop:write');
-  // The API needs shop:write to count or submit, and refuses a submit by the assigned approver.
-  const canSubmit = canWrite && !isApprover;
+  const canCount = hasAnyPermission(user, 'shop:write', 'stock_count:write');
+  // The API needs one of the two to count or submit, and refuses a submit by the assigned approver. Posting needs shop:write.
+  const canSubmit = canCount && !isApprover;
 
   async function run(action: () => Promise<unknown>, failure: string, success: string) {
     try {
@@ -256,7 +257,7 @@ export default function StockCountReviewScreen() {
   }
 
   return (
-    <PermissionGate permission="shop:read">
+    <PermissionGate permission={['shop:read', 'stock:read']}>
       <Screen style={styles.screen}>
         {query.isLoading ? (
           <ListSkeleton />
@@ -333,7 +334,7 @@ export default function StockCountReviewScreen() {
               ) : status === 'CANCELLED' ? (
                 <Muted>Cancelled. Nothing was changed.</Muted>
               ) : null}
-              {canWrite && isCancellable(status) ? <Button label="Cancel this count" variant="ghost" onPress={() => openDialog('cancel')} /> : null}
+              {canCount && isCancellable(status) ? <Button label="Cancel this count" variant="ghost" onPress={() => openDialog('cancel')} /> : null}
             </View>
           </>
         )}

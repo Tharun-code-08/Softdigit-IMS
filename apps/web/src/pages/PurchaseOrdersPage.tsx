@@ -152,7 +152,7 @@ import { listPlantSelection } from '@/lib/shop-scope';
 import { useCookieConsentStore } from '@/store/cookieConsentStore';
 
 /** Roles that must use their assigned plant and cannot switch delivery plant. */
-const SHOP_SCOPED_ROLES = new Set(['SHOP_USER', 'WAREHOUSE_STAFF', 'VIEWER', 'VENDOR']);
+const SHOP_SCOPED_ROLES = new Set(['SHOP_USER', 'WAREHOUSE_STAFF', 'VIEWER', 'VENDOR', 'SUPERVISOR']);
 
 function isShopScopedRole(role?: string | null): boolean {
   return !!role && SHOP_SCOPED_ROLES.has(role);
@@ -516,7 +516,7 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
   const detailPO = detailId ? detailQuery.data : null;
   const emailHistoryQuery = useDocumentEmailHistory('purchase-order', detailId);
   // Apps plan S14: the order's bills, filtered by the API rather than the first 100 of the shop.
-  const { data: detailPoBills = [] } = useSupplierBills({ purchaseOrderId: detailPO?.id, take: 100 }, Boolean(detailPO?.id));
+  const { data: detailPoBills = [] } = useSupplierBills({ purchaseOrderId: detailPO?.id, take: 100 }, Boolean(detailPO?.id) && hasPermission(user, 'shop:read'));
   const usable = useModuleUsable();
 
   const { data: rfqs = [] } = useRfqs();

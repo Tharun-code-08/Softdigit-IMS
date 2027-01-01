@@ -49,6 +49,7 @@ import { addQuantity } from '@/lib/scan-add';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { serialProblem } from '@/lib/serials';
 import { AlreadyQueuedError, DocumentRefusedError, queuedDocument, QueuedOfflineError } from '@/lib/warehouse-queue';
+import { hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
@@ -94,6 +95,8 @@ function formFrom(kept: Partial<GiFormValues> & { issueReason?: string; remarks?
 export default function NewGoodsIssueScreen() {
   const user = useAuthStore((s) => s.user);
   const lockedShopId = defaultShopId(user);
+  // Issuing against a sales order reads that order, which a supervisor may not.
+  const seesSales = hasPermission(user, 'shop:read');
   // `queued`: the refused document being corrected (from Sync status).
   const { queued } = useLocalSearchParams<{ queued?: string }>();
   const serialsOn = useSerialsOn();
@@ -125,7 +128,7 @@ export default function NewGoodsIssueScreen() {
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
   useSoleShop(shops, shopId, (id) => set({ shopId: id }));
   const locations = useStorageLocations(shopId || undefined).data ?? [];
-  const salesOrders = (useSalesOrders({ shopId: shopId || undefined, status: 'CONFIRMED' }).data ?? []).filter((so) => !shopId || so.shopId === shopId);
+  const salesOrders = (useSalesOrders({ shopId: shopId || undefined, status: 'CONFIRMED' }, seesSales).data ?? []).filter((so) => !shopId || so.shopId === shopId);
   const orderQuery = useSalesOrder(issueType === 'Sales Order' && salesOrder ? salesOrder.id : '');
   // The plant's products, for what is available to issue (as the web loads them).
   const productsQuery = useProducts({ shopId: shopId || undefined, isActive: true, limit: 500, page: 1 });
@@ -198,6 +201,11 @@ export default function NewGoodsIssueScreen() {
     if (template !== 'guest-house' || queued || !draft.ready || draft.restored || typeChosen.current) return;
     setForm((f) => ({ ...f, issueType: 'Usage' }));
   }, [template, queued, draft.ready, draft.restored]);
+
+  // Also after the form is emptied for the next issue.
+  useEffect(() => {
+    if (!seesSales && issueType === 'Sales Order') setForm((f) => ({ ...f, issueType: 'Usage' }));
+  }, [seesSales, issueType]);
 
   async function resetForm() {
     await draft.clear();
@@ -400,7 +408,7 @@ export default function NewGoodsIssueScreen() {
             <SelectField
               label="Issue Type"
               value={issueType}
-              options={ISSUE_TYPES.map((t) => ({ value: t, label: t }))}
+              options={ISSUE_TYPES.filter((t) => seesSales || t !== 'Sales Order').map((t) => ({ value: t, label: t }))}
               onChange={(t) => {
                 typeChosen.current = true;
                 set({ issueType: t as IssueType });

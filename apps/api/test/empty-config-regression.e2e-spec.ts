@@ -334,6 +334,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'crm_lead:read', 'crm_lead:write', 'crm_lead:convert', 'crm_lead:quote', 'crm_lead:manage', 'crm_lead:company', 'crm_lead:import', 'crm_lead:export', 'crm_config:write',
       // A customer return that names no bill: Owner, Admin and Inventory manager.
       'returns:no_bill',
+      // Stock work apart from sales (the guest house Supervisor role).
+      'store:read', 'stock:read', 'stock_count:write', 'material_request:read', 'material_request:write',
     ],
   },
 ];

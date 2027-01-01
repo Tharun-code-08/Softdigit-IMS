@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
@@ -29,20 +30,20 @@ export class StocktakeController {
   constructor(private readonly service: StocktakeService) {}
 
   @Post()
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
   async create(@CurrentUser() user: RequestUser, @Body() dto: CreateStocktakeDto, @SaveKey() idempotencyKey?: string) {
     return blindForCounter(user.id, await this.service.create(user, dto, idempotencyKey));
   }
 
   @Get()
-  @RequirePermission('shop:read')
+  @RequireAnyPermission('shop:read', 'stock:read')
   async list(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string, @Query('summary') summary?: string) {
     if (summary === 'true') return this.service.summaries(user, shopId);
     return (await this.service.list(user, shopId)).map((session) => blindForCounter(user.id, session));
   }
 
   @Get('settings')
-  @RequirePermission('shop:read')
+  @RequireAnyPermission('shop:read', 'stock:read')
   settings(@CurrentUser() user: RequestUser) { return this.service.settings(user); }
 
   @Put('settings')
@@ -50,30 +51,30 @@ export class StocktakeController {
   saveSettings(@CurrentUser() user: RequestUser, @Body() dto: StocktakeSettingsDto) { return this.service.saveSettings(user, dto); }
 
   @Get('approvers')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
   approvers(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) { return this.service.approvers(user, shopId); }
 
   @Get(':id')
-  @RequirePermission('shop:read')
+  @RequireAnyPermission('shop:read', 'stock:read')
   async detail(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
     return blindForCounter(user.id, await this.service.detail(user, id));
   }
 
   @Post(':id/start')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
   async start(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: StartStocktakeDto) {
     return blindForCounter(user.id, await this.service.start(user, id, dto));
   }
 
   @Patch(':id/items/:itemId')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
   async updateItem(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Param('itemId', ParseUUIDPipe) itemId: string, @Body() dto: UpdateStocktakeItemDto) {
     const { item, status } = await this.service.updateItem(user, id, itemId, dto);
     return COUNTABLE.includes(status) ? blindItem(item) : item;
   }
 
   @Post(':id/submit')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
   submit(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SubmitStocktakeDto) { return this.service.submit(user, id, dto); }
 
   @Post(':id/approve')
@@ -92,7 +93,7 @@ export class StocktakeController {
   recount(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: RecountStocktakeDto) { return this.service.recount(user, id, dto); }
 
   @Post(':id/cancel')
-  @RequirePermission('shop:write')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
   cancel(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelStocktakeDto) { return this.service.cancel(user, id, dto); }
 
   @Post(':id/take-over')

@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { CreateSavedFilterDto } from './dto/create-saved-filter.dto';
@@ -239,7 +240,7 @@ export class ReportsController {
     return sendReportFile(response, 'sales-report', format, result);
   }
 
-  @RequirePermission('report:view')
+  @RequireAnyPermission('report:view', 'stock:read')
   @Get('inventory')
   inventory(
     @CurrentUser() user: RequestUser,
@@ -254,7 +255,7 @@ export class ReportsController {
     });
   }
 
-  @RequirePermission('report:view')
+  @RequireAnyPermission('report:view', 'stock:read')
   @Get('low-stock')
   lowStock(
     @CurrentUser() user: RequestUser,

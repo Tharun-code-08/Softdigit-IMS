@@ -7,15 +7,15 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Button, EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
 import { useMaterialRequests } from '@/hooks/use-material-requests';
 import { formatDate } from '@/lib/format';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
 /** Procurement › Material requests (mobile 3.3, T2): goods to buy or move, sent for approval. */
 export default function MaterialRequestsScreen() {
   const query = useMaterialRequests();
-  const canCreate = hasPermission(useAuthStore((s) => s.user), 'shop:write');
+  const canCreate = hasAnyPermission(useAuthStore((s) => s.user), 'shop:write', 'material_request:write');
   return (
-    <PermissionGate permission="shop:read">
+    <PermissionGate permission={['shop:read', 'material_request:read']}>
       <Stack.Screen
         options={{ headerRight: canCreate ? () => <Button label="New request" icon="add" size="sm" fullWidth={false} onPress={() => router.push('/material-requests/new' as Href)} /> : undefined }}
       />

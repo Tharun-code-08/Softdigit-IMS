@@ -16,6 +16,8 @@ import {
   Trash2,
 } from '@/components/ui/icons';
 import { toast } from 'sonner';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { PartyFinancePanel } from '@/components/parties/PartyFinancePanel';
 import { PartyBookPanel } from '@/components/parties/PartyBookPanel';
 import { AppLayout } from '@/components/AppLayout';
@@ -612,6 +614,8 @@ function SuppliersCreateView() {
 }
 
 function SuppliersListView() {
+  // What is owed and the bills behind it are money pages, not for a role that only works with stock.
+  const canSeeBills = hasPermission(useAuthStore((state) => state.user), 'shop:read');
   const navigate = useNavigate();
   const [recordParams, setRecordParams] = useSearchParams();
   const customFieldFilters = useCustomFieldFilters('suppliers');
@@ -1052,8 +1056,12 @@ function SuppliersListView() {
                 ))}
               </dl>
               {isOneTimeSupplier(viewSupplier) ? <OneTimeSuppliersPanel supplierId={viewSupplier.id} /> : null}
-              <PartyFinancePanel kind="supplier" partyId={viewSupplier.id} />
-              <PartyBookPanel kind="supplier" partyId={viewSupplier.id} />
+              {canSeeBills ? (
+                <>
+                  <PartyFinancePanel kind="supplier" partyId={viewSupplier.id} />
+                  <PartyBookPanel kind="supplier" partyId={viewSupplier.id} />
+                </>
+              ) : null}
               <CustomFieldValuesList fields={customFieldFilters.fields} values={viewSupplier.customFields} />
               <Button variant="outline" className="w-full" onClick={() => {
                 setViewSheetOpen(false);

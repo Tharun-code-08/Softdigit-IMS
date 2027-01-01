@@ -92,6 +92,12 @@ const ALL_PERMISSIONS = [
   'damage:read',
   'damage:create',
   'inventory_lot:manage',
+  // Stock work for a role that must not see sales (Supervisor): see withNarrowStock.
+  'store:read',
+  'stock:read',
+  'stock_count:write',
+  'material_request:read',
+  'material_request:write',
   'report:view',
   'report:export',
   'audit_log:read',
@@ -245,6 +251,44 @@ const ACCOUNTANT_PERMISSIONS = [
   'audit_log:read',
 ];
 
+/**
+ * Guest houses only: stock and buying, and nothing of sales. So no shop:read, shop:write or report:view (each opens bills
+ * or sales totals), no customers, no till, no approval of orders. Mirrors the migration 20270825000100_supervisor_role.
+ */
+const SUPERVISOR_PERMISSIONS = [
+  'company:read',
+  'store:read',
+  'stock:read',
+  'stock_count:write',
+  'material_request:read',
+  'material_request:write',
+  'product:read',
+  'storage_location:read',
+  'supplier:read',
+  'purchase_order:read',
+  'purchase_order:create',
+  'goods_receipt:read',
+  'goods_receipt:create',
+  'goods_issue:read',
+  'goods_issue:create',
+  'stock_transfer:read',
+  'stock_transfer:create',
+  'damage:read',
+  'damage:create',
+];
+
+/** Whoever holds the wider permissions also holds the narrow stock ones, so they show as on in the role editor. */
+const NARROW_STOCK: Array<[narrow: string, wider: string[]]> = [
+  ['store:read', ['shop:read']],
+  ['stock:read', ['shop:read', 'report:view']],
+  ['stock_count:write', ['shop:write']],
+  ['material_request:read', ['shop:read']],
+  ['material_request:write', ['shop:write']],
+];
+const withNarrowStock = (permissions: string[]): string[] => [
+  ...new Set([...permissions, ...NARROW_STOCK.filter(([, wider]) => wider.every((p) => permissions.includes(p))).map(([narrow]) => narrow)]),
+];
+
 const ROLE_DEFINITIONS: Array<{ name: RoleName; permissions: string[] }> = [
   { name: RoleName.OWNER, permissions: OWNER_PERMISSIONS },
   { name: RoleName.ADMIN, permissions: ADMIN_PERMISSIONS },
@@ -257,7 +301,8 @@ const ROLE_DEFINITIONS: Array<{ name: RoleName; permissions: string[] }> = [
   { name: RoleName.VENDOR, permissions: VENDOR_PERMISSIONS },
   { name: RoleName.ACCOUNTANT, permissions: ACCOUNTANT_PERMISSIONS },
   { name: RoleName.STAFF, permissions: STAFF_PERMISSIONS },
-];
+  { name: RoleName.SUPERVISOR, permissions: SUPERVISOR_PERMISSIONS },
+].map((role) => ({ ...role, permissions: withNarrowStock(role.permissions) }));
 
 async function main() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is not set');
