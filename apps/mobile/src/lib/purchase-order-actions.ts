@@ -1,14 +1,16 @@
+import { appliesTo } from '@/lib/kit/actions';
+import { PURCHASE_ORDER_ACTIONS, type PurchaseOrderAction } from '@/lib/kit/actions/purchase-order';
+
 /**
- * Which steps on a purchase order to offer, and what emailing it came to. Pure rules, tested in
- * purchase-order-actions.test.ts.
+ * Which steps on a purchase order to offer, for a page that still draws its buttons by hand, and what emailing it came to. The
+ * rules stand in lib/kit/actions/purchase-order. Tested in purchase-order-actions.test.ts.
  */
 export function purchaseOrderActions(status: string, may: { create: boolean; approve: boolean }) {
+  const can = (id: PurchaseOrderAction) => appliesTo(PURCHASE_ORDER_ACTIONS, id, { id: '', poNumber: '', status, lifecycleStatus: status });
   return {
-    /** Confirming commits the spend: the server asks for both permissions. */
-    confirm: status === 'DRAFT' && may.create && may.approve,
-    cancel: status === 'DRAFT' && may.create,
-    /** Only a confirmed order goes to the supplier. */
-    email: status === 'CONFIRMED' && (may.create || may.approve),
+    confirm: can('confirm') && may.create && may.approve,
+    cancel: can('cancel') && may.create,
+    email: can('email') && (may.create || may.approve),
   };
 }
 

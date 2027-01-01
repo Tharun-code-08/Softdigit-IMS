@@ -4,17 +4,8 @@ import type { StatusName } from '@/lib/hr/status-words';
 
 /** Amounts in words, and the names, states and addresses of payroll runs. The website's features/hr/payroll/payroll-format. */
 
-/** Whole amounts without decimals, any other with both of them: "6,400" and "6,400.50", never "6,400.5". */
-export function money(value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === '') return '—';
-  const amount = Number(value);
-  return amount.toLocaleString('en-IN', { minimumFractionDigits: amount % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 });
-}
-/** An amount as HR shows it: "₹6,400.50", "-₹4,295" below 0, or a dash when there is none. */
-export function rupees(value: string | number | null | undefined): string {
-  if (value === null || value === undefined || value === '') return '—';
-  return Number(value) < 0 ? `-₹${money(-Number(value))}` : `₹${money(value)}`;
-}
+/** An amount as HR shows it is that of the whole app. */
+export { money, rupees } from '@/lib/kit/rupees';
 /** "40% of Basic pay" */
 export const percentText = (percent: string, of: string | null | undefined) => `${percent}% of ${of ?? 'another part'}`;
 

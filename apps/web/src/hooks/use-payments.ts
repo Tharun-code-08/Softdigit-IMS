@@ -10,6 +10,8 @@ export type Payment = {
   method?: string | null;
   reference?: string | null;
   remarks?: string | null;
+  /** Set when the receipt was reversed: it is kept, and counts for nothing. */
+  reversedAt?: string | null;
   invoice?: {
     id: string;
     invoiceNumber: string;

@@ -28,6 +28,9 @@ export type FindResult = {
   dueTotal?: number;
 };
 
+/** A receipt that was taken back: its number and amount are still shown, so the word goes beside them. */
+const REVERSED = 'REVERSED';
+
 /** A list message holds 10 rows. */
 export const PICK_LIMIT = 10;
 /** Candidates read when a number was typed: enough to rank, few enough to stay cheap. */
@@ -167,10 +170,10 @@ export class DocumentFinderService {
       case 'payment': {
         const where = { ...base, ...(n ? numbered('receiptNumber', n) : {}) };
         const [rows, total] = await Promise.all([
-          this.prisma.paymentReceipt.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, receiptNumber: true, amount: true, receiptDate: true } }),
+          this.prisma.paymentReceipt.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, receiptNumber: true, amount: true, receiptDate: true, reversedAt: true } }),
           this.prisma.paymentReceipt.count({ where }),
         ]);
-        return { total, items: rows.map((r) => ({ kind: 'payment', id: r.id, number: r.receiptNumber, party: null, total: num(r.amount), due: null, date: r.receiptDate, status: 'RECEIVED' })) };
+        return { total, items: rows.map((r) => ({ kind: 'payment', id: r.id, number: r.receiptNumber, party: null, total: num(r.amount), due: null, date: r.receiptDate, status: r.reversedAt ? REVERSED : 'RECEIVED' })) };
       }
     }
   }
@@ -178,14 +181,15 @@ export class DocumentFinderService {
 
 const rupees = (v: number) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const day = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const reversed = (d: FoundDocument) => (d.status === REVERSED ? 'reversed' : null);
 
 /** "Invoice INV-00042 · Kumar Stores · ₹12,400": the caption under a document, and how a row is read aloud. */
 export function documentCaption(d: FoundDocument): string {
-  return [`${KIND_LABEL[d.kind]} ${d.number}`, d.party, d.total !== null ? rupees(d.total) : null].filter(Boolean).join(' · ');
+  return [`${KIND_LABEL[d.kind]} ${d.number}`, d.party, d.total !== null ? rupees(d.total) : null, reversed(d)].filter(Boolean).join(' · ');
 }
 
-/** A row's second line: the party, the amount (what is due, for an outstanding invoice) and the date. */
+/** A row's second line: whether it was reversed, the party, the amount (what is due, for an outstanding invoice) and the date. */
 export function rowDescription(d: FoundDocument, outstanding = false): string {
   const amount = outstanding && d.due !== null ? `due ${rupees(d.due)}` : d.total !== null ? rupees(d.total) : null;
-  return [d.party, amount, d.date ? day(d.date) : null].filter(Boolean).join(' · ');
+  return [reversed(d), d.party, amount, d.date ? day(d.date) : null].filter(Boolean).join(' · ');
 }

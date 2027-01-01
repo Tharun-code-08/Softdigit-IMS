@@ -1,0 +1,176 @@
+# The kit of the phone app
+
+One way to draw a list, a form and a window, for every page. Rules stand in `src/lib/kit` (pure, each with its test), what holds them
+together in a few hooks, and what is drawn here. HR stands on the same pieces under its own names (`components/hr/README.md`).
+
+Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing of HR, and HR writes nothing that is typed to the phone) and
+`lib/kit/old-style.test.ts` (what pages still do by hand may only become less: whoever moves a page lowers its line).
+
+## A list
+
+| For | Use |
+|---|---|
+| The page of a list | `ListPage` inside `Screen`: the search, chips as its children, the rows with all their states, and `add` for the one "New" in the bar on top. An empty list offers the same, and a search without a hit offers "Show everything" |
+| The rows, page by page | `usePagedList` (`hooks/use-paged-list`), 25 at a time. `sizeParam: 'take'` where the route has that name |
+| A server that sends the list as a whole | `paged: useServerCan('…')`: without it no page is asked for, and nothing of `pagedParams` is sent, such as `search`. Leave `search` of `ListPage` out then too |
+| An answer that is always the whole list | `useWholeList` (`hooks/use-whole-list`) |
+| A page with a head above its rows, such as a month | `HeadedList` |
+| Search and filters in the address | `useListAddress` (`hooks/use-list-address`) with the rules of `lib/kit/address`. Give `ListPage` `part={JSON.stringify(asked)}`, and never a `key` of the filters: the keyboard would close at every search |
+| A row that opens its page, a wide table, chosen rows | `OpenCard`, `FoldedRow`, `ListBar` |
+| The spinner over a list | Turns only after a pull (`usePulled`), not each time the list is read again by itself |
+| The titles of a section | `sectionLayout({ index, new, id })` |
+
+## A form
+
+| For | Use |
+|---|---|
+| Something new | `useCreateForm` (`hooks/use-create-form`) with `FormPage` and `SaveFooter` |
+| A change of a record | `useEditForm` (`hooks/use-edit-form`) with `FormPage` and `EditFooter` |
+| A window | The same hooks with `keepsDraft: false`, and `FormSheet`. The component that calls the hook is there only while the window is open |
+| Fields | `Fields`: `TextField`, `ReasonField`, `MoneyField`, `DayField`, `TimeField`, `YesNoField`, `ChoiceField`, `StateField`. Each takes what `form.field(name)` gives. Around anything else, such as the search for a customer: `MarkedGroup` |
+| Something that holds several fields of its own | `groups: ['own']` in the form, and `errors={form.groupErrors('own')}` (the company's own fields, below) |
+| Lines | `errors={form.lineErrors('lines')}` on `SaleLinesEditor` and `PoLinesEditor`, with `lines: { lines: SALE_LINE_MARKS }` and `names: { items: 'lines' }` in the form |
+| Taking something out | `useUndo` (`hooks/use-undo`): it is gone at once, and the message offers it back |
+| Today | `companyToday()` (`lib/kit/clock`), the day of the company and not that of the phone |
+
+The pages of sales orders (`app/(app)/sales-orders`) are the example to copy from.
+
+```tsx
+const form = useCreateForm<OrderForm, OrderBody, SalesOrder>({
+  form: 'sales-order-new',
+  start: () => emptyOrder(scope.shopId, companyToday()),
+  isEmpty: isEmptyOrder,
+  send: postSalesOrder,
+  route: (id) => `/sales-orders/${id}` as Href,
+  what: 'order',
+  saved: (order) => (order ? `Order ${order.soNumber} saved as a draft` : 'Order saved as a draft'),
+  names: { items: 'lines', customerId: 'customer' },
+  lines: { lines: SALE_LINE_MARKS },
+});
+useSoleShop(scope.shops, form.values.shopId, (shopId) => form.fillOver({ shopId }));
+
+<FormPage form={form} foot={<SaveFooter {...form.foot} label="Save order" reason={reason} onSave={() => void form.submit(body)} />}>
+  <DayField label="Order date" {...form.field('orderDate')} />
+</FormPage>
+```
+
+- Every field of the form stands in `start`, also an empty one: what is not there is not kept, and not brought back.
+- `set` is for what the person does, `fill` for what the form does by itself, such as the customer of the page it was opened from, and
+  `fillOver` where nothing else is possible. What was filled in is no typed work: leaving loses nothing, and no draft is kept of it. Fill in
+  what a link has brought along while `form.isFresh`.
+- The name of a form stays: unfinished saves and drafts on the phones stand under it. Two forms with one name find each other's. `shownFrom` reads
+  a save that an older version of the app kept without the form.
+- `submit(body, wrong)`: what the form finds wrong itself goes in as `wrong`, by its own names. Nothing is sent then, the fields are marked,
+  and the first one comes into view, as after a refusal.
+- `reason` of SaveFooter turns its button off, so it is only for a wait: no signal, prices on their way. What is missing goes in as `wrong` at the tap.
+- Leaving asks by itself: "Keep as a draft", "Discard", "Stay here", or in a window whether it may be lost. It does not ask after a save, about
+  what was sent and is on the phone, at a sign-out, at a switch of company, nor when nothing differs from the start.
+- A form that is opened with a draft says so on top, with "Discard draft".
+
+A change is sent without a key, as sending it twice changes nothing more:
+
+- `opened` is the record as it was read, with its `updatedAt`. Draw the form once the record is there. What is typed lies over it, and only
+  that is sent and kept as a draft.
+- `send` gets `{ typed, values, opened }`. Where the server compares versions it sends `unmodifiedSince(opened.version)` as its headers. Where it does
+  not, `askFirst` has the record read before, and asks when somebody else has changed the same fields.
+- After a lost answer, or when the record is another one by now, it is read again: when it stands as asked, it is saved. So `read` has to ask the
+  server, and fields that are written differently each time, such as lines with new ids, need a rule in `same`.
+- With more than one request throw `SavedInPart` for a later one that fails: what is saved no longer counts as typed.
+- When the record cannot be changed any more, show why in place of the form and call `useDropDraft`.
+
+## The page of a document
+
+| For | Use |
+|---|---|
+| The page | `RecordPage`: number, state, who and how much on top, the cards of the page as its child, and at the thumb one main action. The rest stands under "More actions", and "Send or print" beside it. What is on the page stays when a new reading fails |
+| What can be done | `useActions(SALES_ORDER_ACTIONS, order)` (`hooks/use-actions`). The rules stand in `lib/kit/actions`, one file for each kind: when, by whom, what is asked, and how one sees that it is done. The first that applies is the main one, but never one with `tone: 'danger'` or `isAside` |
+| How it stands | `documentStatus(kind, code)` (`lib/kit/document-status`): one line for each kind, in the words of the website. `statusChips` has the same words for the chips of a list |
+| A step: confirm, post, cancel | `useStep` (`hooks/use-step`), one for the whole page. `step.take(record, { id, rules, send })` with the `step` of the action as its rules |
+| A step that asks for something first | `StepSheet`: a reason, or the counted cash as its children |
+| PDF, paper, WhatsApp | `handOver` of `RecordPage`, with `paperOf` and `whatsAppOf` (`lib/kit/hand-over`). `before` for what has to be asked first |
+| Something to decide first | `Panel`, in the `notes` of the page |
+
+```tsx
+const step = useStep({ record: order, reread: () => rereadRecord(queryClient, soKeys.detail(id), () => readSalesOrder(id)), onChanged: refreshOrders });
+const actions = useActions(SALES_ORDER_ACTIONS, order);
+<RecordPage query={query} about="this sales order" head={head} actions={actions} onAction={onAction} step={step} handOver={handOver}>
+  {(order) => <Section>…</Section>}
+</RecordPage>
+```
+
+- A step is not queued. Without a signal it is refused, and one is on its way at a time.
+- After a failure the record is read again. `stands` says what became of it: `done` as asked, `other` when it is over but not as asked, `open` when it is as before.
+  Where something is typed, such as counted cash or serial numbers, it compares that and who did it (`submittedAs`, `closedAs`, `fulfilledWith`), or else a colleague's
+  other count would pass for one's own. Name also the states that come after the one you ask for.
+- `reread` has to ask the server and to throw when it cannot (`lib/kit/reread`). `refetch()` of React Query does neither: it answers with what it had.
+- A step has the key `<id>:<step>`, so it can happen only once in the life of a record. What can happen again is `isRepeatable`: whatever sends an email, and what comes again after it was sent back,
+  such as submitting a count. Each time then has a key of its own, the same one until an answer has come, also when the page is left meanwhile. Without it the server takes the second time for the first, and sends nothing.
+- `stands` is left out for what the record does not show, such as an email. Then the page offers no "Check", and trying again does no harm.
+- `isFresh` asks "Confirm it's you" each time. `isLast` is for a step that takes the record away: leave the page in `onDone`, but only while `isHere`, and do not read its query again.
+- Out of a `StepSheet` go on to another page only once `take` has answered: the window holds the page while its step is on its way.
+- Something that makes another record, such as the bill of an order, is a save and no step: `useSaveOnce` with a name of its own, and `UnknownSavePanel` in `notes`
+  (`useMakeInvoice` in `hooks/use-invoice-from`).
+- A page gets its PDF once and uses the file again until the record is another one (`version`, its `updatedAt`).
+
+## A window, and a part of a page
+
+| For | Use |
+|---|---|
+| A window from the bottom | `Sheet`, with `Facts` and `SheetText` in it |
+| A question | `confirmAction`, or `chooseAction` with more than two answers (`components/ConfirmSheet`). Both decline under the app lock |
+| A part of a page | `Section`, `Item`, `Words`, `Buttons`, `Locked`, `NotUpToDate` (`Parts`) |
+| How something stands | `Statuses` with a word and a colour each (`lib/kit/status`) |
+| Something that opens with a tap | `Fold` |
+| One month or one day, with the one before and after it | `MonthField`, `DayStepper`, and `Stepper` for anything else (`Steppers`) |
+| A button in the bar on top | `TopButton`: only its icon with large text |
+| A step that is confirmed each time | `obtainStepUpPass({ fresh: true })` (`lib/auth/step-up`), sent along as `X-Step-Up` |
+
+## The company's own fields
+
+A company can add fields to eight kinds of records, and ask for or hide some standard ones (`lib/company-fields`, `hooks/use-company-fields`).
+
+| For | Use |
+|---|---|
+| The rules of a module | `const company = useCompanyFields('sales')`, above the form: `own`, `mandatory`, `hidden` |
+| In a form | `company`, `own: {}` in `start`, `names: { customFields: 'own' }`, `groups: ['own']`, and `CompanyFields` as the last section. A refusal is then said by the labels, and the settings are read again |
+| Before sending | `companyProblems` among what goes in as `wrong`. It answers by the names of the form, and has the standard fields and the company's own. `missingText` is the sentence for it |
+| What the phone has no input for | `websiteOnly`: show it in place of the form |
+| In the body | `...ownBody(company.own, form.values.own)`. Keep it out of the body of a preview |
+| A change | The same with `stored`, the `customFields` of the record. Every required field is asked for, also when nobody touched it |
+| On the page of a record | `CompanyFieldValues` |
+
+## The shop
+
+`useShopScope` (`hooks/use-shop-scope`, rules in `lib/working-shop`): `shops` for the chips of a form, `shopId` for what a new form starts with, `listShopId` for the
+`shop_id` of a list, `sole` when there is only one. Never write `shopId` over a form that somebody has begun. All shops of the company, such as where a transfer goes to, still come
+from `useShops`. An answer that hangs on nothing but the shop of the request needs `shopKey` in its query key.
+
+## Customers and suppliers
+
+`CustomerPicker` and `SupplierPicker` with `adds={{ shopId }}` also offer the last five that were picked, and "Add new" in a window (`components/QuickParty`). Without it they are only the
+search, as at the till.
+
+## Moving a page onto the kit
+
+1. **Layout:** `_layout.tsx` becomes `sectionLayout({ index, new, id })`.
+2. **Hooks of the record:** the list on `usePagedList`, and plain functions beside the query: `readX(id)`, `postX(body, key)` with `idempotencyHeaders`, one for each step that takes the headers, and
+   `useRefreshX` for the lists and figures that change with it. Carry `updatedAt` in the record.
+3. **List:** `ListPage` with `OpenCard`. Search and chips in the address, chips from `statusChips`, `shop_id` from `listShopId`. A route that an older server sends as a whole gets `paged: useServerCan('document-search')`; one
+   that always had pages keeps them, and only its search waits for that name.
+4. **Form:** its start, its problems by field and its body as pure functions with a test (`lib/documents/order-form`), then `useCreateForm`. Keep the name of the form, and add a `restore` or `shownFrom`
+   where the draft or the kept save had another shape. Take out `EarlierSavePanel`, the phone's own day (`localDateString`), `defaultShopId` and `isShopOnlyUser`.
+5. **Page:** `RecordPage`, with the rules in the file of its kind. Look at each against the server before it is used: a button is there only when the server would take it. Nothing compares a status in the page.
+6. **Questions and refusals:** no `Alert.alert`. A question names the thing ("Post receipt GR-118? Stock goes up."), and a refusal stands over the button.
+7. **Guards:** lower the line of the folder in `lib/kit/old-style.test.ts`, also for the shop that is read by hand, and take it out at 0.
+8. **On a phone:** half typed and left, double tap, no signal, lost answer, without the right, with an ended plan, with an older server, and 360 dp wide with the largest text.
+
+### What each area meets
+
+| Pages | Rules in `lib/kit/actions` | Look out for |
+|---|---|---|
+| `invoices`, `quotations`, `delivery-notes`, `eway-bills`, `accounting/bills`, `pos/receipt` | `invoice`, `sales-quotation`, `delivery-note`, `eway-bill` | The forms keep `invoice-new` and `quotation-new`. `before` of `handOver` asks about a missing e-invoice number. A delivery is billed with `useMakeInvoice('dn', …)`; then `save-outcome` has no user left. What a sent quote says comes from the answer (`said`, `sentWords`) |
+| `purchase-orders`, `supplier-bills`, `supplier-returns`, `material-requests` | `purchase-order`, `supplier-bill`, `supplier-return`, `material-request` | `PoLinesEditor` marks by `PO_LINE_MARKS`. The PDF of a purchase order comes from the shared route now. Choosing an approver or a supplier for a request goes into a `StepSheet` |
+| `customers`, `suppliers`, `credit-notes`, `returns`, `record-payment`, `statement` | `credit-note`, `customer-return`, `payment`, `supplier-payment` | `customers/edit` and `suppliers/edit` keep `customer-new` and `supplier-new`, and take what `QuickParty` sends along. The save of a new customer was kept as the bare request: `shownFrom`. A statement has a paper of its own, made by hand for `handOver` |
+| `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: use `useTyped`, `useFormDraft` and `useLeaveGuard` there. A list that hangs on the shop of the request names it in its key |
+| `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
+| `approvals`, `reports`, `settings`, `alerts`, `notifications`, `sync-status` | none | Lists and questions only |

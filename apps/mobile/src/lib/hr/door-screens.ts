@@ -1,4 +1,5 @@
 import type { HrClosedState, HrTwoStep } from '@/lib/hr/hr-door';
+import { hrWaysText } from '@/lib/hr/two-step-for-hr';
 
 /**
  * What stands in place of HR while it is closed: why, what to do, and the buttons that do it in this app. The website's
@@ -58,7 +59,7 @@ export function doorScreen(state: HrClosedState, person: DoorPerson): DoorScreen
         title: 'HR needs two-step verification',
         text: 'HR holds salaries and bank details, so a password alone is not enough.',
         // The Owner's counts from any sign-in, everybody else's only from one with their own password.
-        steps: [...(person.isOwner ? [] : [OWN_SIGN_IN]), 'Turn on two-step verification with an authenticator app.', ONCE_MORE],
+        steps: [...(person.isOwner ? [] : [OWN_SIGN_IN]), `Turn on two-step verification. ${hrWaysText(person.hasEmail)}`, ONCE_MORE],
         actions: ['set-up-two-step', 'sign-out'],
       };
     case 'OWN_PASSWORD_REQUIRED':
@@ -68,18 +69,13 @@ export function doorScreen(state: HrClosedState, person: DoorPerson): DoorScreen
         steps: ['Tap “Choose a new password”. We send a code to your email.', 'Enter the code and a new password. You are then signed in with it.', 'Open HR again. It says what comes next.'],
         actions: ['new-password', 'sign-out'],
       };
-    case 'NEW_TWO_STEP_REQUIRED': {
-      // The codes of somebody without an authenticator app go to their mobile, and this app cannot turn those off.
-      const here = person.twoStep?.app !== false;
+    case 'NEW_TWO_STEP_REQUIRED':
       return {
         title: 'Set up two-step verification again',
         text: 'You can see salaries, so two-step verification has to be set up by you, after you chose your own password. You do this once.',
-        steps: here
-          ? [OWN_SIGN_IN, 'Turn two-step verification off, and then on again.', ONCE_MORE]
-          : ['On the website, sign in with your email and password.', 'In your account settings, turn two-step verification off, and then on again.', `Back in this app: ${ONCE_MORE.charAt(0).toLowerCase()}${ONCE_MORE.slice(1)}`],
-        actions: [here ? 'turn-off-two-step' : 'open-website', 'sign-out'],
+        steps: [OWN_SIGN_IN, 'Turn two-step verification off, and then on again.', ONCE_MORE],
+        actions: ['turn-off-two-step', 'sign-out'],
       };
-    }
     case 'EMAIL_REQUIRED':
       return {
         title: 'Your login has no email address',

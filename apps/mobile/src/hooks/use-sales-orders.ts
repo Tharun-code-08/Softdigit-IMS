@@ -1,8 +1,12 @@
-import { useMutation, useQuery, useQueryClient, useInfiniteQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { usePagedList } from '@/hooks/use-paged-list';
+import type { OrderBody } from '@/lib/documents/order-form';
 import { unwrapData } from '@/lib/envelope';
-import { soKeys, dashboardKeys } from '@/lib/query-keys';
+import { soKeys, dashboardKeys, productKeys } from '@/lib/query-keys';
 import { QUERY_STALE_TIME } from '@/lib/constants';
+import { idempotencyHeaders } from '@/lib/save-once';
 
 export type SalesOrderStatus = 'DRAFT' | 'CONFIRMED' | 'FULFILLED' | 'CLOSED' | 'CANCELLED';
 
@@ -14,6 +18,8 @@ export type SalesOrderItem = {
   lineValue: number;
   /** Delivered so far (posted delivery notes). */
   shippedQty?: number;
+  /** The units that have left. */
+  serialNumbers?: string[];
   uom?: string;
   product?: { id: string; productCode: string; description: string; isSerialised?: boolean };
 };
@@ -31,6 +37,7 @@ export type SalesOrder = {
   customer?: { id: string; customerCode: string; customerName: string };
   shop?: { id: string; shopName: string; shopNumber?: string };
   items: SalesOrderItem[];
+  updatedAt?: string;
   /** Detail only (mobile 3.2): the order's invoices and delivery notes. */
   invoices?: { id: string; invoiceNumber: string; status: string }[];
   deliveryNotes?: { id: string; dnNumber: string; status: string }[];
@@ -53,6 +60,7 @@ function normalizeItem(raw: unknown): SalesOrderItem {
     unitPrice,
     lineValue: i.lineValue != null ? Number(i.lineValue) : quantity * unitPrice,
     shippedQty: i.shippedQty != null ? Number(i.shippedQty) : undefined,
+    serialNumbers: Array.isArray(i.serialNumbers) ? (i.serialNumbers as string[]) : undefined,
     uom: (i.uom as string) ?? undefined,
     product: i.product as SalesOrderItem['product'],
   };
@@ -73,6 +81,7 @@ export function normalizeSalesOrder(raw: unknown): SalesOrder {
     customer: s.customer as SalesOrder['customer'],
     shop: s.shop as SalesOrder['shop'],
     items: Array.isArray(s.items) ? (s.items as unknown[]).map(normalizeItem) : [],
+    updatedAt: (s.updatedAt as string) ?? undefined,
     invoices: Array.isArray(s.invoices) ? (s.invoices as SalesOrder['invoices']) : undefined,
     deliveryNotes: Array.isArray(s.deliveryNotes) ? (s.deliveryNotes as SalesOrder['deliveryNotes']) : undefined,
   };
@@ -104,88 +113,47 @@ export function useSalesOrders(filters: SOFilters = {}, enabled = true) {
   });
 }
 
-/** Paged sales order list: each page follows the previous page's cursor. */
-export function useSalesOrdersInfinite(filters: SOFilters = {}) {
-  return useInfiniteQuery({
-    queryKey: [...soKeys.list(filters), 'infinite'],
-    initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
-      const params: Record<string, string | number> = { take: filters.take ?? 30 };
-      if (filters.shopId) params.shop_id = filters.shopId;
-      if (filters.status) params.status = filters.status;
-      if (pageParam) params.cursor = pageParam;
-      const res = await api.get('/sales-orders', { params });
-      const meta = (res.data as { meta?: { nextCursor?: string | null; hasMore?: boolean } } | undefined)?.meta;
-      return { items: extractRows(res.data), nextCursor: meta?.hasMore ? (meta.nextCursor ?? undefined) : undefined };
-    },
-    getNextPageParam: (last) => last.nextCursor,
+/** The list of sales orders, page by page. `search` only for a server that knows it (`document-search`): an older one refuses it. */
+export function useSalesOrderList({ shopId, status, search }: { shopId?: string; status?: SalesOrderStatus; search?: string }) {
+  const params = { shop_id: shopId, status, search };
+  return usePagedList<SalesOrder>({
+    queryKey: [...soKeys.list(params), 'pages'],
+    path: '/sales-orders',
+    params,
+    sizeParam: 'take',
+    map: normalizeSalesOrder,
+    rowId: (order) => order.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
 }
 
+/** One order as it is now. */
+export const readSalesOrder = async (id: string): Promise<SalesOrder> => normalizeSalesOrder(unwrapData((await api.get(`/sales-orders/${id}`)).data));
+
 export function useSalesOrder(id: string) {
   return useQuery({
     queryKey: soKeys.detail(id),
-    queryFn: async () => {
-      const res = await api.get(`/sales-orders/${id}`);
-      return normalizeSalesOrder(unwrapData(res.data));
-    },
+    queryFn: () => readSalesOrder(id),
     enabled: !!id,
   });
 }
 
-export function useConfirmSalesOrder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (id: string) => {
-      const res = await api.post(`/sales-orders/${id}/confirm`);
-      return normalizeSalesOrder(unwrapData(res.data));
-    },
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: soKeys.lists() });
-      qc.invalidateQueries({ queryKey: soKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
-}
+/** Saves a draft order; the key makes a retry return the order it already made. */
+export const postSalesOrder = async (body: OrderBody, key: string): Promise<SalesOrder> => normalizeSalesOrder(unwrapData((await api.post('/sales-orders', body, { headers: idempotencyHeaders(key) })).data));
 
+type Headers = Record<string, string>;
+/** The steps on an order, for hooks/use-step. */
+export const confirmSalesOrder = (id: string, headers: Headers) => api.post(`/sales-orders/${id}/confirm`, undefined, { headers });
+/** A confirmed one. A draft is deleted (the server's rule). */
+export const cancelSalesOrder = (id: string, headers: Headers) => api.post(`/sales-orders/${id}/cancel`, undefined, { headers });
+export const deleteSalesOrder = (id: string, headers: Headers) => api.delete(`/sales-orders/${id}`, { headers });
 /** Ships what is left of every line. `lines` carries the serial numbers of serial-numbered goods. */
-export function useFulfillSalesOrder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, lines }: { id: string; lines: { itemId: string; serialNumbers: string[] }[] }) => {
-      const res = await api.post(`/sales-orders/${id}/fulfill`, lines.length ? { lines } : undefined);
-      return normalizeSalesOrder(unwrapData(res.data));
-    },
-    // Also after a refusal: lines are shipped one by one, so some may have gone.
-    onSettled: (_data, _error, { id }) => {
-      qc.invalidateQueries({ queryKey: soKeys.lists() });
-      qc.invalidateQueries({ queryKey: soKeys.detail(id) });
-      qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
-}
+export const fulfilSalesOrder = (id: string, lines: { itemId: string; serialNumbers: string[] }[], headers: Headers) => api.post(`/sales-orders/${id}/fulfill`, lines.length ? { lines } : undefined, { headers });
 
-export type OrderBody = { shopId: string; customerId: string; orderDate: string; items: { productId: string; quantity: number; unitPrice: number; uom?: string; discountAmount?: number }[] };
-
-/** Mobile 3.2: saves a draft order; the key makes a retry return the order it already made. */
-export function useCreateSalesOrder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ key, body }: { key: string; body: OrderBody }) =>
-      normalizeSalesOrder(unwrapData((await api.post('/sales-orders', body, { headers: { 'x-idempotency-key': key } })).data)),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: soKeys.all });
-      void qc.invalidateQueries({ queryKey: dashboardKeys.all });
-    },
-  });
-}
-
-/** A confirmed order is cancelled; a draft is deleted (the server's rule). */
-export function useEndSalesOrder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({ id, draft }: { id: string; draft: boolean }) => (draft ? api.delete(`/sales-orders/${id}`) : api.post(`/sales-orders/${id}/cancel`)),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: soKeys.all }),
-  });
+/** After an order was made or has changed: the lists, the figures of Home and the stock. The page of the order reads itself. */
+export function useRefreshSalesOrders(): () => void {
+  const queryClient = useQueryClient();
+  return useCallback(() => {
+    for (const queryKey of [soKeys.lists(), dashboardKeys.all, productKeys.all]) void queryClient.invalidateQueries({ queryKey });
+  }, [queryClient]);
 }

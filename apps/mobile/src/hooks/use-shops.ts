@@ -45,7 +45,7 @@ export function useShops({ enabled = true }: { enabled?: boolean } = {}) {
  * an owner seeing all warehouses could never pick one, and a shop kept in a draft that is no longer offered
  * could not be changed.
  */
-export function useSoleShop(shops: Shop[], current: string | undefined, choose: (shopId: string) => void): void {
+export function useSoleShop(shops: readonly { id: string }[], current: string | undefined, choose: (shopId: string) => void): void {
   const sole = shops.length === 1 ? shops[0].id : '';
   useEffect(() => {
     if (sole && current !== sole) choose(sole);

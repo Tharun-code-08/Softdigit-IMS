@@ -71,10 +71,12 @@ describe('FinanceOverviewService', () => {
   });
 
   it('adds money collected this month and the books with accounting on', async () => {
-    const { svc, user } = setup({ modules: ['invoices', 'payments', 'supplier-bills', 'supplier-payments', 'accounting'] });
+    const { svc, prisma, user } = setup({ modules: ['invoices', 'payments', 'supplier-bills', 'supplier-payments', 'accounting'] });
     const r = await svc.overview(user);
     expect(r.receivables?.settledThisMonth).toBe('40.00');
     expect(r.payables?.settledThisMonth).toBe('0.00');
+    // What was reversed was neither collected nor paid.
+    for (const { aggregate } of [prisma.paymentReceipt, prisma.supplierPayment]) expect(aggregate.mock.calls[0][0].where).toMatchObject({ reversedAt: null });
     expect(r.books).toEqual({ cashAndBank: '5000.00', incomeMonthToDate: '300.00', expenseMonthToDate: '100.00', profitMonthToDate: '200.00' });
   });
 

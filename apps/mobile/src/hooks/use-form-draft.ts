@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchShops, shopKeys, type Shop } from '@/hooks/use-shops';
-import { clearDraft, loadDraft, saveDraft, takesEarlierDraft } from '@/lib/form-draft';
+import { clearDraft, draftKey, readDraft, saveDraft, takesEarlierDraft } from '@/lib/form-draft';
 import { isOnline } from '@/lib/network';
 import { queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
@@ -38,12 +38,20 @@ export function useFormDraft<T>(options: {
   value: T;
   isEmpty: (value: T) => boolean;
   restore: (value: T) => void;
-}): { ready: boolean; restored: boolean; clear: () => Promise<void>; discard: () => Promise<void> } {
+}): {
+  ready: boolean;
+  restored: boolean;
+  /** When the draft that was brought back had been written last. */
+  savedAt: number | null;
+  clear: () => Promise<void>;
+  discard: () => Promise<void>;
+} {
   const { key, value, isEmpty, restore } = options;
   // The key whose draft has been read: until then nothing is written over it.
   const [loaded, setLoaded] = useState<string | null>(null);
   const ready = key === null || loaded === key;
   const [restored, setRestored] = useState(false);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
   const valueRef = useRef(value);
@@ -75,11 +83,12 @@ export function useFormDraft<T>(options: {
         shopIds: openShopIds,
         filled: () => !isEmptyRef.current(valueRef.current),
       });
-    void loadDraft<T>(AsyncStorage, key, Date.now(), takes).then((draft) => {
+    void readDraft<T>(AsyncStorage, key, Date.now(), takes).then((draft) => {
       if (cancelled) return;
-      if (draft !== null && !isEmptyRef.current(draft)) {
-        restoreRef.current(draft);
+      if (draft !== null && !isEmptyRef.current(draft.data)) {
+        restoreRef.current(draft.data);
         setRestored(true);
+        setSavedAt(draft.savedAt);
       }
       setLoaded(key);
     });
@@ -116,5 +125,14 @@ export function useFormDraft<T>(options: {
     if (key) await clearDraft(AsyncStorage, key);
   }, [key]);
 
-  return { ready, restored, clear, discard: clear };
+  return { ready, restored, savedAt: restored ? savedAt : null, clear, discard: clear };
+}
+
+/** Takes the kept draft of a form away once it can no longer be used, such as that of a change when its record cannot be changed any more. */
+export function useDropDraft(form: string, isOver: boolean): void {
+  const user = useAuthStore((s) => s.user);
+  const key = draftKey(form, user);
+  useEffect(() => {
+    if (isOver && key) void clearDraft(AsyncStorage, key);
+  }, [isOver, key]);
 }

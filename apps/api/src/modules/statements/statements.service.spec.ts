@@ -15,6 +15,8 @@ describe('StatementsService', () => {
     };
     const result = await new StatementsService(prisma).customer(user, 'c1', { from: '2026-11-01', to: '2026-11-30' });
     expect(result.openingBalance).toBe(0); expect(result.closingBalance).toBe(60); expect(result.entries).toHaveLength(2);
+    // A reversed receipt is in neither the opening balance nor the rows.
+    for (const call of [...prisma.paymentReceipt.aggregate.mock.calls, ...prisma.paymentReceipt.findMany.mock.calls]) expect(call[0].where).toMatchObject({ reversedAt: null, paymentEntryId: null });
   });
 
   it('raises what the customer owes again by the money handed back for a return', async () => {

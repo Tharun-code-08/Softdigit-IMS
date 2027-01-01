@@ -131,7 +131,7 @@ export default function SettingsScreen() {
           <ListRow
             left={<IconCircle name="shield-checkmark-outline" tone="default" size={36} />}
             title="Security"
-            subtitle={hrAlone ? 'Where you’re signed in, Google, password, two-step' : 'Where you’re signed in, number, Google, password'}
+            subtitle={hrAlone ? 'Where you’re signed in, Google, password, two-step' : 'Where you’re signed in, number, Google, password, two-step'}
             onPress={() => router.push('/settings/security' as Href)}
           />
           {!readOnly && hasPermission(user, 'company:write') && hasPermission(user, 'shop:write') ? (

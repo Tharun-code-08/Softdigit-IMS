@@ -13,6 +13,7 @@ import { useSaveOnce } from '@/hooks/use-save-once';
 import { useShops, useSoleShop } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { customerBody, duplicateCustomerId, EMPTY_CUSTOMER, type CustomerForm } from '@/lib/customer-form';
+import { restoredValues } from '@/lib/kit/form-values';
 import { isOnline } from '@/lib/network';
 import { customerKeys } from '@/lib/query-keys';
 import { hasPermission } from '@/lib/permissions';
@@ -23,14 +24,15 @@ import { colors, spacing } from '@/theme';
 /** Add a customer, or change one (mobile 3.2, R4). Credit limits stay on the website (they need a credit controller). */
 export default function EditCustomerScreen() {
   const user = useAuthStore((s) => s.user);
-  const params = useLocalSearchParams<{ id?: string }>();
+  // Without `id`, what was typed of them elsewhere comes along (components/QuickParty).
+  const params = useLocalSearchParams<{ id?: string; shopId?: string } & Partial<CustomerForm>>();
   const id = params.id || undefined;
   const existing = useCustomer(id ?? '');
   const shopsQuery = useShops();
   const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [shopId, setShopId] = useState(defaultShopId(user));
+  const [shopId, setShopId] = useState(defaultShopId(user) || (params.shopId ?? ''));
   useSoleShop(id ? [] : shops, shopId, setShopId);
-  const [form, setForm] = useState<CustomerForm>(EMPTY_CUSTOMER);
+  const [form, setForm] = useState<CustomerForm>(() => (id ? EMPTY_CUSTOMER : restoredValues(EMPTY_CUSTOMER, params)));
   const [loaded, setLoaded] = useState(!id);
   const queryClient = useQueryClient();
   const update = useUpdateCustomer();

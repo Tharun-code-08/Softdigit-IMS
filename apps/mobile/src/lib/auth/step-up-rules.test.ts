@@ -1,7 +1,7 @@
 import { createPublicKey, randomBytes, verify } from 'crypto';
 import nacl from 'tweetnacl';
 import { describe, expect, it } from 'vitest';
-import { codeWays, errorCode, fromBase64Url, isStepUpRequired, passStillGood, stepUpMessage, toBase64Url } from './step-up-rules';
+import { codeWays, errorCode, fromBase64Url, isStepUpRequired, keptPass, passStillGood, stepUpMessage, toBase64Url } from './step-up-rules';
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex');
 
@@ -51,5 +51,11 @@ describe('Step-up on the phone (mobile P10)', () => {
     expect(passStillGood(pass, 'u2', now)).toBe(false);
     expect(passStillGood(pass, 'u1', now + 45_000)).toBe(false);
     expect(passStillGood(null, 'u1', now)).toBe(false);
+  });
+
+  it('asks anew for a step that is confirmed each time, whatever pass there is', () => {
+    const pass = { token: 't', expiresAt: 1_060_000, userId: 'u1' };
+    expect([keptPass(pass, 'u1', 1_000_000, false), keptPass(pass, 'u1', 1_000_000, true)]).toEqual(['t', null]);
+    expect([keptPass(pass, 'u2', 1_000_000, false), keptPass(null, 'u1', 1_000_000, false)]).toEqual([null, null]);
   });
 });

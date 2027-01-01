@@ -1,6 +1,7 @@
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { Button } from '@/components/ui';
 import { savedRoute, startAfresh, type UnknownSave } from '@/lib/save-once';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -39,17 +40,16 @@ export function UnknownSavePanel({ save, what, onStartOver, onKeep }: Props) {
         ? `The server is still working on this ${what}. Check again in a moment.`
         : `We couldn’t tell whether this ${what} was saved. The form is held so that it is not saved twice.`;
 
-  function warnThenStartNew() {
-    Alert.alert(
-      `Start a new ${what}?`,
-      used
+  async function warnThenStartNew() {
+    const isSure = await confirmAction({
+      title: `Start a new ${what}?`,
+      message: used
         ? `What was saved before stays as it is. The form keeps what you see, to be saved as a new ${what}.`
         : `The first one may already be saved. A new one can record the same ${what} twice. Check first, or look for it in the list.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Start a new one', style: 'destructive', onPress: () => void startAfresh(save, { empty: onStartOver, keep: onKeep }) },
-      ],
-    );
+      confirmLabel: 'Start a new one',
+      tone: 'danger',
+    });
+    if (isSure) await startAfresh(save, { empty: onStartOver, keep: onKeep });
   }
 
   return (
@@ -63,7 +63,7 @@ export function UnknownSavePanel({ save, what, onStartOver, onKeep }: Props) {
       {route ? <Button label="Open what was saved" onPress={() => router.push(route as Href)} disabled={busy} /> : null}
       {unknown.canResend ? <Button label="Save again" onPress={() => void save.resend()} disabled={busy} loading={busy} /> : null}
       <Button label="Check" variant={unknown.canResend || route ? 'secondary' : 'primary'} onPress={() => void save.check()} disabled={busy} loading={busy && !unknown.canResend} />
-      <Button label="Start a new one" variant="ghost" size="sm" onPress={warnThenStartNew} disabled={busy} />
+      <Button label="Start a new one" variant="ghost" size="sm" onPress={() => void warnThenStartNew()} disabled={busy} />
     </View>
   );
 }

@@ -1,116 +1,73 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text } from 'react-native';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { StyleSheet, Text } from 'react-native';
+import { useLocalSearchParams, type Href } from 'expo-router';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { CustomerPicker } from '@/components/CustomerPicker';
-import { DateField } from '@/components/DateField';
-import { EarlierSavePanel } from '@/components/EarlierSavePanel';
+import { DayField, MarkedGroup } from '@/components/kit/Fields';
+import { FormPage } from '@/components/kit/FormPage';
 import { SaleLinesEditor } from '@/components/SaleLinesEditor';
 import { SaveFooter } from '@/components/SaveFooter';
 import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ShopChips } from '@/components/ShopChips';
-import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
-import { useDocumentPreview } from '@/hooks/use-document-preview';
-import { useFormDraft } from '@/hooks/use-form-draft';
+import { useCreateForm } from '@/hooks/use-create-form';
+import { useCustomer } from '@/hooks/use-customers';
+import { useDocumentPreview, type ServerLine, type ServerTotals } from '@/hooks/use-document-preview';
 import { useLinePrices } from '@/hooks/use-line-prices';
-import { useCreateSalesOrder, type OrderBody, type SalesOrder } from '@/hooks/use-sales-orders';
-import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
-import { useCustomer } from '@/hooks/use-master-data';
-import { useSaveOnce } from '@/hooks/use-save-once';
-import { useShops, useSoleShop } from '@/hooks/use-shops';
+import { postSalesOrder, useRefreshSalesOrders, type SalesOrder } from '@/hooks/use-sales-orders';
+import { useShopScope } from '@/hooks/use-shop-scope';
+import { useSoleShop } from '@/hooks/use-shops';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { pickedCustomer, type PickedCustomer } from '@/lib/customer-choice';
-import { orderItems, type SaleLineDraft } from '@/lib/documents/sale-lines';
-import { draftKey } from '@/lib/form-draft';
+import { pickedCustomer } from '@/lib/customer-choice';
+import { emptyOrder, isEmptyOrder, orderBody, orderProblems, withCustomer, type OrderBody, type OrderForm } from '@/lib/documents/order-form';
+import { SALE_LINE_MARKS } from '@/lib/documents/sale-lines';
 import { formatMoney } from '@/lib/format';
-import { localDateString } from '@/lib/local-date';
+import { companyToday } from '@/lib/kit/clock';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
-import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
 import { useAuthStore } from '@/store/authStore';
 import { colors, typography } from '@/theme';
 
 type OrderPreview = { lines: ServerLine[]; totals: ServerTotals; placeOfSupply: string | null; pricesIncludeTax: boolean };
 
-/** `key` and `unconfirmed`: a draft an earlier version of the app kept, the second after a save got no answer. */
-type Draft = {
-  key?: string;
-  unconfirmed?: boolean;
-  shopId: string;
-  customer: PickedCustomer | null;
-  orderDate: string;
-  lines: SaleLineDraft[];
-};
-
-const freshDraft = (shopId: string): Draft => ({ shopId, customer: null, orderDate: localDateString(), lines: [] });
-
 /** Sales › New sales order: products in, the server's prices, GST and totals out, saved once as a draft. */
 export default function NewSalesOrderScreen() {
   const user = useAuthStore((s) => s.user);
   const params = useLocalSearchParams<{ customerId?: string }>();
-  const online = useIsOnline();
-  const queryClient = useQueryClient();
-  const shopsQuery = useShops();
-  const shops = useMemo(() => (shopsQuery.data ?? []).filter((s) => s.isActive), [shopsQuery.data]);
-  const [draft, setDraft] = useState<Draft>(() => freshDraft(defaultShopId(user)));
-  const lineSeq = useRef(0);
-  const create = useCreateSalesOrder();
+  const isOnline = useIsOnline();
+  const scope = useShopScope();
+  const refreshOrders = useRefreshSalesOrders();
 
-  const save = useSaveOnce<{ request: OrderBody; shown: Draft }, SalesOrder>({
+  const form = useCreateForm<OrderForm, OrderBody, SalesOrder>({
     form: 'sales-order-new',
-    send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved, screenOpen) => {
-      // Found by asking: the lists have not heard of it yet.
-      if (saved.via === 'check') void queryClient.invalidateQueries();
-      await drafts.clear();
-      setDraft((d) => freshDraft(d.shopId));
-      showToast(saved.via === 'send' ? `Order ${saved.result.soNumber} saved as a draft` : 'Order saved as a draft');
-      if (screenOpen()) router.replace(`/sales-orders/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
-    },
+    start: () => emptyOrder(scope.shopId, companyToday()),
+    isEmpty: isEmptyOrder,
+    send: postSalesOrder,
+    route: (id) => `/sales-orders/${id}` as Href,
+    what: 'order',
+    saved: (order) => (order ? `Order ${order.soNumber} saved as a draft` : 'Order saved as a draft'),
+    onSaved: refreshOrders,
+    names: { items: 'lines', customerId: 'customer' },
+    lines: { lines: SALE_LINE_MARKS },
   });
+  const { shopId, customer, orderDate, lines } = form.values;
+  useSoleShop(scope.shops, shopId, (only) => form.fillOver({ shopId: only }));
 
-  const set = (patch: Partial<Draft>) => {
-    save.clearRefusal();
-    setDraft((d) => ({ ...d, ...patch }));
-  };
-  useSoleShop(shops, draft.shopId, (shopId) => set({ shopId }));
-
-  const drafts = useFormDraft<Draft>({
-    key: draftKey('sales-order-new', user),
-    value: draft,
-    isEmpty: (d) => !d.customer && d.lines.length === 0,
-    restore: (d) => {
-      setDraft(d);
-      // A key that may hold an earlier version's save is only asked about, never sent again.
-      if (!d.unconfirmed) save.adoptKey(d.key);
-    },
-  });
-
-  // A save from an earlier visit that got no answer: the form shows what was sent.
+  // Opened from a customer's page: that customer, unless something is in the form already.
+  const { data: linked } = useCustomer(params.customerId ?? '');
+  const { isFresh, fill } = form;
   useEffect(() => {
-    if (save.unknown) setDraft(save.unknown.body.shown);
-    // Once for each held save.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [save.unknown?.firstSentAt]);
-
-  // Opened from a customer's page: that customer, unless a draft was restored.
-  const linked = useCustomer(params.customerId ?? '');
-  useEffect(() => {
-    if (!drafts.ready || drafts.restored || draft.customer || save.locked || !linked.data) return;
-    const customer = pickedCustomer(linked.data);
-    set({ customer, ...(customer.shopId && !isShopOnlyUser(user) ? { shopId: customer.shopId } : {}) });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drafts.ready, drafts.restored, save.locked, linked.data]);
+    if (isFresh && linked) fill(withCustomer(pickedCustomer(linked)));
+  }, [isFresh, linked, fill]);
 
   // A line with no typed price is priced by the server for this customer (price lists).
-  const priced = useLinePrices({ customerId: draft.customer?.id, shopId: draft.shopId || undefined, date: draft.orderDate, lines: draft.lines });
-  const items = orderItems(priced.lines);
-  const body: OrderBody | null =
-    priced.ready && draft.shopId && draft.customer && items.items ? { shopId: draft.shopId, customerId: draft.customer.id, orderDate: draft.orderDate, items: items.items } : null;
+  const priced = useLinePrices({ customerId: customer?.id, shopId: shopId || undefined, date: orderDate, lines });
+  const wrong = orderProblems({ ...form.values, lines: priced.ready ? priced.lines : lines }, priced.ready);
+  const isComplete = Object.keys(wrong).length === 0;
+  const body = priced.ready ? orderBody({ ...form.values, lines: priced.lines }) : null;
   const preview = useDocumentPreview<OrderPreview>('/sales-orders/preview', body);
-  const current = body !== null && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
-  const editable = !save.locked && !draft.unconfirmed;
+  const isCurrent = body !== null && preview.isOfNow && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
+  const isRefused = preview.isError && preview.isOfNow;
 
   if (!hasPermission(user, 'shop:write')) {
     return (
@@ -120,106 +77,61 @@ export default function NewSalesOrderScreen() {
     );
   }
 
-  function confirmSave() {
-    if (!body || !preview.data || !draft.customer) return;
-    Alert.alert('Save order?', `${formatMoney(Number(preview.data.totals.totalValue))} for ${draft.customer.customerName}, as a draft to confirm.`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Save', onPress: () => void save.submit({ request: body, shown: draft }) },
-    ]);
+  async function save() {
+    // What is missing is marked in the form, all of it at once.
+    if (!isComplete) return form.mark(wrong);
+    if (!body || !isCurrent || !preview.data || !customer) return;
+    const isSure = await confirmAction({ title: 'Save this order?', message: `${formatMoney(Number(preview.data.totals.totalValue))} for ${customer.customerName}, as a draft to confirm.`, confirmLabel: 'Save order' });
+    if (isSure) await form.submit(body);
   }
 
-  const startOver = async () => {
-    await drafts.clear();
-    setDraft((d) => freshDraft(d.shopId));
-  };
-
-  /** A save an earlier version sent turns out to be there: the form was it. */
-  function earlierFound(id: string): void {
-    void drafts.clear();
-    setDraft((d) => freshDraft(d.shopId));
-    void queryClient.invalidateQueries();
-    router.replace(`/sales-orders/${id}` as Href);
+  /** What has to come first. What the person has to put right is no reason here: the button then shows it. */
+  function waitsFor(): string | null {
+    if (!isOnline) return 'You’re offline. The order is kept on this phone until you’re connected.';
+    if (!isComplete) return null;
+    if (!priced.ready) return priced.problem ?? 'Getting the prices…';
+    if (isRefused) return getApiErrorMessage(preview.error);
+    return isCurrent ? null : 'Working out the totals…';
   }
-
-  const reason = !online
-    ? 'You’re offline. The order is kept on this phone until you’re connected.'
-    : !draft.customer
-      ? 'Choose the customer.'
-      : !priced.ready
-        ? (priced.problem ?? 'Getting the prices…')
-        : items.problem
-          ? items.problem
-          : preview.isError
-            ? getApiErrorMessage(preview.error)
-            : !current
-              ? 'Working out the totals…'
-              : null;
 
   return (
-    <Screen
-      footer={
-        draft.unconfirmed ? (
-          <EarlierSavePanel
-            oldKey={draft.key}
-            what="order"
-            onFound={(_kind, id) => earlierFound(id)}
-            onRelease={() => set({ unconfirmed: false, key: undefined })}
-          />
-        ) : (
-          <SaveFooter save={save} what="order" label="Save order" onSave={confirmSave} reason={reason} wrong={Boolean(preview.isError || priced.problem)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
-        )
-      }
+    <FormPage
+      form={form}
+      hidesKeyboard
+      foot={<SaveFooter {...form.foot} label="Save order" onSave={() => void save()} reason={waitsFor()} wrong={isComplete && Boolean(isRefused || priced.problem)} />}
     >
-      <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-        {shops.length > 1 ? (
-          <>
-            <Subtitle>Shop</Subtitle>
-            <ShopChips shops={shops} value={draft.shopId} onChange={(shopId) => set({ shopId })} disabled={isShopOnlyUser(user) || !editable || Boolean(draft.customer?.shopId)} />
-          </>
-        ) : null}
+      {scope.shops.length > 1 || form.field('shopId').error ? (
+        <MarkedGroup error={form.field('shopId').error}>
+          <Subtitle>Shop</Subtitle>
+          {/* The order is made in the shop of its customer. */}
+          <ShopChips shops={scope.shops} value={shopId} onChange={form.field('shopId').onChange} disabled={form.locked || Boolean(customer?.shopId)} />
+        </MarkedGroup>
+      ) : null}
 
+      <MarkedGroup error={form.field('customer').error}>
         <Subtitle>Customer</Subtitle>
-        {draft.customer ? (
+        {customer ? (
           <Card>
-            <Text style={styles.name}>{draft.customer.customerName}</Text>
-            <Muted>{[draft.customer.customerCode, draft.customer.shopName].filter(Boolean).join(' · ')}</Muted>
-            {editable ? <Button label="Change customer" variant="secondary" size="sm" onPress={() => set({ customer: null })} /> : null}
+            <Text style={styles.name}>{customer.customerName}</Text>
+            <Muted>{[customer.customerCode, customer.shopName].filter(Boolean).join(' · ')}</Muted>
+            {form.locked ? null : <Button label="Change customer" variant="secondary" size="sm" onPress={() => form.set({ customer: null })} />}
           </Card>
-        ) : editable ? (
-          <CustomerPicker
-            onPick={(c) => {
-              const customer = pickedCustomer(c);
-              set({ customer, ...(customer.shopId && !isShopOnlyUser(user) ? { shopId: customer.shopId } : {}) });
-            }}
-          />
-        ) : null}
+        ) : form.locked ? null : <CustomerPicker adds={{ shopId }} onPick={(picked) => form.set(withCustomer(pickedCustomer(picked)))} />}
+      </MarkedGroup>
 
-        <DateField label="Order date" value={draft.orderDate} onChange={(orderDate) => editable && set({ orderDate })} />
+      <DayField label="Order date" {...form.field('orderDate')} />
 
-        <SaleLinesEditor
-          lines={draft.lines}
-          onChange={(lines) => set({ lines })}
-          shopId={draft.shopId || undefined}
-          editable={editable}
-          freeLines={false}
-          rates={priced.rates}
-          newKey={() => `free-${Date.now()}-${(lineSeq.current += 1)}`}
-        />
+      <MarkedGroup error={form.field('lines').error}>
+        <SaleLinesEditor lines={lines} onChange={form.field('lines').onChange} shopId={shopId || undefined} editable={!form.locked} freeLines={false} rates={priced.rates} errors={form.lineErrors('lines')} />
+      </MarkedGroup>
 
-        {preview.data && body ? (
-          <>
-            <Subtitle>Totals</Subtitle>
-            <ServerTotalsCard
-              lines={preview.data.lines}
-              totals={preview.data.totals}
-              placeOfSupply={preview.data.placeOfSupply}
-              pricesIncludeTax={preview.data.pricesIncludeTax}
-              stale={!current}
-            />
-          </>
-        ) : null}
-      </ScrollView>
-    </Screen>
+      {preview.data && body ? (
+        <>
+          <Subtitle>Totals</Subtitle>
+          <ServerTotalsCard lines={preview.data.lines} totals={preview.data.totals} placeOfSupply={preview.data.placeOfSupply} pricesIncludeTax={preview.data.pricesIncludeTax} stale={!isCurrent} />
+        </>
+      ) : null}
+    </FormPage>
   );
 }
 
