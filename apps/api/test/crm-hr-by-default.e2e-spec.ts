@@ -2,12 +2,12 @@ import type { INestApplication } from '@nestjs/common';
 import request = require('supertest');
 import { FeatureFlagsService, WORKFLOW_FEATURES } from '../src/common/workflow-engine/ops/feature-flags.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { useRealHrDefaults } from './helpers/hr-parts-off';
 import { setModule } from './helpers/module-config';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
 
 /** A workspace nobody has set anything up for has the CRM and HRMS, without what reaches strangers, costs money or needs a bank. */
 describe('The CRM and HRMS in a new workspace (e2e)', () => {
-  const saved: Record<string, string | undefined> = {};
   let app: INestApplication;
   let owner: WorkflowContext;
   const get = async (path: string) => {
@@ -17,17 +17,12 @@ describe('The CRM and HRMS in a new workspace (e2e)', () => {
 
   beforeAll(async () => {
     if (!E2E_DB_ENABLED) return;
-    // The other suites have HRMS off until they switch it on (helpers/hr-parts-off.ts). Here the real defaults count.
-    for (const name of Object.keys(process.env).filter((one) => one.startsWith('WORKFLOW_FLAG_HR_'))) {
-      saved[name] = process.env[name];
-      delete process.env[name];
-    }
+    useRealHrDefaults();
     app = await createE2eApp();
     owner = await seedWorkflowMasterData(app);
   });
 
   afterAll(async () => {
-    Object.assign(process.env, saved);
     await app?.close();
   });
 
