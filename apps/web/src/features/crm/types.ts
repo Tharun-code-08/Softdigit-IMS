@@ -259,7 +259,7 @@ export type Deal = {
 };
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; listPrice?: string | null; stock?: string | null };
 export type DealEvent = {
-  id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED' | 'MERGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
+  id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED' | 'DEALS_MERGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
   data: { fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null; from?: string };
   actor: string | null; createdAt: string;
 };

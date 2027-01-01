@@ -109,7 +109,7 @@ export class MergeService {
 
       await this.moveDeal(tx, keep, other);
       const kept = await tx.crmDeal.update({ where: { id: keepId }, data: missing(keep, other, ['value', 'expectedOn', 'ownerId', 'leadId']) });
-      await addDealEvent(tx, setup, kept, 'MERGED', user.id, { data: { from: other.title } });
+      await addDealEvent(tx, setup, kept, 'DEALS_MERGED', user.id, { data: { from: other.title } });
       await putDealIn(tx, setup, other, new Date(), user.id);
       for (const run of runs) await this.runner.stop(tx, run, MERGED);
     });

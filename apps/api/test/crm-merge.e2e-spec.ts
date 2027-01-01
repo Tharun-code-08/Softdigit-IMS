@@ -86,7 +86,7 @@ describe('merging leads and deals (e2e)', () => {
     const now = await mine('get', `/deals/${keep.id}`, 200);
     expect(now).toMatchObject({ title: 'Chairs', expectedOn: '2027-09-01', items: [{ productId: crm.owner.productId }], people: [{ id: lead.contactId, role: 'PAYS' }] });
     expect(Number(now.value)).toBe(200);
-    expect(now.events.at(-1)).toMatchObject({ type: 'MERGED', data: { from: 'Chairs again' } });
+    expect(now.events.at(-1)).toMatchObject({ type: 'DEALS_MERGED', data: { from: 'Chairs again' } });
     expect(await mine('get', `/deals/${keep.id}/comments`, 200)).toMatchObject([{ body: 'Same sale' }]);
     await boss('get', `/deals/${other.id}`, 404);
 
