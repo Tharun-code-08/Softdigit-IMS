@@ -89,7 +89,7 @@ export class MfaService {
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly otp?: OtpService,
     @Optional() private readonly share?: PhoneShareService,
-    @Optional() private readonly hrDoor?: HrDoor,
+    private readonly hrDoor?: HrDoor,
   ) {}
 
   /** The phone app confirms it is the person before two-step gives their account its first number. */

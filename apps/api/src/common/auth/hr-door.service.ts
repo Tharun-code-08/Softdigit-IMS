@@ -123,14 +123,21 @@ export class HrDoor {
   /**
    * Before a sign-in adds or changes a way to sign in, of the person or of somebody else: an authenticator app, backup
    * codes, Google, a password, an email address, a login or its role. Whoever has no email has no other way to sign in,
-   * and does not reach HR without one.
+   * and does not reach HR without one. A phone signed in before sign-ins kept their second step signs in once more.
    */
   async assertMayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<void> {
     if (!user.sessionId) return;
     const session = await TenantContext.runWithSystemAccess(() =>
-      this.prisma.session.findFirst({ where: { id: user.sessionId, userId: user.id }, select: { secondStep: true, user: { select: { email: true } } } }),
+      this.prisma.session.findFirst({
+        where: { id: user.sessionId, userId: user.id },
+        select: { createdAt: true, client: true, secondStep: true, user: { select: { email: true, mfaEnabled: true, mfaEnrolledAt: true } } },
+      }),
     );
-    if (session?.secondStep !== 'same_phone' || !hasRealEmail(session.user.email)) return;
+    if (!session || !hasRealEmail(session.user.email)) return;
+    const { mfaEnabled, mfaEnrolledAt } = session.user;
+    const keptNone = session.client !== null && session.secondStep === null && mfaEnabled && !(mfaEnrolledAt && session.createdAt < mfaEnrolledAt);
+    if (keptNone) throw new ForbiddenException({ code: 'SIGN_IN_AGAIN', message: 'For this, sign out and sign in once more.' });
+    if (session.secondStep !== 'same_phone') return;
     throw new ForbiddenException({
       code: 'SIGN_IN_OTHER_WAY',
       message: 'You signed in with your mobile number. For this, sign in with your email and password or with Google first. No password yet? Use "Forgot password".',

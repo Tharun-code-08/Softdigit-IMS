@@ -1006,6 +1006,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
     @Req() req: Request,
   ) {
+    await this.mfa.assertMayAddWayIn(user);
     const result = await this.mfa.disableAccountMfa(user.id, dto, { ...this.loginCtx(req), sessionId: user.sessionId });
     this.clearTrustedMfaCookie(res);
     return result;

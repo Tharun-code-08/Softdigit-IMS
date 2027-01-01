@@ -75,7 +75,7 @@ export class UsersService {
     private readonly hrOffice: HrOffice,
     @Optional() private readonly securityAlerts?: SecurityAlertsService,
     @Optional() private readonly accountEmails?: AccountEmailsService,
-    @Optional() private readonly hrDoor?: HrDoor,
+    private readonly hrDoor?: HrDoor,
   ) {}
 
   /**
@@ -713,6 +713,11 @@ export class UsersService {
         if (newRole && existing.role.name === RoleName.STAFF) {
           await this.subscriptions.assertUserLimit(actor.companyId, tx, newRole);
           await endHrCodeSessions(tx, id);
+          // Without an email, two-step was set up from the number alone: an Owner sets it up anew.
+          if (newRole === RoleName.OWNER && !hasRealEmail(existing.email)) {
+            await tx.user.update({ where: { id }, data: { mfaEnabled: false, mfaMethod: null, mfaEnrolledAt: null, mfaOwnSince: null, mfaSecretEncrypted: null } });
+            await tx.userBackupCode.deleteMany({ where: { userId: id } });
+          }
         }
         // Role and home shop are per company: write this company's membership.
         if (resolvedRoleId || dto.shopId !== undefined) {

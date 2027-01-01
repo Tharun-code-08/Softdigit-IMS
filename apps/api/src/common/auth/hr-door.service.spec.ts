@@ -124,6 +124,13 @@ describe('HrDoor', () => {
       await expect(door({ secondStep: 'same_phone' }).door.assertMayAddWayIn(user())).rejects.toMatchObject({ status: 403, response: { code: 'SIGN_IN_OTHER_WAY' } });
     });
 
+    it('asks a phone whose sign-in kept no second step to sign in once more, unless two-step came later', async () => {
+      const enrolled = (at: Date | null, mfaEnabled = true) => ({ client: 'mobile-app', secondStep: null, user: { ...OWN_LOGIN, mfaEnabled, mfaEnrolledAt: at } });
+      for (const at of [minutesAgo(9000), null]) await expect(door(enrolled(at)).door.assertMayAddWayIn(user())).rejects.toMatchObject({ status: 403, response: { code: 'SIGN_IN_AGAIN' } });
+      await expect(door(enrolled(minutesAgo(5))).door.assertMayAddWayIn(user())).resolves.toBeUndefined();
+      await expect(door(enrolled(null, false)).door.assertMayAddWayIn(user())).resolves.toBeUndefined();
+    });
+
     it('lets somebody without an email add one all the same: they have no other way to sign in', async () => {
       await expect(door({ secondStep: 'same_phone', user: { ...OWN_LOGIN, email: noEmailAddress() } }).door.assertMayAddWayIn(user())).resolves.toBeUndefined();
     });
