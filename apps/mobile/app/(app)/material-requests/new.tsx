@@ -41,11 +41,11 @@ export default function NewMaterialRequestScreen() {
   const save = useSaveOnce<Body, MaterialRequest>({
     form: 'material-request-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       await drafts.clear();
       void qc.invalidateQueries({ queryKey: mrKeys.all });
       showToast(saved.via === 'send' ? `Request ${saved.result.requestNumber} saved: send it for approval` : 'Request saved: send it for approval');
-      router.replace(`/material-requests/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/material-requests/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 
@@ -104,6 +104,13 @@ export default function NewMaterialRequestScreen() {
     });
   }
 
+  const startOver = async () => {
+    await drafts.clear();
+    setForm((d) => freshDraft(d.shopId));
+  };
+  // With a used key the form stays: only a key an earlier version left in it goes, so that it is not taken up again.
+  const dropKey = () => setForm((d) => ({ ...d, key: undefined }));
+
   return (
     <Screen
       footer={
@@ -121,7 +128,7 @@ export default function NewMaterialRequestScreen() {
               onRelease={() => setForm((d) => ({ ...d, unconfirmed: false, key: undefined }))}
             />
           ) : save.unknown ? (
-            <UnknownSavePanel save={save} what="request" />
+            <UnknownSavePanel save={save} what="request" onStartOver={startOver} onKeep={dropKey} />
           ) : (
             <Button label="Save" onPress={() => void submit()} loading={save.busy} disabled={!!problem || !save.ready || !drafts.ready || save.locked} />
           )}

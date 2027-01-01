@@ -61,11 +61,11 @@ export default function NewStockTransferScreen() {
   const save = useSaveOnce<Body, StockTransfer>({
     form: 'stock-transfer-new',
     send: (body, key) => create.mutateAsync({ ...body.request, idempotencyKey: key }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       await draft.clear();
       void qc.invalidateQueries({ queryKey: transferKeys.all });
       showToast('Stock transfer saved as draft');
-      router.replace(`/stock-transfers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/stock-transfers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 
@@ -138,6 +138,12 @@ export default function NewStockTransferScreen() {
     await save.submit({ request: transferBody(form), shown: form });
   }
 
+  const startOver = async () => {
+    await draft.clear();
+    setProblem(null);
+    setForm((f) => emptyTransfer(f.fromShopId));
+  };
+
   const live = transferProblem(shown, localDateString()) ?? transferWarning(shown);
   const message = save.refusal?.message ?? problem;
   const wrong = save.refusal?.fields ?? {};
@@ -149,7 +155,7 @@ export default function NewStockTransferScreen() {
           <>
             {message ? <Text style={styles.error} accessibilityRole="alert">{message}</Text> : live ? <Muted>{live}</Muted> : null}
             {save.unknown ? (
-              <UnknownSavePanel save={save} what="transfer" />
+              <UnknownSavePanel save={save} what="transfer" onStartOver={startOver} />
             ) : (
               <Button label="Save draft transfer" onPress={() => void onSave()} loading={save.busy} disabled={!save.ready || !draft.ready || save.locked} />
             )}

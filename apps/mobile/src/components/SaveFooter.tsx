@@ -27,20 +27,15 @@ type Props = {
   disabled?: boolean;
   /** Empties the form after "Start a new one". Not run when the form holds what was never saved. */
   onStartOver?: () => unknown;
+  /** Runs instead when the form is kept (see UnknownSavePanel). */
+  onKeep?: () => unknown;
   /** The server's field names the form marks itself. */
   marked?: readonly string[];
 };
 
 /** The foot of a create form on `useSaveOnce`: the save button, or the "not known yet" panel in its place. */
-export function SaveFooter({ save, what, label, onSave, reason, wrong, disabled, onStartOver, marked }: Props) {
-  if (save.unknown) {
-    const keepForm = save.unknown.why === 'key-used';
-    const startNew = async () => {
-      await save.startNew();
-      if (!keepForm) await onStartOver?.();
-    };
-    return <UnknownSavePanel save={{ ...save, startNew }} what={what} />;
-  }
+export function SaveFooter({ save, what, label, onSave, reason, wrong, disabled, onStartOver, onKeep, marked }: Props) {
+  if (save.unknown) return <UnknownSavePanel save={save} what={what} onStartOver={onStartOver} onKeep={onKeep} />;
   return (
     <>
       <RefusalText refusal={save.refusal} shown={marked} />

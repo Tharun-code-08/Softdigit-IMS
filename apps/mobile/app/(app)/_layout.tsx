@@ -27,17 +27,28 @@ function SignedInJobs() {
   return null;
 }
 
-/** Sends the receipts and issues saved while there was no signal: now and when the app comes to the front (a
- * returning connection is handled in lib/query-lifecycle). */
+/** How often a waiting document is tried again while the app stays in front. With none waiting the server is not asked. */
+const RETRY_QUEUED_MS = 60_000;
+
+/** Sends the receipts and issues saved while there was no signal: now, after a switch of company, when the app comes to
+ * the front and from time to time while it stays there (a returning connection is handled in lib/query-lifecycle). */
 function useQueuedDocumentSync() {
+  const userId = useAuthStore((s) => s.user?.id);
+  const companyId = useAuthStore((s) => s.user?.companyId);
   useEffect(() => {
     const sync = () => { void syncWarehouseQueue().catch(() => undefined); };
     sync();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') sync();
     });
-    return () => subscription.remove();
-  }, []);
+    const retry = setInterval(() => {
+      if (AppState.currentState === 'active') sync();
+    }, RETRY_QUEUED_MS);
+    return () => {
+      subscription.remove();
+      clearInterval(retry);
+    };
+  }, [userId, companyId]);
 }
 
 export default function AppLayout() {

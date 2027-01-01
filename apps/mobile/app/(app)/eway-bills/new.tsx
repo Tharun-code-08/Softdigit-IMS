@@ -34,11 +34,11 @@ export default function NewEwayBillScreen() {
   const save = useSaveOnce<Body, EwayBill>({
     form: source ? `eway-bill:${source}` : null,
     send: ({ from, body }, key) => create.mutateAsync({ key, from, body }),
-    onSaved: (saved) => {
+    onSaved: (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       showToast(saved.via === 'send' ? `Draft e-way bill made from ${saved.result.documentNumber}` : 'Draft e-way bill made');
-      router.replace(`/eway-bills/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/eway-bills/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 

@@ -64,11 +64,11 @@ export default function NewSupplierReturnScreen() {
   const save = useSaveOnce<{ request: SupplierReturnBody; shown: Shown }, SupplierReturn>({
     form: 'supplier-return-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: (saved) => {
+    onSaved: (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       showToast(saved.via === 'send' ? `Return ${saved.result.returnNumber} saved: add photos, then send it` : 'Return saved: add photos, then send it');
-      router.replace(`/supplier-returns/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/supplier-returns/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 

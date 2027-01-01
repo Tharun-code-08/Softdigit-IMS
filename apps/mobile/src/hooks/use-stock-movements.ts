@@ -166,7 +166,8 @@ export function usePostStockTransfer() {
   return useMutation({
     mutationFn: async (id: string) =>
       toTransfer(unwrapData<Record<string, unknown>>((await api.post(`/stock-transfers/${id}/post`)).data)),
-    onSuccess: () => {
+    // Also after a failure: a lost answer does not mean nothing was posted.
+    onSettled: () => {
       // Posting moves stock between shops: product and dashboard figures change too.
       void qc.invalidateQueries({ queryKey: transferKeys.all });
       void qc.invalidateQueries({ queryKey: productKeys.all });

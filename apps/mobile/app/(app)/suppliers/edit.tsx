@@ -46,10 +46,10 @@ export default function EditSupplierScreen() {
         throw error;
       }
     },
-    onSaved: (saved) => {
+    onSaved: (saved, screenOpen) => {
       void queryClient.invalidateQueries({ queryKey: supplierKeys.all });
       showToast(saved.via === 'send' ? `${saved.result.supplierName} added` : 'Supplier added');
-      router.replace(`/suppliers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/suppliers/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
   const locked = !id && create.locked;

@@ -15,6 +15,7 @@ import { ProductPicker } from '@/components/ProductPicker';
 import { RefusalText } from '@/components/RefusalText';
 import { ServerTotalsCard } from '@/components/ServerTotals';
 import { ChoiceChips, ShopChips } from '@/components/ShopChips';
+import { showToast } from '@/components/Toast';
 import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle } from '@/components/ui';
 import { scanForDocument } from '@/hooks/use-barcodes';
 import { useDocumentPreview } from '@/hooks/use-document-preview';
@@ -30,7 +31,7 @@ import { formatMoney } from '@/lib/format';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { CASH_CUSTOMER_NAME, sellsToWalkIn, walkInFields, walkInProblem } from '@/lib/pos/walk-in';
-import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, withReferences, type TillDraft } from '@/lib/pos/till';
+import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, withHeldSale, withReferences, type TillDraft } from '@/lib/pos/till';
 import { serialProblem } from '@/lib/serials';
 import type { Saved, SaveRecord } from '@/lib/save-once';
 import { defaultShopId, isShopOnlyUser } from '@/lib/shop-scope';
@@ -67,7 +68,7 @@ export default function TillScreen() {
     form: 'pos-sale',
     quiet: true,
     send: (sale, key) => postSale(sale.request, key),
-    onSaved: (saved) => finish(saved),
+    onSaved: (saved, screenOpen) => finish(saved, screenOpen),
   });
 
   const drafts = useFormDraft<TillDraft>({
@@ -92,10 +93,14 @@ export default function TillScreen() {
     if (!draft.shopId && shops.length) setDraft((d) => ({ ...d, shopId: d.shopId || shops[0].id }));
   }, [draft.shopId, shops]);
 
-  // A sale held from an earlier visit: its change is shown if the server turns out to hold it.
+  // A sale held from an earlier visit: its change is shown if the server turns out to hold it, and its cart comes back
+  // if the phone no longer has it.
   useEffect(() => {
-    if (save.unknown) sentSale.current = save.unknown.body;
-  }, [save.unknown]);
+    const held = save.unknown?.body;
+    if (!held) return;
+    sentSale.current = held;
+    setDraft((d) => withHeldSale(d, held.form, save.key));
+  }, [save.unknown, save.key]);
 
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -188,7 +193,7 @@ export default function TillScreen() {
    * The server holds the sale. The sold cart is emptied and the next key taken together, with no
    * wait in between, so that there is never a moment where it can be charged a second time.
    */
-  function finish(saved: Saved<CompletedSale>): void {
+  function finish(saved: Saved<CompletedSale>, screenOpen: () => boolean): void {
     const change = sentSale.current?.summary.change ?? null;
     void drafts.clear().catch(() => undefined);
     setDraft((d) => freshSale(d.shopId, d.tillId, d.method));
@@ -196,7 +201,9 @@ export default function TillScreen() {
     save.again();
     refresh();
     const changeText = change !== null ? String(change) : '';
-    router.push({ pathname: '/pos/receipt', params: { invoiceId: saved.via === 'send' ? saved.result.invoice.id : saved.id, change: changeText } } as never);
+    if (screenOpen()) router.push({ pathname: '/pos/receipt', params: { invoiceId: saved.via === 'send' ? saved.result.invoice.id : saved.id, change: changeText } } as never);
+    // Gone to another screen meanwhile: the change to give back is still said.
+    else showToast(change ? `Sale saved. Change ${formatMoney(change, sentSale.current?.summary.currency)}` : 'Sale saved', 'success', 6000);
   }
 
   /** A sale an earlier version sent turns out to be saved: the cart is that sale, so it is done with. */

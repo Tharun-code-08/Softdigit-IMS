@@ -36,11 +36,11 @@ export default function DeliverScreen() {
   const save = useSaveOnce<Body, DeliveryNote>({
     form: params.orderId ? `delivery-note:${params.orderId}` : null,
     send: ({ salesOrderId, items }, key) => create.mutateAsync({ key, salesOrderId, items }),
-    onSaved: (saved) => {
+    onSaved: (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       showToast(saved.via === 'send' ? `Delivery ${saved.result.dnNumber} saved: pick and post it` : 'Delivery saved: pick and post it');
-      router.replace(`/delivery-notes/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/delivery-notes/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 

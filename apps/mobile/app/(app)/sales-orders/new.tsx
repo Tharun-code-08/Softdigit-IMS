@@ -60,13 +60,13 @@ export default function NewSalesOrderScreen() {
   const save = useSaveOnce<{ request: OrderBody; shown: Draft }, SalesOrder>({
     form: 'sales-order-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       await drafts.clear();
       setDraft((d) => freshDraft(d.shopId));
       showToast(saved.via === 'send' ? `Order ${saved.result.soNumber} saved as a draft` : 'Order saved as a draft');
-      router.replace(`/sales-orders/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/sales-orders/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 
@@ -166,7 +166,7 @@ export default function NewSalesOrderScreen() {
             onRelease={() => set({ unconfirmed: false, key: undefined })}
           />
         ) : (
-          <SaveFooter save={save} what="order" label="Save order" onSave={confirmSave} reason={reason} wrong={Boolean(preview.isError || priced.problem)} disabled={!drafts.ready} onStartOver={startOver} />
+          <SaveFooter save={save} what="order" label="Save order" onSave={confirmSave} reason={reason} wrong={Boolean(preview.isError || priced.problem)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
         )
       }
     >

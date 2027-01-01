@@ -419,3 +419,17 @@ export class SaveOnce<B, R> {
     }
   }
 }
+
+/**
+ * "Start a new one" from a screen: the new key is taken, then the form is emptied (`empty`), so that nothing of the old
+ * save is left to be sent again by one tap. With a used key what is on screen was never saved: it stays (`keep`).
+ */
+export async function startAfresh(
+  save: { unknown: { why: UnknownWhy } | null; startNew: () => unknown },
+  form: { empty?: () => unknown; keep?: () => unknown },
+): Promise<void> {
+  // Read first: taking the new key forgets why the save was held.
+  const kept = save.unknown?.why === 'key-used';
+  await save.startNew();
+  await (kept ? form.keep : form.empty)?.();
+}

@@ -50,6 +50,33 @@ const noAnswer = async () => {
 };
 
 describe('durable warehouse intent queue', () => {
+  it('queues a deleted document anew when it is saved again under its key', async () => {
+    const { queue } = setup();
+    await queue.enqueue(intent('key', { state: 'done', discardedAt: Date.now() }));
+    await queue.enqueue(intent('key'));
+    expect(await queue.list()).toEqual([intent('key')]);
+    await expect(queue.enqueue(intent('key'))).rejects.toThrow('already queued');
+  });
+
+  it('takes the latest choice of posting only while the document is not saved', async () => {
+    const { queue } = setup();
+    await queue.enqueue(intent('waiting', { post: true }));
+    await queue.enqueue(intent('saved', { post: true, documentId: 'doc-1' }));
+    expect(await queue.put(intent('waiting', { post: false }), mine)).toBe(true);
+    expect(await queue.put(intent('saved', { post: false }), mine)).toBe(true);
+    expect((await queue.list()).map((row) => [row.id, row.post])).toEqual([['waiting', false], ['saved', true]]);
+  });
+
+  it('adds one row for two saves of a document made at once, and changes nothing for other contents under its key', async () => {
+    const { queue } = setup();
+    // "Save as Draft", then "Save & Post" before the first is written.
+    const both = [queue.put(intent('key', { post: false }), mine), queue.put(intent('key', { post: true }), mine)];
+    expect(await Promise.all(both)).toEqual([true, true]);
+    expect((await queue.list()).map((row) => [row.id, row.post])).toEqual([['key', true]]);
+    expect(await queue.put(intent('key', { payload: { items: [] }, post: false }), mine)).toBe(false);
+    expect((await queue.list()).map((row) => [row.id, row.post])).toEqual([['key', true]]);
+  });
+
   it('takes every matching row off at sign-out, a saved one that still waits to be posted included', async () => {
     const { queue } = setup();
     await queue.enqueue(intent('waiting'));

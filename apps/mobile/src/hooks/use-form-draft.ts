@@ -1,7 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { clearDraft, loadDraft, saveDraft } from '@/lib/form-draft';
+import { fetchShops, shopKeys, type Shop } from '@/hooks/use-shops';
+import { clearDraft, loadDraft, saveDraft, takesEarlierDraft } from '@/lib/form-draft';
+import { isOnline } from '@/lib/network';
+import { queryClient } from '@/lib/query-client';
+import { useAuthStore } from '@/store/authStore';
+
+/** The open company's shops, from the saved copy or else the server; null when neither has them. */
+async function openShopIds(): Promise<string[] | null> {
+  try {
+    const shops = queryClient.getQueryData<Shop[]>(shopKeys.lists()) ?? (isOnline() ? await fetchShops(10_000) : null);
+    return shops ? shops.map((shop) => shop.id) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Keeps a form's state in device storage while it is being filled in.
@@ -32,6 +46,8 @@ export function useFormDraft<T>(options: {
   const [restored, setRestored] = useState(false);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const isEmptyRef = useRef(isEmpty);
   isEmptyRef.current = isEmpty;
   // After clear()/discard(), ignore state changes until the form is edited again.
@@ -52,7 +68,14 @@ export function useFormDraft<T>(options: {
     setRestored(false);
     setLoaded(null);
     if (!key) return;
-    void loadDraft<T>(AsyncStorage, key).then((draft) => {
+    // A session an earlier version kept may not list the companies: not known is not one.
+    const takes = (data: unknown) =>
+      takesEarlierDraft(key, data, {
+        workspaces: useAuthStore.getState().user?.workspaces?.length ?? Number.POSITIVE_INFINITY,
+        shopIds: openShopIds,
+        filled: () => !isEmptyRef.current(valueRef.current),
+      });
+    void loadDraft<T>(AsyncStorage, key, Date.now(), takes).then((draft) => {
       if (cancelled) return;
       if (draft !== null && !isEmptyRef.current(draft)) {
         restoreRef.current(draft);

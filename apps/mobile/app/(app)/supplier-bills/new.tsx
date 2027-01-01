@@ -72,13 +72,13 @@ export default function NewExpenseBillScreen() {
   const save = useSaveOnce<{ request: ExpenseBillBody; shown: Draft }, SupplierBill>({
     form: 'supplier-bill-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       await drafts.clear();
       setDraft((d) => freshDraft(d.shopId));
       showToast(saved.via === 'send' ? `Bill ${saved.result.billNumber} saved` : 'Bill saved');
-      router.replace(`/supplier-bills/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/supplier-bills/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
   const set = (patch: Partial<Draft>) => {
@@ -197,7 +197,7 @@ export default function NewExpenseBillScreen() {
             onRelease={() => set({ unconfirmed: false, key: undefined })}
           />
         ) : (
-          <SaveFooter save={save} what="bill" label="Save bill" onSave={confirmSave} reason={problem} wrong={Boolean(preview.isError || accountsQuery.isError)} disabled={!drafts.ready} onStartOver={startOver} />
+          <SaveFooter save={save} what="bill" label="Save bill" onSave={confirmSave} reason={problem} wrong={Boolean(preview.isError || accountsQuery.isError)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
         )
       }
     >

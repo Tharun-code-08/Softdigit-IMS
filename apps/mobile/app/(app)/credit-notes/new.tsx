@@ -50,13 +50,13 @@ export default function GiveCreditScreen() {
   const save = useSaveOnce<{ request: CreditNoteBody; shown: Draft }, CreditNote>({
     form: invoiceId ? `credit-note:${invoiceId}` : null,
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       await drafts.clear();
       setDraft(freshDraft());
       showToast(saved.via === 'send' ? `Credit note ${saved.result.creditNumber} saved` : 'Credit note saved');
-      router.replace(`/credit-notes/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/credit-notes/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
   const set = (patch: Partial<Draft>) => {
@@ -145,7 +145,7 @@ export default function GiveCreditScreen() {
             onRelease={() => set({ unconfirmed: false, key: undefined })}
           />
         ) : (
-          <SaveFooter save={save} what="credit note" label="Save credit note" onSave={confirmSave} reason={problem} wrong={Boolean(preview.isError)} disabled={!drafts.ready} onStartOver={startOver} />
+          <SaveFooter save={save} what="credit note" label="Save credit note" onSave={confirmSave} reason={problem} wrong={Boolean(preview.isError)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
         )
       }
     >

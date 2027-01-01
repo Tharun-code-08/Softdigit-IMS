@@ -188,25 +188,53 @@ export class OfflineQueue {
 
   /** Adds a row. With `replaces`, the refused row it corrects is taken out in the same write. */
   enqueue(operation: OfflineOperation, options: { replaces?: string } = {}) {
+    return this.serial(() => this.add(operation, options.replaces));
+  }
+
+  /**
+   * A document saved from its form: added, or, where its key holds the same document already, given the latest choice of
+   * posting, which counts while the server is not known to hold it (once saved, what was asked stands, as its post may
+   * be on its way). Looked for and written in one step, so that the other button tapped meanwhile finds it. False, with
+   * nothing changed: the key holds other contents.
+   */
+  put(operation: OfflineOperation, mine: (row: OfflineOperation) => boolean, options: { replaces?: string } = {}) {
     return this.serial(async () => {
-      let existing = await this.list();
-      if (existing.some((row) => row.id === operation.id)) throw new Error('Operation already queued');
-      if (options.replaces) {
-        const old = existing.find((row) => row.id === options.replaces);
-        if (old && (old.documentId || old.state === 'pending' || old.state === 'done')) {
-          throw new Error('That document is being sent or is saved already. Open Sync status.');
-        }
-        existing = existing.filter((row) => row.id !== options.replaces);
+      const rows = await this.list();
+      // A deleted row is not on its way any more: the document is queued anew.
+      const row = rows.find((item) => item.id === operation.id && mine(item) && !item.discardedAt);
+      if (!row) {
+        await this.add(operation, options.replaces);
+        return true;
       }
-      // Bound what is finished without ever evicting unresolved work.
-      const unsent = existing.filter(isUnsent);
-      const done = existing.filter((row) => row.state === 'done' && !row.discardedAt).slice(-50);
-      const deleted = existing.filter((row) => row.discardedAt && this.now() - row.discardedAt < DISCARDED_KEPT_MS);
-      const rows = [...unsent, ...done, ...deleted];
-      if (unsent.length >= 500) throw new Error('Offline queue full; reconcile existing operations first');
-      rows.push(JSON.parse(JSON.stringify(operation)) as OfflineOperation);
-      await this.write(rows);
+      if (row.path !== operation.path || JSON.stringify(row.payload) !== JSON.stringify(operation.payload)) return false;
+      if (!row.documentId && isUnsent(row)) {
+        row.post = operation.post;
+        await this.write(rows);
+      }
+      return true;
     });
+  }
+
+  /** The write behind `enqueue` and `put`: only from inside `serial`. */
+  private async add(operation: OfflineOperation, replaces?: string): Promise<void> {
+    // A deleted document is never sent, so the same one saved again takes its place.
+    let existing = (await this.list()).filter((row) => !(row.id === operation.id && row.discardedAt));
+    if (existing.some((row) => row.id === operation.id)) throw new Error('Operation already queued');
+    if (replaces) {
+      const old = existing.find((row) => row.id === replaces);
+      if (old && (old.documentId || old.state === 'pending' || old.state === 'done')) {
+        throw new Error('That document is being sent or is saved already. Open Sync status.');
+      }
+      existing = existing.filter((row) => row.id !== replaces);
+    }
+    // Bound what is finished without ever evicting unresolved work.
+    const unsent = existing.filter(isUnsent);
+    const done = existing.filter((row) => row.state === 'done' && !row.discardedAt).slice(-50);
+    const deleted = existing.filter((row) => row.discardedAt && this.now() - row.discardedAt < DISCARDED_KEPT_MS);
+    const rows = [...unsent, ...done, ...deleted];
+    if (unsent.length >= 500) throw new Error('Offline queue full; reconcile existing operations first');
+    rows.push(JSON.parse(JSON.stringify(operation)) as OfflineOperation);
+    await this.write(rows);
   }
 
   /** Puts a refused row back in line, under the rules in force now. */

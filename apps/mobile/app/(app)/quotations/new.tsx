@@ -60,13 +60,13 @@ export default function NewQuotationScreen() {
   const save = useSaveOnce<{ request: QuotationBody; shown: Draft }, Quotation>({
     form: 'quotation-new',
     send: (body, key) => create.mutateAsync({ key, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       // Found by asking: the lists have not heard of it yet.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       await drafts.clear();
       setDraft((d) => freshDraft(d.shopId));
       showToast(saved.via === 'send' ? `Quote ${saved.result.quoteNumber} saved as a draft` : 'Quote saved as a draft');
-      router.replace(`/quotations/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/quotations/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
 
@@ -169,7 +169,7 @@ export default function NewQuotationScreen() {
             onRelease={() => set({ unconfirmed: false, key: undefined })}
           />
         ) : (
-          <SaveFooter save={save} what="quote" label="Save quote" onSave={confirmSave} reason={reason} wrong={Boolean(preview.isError || priced.problem)} disabled={!drafts.ready} onStartOver={startOver} />
+          <SaveFooter save={save} what="quote" label="Save quote" onSave={confirmSave} reason={reason} wrong={Boolean(preview.isError || priced.problem)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
         )
       }
     >

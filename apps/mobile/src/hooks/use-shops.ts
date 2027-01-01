@@ -20,18 +20,21 @@ export const shopKeys = {
   lists: () => [...shopKeys.all, 'list'] as const,
 };
 
+/** The open company's shops, as the server lists them. */
+export async function fetchShops(timeout?: number): Promise<Shop[]> {
+  const res = await api.get('/shops', timeout ? { timeout } : undefined);
+  const payload = unwrapData<Shop[] | { data?: Shop[] }>(res.data);
+  if (Array.isArray(payload)) return payload;
+  if (payload && typeof payload === 'object' && Array.isArray((payload as { data?: Shop[] }).data)) {
+    return (payload as { data: Shop[] }).data;
+  }
+  return [] as Shop[];
+}
+
 export function useShops() {
   return useQuery({
     queryKey: shopKeys.lists(),
-    queryFn: async () => {
-      const res = await api.get('/shops');
-      const payload = unwrapData<Shop[] | { data?: Shop[] }>(res.data);
-      if (Array.isArray(payload)) return payload;
-      if (payload && typeof payload === 'object' && Array.isArray((payload as { data?: Shop[] }).data)) {
-        return (payload as { data: Shop[] }).data;
-      }
-      return [] as Shop[];
-    },
+    queryFn: () => fetchShops(),
     staleTime: 120_000,
   });
 }

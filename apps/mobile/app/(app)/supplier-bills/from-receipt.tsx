@@ -76,13 +76,13 @@ export default function BillFromReceiptScreen() {
   const save = useSaveOnce<{ request: ReceiptBillBody; shown: Draft }, SupplierBill>({
     form: grId ? `receipt-bill:${grId}` : null,
     send: (body, key) => create.mutateAsync({ key, grId, body: body.request }),
-    onSaved: async (saved) => {
+    onSaved: async (saved, screenOpen) => {
       // Found by asking: this opens the bill the first try made.
       if (saved.via === 'check') void queryClient.invalidateQueries();
       await drafts.clear();
       setDraft(freshDraft());
       showToast(saved.via === 'send' ? `Bill ${saved.result.billNumber} saved` : 'Bill saved');
-      router.replace(`/supplier-bills/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
+      if (screenOpen()) router.replace(`/supplier-bills/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
     },
   });
   const set = (patch: Partial<Draft>) => {
@@ -141,7 +141,7 @@ export default function BillFromReceiptScreen() {
   if (!gr) {
     // An unfinished save keeps its way out even when the receipt cannot be loaded.
     return (
-      <Screen footer={save.unknown ? <SaveFooter save={save} what="bill" label="Save bill" onSave={() => undefined} onStartOver={startOver} /> : undefined}>
+      <Screen footer={save.unknown ? <SaveFooter save={save} what="bill" label="Save bill" onSave={() => undefined} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} /> : undefined}>
         <ErrorState message="Could not load the goods receipt." onRetry={() => grQuery.refetch()} />
       </Screen>
     );
@@ -192,7 +192,7 @@ export default function BillFromReceiptScreen() {
             onRelease={() => set({ unconfirmed: false, key: undefined })}
           />
         ) : (
-          <SaveFooter save={save} what="bill" label="Save bill" onSave={confirmSave} reason={problem} wrong={Boolean(preview.isError || over)} disabled={!drafts.ready} onStartOver={startOver} />
+          <SaveFooter save={save} what="bill" label="Save bill" onSave={confirmSave} reason={problem} wrong={Boolean(preview.isError || over)} disabled={!drafts.ready} onStartOver={startOver} onKeep={() => setDraft((d) => ({ ...d, key: undefined }))} />
         )
       }
     >
