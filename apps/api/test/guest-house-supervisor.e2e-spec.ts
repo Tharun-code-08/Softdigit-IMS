@@ -59,10 +59,10 @@ describe('Guest house supervisor (e2e)', () => {
     expect(invoice.id).toBeTruthy();
     const supervisor = authed(app, (await login(app, email, PASSWORD)).accessToken);
 
-    const open = ['/shops', `/shops/${ctx.shopId}`, '/warehouse/inventory', '/reports/inventory', '/reports/low-stock', '/stocktakes', `/stocktakes/approvers?shop_id=${ctx.shopId}`, '/material-requests', '/material-requests/approvers', '/products', '/suppliers', '/purchase-orders', '/goods-receipts', '/goods-issues', '/stock-transfers', '/damaged-stock'];
+    const open = ['/shops', `/shops/${ctx.shopId}`, '/warehouse/inventory', '/reports/inventory', '/reports/low-stock', '/stocktakes', `/stocktakes/approvers?shop_id=${ctx.shopId}`, '/material-requests', '/material-requests/approvers', `/pos/menu/${ctx.shopId}`, `/pos/profiles?shopId=${ctx.shopId}`, `/pos/shifts?shopId=${ctx.shopId}`, '/products', '/suppliers', '/purchase-orders', '/goods-receipts', '/goods-issues', '/stock-transfers', '/damaged-stock'];
     const closed = [
       '/invoices', `/invoices/${invoice.id}`, `/documents/invoice/${invoice.id}/pdf`, `/documents/pos-bill/${invoice.id}/pdf`, '/credit-notes', '/payments', '/sales-orders', '/sales-quotations', '/customers',
-      '/supplier-bills', '/supplier-payments', `/pos/menu/${ctx.shopId}`, '/pos/shifts', '/pos/day-summary', '/store-closings',
+      '/supplier-bills', '/supplier-payments', '/pos/day-summary', '/store-closings',
       '/dashboard/summary', '/dashboard/executive', '/alerts',
       '/reports/sales-summary', '/reports/sold-items', '/reports/product-profitability', '/reports/executive-summary', '/reports/shop-summary', '/reports/analytics/overview', '/reports/gst-summary', '/reports/stock-ledger',
       `/finance/suppliers/${ctx.supplierId}`, '/users',
@@ -87,5 +87,45 @@ describe('Guest house supervisor (e2e)', () => {
     const { modules } = unwrap<{ modules: Record<string, { usable: boolean }> }>((await supervisor.get('/api/v1/me/config')).body);
     expect(modules.warehouse.usable).toBe(true);
     for (const key of ['invoices', 'sales', 'customers', 'payments', 'reports']) expect({ key, usable: modules[key].usable }).toEqual({ key, usable: false });
+  });
+
+  it('works at the till like everybody else, and finds no past shift or bill afterwards', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, owner } = await workspace(GUEST_HOUSE_TEMPLATE);
+    const email = `sup-${uniqueCode('T').toLowerCase()}@e2e.local`;
+    await TenantContext.runWithSystemAccess(async () => {
+      const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.SUPERVISOR } });
+      await prisma.user.create({ data: { name: 'Supervisor', email, passwordHash: await bcrypt.hash(PASSWORD, 4), roleId: role.id, shopId: ctx.shopId, isActive: true } });
+    });
+    const supervisor = authed(app, (await login(app, email, PASSWORD)).accessToken);
+    const ok = (res: { status: number; body: unknown }) => {
+      if (res.status >= 300) throw new Error(`${res.status}: ${JSON.stringify(res.body)}`);
+      return unwrap<Record<string, unknown>>(res.body as never);
+    };
+
+    // The branch's menu and its prices, which the Owner then sees too.
+    const meals = { id: 'meals', name: 'Meals', portion: '550 g', price: 80 };
+    ok(await supervisor.put(`/api/v1/pos/menu/${ctx.shopId}`).send({ items: [meals], expectedVersion: 0 }));
+    expect(ok(await owner.get(`/api/v1/pos/menu/${ctx.shopId}`)).items).toEqual([meals]);
+
+    const opened = ok(await supervisor.post('/api/v1/pos/shifts').send({ shopId: ctx.shopId, openingCash: 100 }));
+    const line = { service: { description: 'Meals (550 g)', unitPrice: 80, gstRate: 0, uom: 'NOS' }, quantity: 2 };
+    const sale = ok(await supervisor.post('/api/v1/pos/sales').send({ shopId: ctx.shopId, walkIn: true, lines: [line], payments: [{ method: 'CASH', amount: 160 }] }));
+    const bill = sale.invoice as { id: string; totalValue: string };
+    expect(Number(bill.totalValue)).toBe(160);
+
+    const [shift] = unwrap<Record<string, unknown>[]>((await supervisor.get(`/api/v1/pos/shifts?shopId=${ctx.shopId}`)).body);
+    expect([shift.salesCount, Number(shift.salesTotal), Number(shift.expectedCash)]).toEqual([1, 160, 260]);
+    const close = (body: object) => supervisor.post(`/api/v1/pos/shifts/${String(opened.id)}/close`).send(body);
+    expect((await close({ actualCash: 250 })).status).toBe(400);
+    expect(Number(ok(await close({ actualCash: 250, varianceReason: 'Change given' })).variance)).toBe(-10);
+
+    expect((await supervisor.get(`/api/v1/invoices/${bill.id}`)).status).toBe(403);
+    expect((await supervisor.get(`/api/v1/pos/shifts/${String(opened.id)}`)).status).toBe(404);
+    for (const query of ['', '&status=CLOSED']) expect(unwrap((await supervisor.get(`/api/v1/pos/shifts?shopId=${ctx.shopId}${query}`)).body)).toEqual([]);
+    expect(Number(ok(await owner.get(`/api/v1/pos/shifts/${String(opened.id)}`)).salesTotal)).toBe(160);
+
+    // Setting up tills stays with the office.
+    expect((await supervisor.post('/api/v1/pos/profiles').send({ name: 'Mine', shopId: ctx.shopId })).status).toBe(403);
   });
 });
