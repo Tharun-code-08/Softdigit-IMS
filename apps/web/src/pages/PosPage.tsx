@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link, useNavigate } from 'react-router-dom';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useCustomers } from '@/hooks/use-customers';
-import { isWalkInCustomer, phoneProblem, WALK_IN_OPTION, walkInProblem } from '@/lib/casual-parties';
+import { GUEST_HOUSE_SALE_TYPES, guestHouseBuyerName, isWalkInCustomer, phoneProblem, saleTypeOf, saleTypeOption, TOKEN_CUSTOMER, WALK_IN_OPTION, walkInProblem } from '@/lib/casual-parties';
 import { GUEST_HOUSE_TEMPLATE, useBusinessTemplate } from '@/hooks/use-business-template';
 import { slotSummary, type ParcelSlot } from '@/lib/parcel-timings';
 import { ParcelTimingField } from '@/components/pos/ParcelTimingField';
@@ -101,6 +101,9 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
   // A walk-in sale's buyer: their name (asked for, optional on the Guest house template) and mobile number (optional), printed on the bill.
   const [walkInName, setWalkInName] = useState('');
   const [walkInPhone, setWalkInPhone] = useState('');
+  // Guest house: a sale by type (Executive, Stoppage, Other) is a walk-in sale that says so on its bill.
+  const saleType = saleTypeOf(customerId);
+  const walkIn = customerId === WALK_IN_OPTION || saleType !== null;
   // The parcel timing the sale is for: follows the clock unless the cashier picks one (manualSlotId).
   const [manualSlotId, setManualSlotId] = useState<string | null>(null);
   const [parcelSlot, setParcelSlot] = useState<ParcelSlot | null>(null);
@@ -176,7 +179,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
   const drafts = useMemo(() => cart.map((line) => ({ productId: line.product?.id ?? '', quantity: String(line.quantity), unitPrice: '', isFree: line.isFree, uom: line.uom, uomFactor: line.uomFactor })), [cart]);
   const request = useMemo(() => suggestionRequest(drafts), [drafts]);
   const { active: pricingOn, suggestions } = useSuggestedPrices(
-    { customerId: customerId === WALK_IN_OPTION ? undefined : customerId, shopId: user?.shopId ?? undefined, priceListId: profile?.priceListId ?? undefined },
+    { customerId: walkIn ? undefined : customerId, shopId: user?.shopId ?? undefined, priceListId: profile?.priceListId ?? undefined },
     request,
   );
   // In the line's unit: the lists' rate for it (a box), else the piece rate times the pieces in it.
@@ -388,9 +391,9 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     const paid = received;
     if (!Number.isFinite(paid) || paid < 0) return toast.error('Enter the amount received');
     if (shortBy > 0) return toast.error(`The amount received is ${money(shortBy)} short of ${money(total)}`);
-    const walkIn = customerId === WALK_IN_OPTION;
-    const walkInIssue = walkIn ? (guestHouse ? phoneProblem(walkInPhone, "walk-in customer's mobile number") : walkInProblem(walkInName, walkInPhone)) : null;
+    const walkInIssue = walkIn ? (guestHouse ? phoneProblem(walkInPhone, "customer's mobile number") : walkInProblem(walkInName, walkInPhone)) : null;
     if (walkInIssue) return toast.error(walkInIssue);
+    const buyerName = guestHouse ? guestHouseBuyerName(saleType, walkInName).slice(0, 120) : walkInName.trim();
     const change = Math.max(0, changeDue);
     setBusy(true);
     try {
@@ -398,7 +401,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
         shopId: user?.shopId ?? undefined,
         ...(profile ? { posProfileId: profile.id } : {}),
         // A walk-in sale is to the shop's walk-in customer even on a till with another default customer.
-        ...(walkIn ? { walkIn: true, ...(walkInName.trim() ? { walkInName: walkInName.trim() } : {}), ...(walkInPhone.trim() ? { walkInPhone: walkInPhone.trim() } : {}) } : { customerId }),
+        ...(walkIn ? { walkIn: true, ...(buyerName ? { walkInName: buyerName } : {}), ...(walkInPhone.trim() ? { walkInPhone: walkInPhone.trim() } : {}) } : { customerId }),
         ...(parcelSlot ? { remarks: `POS sale · ${slotSummary(parcelSlot)}` } : {}),
         lines: cart.map((line) => line.service ? {
           service: { description: line.service.description.trim(), unitPrice: toNumber(line.service.unitPrice), gstRate: toNumber(line.service.gstRate), uom: line.service.uom.trim() || 'NOS', ...(line.service.hsnCode.trim() ? { hsnCode: line.service.hsnCode.trim() } : {}) },
@@ -420,10 +423,10 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
         shopName: profile?.shop?.shopName ?? 'Receipt',
         invoiceNumber: invoice?.invoiceNumber ?? '',
         date: new Date().toLocaleString('en-IN'),
-        customerName: walkIn ? (invoice?.walkInName ?? walkInName.trim()) || null : (buyer?.customerName ?? null),
+        customerName: walkIn ? (invoice?.walkInName ?? buyerName) || null : (buyer?.customerName ?? null),
         buyer: walkIn
-          ? (invoice?.walkInName ?? walkInName.trim()) || (invoice?.walkInPhone ?? walkInPhone.trim())
-            ? { name: (invoice?.walkInName ?? walkInName.trim()) || 'Walk-in customer', phone: invoice?.walkInPhone ?? (walkInPhone.trim() || null) }
+          ? (invoice?.walkInName ?? buyerName) || (invoice?.walkInPhone ?? walkInPhone.trim())
+            ? { name: (invoice?.walkInName ?? buyerName) || 'Walk-in customer', phone: invoice?.walkInPhone ?? (walkInPhone.trim() || null) }
             : null
           : buyer
           ? {
@@ -460,6 +463,8 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
       });
       if (change > 0) toast.info(`Give back ${money(change)} in change`);
       setCart([]); setTendered(''); setSelected(new Set()); setWalkInName(''); setWalkInPhone(''); setManualSlotId(null);
+      // The next sale starts on the token customer again, not on this one's type.
+      if (saleType) setCustomerId(WALK_IN_OPTION);
       if (shift) void openShifts.refetch();
     } catch (error: any) {
       toast.error(error?.response?.data?.message ?? 'Could not complete the sale');
@@ -563,8 +568,8 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
         {/* The Guest house till shows only the total when nothing in the cart has GST. */}
         <div className="space-y-1 border-t pt-4" data-testid="pos-totals">{guestHouse && !totals.totalTax ? null : <><div className="flex justify-between text-sm text-muted-foreground"><span>Before tax</span><span className="tabular-nums">{money(totals.subtotalBeforeTax)}</span></div><div className="flex justify-between text-sm text-muted-foreground"><span>GST{totals.totalCess ? ' and cess' : ''}</span><span className="tabular-nums">{money(totals.totalTax)}</span></div></>}<div className="flex justify-between text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(total)}</span></div></div>
         {guestHouse ? <ParcelTimingField manualId={manualSlotId} onManualChange={setManualSlotId} onChange={setParcelSlot} /> : null}
-        <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={WALK_IN_OPTION}>Walk-in customer</SelectItem>{namedCustomers.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>
-        {customerId === WALK_IN_OPTION ? <div className="grid gap-3 sm:grid-cols-2" data-testid="pos-walk-in"><div className="space-y-2"><Label htmlFor="pos-walk-in-name">{guestHouse ? "Customer's name (optional)" : "Customer's name *"}</Label><Input id="pos-walk-in-name" required={!guestHouse} maxLength={120} autoComplete="off" value={walkInName} onChange={(event) => setWalkInName(event.target.value)} /></div><div className="space-y-2"><Label htmlFor="pos-walk-in-phone">Mobile number (optional)</Label><Input id="pos-walk-in-phone" type="tel" inputMode="tel" maxLength={20} autoComplete="off" value={walkInPhone} onChange={(event) => setWalkInPhone(event.target.value)} /></div></div> : null}
+        <div className="space-y-2"><Label htmlFor="pos-customer">Customer</Label><Select value={customerId} onValueChange={setCustomerId}><SelectTrigger id="pos-customer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={WALK_IN_OPTION}>{guestHouse ? TOKEN_CUSTOMER : 'Walk-in customer'}</SelectItem>{guestHouse ? GUEST_HOUSE_SALE_TYPES.map((type) => <SelectItem key={type} value={saleTypeOption(type)}>{type}</SelectItem>) : null}{namedCustomers.map((customer) => <SelectItem key={customer.id} value={customer.id}>{customer.customerName}</SelectItem>)}</SelectContent></Select></div>
+        {walkIn ? <div className="grid gap-3 sm:grid-cols-2" data-testid="pos-walk-in"><div className="space-y-2"><Label htmlFor="pos-walk-in-name">{guestHouse ? "Customer's name (optional)" : "Customer's name *"}</Label><Input id="pos-walk-in-name" required={!guestHouse} maxLength={120} autoComplete="off" value={walkInName} onChange={(event) => setWalkInName(event.target.value)} /></div><div className="space-y-2"><Label htmlFor="pos-walk-in-phone">Mobile number (optional)</Label><Input id="pos-walk-in-phone" type="tel" inputMode="tel" maxLength={20} autoComplete="off" value={walkInPhone} onChange={(event) => setWalkInPhone(event.target.value)} /></div></div> : null}
         {guestHouse ? <div className="grid grid-cols-2 items-start gap-3">{paymentField}{amountField}</div> : <>{paymentField}{amountField}</>}
         {guestHouse ? changeNote : null}
         <Button className={cn(guestHouse ? 'h-12 w-full text-base' : 'w-full', isPhone && 'sticky bottom-2 z-10 h-12 text-base shadow-lg')} disabled={busy || !cart.length || needsShift} onClick={() => void complete()}>{busy ? 'Completing sale…' : 'Complete sale'}</Button>

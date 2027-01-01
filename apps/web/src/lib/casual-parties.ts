@@ -13,6 +13,29 @@ export const ONE_TIME_SUPPLIER_NAME = 'One Time Supplier';
 /** The picker value that stands for "Walk-in customer" (not a customer id). */
 export const WALK_IN_OPTION = 'walk-in';
 
+/**
+ * Guest house till: who a sale with no named customer is to. All of them are billed to the branch's one walk-in record;
+ * the choice is kept as the buyer's name on the bill, so it prints and can be searched for in the invoices.
+ */
+export const TOKEN_CUSTOMER = 'Token customer';
+export const GUEST_HOUSE_SALE_TYPES = ['Executive Sales', 'Stoppage Sales', 'Other Sales'] as const;
+const SALE_TYPE_OPTION = 'sale-type:';
+export const saleTypeOption = (type: string) => `${SALE_TYPE_OPTION}${type}`;
+/** The sale type a picker value stands for, or null. */
+export const saleTypeOf = (value: string): string | null => (value.startsWith(SALE_TYPE_OPTION) ? value.slice(SALE_TYPE_OPTION.length) : null);
+
+/** The buyer's name kept on a guest house sale: "Token customer", "Ravi", "Executive Sales" or "Executive Sales · Ravi". */
+export function guestHouseBuyerName(saleType: string | null, typed: string): string {
+  const name = typed.trim();
+  if (!saleType) return name || TOKEN_CUSTOMER;
+  return name ? `${saleType} · ${name}` : saleType;
+}
+
+/** Whether a walk-in buyer's name already says what kind of buyer it is, so "walk-in" beside it would only confuse. */
+export function namesSaleType(name: string | null | undefined): boolean {
+  return [TOKEN_CUSTOMER, ...GUEST_HOUSE_SALE_TYPES].some((type) => name === type || name?.startsWith(`${type} · `));
+}
+
 const NAME_MAX = 120;
 const PHONE_PATTERN = /^\+?[0-9(][0-9\s\-()]*$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
