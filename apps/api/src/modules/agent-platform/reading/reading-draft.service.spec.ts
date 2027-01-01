@@ -549,6 +549,24 @@ describe('ReadingDraftService: unused stock returned from a slip', () => {
     expect(() => runner.verify!({ id: 'gir1', status: 'DRAFT' })).toThrow('POSTED');
   });
 
+  it('posts the quantity as corrected on the draft, not the one first read', async () => {
+    const h = setup([rice({ quantity: 5, unit: 'KG' })], [issue({ issued: 5, outstanding: 5 })]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    const out = await h.service.edit(giUser, { ...task, id: 't1', status: 'WAITING_APPROVAL' } as never, [{ op: 'set', line: 1, field: 'quantity', value: 3 }]);
+    expect(out.draft.lines[0]!.back).toMatchObject({ quantity: 3, unit: 'KG' });
+    await h.runners.get('reading.create_gi_return')!.run(giUser, out.draft as never, { id: 't1', taskNumber: 12 } as never, { order: 0 } as never, {});
+    expect(h.goodsIssueReturns.create).toHaveBeenCalledWith(giUser, expect.objectContaining({ items: [expect.objectContaining({ quantity: 3, uom: 'KG' })] }), 'agent-task:t1:0');
+  });
+
+  it('drops what a wrong goods issue number raised once the number is cleared', async () => {
+    const h = setup([rice({ note: 'G | GI-9' })], [issue()]);
+    const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});
+    expect((task.payload as unknown as ReadingDraft).lines[0]!.problem).toContain('GI-9');
+    const out = await h.service.edit(giUser, { ...task, id: 't1', status: 'WAITING_APPROVAL' } as never, [{ op: 'set', line: 1, field: 'giRef', value: '' }]);
+    expect(out.draft.lines[0]!.problem).toBeNull();
+    expect(out.blockers).toEqual([]);
+  });
+
   it('a draft whose condition is missing cannot be approved', async () => {
     const h = setup([rice({ note: null })], [issue()]);
     const task = await h.service.createFromReading(giUser, 'c1', 'conv-1', 7, 'gi_return', {});

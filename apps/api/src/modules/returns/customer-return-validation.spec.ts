@@ -28,7 +28,8 @@ function build(
     customer: { findUnique: jest.fn().mockResolvedValue({ shopId: 'shop-1' }) },
     // An undated return is dated today in its shop's calendar: no settings found, so India's.
     shop: { findUnique: jest.fn().mockResolvedValue(null) },
-    invoiceHeader: { findUnique: jest.fn() },
+    // No bill for the order, unless a test gives it some.
+    invoiceHeader: { findUnique: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     salesOrderHeader: {
       findUnique: jest.fn().mockResolvedValue({
         shopId: 'shop-1',
@@ -262,12 +263,65 @@ describe('customer return validation', () => {
       expect(saved(tx)).toMatchObject({ lines: [[1, 6, 50]], total: 354 });
     });
 
+    // p1 billed with 12% cess (120 on ten), and a second product that the note is on.
+    it('gives back no more cess a unit than it was charged, after a return at a reduced price', async () => {
+      const { service, tx, billing, prisma } = onBill();
+      const lines = [{ ...line(1, 10, 100), cessRate: D(12), cessAmount: D(120) }, { ...line(2, 1, 50), productId: 'p2', description: 'Gadget' }];
+      billing.billForReturn.mockResolvedValue({ ...bill, lines, credited: noted([{ productId: 'p2', description: 'Gadget', value: 10 }]) } as never);
+      prisma.customerReturnItem.findMany.mockResolvedValue([{ ...back(1, 5, 250), cessAmount: D(30) }]);
+      await service.createCustomerReturn(user, { shopId: 'shop-1', customerId: 'c1', invoiceId: 'inv-1', items: [{ productId: 'p1', quantity: 5, billLineNo: 1 }] } as any);
+      expect(saved(tx)).toMatchObject({ lines: [[1, 5, 100]], total: 650 });
+      expect(Number(saved(tx).items[0].cessAmount)).toBe(60);
+    });
+
+    describe('and an earlier return that named no line', () => {
+      // The dear unit is on the second line.
+      const dearSecond = (earlier: unknown[]) => {
+        const built = onBill();
+        built.billing.billForReturn.mockResolvedValue({ ...bill, lines: [line(1, 10, 100), line(2, 1, 1000)] } as never);
+        built.prisma.customerReturnItem.findMany.mockResolvedValue(earlier);
+        return built;
+      };
+      const noLine = { ...back(1, 1, 1000), billLineNo: null };
+
+      it('counts it on the line its price says, so that line is not credited again', async () => {
+        const { service, tx } = dearSecond([noLine]);
+        await expect(service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 1000, billLineNo: 2 }))).rejects.toThrow('exceeds');
+        await service.createCustomerReturn(user, ask({ quantity: 10, unitPrice: 100, billLineNo: 1 }));
+        expect(saved(tx)).toMatchObject({ lines: [[1, 10, 100]], total: 1180 });
+      });
+
+      it('credits nothing more once the whole of the bill has been given back, with no note on it', async () => {
+        const { service, tx } = dearSecond([back(2, 1, 1000), noLine]);
+        await expect(service.createCustomerReturn(user, ask({ quantity: 9, unitPrice: 100, billLineNo: 1 }))).rejects.toThrow('net price');
+        expect(tx.customerReturn.create).not.toHaveBeenCalled();
+      });
+    });
+
     it('refuses more than the lines hold, and a price above every one of them', async () => {
       const { service, tx } = onBill();
       await expect(service.createCustomerReturn(user, ask({ quantity: 12, unitPrice: 1000 }))).rejects.toThrow('exceeds');
       await expect(service.createCustomerReturn(user, ask({ quantity: 1, unitPrice: 1001 }))).rejects.toThrow('net price');
       expect(tx.customerReturn.create).not.toHaveBeenCalled();
     });
+  });
+
+  it('does not credit again what a note on the order’s bill already has, when a return names only the order', async () => {
+    const { service, tx, prisma, billing } = build({ soQty: 10 });
+    const D = (value: number) => new Prisma.Decimal(value);
+    prisma.invoiceHeader.findMany.mockResolvedValue([{ id: 'inv-1' }]);
+    billing.billForReturn.mockResolvedValue({
+      // A second product on the bill: its value makes no room for the one the note is on.
+      lines: [
+        { productId: 'p1', quantity: D(10), netUnitPrice: D(100), cessAmount: D(0) },
+        { productId: 'p2', quantity: D(1), netUnitPrice: D(500), cessAmount: D(0) },
+      ],
+      credited: [{ productId: 'p1', description: 'Widget', value: D(500), cessAmount: D(0) }],
+    } as never);
+    await expect(service.createCustomerReturn(user, dto(10))).rejects.toThrow('after their credit notes');
+    expect(tx.customerReturn.create).not.toHaveBeenCalled();
+    await service.createCustomerReturn(user, dto(5));
+    expect(tx.customerReturn.create).toHaveBeenCalled();
   });
 
   it('keeps back what is still owed on the order’s bill when a return names only the order', async () => {

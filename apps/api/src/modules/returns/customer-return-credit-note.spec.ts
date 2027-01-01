@@ -122,6 +122,32 @@ describe('posting a customer return', () => {
     expect(billing.issueCreditNoteForReturn).toHaveBeenCalledTimes(posts ? 1 : 0);
   });
 
+  it('does not let a line priced low in a draft hide one that is now over what is left of it', async () => {
+    const [one] = bill().lines;
+    const lines = [{ ...one, quantity: D(1000), netUnitPrice: D(1) }, { ...one, lineNo: 2, productId: 'p2', description: 'Gadget', netUnitPrice: D(1000) }];
+    const noted = bill({ salesOrderId: null, lines, credited: [{ productId: 'p1', description: 'Widget', value: D(4), cessAmount: D(0) }] });
+    const [row] = returnRow().items;
+    const items = [
+      { ...row, quantity: D(1000), unitPrice: D(1), taxableValue: D(1000) },
+      { ...row, id: 'line-2', productId: 'p2', billLineNo: 2, unitPrice: D(900), taxableValue: D(900) },
+    ];
+    const { service, billing } = setup(returnRow({ salesOrderId: null, items }), { bill: noted as never });
+    await expect(service.postCustomerReturn(user, 'ret-1')).rejects.toThrow('more than is still left');
+    expect(billing.issueCreditNoteForReturn).not.toHaveBeenCalled();
+  });
+
+  // Four units at 100 and a note of 1.50: 99.625 a unit, saved as 99.63 by each of four drafts.
+  it('posts the last of several drafts though each before it was rounded up', async () => {
+    const [one] = bill().lines;
+    const noted = bill({ salesOrderId: null, lines: [{ ...one, quantity: D(4) }], credited: [{ productId: 'p1', description: 'Widget', value: D(1.5), cessAmount: D(0) }] });
+    const items = [{ ...returnRow().items[0], unitPrice: D('99.63'), taxableValue: D('99.63') }];
+    const { service, tx, billing } = setup(returnRow({ salesOrderId: null, items }), { bill: noted as never });
+    const posted = { productId: 'p1', billLineNo: 1, quantity: D(1), taxableValue: D('99.63'), lineValue: D('117.56'), cessAmount: D(0), header: { status: ReturnStatus.POSTED } };
+    tx.customerReturnItem.findMany.mockResolvedValue([posted, posted, posted]);
+    await service.postCustomerReturn(user, 'ret-1');
+    expect(billing.issueCreditNoteForReturn).toHaveBeenCalledTimes(1);
+  });
+
   it('does not save the return when the books refuse its credit note', async () => {
     const { service, billing, audit } = setup();
     billing.issueCreditNoteForReturn.mockRejectedValue(new BadRequestException('A return cannot be applied to invoice INV-9: ...'));

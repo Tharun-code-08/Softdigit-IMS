@@ -36,6 +36,43 @@ describe('the customer of a sales order or quotation', () => {
   });
 });
 
+describe('a sales order customer matched to another shop of the company', () => {
+  const service = (findFirst: jest.Mock) => {
+    const none = {} as never;
+    return new NoteDocumentsService({ customer: { findFirst }, storageLocation: { findMany: jest.fn().mockResolvedValue([]) } } as never, none, none, none, none, none);
+  };
+  const matched = () => ({ ...draft(), action: 'sales_order', customer: { id: 'cust-a', name: 'Kumar Stores Pvt', said: 'Kumar Stores', phone: null, gstin: null } }) as unknown as ReadingDraft;
+
+  it('is shown as new, under the name as it was written', async () => {
+    const findFirst = jest.fn().mockResolvedValue(null);
+    const d = matched();
+
+    await service(findFirst).annotate(user, d);
+
+    expect(d.customer).toEqual({ id: null, name: 'Kumar Stores', phone: null, gstin: null });
+    expect(findFirst).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: { id: 'cust-a', shopId: 's', isActive: true } }));
+  });
+
+  it('is bound to this shop’s own record of that name', async () => {
+    const findFirst = jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ id: 'cust-b', customerName: 'Kumar Stores' });
+    const d = matched();
+
+    await service(findFirst).annotate(user, d);
+
+    expect(d.customer).toMatchObject({ id: 'cust-b', name: 'Kumar Stores' });
+  });
+
+  it('is left as it is when the record is this shop’s', async () => {
+    const findFirst = jest.fn().mockResolvedValue({ id: 'cust-a' });
+    const d = matched();
+
+    await service(findFirst).annotate(user, d);
+
+    expect(d.customer).toMatchObject({ id: 'cust-a', name: 'Kumar Stores Pvt', said: 'Kumar Stores' });
+    expect(findFirst).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('where new products are stored', () => {
   it('asks when the warehouse has several locations, and blocks approval until one is chosen', async () => {
     const d = draft();

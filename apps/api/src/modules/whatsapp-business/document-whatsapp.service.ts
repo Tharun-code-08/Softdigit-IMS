@@ -4,7 +4,7 @@ import { InvoiceStatus, Prisma } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { formatEmailMoney } from '../../common/mail/email-formatters';
 import { toE164 } from '../../common/otp/phone';
-import { receiptCurrencyRefusal } from '../../common/utils/base-currency';
+import { documentCurrency, receiptCurrencyRefusal } from '../../common/utils/base-currency';
 import { isWalkInCustomer } from '../../common/utils/casual-parties';
 import { DocumentPdfService } from '../../common/pdf/document-pdf.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -341,6 +341,11 @@ export class DocumentWhatsAppService {
     }
   }
 
+  /** The amount as the message says it, in the money the document is in. */
+  private async amountOf(value: Prisma.Decimal | number, document: Parameters<typeof documentCurrency>[1]): Promise<string> {
+    return formatEmailMoney(value, await documentCurrency(this.prisma, document));
+  }
+
   /** The facts a message about this document needs; null when the document does not exist. */
   async loadFacts(kind: WhatsAppDocumentKind, entityId: string): Promise<DocumentFacts | null> {
     const customer = { select: { id: true, customerCode: true, customerName: true, phone: true } } as const;
@@ -380,34 +385,34 @@ export class DocumentWhatsAppService {
               : kind === 'pos-bill'
                 ? await receiptCurrencyRefusal(this.prisma, row)
                 : null;
-        return { ...common, documentNumber: row.invoiceNumber, amount: formatEmailMoney(row.totalValue), blocked };
+        return { ...common, documentNumber: row.invoiceNumber, amount: await this.amountOf(row.totalValue, row), blocked };
       }
       case 'payment': {
         const row = await this.prisma.paymentReceipt.findUnique({
           where: { id: entityId },
-          select: { receiptNumber: true, amount: true, reversedAt: true, shop, invoice: { select: { invoiceNumber: true, customer, ...walkInBuyer } } },
+          select: { receiptNumber: true, amount: true, reversedAt: true, shopId: true, currency: true, fxRateUsed: true, shop, invoice: { select: { invoiceNumber: true, customer, ...walkInBuyer } } },
         });
         const common = row && base({ customer: row.invoice.customer, shop: row.shop, walkIn: row.invoice });
         if (!row || !common) return null;
         return {
           ...common,
           documentNumber: row.receiptNumber,
-          amount: formatEmailMoney(row.amount),
+          amount: await this.amountOf(row.amount, row),
           invoiceNumber: row.invoice.invoiceNumber,
           blocked: row.reversedAt ? 'The payment was reversed.' : null,
         };
       }
       case 'sales-order': {
-        const row = await this.prisma.salesOrderHeader.findUnique({ where: { id: entityId }, select: { soNumber: true, totalValue: true, customer, shop } });
+        const row = await this.prisma.salesOrderHeader.findUnique({ where: { id: entityId }, select: { soNumber: true, totalValue: true, shopId: true, currency: true, fxRateUsed: true, customer, shop } });
         const common = row && base(row);
         if (!row || !common) return null;
-        return { ...common, documentNumber: row.soNumber, amount: formatEmailMoney(row.totalValue ?? 0), blocked: null };
+        return { ...common, documentNumber: row.soNumber, amount: await this.amountOf(row.totalValue ?? 0, row), blocked: null };
       }
       case 'sales-quotation': {
-        const row = await this.prisma.salesQuotationHeader.findUnique({ where: { id: entityId }, select: { quoteNumber: true, totalValue: true, customer, shop } });
+        const row = await this.prisma.salesQuotationHeader.findUnique({ where: { id: entityId }, select: { quoteNumber: true, totalValue: true, shopId: true, customer, shop } });
         const common = row && base(row);
         if (!row || !common) return null;
-        return { ...common, documentNumber: row.quoteNumber, amount: formatEmailMoney(row.totalValue ?? 0), blocked: null };
+        return { ...common, documentNumber: row.quoteNumber, amount: await this.amountOf(row.totalValue ?? 0, row), blocked: null };
       }
     }
   }

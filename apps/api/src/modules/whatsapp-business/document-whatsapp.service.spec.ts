@@ -293,6 +293,36 @@ describe('a till bill in another currency', () => {
   });
 });
 
+describe('the amount a message says', () => {
+  const invoice = (fxRateUsed: Prisma.Decimal | null) => {
+    const { service, prisma } = setup();
+    jest.mocked(service.loadFacts).mockRestore();
+    Object.assign(prisma, {
+      invoiceHeader: {
+        findUnique: jest.fn().mockResolvedValue({
+          invoiceNumber: 'INV-1', totalValue: new Prisma.Decimal(1000), status: 'ISSUED', shopId: 's1', currency: 'USD', fxRateUsed,
+          customer: { id: 'cust-1', customerCode: 'C1', customerName: 'Ravi', phone: '98765 43210' },
+          shop: { companyId: COMPANY, company: { companyName: 'Ram Stores' } }, walkInName: null, walkInPhone: null,
+        }),
+      },
+      // No company settings: the base currency is the default, INR.
+      shop: { findUnique: jest.fn().mockResolvedValue({ companyId: null }) },
+    });
+    return service.loadFacts('invoice', 'inv-1');
+  };
+
+  it('is in the invoice’s own currency when it keeps a rate', async () => {
+    const facts = await invoice(new Prisma.Decimal(83));
+    expect(facts?.amount).toContain('$');
+    expect(facts?.amount).toContain('1,000.00');
+    expect(facts?.amount).not.toContain('₹');
+  });
+
+  it('is in the company’s currency for a row that says USD only by the column’s default', async () => {
+    expect((await invoice(null))?.amount).toBe('₹1,000.00');
+  });
+});
+
 describe('DocumentWhatsAppService consent', () => {
   it('treats an unset choice as allowed and records the shop’s change', async () => {
     const { service, prisma } = setup();

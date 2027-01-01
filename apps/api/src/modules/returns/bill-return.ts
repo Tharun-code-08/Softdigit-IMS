@@ -21,14 +21,32 @@ export type EarlierReturn = {
 export type LineAvailability = { line: ReturnBillLine; returned: Prisma.Decimal; remaining: Prisma.Decimal };
 
 const ZERO = new Prisma.Decimal(0);
-const PAISA = new Prisma.Decimal('0.01');
+export const PAISA = new Prisma.Decimal('0.01');
 const least = (a: Prisma.Decimal, b: Prisma.Decimal) => (a.lt(b) ? a : b);
 const atLeastZero = (a: Prisma.Decimal) => (a.gt(0) ? a : ZERO);
 const sumOf = <T>(items: T[], pick: (item: T) => Prisma.Decimal) => items.reduce((sum, item) => sum.add(pick(item)), ZERO);
 
+/** How far that many posted return lines, each saved rounded to the paisa, may be from what they stood for. */
+export const roundingOf = (postedLines: number) => new Prisma.Decimal('0.005').mul(postedLines);
+
 /** What a bill line was billed at, on the bill's own price basis. */
 const billedValue = (line: ReturnBillLine) => roundMoney(new Prisma.Decimal(line.netUnitPrice).mul(line.quantity));
 const billedCess = (line: ReturnBillLine) => new Prisma.Decimal(line.cessAmount);
+/** What each unit of the line was charged in cess. */
+const unitCess = (line: ReturnBillLine) => (new Prisma.Decimal(line.quantity).gt(0) ? billedCess(line).div(line.quantity) : ZERO);
+const roundedPrice = (line: ReturnBillLine) => roundMoney(new Prisma.Decimal(line.netUnitPrice));
+/** A service is one product on every line: its lines are told apart by their text, as a note tells them. */
+const productOf = (line: ReturnBillLine) => (line.isService ? `service:${line.description}` : `product:${line.productId}`);
+
+/**
+ * The order lines give up units asked at a price: those billed at it or above first, the cheapest of them first, then
+ * the others, dearest first.
+ */
+const byPrice = (price: Prisma.Decimal) => (a: ReturnBillLine, b: ReturnBillLine) => {
+  const [first, second] = [roundedPrice(a), roundedPrice(b)];
+  const [firstCovers, secondCovers] = [first.gte(price), second.gte(price)];
+  return Number(secondCovers) - Number(firstCovers) || (firstCovers ? first.cmp(second) : second.cmp(first)) || a.lineNo - b.lineNo;
+};
 
 /**
  * What the credit notes given without a return took off each bill line, by line number, of the value or of the cess. A
@@ -80,25 +98,34 @@ const partOf = (all: Back, quantity: Prisma.Decimal): Back => ({
 
 /**
  * What earlier returns took back of each of these lines. A return that names its line counts on that line. One that does
- * not (made before lines were kept, or on the website) counts on the product's lines in their order.
+ * not (made before lines were kept, or naming only the order) counts on the product's lines as its price says
+ * (`byPrice`), so that a dear unit is not counted on a cheap line and credited again on its own.
  */
 function backByLine(lines: ReturnBillLine[], earlier: EarlierReturn[]): Back[] {
   const taken = lines.map(nothing);
-  /** By product: returns that name no line. */
-  const floating = new Map<string, Back>();
+  const loose: Array<{ productId: string; back: Back; price: Prisma.Decimal; posted: boolean }> = [];
   for (const item of earlier) {
     const back: Back = { quantity: new Prisma.Decimal(item.quantity), value: new Prisma.Decimal(item.value ?? 0), cess: new Prisma.Decimal(item.cess ?? 0) };
     const named = lines.findIndex((line) => line.productId === item.productId && line.lineNo === item.billLineNo);
     if (named >= 0) taken[named] = plus(taken[named], back);
-    else floating.set(item.productId, plus(floating.get(item.productId) ?? nothing(), back));
+    else if (back.quantity.gt(0)) loose.push({ productId: item.productId, back, price: roundMoney(back.value.div(back.quantity)), posted: item.posted !== false });
   }
-  lines.forEach((line, at) => {
-    const loose = floating.get(line.productId as string);
-    if (!loose?.quantity.gt(0)) return;
-    const some = partOf(loose, least(atLeastZero(new Prisma.Decimal(line.quantity).sub(taken[at].quantity)), loose.quantity));
-    taken[at] = plus(taken[at], some);
-    floating.set(line.productId as string, minus(loose, some));
-  });
+  // Posted ones first, so that a draft does not move them; then the dearest, as the lines of one request are placed.
+  loose.sort((a, b) => Number(b.posted) - Number(a.posted) || b.price.cmp(a.price));
+  for (const { productId, back, price } of loose) {
+    const own = lines.filter((line) => line.productId === productId);
+    // One that says no price counts on the lines in their order.
+    if (price.gt(0)) own.sort(byPrice(price));
+    let left = back;
+    for (const line of own) {
+      const at = lines.indexOf(line);
+      const room = atLeastZero(new Prisma.Decimal(line.quantity).sub(taken[at].quantity));
+      if (room.lte(0) || left.quantity.lte(0)) continue;
+      const some = partOf(left, least(room, left.quantity));
+      taken[at] = plus(taken[at], some);
+      left = minus(left, some);
+    }
+  }
   return taken;
 }
 
@@ -144,12 +171,29 @@ function atPrice(line: ReturnBillLine, price: Prisma.Decimal, cess: Prisma.Decim
 }
 
 /**
+ * Whether the posted returns have given back more of a product, in value or cess, than the units they took were billed
+ * at: one that named no line, counted on a cheaper line than it was priced from.
+ */
+function overReturned(lines: ReturnBillLine[], posted: Back[], rounding: Prisma.Decimal): boolean {
+  const beyond = new Map<string, { value: Prisma.Decimal; cess: Prisma.Decimal }>();
+  lines.forEach((line, at) => {
+    const { quantity, value, cess } = posted[at];
+    const so = beyond.get(productOf(line)) ?? { value: ZERO, cess: ZERO };
+    beyond.set(productOf(line), { value: so.value.add(value).sub(quantity.mul(line.netUnitPrice)), cess: so.cess.add(cess).sub(quantity.mul(unitCess(line))) });
+  });
+  // With tax in the price, a return's cess is what two roundings leave, so it can be twice as far out.
+  return [...beyond.values()].some(({ value, cess }) => value.gt(PAISA.add(rounding)) || cess.gt(PAISA.add(rounding.mul(2))));
+}
+
+/**
  * The lines priced after the credit notes given without a return: a note brings no goods back, so it takes no quantity
  * and lowers what the units still out can be credited. The notes and the posted returns together never credit more than
- * was billed: on a line, on a product over its lines, or on the whole bill.
+ * was billed: on a line, on a product over its lines, or on the whole bill. A unit never gives back more cess than it
+ * was charged.
  */
-function afterNotes(bill: ReturnBill, lines: ReturnBillLine[], posted: Back[]): ReturnBillLine[] {
-  if (!bill.credited.length) return lines;
+function afterNotes(bill: ReturnBill, lines: ReturnBillLine[], posted: Back[], rounding: Prisma.Decimal): ReturnBillLine[] {
+  // With no note, and nothing given back beyond what its units were billed at, every unit still out is worth that too.
+  if (!bill.credited.length && !overReturned(lines, posted, rounding)) return lines;
   const value = noteShares(bill, billedValue, (note) => note.value);
   const cess = noteShares(bill, billedCess, (note) => note.cessAmount);
   const rows = lines.map((line, at): Out => {
@@ -158,12 +202,11 @@ function afterNotes(bill: ReturnBill, lines: ReturnBillLine[], posted: Back[]): 
     if (units.lte(0)) return { line, units, price: net, cess: ZERO };
     const off = value.get(line.lineNo) ?? ZERO;
     const price = off.gt(0) ? least(net, atLeastZero(billedValue(line).sub(off).sub(posted[at].value)).div(units)) : net;
-    return { line, units, price, cess: atLeastZero(billedCess(line).sub(cess.get(line.lineNo) ?? 0).sub(posted[at].cess)).div(units) };
+    const cessLeft = atLeastZero(billedCess(line).sub(cess.get(line.lineNo) ?? 0).sub(posted[at].cess));
+    return { line, units, price, cess: least(cessLeft.div(units), unitCess(line)) };
   });
 
   const back = new Map(lines.map((line, at) => [line.lineNo, posted[at]]));
-  /** A service is one product on every line: its lines are told apart by their text, as a note tells them. */
-  const productOf = (line: ReturnBillLine) => (line.isService ? `service:${line.description}` : `product:${line.productId}`);
   for (const product of new Set(rows.map((row) => productOf(row.line)))) {
     const own = rows.filter((row) => productOf(row.line) === product);
     cap(own, 'price', sumOf(own, (row) => billedValue(row.line).sub(value.get(row.line.lineNo) ?? 0).sub(back.get(row.line.lineNo)?.value ?? 0)));
@@ -183,7 +226,8 @@ function afterNotes(bill: ReturnBill, lines: ReturnBillLine[], posted: Back[]): 
 export function billAvailability(bill: ReturnBill, earlier: EarlierReturn[]): LineAvailability[] {
   const lines = bill.lines.filter((line) => line.productId);
   const held = backByLine(lines, earlier);
-  const priced = afterNotes(bill, lines, backByLine(lines, earlier.filter((item) => item.posted !== false)));
+  const posted = earlier.filter((item) => item.posted !== false);
+  const priced = afterNotes(bill, lines, backByLine(lines, posted), roundingOf(posted.length));
   return priced.map((line, at) => ({
     line,
     returned: held[at].quantity,
@@ -230,7 +274,6 @@ export type BillPart<T> = {
   ceiling: Prisma.Decimal;
 };
 
-const roundedPrice = (line: ReturnBillLine) => roundMoney(new Prisma.Decimal(line.netUnitPrice));
 const priceAndTax = (line: ReturnBillLine) =>
   [roundedPrice(line), line.cgstRate, line.sgstRate, line.igstRate, line.cessRate, line.cessPerUnit].map((value) => new Prisma.Decimal(value).toString()).join('|');
 
@@ -252,10 +295,7 @@ export function billParts<T extends AskedLine & { serialNumbers?: string[] }>(bi
     // pickBillLine has asked for a price by now.
     const given = new Prisma.Decimal(item.unitPrice!);
     const ceiling = roundedPrice(line);
-    const covers = (l: ReturnBillLine) => roundedPrice(l).gte(given);
-    const order = linesOf(item).sort(
-      (a, b) => Number(covers(b)) - Number(covers(a)) || (covers(a) ? roundedPrice(a).cmp(roundedPrice(b)) : roundedPrice(b).cmp(roundedPrice(a))) || a.lineNo - b.lineNo,
-    );
+    const order = linesOf(item).sort(byPrice(given));
     let want = new Prisma.Decimal(item.quantity);
     const parts: BillPart<T>[] = [];
     for (const from of order) {
@@ -291,7 +331,7 @@ export function billParts<T extends AskedLine & { serialNumbers?: string[] }>(bi
 }
 
 /** Refuses when the asked lines are more than is left, by line where named and by product over all. */
-export function assertLeftToReturn(rows: LineAvailability[], asked: Array<{ productId: string; billLineNo: number | null; quantity: Prisma.Decimal.Value }>, earlier: EarlierReturn[]) {
+export function assertLeftToReturn(rows: LineAvailability[], asked: Array<{ productId: string; billLineNo: number | null; quantity: Prisma.Decimal.Value }>) {
   const exceeds = (left: Prisma.Decimal) => new BadRequestException(`Return quantity exceeds what can still be returned (${atLeastZero(left).toString()} left)`);
   const byLine = new Map<number, Prisma.Decimal>();
   const byProduct = new Map<string, Prisma.Decimal>();
@@ -304,10 +344,8 @@ export function assertLeftToReturn(rows: LineAvailability[], asked: Array<{ prod
     if (quantity.gt(left)) throw exceeds(left);
   }
   for (const [lineNo, quantity] of byLine) {
+    // What is left counts the returns that named no line but were placed on this one.
     const row = rows.find((r) => r.line.lineNo === lineNo);
-    if (!row) continue;
-    const named = earlier.filter((e) => e.billLineNo === lineNo && e.productId === row.line.productId).reduce((sum, e) => sum.add(e.quantity), ZERO);
-    const left = new Prisma.Decimal(row.line.quantity).sub(named);
-    if (quantity.gt(left)) throw exceeds(least(left, row.remaining));
+    if (row && quantity.gt(row.remaining)) throw exceeds(row.remaining);
   }
 }

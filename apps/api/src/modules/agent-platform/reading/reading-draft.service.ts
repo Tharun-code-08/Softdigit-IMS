@@ -1151,7 +1151,8 @@ export class ReadingDraftService implements OnModuleInit {
     }
     const next = applyDraftEdits(draft, edits, businessToday());
     await this.settle(next);
-    if (edits.some((e) => e.op === 'use_product') || next.action === 'goods_issue') await this.annotate(next);
+    // A goods issue and a stock return are checked again after every change: what is posted is worked out from these.
+    if (edits.some((e) => e.op === 'use_product') || next.action === 'goods_issue' || next.action === 'gi_return') await this.annotate(next);
     await this.annotateSupplier(user, next);
     // What can be chosen depends on the party and the lines, which may just have changed.
     await this.documents.annotate(user, next);
