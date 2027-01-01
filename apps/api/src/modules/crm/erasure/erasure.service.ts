@@ -3,6 +3,7 @@ import { ApprovalStatus, AuditAction, CrmStageKind, Prisma, RoleName } from '@pr
 import { TenantStorageService } from '../../../common/observability/tenant-storage.service';
 import { AttachmentStorage } from '../../../common/storage/attachment-storage';
 import { StorageService } from '../../../common/storage/storage.service';
+import { OutboxService } from '../../../common/event-platform/outbox.service';
 import type { RequestUser } from '../../../common/types/request-user';
 import { requireCompanyId } from '../../../common/utils/shop-scope';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -42,6 +43,7 @@ export class ErasureService {
     private readonly audit: AuditService,
     private readonly mails: MailRepliesService,
     private readonly quotations: SalesQuotationsService,
+    private readonly outbox: OutboxService,
   ) {}
 
   private only(user: RequestUser): string {
@@ -156,7 +158,10 @@ export class ErasureService {
   private async remove(tx: Tx, companyId: string, found: Found): Promise<void> {
     const of = { companyId };
     await this.closeApprovals(tx, companyId, found);
-    await tx.notification.deleteMany({ where: { ...of, referenceId: { in: [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks, ...found.meetings] } } });
+    const toldOf = [...found.leadIds, ...found.dealIds, ...found.periods, ...found.tasks, ...found.meetings];
+    // The news first, then the notices made of it: in the other order one that is on its way would arrive afterwards.
+    await this.outbox.forget(tx, companyId, toldOf);
+    await tx.notification.deleteMany({ where: { ...of, referenceId: { in: toldOf } } });
     await tx.crmTask.deleteMany({ where: { ...of, id: { in: found.tasks } } });
     await tx.crmMeeting.deleteMany({ where: { ...of, id: { in: found.meetings } } });
     await tx.crmVisit.deleteMany({ where: { ...of, id: { in: found.visits } } });
@@ -189,6 +194,7 @@ export class ErasureService {
   private async closeApprovals(tx: Tx, companyId: string, { leadIds, dealIds }: Found): Promise<void> {
     const where: Prisma.ApprovalRequestWhereInput = { companyId, OR: [{ approvalType: 'CRM_DEAL', referenceId: { in: dealIds } }, { approvalType: 'CRM_AUTOMATION', referenceId: { in: leadIds } }] };
     const requests = (await tx.approvalRequest.findMany({ where, select: { id: true } })).map((one) => one.id);
+    await this.outbox.forget(tx, companyId, requests);
     await tx.notification.deleteMany({ where: { companyId, referenceId: { in: requests } } });
     await tx.approvalComment.deleteMany({ where: { approvalId: { in: requests } } });
     await tx.approvalRequest.updateMany({ where: { id: { in: requests } }, data: { documentNumber: DELETED_PERSON, description: null, rejectionReason: null } });
