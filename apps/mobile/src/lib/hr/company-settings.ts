@@ -16,7 +16,8 @@ export const COMPANY_ABOUT = {
   FACE_CHECK: { about: 'Whether the photo of a check-in is compared with the registered picture of the person. Whoever does not want this can say no: then HR marks their days.', button: 'Change the face check' },
 } as const satisfies Partial<Record<HrSettingKey, { about: string; button: string }>>;
 
-const withBodies = (choices: readonly { value: string; title: string }[], bodies: Record<string, string>) => choices.map(({ value, title }) => ({ value, title, body: bodies[value] ?? '' }));
+/** The short names of lib/hr/settings-text with what each means. */
+export const withBodies = (choices: readonly { value: string; title: string }[], bodies: Record<string, string>) => choices.map(({ value, title }) => ({ value, title, body: bodies[value] ?? '' }));
 /** What accepting means, before somebody chooses it. */
 const ACCEPT_WARNING = 'Whoever gets into the login on another phone signs the old phone out, and nobody checks it.';
 const MOST_DAYS = 31;

@@ -84,6 +84,15 @@ export default function HrLayout() {
         <Stack.Screen name="pay-advance-give" options={{ ...sectionRootOptions, title: 'Give an advance' }} />
 
         {/* Payroll: the setup, the dues and the reports. */}
+        <Stack.Screen name="pay-dues" options={{ ...sectionRootOptions, title: 'Registers and dues' }} />
+        <Stack.Screen name="pay-due" options={{ ...sectionRootOptions, title: 'What is due' }} />
+        {/* This one puts the name of the report in place of the title. */}
+        <Stack.Screen name="pay-report" options={{ ...sectionRootOptions, title: 'Reports about pay' }} />
+        {/* "Components" in a company without the new payroll: the page puts it there. */}
+        <Stack.Screen name="pay-parts" options={{ ...sectionRootOptions, title: 'Pay parts' }} />
+        <Stack.Screen name="pay-setup" options={{ ...sectionRootOptions, title: 'Pay setup' }} />
+        <Stack.Screen name="pay-opening" options={{ ...sectionRootOptions, title: 'Opening totals' }} />
+        <Stack.Screen name="pay-opening-import" options={{ ...sectionRootOptions, title: 'Import opening totals' }} />
 
         {/* Month close and the privacy notice. */}
         <Stack.Screen name="month-close" options={{ ...sectionRootOptions, title: 'Month close' }} />

@@ -132,6 +132,31 @@ of them needs is there already:
 | Words of pay | `salary-text` (PF, ESI, what a line pays), `pay-part-text` (kinds of parts), `payslip-text`, `change-words`, `inOwnersRunText` for those whose pay only the Owner sees |
 | Payslips of a person, and their files | `useEmployeePayslips`, `usePayslipFiles` (`hooks/use-hr-payslips`) and `HrEmailPayslipSheet` |
 
+Registers and dues, and the reports about pay:
+
+| For | Use |
+|---|---|
+| What the company owes to the state | `useHrDues(isInFront)` and `readDue(id)` (`hooks/use-hr-pay-dues`), the words in `lib/hr/due-text`, and what is typed and sent in `lib/hr/due-form`. The server has the dues only all together, so a page about one finds it in the list |
+| A window that goes by what the page has loaded and has no version | `useReadSinceOpen(query)` (`hooks/use-hr-pay-dues`): it reads again when the window opens, and the button waits for `isFresh` |
+| A payment that must not be entered twice | `paymentToSend` and `enteredSince` (`lib/hr/due-form`). While an answer is missing, whatever is typed keeps its key, so that the server takes only one of the two. The page keeps the last one, not the window |
+| A file of payroll from a window | `useHrPayFile().shareFile` (`hooks/use-hr-pay-file`): it answers why there is none, so that the window stays open and says it. The server writes a file down before it sends it, so the words in `lib/hr/pay-file-text` tell apart what was not made, what may have been and what was made and not shared. `HrPayFileSheet` is the whole window for a list or a report as Excel or CSV |
+| What is wrong with a file for the portal | `HrFindings`. A line about a person opens the staff record: the PF number stands there, and not with the documents as on the website |
+| A report about pay | `HrPayReportList` with a line in `PAY_REPORTS` (`lib/hr/pay-report-text`). `app/(app)/hr/reports` has the chips that lead to them |
+
+Pay setup, the pay parts and the opening totals:
+
+| For | Use |
+|---|---|
+| Anything on Pay setup | One `useHrSender(PAY_SETUP_CHANGES)` of the page with the name `'setup'`: the setup, its places, shops and accounts have one version, so every button that opens a window waits for `sender.busy`. What the page reads stands in `hooks/use-hr-pay-setup` |
+| Points that are still open, such as in a refusal | `HrOpenPoints`: a link of the server opens its page, `onHere` leads to a part of the same page (`placeOf`, `lib/hr/pay-setup-form`), and in a window `onLeave` closes it first. `HrPayScroll` takes a `scroller` for that |
+| A setting of payroll | `lib/hr/pay-settings`. Two kinds of `SettingForm` came with it: `MONTH` counts from the salary of a month, and `TODAY` always from today. `<HrSettingCards mayChange={…} />` where another right than that to the staff decides |
+| The parts that pay can have | `lib/hr/part-form` and `HrPartSheets`. They have no version: `isOtherPart` says when one was changed since the window opened |
+| Opening totals | `lib/hr/totals-form`, `useOpeningTotals` (`hooks/use-hr-pay-opening`) and `HrTotalsSheet`. Without `tellsAll` no page says that everybody has them, and without `tellsCovers` none that nothing is missing |
+| The bank from which salaries are paid | `HrBankConnection`: only for the Owner, and nothing where the server does not have it. The number of the account is only typed, never shown. It has no version: `isOtherConnection` says when it was changed since the window opened |
+
+- "Nothing is due yet" is said to the Owner alone. Nobody else hears of what only the Owner's own run brings.
+- `pay-dues` also takes `state` in its address, for its own filter.
+
 The pages, with the file in `app/(app)/hr` and the helper for a link (`lib/hr/hr-pages`, and `runPath` in `payroll-format`):
 
 | Part | File | Asked for | Link |

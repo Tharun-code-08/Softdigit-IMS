@@ -38,7 +38,7 @@ const PAY_ANSWERS = [
   hrKeys.payslipsOf('e1'), hrKeys.payAccounts('e1'), hrKeys.accountsOfPerson('e1'), hrKeys.payCovers({}), hrKeys.payCovers({ month: '2027-01', onlyOpen: true }), hrKeys.payChanges, hrKeys.payChangesCount,
   hrKeys.payAdvances('open'), hrKeys.payAdvances('all'), hrKeys.payAdvanceLimits('e1', '2027-01-04'), hrKeys.payDues, hrKeys.payDueCheck('PF-2027-01', { what: 'MONTH', ownerOnly: false }), hrKeys.payDueCorrections('PF-2027-01'),
   hrKeys.payReport('salary-register', { from: '2026-12', to: '2026-12' }), hrKeys.payReport('cost-by-shop', { from: '2026-12', to: '2026-12', shopId: 's1' }), hrKeys.payParts, hrKeys.payPlaces, hrKeys.payBookAccounts, hrKeys.payMoneyAccounts,
-  hrKeys.payOpening({}), hrKeys.payOpening({ month: '2027-01', onlyMissing: true }),
+  hrKeys.payOpening({}), hrKeys.payOpening({ month: '2027-01', onlyMissing: true }), hrKeys.payBank,
 ];
 const HR_ANSWERS: ReadonlyArray<readonly unknown[]> = [...OTHER_ANSWERS, ...PAY_ANSWERS];
 const kept = (keys: ReadonlyArray<readonly unknown[]>) => keys.filter((queryKey) => queryClient.getQueryData(queryKey) !== undefined);

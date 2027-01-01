@@ -25,10 +25,11 @@ type Asking = { setting: HrSetting; /** The coming change to take back. Left out
 
 /**
  * Settings of HR, each with its value, since when, what is coming and what was before, and the window that changes it. `keys`:
- * those of this page. One that the company does not have is left out. Used inside the scrolling of a page. The website's
+ * those of this page. One that the company does not have is left out. `mayChange`: whoever may change these at all, such as
+ * those of payroll; left out: whoever may change the staff. Used inside the scrolling of a page. The website's
  * settings/CompanyPage and SettingCard.
  */
-export function HrSettingCards({ keys }: { keys: readonly HrSettingKey[] }) {
+export function HrSettingCards({ keys, mayChange }: { keys: readonly HrSettingKey[]; mayChange?: boolean }) {
   const settings = useHrSettings();
   const sender = useHrSender(SETTING_CHANGES);
   const { changePeople } = useHrRights();
@@ -43,7 +44,7 @@ export function HrSettingCards({ keys }: { keys: readonly HrSettingKey[] }) {
     <View style={styles.cards}>
       {readOnly && shown.length > 0 ? <HrLocked>Your workspace is read-only, so the settings cannot be changed.</HrLocked> : null}
       {shown.map((setting) => (
-        <SettingCard key={setting.key} setting={setting} mayChange={!readOnly && mayChangeSetting(setting, { changePeople, isOwner })} busy={sender.isBusy(setting.key)} onAsk={(line) => setAsking({ setting, line })} />
+        <SettingCard key={setting.key} setting={setting} mayChange={!readOnly && mayChangeSetting(setting, { changePeople: mayChange ?? changePeople, isOwner })} busy={sender.isBusy(setting.key)} onAsk={(line) => setAsking({ setting, line })} />
       ))}
       {asking?.line ? <TakeBackSheet setting={asking.setting} line={asking.line} sender={sender} onClose={close} /> : null}
       {asking && !asking.line ? <HrSettingSheet setting={asking.setting} sender={sender} onClose={close} /> : null}

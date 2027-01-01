@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { HrContactSheet } from '@/components/hr/HrContactSheet';
 import { HrChoiceField, HrDateField, HrReasonField, HrTextField } from '@/components/hr/HrFields';
 import { HrFormSheet } from '@/components/hr/HrForm';
+import { HrMonthChoice } from '@/components/hr/HrPayFields';
 import { HrSheetText } from '@/components/hr/HrSheet';
 import { SelectField } from '@/components/SelectField';
 import { showToast } from '@/components/Toast';
@@ -9,6 +10,7 @@ import type { HrSender } from '@/hooks/use-hr-answers';
 import { useHrForm } from '@/hooks/use-hr-form';
 import { companyToday } from '@/lib/hr/clock';
 import { lastOpenDay as oneYearAfter } from '@/lib/hr/job-text';
+import { firstMonths } from '@/lib/hr/pay-setup-text';
 import { STILL_SENDING } from '@/lib/hr/save-problem';
 import { SETTING_FORMS, settingChange, settingStart, setSettingRequest, valueField, type SettingForm, type SettingValues } from '@/lib/hr/setting-forms';
 import { SETTINGS } from '@/lib/hr/settings-text';
@@ -32,11 +34,12 @@ function Window({ setting: openedWith, asks, sender, onClose }: Props & { asks: 
     start: settingStart(asks, setting.now, today),
     isTakenOnce: true,
     // What always starts today has no field for the day.
-    fields: asks.kind === 'LIST' ? [field, 'reason'] : [field, 'from', 'reason'],
+    fields: asks.kind === 'LIST' || asks.kind === 'TODAY' ? [field, 'reason'] : [field, 'from', 'reason'],
     names: { value: field },
   });
   const { values, problem } = form;
   const { title } = SETTINGS[setting.key];
+  const note = asks.kind === 'MONTH' ? asks.note?.(values.chosen) : asks.kind === 'TODAY' ? asks.note(values.chosen, String(setting.now.value ?? '')) : null;
 
   async function save() {
     const { change, wrong } = settingChange(asks, setting.now, values, today);
@@ -51,7 +54,7 @@ function Window({ setting: openedWith, asks, sender, onClose }: Props & { asks: 
 
   return (
     <HrFormSheet title={title} subtitle={`Now: ${setting.now.text}`} form={form} label="Save" onSave={() => void save()} onClose={onClose}>
-      {asks.kind === 'CHOICES' ? <HrChoiceField label={asks.label} choices={asks.choices} {...form.field('chosen')} /> : null}
+      {asks.kind === 'CHOICES' || asks.kind === 'TODAY' || (asks.kind === 'MONTH' && !asks.isList) ? <HrChoiceField label={asks.label} choices={asks.choices} {...form.field('chosen')} /> : null}
       {asks.kind === 'LIST' ? (
         <>
           <SelectField label={asks.label} placeholder="Choose one" options={asks.options(today)} {...form.field('chosen')} />
@@ -70,7 +73,10 @@ function Window({ setting: openedWith, asks, sender, onClose }: Props & { asks: 
           error={index === asks.fields.length - 1 ? problem.fields.numbers : undefined}
         />
       )) : null}
-      {asks.kind === 'LIST' ? null : <HrDateField label="From" hint={asks.fromHint} min={today} max={oneYearAfter(today)} {...form.field('from')} />}
+      {asks.kind === 'MONTH' && asks.isList ? <SelectField label={asks.label} placeholder="Choose a day" options={asks.choices.map(({ value, title: label }) => ({ value, label }))} hint={asks.hint} {...form.field('chosen')} /> : null}
+      {asks.kind === 'MONTH' ? <HrMonthChoice label="From the salary of" value={values.from.slice(0, 7)} months={firstMonths(today)} onChange={(month) => form.set({ from: `${month}-01` })} error={problem.fields.from} /> : null}
+      {note ? <HrSheetText tone="info">{note}</HrSheetText> : null}
+      {asks.kind === 'CHOICES' || asks.kind === 'NUMBERS' ? <HrDateField label="From" hint={asks.fromHint} min={today} max={oneYearAfter(today)} {...form.field('from')} /> : null}
       <HrReasonField hint="It stands in the change history." {...form.field('reason')} />
     </HrFormSheet>
   );

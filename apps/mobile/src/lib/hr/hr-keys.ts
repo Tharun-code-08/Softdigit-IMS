@@ -147,6 +147,8 @@ export const hrKeys = {
   payPlaces: [...PAYROLL, 'places'] as const,
   payBookAccounts: [...PAYROLL, 'book-accounts'] as const,
   payMoneyAccounts: [...PAYROLL, 'money-accounts'] as const,
+  /** The bank from which salaries are paid. For the Owner alone. */
+  payBank: [...PAYROLL, 'bank-connection'] as const,
   payOpening: ({ month = '', onlyMissing = false }: { month?: string; onlyMissing?: boolean }) => [...PAYROLL, 'opening', month, onlyMissing] as const,
 };
 
