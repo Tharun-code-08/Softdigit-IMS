@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { MembershipStatus, RoleName } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TenantContext } from '../tenant/tenant-context';
@@ -6,6 +6,7 @@ import type { RequestUser } from '../types/request-user';
 import { MOBILE_APP_CLIENT } from './app-session';
 import { HrOffice, hrRefusal } from './hr-office.service';
 import { resolveRequestUser } from './membership-resolver';
+import { hasRealEmail } from './no-email';
 import { isOwnSignIn, LOGIN_PROOF, loginProblem, type LoginProblem } from './pay-logins';
 import { holdsPermission, OWNER_GRANTED_PERMISSIONS } from './permission-catalog';
 
@@ -30,7 +31,7 @@ const REFUSALS = {
   OWN_PASSWORD_REQUIRED: ['HR_NEEDS_OWN_PASSWORD', 'You can see salaries, so first show that this login is yours alone: sign out, choose a new password with "Forgot password", and sign in with it.'],
   NEW_TWO_STEP_REQUIRED: ['HR_NEEDS_NEW_TWO_STEP', 'Set up two-step verification again: sign in with your email and password, turn it off and on in your account settings, then sign in once more.'],
   SIGN_IN_AGAIN: ['HR_SIGN_IN_AGAIN', 'Sign in once more to open HR.'],
-  OTHER_SIGN_IN_REQUIRED: ['HR_NEEDS_OTHER_SIGN_IN', 'To open HR, sign in with your email and password or with Google, or use your authenticator app for the second step.'],
+  OTHER_SIGN_IN_REQUIRED: ['HR_NEEDS_OTHER_SIGN_IN', 'To open HR, sign in with your email and password or with Google, or use your authenticator app for the second step. No password yet? Use "Forgot password".'],
 } as const;
 
 export function hrDoorRefusal(state: Exclude<HrDoorState, 'OPEN'>) {
@@ -51,7 +52,7 @@ export function assertHrCode(user: Pick<RequestUser, 'hrCodeNeeded'>): void {
  *
  * The phone app of the business passes the same door, and its sign-in must also say what its two-step check was passed
  * with: a phone stays signed in for months. The HR app has no HR pages. A mobile number and a code to the same number
- * prove one thing, so that sign-in does not open HR, and does not set up another way to sign in (mayAddWayIn).
+ * prove one thing, so that sign-in does not open HR, does not set up another way to sign in, and makes no logins (assertMayAddWayIn).
  */
 @Injectable()
 export class HrDoor {
@@ -119,11 +120,28 @@ export class HrDoor {
     });
   }
 
-  /** Whether this sign-in may add another way to prove who the person is, such as an authenticator app, backup codes or Google. */
-  async mayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<boolean> {
-    if (!user.sessionId) return true;
-    const session = await TenantContext.runWithSystemAccess(() => this.prisma.session.findFirst({ where: { id: user.sessionId, userId: user.id }, select: { secondStep: true } }));
-    return session?.secondStep !== 'same_phone' || !(await this.isNeededBy(user.id));
+  /**
+   * Before a sign-in adds or changes a way to sign in, of the person or of somebody else: an authenticator app, backup
+   * codes, Google, a password, an email address, a login or its role. Whoever has no email has no other way to sign in,
+   * and does not reach HR without one. A phone signed in before sign-ins kept their second step signs in once more.
+   */
+  async assertMayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<void> {
+    if (!user.sessionId) return;
+    const session = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.session.findFirst({
+        where: { id: user.sessionId, userId: user.id },
+        select: { createdAt: true, client: true, secondStep: true, user: { select: { email: true, mfaEnabled: true, mfaEnrolledAt: true } } },
+      }),
+    );
+    if (!session || !hasRealEmail(session.user.email)) return;
+    const { mfaEnabled, mfaEnrolledAt } = session.user;
+    const keptNone = session.client !== null && session.secondStep === null && mfaEnabled && !(mfaEnrolledAt && session.createdAt < mfaEnrolledAt);
+    if (keptNone) throw new ForbiddenException({ code: 'SIGN_IN_AGAIN', message: 'For this, sign out and sign in once more.' });
+    if (session.secondStep !== 'same_phone') return;
+    throw new ForbiddenException({
+      code: 'SIGN_IN_OTHER_WAY',
+      message: 'You signed in with your mobile number. For this, sign in with your email and password or with Google first. No password yet? Use "Forgot password".',
+    });
   }
 
   /** A code was typed now: steps that need a fresh one go through. */
