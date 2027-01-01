@@ -26,7 +26,7 @@ import { computeOrderGstTotals, computeSalesLineGst, productGstRateToLinePercent
 import { isServiceLinePlaceholder } from '@/lib/po-service-line';
 import { paymentMethodLabel } from '@/components/payments/PaymentMethodField';
 import { STANDARD_POS_METHODS, usePosProfiles } from '@/hooks/use-pos-profiles';
-import { hasPermission } from '@/lib/permissions';
+import { hasAnyPermission, hasPermission } from '@/lib/permissions';
 import { printReceipt, type Receipt } from '@/lib/pos-receipt';
 import { ShiftPanel } from '@/components/pos/ShiftPanel';
 import { useOpenShifts } from '@/hooks/use-pos-shifts';
@@ -117,7 +117,9 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
   const listed = products.data?.items?.filter((product) => !isServiceLinePlaceholder(product)) ?? [];
   const totalListed = products.data?.meta?.total ?? listed.length;
   const [gridFor, setGridFor] = useState<Product | null>(null);
-  const customers = useCustomers('', { fetchAll: true });
+  // Somebody who sells with pos:sell alone bills walk-in guests: customers and past bills stay closed to them.
+  const seesSales = hasPermission(user, 'shop:read');
+  const customers = useCustomers('', { fetchAll: true, enabled: seesSales });
   // The shop's walk-in customer record is the "Walk-in customer" choice, not listed again by name.
   const namedCustomers = customers.data.filter((customer) => !isWalkInCustomer(customer));
 
@@ -153,9 +155,9 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
     if (id === appliedProfile) return;
     setAppliedProfile(id);
     // A till whose default customer is the walk-in customer starts on "Walk-in customer".
-    setCustomerId(profile?.defaultCustomerId && !isWalkInCustomer(profile.defaultCustomer) ? profile.defaultCustomerId : WALK_IN_OPTION);
+    setCustomerId(seesSales && profile?.defaultCustomerId && !isWalkInCustomer(profile.defaultCustomer) ? profile.defaultCustomerId : WALK_IN_OPTION);
     setPaymentMethod(methods[0]);
-  }, [profile, appliedProfile, methods]);
+  }, [profile, appliedProfile, methods, seesSales]);
   const pickProfile = (id: string) => {
     setProfileId(id);
     try {
@@ -411,7 +413,7 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
       const invoice = body?.invoice;
       const seller = body?.seller ?? null;
       // Apps plan S14: the toast opens the invoice the sale issued.
-      toast.success(`Sale completed${invoice?.invoiceNumber ? ` · ${invoice.invoiceNumber}` : ''}`, invoice?.id ? { action: { label: 'View invoice', onClick: () => navigate(`/invoices/${invoice.id}`) } } : undefined);
+      toast.success(`Sale completed${invoice?.invoiceNumber ? ` · ${invoice.invoiceNumber}` : ''}`, invoice?.id && seesSales ? { action: { label: 'View invoice', onClick: () => navigate(`/invoices/${invoice.id}`) } } : undefined);
       // B4a: the receipt, as sold (printed in the till's format), laid out as a tax invoice.
       const buyer = walkIn ? null : customers.data.find((c) => c.id === customerId) ?? null;
       setLastReceipt({
@@ -570,9 +572,9 @@ export function PosPage({ catalogue }: { catalogue?: 'menu' | 'products' } = {})
         {lastReceipt && !cart.length ? <Button variant="outline" className="w-full" onClick={() => { if (!printReceipt(lastReceipt)) toast.error('Allow pop-ups to print the receipt'); }}>Print receipt {lastReceipt.invoiceNumber}</Button> : null}
       </CardContent></Card>;
   return <AppLayout active="Point of sale"><div className={guestHouse ? 'space-y-4 pb-24 sm:space-y-6 sm:pb-0' : 'space-y-6'}>
-    <PageHeader title="Point of sale" description={guestHouse ? 'Tap menu items to bill them, then take payment.' : 'Scan or search products, take payment, and issue a GST invoice.'}>{hasPermission(user, 'report:view') ? <Button variant="outline" size={headerButtonSize} asChild><Link to="/pos/day-summary">Day summary</Link></Button> : null}{hasPermission(user, 'shop:write') ? <Button variant="outline" size={headerButtonSize} asChild><Link to="/pos/profiles">Till profiles</Link></Button> : null}<Button variant="outline" size={headerButtonSize} onClick={() => navigate('/invoices')}>{guestHouse ? 'Invoices' : 'View invoices'}</Button></PageHeader>
+    <PageHeader title="Point of sale" description={guestHouse ? 'Tap menu items to bill them, then take payment.' : 'Scan or search products, take payment, and issue a GST invoice.'}>{hasPermission(user, 'report:view') ? <Button variant="outline" size={headerButtonSize} asChild><Link to="/pos/day-summary">Day summary</Link></Button> : null}{hasPermission(user, 'shop:write') ? <Button variant="outline" size={headerButtonSize} asChild><Link to="/pos/profiles">Till profiles</Link></Button> : null}{seesSales ? <Button variant="outline" size={headerButtonSize} onClick={() => navigate('/invoices')}>{guestHouse ? 'Invoices' : 'View invoices'}</Button> : null}</PageHeader>
     {profiles.length > 1 ? <div className="flex flex-wrap items-center gap-2" data-testid="pos-profile-picker"><Label htmlFor="pos-profile">Till</Label><select id="pos-profile" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={profile?.id ?? ''} onChange={(event) => pickProfile(event.target.value)}>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>{profile?.priceList ? <span className="text-xs text-muted-foreground">Prices from {profile.priceList.name}</span> : null}</div> : profile ? <p className="text-sm text-muted-foreground" data-testid="pos-profile-picker">Till: {profile.name}{profile.priceList ? ` · prices from ${profile.priceList.name}` : ''}</p> : null}
-    <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasPermission(user, 'shop:write')} />
+    <ShiftPanel shopId={shopId || undefined} profile={profile} shift={shift} canEdit={hasAnyPermission(user, 'shop:write', 'pos:sell')} />
     <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
       {mode === 'menu' ? <Card><CardHeader className="space-y-3 p-4 sm:p-6"><CardTitle>Menu</CardTitle><Input aria-label="Search the menu" type="search" placeholder="Search the menu" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus={!phoneScreen()} /></CardHeader><CardContent className="p-4 pt-0 sm:p-6 sm:pt-0"><CanteenMenu companyId={user?.companyId ?? user?.id ?? 'local'} shopId={user?.shopId} canEdit={hasPermission(user, 'shop:write')} search={search} onPick={addMenuItem} counts={menuCounts} /></CardContent></Card> : mode === 'products' ? <Card><CardHeader><CardTitle>Products</CardTitle><Input aria-label="Search by product or barcode" placeholder="Search by product or barcode" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus /></CardHeader><CardContent>{isPhone ? <ul className="-mx-2 divide-y divide-dashed" data-testid="pos-phone-menu">{listed.map((product) => renderPhoneItem(product))}</ul> : null}<div className={isPhone ? 'hidden' : 'grid gap-3 sm:grid-cols-2 xl:grid-cols-3'}>{isPhone ? null : listed.map((product) => <button key={product.id} type="button" className="rounded-lg border p-3 text-left transition hover:border-primary hover:bg-accent" onClick={() => (product.isTemplate ? setGridFor(product) : add(product))}><p className="font-medium">{product.description}</p><p className="text-xs text-muted-foreground"><span className="whitespace-nowrap">{product.productCode}</span> · GST {product.gstRate ?? 0}%</p><p className="mt-2 font-semibold tabular-nums">{money(product.sellingPrice)}{product.isTemplate ? <span className="ml-2 text-xs font-normal text-primary">Pick a variant</span> : null}</p>{productStock(product, 'pos-stock-left')}{product.reservedStock ? <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="pos-reserved">{product.availableStock ?? 0} free · {product.reservedStock} reserved for orders</p> : null}</button>)}</div>{listed.length > 0 && <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" data-testid="pos-product-count"><span>{listed.length} of {totalListed} products in stock</span>{totalListed > listed.length && shown < POS_MAX_SHOWN ? <Button type="button" variant="outline" size="sm" disabled={products.isFetching} onClick={() => setShown((n) => Math.min(POS_MAX_SHOWN, n + POS_PAGE_SIZE))}>{products.isFetching ? 'Loading…' : 'Show more'}</Button> : totalListed > listed.length ? <span>Search to find the rest</span> : null}</div>}{products.isLoading && <p className="py-8 text-center text-sm text-muted-foreground">Loading products…</p>}{!products.isLoading && !listed.length && <div className="space-y-3 py-8 text-center"><p className="text-sm text-muted-foreground">{search.trim() ? 'No product in stock matches.' : 'No products in stock.'}</p>{search.trim() ? <Button type="button" variant="outline" size="sm" onClick={() => { addService(search.trim()); setSearch(''); }}><Plus className="mr-1 h-3.5 w-3.5" />Add “{search.trim()}” as a service</Button> : null}</div>}</CardContent></Card> : null}
       {isPhone ? (cartOpen ? createPortal(<div className="fixed inset-0 z-[60] flex flex-col bg-muted/40 dark:bg-background" role="dialog" aria-modal="true" aria-label="Your cart" data-testid="pos-cart-sheet">

@@ -21,6 +21,11 @@ const REACH: Record<string, string[]> = {
   LandedCostController: ['create', 'get', 'list', 'post', 'remove', 'update'],
   MaterialRequestsController: ['approvers', 'cancel', 'create', 'get', 'list', 'makePurchaseOrder', 'makeTransfer', 'submit', 'update'],
   OnboardingController: ['checks', 'config', 'preview', 'previewTemplate', 'status', 'templates'],
+  PosController: ['completeSale', 'previewSale'],
+  PosMenuController: ['get'],
+  PosProfilesController: ['list'],
+  // Without any total: pos-shifts.service.ts leaves them out.
+  PosShiftsController: ['close', 'detail', 'list', 'open'],
   PriceUpdatesController: ['list'],
   PricingController: ['listItems', 'listPriceLists', 'listRules', 'resolve'],
   ProductAttributesController: ['list'],
@@ -78,7 +83,7 @@ function reached(permissions: string[]): Record<string, string[]> {
 }
 
 describe('what a guest house supervisor can open', () => {
-  it('is stock and buying, and nothing of sales', () => {
+  it('is stock, buying and the till, and no sales figure or past bill', () => {
     expect(reached(supervisor())).toEqual(REACH);
   });
 

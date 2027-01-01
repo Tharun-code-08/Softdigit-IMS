@@ -78,4 +78,16 @@ describe('ShiftPanel', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Close shift' }));
     expect(close).toHaveBeenLastCalledWith({ id: 'sh1', actualCash: 736 }, expect.anything());
   });
+
+  it('closes a shift without a word about its totals when the server leaves them out', () => {
+    const { salesCount: _c, salesTotal: _t, paymentTotals: _p, cashSales: _s, expectedCash: _e, variance: _v, varianceReason: _r, ...hidden } = shift;
+    render(<ShiftPanel shopId="s-1" profile={till} shift={hidden} canEdit />);
+    const panel = screen.getByTestId('pos-shift');
+    expect(panel).not.toHaveTextContent(/sales|Cash expected|NaN/);
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close shift' }));
+    fireEvent.change(screen.getByLabelText('Counted cash'), { target: { value: '700' } });
+    expect(panel).not.toHaveTextContent(/over|short|expected/);
+    fireEvent.submit(screen.getByRole('form', { name: 'Close shift' }));
+    expect(close).toHaveBeenCalledWith({ id: 'sh1', actualCash: 700 }, expect.anything());
+  });
 });

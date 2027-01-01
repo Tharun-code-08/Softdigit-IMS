@@ -28,7 +28,8 @@ export function linkState(link: AppLink, user: AuthUser | null | undefined, conf
   if (link.template && config?.businessTemplate !== link.template) return 'hide';
   let state: LinkState = 'show';
   const mod = link.module && config ? config.modules[link.module] : undefined;
-  if (mod && !mod.usable) {
+  const opensAlone = mod?.blockedBy === 'permission' && !!link.orPermission && hasPermission(user, link.orPermission);
+  if (mod && !mod.usable && !opensAlone) {
     if (mod.blockedBy !== 'plan') return 'hide';
     state = 'locked';
   }

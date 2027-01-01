@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { AuditAction, PosShiftStatus, Prisma, StoreClosingStatus } from '@prisma/client';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { asMoney, roundMoney } from '../../common/utils/money';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
@@ -23,6 +24,22 @@ const DAY_OPEN: StoreClosingStatus[] = [StoreClosingStatus.DRAFT, StoreClosingSt
 const SHIFT_INCLUDE = { posProfile: { select: { id: true, name: true } } } satisfies Prisma.PosShiftInclude;
 type ShiftRow = Prisma.PosShiftGetPayload<{ include: typeof SHIFT_INCLUDE }>;
 type Db = Prisma.TransactionClient | PrismaService;
+
+/** What says how much a shift sold. */
+const FIGURES = ['salesCount', 'salesTotal', 'paymentTotals', 'cashSales', 'cashRefunds', 'expectedCash', 'variance', 'varianceReason'] as const;
+/** Why a count differs, when the person who counted is not told that it does. */
+const BLIND_COUNT = 'Counted without seeing the expected cash';
+
+/** Whoever sells with pos:sell alone (a guest house supervisor) is not shown what the till took. */
+const seesFigures = (user: RequestUser, shopId: string) => holdsPermission(user.shopPermissions?.[shopId] ?? user.permissions ?? [], 'shop:read');
+
+/** The shift as this person may see it. */
+function shownTo<T extends { shopId: string }>(user: RequestUser, shift: T): T {
+  if (seesFigures(user, shift.shopId)) return shift;
+  const shown: Record<string, unknown> = { ...shift };
+  for (const figure of FIGURES) delete shown[figure];
+  return shown as T;
+}
 
 function day(value: string) {
   const date = new Date(value);
@@ -50,20 +67,25 @@ export class PosShiftsService {
     const shopId = query.shopId || user.shopId;
     if (!shopId) throw new BadRequestException('shopId is required');
     await verifyShopInTenant(this.prisma, user, shopId);
-    const status = query.status ? (query.status.toUpperCase() as PosShiftStatus) : undefined;
-    if (status && !Object.values(PosShiftStatus).includes(status)) throw new BadRequestException('status must be OPEN or CLOSED');
+    const asked = query.status ? (query.status.toUpperCase() as PosShiftStatus) : undefined;
+    if (asked && !Object.values(PosShiftStatus).includes(asked)) throw new BadRequestException('status must be OPEN or CLOSED');
+    // The counted cash of a closed shift says what it took.
+    const hidesFigures = !seesFigures(user, shopId);
+    if (hidesFigures && asked === PosShiftStatus.CLOSED) return [];
+    const status = hidesFigures ? PosShiftStatus.OPEN : asked;
     const shifts = await this.prisma.posShift.findMany({
       where: { companyId, shopId, ...(status ? { status } : {}), ...(query.date ? { businessDate: day(query.date) } : {}) },
       include: SHIFT_INCLUDE,
       orderBy: { openedAt: 'desc' },
       take: 100,
     });
-    return this.present(shifts);
+    return (await this.present(shifts)).map((shift) => shownTo(user, shift));
   }
 
   async detail(user: RequestUser, id: string) {
     const [shift] = await this.present([await this.get(user, id)]);
-    return shift;
+    if (shift.status === PosShiftStatus.CLOSED && !seesFigures(user, shift.shopId)) throw new NotFoundException('Shift not found');
+    return shownTo(user, shift);
   }
 
   async open(user: RequestUser, dto: OpenPosShiftDto) {
@@ -89,7 +111,7 @@ export class PosShiftsService {
       throw error;
     }
     await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'POS_SHIFT', entityId: shift.id, newValues: { shopId, till: profile?.name ?? null, openingCash: openingCash.toString() } });
-    return (await this.present([shift]))[0];
+    return shownTo(user, (await this.present([shift]))[0]);
   }
 
   async close(user: RequestUser, id: string, dto: ClosePosShiftDto) {
@@ -103,8 +125,10 @@ export class PosShiftsService {
       const totals = await this.totals(tx, shift);
       const actualCash = roundMoney(asMoney(dto.actualCash));
       const variance = roundMoney(actualCash.sub(totals.expectedCash));
-      const varianceReason = dto.varianceReason?.trim() || null;
-      if (!variance.eq(0) && !varianceReason) {
+      const differs = !variance.eq(0);
+      // Asking for a reason would tell them that, and by how much, the count differs.
+      const varianceReason = dto.varianceReason?.trim() || (differs && !seesFigures(user, shift.shopId) ? BLIND_COUNT : null);
+      if (differs && !varianceReason) {
         throw new BadRequestException(`The counted cash is ${variance.gt(0) ? 'over' : 'short'} by ${variance.abs().toFixed(2)}; give a reason`);
       }
       return tx.posShift.update({
@@ -120,7 +144,7 @@ export class PosShiftsService {
       oldValues: { status: PosShiftStatus.OPEN },
       newValues: { status: PosShiftStatus.CLOSED, expectedCash: closed.expectedCash.toString(), actualCash: closed.actualCash?.toString() ?? null, variance: closed.variance.toString() },
     });
-    return (await this.present([closed]))[0];
+    return shownTo(user, (await this.present([closed]))[0]);
   }
 
   /** The till's open shift, for a sale (inside the sale's transaction). */

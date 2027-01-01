@@ -251,3 +251,16 @@ describe('pages of one business template', () => {
     expect(paths(visibleApps(owner, null), 'inventory')).not.toContain('/price-updates');
   });
 });
+
+describe('a page that opens without its module', () => {
+  const pos = APP_MANIFEST.flatMap((app) => app.sections.flatMap((section) => section.links)).find((link) => link.id === 'pos')!;
+  const invoices = (blockedBy: string) => ({ modules: { invoices: { usable: false, blockedBy } } }) as never;
+  const seller = { role: 'SUPERVISOR', permissions: ['pos:sell'] } as never;
+
+  it('shows the till to somebody who may only sell, unless the company or the plan leaves it out', () => {
+    expect(linkState(pos, seller, invoices('permission'))).toBe('show');
+    expect(linkState(pos, { role: 'SUPERVISOR', permissions: [] } as never, invoices('permission'))).toBe('hide');
+    expect(linkState(pos, seller, invoices('config'))).toBe('hide');
+    expect(linkState(pos, seller, invoices('plan'))).toBe('locked');
+  });
+});

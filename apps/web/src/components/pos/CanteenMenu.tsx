@@ -58,6 +58,11 @@ function BranchMenu({ companyId, shopId, canEdit, search, onPick, counts }: Cant
     change.mutate((menu) => menu.map((i) => (i.id === item.id ? { ...i, price } : i)));
   };
 
+  // These would be this computer's own prices, which nobody has confirmed for the branch.
+  if (!canEdit && !shared) {
+    return <p className="text-sm text-muted-foreground" role="status" data-testid="pos-menu-not-shared">This branch has no shared menu yet. Ask the Owner to open the till and press “Share this menu”.</p>;
+  }
+
   const term = search.trim().toLowerCase();
   const shown = term ? items.filter((item) => `${item.name} ${item.portion}`.toLowerCase().includes(term)) : items;
 

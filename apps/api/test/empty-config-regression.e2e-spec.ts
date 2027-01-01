@@ -330,6 +330,8 @@ const ITEMS_ADDED_SINCE_BASELINE: { field: string; items: readonly unknown[] }[]
       'attendance:private',
       // Stock work apart from sales (the guest house Supervisor role).
       'store:read', 'stock:read', 'stock_count:write', 'material_request:read', 'material_request:write',
+      // Selling at the till without its totals.
+      'pos:sell',
     ],
   },
 ];

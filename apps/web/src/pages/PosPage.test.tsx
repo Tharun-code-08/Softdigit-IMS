@@ -54,7 +54,7 @@ vi.mock('@/hooks/use-business-template', () => ({
 vi.mock('@/hooks/use-customers', () => ({ useCustomers: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-suggested-prices', () => ({ useSuggestedPrices: () => ({ active: false, suggestions: new Map(), canOverride: true }) }));
 vi.mock('@/hooks/use-pos-profiles', () => ({ STANDARD_POS_METHODS: ['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'OTHER'], usePosProfiles: () => ({ data: profileState.profiles }) }));
-vi.mock('@/lib/permissions', () => ({ hasPermission: () => true }));
+vi.mock('@/lib/permissions', () => ({ hasPermission: () => true, hasAnyPermission: () => true }));
 const unitState: { units: unknown } = { units: undefined };
 vi.mock('@/hooks/use-units', () => ({ useProductUnits: (id: string | null) => ({ data: id ? unitState.units : undefined }) }));
 const shiftState: { shifts: unknown[] } = { shifts: [] };

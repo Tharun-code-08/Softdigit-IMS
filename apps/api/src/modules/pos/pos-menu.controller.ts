@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { RequiresPlanFeature } from '../billing/decorators/requires-plan-feature.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { SavePosMenuDto } from './dto/pos-menu.dto';
@@ -10,7 +11,7 @@ import { PosMenuService } from './pos-menu.service';
 
 const uuid = new ParseUUIDPipe();
 
-/** A branch's canteen menu. Whoever may sell at the till (shop:write) may change it, as on the till before. */
+/** A branch's canteen menu. shop:write changes it, as on the till before; pos:sell only sells from it. */
 @ApiTags('pos')
 @ApiBearerAuth()
 @RequiresModule('invoices')
@@ -20,7 +21,7 @@ const uuid = new ParseUUIDPipe();
 export class PosMenuController {
   constructor(private readonly menus: PosMenuService) {}
 
-  @RequirePermission('shop:read')
+  @RequireAnyPermission('shop:read', 'pos:sell')
   @Get(':shopId')
   @ApiOperation({ summary: "A branch's canteen menu; null when none was saved yet" })
   get(@CurrentUser() user: RequestUser, @Param('shopId', uuid) shopId: string) {

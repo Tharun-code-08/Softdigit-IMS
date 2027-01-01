@@ -187,8 +187,8 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
   {
     name: 'SUPERVISOR',
     title: 'Supervisor',
-    description: 'Guest house stock and buying, without sales',
-    accessTier: 'No sales',
+    description: 'Guest house stock, buying and the till, without sales totals',
+    accessTier: 'No sales totals',
     accessBadgeClass: 'bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30',
     icon: UserCog,
     iconClass: 'text-amber-700 bg-amber-50 border-amber-200 dark:text-amber-400 dark:bg-amber-500/10 dark:border-amber-500/30',
@@ -196,7 +196,7 @@ export const SYSTEM_ROLES: SystemRoleDefinition[] = [
       { label: 'Receive, issue & count stock', level: 'full' },
       { label: 'Purchase orders', level: 'partial' },
       { label: 'Sales figures & bills', level: 'none' },
-      { label: 'Point of sale', level: 'none' },
+      { label: 'Point of sale', level: 'partial' },
     ],
   },
   {
@@ -240,6 +240,7 @@ const noneForNew: Record<'PURCHASE_MANAGER' | 'SALES' | 'EMPLOYEE' | 'ACCOUNTANT
 
 /** What a guest house supervisor may do, by row; a row that is not here is 'none'. */
 const SUPERVISOR_LEVELS: Record<string, AccessLevel> = {
+  point_of_sale: 'partial',
   view_stock: 'full',
   receive_stock: 'full',
   dispatch_orders: 'partial',
@@ -247,6 +248,19 @@ const SUPERVISOR_LEVELS: Record<string, AccessLevel> = {
 };
 
 const MATRIX_ROWS: Array<Omit<MatrixRow, 'levels'> & { levels: Record<Exclude<SystemRoleName, 'SUPERVISOR'>, AccessLevel> }> = [
+  {
+    id: 'point_of_sale',
+    label: 'Point of sale',
+    levels: {
+      OWNER: 'full',
+      ADMIN: 'full',
+      INVENTORY_MANAGER: 'full',
+      ...noneForNew,
+      WAREHOUSE_STAFF: 'none',
+      VIEWER: 'none',
+      VENDOR: 'none',
+    },
+  },
   {
     id: 'sales_bills',
     label: 'Sales figures & bills',
@@ -529,6 +543,7 @@ export const PERMISSION_OPTIONS = [
   'stock_count:write',
   'material_request:read',
   'material_request:write',
+  'pos:sell',
   'contract:read',
   'contract:write',
   'stock_transfer:read',
@@ -606,6 +621,7 @@ export const PERMISSION_TITLES: Record<string, string> = {
   'stock_count:write': 'Start, count and send stock counts; somebody else approves (also held with shop:write)',
   'material_request:read': 'See material requests (also held with shop:read)',
   'material_request:write': 'Raise and send material requests (also held with shop:write)',
+  'pos:sell': 'Sell at the till, without its totals, past bills or menu prices to change (also held with shop:write)',
   'storage_location:read': 'See storage areas',
   'storage_location:write': 'Add and change storage areas',
   'product:read': 'See products and their prices',
