@@ -180,11 +180,11 @@ export type SetupQuestion = { key: string; label: string; needed: boolean; ask?:
 export type FieldType = 'text' | 'number' | 'date' | 'yes_no' | 'choice' | 'money' | 'phone' | 'email' | 'link' | 'calculated' | 'person' | 'product' | 'file';
 export type SetupField = { key: string; label: string; type: FieldType; choices: string[]; formula?: string; active: boolean };
 export type SetupRule = { shopIds: string[]; /** A rule from before it could ask for the source has none. */ sources?: string[]; cities: string[]; productGroups: string[]; userIds: string[] };
-export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'moreFields' | 'checks';
+export type SetupPart = 'statuses' | 'sources' | 'fields' | 'assignment' | 'questions' | 'scoring' | 'dashboardBoxes' | 'automations' | 'customerMoney' | 'cleanup' | 'moreFields' | 'checks' | 'pipelines' | 'lostReasons' | 'dealRules';
 export type MoreOf = 'deal' | 'person' | 'company';
 export type CheckOf = 'lead' | MoreOf;
 /** A rule for what may be saved. `value` is the limit; none for what only has to be filled in. */
-export type SetupCheck = { key: string; of: CheckOf; field: string; is: 'filled' | 'at_most' | 'at_least'; value: number | null; message: string; active: boolean } | 'pipelines' | 'lostReasons' | 'dealRules';
+export type SetupCheck = { key: string; of: CheckOf; field: string; is: 'filled' | 'at_most' | 'at_least'; value: number | null; message: string; active: boolean };
 /** What happens by itself (apps/api .../automations/automation.schema.ts). */
 export type TriggerType = 'lead_created' | 'lead_assigned' | 'status_changed' | 'message_received' | 'form_sent' | 'no_answer' | 'follow_up_late' | 'date_reached' | 'deal_stage' | 'quotation_sent' | 'quotation_accepted' | 'quotation_expired' | 'order_created';
 export type ConditionField = 'source' | 'status' | 'temperature' | 'city' | 'product_group' | 'budget' | 'owner' | 'label' | 'replied';
@@ -264,7 +264,7 @@ export type Deal = {
 export type DealItem = { id: string; productId: string | null; name: string; quantity: string; price: string | null; listPrice?: string | null; stock?: string | null };
 export type DealEvent = {
   id: string; type: 'CREATED' | 'STAGE' | 'CHANGED' | 'QUOTATION' | 'APPROVAL' | 'DELETED' | 'RESTORED' | 'DEALS_MERGED' | 'MERGED'; stageName: string; stageKind: StageKind; fromStageKey: string | null; chance: number;
-  data: { from?: string; back?: boolean; then?: string; fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null; from?: string };
+  data: { from?: string; back?: boolean; then?: string; fields?: string; owner?: string | null; state?: string; number?: string; total?: string; automatic?: boolean; order?: string; missing?: string; approved?: boolean; to?: string; approver?: string; reason?: string; why?: string; changes?: FieldChange[]; ownerFrom?: string | null; person?: string; role?: DealRole | null };
   actor: string | null; createdAt: string;
 };
 /** One action on many records: each is done by the rules of one, and a refused one says why. */
