@@ -21,7 +21,7 @@ export type EmployeeRow = PersonFound & { joiningDate: string | null };
 /** Only what the list shows: the server sends the phone number and more with each person. */
 export const readRow = (raw: unknown): EmployeeRow => ({ ...readPerson(raw), joiningDate: dayPart((raw as { joiningDate?: string | null }).joiningDate) || null });
 
-export const employeesParams = ({ search, status, department, shop, rows = 'active' }: EmployeesAsked) => ({ search, status, departmentId: department, shopId: shop, state: rows === 'all' ? undefined : rows });
+export const employeesParams = ({ search, status, department, shop, rows }: EmployeesAsked) => ({ search, status, departmentId: department, shopId: shop, state: rows === 'all' ? undefined : rows ?? 'active' });
 
 /** "On notice. Sales. Archived rows", or undefined while nothing is chosen. */
 export function askedText({ status, department, shop, rows }: EmployeesAsked, { departments = [], shops = [] }: { departments?: readonly { id: string; name: string }[]; shops?: readonly ShopRef[] }): string | undefined {
@@ -65,6 +65,6 @@ export const employeesFile = (rows: readonly EmployeeRow[]) => ({ name: 'employe
  * What the server writes down before there is a file. Of a search only that there was one, as what was typed can be a name.
  * It has no name for a shop here, so a shop counts as that too: nobody takes the file for the whole list.
  */
-export const employeesExported = ({ search, status, department, shop, rows = 'active' }: EmployeesAsked, people: number) => ({
-  path: '/employees/exported', body: { people, filters: { departmentId: department, status, state: rows, searched: Boolean(search || shop) } },
+export const employeesExported = ({ search, status, department, shop, rows }: EmployeesAsked, people: number) => ({
+  path: '/employees/exported', body: { people, filters: { departmentId: department, status, state: rows ?? 'active', searched: Boolean(search || shop) } },
 });
