@@ -31,6 +31,7 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   'finance-reports': { module: 'accounting', screenDecides: true },
   'goods-issues': { module: 'goods-issues' },
   'goods-receipts': { module: 'goods-receipts' },
+  hr: { module: 'employees', phoneSwitch: 'hr' },
   invoices: { module: 'invoices' },
   'journal-entries': { module: 'accounting' },
   'material-requests': { module: 'purchase-orders' },
