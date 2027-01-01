@@ -5,6 +5,7 @@ import { STARTER_SETUP, type CrmSetup } from '../src/modules/crm/setup/crm-setup
 import { CrmSetupService } from '../src/modules/crm/setup/crm-setup.service';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { setModule } from './helpers/module-config';
 
 type Stage = CrmSetup['pipelines'][number]['stages'][number];
 
@@ -89,6 +90,24 @@ describe('CRM pipelines changed by the owner (e2e)', () => {
     expect(await back(before)).toEqual({ version: before + 2, moved: 2 });
     expect([(await read(one.id)).stageKey, (await read(two.id)).stageKey, (await read(deleted.id)).stageKey]).toEqual(['quoted', 'new', 'quoted']);
     expect((await read(one.id)).events.at(-1)).toMatchObject({ type: 'MERGED', data: { back: true, to: 'Offer sent' } });
+  });
+
+  it('takes an approval back that would only move a deal to where the merge put it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await setModule(app, crm.owner, 'approvals', true);
+    const mohan = await crm.person('Mohan');
+    await change({ dealRules: [{ by: 'amount', from: 1, stages: ['sales:negotiation'], approverIds: [mohan.id] }] });
+    const waiting = await deal('quoted');
+    expect((await move(waiting.id, 'negotiation')).approval).toMatchObject({ stageKey: 'negotiation' });
+    const before = (await setup()).version;
+    await merge('quoted', 'negotiation');
+    const now = await read(waiting.id);
+    expect(now).toMatchObject({ stageKey: 'negotiation', approval: null, stageAt: waiting.stageAt });
+    expect(now.events.filter((event: Json) => event.type === 'STAGE')).toHaveLength(1);
+    expect(await crm.prisma.approvalRequest.count({ where: { referenceId: waiting.id, status: 'PENDING' } })).toBe(0);
+    await back(before);
+    expect((await read(waiting.id)).stageKey).toBe('quoted');
+    await change({ dealRules: [] });
   });
 
   it('merges only what means the same, and keeps when and why a deal was lost', async () => {

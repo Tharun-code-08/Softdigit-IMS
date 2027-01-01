@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { NOT_WAITING, dropRequest } from '../deals/deal-move';
 import type { CrmSetup } from './crm-setup.schema';
 
 type Tx = Prisma.TransactionClient;
@@ -55,6 +56,11 @@ export async function moveMerged(tx: Tx, setup: CrmSetup, companyId: string, ver
   await putInto(tx, setup, companyId, pipelineKey, deals, into, actorId, { version });
   // A move that waits for approval goes to the stage that is left.
   await tx.$executeRaw`UPDATE crm_deals SET pending_stage_key = ${into} WHERE company_id = ${companyId}::uuid AND pipeline_key = ${pipelineKey} AND pending_stage_key = ${from}`;
+  // One that waited to go from one of the two into the other is there now: a yes would only move it to where it stands.
+  for (const deal of await tx.crmDeal.findMany({ where: { companyId, pipelineKey, stageKey: into, pendingStageKey: into } })) {
+    await dropRequest(tx, deal, 'The two stages became one');
+    await tx.crmDeal.update({ where: { id: deal.id }, data: NOT_WAITING });
+  }
   return deals.length;
 }
 
@@ -65,13 +71,15 @@ export async function moveMerged(tx: Tx, setup: CrmSetup, companyId: string, ver
 export async function undoMerges(tx: Tx, setup: CrmSetup, companyId: string, backTo: number, actorId: string): Promise<number> {
   const lines = await tx.crmDealEvent.findMany({ where: { companyId, type: MERGED, data: { path: ['version'], gt: backTo } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { dealId: true, pipelineKey: true, fromStageKey: true, stageKey: true, createdAt: true } });
   if (lines.length === 0) return 0;
-  const ids = [...new Set(lines.map((one) => one.dealId))];
+  const linesOf = new Map<string, typeof lines>();
+  for (const line of lines) linesOf.set(line.dealId, [...(linesOf.get(line.dealId) ?? []), line]);
+  const ids = [...linesOf.keys()];
   const deals = await tx.$queryRaw<(Standing & { pipeline_key: string })[]>`SELECT id, shop_id, owner_id, value, pipeline_key, stage_key, stage_kind::text, stage_at FROM crm_deals WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
   const groups = new Map<string, Standing[]>();
   for (const deal of deals) {
     let stands = deal.stage_key;
     // The newest merge first: a stage may have been merged into one that was merged later.
-    for (const line of lines) if (line.dealId === deal.id && line.fromStageKey && line.stageKey === stands && deal.stage_at <= line.createdAt) stands = line.fromStageKey;
+    for (const line of linesOf.get(deal.id)!) if (line.fromStageKey && line.stageKey === stands && deal.stage_at <= line.createdAt) stands = line.fromStageKey;
     const stage = stagesOf(setup, deal.pipeline_key).find((one) => one.key === stands);
     if (stands === deal.stage_key || !stage?.active || stage.kind !== deal.stage_kind) continue;
     const key = `${deal.pipeline_key} ${stands}`;

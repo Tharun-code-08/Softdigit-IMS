@@ -146,11 +146,22 @@ describe('approval of deals by rule (e2e)', () => {
     const { id } = await deal({ value: 5000 });
     await win(id);
     const pass = async (to: string, status: number) => crm.call(priya.token, 'post', `/approvals/${(await waiting(id))!.id}/reassign`, status, { assignedTo: to });
-    expect((await pass(arun.id, 400)).message).toMatch(/Only somebody your approval rules name/);
+    expect((await pass(arun.id, 400)).message).toMatch(/Only somebody your approval rules name for such a deal/);
     expect((await pass(crm.owner.user.id, 400)).message).toMatch(/asked next anyway/);
     expect((await crm.call(mohan.token, 'get', `/approvals/${(await waiting(id))!.id}/assignees`, 200)).map((one: Json) => one.name)).not.toContain('Arun');
     await decide(id, mohan.token, 'approve');
     expect((await pass(mohan.id, 400)).message).toMatch(/approved it already/);
+  });
+
+  it('is not passed on to somebody whom only another rule names', async () => {
+    if (!E2E_DB_ENABLED) return;
+    // Arun decides about discounts, and the owner about large deals: this one is large, at full price.
+    await rules(rule('discount', 10, arun.id), rule('amount', 1000, crm.owner.user.id));
+    const { id } = await deal({ ...items(50, 100) });
+    await win(id);
+    const request = (await waiting(id))!.id;
+    for (const to of [arun.id, mohan.id]) expect((await crm.call(priya.token, 'post', `/approvals/${request}/reassign`, 400, { assignedTo: to })).message).toMatch(/for such a deal/);
+    expect((await read(id)).stageKind).toBe('OPEN');
   });
 
   it('holds before a stage that is named, and for a list', async () => {

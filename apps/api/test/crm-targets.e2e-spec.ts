@@ -6,6 +6,7 @@ import { TenantBackupService } from '../src/modules/backup/tenant-backup.service
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
+import { setModule } from './helpers/module-config';
 
 const on = { ...STARTER_SETUP.features, deals: true };
 const none = { wonValue: null, dealsWon: null, newLeads: null, calls: null, callsADay: null };
@@ -155,6 +156,10 @@ describe('CRM targets (e2e)', () => {
     const report = await crm.call(token, 'post', '/crm/saved-reports', 201, { name: 'Mine', definition });
     await crm.call(token, 'put', '/crm/my-dashboard', 200, { boxes: ['team', `saved:${report.id}`, `saved:${randomUUID()}`] });
     await set(token, [{ userId: user.id, wonValue: 1234.5, callsADay: 3 }]);
+    // Of the approvers of a rule those who are there stay; with nobody left the rule goes.
+    await setModule(app, crm.owner, 'approvals', true);
+    const rule = (...approverIds: string[]) => ({ by: 'amount' as const, from: 1000, stages: [], approverIds });
+    await crm.publish({ features: on, dealRules: [rule(priya.id, user.id), rule(priya.id)] });
     const backups = app.get(TenantBackupService, { strict: false });
     const as = <T>(of: string, work: () => Promise<T>) => TenantContext.run({ companyId: of, inRLSTx: false, systemAccess: false }, async () => await work());
     const payload = backups.parseBackupBuffer(backups.serializeBackup(await as(companyId, () => backups.exportCompany(companyId))));
@@ -172,6 +177,9 @@ describe('CRM targets (e2e)', () => {
     expect(targets[0]!.wonValue?.toString()).toBe('1234.5');
     const [again] = await as(copy, () => crm.prisma.crmReport.findMany({ where: { companyId: copy } }));
     expect(await as(copy, () => crm.prisma.crmDashboard.findMany({ where: { companyId: copy } }))).toMatchObject([{ userId: user.id, boxes: ['team', `saved:${again!.id}`] }]);
+    const setup = await as(copy, () => crm.prisma.crmSetupVersion.findFirstOrThrow({ where: { companyId: copy, state: 'PUBLISHED' }, orderBy: { version: 'desc' } }));
+    expect(setup.document).toMatchObject({ dealRules: [rule(user.id)] });
+    await crm.publish({ features: on, dealRules: [] });
     await crm.call(token, 'put', '/crm/my-dashboard', 200, { boxes: null });
     await set(token, [{ userId: user.id }]);
   });

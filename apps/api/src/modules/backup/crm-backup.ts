@@ -224,9 +224,14 @@ function movedSetup(document: Row, shops: Ids, members: ReadonlySet<string>): Ro
     const [shopIds, userIds] = [rule.shopIds.flatMap((id) => shops.get(id) ?? []), rule.userIds.filter((id) => members.has(id))];
     return userIds.length === 0 || (rule.shopIds.length > 0 && shopIds.length === 0) ? [] : [{ ...rule, shopIds, userIds }];
   });
+  // Nobody can say yes who is not here; a rule with nobody left would hold every deal for ever.
+  const dealRules = ((document.dealRules ?? []) as { approverIds: string[] }[]).flatMap((rule) => {
+    const approverIds = rule.approverIds.filter((id) => members.has(id));
+    return approverIds.length > 0 ? [{ ...rule, approverIds }] : [];
+  });
   // Customer groups are not in the file.
   const whatsapp = document.whatsapp as { shopId: string | null } | undefined;
   // Automations come back switched off: they name people, messages and connections, and they act by themselves.
   const automations = document.automations as Row[] | undefined;
-  return { ...document, assignment, ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
+  return { ...document, assignment, ...(document.dealRules ? { dealRules } : {}), ...(automations ? { automations: automations.map((one) => ({ ...one, active: false, activeSince: null })) } : {}), conversion: { ...(document.conversion as Row), customerGroupId: null }, ...(whatsapp ? { whatsapp: { ...whatsapp, shopId: (whatsapp.shopId && shops.get(whatsapp.shopId)) || null } } : {}) };
 }

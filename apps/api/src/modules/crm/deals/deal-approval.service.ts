@@ -138,8 +138,8 @@ export class DealApprovalService implements ApprovalDecisionHandler, OnModuleIni
   }
 
   /**
-   * Whoever asks may pass a request on, which must not be a way round a rule: it goes only to somebody the rules name, or
-   * who sees the whole company, and to nobody twice. The approver of a stage is passed on as before.
+   * Whoever asks may pass a request on, which must not be a way round a rule: it goes only to somebody whom the rules name
+   * for a deal like this one, or who may change the rules, and to nobody twice. The approver of a stage is passed on as before.
    */
   async assigneeProblem(tx: Tx, { request, companyId, assigneeId }: ApprovalReassignContext): Promise<string | null> {
     const found = this.able.get(tx) ?? this.mayBeAsked(tx, request.id, companyId);
@@ -151,10 +151,13 @@ export class DealApprovalService implements ApprovalDecisionHandler, OnModuleIni
     const deal = await tx.crmDeal.findFirst({ where: { approvalId: requestId, companyId, deletedAt: null } });
     if (!deal?.approvalByRule) return () => null;
     const { document: setup } = await this.setups.live(companyId, tx);
-    const may = new Set([...setup.dealRules.flatMap((rule) => rule.approverIds), ...(await holders(tx, companyId, null, 'crm_lead:company')).map((one) => one.id)]);
+    const stage = setup.pipelines.find((one) => one.key === deal.pipelineKey)?.stages.find((one) => one.key === deal.pendingStageKey);
+    const measures = await measure(tx, deal);
+    const named = stage ? askedBy(rulesBefore(setup, deal.pipelineKey, stage).filter((rule) => fits(rule, measures))) : [];
+    const may = new Set([...named, ...(await holders(tx, companyId, null, 'crm_config:write')).map((one) => one.id)]);
     const asked = await tx.crmDealEvent.findFirst({ where: { dealId: deal.id, type: 'APPROVAL', data: { path: ['state'], equals: 'asked' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { createdAt: true } });
     const said = new Set((await tx.approvalRequest.findMany({ where: { companyId, approvalType: ApprovalType.CRM_DEAL, referenceId: deal.id, status: ApprovalStatus.APPROVED, approvedAt: { gte: asked?.createdAt ?? deal.createdAt } }, select: { assignedTo: true } })).map((one) => one.assignedTo));
-    return (userId) => (said.has(userId) ? 'This person has approved it already' : deal.approvalsLeft.includes(userId) ? 'This person is asked next anyway' : may.has(userId) ? null : 'Only somebody your approval rules name, or who sees the whole company, can approve this deal');
+    return (userId) => (said.has(userId) ? 'This person has approved it already' : deal.approvalsLeft.includes(userId) ? 'This person is asked next anyway' : may.has(userId) ? null : 'Only somebody your approval rules name for such a deal, or who may change the rules, can approve it');
   }
 
   private async waitingOn(tx: Tx, approvalId: string): Promise<CrmDeal | null> {
