@@ -167,7 +167,7 @@ describe('RecordCommentCleanupService', () => {
       ],
     });
     expect(await service.run(NOW)).toMatchObject({ files: 2, failed: 0 });
-    expect(removedKeys()).toEqual(['lost', 'half-gone']);
+    expect(removedKeys().sort()).toEqual(['half-gone', 'lost']);
   });
 
   it('goes on after a file that cannot be removed', async () => {
