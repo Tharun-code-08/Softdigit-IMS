@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { firstOpenDay } from './dates';
 import { jobLine as line, jobOf as job, leftOn as left } from './job-fixtures';
 import { archiveEffects, dayOf, enteredBy, factText, isOpenDay, jobNowTitle, joiningDayEffects, lastDayEffects, lastDayTakenBackEffects, leaverDraftText, personsDay, under18Text, type KnownOfJob } from './job-text';
 import type { EmployeeJob, LastDay, RunOfMonth } from './job-types';
@@ -187,8 +186,7 @@ it('knows who is under 18 as the server does', () => {
 });
 
 it('knows the days that are open, and the day that counts as today', () => {
-  expect(firstOpenDay('2027-01-05')).toBe('2026-12-01');
-  expect(['2026-10-31', '2026-11-01', '2027-12-24', '2027-12-25', '0002-01-01'].map((day) => isOpenDay(day, today))).toEqual([false, true, true, false, false]);
+  expect(['2026-10-31', '2026-11-01', '2027-12-24', '2027-12-25', '0002-01-01'].map((day) => isOpenDay(day, { firstDay: '2026-11-01', today }))).toEqual([false, true, true, false, false]);
   expect(personsDay(job(), today)).toBe(today);
   expect(personsDay(job({ joiningDay: '2027-01-15' }), today)).toBe('2027-01-15');
   expect(personsDay(job({ lastDay: left('2026-11-30') }), today)).toBe('2026-11-30');

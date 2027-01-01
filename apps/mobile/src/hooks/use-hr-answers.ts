@@ -21,8 +21,8 @@ export type HrSender = {
   busy: boolean;
 };
 
-/** What changes with any answer: the days with their lists and numbers, leave, and permission. */
-const CHANGED: readonly QueryKey[] = [hrKeys.attendance, hrKeys.leave, hrKeys.permission];
+/** What changes with any answer: the days with their lists and numbers, leave, permission and the history. The first leave closes two settings. */
+const CHANGED: readonly QueryKey[] = [hrKeys.attendance, hrKeys.leave, hrKeys.permission, hrKeys.histories, hrKeys.settings];
 
 /**
  * Sends what HR changes on a page, one thing at a time for each line or day, and reads the pages again after each.

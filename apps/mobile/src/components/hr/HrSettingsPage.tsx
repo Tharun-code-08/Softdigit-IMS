@@ -51,12 +51,12 @@ function Loaded({ tab, children }: { tab: SettingsTab; children: ReactNode }) {
   );
 }
 
-/** Company and departments take the place of each other, so that going back leads out of the settings. Those of leave are a page beside them. */
+/** The pages of the settings take the place of each other, so that going back leads out of them. */
 function show(next: SettingsTab, now: SettingsTab): void {
   if (next === now) return;
   const address = settingsAddress(next);
   const route = hrRouteFor(address);
-  if (route && next !== 'leave') router.replace(route as Href);
+  if (route) router.replace(route as Href);
   else openHrAddress(address);
 }
 

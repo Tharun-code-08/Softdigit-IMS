@@ -136,7 +136,7 @@ export function HrDayPanel({ person, mayChange, busy, onAsk, onAccept, onConfirm
       <Facts day={day} withTimes={line === null} hasExtra={Boolean(person.extra && (person.extra.exempt || day.date >= EXTRA_FROM))} />
       {/* A month that has not begun has nothing to show. */}
       {day.date.slice(0, 7) <= companyToday().slice(0, 7) ? <Button label="Open the month" icon="calendar-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open the month of ${name}`} onPress={() => router.push(monthPage({ employeeId: person.employeeId, date: day.date }))} /> : null}
-      <Button label="Open the roster" icon="calendar-number-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open the roster of ${name}`} onPress={() => router.push(rosterPage({ employeeCode: person.employeeCode, date: day.date }))} />
+      <Button label="Open the roster" icon="calendar-number-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Open the roster of ${name}`} onPress={() => router.push(rosterPage({ employeeId: person.employeeId, name, date: day.date }))} />
       <Button label="Change history" icon="time-outline" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Change history of ${name}`} onPress={() => openHrAddress(employeePath(person.employeeId, 'history'))} />
     </>
   );

@@ -3,13 +3,11 @@ import { api } from '@/api/client';
 import { useHrSettingKeys, useHrSettings } from '@/hooks/use-hr-setup';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
-import { describeError } from '@/lib/errors';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { readCalendar, type CalendarPage } from '@/lib/hr/leave-calendar';
 import type { LeaveAsked } from '@/lib/hr/leave-filters';
 import type { Away, BalanceRow, CalendarRow, LeaveListed, LeaveTypeFull, PersonLeave } from '@/lib/hr/leave-types';
 import type { PermissionRow } from '@/lib/hr/permission-types';
-import { listView } from '@/lib/paged';
 
 /** Leave, balances and permission, as HR sees them. One request for leave or permission is in hooks/use-hr-day. */
 
@@ -97,26 +95,6 @@ const LIMITS = 'PERMISSION_LIMITS';
 export const useHrPermissionOn = (enabled = true): boolean | undefined => useHrSettingKeys(enabled).data?.includes(LIMITS);
 /** How long one can be and how many a month, in the words of the server. */
 export const useHrPermissionLimits = (): string | undefined => useHrSettings().data?.find(({ key }) => key === LIMITS)?.now.text;
-
-type Query<T> = Pick<UseQueryResult<T>, 'data' | 'isError' | 'isRefetchError' | 'isRefetching' | 'error' | 'refetch'>;
-/** A list that came in one piece, for components/PagedList. */
-export function wholeList<T>(query: Query<T[]>, rowId: (row: T) => string): PagedList<T> {
-  const rows = query.data ?? [];
-  return {
-    rows,
-    rowId,
-    total: rows.length,
-    view: listView({ hasData: query.data !== undefined, rows: rows.length, isError: query.isError }),
-    error: query.error ? describeError(query.error).message : null,
-    refreshFailed: query.isRefetchError,
-    moreFailed: false,
-    loadingMore: false,
-    refreshing: query.isRefetching,
-    loadMore: () => undefined,
-    retryMore: () => undefined,
-    refresh: () => void query.refetch(),
-  };
-}
 
 /** A leave type as it is now, for "Reload". */
 export const readLeaveType = async (types: Pick<UseQueryResult<LeaveTypeFull[]>, 'refetch'>, opened: LeaveTypeFull): Promise<LeaveTypeFull> => (await readAgain(types)).find(({ id }) => id === opened.id) ?? opened;

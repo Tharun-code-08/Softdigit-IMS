@@ -8,8 +8,9 @@ import { HrShopFilter } from '@/components/hr/HrShopField';
 import { HrDayStepper } from '@/components/hr/HrSteppers';
 import { Button, Card, Muted, Screen } from '@/components/ui';
 import { useHrAddress } from '@/hooks/use-hr-address';
-import { useHrAway, wholeList } from '@/hooks/use-hr-leave';
+import { useHrAway } from '@/hooks/use-hr-leave';
 import { useHrShops } from '@/hooks/use-hr-setup';
+import { useWholeList } from '@/hooks/use-whole-list';
 import { ID } from '@/lib/hr/address';
 import { awaySheet, awayTitle, whereText } from '@/lib/hr/away-print';
 import { companyToday, isRealDay } from '@/lib/hr/clock';
@@ -27,12 +28,14 @@ export default function HrLeaveAwayScreen() {
 }
 
 const ADDRESS = { date: isRealDay, shop: ID };
+const personId = ({ employeeId }: Away) => employeeId;
 
 function WhoIsAway() {
   const { asked, change } = useHrAddress(ADDRESS);
   const { date = companyToday(), shop } = asked;
   const shops = useHrShops().data;
-  const list = wholeList<Away>(useHrAway({ date, shopId: shop }), ({ employeeId }) => employeeId);
+  const query = useHrAway({ date, shopId: shop });
+  const list = useWholeList(query, query.data ?? [], personId);
   const title = awayTitle(date, whereText(shop, shops));
 
   async function print() {

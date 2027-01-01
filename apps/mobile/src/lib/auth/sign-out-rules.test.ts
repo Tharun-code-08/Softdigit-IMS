@@ -75,6 +75,7 @@ describe('what a sign-out finds on the phone', () => {
     expect(isPersonalCacheEntry('Print', true)).toBe(true);
     expect(isPersonalCacheEntry('ImagePicker', true)).toBe(true);
     expect(isPersonalCacheEntry('hr-files', true)).toBe(true);
+    expect(isPersonalCacheEntry('http-cache', true)).toBe(true);
     expect(isPersonalCacheEntry('sentry', true)).toBe(false);
     expect(isPersonalCacheEntry('image_manager_disk_cache', true)).toBe(false);
     expect(isPersonalCacheEntry('index.bin', false)).toBe(false);

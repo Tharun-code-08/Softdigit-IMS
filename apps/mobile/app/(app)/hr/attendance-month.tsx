@@ -7,6 +7,7 @@ import { HrFilterLine, HrList, HrListBar } from '@/components/hr/HrList';
 import { HrListTools } from '@/components/hr/HrListTools';
 import { HrMonthFilterSheet } from '@/components/hr/HrMonthFilterSheet';
 import { HrMonthRow } from '@/components/hr/HrMonthRow';
+import { HrButtons } from '@/components/hr/HrParts';
 import { HrMonthField } from '@/components/hr/HrSteppers';
 import { showToast } from '@/components/Toast';
 import { Button, Screen } from '@/components/ui';
@@ -131,6 +132,8 @@ function Month() {
       >
         <HrMonthField value={month} max={today.slice(0, 7)} onChange={(next) => showOther(() => change({ month: next }))} />
         <HrFilterLine shown={shownText} isFiltered={isFiltered} onShowAll={showEverybody} onFilter={() => setFiltering(true)} about="the month" />
+        {/* A month without anybody can be wanted as a file too. */}
+        {list.view === 'empty' && !employeeId ? <HrButtons><Button label="Export" icon="share-outline" variant="secondary" size="sm" fullWidth={false} loading={exporting} accessibilityLabel="Export this list as a file" onPress={share} /></HrButtons> : null}
       </HrList>
       {filtering ? (
         <HrMonthFilterSheet

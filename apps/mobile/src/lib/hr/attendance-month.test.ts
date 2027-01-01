@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { asha, monthDay, monthRow, onLeave, ravi } from './attendance-fixtures';
-import { chosenOf, chosenText, dateOfAll, daysToChoose, isEmptyDay, marksIn, marksOf, mayChooseDays, monthDays, monthFile, monthIn, monthText, toggleDays, weeksOf, withoutDays, workingDays, type ClosingMonth } from './attendance-month';
+import { chosenOf, chosenText, dateOfAll, daysToChoose, firstDayToChange, isEmptyDay, marksIn, marksOf, mayChooseDays, monthDays, monthFile, monthIn, monthText, toggleDays, weeksOf, withoutDays, workingDays, type ClosingMonth } from './attendance-month';
 
 const TODAY = '2026-12-23';
 const allDay = { first: onLeave(), second: onLeave() };
@@ -94,6 +94,14 @@ describe('the months that can be changed', () => {
     expect(may('2026-10', closing({ status: 'OPEN' }))).toBe(true);
     expect([may('2026-11', closing({})), may('2026-11', closing({ status: 'PAID' }))]).toEqual([false, false]);
     expect([may('2026-11', closing({ notClosed: 'Ravi' })), may('2026-10', closing({ notClosed: 'Ravi' }))]).toEqual([true, false]);
+  });
+
+  it('begin with last month, or with an older one that still waits to be closed', () => {
+    expect([firstDayToChange(TODAY), firstDayToChange(TODAY, [])]).toEqual(['2026-11-01', '2026-11-01']);
+    const [dec, nov, oct, sep] = ['2026-12', '2026-11', '2026-10', '2026-09'].map((month) => closing({ month, status: 'OPEN' }));
+    expect(firstDayToChange(TODAY, [dec, nov, oct, { ...sep, status: 'PAID' }])).toBe('2026-10-01');
+    // Last month stays open to changes that no closed day hinders.
+    expect(firstDayToChange(TODAY, [dec, { ...nov, status: 'LOCKED' }])).toBe('2026-11-01');
   });
 });
 

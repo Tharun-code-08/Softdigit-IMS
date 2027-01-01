@@ -101,7 +101,6 @@ export const hrKeys = {
   payStart: [...HR, 'payroll', 'start'] as const,
   runsOfMonths: (kind: 'MONTHLY' | 'ALL') => [...HR, 'payroll', 'runs-of-months', kind] as const,
   accountsOfPerson: (employeeId: string) => [...HR, 'payroll', 'accounts-of', employeeId] as const,
-  noticeOn: [...HR, 'notice', 'on'] as const,
   bankYesOf: (employeeId: string) => [...HR, 'notice', 'bank-yes', employeeId] as const,
 
   // The rest of staff records: the papers, hidden pay, who works for HR, and what somebody answered to the privacy notice.
@@ -110,10 +109,7 @@ export const hrKeys = {
   roles: [...HR, 'roles'] as const,
   /** Who can stand for HR. */
   contacts: [...HR, 'settings', 'contacts'] as const,
-  /** Everything about the privacy notice. */
-  allOfNotice: [...HR, 'notice'] as const,
   noticeAnswer: (employeeId: string) => [...HR, 'notice', 'person', employeeId] as const,
-  noticesPublished: [...HR, 'notice', 'published'] as const,
 };
 
 /** How the door stands. Not below `hr`: a door that closes takes the data away, and has to remember why it closed. */

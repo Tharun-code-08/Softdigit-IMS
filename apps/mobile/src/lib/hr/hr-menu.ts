@@ -21,8 +21,9 @@ const RULES: Readonly<Record<string, ((has: HrMenuFor) => boolean) | undefined>>
   'hr-attendance': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
   'hr-attendance-month': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
   'hr-attendance-selfies': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
-  // The roster leads to the shifts, the holidays and the shops. Of the reports one is about the job histories.
-  'hr-roster': ({ changePeople, hasAttendance }) => changePeople && hasAttendance,
+  // The roster leads to the shifts, the holidays and the shops, and is also for somebody who may look at the staff and not change
+  // them. Of the reports one is about the job histories.
+  'hr-roster': ({ hasAttendance }) => hasAttendance,
   'hr-reports': ({ changePeople, hasAttendance, hasSettings }) => changePeople && (hasAttendance || hasSettings),
   'hr-setup': ({ changePeople, hasSettings }) => changePeople && hasSettings,
   // Settings. Who may not change them can look, as on the website.

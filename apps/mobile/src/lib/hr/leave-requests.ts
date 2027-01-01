@@ -10,8 +10,8 @@ const idOf = encodeURIComponent;
 
 /** Leave makes the result of a day, new days can turn unpaid leave into paid leave, and the first balance closes two settings. The website's hooks/use-leave. */
 export const LEAVE_CHANGES = [hrKeys.leave, hrKeys.permission, hrKeys.attendance, hrKeys.histories, hrKeys.settings] as const;
-/** Permission changes the result of a day, and half a day of leave can stand for it. */
-export const PERMISSION_CHANGES = [hrKeys.permission, hrKeys.leave, hrKeys.attendance, hrKeys.histories] as const;
+/** Permission changes the result of a day, and half a day of leave can stand for it, also as the first leave. */
+export const PERMISSION_CHANGES = [hrKeys.permission, hrKeys.leave, hrKeys.attendance, hrKeys.histories, hrKeys.settings] as const;
 
 /** The server works through the people one after the other. */
 const MANY_MS = 120_000;

@@ -1,4 +1,4 @@
-import { firstOpenDay, formatDay } from '@/lib/hr/dates';
+import { formatDay } from '@/lib/hr/dates';
 import { personsDay } from '@/lib/hr/job-text';
 import type { EmployeeJob, JobFacts, JobLine, LeavingKind, LegalGroup } from '@/lib/hr/job-types';
 import type { EmploymentType } from '@/lib/hr/employee-types';
@@ -47,10 +47,11 @@ export function jobChanges(form: JobForm) {
 export const laterChanges = ({ job, from: day }: Pick<JobForm, 'job' | 'from'>): string[] => job.lines.flatMap(({ from }) => (from && from > day ? [formatDay(from)] : [])).reverse();
 
 type Problems = Record<string, string>;
-const isBefore = (day: string, today: string) => (day < firstOpenDay(today) ? `Choose ${formatDay(firstOpenDay(today))} or later.` : null);
+/** `firstDay`: the first one that can still change (useHrFirstDay). */
+const isBefore = (day: string, firstDay: string) => (day < firstDay ? `Choose ${formatDay(firstDay)} or later.` : null);
 
-export function jobProblems({ from, reason }: Pick<JobForm, 'from' | 'reason'>, today: string): Problems {
-  const day = isBefore(from, today);
+export function jobProblems({ from, reason }: Pick<JobForm, 'from' | 'reason'>, firstDay: string): Problems {
+  const day = isBefore(from, firstDay);
   return { ...(day ? { from: day } : {}), ...(reason.trim() ? {} : { reason: 'Write why. The reason stands in the job history.' }) };
 }
 
@@ -59,9 +60,9 @@ export const lastDayFormOf = (job: EmployeeJob): LastDayForm => ({ job, day: job
 export const lastDayNeedsReason = ({ job, kind }: LastDayForm) => job.lastDay !== null || kind === 'OTHER' || kind === 'DISMISSED';
 
 /** The day that is saved already may always be confirmed. */
-export function lastDayProblems(form: LastDayForm, today: string): Problems {
+export function lastDayProblems(form: LastDayForm, firstDay: string): Problems {
   const { job: { lastDay: old }, day, kind, reason } = form;
-  const wrongDay = !day ? 'Choose the last working day.' : day === old?.day ? null : isBefore(day, today);
+  const wrongDay = !day ? 'Choose the last working day.' : day === old?.day ? null : isBefore(day, firstDay);
   return {
     ...(wrongDay ? { day: wrongDay } : {}),
     ...(kind ? {} : { kind: 'Choose how the job ends.' }),
