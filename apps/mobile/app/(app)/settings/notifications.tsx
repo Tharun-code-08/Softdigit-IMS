@@ -4,6 +4,8 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Button, Card, EmptyState, Muted, Screen, Subtitle } from '@/components/ui';
 import { showToast } from '@/components/Toast';
+import { useUsableApps } from '@/hooks/use-apps';
+import { useHrRights } from '@/hooks/use-hr-access';
 import { useNotificationPreferences, useSaveNotificationPreferences } from '@/hooks/use-notifications';
 import { registerPushToken } from '@/lib/notifications';
 import { worksOnlyForHr } from '@/lib/hr/who';
@@ -19,6 +21,10 @@ import { colors, spacing } from '@/theme';
 export default function NotificationPreferencesScreen() {
   const blocked = useBlockedByPhone();
   const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
+  // Both are told what waits in HR; only the Owner is told of a changed bank account.
+  const { isOwnerOrHr } = useHrRights();
+  const toldOfHr = useUsableApps().includes('hr') && isOwnerOrHr;
+  const isOwner = useAuthStore((s) => s.user?.role === 'OWNER');
   const prefs = useNotificationPreferences();
   const save = useSaveNotificationPreferences();
 
@@ -47,6 +53,7 @@ export default function NotificationPreferencesScreen() {
           <Row label="Push notifications on this account" hint="Alerts on your phone’s lock screen. They never show amounts or names." value={value('pushEnabled')} onChange={(v) => toggle('pushEnabled', v)} />
         </Card>
         <Muted>Which pushes you get. The list of notifications in the app still shows everything. Approvals waiting for you always notify.</Muted>
+        {toldOfHr ? <Muted>{`Pushes about HR wait from 9 pm to 7 am.${isOwner ? ' Only a changed bank account is told at once.' : ''}`}</Muted> : null}
         {PREFERENCE_GROUPS.filter((group) => !(hrAlone && group.stock)).map((group) => (
           <View key={group.title} style={styles.group}>
             <Subtitle>{group.title}</Subtitle>

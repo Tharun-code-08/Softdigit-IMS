@@ -80,10 +80,12 @@ export function heldWords({ unsent, unconfirmed }: HeldWork): string {
   return parts.join(' and ');
 }
 
-const PERSONAL_FOLDERS = ['print', 'imagepicker', 'documentpicker', 'camera'];
+/** Where lib/hr/share-file puts a file of HR while it is shared. */
+export const HR_FILES_FOLDER = 'hr-files';
+const PERSONAL_FOLDERS = ['print', 'imagepicker', 'documentpicker', 'camera', HR_FILES_FOLDER];
 
 /** Whether something in the app's cache folder is a business paper or a photo the app put there. */
 export function isPersonalCacheEntry(name: string, isFolder: boolean): boolean {
   if (isFolder) return PERSONAL_FOLDERS.includes(name.toLowerCase());
-  return /\.(pdf|jpe?g|png|webp|heic|csv|xlsx)$/i.test(name);
+  return /\.(pdf|jpe?g|png|webp|heic|csv|xlsx|txt|zip)$/i.test(name);
 }

@@ -24,12 +24,19 @@ export type HrRights = Required<HrCan> & {
   /** Whether the person answers what waits in Approvals. Each line still says what only the Owner can decide. */
   answersApprovals: boolean;
   ownEmployeeId: string | null;
+  /** The company has an HR role. */
+  hasHrRole: boolean;
+  /** The own record of the person, which only the Owner may change where it touches pay. Never of the Owner. */
+  isOwnRecord: (employeeId: string) => boolean;
 };
 
 /** Until the server has said what the person `can` do, nothing. */
-export function hrRights(user: Login, access: Pick<HrAccess, 'can' | 'ownEmployeeId'> | null): HrRights {
+export function hrRights(user: Login, access: (Pick<HrAccess, 'can' | 'ownEmployeeId'> & Partial<Pick<HrAccess, 'applies'>>) | null): HrRights {
   const can = access?.can;
   const changePeople = can?.changePeople === true;
+  const ownEmployeeId = access?.ownEmployeeId ?? null;
+  // Where there is none, nobody who holds the right to change staff records is kept from it.
+  const hasHrRole = access?.applies === true || can?.changePeople === false;
   return {
     changePeople,
     showCode: can?.showCode === true,
@@ -38,6 +45,8 @@ export function hrRights(user: Login, access: Pick<HrAccess, 'can' | 'ownEmploye
     holds: (right) => holdsHrRight(user, right),
     isOwnerOrHr: user?.role === 'OWNER' || user?.isHr === true,
     answersApprovals: changePeople && holdsHrRight(user, 'employee:write'),
-    ownEmployeeId: access?.ownEmployeeId ?? null,
+    ownEmployeeId,
+    hasHrRole,
+    isOwnRecord: (employeeId) => hasHrRole && user?.role !== 'OWNER' && employeeId === ownEmployeeId,
   };
 }

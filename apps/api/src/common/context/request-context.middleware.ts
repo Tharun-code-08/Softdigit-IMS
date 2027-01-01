@@ -56,7 +56,7 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
 
     const idempotencyKey = readIdempotencyKey(req.headers);
 
-    const { client } = readNativeClient(req.headers);
+    const { client, capabilities } = readNativeClient(req.headers);
     const appVersion = client ? readAppVersion(req.headers) : null;
 
     req.requestId = requestId;
@@ -68,7 +68,7 @@ export function requestContextMiddleware(onFinish?: RequestContextFinishHook) {
     const startedAt = Date.now();
 
     RequestContextStore.run(
-      { requestId, traceparent, userId: null, shopId: null, ipAddress, userAgent, idempotencyKey, client, appVersion },
+      { requestId, traceparent, userId: null, shopId: null, ipAddress, userAgent, idempotencyKey, client, appVersion, capabilities },
       () => {
         res.on('finish', () => {
           const userId = req.user?.id ?? null;

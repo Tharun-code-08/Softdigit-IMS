@@ -13,7 +13,7 @@ import { PrismaClient } from '@prisma/client';
 import { config as loadEnv } from 'dotenv';
 import { join } from 'path';
 import { ExpoPushClient } from '../src/modules/notifications/push/expo-push.client';
-import { liveTokens } from '../src/modules/notifications/push/push.service';
+import { livePhones } from '../src/modules/notifications/push/push.service';
 
 async function main() {
   // Like prisma.config.ts: apps/api/.env, with variables already set taking precedence.
@@ -28,11 +28,11 @@ async function main() {
   try {
     const user = await prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } }, select: { id: true } });
     if (!user) throw new Error('No account uses that email.');
-    const tokens = [...((await liveTokens(prisma, [user.id])).get(user.id) ?? [])];
-    if (!tokens.length) throw new Error('That person has no phone signed in to the phone app with notifications allowed.');
+    const phones = (await livePhones(prisma, [user.id])).get(user.id) ?? [];
+    if (!phones.length) throw new Error('That person has no phone signed in to the phone app with notifications allowed.');
     const client = new ExpoPushClient({ url: process.env.EXPO_PUSH_URL?.trim() || undefined, accessToken: process.env.EXPO_ACCESS_TOKEN?.trim() || undefined });
-    const results = await client.send(tokens.map((to) => ({ to, title: 'Test push', body: 'Pushes from SoftdigitIMS reach this phone.', data: { test: '1' }, sound: 'default' as const, priority: 'high' as const })));
-    for (const [i, r] of results.entries()) console.log(`Phone ${i + 1}: ${r.ok ? 'accepted by Expo' : `refused (${r.error})`}`);
+    const results = await client.send(phones.map(({ token: to }) => ({ to, title: 'Test push', body: 'Pushes from SoftdigitIMS reach this phone.', data: { test: '1' }, sound: 'default' as const, priority: 'high' as const })));
+    for (const [i, r] of results.entries()) console.log(`Phone ${i + 1}${phones[i].showsHr ? ', which also gets what HR is told' : ''}: ${r.ok ? 'accepted by Expo' : `refused (${r.error})`}`);
     console.log('Expo accepting a push means it passed it on; if nothing arrives, check the FCM key in the Expo project.');
   } finally {
     await prisma.$disconnect();

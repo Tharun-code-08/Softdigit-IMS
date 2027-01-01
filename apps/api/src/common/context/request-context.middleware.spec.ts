@@ -1,3 +1,4 @@
+import { phoneAppHas } from './phone-app-request';
 import { RequestContextStore } from './request-context';
 import { requestContextMiddleware } from './request-context.middleware';
 
@@ -42,6 +43,19 @@ describe('requestContextMiddleware phone app version', () => {
     expect(read({ ...phone, 'x-app-version': 'not a version' })).toEqual({ client: 'mobile-app', appVersion: null });
     expect(read({ ...phone, origin: 'https://app.example.com' })).toEqual({ client: null, appVersion: null });
     expect(read({ 'x-app-version': '1.2.0' })).toEqual({ client: null, appVersion: null });
+  });
+
+  it('keeps what the build of the phone app can handle', () => {
+    const phone = { 'x-client': 'mobile-app', 'x-device-id': 'device-12345678' };
+    const hasHrPages = (headers: Record<string, string>) => {
+      let answer: boolean | undefined;
+      requestContextMiddleware()({ headers, ip: '127.0.0.1' } as never, { setHeader: jest.fn(), on: jest.fn() } as never, () => { answer = phoneAppHas('hr'); });
+      return answer;
+    };
+    expect(hasHrPages({ ...phone, 'x-client-capabilities': 'onboarding,hr' })).toBe(true);
+    expect(hasHrPages({ ...phone, 'x-client-capabilities': 'onboarding' })).toBe(false);
+    expect(hasHrPages({ ...phone, 'x-client': 'hr-app', 'x-client-capabilities': 'hr' })).toBe(false);
+    expect(hasHrPages({ 'x-client-capabilities': 'hr' })).toBe(false);
   });
 });
 

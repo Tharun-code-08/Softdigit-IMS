@@ -1,6 +1,7 @@
 import type { HrApprovalKind } from '@/lib/hr/approval-counts';
-import type { AskedCorrection, Day, DayLeave, ExtraTime, HolidayWork, Person } from '@/lib/hr/attendance-types';
+import type { AskedCorrection, Day, DayLeave, ExtraPart, ExtraTime, HandHalves, HolidayWork, MadeBy, Person, PersonDay } from '@/lib/hr/attendance-types';
 import type { Decider, LeaveCount, LeavePart } from '@/lib/hr/leave-types';
+import type { PermissionDetail } from '@/lib/hr/permission-types';
 
 /** `days`: what it takes now. */
 export type AskedLeave = Pick<LeaveCount, 'days' | 'unpaidDays'> & { type: DayLeave['type']; from: string; to: string; part: LeavePart; reason: string };
@@ -38,11 +39,47 @@ export type HrApproval = Person & {
   holidayWork: HolidayWork | null;
 };
 
+export type Decision = 'APPROVED' | 'REJECTED' | 'ACCEPTED' | 'CONFIRMED' | 'CORRECTED' | 'KEPT' | 'SIGNED_OUT' | 'DOUBLE_PAY' | 'OTHER_DAY';
+/** One line of what was decided. */
+export type Decided = Person & {
+  id: string;
+  kind: HrApprovalKind;
+  date: string | null;
+  decision: Decision;
+  at: string;
+  by: string | null;
+  comment: string | null;
+  request: AskedCorrection | null;
+  leave: AskedLeave | null;
+  permission: AskedPermission | null;
+  punch: { kind: 'IN' | 'OUT'; time: string } | null;
+  /** CHECK_OUT: the confirmed time. DAY: the times HR typed. */
+  times: { checkIn: string | null; checkOut: string | null } | null;
+  result: HandHalves | null;
+  phoneName: string | null;
+  extra: { part: ExtraPart; found: number; minutes: number } | null;
+  holidayWork: { otherDay: string | null; madeBy: MadeBy } | null;
+};
+
+/** WAITING: what waits for HR. MANAGERS: what a manager has to answer, and HR can decide in their place. */
+export type HrTab = 'WAITING' | 'MANAGERS' | 'DECIDED';
+export type HrLineOf<T extends HrTab> = T extends 'DECIDED' ? Decided : HrApproval;
+
 /** The privacy notice has the id of the person, so the id alone does not tell two lines apart. */
 export const lineKey = ({ kind, id }: Pick<HrApproval, 'kind' | 'id'>) => `${kind} ${id}`;
 
-/** `shopId`: a shop, or NO_SHOP. `forOwner`: only what nobody but the Owner can decide. */
+/** `shopId`: a shop, or NO_SHOP (shop-types). `forOwner`: only what nobody but the Owner can decide. */
 export type HrApprovalsAsked = { kind?: HrApprovalKind; shopId?: string; forOwner?: boolean };
 
-/** People without a shop. */
-export const NO_SHOP = 'none';
+const NOTHING = { onlyOwner: false, alone: null, forgotten: 0, day: null, punchId: null, request: null, leave: null, permission: null, waitingFor: null, phone: null, extra: null, holidayWork: null } satisfies Partial<HrApproval>;
+
+/** The request of a day as a line, for the window that answers it. */
+export function lineOfRequest({ employeeId, name, employeeCode, designation, shop, day }: PersonDay, request: AskedCorrection): HrApproval {
+  return { ...NOTHING, employeeId, name, employeeCode, designation, shop, id: request.id, kind: 'CORRECTION', date: day.date, since: request.askedAt, day, request };
+}
+
+/** The same of permission, with what it takes now. */
+export function lineOfPermission({ id, person, date, from, to, reason, count, onlyOwner, waitingFor, steps }: PermissionDetail): HrApproval {
+  const { minutes, over, used, perMonth } = count;
+  return { ...NOTHING, ...person, id, kind: 'PERMISSION', date, since: steps[0]?.at ?? '', onlyOwner, waitingFor, permission: { date, from, to, minutes, unpaidMinutes: over?.minutes ?? 0, reason, used, perMonth, noticeUntil: null } };
+}

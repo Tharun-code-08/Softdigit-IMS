@@ -2,15 +2,20 @@ import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { OpsSignalsService } from '../../../common/ops-signals/ops-signals.service';
 import { ConfigService } from '@nestjs/config';
-import { Job, Queue } from 'bullmq';
-import { MOBILE_APP_CLIENT } from '../../../common/auth/app-session';
+import { NotificationStatus, type AlertType, type NotificationModule } from '@prisma/client';
+import { Job, Queue, type JobsOptions } from 'bullmq';
+import { type ClientCapability, MOBILE_APP_CLIENT } from '../../../common/auth/app-session';
+import { mayOpenHrAt } from '../../../common/auth/company-members';
 import { TenantContext } from '../../../common/tenant/tenant-context';
+import { isNight, nextAt, NIGHT_ENDS } from '../../../common/utils/night';
+import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ExpoPushClient, isExpoPushToken, type ExpoMessage } from './expo-push.client';
-import { pushAllowed, pushTextFor } from './push-text';
+import { asksAboutPay, isHrNotice, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
 
 export const PUSH_QUEUE = 'push';
-export type PushJob = { notificationIds: string[] };
+/** `waited`: kept back over the night, so it goes out now whatever the clock says. */
+export type PushJob = { notificationIds: string[]; waited?: boolean };
 export type PushOutcome = { sent: number; failed: number; removed: number; skipped: number };
 /**
  * Messages Expo accepted, to ask later whether Firebase or Apple took them. The empty `notificationIds` is for a
@@ -34,17 +39,22 @@ export function expoClientFrom(config: ConfigService): ExpoPushClient {
   });
 }
 
+const SEND_OPTIONS: JobsOptions = { attempts: 4, backoff: { type: 'exponential', delay: 5_000 }, removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_400 } };
+
 type TokenStore = Pick<PrismaService, 'deviceRegistration' | 'session'>;
+/** `showsHr`: the app on it has the HR pages. Each phone says it for itself: one person can have an old build beside a new one. */
+type Phone = { token: string; showsHr: boolean };
+const HR: ClientCapability = 'hr';
 
 /**
  * Each person's Expo tokens on phones that still hold a live phone-app sign-in for them: not signed
  * out, not expired. A phone that signed out (or was signed out remotely) gets no more pushes.
  */
-export async function liveTokens(prisma: TokenStore, userIds: string[], now = new Date()): Promise<Map<string, Set<string>>> {
+export async function livePhones(prisma: TokenStore, userIds: string[], now = new Date()): Promise<Map<string, Phone[]>> {
   const [devices, sessions] = await Promise.all([
     prisma.deviceRegistration.findMany({
       where: { userId: { in: userIds }, isActive: true, pushToken: { not: null } },
-      select: { userId: true, deviceId: true, pushToken: true },
+      select: { userId: true, deviceId: true, pushToken: true, capabilities: true },
     }),
     prisma.session.findMany({
       where: { userId: { in: userIds }, client: MOBILE_APP_CLIENT, revokedAt: null, deviceId: { not: null }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
@@ -52,14 +62,19 @@ export async function liveTokens(prisma: TokenStore, userIds: string[], now = ne
     }),
   ]);
   const live = new Set(sessions.map((s) => `${s.userId}|${s.deviceId}`));
-  const tokensOf = new Map<string, Set<string>>();
+  const phonesOf = new Map<string, Phone[]>();
   for (const d of devices) {
     if (!live.has(`${d.userId}|${d.deviceId}`) || !isExpoPushToken(d.pushToken)) continue;
-    const set = tokensOf.get(d.userId) ?? new Set<string>();
-    set.add(d.pushToken.trim());
-    tokensOf.set(d.userId, set);
+    const phones = phonesOf.get(d.userId) ?? [];
+    const token = d.pushToken.trim();
+    const showsHr = d.capabilities.includes(HR);
+    // One app that is registered twice rings once.
+    const known = phones.find((phone) => phone.token === token);
+    if (known) known.showsHr = known.showsHr || showsHr;
+    else phones.push({ token, showsHr });
+    phonesOf.set(d.userId, phones);
   }
-  return tokensOf;
+  return phonesOf;
 }
 
 /**
@@ -78,22 +93,23 @@ export class PushService {
   async queueFor(notificationIds: string[]): Promise<void> {
     if (!notificationIds.length || !pushEnabled(this.config)) return;
     try {
-      await this.queue.add(
-        'send',
-        { notificationIds } satisfies PushJob,
-        { attempts: 4, backoff: { type: 'exponential', delay: 5_000 }, removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_400 } },
-      );
+      await this.queue.add('send', { notificationIds } satisfies PushJob, SEND_OPTIONS);
     } catch (err) {
       this.logger.warn(`Could not queue a push: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 }
 
+/** What is asked of a notification before it goes out. */
+type Told = { id: string; companyId: string; userId: string; module: NotificationModule; type: AlertType; createdAt: Date };
+
 /**
  * Sends each notification to its person's phones. A phone gets it only while it holds a live phone-app
  * sign-in for that person (signed out, expired or removed phones get nothing), and only when the
  * person's settings allow it. The lock screen shows a fixed phrase (push-text.ts), never the
  * notification's own words. Tokens Expo reports as gone are cleared.
+ *
+ * Of HR it tells only who may open HR, on phones whose app has the HR pages, and at night only what is urgent.
  *
  * Expo accepting a message does not mean a phone got it, so a second job on the same queue reads the
  * receipts: a missing or wrong Google key shows only there.
@@ -115,7 +131,12 @@ export class PushProcessor extends WorkerHost {
   /** Background job with no request: explicit system access (#239). */
   process(job: Job<PushJob | ReceiptJob>): Promise<PushOutcome | ReceiptOutcome> {
     return TenantContext.runWithSystemAccess(async (): Promise<PushOutcome | ReceiptOutcome> => {
-      if (job.name !== 'receipts') return this.send((job.data as PushJob).notificationIds, expoClientFrom(this.config));
+      if (job.name !== 'receipts') {
+        const { notificationIds, waited = false } = job.data as PushJob;
+        // Switched off during the night.
+        if (waited && !pushEnabled(this.config)) return { sent: 0, failed: 0, removed: 0, skipped: notificationIds.length };
+        return this.send(notificationIds, expoClientFrom(this.config), { waited });
+      }
       // Switched off since the send: Expo is not called any more.
       if (!pushEnabled(this.config)) return { delivered: 0, failed: 0, removed: 0 };
       return this.readReceipts((job.data as ReceiptJob).tickets, expoClientFrom(this.config));
@@ -171,25 +192,73 @@ export class PushProcessor extends WorkerHost {
     }
   }
 
-  async send(notificationIds: string[], client: Pick<ExpoPushClient, 'send'>): Promise<PushOutcome> {
-    const outcome: PushOutcome = { sent: 0, failed: 0, removed: 0, skipped: 0 };
-    const notifications = await this.prisma.notification.findMany({
-      where: { id: { in: notificationIds }, isRead: false },
-      select: { id: true, userId: true, companyId: true, module: true, type: true, deepLink: true, referenceType: true, referenceId: true },
+  /**
+   * Keeps back until the morning what does not ring at night, and answers the rest. In the morning it is read again, so what
+   * was read or deleted meanwhile is not told, nor what was decided (withoutDecided, and hr-waiting.service for Approvals).
+   * This comes before anything is sent, and under one name for each notice: when sending fails and the job runs again,
+   * nothing is kept twice.
+   */
+  private async keepForMorning<T extends Told>(notifications: T[], now: Date): Promise<T[]> {
+    const calm = notifications.filter(({ type }) => waitsForMorning(type));
+    if (!calm.length || !this.queue) return notifications;
+    const kept = new Set<string>();
+    for (const companyId of new Set(calm.map((n) => n.companyId))) {
+      const timeZone = await companyTimeZone(this.prisma, companyId);
+      if (!isNight(now, timeZone)) continue;
+      const delay = nextAt(NIGHT_ENDS, now, timeZone).getTime() - now.getTime();
+      for (const { id } of calm.filter((n) => n.companyId === companyId)) {
+        await this.queue.add('send', { notificationIds: [id], waited: true } satisfies PushJob, { ...SEND_OPTIONS, jobId: `morning-${id}`, delay });
+        kept.add(id);
+      }
+    }
+    return notifications.filter(({ id }) => !kept.has(id));
+  }
+
+  /** In the morning: without the changes of pay that the Owner has decided since. One asked for later has a notice of its own. */
+  private async withoutDecided<T extends Told>(notifications: T[]): Promise<T[]> {
+    const asks = notifications.filter(asksAboutPay);
+    if (!asks.length) return notifications;
+    const waiting = await this.prisma.hrPayChange.findMany({
+      where: { companyId: { in: [...new Set(asks.map((n) => n.companyId))] }, state: 'WAITING', kind: { in: ['PAY_SET', 'PAY_END'] } },
+      select: { companyId: true, askedAt: true },
     });
+    return notifications.filter((n) => !asksAboutPay(n) || waiting.some(({ companyId, askedAt }) => companyId === n.companyId && askedAt <= n.createdAt));
+  }
+
+  /** Whether the person of a notice may open HR in its company now. It can be hours since the notice was written. */
+  private async whoOpensHr(notifications: Told[], now: Date): Promise<(notice: Told) => boolean> {
+    const aboutHr = notifications.filter(({ type }) => isHrNotice(type));
+    if (!aboutHr.length) return () => false;
+    const places = await this.prisma.companyMembership.findMany({
+      where: { ...mayOpenHrAt(now), companyId: { in: [...new Set(aboutHr.map((n) => n.companyId))] }, userId: { in: [...new Set(aboutHr.map((n) => n.userId))] } },
+      select: { companyId: true, userId: true },
+    });
+    const open = new Set(places.map(({ companyId, userId }) => `${companyId} ${userId}`));
+    return ({ companyId, userId }) => open.has(`${companyId} ${userId}`);
+  }
+
+  async send(notificationIds: string[], client: Pick<ExpoPushClient, 'send'>, { waited = false, now = new Date() } = {}): Promise<PushOutcome> {
+    const outcome: PushOutcome = { sent: 0, failed: 0, removed: 0, skipped: 0 };
+    const unread = await this.prisma.notification.findMany({
+      where: { id: { in: notificationIds }, isRead: false, status: { not: NotificationStatus.DELETED } },
+      select: { id: true, userId: true, companyId: true, module: true, type: true, deepLink: true, referenceType: true, referenceId: true, createdAt: true },
+    });
+    const notifications = waited ? await this.withoutDecided(unread) : await this.keepForMorning(unread, now);
     if (!notifications.length) return outcome;
 
     const userIds = [...new Set(notifications.map((n) => n.userId))];
-    const [prefs, tokensOf] = await Promise.all([
+    const [prefs, phonesOf, opensHr] = await Promise.all([
       this.prisma.notificationPreference.findMany({ where: { userId: { in: userIds } } }),
-      liveTokens(this.prisma, userIds),
+      livePhones(this.prisma, userIds),
+      this.whoOpensHr(notifications, now),
     ]);
     const prefsOf = new Map(prefs.map((p) => [p.userId, p]));
 
     const messages: ExpoMessage[] = [];
     for (const n of notifications) {
-      const tokens = tokensOf.get(n.userId);
-      if (!tokens?.size || !pushAllowed(prefsOf.get(n.userId) ?? null, n)) {
+      const isHr = isHrNotice(n.type);
+      const phones = (phonesOf.get(n.userId) ?? []).filter(({ showsHr }) => showsHr || !isHr);
+      if (!phones.length || (isHr && !opensHr(n)) || !pushAllowed(prefsOf.get(n.userId) ?? null, n)) {
         outcome.skipped += 1;
         continue;
       }
@@ -201,7 +270,7 @@ export class PushProcessor extends WorkerHost {
         data.referenceType = n.referenceType;
         data.referenceId = n.referenceId;
       }
-      for (const to of tokens) messages.push({ to, title: text.title, body: text.body, data, sound: 'default', priority: 'high' });
+      for (const { token: to } of phones) messages.push({ to, title: text.title, body: text.body, data, sound: 'default', priority: 'high' });
     }
     if (!messages.length) return outcome;
 

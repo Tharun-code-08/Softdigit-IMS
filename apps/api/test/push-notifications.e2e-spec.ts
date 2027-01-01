@@ -18,6 +18,7 @@ const PASSWORD = 'Push-Pass-2026!';
  * Mobile roadmap A12 over real HTTP and the real queue: a saved notification is pushed through
  * Expo's push service (a local stand-in here) to the person's phones that are still signed in,
  * with a fixed lock-screen phrase, following their settings; tokens Expo reports gone are cleared.
+ * What HR is told comes only to a build that says it has the HR pages, and only to an Owner or HR.
  */
 describe('Phone app: pushes (e2e)', () => {
   let app: INestApplication;
@@ -37,7 +38,9 @@ describe('Phone app: pushes (e2e)', () => {
 
   const http = () => request(app.getHttpServer());
   const data = <T>(res: request.Response) => unwrap<T>(res.body) as T;
-  const phoneHeaders = (deviceId: string) => ({ 'X-Client': 'mobile-app', 'X-Device-Id': deviceId });
+  const WITH_HR = 'onboarding,stocktake-reasons,hr';
+  /** `capabilities`: what the build says it can handle; one from before the HR pages does not name them. */
+  const phoneHeaders = (deviceId: string, capabilities = 'onboarding,stocktake-reasons') => ({ 'X-Client': 'mobile-app', 'X-Device-Id': deviceId, 'X-Client-Capabilities': capabilities });
 
   async function waitFor<T>(check: () => Promise<T | undefined> | T | undefined, what: string): Promise<T> {
     const until = Date.now() + 20_000;
@@ -87,15 +90,18 @@ describe('Phone app: pushes (e2e)', () => {
     if (expo) await new Promise((r) => expo.close(r));
   });
 
-  async function owner() {
-    const role = await prisma.role.findFirstOrThrow({ where: { name: RoleName.OWNER } });
-    const email = `pu-owner-${tag}@e2e.local`;
+  async function person(name: string, role: RoleName, { isHr = false } = {}) {
+    const { id: roleId } = await prisma.role.findFirstOrThrow({ where: { name: role } });
+    const email = `pu-${name}-${tag}@e2e.local`;
     emails.push(email);
-    return prisma.user.create({ data: { name: 'Push owner', email, passwordHash: await bcrypt.hash(PASSWORD, 4), roleId: role.id, shopId } });
+    const user = await prisma.user.create({ data: { name: `Push ${name}`, email, passwordHash: await bcrypt.hash(PASSWORD, 4), roleId, shopId } });
+    if (isHr) await prisma.companyMembership.updateMany({ where: { userId: user.id }, data: { isHr } });
+    return user;
   }
-  async function phone(email: string, deviceId: string, pushToken: string) {
-    const signedIn = data<SignedIn>(await http().post('/api/v1/auth/mobile/login').set(phoneHeaders(deviceId)).send({ email, password: PASSWORD }).expect(201));
-    const auth = { ...phoneHeaders(deviceId), Authorization: `Bearer ${signedIn.accessToken}` };
+  async function phone(email: string, deviceId: string, pushToken: string, capabilities?: string) {
+    const headers = phoneHeaders(deviceId, capabilities);
+    const signedIn = data<SignedIn>(await http().post('/api/v1/auth/mobile/login').set(headers).send({ email, password: PASSWORD }).expect(201));
+    const auth = { ...headers, Authorization: `Bearer ${signedIn.accessToken}` };
     await http().post('/api/v1/devices/register').set(auth).send({ deviceId, deviceName: 'Pixel 8', platform: 'ANDROID', pushToken }).expect(201);
     return { ...signedIn, auth, deviceId };
   }
@@ -104,7 +110,7 @@ describe('Phone app: pushes (e2e)', () => {
 
   it('pushes to signed-in phones only, with a fixed phrase, and clears gone tokens', async () => {
     if (!E2E_DB_ENABLED) return;
-    const user = await owner();
+    const user = await person('owner', RoleName.OWNER);
     const live = await phone(user.email, `pu-live-${tag}`, LIVE);
     const out = await phone(user.email, `pu-out-${tag}`, SIGNED_OUT);
     await phone(user.email, `pu-gone-${tag}`, GONE);
@@ -137,8 +143,8 @@ describe('Phone app: pushes (e2e)', () => {
     expect(grPush).toMatchObject({ to: LIVE, title: 'Goods received' });
     expect(received.some((m) => m.data.notificationId === quiet.id)).toBe(false);
 
-    // An HR notice does not belong to this app: no push, and the phone neither lists, counts nor marks it. The website does.
-    const hr = data<{ id: string }>(await notify(live.auth, user.id, 'HR_PAY_CHANGED', 'APPROVAL', 'Pay was changed'));
+    // This build has no HR pages: no push of an HR notice, and the phone neither lists, counts nor marks it. The website does.
+    const hr = data<{ id: string }>(await notify(live.auth, user.id, 'HR_BANK_CHANGED', 'APPROVAL', 'A bank account waits'));
     const invoiceId = '0f4b8a52-6d1e-4c3a-9b57-2e8f1c6a4d90';
     const named = data<{ id: string }>(
       await http().post('/api/v1/notifications').set(live.auth)
@@ -161,5 +167,47 @@ describe('Phone app: pushes (e2e)', () => {
 
     await http().patch('/api/v1/notifications/read-all').set(live.auth).expect(200);
     expect(await prisma.notification.findUniqueOrThrow({ where: { id: hr.id } })).toMatchObject({ isRead: false });
+  });
+
+  it('tells an Owner and somebody who works only for HR what HR is told, in a build with the HR pages and in no other', async () => {
+    if (!E2E_DB_ENABLED) return;
+    await prisma.role.createMany({ data: [{ name: RoleName.STAFF, permissions: [] }], skipDuplicates: true });
+    const [boss, hr, admin] = [await person('boss', RoleName.OWNER), await person('hr', RoleName.STAFF, { isHr: true }), await person('admin', RoleName.ADMIN)];
+    const tokens = { old: token('old'), fresh: token('fresh'), hr: token('hr'), admin: token('admin') };
+    const old = await phone(boss.email, `pu-old-${tag}`, tokens.old);
+    const fresh = await phone(boss.email, `pu-fresh-${tag}`, tokens.fresh, WITH_HR);
+    const ofHr = await phone(hr.email, `pu-hr-${tag}`, tokens.hr, WITH_HR);
+    const ofAdmin = await phone(admin.email, `pu-admin-${tag}`, tokens.admin, WITH_HR);
+
+    // A bank account, because what is less urgent waits for the morning and this test can run at night.
+    const bankNotice = async (userId: string) => data<{ id: string }>(
+      await http().post('/api/v1/notifications').set(fresh.auth)
+        .send({ userId, title: 'Bank details changed', message: 'Meena changed the bank details of Ravi', type: 'HR_BANK_CHANGED', module: 'SYSTEM', deepLink: '/hr/history' })
+        .expect(201),
+    ).id;
+    const notices = { boss: await bankNotice(boss.id), hr: await bankNotice(hr.id), admin: await bankNotice(admin.id) };
+    // The jobs run one after another: when this one arrives, those before it are done.
+    const last = data<{ id: string }>(await notify(fresh.auth, admin.id, 'GOODS_RECEIPT_CREATED', 'GOODS_RECEIPT', 'GR-0002 received'));
+    await waitFor(() => received.find((m) => m.data.notificationId === last.id), 'the last push');
+    const told = received.filter((m) => Object.values(notices).includes(m.data.notificationId));
+    expect(told.map((m) => [m.to, m.title]).sort()).toEqual([tokens.fresh, tokens.hr].map((to) => [to, 'Bank details of staff were changed']).sort());
+    expect(JSON.stringify(told)).not.toMatch(/Meena|Ravi/);
+
+    const unread = async (auth: Record<string, string>) => data<{ count: number }>(await http().get('/api/v1/notifications/unread/count').set(auth).expect(200)).count;
+    const listed = async (auth: Record<string, string>) => data<{ data: Array<{ id: string }> }>(await http().get('/api/v1/notifications?limit=50').set(auth).expect(200)).data.map(({ id }) => id);
+    expect([await unread(fresh.auth), await unread(old.auth), await unread(ofHr.auth), await unread(ofAdmin.auth)]).toEqual([1, 0, 1, 1]);
+    expect([await listed(fresh.auth), await listed(old.auth), await listed(ofHr.auth), await listed(ofAdmin.auth)]).toEqual([[notices.boss], [], [notices.hr], [last.id]]);
+
+    const isRead = async () => (await prisma.notification.findUniqueOrThrow({ where: { id: notices.boss } })).isRead;
+    await http().patch('/api/v1/notifications/read-all').set(old.auth).expect(200);
+    expect(await isRead()).toBe(false);
+    await http().patch('/api/v1/notifications/read-all').set(fresh.auth).expect(200);
+    expect(await isRead()).toBe(true);
+
+    // An older build put back on the phone: its next start takes the HR pages off the registration.
+    const registration = () => prisma.deviceRegistration.findFirstOrThrow({ where: { userId: boss.id, deviceId: fresh.deviceId } });
+    expect((await registration()).capabilities).toEqual(['onboarding', 'hr']);
+    await http().post('/api/v1/devices/register').set({ ...fresh.auth, ...phoneHeaders(fresh.deviceId) }).send({ deviceId: fresh.deviceId, deviceName: 'Pixel 8', platform: 'ANDROID' }).expect(201);
+    expect(await registration()).toMatchObject({ capabilities: ['onboarding'], pushToken: tokens.fresh });
   });
 });

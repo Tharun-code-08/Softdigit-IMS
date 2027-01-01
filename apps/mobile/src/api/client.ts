@@ -8,6 +8,8 @@ import { clientIdentityHeaders } from '@/lib/auth/client-identity';
 import { accessStateFromError, signOutReason } from '@/lib/auth/access-state';
 import { tooOldRefusal } from '@/lib/app-version';
 import { useAppGateStore } from '@/store/appGateStore';
+import { readableBody } from '@/lib/errors';
+import { hrCodeMark, NO_CODE_TYPED, type HrCodeMark } from '@/lib/hr/hr-code';
 import { closeDoorBy, doorCodeOf, HR_CODE_REQUIRED, timesOpened } from '@/lib/hr/hr-door';
 import { useAccessStore } from '@/store/accessStore';
 import { currentAppLockHeader } from '@/store/lockStore';
@@ -187,6 +189,8 @@ type NotedRequest = InternalAxiosRequestConfig & {
   __hrCodeRetry?: boolean;
   /** How often HR had opened when it was sent (lib/hr/hr-door). */
   __hrSentAt?: number;
+  /** Who sent it, and how many codes had been typed by then (lib/hr/hr-code). */
+  __hrCodeMark?: HrCodeMark;
 };
 
 api.interceptors.request.use(async (config) => {
@@ -203,6 +207,7 @@ api.interceptors.request.use(async (config) => {
     headers.Authorization = `Bearer ${token}`;
   }
   (config as NotedRequest).__hrSentAt = timesOpened();
+  (config as NotedRequest).__hrCodeMark = hrCodeMark();
   return config;
 });
 
@@ -220,8 +225,9 @@ export function setStepUpHandler(handler: () => Promise<string | null>): void {
  * Steps of HR that need a code typed in the last minutes (HR_CODE_REQUIRED). The handler asks for it and answers true
  * once the server has taken it; the request is then sent again, one time. Without a handler the page gets the refusal.
  */
-let hrCodeHandler: (() => Promise<boolean>) | null = null;
-export function setHrCodeHandler(handler: (() => Promise<boolean>) | null): void {
+type HrCodeHandler = (mark: HrCodeMark) => Promise<boolean>;
+let hrCodeHandler: HrCodeHandler | null = null;
+export function setHrCodeHandler(handler: HrCodeHandler | null): void {
   hrCodeHandler = handler;
 }
 
@@ -268,6 +274,8 @@ api.interceptors.response.use(
   async (error) => {
     const status = error.response?.status;
     const original = error.config as NotedRequest;
+    // A request for a file gets its refusal as bytes too. Read here once, for everybody below and for the page.
+    if (error.response) error.response.data = readableBody(error.response.data);
     // This build is too old: the update screen covers the app. The sign-in stays.
     const tooOld = tooOldRefusal(status, error.response?.data);
     if (tooOld) useAppGateStore.getState().refuse(tooOld.minimumVersion);
@@ -285,12 +293,16 @@ api.interceptors.response.use(
 
     const doorCode = doorCodeOf(error);
     if (doorCode === HR_CODE_REQUIRED) {
-      if (original && !original.__hrCodeRetry && hrCodeHandler && (await hrCodeHandler().catch(() => false))) {
-        original.__hrCodeRetry = true;
-        // Typing the code can take longer than the step-up pass or the sign-in's token lasts.
-        original.__stepUpRetry = false;
-        original.__isRetry = false;
-        return api.request(original);
+      if (original && !original.__hrCodeRetry && hrCodeHandler) {
+        const goesOn = await hrCodeHandler(original.__hrCodeMark ?? hrCodeMark()).catch(() => false);
+        if (goesOn) {
+          original.__hrCodeRetry = true;
+          // Typing the code can take longer than the step-up pass or the sign-in's token lasts.
+          original.__stepUpRetry = false;
+          original.__isRetry = false;
+          return api.request(original);
+        }
+        error.response.data = { success: false, error: { code: HR_CODE_REQUIRED, message: NO_CODE_TYPED } };
       }
     } else if (doorCode) closeDoorBy(doorCode, original?.__hrSentAt);
 

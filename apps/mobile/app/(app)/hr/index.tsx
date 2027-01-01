@@ -1,61 +1,77 @@
+import { useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { router, useIsFocused, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { AppBar } from '@/components/AppBar';
-import { HrAnswersOnly } from '@/components/hr/HrAnswersOnly';
-import { ListGroup } from '@/components/ListGroup';
-import { Badge, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
-import { useSectionLinks } from '@/hooks/use-apps';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { ErrorState } from '@/components/ErrorState';
+import { HrHomeCards } from '@/components/hr/HrHomeCards';
+import { HrPagesList } from '@/components/hr/HrPagesList';
+import { HrNoScreenshots } from '@/components/hr/HrParts';
+import { Screen } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
-import { useHrApprovalCounts, useHrAttendanceOn } from '@/hooks/use-hr-approvals';
-import { waitingWords } from '@/lib/hr/approval-counts';
+import { useHrHome } from '@/hooks/use-hr-home';
+import { useHrPages } from '@/hooks/use-hr-pages';
+import { getApiErrorMessage } from '@/lib/api-error';
+import { homeOf } from '@/lib/hr/home-rows';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { colors, spacing } from '@/theme';
 
-const TEXT = {
-  countFailed: 'Could not load how many wait',
-  rest: 'The rest of HR is still on the website.',
-};
-
-/** The first page of HR: what it has in this app so far. */
-export default function HrHome() {
+/**
+ * The first page of HR: what needs an answer and how today goes, and below it every HR page of this app. Somebody whom the
+ * server does not show HR home comes to the first page that is theirs.
+ */
+export default function HrHomeScreen() {
   const queryClient = useQueryClient();
-  const links = useSectionLinks('hr', 'hr-people');
-  const { answersApprovals } = useHrRights();
-  const attendance = useHrAttendanceOn(answersApprovals);
-  const counts = useHrApprovalCounts({ enabled: answersApprovals && attendance.data === true });
-  const waiting = counts.data?.total ?? 0;
-  const line = counts.data ? waitingWords(waiting) : counts.isError ? TEXT.countFailed : undefined;
+  const isInFront = useIsFocused();
+  const { holds } = useHrRights();
+  const mayAsk = holds('employee:read');
+  const query = useHrHome(mayAsk && isInFront);
+  const home = homeOf(query.data);
+  const hasNoHome = !mayAsk || (query.data !== undefined && !home);
+  const pages = useHrPages(query.data !== 'OFF');
+  useFirstPage(hasNoHome && pages.isKnown ? pages.links[0]?.route : undefined, isInFront);
+
+  // Not what the query says: that is true each minute too.
+  const [pulled, setPulled] = useState(false);
+  async function refresh() {
+    setPulled(true);
+    await queryClient.invalidateQueries({ queryKey: hrKeys.all });
+    setPulled(false);
+  }
 
   return (
     <Screen style={styles.screen}>
       <AppBar title="HR" app="hr" />
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={counts.isRefetching} onRefresh={() => void queryClient.invalidateQueries({ queryKey: hrKeys.all })} tintColor={colors.primary} />}
-      >
-        <HrAnswersOnly>
-          <ListGroup>
-            {links.map((link) => (
-              <ListRow
-                key={link.id}
-                left={<IconCircle name={link.icon} tone={waiting > 0 ? 'warning' : 'default'} size={36} />}
-                title={link.label}
-                subtitle={line ?? link.description}
-                right={waiting > 0 ? <Badge label={String(waiting)} tone="primary" /> : undefined}
-                onPress={() => router.push(link.route)}
-              />
-            ))}
-          </ListGroup>
-        </HrAnswersOnly>
-        <Muted style={styles.rest}>{TEXT.rest}</Muted>
+      {/* Home says what salaries come to, and what people owe. */}
+      {holds('payroll:read') ? <HrNoScreenshots /> : null}
+      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void refresh()} tintColor={colors.primary} />}>
+        {home ? <HrHomeCards home={home} query={query} isInFront={isInFront} /> : null}
+        {!home && !hasNoHome ? (query.isError ? <ErrorState message={getApiErrorMessage(query.error, 'Could not load HR home.')} onRetry={() => void query.refetch()} /> : <DetailSkeleton />) : null}
+        <HrPagesList pages={pages} isInFront={isInFront} />
       </ScrollView>
     </Screen>
   );
 }
 
+/**
+ * Opens a page over this one, once. Going back from it leads here, where the other apps and the account are in the bar on top.
+ * Not after another page was in front, from a link or a tap: whoever comes back from that one wants to be here.
+ */
+function useFirstPage(page: Href | undefined, isInFront: boolean): void {
+  const mayOpen = useRef(isInFront);
+  useEffect(() => {
+    if (!isInFront) {
+      mayOpen.current = false;
+      return;
+    }
+    if (!page || !mayOpen.current) return;
+    mayOpen.current = false;
+    router.push(page);
+  }, [page, isInFront]);
+}
+
 const styles = StyleSheet.create({
   screen: { padding: 0 },
   content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
-  rest: { textAlign: 'center' },
 });

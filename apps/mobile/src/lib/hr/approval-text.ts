@@ -1,13 +1,13 @@
 import type { HrApprovalKind } from '@/lib/hr/approval-counts';
-import type { AskedPermission, HrApproval } from '@/lib/hr/approval-line';
+import type { AskedPermission, Decided, Decision, HrApproval } from '@/lib/hr/approval-line';
 import type { AskedCorrection, Day } from '@/lib/hr/attendance-types';
 import { stampText, timeOn } from '@/lib/hr/clock';
 import { formatDay, monthName } from '@/lib/hr/dates';
 import { faceProblem, handText, markText, placeText, punchName, REASON, reasonsOf, resultText, shiftText } from '@/lib/hr/day-text';
-import { extraDetails, partText } from '@/lib/hr/extra-text';
+import { extraDecided, extraDetails, partText } from '@/lib/hr/extra-text';
 import { noticeText, periodText, takenText } from '@/lib/hr/leave-text';
 import { minutesText } from '@/lib/hr/permission-text';
-import { SOMETHING_NEW } from '@/lib/hr/status-words';
+import { SOMETHING_NEW, type StatusName } from '@/lib/hr/status-words';
 
 /** Every word for what waits for HR. The website's features/hr/approvals/approval-text. */
 
@@ -26,11 +26,18 @@ export const KIND: Record<HrApprovalKind, { many: string; one: string }> = {
 };
 export const kindName = (kind: HrApprovalKind): string => KIND[kind]?.one ?? SOMETHING_NEW;
 
+const DECISION: Record<Decision, StatusName> = {
+  APPROVED: 'approved', REJECTED: 'rejected', ACCEPTED: 'accepted', CONFIRMED: 'confirmed', CORRECTED: 'corrected', KEPT: 'kept', SIGNED_OUT: 'phone-signed-out',
+  DOUBLE_PAY: 'double-pay', OTHER_DAY: 'other-day-off',
+};
+export const decisionStatus = (decision: Decision): StatusName => DECISION[decision];
+
 const first = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const inAndOut = (date: string, { checkIn, checkOut }: { checkIn: string | null; checkOut: string | null }) =>
+  [checkIn && `in ${timeOn(date, checkIn)}`, checkOut && `out ${timeOn(date, checkOut)}`].filter(Boolean).join(', ');
 
 /** "in 09:00, out 19:05". A time that is not asked for stays as it is. */
-export const askedText = (date: string, { asked: { checkIn, checkOut } }: Pick<AskedCorrection, 'asked'>) =>
-  [checkIn && `in ${timeOn(date, checkIn)}`, checkOut && `out ${timeOn(date, checkOut)}`].filter(Boolean).join(', ');
+export const askedText = (date: string, { asked }: Pick<AskedCorrection, 'asked'>) => inAndOut(date, asked);
 
 /** "in 09:02, closed automatically at 18:00", "no check-in, no check-out" */
 export function recordedText(date: string, { checkIn, checkOut, closedAt }: AskedCorrection['recorded']): string {
@@ -118,6 +125,24 @@ export function detailsOf(line: HrApproval): string[] {
   const [reason] = reasonsOf(day);
   // A day without a shift, a day off and a holiday have the same words for both.
   return [[...new Set([resultText(day), shiftText(day)])].join('. '), ...(reason ? [REASON[reason]] : [])];
+}
+
+/** What was decided, in up to three short lines. */
+export function decidedDetails(line: Decided): string[] {
+  const told = extraDecided(line);
+  if (told) return told;
+  const { kind, date, request, leave, permission, punch, times, result, phoneName: phone, comment } = line;
+  const said = comment ? [kind === 'CORRECTION' || kind === 'LEAVE' || kind === 'PERMISSION' ? `Answer: “${comment}”` : `“${comment}”`] : [];
+  if (kind === 'NEW_PHONE') return [phone ?? 'The name of the phone is not known', ...said];
+  if (leave) return [`${leave.type.name}, ${periodText(leave)}: ${takenText(leave)}`, `“${leave.reason}”`, ...said];
+  if (permission) return [awayText(permission), `“${permission.reason}”`, ...said];
+  if (!date) return said;
+  if (request) return [...(times ? [`Times kept: ${inAndOut(date, times)}`] : []), `Asked for: ${askedText(date, request)}`, `“${request.reason}”`, ...said];
+  if (punch) return [`${first(punchName(punch))} ${timeOn(date, punch.time)}`, ...said];
+  if (kind === 'CHECK_OUT' && times?.checkOut) return [`End of the work: ${timeOn(date, times.checkOut)}`, ...said];
+  if (times) return [`Times entered: ${inAndOut(date, times)}`, ...said];
+  if (result) return [`Result set to: ${handText(result)}`, ...said];
+  return said;
 }
 
 /** For labels: "Asha Rao, Tue 22 Dec 2026", of leave the whole period, and only the name for a phone or the privacy notice. A day can have many check-ins, so one has its time: "…, check-in at 08:55". Extra time of a Saturday can be that of the day or of the week. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { countText, datesText, deciderText, notCountedText, periodText, takenText } from './leave-text';
-import type { LeaveCount } from './leave-types';
+import { countText, datesText, deciderText, leaveDays, mayBeHalf, notCountedText, periodText, stepBy, stepText, takenText } from './leave-text';
+import type { LeaveCount, LeaveStep, LeaveType } from './leave-types';
 
 const count = (patch: Partial<LeaveCount> = {}): LeaveCount => ({ days: 6, unpaidDays: 0, balance: { now: 12, after: 6 }, nextYear: null, notCounted: [], ...patch });
 const CASUAL = { type: 'Casual leave', from: '2026-12-24', yearStart: 1 };
@@ -48,4 +48,32 @@ describe('what a leave takes', () => {
   it('does not name every Sunday of long leave', () => {
     expect(notCountedText(Array.from({ length: 26 }, (_, index) => ({ date: `2027-01-${index + 1}`, why: 'OFF', name: null })))).toBe('26 days off and holidays');
   });
+});
+
+describe('what happened to a leave', () => {
+  const step = (patch: Partial<LeaveStep>): LeaveStep => ({ kind: 'APPROVED', at: '2026-12-22T05:00:00Z', by: 'Meena', as: 'HR', inPlaceOf: null, comment: null, days: null, before: null, ...patch });
+
+  it('says it in words, with in whose place somebody decided', () => {
+    expect([step({ inPlaceOf: 'Ravi' }), step({ kind: 'MOVED', by: null, days: 2 }), step({ kind: 'MOVED', as: null }), step({ kind: 'TURNED_BLUE' })].map(stepText)).toEqual([
+      'Approved in place of Ravi', 'No answer for 2 days: HR has it now', 'Somebody else has it now', 'Changed',
+    ]);
+  });
+
+  it('says who did it, also when that was the person or nobody', () => {
+    const by = (patch: Partial<LeaveStep>) => stepBy(step(patch), 'Asha Rao');
+    expect([by({}), by({ as: null }), by({ kind: 'SENT', by: null }), by({ kind: 'MOVED', by: null }), by({ by: null })]).toEqual(['Meena, HR', 'Meena', 'Asha Rao', 'By the system', 'A former user']);
+  });
+});
+
+it('tells the days of a leave, and which half is paid', () => {
+  const half = (date: string, one: 'FIRST' | 'SECOND', paid: boolean) => ({ date, half: one, paid });
+  expect(leaveDays({ halves: [half('2026-12-28', 'FIRST', true), half('2026-12-28', 'SECOND', true), half('2026-12-29', 'SECOND', false), half('2026-12-29', 'FIRST', true), half('2026-12-30', 'SECOND', false)] })).toEqual([
+    { date: '2026-12-28', text: 'Paid' }, { date: '2026-12-29', text: 'First half paid, second half unpaid' }, { date: '2026-12-30', text: 'Second half, unpaid' },
+  ]);
+});
+
+it('only a single day can be half, by the rules of the type on that day', () => {
+  const type: LeaveType = { id: 'casual', name: 'Casual leave', shortName: 'Casual', archived: false, versions: [{ validFrom: '2027-01-01', halfDays: false }, { validFrom: null, halfDays: true }] };
+  const on = (from: string, to = from) => mayBeHalf({ from, to }, type);
+  expect([on('2026-12-23'), on('2027-01-04'), on('2026-12-23', '2026-12-24'), mayBeHalf({ from: '2026-12-23', to: '2026-12-23' }, undefined)]).toEqual([true, false, false, false]);
 });

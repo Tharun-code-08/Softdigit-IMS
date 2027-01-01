@@ -93,7 +93,10 @@ describe('client headers', () => {
   });
   it('tells the server this build sends a reason for every stock count difference', () => {
     expect(CLIENT_CAPABILITIES).toContain('stocktake-reasons');
-    expect(buildClientHeaders({ deviceId: 'abc-123-def', capabilities: CLIENT_CAPABILITIES })['X-Client-Capabilities']).toBe('onboarding,stocktake-reasons');
+    expect(buildClientHeaders({ deviceId: 'abc-123-def', capabilities: CLIENT_CAPABILITIES })['X-Client-Capabilities']).toBe('onboarding,stocktake-reasons,hr');
+  });
+  it('tells the server this build has the HR pages, so that it gets the notices of HR', () => {
+    expect(CLIENT_CAPABILITIES).toContain('hr');
   });
   it('sends the build’s version and the kind of phone', () => {
     expect(buildClientHeaders({ deviceId: 'abc-123-def', appVersion: '1.0.0+4', platform: 'android' })).toEqual({

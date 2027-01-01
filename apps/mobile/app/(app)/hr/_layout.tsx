@@ -16,6 +16,12 @@ export default function HrLayout() {
       <Stack key={zone} screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="approvals" options={{ ...sectionRootOptions, title: 'Approvals' }} />
+        <Stack.Screen name="history" options={{ ...sectionRootOptions, title: 'Change history' }} />
+        <Stack.Screen name="setup" options={{ ...sectionRootOptions, title: 'Setup list' }} />
+        {/* These put the name of the person in place of the title. */}
+        <Stack.Screen name="day" options={{ ...sectionRootOptions, title: 'One day' }} />
+        <Stack.Screen name="leave-request" options={{ ...sectionRootOptions, title: 'Leave' }} />
+        <Stack.Screen name="permission-request" options={{ ...sectionRootOptions, title: 'Permission' }} />
       </Stack>
     </HrGate>
   );

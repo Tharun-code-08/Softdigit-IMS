@@ -203,7 +203,7 @@ const migration = (name: string) => readFileSync(join(MIGRATIONS, name, 'migrati
     employees = new EmployeesService(prisma, {} as never, audit, hrOffice, { isNeeded: async () => false } as never);
     history = new HrHistoryService(prisma, hrOffice);
     const mailer = { isConfigured: () => true, sendPlatformMail: async ({ subject }: { subject: string }) => { mails.push(subject.split(' – ')[0]); } };
-    messages = new HrWaitingService(prisma, { isEnabled, companyFilter: async () => ({ in: told ? [told] : [] }) } as never, approvals, mailer as never, { get: () => undefined } as never);
+    messages = new HrWaitingService(prisma, { isEnabled, companyFilter: async () => ({ in: told ? [told] : [] }) } as never, approvals, { queueFor: async () => undefined } as never, mailer as never, { get: () => undefined } as never);
     notices = new MyNoticesService(prisma, flags, me, new MyAttendanceService(prisma, flags, me));
   });
   beforeEach(() => { on('2026-12-24'); });

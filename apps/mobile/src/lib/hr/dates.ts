@@ -5,6 +5,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const parse = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 export const monthName = (month: number) => MONTHS[month - 1];
+/** December 2026 */
+export const formatMonth = (month: string) => `${monthName(Number(month.slice(5, 7)))} ${month.slice(0, 4)}`;
 
 /** 23 Dec 2026 */
 export function formatDate(iso: string): string {
@@ -13,6 +15,12 @@ export function formatDate(iso: string): string {
 }
 /** Wed 23 Dec 2026 */
 export const formatDay = (iso: string) => `${DAYS[parse(iso).getUTCDay()].slice(0, 3)} ${formatDate(iso)}`;
+/** 28 January 2027 */
+export const longDate = (iso: string) => `${Number(iso.slice(8, 10))} ${formatMonth(iso)}`;
+/** Wednesday, 23 December 2026 */
+export const formatLongDay = (iso: string) => `${DAYS[parse(iso).getUTCDay()]}, ${longDate(iso)}`;
+/** Sunday 13 December 2026, inside a sentence. */
+export const longDayText = (iso: string) => formatLongDay(iso).replace(',', '');
 /** Wed 23 Dec */
 export const formatDayShort = (iso: string) => formatDay(iso).slice(0, -5);
 
@@ -21,6 +29,19 @@ export function addDays(iso: string, days: number): string {
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 }
+export function addMonths(month: string, months: number): string {
+  const date = parse(`${month}-01`);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString().slice(0, 7);
+}
+/** Every month from one to another, the newest first, for a list to choose from. */
+export function monthsBetween(first: string, last: string): string[] {
+  const months: string[] = [];
+  for (let month = last; month >= first; month = addMonths(month, -1)) months.push(month);
+  return months;
+}
+/** The first day that can still be changed: that of last month. */
+export const firstOpenDay = (today: string) => `${addMonths(today.slice(0, 7), -1)}-01`;
 export const weekdayOf = (iso: string) => parse(iso).getUTCDay();
 
 /** 24 to 26 Dec, or 31 Dec for one day. */
@@ -29,6 +50,9 @@ export function formatRange(from: string, to: string): string {
   if (from === to) return end;
   return from.slice(0, 7) === to.slice(0, 7) ? `${Number(from.slice(8))} to ${end}` : `${formatDate(from).slice(0, -5)} to ${end}`;
 }
+
+/** Of a time like 09:30. */
+export const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 
 /** 1 h 30 min */
 export function formatLength(minutes: number): string {

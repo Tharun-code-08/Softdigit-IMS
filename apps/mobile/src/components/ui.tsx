@@ -383,7 +383,8 @@ export function KpiTile({
     <>
       <View style={styles.kpiHeader}>
         {icon ? <IconCircle name={icon} tone={tone} size={32} /> : null}
-        <Text style={styles.kpiLabel} numberOfLines={1}>
+        {/* Two lines: in one, large text cuts off what the number is about. */}
+        <Text style={styles.kpiLabel} numberOfLines={2}>
           {label}
         </Text>
       </View>

@@ -1,7 +1,8 @@
 import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { describeError } from '@/lib/errors';
-import { describeDoor, doorNews, readHrAccess, setDoor, type HrAccess } from '@/lib/hr/hr-door';
+import { hrCodeTaken } from '@/lib/hr/hr-code';
+import { describeDoor, doorNews, readHrAccess, setDoor, type HrAccess, type HrCodeChannel, type HrCodeMethod } from '@/lib/hr/hr-door';
 import { hrIdentity } from '@/lib/hr/who';
 import { useAuthStore } from '@/store/authStore';
 
@@ -30,4 +31,29 @@ export async function askHrAccess(): Promise<HrAccess> {
   if (doorNews() === before) setDoor(answer);
   else describeDoor(answer);
   return answer;
+}
+
+export type HrCodeSent = { phone: string; channel: HrCodeChannel; testCode: string | null };
+/** Sends a code to the mobile of the account. */
+export const sendHrCode = async (channel: HrCodeChannel): Promise<HrCodeSent> => unwrapData<HrCodeSent>((await api.post('/auth/hr-access/code', { channel })).data);
+
+/** The server takes the code, and every step that waited for one goes on. It counts for five minutes. */
+export async function confirmHrCode(code: string, method: HrCodeMethod): Promise<void> {
+  const whose = hrIdentity(useAuthStore.getState().user);
+  const codeUntil = await takeCode(code, method);
+  if (hrIdentity(useAuthStore.getState().user) !== whose) return;
+  setDoor({ state: 'OPEN', codeUntil });
+  hrCodeTaken();
+}
+
+/** Until when it counts. A code works once, so after a lost answer the server is asked whether it has taken this one. */
+async function takeCode(code: string, method: HrCodeMethod): Promise<string | null> {
+  try {
+    const answer = unwrapData<{ codeUntil?: string | null } | null>((await api.post('/auth/hr-access/confirm', { code, method })).data);
+    return answer?.codeUntil ?? null;
+  } catch (error) {
+    const codeUntil = describeError(error).noAnswer ? (await askHrAccess().catch(() => null))?.codeUntil : null;
+    if (!codeUntil) throw error;
+    return codeUntil;
+  }
 }

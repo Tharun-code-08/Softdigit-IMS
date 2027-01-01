@@ -13,6 +13,7 @@ vi.mock('@/lib/auth/client-identity', () => ({ clientIdentityHeaders: async () =
 
 import { api, refreshSessionOnce, setHrCodeHandler, setStepUpHandler } from './client';
 import { describeError } from '@/lib/errors';
+import { askForHrCode, hrCodeTaken, useHrCodeAsked } from '@/lib/hr/hr-code';
 import { keptToHrApp } from '@/lib/hr/who';
 import { forgetDoor, setDoor, useHrDoor } from '@/lib/hr/hr-door';
 import { useAccessStore } from '@/store/accessStore';
@@ -22,6 +23,8 @@ const hr: AuthUser = { id: 'u1', email: 'u@example.test', name: 'U', role: 'STAF
 type Answer = { status: number; data?: unknown };
 type Sent = { url: string; stepUp?: string; auth?: string };
 const refusal = (code: string, status = 403): Answer => ({ status, data: { success: false, error: { code, message: `Refused: ${code}` } } });
+/** As the answer to a request for a file. */
+const inBytes = ({ status, data }: Answer): Answer => ({ status, data: new TextEncoder().encode(JSON.stringify(data)).buffer });
 const OK: Answer = { status: 200, data: { success: true, data: { ok: true } } };
 const renewed = (user: AuthUser): Answer => ({ status: 200, data: { data: { accessToken: 'a2', refreshToken: 'r2', user } } });
 
@@ -181,7 +184,8 @@ describe('a step that needs a fresh code', () => {
     for (const handler of [async () => false, async () => Promise.reject(new Error('closed'))]) {
       setHrCodeHandler(handler);
       const again = serve(refusal('HR_CODE_REQUIRED'));
-      await expect(pay()).rejects.toMatchObject({ response: { status: 403 } });
+      const error = await pay().catch((why: unknown) => why);
+      expect(describeError(error)).toMatchObject({ status: 403, code: 'HR_CODE_REQUIRED', message: 'This step was not done, because no code was typed.' });
       expect(again).toHaveLength(1);
     }
   });
@@ -193,5 +197,40 @@ describe('a step that needs a fresh code', () => {
     const sent = serve(refusal('STEP_UP_REQUIRED'), refusal('HR_CODE_REQUIRED'), refusal('STEP_UP_REQUIRED'), OK);
     expect((await pay()).status).toBe(200);
     expect(sent.map((s) => s.stepUp)).toEqual([undefined, 'pass-1', 'pass-1', 'pass-2']);
+  });
+
+  it('asks both for a file too, whose refusals are bytes', async () => {
+    setStepUpHandler(async () => 'pass');
+    setHrCodeHandler(async () => true);
+    const sent = serve(inBytes(refusal('STEP_UP_REQUIRED')), inBytes(refusal('HR_CODE_REQUIRED')), OK);
+    expect((await api.post('/employees/e1/documents/d1/open', {}, { responseType: 'arraybuffer' })).status).toBe(200);
+    expect(sent.map((s) => s.stepUp)).toEqual([undefined, 'pass', 'pass']);
+  });
+
+  it('is typed once for all that wait, and for one that was on its way by then', async () => {
+    setHrCodeHandler(askForHrCode);
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tried = new Map<string, number>();
+    api.defaults.adapter = async (config) => {
+      const url = config.url ?? '';
+      const turn = (tried.get(url) ?? 0) + 1;
+      tried.set(url, turn);
+      if (url === '/late' && turn === 1) await released;
+      const answer = turn === 1 ? refusal('HR_CODE_REQUIRED') : OK;
+      const response = { data: answer.data, status: answer.status, statusText: '', headers: {}, config };
+      if (turn > 1) return response;
+      throw new AxiosError('Refused', 'ERR_BAD_REQUEST', config, null, response);
+    };
+
+    const all = Promise.all(['/one', '/two', '/late'].map((url) => api.post(url, {})));
+    await vi.waitFor(() => expect(tried.size).toBe(3));
+    await vi.waitFor(() => expect(useHrCodeAsked.getState().asked).toBe(true));
+    hrCodeTaken();
+    release();
+    expect((await all).map(({ status }) => status)).toEqual([200, 200, 200]);
+    expect(useHrCodeAsked.getState().asked).toBe(false);
   });
 });

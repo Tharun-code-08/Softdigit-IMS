@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeError, fieldsUnder, NO_SIGNAL_WORDS, NotSentError, otherFields, renameFields, SERVER_FAULT_WORDS, serverWords, SLOW_WORDS } from './errors';
+import { describeError, fieldsUnder, NO_SIGNAL_WORDS, NotSentError, otherFields, readableBody, refusalDetails, renameFields, SERVER_FAULT_WORDS, serverWords, SLOW_WORDS } from './errors';
 
 const answer = (status: number, error: Record<string, unknown>, headers: Record<string, unknown> = {}) => ({
   isAxiosError: true,
@@ -86,6 +86,19 @@ describe('describeError', () => {
   it('reads the reason of a refused download', () => {
     const data = new TextEncoder().encode(JSON.stringify({ success: false, error: { code: 'FORBIDDEN', message: 'You may not see this bill’s PDF.' } })).buffer;
     expect(describeError({ isAxiosError: true, response: { status: 403, data } }).message).toBe('You may not see this bill’s PDF.');
+  });
+
+  it('reads a body that came as bytes or as text, and leaves everything else as it is', () => {
+    const body = { success: false, error: { code: 'STEP_UP_REQUIRED', message: 'Confirm it’s you to continue.' } };
+    expect(readableBody(new TextEncoder().encode(JSON.stringify(body)).buffer)).toEqual(body);
+    expect(readableBody(JSON.stringify(body))).toEqual(body);
+    const pdf = new TextEncoder().encode('%PDF-1.7').buffer;
+    for (const other of [body, pdf, '{ not json', '<html>', null, undefined]) expect(readableBody(other)).toBe(other);
+  });
+
+  it('reads what a refusal says beside its words', () => {
+    expect(refusalDetails(answer(400, { message: 'Write why.', details: { field: 'reason' } }))).toEqual({ field: 'reason' });
+    for (const error of [answer(400, { details: [{ path: 'name', message: 'Too long' }] }), answer(400, {}), new Error('x'), null]) expect(refusalDetails(error)).toEqual({});
   });
 
   it('puts server field names into the form’s own', () => {

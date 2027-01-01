@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('@/api/client', () => ({ api: { get: h.get } }));
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+vi.mock('@/api/client', () => ({ api: { get: h.get, post: h.post } }));
 
-import { askHrAccess } from './hr-access';
+import { askHrAccess, confirmHrCode } from './hr-access';
+import { askForHrCode, hrCodeMark } from './hr-code';
 import { closeDoorBy, forgetDoor, setDoor, useHrDoor } from './hr-door';
 import { useAuthStore } from '@/store/authStore';
 
@@ -12,6 +13,7 @@ const access = () => useHrDoor.getState().access;
 
 beforeEach(() => {
   h.get.mockReset();
+  h.post.mockReset();
   useAuthStore.getState().clear();
   forgetDoor();
 });
@@ -66,5 +68,43 @@ describe('asking how HR stands', () => {
     h.get.mockResolvedValueOnce({ data: '<html>Sign in to this Wi-Fi</html>' });
     await expect(askHrAccess()).rejects.toThrow('Could not open HR.');
     expect(access()).toBeNull();
+  });
+});
+
+describe('typing the code', () => {
+  const codeUntil = '2026-12-23T04:35:00.000Z';
+  const taken = { data: { success: true, data: { state: 'OPEN', codeUntil } } };
+  const noAnswer = { isAxiosError: true, message: 'Network Error' };
+  const waits = () => askForHrCode(hrCodeMark());
+  beforeEach(() => setDoor({ applies: true, state: 'OPEN', codeUntil: null, twoStep: null, can: { changePeople: true } }));
+
+  it('lets the step go on that waited for it', async () => {
+    h.post.mockResolvedValue(taken);
+    const step = waits();
+    await confirmHrCode('123456', 'sms');
+    expect(h.post).toHaveBeenCalledWith('/auth/hr-access/confirm', { code: '123456', method: 'sms' });
+    await expect(step).resolves.toBe(true);
+    expect(access()).toMatchObject({ state: 'OPEN', codeUntil, can: { changePeople: true } });
+  });
+
+  it('goes on after a lost answer too, when the server has taken the code', async () => {
+    h.post.mockRejectedValue(noAnswer);
+    h.get.mockResolvedValue({ data: { data: { ...open, codeUntil } } });
+    const step = waits();
+    await confirmHrCode('123456', 'totp');
+    await expect(step).resolves.toBe(true);
+  });
+
+  it('leaves the step waiting when the code was wrong, or nobody knows', async () => {
+    const step = vi.fn();
+    void waits().then(step);
+    h.post.mockRejectedValueOnce({ response: { status: 400, data: { error: { code: 'CODE_WRONG', message: 'That code is not correct.' } } } });
+    await expect(confirmHrCode('000000', 'sms')).rejects.toMatchObject({ response: { status: 400 } });
+    expect(h.get).not.toHaveBeenCalled();
+
+    h.post.mockRejectedValueOnce(noAnswer);
+    h.get.mockResolvedValueOnce({ data: { data: open } });
+    await expect(confirmHrCode('123456', 'sms')).rejects.toBe(noAnswer);
+    expect(step).not.toHaveBeenCalled();
   });
 });

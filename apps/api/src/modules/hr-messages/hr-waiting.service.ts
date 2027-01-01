@@ -13,8 +13,9 @@ import { FeatureFlagsService } from '../../common/workflow-engine/ops/feature-fl
 import { PrismaService } from '../../prisma/prisma.service';
 import { ApprovalsService } from '../attendance/approvals.service';
 import { hrLogins } from '../hr-settings/hr-contact';
+import { PushService } from '../notifications/push/push.service';
 import { countKinds, waitingInApp, waitingMail } from './waiting-text';
-import { isMailDue, LOOK_EVERY, OPENED_KEPT } from './waiting-times';
+import { isMailDue, isNightEnding, LOOK_EVERY, OPENED_KEPT } from './waiting-times';
 
 type Line = Awaited<ReturnType<ApprovalsService['waitingIn']>>[number];
 type Reader = { id: string; email: string; forOwner: boolean; lines: Line[] };
@@ -25,9 +26,9 @@ const isOwners = (line: Line) => line.forOwner || line.isOwners;
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * Tells HR and the Owner what waits in Approvals: behind the bell when something new waits, and by email once a day. Each of
- * them hears only of what they may decide. Nothing is queued: every look starts from the list itself, so what was decided
- * meanwhile is not told.
+ * Tells HR and the Owner what waits in Approvals: behind the bell and on the phone when something new waits, and by email
+ * once a day. Each of them hears only of what they may decide. Every look starts from the list itself, so what was decided
+ * meanwhile is not told; the push reads the notice again when it goes out.
  */
 @Injectable()
 export class HrWaitingService {
@@ -37,6 +38,7 @@ export class HrWaitingService {
     private readonly prisma: PrismaService,
     private readonly flags: FeatureFlagsService,
     private readonly approvals: ApprovalsService,
+    private readonly push: PushService,
     private readonly mailer: MailService,
     private readonly config: ConfigService,
   ) {}
@@ -89,6 +91,8 @@ export class HrWaitingService {
     if (!before.length) return true;
     const last = new Date(Math.max(...before.map(({ lookedAt }) => lookedAt.getTime())));
     if (now.getTime() - last.getTime() >= LOOK_EVERY) return true;
+    // So that the phones are not told in the morning of what was decided since the last look.
+    if (before.some(({ toldUntil }) => toldUntil) && isNightEnding(now, await companyTimeZone(this.prisma, companyId))) return true;
     const since = { gt: last };
     const isNews = { OR: [{ receivedAt: since }, { remindedAt: since }, { ownerToldAt: since }, { steps: { some: { at: since, waitsAs: { not: null } } } }] } satisfies Prisma.HrRequestWhereInput;
     return (await this.prisma.hrRequest.count({ where: { companyId, status: 'WAITING', ...isNews } })) > 0;
@@ -147,9 +151,10 @@ export class HrWaitingService {
       return [];
     }
     const newest = new Date(Math.max(...isNew.map(({ news }) => news.getTime())));
-    await this.prisma.$transaction([
+    const [, notice] = await this.prisma.$transaction([
       this.prisma.notification.deleteMany({ where: unread }),
       this.prisma.notification.create({
+        select: { id: true },
         data: {
           userId, companyId, title, message, type: AlertType.HR_WAITING, priority: NotificationPriority.NORMAL, module: NotificationModule.SYSTEM,
           deepLink: link, actionUrl: link, expiresAt: new Date(now.getTime() + SHOWN_IN_APP),
@@ -157,6 +162,8 @@ export class HrWaitingService {
       }),
       this.prisma.hrWaitingMessage.updateMany({ where: { companyId, userId }, data: { toldUntil: newest } }),
     ]);
+    // Only for something new: a notice that was merely rewritten above does not ring again.
+    await this.push.queueFor([notice.id]);
     return isNew;
   }
 

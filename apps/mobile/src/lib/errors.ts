@@ -61,15 +61,19 @@ function textFromBytes(data: ArrayBuffer): string {
   }
 }
 
-function bodyOf(data: unknown): Body {
-  let value = data instanceof ArrayBuffer ? textFromBytes(data) : data;
-  if (typeof value === 'string' && value.trim().startsWith('{')) {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return {};
-    }
+/** The body of an answer as the server wrote it, also when it came as bytes or as text. What is no JSON stays as it is. */
+export function readableBody(data: unknown): unknown {
+  const value = data instanceof ArrayBuffer ? textFromBytes(data) : data;
+  if (typeof value !== 'string' || !value.trim().startsWith('{')) return data;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return data;
   }
+}
+
+function bodyOf(data: unknown): Body {
+  const value = readableBody(data);
   if (!value || typeof value !== 'object') return {};
   const outer = value as Body & { error?: unknown };
   return outer.error && typeof outer.error === 'object' ? (outer.error as Body) : outer;
@@ -168,6 +172,12 @@ export function describeError(error: unknown, fallback: string = DEFAULT_WORDS):
   const reference = status !== undefined && status >= 500 && typeof body.requestId === 'string' && body.requestId ? body.requestId : undefined;
   if (reference) message = `${message} Reference: ${reference}`;
   return { ...base, message, ...(reference ? { reference } : {}) };
+}
+
+/** What a refusal says beside its words, such as the one field that is wrong, or how long to wait. */
+export function refusalDetails(error: unknown): Record<string, unknown> {
+  const { details } = bodyOf((error as ErrorLike | null | undefined)?.response?.data);
+  return details && typeof details === 'object' && !Array.isArray(details) ? (details as Record<string, unknown>) : {};
 }
 
 /** What the server itself said about a refusal; undefined when it gave no answer or only bare words. */

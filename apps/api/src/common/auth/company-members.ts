@@ -46,6 +46,13 @@ export function roleInCompany<R>(user: { role?: R; memberships?: { role: R }[] }
   return role;
 }
 
+/** Who works for HR there, until the last day is over. */
+export const worksForHrAt = (now = new Date()) => ({ isHr: true, OR: [{ workEndedAt: null }, { workEndedAt: { gt: now } }] }) satisfies Prisma.CompanyMembershipWhereInput;
+
+/** Who may open HR there: the Owners, and who works for HR. The same people as isOwnerOrHr (hr-office.service) in a request. */
+export const mayOpenHrAt = (now = new Date()) =>
+  ({ status: MembershipStatus.ACTIVE, user: { isActive: true, deletedAt: null }, OR: [{ role: { name: RoleName.OWNER } }, worksForHrAt(now)] }) satisfies Prisma.CompanyMembershipWhereInput;
+
 type MembershipDb = { companyMembership: Pick<Prisma.TransactionClient['companyMembership'], 'findFirst' | 'updateMany'> };
 
 /** Most recently used first; a membership never used yet falls back to the earliest joined. */

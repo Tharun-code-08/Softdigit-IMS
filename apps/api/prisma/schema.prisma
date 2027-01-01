@@ -6000,6 +6000,8 @@ model DeviceRegistration {
   pushToken    String?        @map("push_token")
   appVersion   String?        @map("app_version")
   osVersion    String?        @map("os_version")
+  /// What the app on it can handle, as it said at its last start (common/auth/app-session.ts). Empty for builds from before.
+  capabilities String[]       @default([])
   isActive     Boolean        @default(true) @map("is_active")
   lastActiveAt DateTime       @default(now()) @map("last_active_at") @db.Timestamptz(6)
   createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)

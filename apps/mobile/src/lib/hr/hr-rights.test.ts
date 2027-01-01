@@ -26,6 +26,12 @@ describe('rights in HR', () => {
     expect(hrRights(owner, { can: { changePeople: true } })).toMatchObject({ changePeople: true, approvePhone: false, answersApprovals: true });
   });
 
+  it('know the own record only where there is an HR role, and never of the Owner', () => {
+    const access = { applies: true, can, ownEmployeeId: 'e1' };
+    expect([hrRights(hr, access).isOwnRecord('e1'), hrRights(hr, access).isOwnRecord('e2'), hrRights(owner, access).isOwnRecord('e1'), hrRights(hr, { ...access, applies: false }).isOwnRecord('e1')]).toEqual([true, false, false, false]);
+    expect([hrRights(owner, access), hrRights(admin, { can: { ...can, changePeople: false } }), hrRights(owner, { applies: false, can }), hrRights(owner, null)].map(({ hasHrRole }) => hasHrRole)).toEqual([true, true, false, false]);
+  });
+
   it('answer approvals only with the right and the word of the server', () => {
     expect(hrRights(hr, { can, ownEmployeeId: 'e1' })).toMatchObject({ answersApprovals: true, isOwnerOrHr: true, ownEmployeeId: 'e1' });
     expect(hrRights(admin, { can: { ...can, changePeople: false } })).toMatchObject({ answersApprovals: false, isOwnerOrHr: false });
