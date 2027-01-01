@@ -128,7 +128,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
     build: (p) => ({
       alertType: AlertType.CRM_TICKET,
       priority: NotificationPriority.NORMAL,
-      title: `${str(p.by, 'A colleague')} gave you ticket ${typeof p.number === 'number' ? p.number : ''}`.trim(),
+      title: (p.again === true ? `Not solved, says ${str(p.by, 'the customer')}: ticket ${typeof p.number === 'number' ? p.number : ''}` : `${str(p.by, 'A colleague')} gave you ticket ${typeof p.number === 'number' ? p.number : ''}`).trim(),
       message: str(p.text, 'Have a look at it.'),
       referenceType: 'crm_complaint',
       referenceId: uuid(p.ticketId),

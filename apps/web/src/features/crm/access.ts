@@ -16,6 +16,8 @@ export function useCrmAccess() {
       homeShopId: shops.find((shop) => shop.id === user?.shopId)?.id ?? shops[0]?.id ?? null,
       /** Only the owner deletes the data of a person. */
       owner: user?.role === 'OWNER',
+      /** May see customers, which everything after a sale needs. */
+      customers: hasPermission(user, 'shop:read'),
       write: can('write'),
       manage: can('manage'),
       company: can('company'),

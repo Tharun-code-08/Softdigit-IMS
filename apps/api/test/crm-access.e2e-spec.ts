@@ -14,7 +14,7 @@ import { ListExportsController } from '../src/modules/crm/reports/list-exports.c
 import { TasksController } from '../src/modules/crm/tasks/tasks.controller';
 import { PeopleController } from '../src/modules/crm/people/people.controller';
 import { STARTER_SETUP } from '../src/modules/crm/setup/crm-setup.schema';
-import { DealCommentsController, LeadCommentsController } from '../src/modules/record-comments/record-comments.controller';
+import { DealCommentsController, LeadCommentsController, TicketCommentsController } from '../src/modules/record-comments/record-comments.controller';
 import { crmCompany, type CrmCompany, type Json, type Person } from './helpers/crm-fixture';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 
@@ -158,6 +158,8 @@ describe('who reaches which lead (e2e)', () => {
     expect(routesOf(ListExportsController).sort()).toEqual(['GET deals/export', 'GET people/export']);
     // The same class as for leads, over `visibleDeals`. Tested in crm-deal-work.
     expect(routesOf(DealCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
+    // And over `visibleTickets`. Tested in crm-service-desk.
+    expect(routesOf(TicketCommentsController).sort()).toEqual(Object.keys(COMMENTS).sort());
     expect(routesOf(PeopleController).sort()).toEqual(PEOPLE_ROUTES);
     // Figures of one shop, for whoever manages it. Tested in crm-insights.
     expect(routesOf(InsightsController)).toEqual(['GET /']);

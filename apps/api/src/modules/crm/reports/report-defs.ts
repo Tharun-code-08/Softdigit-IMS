@@ -2,19 +2,23 @@ import { CrmStageKind, CrmStatusKind, Prisma } from '@prisma/client';
 import { startOfDayIn } from '../../../common/utils/business-date';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
+import { TICKET_KINDS, type TicketKind } from '../care/tickets';
 import type { ReportKey } from './report-keys';
 
 /** The records behind one figure. The figure is counted from this filter, and the same filter lists them. */
-export type Cell = { of: 'leads'; where: Prisma.CrmLeadWhereInput } | { of: 'deals'; where: Prisma.CrmDealWhereInput; sum?: 'value' | 'weighted' };
+export type Cell = { of: 'leads'; where: Prisma.CrmLeadWhereInput } | { of: 'deals'; where: Prisma.CrmDealWhereInput; sum?: 'value' | 'weighted' }
+  /** `hours`: the average time from writing down to solving, instead of how many. */
+  | { of: 'tickets'; where: Prisma.CrmComplaintWhereInput; hours?: boolean };
 export type ReportRow = { key: string; label: string; money?: boolean; cells: Record<string, Cell> };
 /** `ratio` is a share of two other columns, in percent. It opens the records of the first of the two. */
-export type Column = { key: string; label: string; money?: boolean; ratio?: [string, string]; /** Left out while deals are switched off. */ deals?: boolean };
+export type Column = { key: string; label: string; money?: boolean; ratio?: [string, string]; /** Left out while deals are switched off. */ deals?: boolean; /** An average: it opens nothing. */ hours?: boolean };
 export type ReportContext = {
   prisma: PrismaService;
   setup: CrmSetup;
   /** What this person may see: every figure starts from these. */
   leads: Prisma.CrmLeadWhereInput;
   deals: Prisma.CrmDealWhereInput;
+  tickets: Prisma.CrmComplaintWhereInput;
   timeZone: string;
   /** Days in the company's calendar, as `yyyy-mm-dd`. */
   fromDay: string;
@@ -29,6 +33,8 @@ export type ReportDef = {
   periodic: boolean;
   /** Needs deals switched on. */
   deals: boolean;
+  /** Needs the service desk, and the right to see customers. */
+  service?: boolean;
   columns: Column[];
   rows: (ctx: ReportContext) => Promise<ReportRow[]>;
 };
@@ -51,6 +57,8 @@ const between = (ctx: ReportContext, from = ctx.fromDay, to = ctx.toDay) => ({ g
 
 const leads = (ctx: ReportContext, ...and: Prisma.CrmLeadWhereInput[]): Cell => ({ of: 'leads', where: { AND: [ctx.leads, ...and] } });
 const deals = (ctx: ReportContext, where: Prisma.CrmDealWhereInput, sum?: 'value' | 'weighted'): Cell => ({ of: 'deals', where: { AND: [ctx.deals, where] }, sum });
+
+const tickets = (ctx: ReportContext, where: Prisma.CrmComplaintWhereInput, hours?: boolean): Cell => ({ of: 'tickets', where: { AND: [ctx.tickets, where] }, hours });
 
 const OPEN_LEADS: Prisma.CrmLeadWhereInput = { statusKind: { notIn: [CrmStatusKind.CONVERTED, CrmStatusKind.CLOSED] } };
 const COUNT_AND_VALUE: Column[] = [{ key: 'count', label: 'Deals' }, { key: 'value', label: 'Worth', money: true }];
@@ -280,6 +288,40 @@ export const REPORTS: Record<ReportKey, ReportDef> = {
       return owners
         .map((ownerId) => ({ key: ownerId ?? 'none', label: name(ownerId), cells: { today: leads(ctx, due({ gte: starts, lt: ends }), { ownerId }), late: leads(ctx, due({ lt: starts }), { ownerId }) } as Record<string, Cell> }))
         .sort((a, b) => a.label.localeCompare(b.label));
+    },
+  },
+  tickets: {
+    title: 'Service tickets now',
+    formula: 'Tickets that are not solved, as they stand today, for whoever has them. Late: the time to solve them is over.',
+    periodic: false,
+    deals: false,
+    service: true,
+    columns: [{ key: 'open', label: 'Open' }, { key: 'late', label: 'Late' }],
+    rows: async (ctx) => {
+      const open = { state: { not: 'SOLVED' } };
+      const late = { ...open, dueAt: { lt: new Date() } };
+      const owners = (await ctx.prisma.crmComplaint.groupBy({ by: ['ownerId'], where: { AND: [ctx.tickets, open] }, _count: { _all: true }, orderBy: { ownerId: 'asc' } })).map((one) => one.ownerId);
+      const name = await namesOf(ctx.prisma, owners);
+      return owners
+        .map((ownerId) => ({ key: ownerId ?? 'none', label: name(ownerId), cells: { open: tickets(ctx, { ...open, ownerId }), late: tickets(ctx, { ...late, ownerId }) } as Record<string, Cell> }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+    },
+  },
+  ticket_kinds: {
+    title: 'Service by kind',
+    formula: 'Tickets written down and tickets solved on the chosen days. Late: those whose time ended on these days before they were solved. Hours: from writing down to solving, on average, nights and days off included.',
+    periodic: true,
+    deals: false,
+    service: true,
+    columns: [{ key: 'added', label: 'New' }, { key: 'solved', label: 'Solved' }, { key: 'late', label: 'Late' }, { key: 'hours', label: 'Hours to solve', hours: true }],
+    rows: async (ctx) => {
+      const days = between(ctx);
+      const [added, solved] = [{ createdAt: days }, { state: 'SOLVED', solvedAt: days }];
+      const late = { dueAt: days, OR: [{ raisedAt: { not: null } }, { state: { not: 'SOLVED' }, dueAt: { lt: new Date() } }] };
+      const seen = await ctx.prisma.crmComplaint.groupBy({ by: ['kind'], where: { AND: [ctx.tickets, { OR: [added, solved, late] }] }, _count: { _all: true }, orderBy: { kind: 'asc' } });
+      return (Object.keys(TICKET_KINDS) as TicketKind[])
+        .filter((kind) => seen.some((one) => one.kind === kind))
+        .map((kind) => ({ key: kind, label: TICKET_KINDS[kind], cells: { added: tickets(ctx, { ...added, kind }), solved: tickets(ctx, { ...solved, kind }), late: tickets(ctx, { ...late, kind }), hours: tickets(ctx, { ...solved, kind }, true) } as Record<string, Cell> }));
     },
   },
 };

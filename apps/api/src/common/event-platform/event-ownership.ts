@@ -112,9 +112,9 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
     producer: 'CareService.changeComplaint',
     consumers: ['notification-engine'],
     classification: EventClassification.OPERATIONAL,
-    payloadSchema: { userId: UUID, ticketId: UUID, number: { type: 'number', optional: true }, by: { type: 'string' }, text: { type: 'string' } },
+    payloadSchema: { userId: UUID, ticketId: UUID, number: { type: 'number', optional: true }, by: { type: 'string' }, text: { type: 'string' }, again: { type: 'boolean', optional: true } },
     retention: 'standard',
-    description: 'A colleague gave somebody a service ticket.',
+    description: 'A colleague gave somebody a service ticket, or the customer says that it is not solved.',
   },
   {
     eventType: 'crm.mentioned',

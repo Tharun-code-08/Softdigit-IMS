@@ -647,6 +647,7 @@ export class LeadsService {
         await tx.crmPeriod.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmDeal.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         await tx.crmTask.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
+        await tx.crmComplaint.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });
         // Both can have a role in one deal: the one that stays keeps its own.
         await tx.crmDealContact.deleteMany({ where: { contactId: contact.id, deal: { contacts: { some: { contactId: twin.id } } } } });
         await tx.crmDealContact.updateMany({ where: { contactId: contact.id }, data: { contactId: twin.id } });

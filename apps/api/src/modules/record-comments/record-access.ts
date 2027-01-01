@@ -1,13 +1,15 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CommentedRecordType, Prisma } from '@prisma/client';
+import { holdsPermission } from '../../common/auth/permission-catalog';
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { SubscriptionService } from '../billing/subscription.service';
-import { leadNotFound, visibleDeals } from '../crm/access/crm-access';
+import { leadNotFound, visibleDeals, visibleTickets } from '../crm/access/crm-access';
 import { LeadsService } from '../crm/leads/leads.service';
 import { assertFeature } from '../crm/setup/crm-features';
 
+const ticketNotFound = () => new NotFoundException('Complaint not found');
 const dealNotFound = () => new NotFoundException('Deal not found');
 
 /** How one record is looked up and who may open it. Throws what opening the record would. */
@@ -32,11 +34,15 @@ export class RecordAccess {
     return { companyId };
   }
 
-  /** Keeps a record that can be deleted while the comment is written, or refuses when it is gone. Only leads and deals are deleted. */
+  /** Keeps a record that can be deleted while the comment is written, or refuses when it is gone. Only leads, deals and tickets are deleted. */
   async hold(tx: Prisma.TransactionClient, type: CommentedRecordType, recordId: string): Promise<void> {
     if (type === 'DEAL') {
       const deal = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_deals WHERE id = ${recordId}::uuid FOR KEY SHARE`;
       if (deal.length === 0) throw dealNotFound();
+    }
+    if (type === 'TICKET') {
+      const ticket = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_complaints WHERE id = ${recordId}::uuid FOR KEY SHARE`;
+      if (ticket.length === 0) throw ticketNotFound();
     }
     if (type !== 'LEAD') return;
     const there = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM crm_leads WHERE id = ${recordId}::uuid FOR KEY SHARE`;
@@ -117,6 +123,14 @@ export class RecordAccess {
     // Not a matter of the store: a colleague's lead is not theirs to read.
     LEAD: async (user, _companyId, id) => {
       const { setup } = await this.leads.visible(user, id);
+      assertFeature(setup, 'comments');
+    },
+    // The same people who see the ticket in the service desk, who may also see customers.
+    TICKET: async (user, _companyId, id) => {
+      const { scope, setup } = await this.leads.open(user);
+      for (const feature of ['care', 'serviceDesk'] as const) assertFeature(setup, feature);
+      if (!holdsPermission(user.permissions, 'shop:read')) throw new ForbiddenException('You may not see customers');
+      if ((await this.prisma.crmComplaint.count({ where: { AND: [visibleTickets(scope), { id }] } })) === 0) throw ticketNotFound();
       assertFeature(setup, 'comments');
     },
     DEAL: async (user, _companyId, id) => {

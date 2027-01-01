@@ -1,10 +1,20 @@
-import { STARTER_SETUP } from './crm-setup.schema';
+import { STARTER_SETUP, storedSetup } from './crm-setup.schema';
 import { changesBetween } from './setup-changes';
 
 describe('what a draft changes', () => {
   it('says nothing about the same setup, in whatever order the database keeps it', () => {
     const turned = { ...STARTER_SETUP, conversion: Object.fromEntries(Object.entries(STARTER_SETUP.conversion).reverse()) as typeof STARTER_SETUP.conversion, ownerMay: [...STARTER_SETUP.ownerMay].reverse(), ai: { ...STARTER_SETUP.ai, marks: Object.fromEntries(Object.entries(STARTER_SETUP.ai.marks).reverse()) as typeof STARTER_SETUP.ai.marks } };
     expect(changesBetween(STARTER_SETUP, turned)).toEqual([]);
+  });
+  it('reads a setup from before its newest parts came', () => {
+    const { service: _service, emailOffers: _emails, cleanup: _cleanup, customerMoney: _money, ...old } = STARTER_SETUP;
+    expect(changesBetween(storedSetup(old), STARTER_SETUP)).toEqual([]);
+  });
+  it('shows by when a ticket is solved, only with the service desk on', () => {
+    const on = { ...STARTER_SETUP, features: { ...STARTER_SETUP.features, serviceDesk: true } };
+    const change = { service: { hours: { ...on.service.hours, URGENT: 2 } } };
+    expect(changesBetween(on, { ...on, ...change })).toEqual([{ question: 'By when is a ticket solved?', live: expect.stringContaining('Urgent: 4 working hours'), draft: expect.stringContaining('Urgent: 2 working hours') }]);
+    expect(changesBetween(STARTER_SETUP, { ...STARTER_SETUP, ...change })).toEqual([]);
   });
   it('shows how the AI chats, only where the AI chat is on', () => {
     const on = { ...STARTER_SETUP, features: { ...STARTER_SETUP.features, aiChat: true } };

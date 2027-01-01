@@ -2,22 +2,28 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { AuditAction, CrmStatusKind, type Prisma } from '@prisma/client';
 import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
+import { OutboxService } from '../../../common/event-platform/outbox.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
-import { managesShop, type CrmScope } from '../access/crm-access';
+import { managesShop, visiblePeriods, visibleTickets, type CrmScope } from '../access/crm-access';
 import { valuesFor } from '../campaigns/campaign-words';
 import { assignees } from '../leads/lead-assignment';
 import { LeadsService } from '../leads/leads.service';
 import { assertFeature } from '../setup/crm-features';
+import type { CrmSetup, Priority } from '../setup/crm-setup.schema';
 import { CareSweep } from './care-sweep.service';
-import { CARE_LIMITS } from './care-kinds';
+import { CARE_LIMITS, asks } from './care-kinds';
 import type { CareRuleDto, ComplaintChangeDto, ComplaintDto } from './care.dto';
+import { deadline, makeTicket, openedAgain } from './tickets';
 
 const CUSTOMER = { select: { id: true, customerName: true, phone: true } } as const;
-const COMPLAINT = { customer: CUSTOMER, feedback: { select: { rating: true } } } satisfies Prisma.CrmComplaintInclude;
+const COMPLAINT = { customer: CUSTOMER, contact: { select: { id: true, name: true, phone: true } }, feedback: { select: { rating: true } } } satisfies Prisma.CrmComplaintInclude;
 const RULE = { template: { select: { id: true, title: true } } } satisfies Prisma.CrmCareRuleInclude;
 type Rule = Prisma.CrmCareRuleGetPayload<{ include: typeof RULE }>;
 const who = (one: { id: string; customerName: string; phone: string | null }) => ({ id: one.id, name: one.customerName, phone: one.phone });
+type Ticket = Prisma.CrmComplaintGetPayload<{ include: typeof COMPLAINT }>;
+/** Whom a ticket is about: the customer, or somebody who is none yet. */
+const personOf = ({ customer, contact }: Ticket) => (customer ? who(customer) : contact ?? { id: '', name: 'Somebody', phone: null });
 const ruleJson = (row: Rule) => ({ id: row.id, name: row.name, shopId: row.shopId, kind: row.kind, category: row.category, days: row.days, active: row.active, stopReason: row.stopReason, template: row.template });
 
 /**
@@ -31,6 +37,7 @@ export class CareService {
     private readonly leads: LeadsService,
     private readonly sweep: CareSweep,
     private readonly audit: AuditService,
+    private readonly outbox: OutboxService,
   ) {}
 
   private async open(user: RequestUser) {
@@ -71,17 +78,18 @@ export class CareService {
   }
 
   private async ruleParts(user: RequestUser, dto: CareRuleDto) {
-    const { scope } = await this.manage(user);
+    const { scope, setup } = await this.manage(user);
+    if (dto.kind === 'SOLVED') assertFeature(setup, 'serviceDesk');
     if (!managesShop(scope, dto.shopId) || !(await this.prisma.shop.count({ where: { id: dto.shopId, companyId: scope.companyId, isActive: true } }))) throw new ForbiddenException('You do not manage this shop');
     const template = dto.templateId ? await this.prisma.crmWaTemplate.findFirst({ where: { id: dto.templateId, companyId: scope.companyId } }) : null;
     if (dto.templateId && !template) throw new NotFoundException('Message not found');
-    const feedback = dto.kind === 'FEEDBACK';
+    const feedback = asks(dto.kind);
     if (template && !valuesFor(template.variables, { name: 'x', company: 'x', shop: 'x', about: 'x', date: 'x', ...(feedback ? { link: 'x' } : {}) })) throw new BadRequestException(`This message has a blank nobody can fill. Use {{name}}, {{company}}, {{shop}}, {{product}}, {{date}}${feedback ? ' and {{link}}' : ''}.`);
     if (feedback) {
       if (!template?.variables.some((one) => one.trim().toLowerCase() === 'link')) throw new BadRequestException('Choose a message with {{link}}: it takes the customer to the question');
       if (dto.active && !this.sweep.base()) throw new BadRequestException('Feedback cannot be asked yet: SoftDigit has to set the address of the page');
     }
-    return { companyId: scope.companyId, data: { name: dto.name, kind: dto.kind, category: dto.kind === 'RENEWAL' ? '' : (dto.category ?? ''), days: dto.days, templateId: template?.id ?? null } };
+    return { companyId: scope.companyId, data: { name: dto.name, kind: dto.kind, category: dto.kind === 'RENEWAL' || dto.kind === 'SOLVED' ? '' : (dto.category ?? ''), days: dto.days, templateId: template?.id ?? null } };
   }
 
   async addRule(user: RequestUser, dto: CareRuleDto) {
@@ -136,23 +144,34 @@ export class CareService {
     return { id };
   }
 
-  // ── complaints ────────────────────────────────────────────────────────────
+  // ── complaints, and with the service desk every other ticket ───────────────
 
-  async complaints(user: RequestUser) {
-    const { where } = await this.open(user);
+  async complaints(user: RequestUser, chatId?: string) {
+    const { scope, setup } = await this.open(user);
+    const where: Prisma.CrmComplaintWhereInput = { AND: [visibleTickets(scope), chatId ? { periodId: chatId, period: visiblePeriods(scope) } : {}] };
     // Open ones first, the oldest of them on top; solved ones after them, the newest on top.
     const [open, solved] = await Promise.all([
-      this.prisma.crmComplaint.findMany({ where: { ...where, state: { not: 'SOLVED' } }, include: COMPLAINT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 200 }),
-      this.prisma.crmComplaint.findMany({ where: { ...where, state: 'SOLVED' }, include: COMPLAINT, orderBy: [{ solvedAt: 'desc' }, { id: 'desc' }], take: 50 }),
+      this.prisma.crmComplaint.findMany({ where: { AND: [where, { state: { not: 'SOLVED' } }] }, include: COMPLAINT, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 200 }),
+      this.prisma.crmComplaint.findMany({ where: { AND: [where, { state: 'SOLVED' }] }, include: COMPLAINT, orderBy: [{ solvedAt: 'desc' }, { id: 'desc' }], take: 50 }),
     ]);
-    return this.complaintsJson([...open, ...solved]);
+    return this.complaintsJson(scope, setup, [...open, ...solved]);
   }
 
-  private async complaintsJson(rows: Prisma.CrmComplaintGetPayload<{ include: typeof COMPLAINT }>[]) {
-    const owners = new Map((await this.prisma.user.findMany({ where: { id: { in: rows.flatMap((row) => row.ownerId ?? []) } }, select: { id: true, name: true, email: true } })).map((one) => [one.id, one.name || one.email]));
+  private async complaintsJson(scope: CrmScope, setup: CrmSetup, rows: Ticket[]) {
+    const [people, chats] = await Promise.all([
+      this.prisma.user.findMany({ where: { id: { in: rows.flatMap((row) => row.ownerId ?? []) } }, select: { id: true, name: true, email: true } }),
+      // The chat is told only to who may read it: a ticket is the shop's, a chat is not.
+      this.prisma.crmPeriod.findMany({ where: { AND: [visiblePeriods(scope), { id: { in: rows.flatMap((row) => row.periodId ?? []) } }] }, select: { id: true } }),
+    ]);
+    const owners = new Map(people.map((one) => [one.id, one.name || one.email]));
+    const readable = new Set(chats.map((one) => one.id));
+    const now = new Date();
     return rows.map((row) => ({
-      id: row.id, shopId: row.shopId, customer: who(row.customer), text: row.text, state: row.state, rating: row.feedback?.rating ?? null, solution: row.solution, createdAt: row.createdAt, solvedAt: row.solvedAt,
+      id: row.id, shopId: row.shopId, customer: personOf(row), text: row.text, state: row.state, rating: row.feedback?.rating ?? null, solution: row.solution, createdAt: row.createdAt, solvedAt: row.solvedAt,
       owner: row.ownerId ? { id: row.ownerId, name: owners.get(row.ownerId) ?? 'Somebody who left' } : null,
+      number: row.number, kind: row.kind, priority: row.priority, customerNote: row.customerNote, chatId: row.periodId && readable.has(row.periodId) ? row.periodId : null,
+      // Of a time before the desk was switched off, a deadline says nothing.
+      dueAt: setup.features.serviceDesk ? row.dueAt : null, late: setup.features.serviceDesk && row.state !== 'SOLVED' && row.dueAt !== null && row.dueAt < now,
     }));
   }
 
@@ -164,28 +183,57 @@ export class CareService {
   }
 
   async addComplaint(user: RequestUser, dto: ComplaintDto) {
-    const { scope } = await this.open(user);
-    const customer = await this.customerIn(scope, dto.customerId);
-    const row = await this.prisma.crmComplaint.create({ data: { companyId: scope.companyId, shopId: customer.shopId, customerId: customer.id, text: dto.text, createdById: user.id }, include: COMPLAINT });
-    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'crm_complaint', entityId: row.id, metadata: {} });
-    return (await this.complaintsJson([row]))[0];
+    const { scope, setup } = await this.open(user);
+    if (Boolean(dto.customerId) === Boolean(dto.chatId)) throw new BadRequestException('Say who it is about: a customer, or a chat');
+    if (dto.chatId || dto.kind || dto.priority) assertFeature(setup, 'serviceDesk');
+    const about = dto.chatId ? await this.fromChat(scope, dto.chatId) : await this.customerIn(scope, dto.customerId!).then((one) => ({ shopId: one.shopId, customerId: one.id }));
+    const { id } = await this.prisma.$transaction((tx) => makeTicket(tx, setup, { ...about, companyId: scope.companyId, text: dto.text, createdById: user.id, kind: dto.kind, priority: dto.priority }));
+    await this.audit.logTenant(user, { action: AuditAction.CREATE, entityType: 'crm_complaint', entityId: id, metadata: {} });
+    return this.complaint(scope, setup, id);
+  }
+
+  /** A ticket about whoever writes in this chat or mail, and the way back to it. */
+  private async fromChat(scope: CrmScope, chatId: string) {
+    const chat = await this.prisma.crmPeriod.findFirst({ where: { AND: [visiblePeriods(scope), { id: chatId }] }, include: { contact: { select: { id: true, customerId: true } } } });
+    if (!chat) throw new NotFoundException('Chat not found');
+    if (chat.endedAt) throw new ConflictException({ code: 'HANDED_OVER', message: 'This chat was handed to another shop' });
+    if (!chat.shopId || !chat.contact) throw new BadRequestException('Give the chat to a shop first');
+    return { shopId: chat.shopId, contactId: chat.contact.id, customerId: chat.contact.customerId, periodId: chat.id };
+  }
+
+  private async complaint(scope: CrmScope, setup: CrmSetup, id: string) {
+    return (await this.complaintsJson(scope, setup, [await this.prisma.crmComplaint.findUniqueOrThrow({ where: { id }, include: COMPLAINT })]))[0];
   }
 
   async changeComplaint(user: RequestUser, id: string, dto: ComplaintChangeDto) {
-    const { where, scope } = await this.open(user);
-    const row = await this.prisma.crmComplaint.findFirst({ where: { ...where, id } });
+    const { scope, setup } = await this.open(user);
+    if (dto.kind || dto.priority) assertFeature(setup, 'serviceDesk');
+    const row = await this.prisma.crmComplaint.findFirst({ where: { AND: [visibleTickets(scope), { id }] } });
     if (!row) throw new NotFoundException('Complaint not found');
     if (dto.ownerId && !(await assignees(this.prisma, scope.companyId, row.shopId)).some((one) => one.id === dto.ownerId)) throw new BadRequestException('This person does not work in the shop of the complaint');
     const solution = dto.solution ?? row.solution;
     const state = dto.state ?? row.state;
     if (state === 'SOLVED' && !solution) throw new BadRequestException('Write what was done about it');
-    const changed = await this.prisma.crmComplaint.updateMany({
-      where: { id, updatedAt: row.updatedAt },
-      data: { state, solution, ...(dto.ownerId !== undefined ? { ownerId: dto.ownerId } : {}), solvedAt: state === 'SOLVED' ? (row.solvedAt ?? new Date()) : null },
+    const now = new Date();
+    const priority = dto.priority ?? (row.priority as Priority);
+    const timing = state === 'SOLVED'
+      // Solved after its time, and nobody was told yet: it still counts as late.
+      ? { solvedAt: row.solvedAt ?? now, ...(row.state !== 'SOLVED' && row.dueAt && row.dueAt < now ? { raisedAt: row.raisedAt ?? now } : {}) }
+      : row.state === 'SOLVED' ? await openedAgain(this.prisma, setup, { companyId: row.companyId, priority }, now)
+        : priority !== row.priority ? { dueAt: await deadline(this.prisma, setup, row.companyId, priority, row.openedAt ?? row.createdAt), raisedAt: null } : {};
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.crmComplaint.updateMany({
+        where: { id, updatedAt: row.updatedAt },
+        data: { state, solution, kind: dto.kind, priority, ...(dto.ownerId !== undefined ? { ownerId: dto.ownerId } : {}), ...timing },
+      });
+      if (changed.count === 0) throw new ConflictException({ code: 'CHANGED', message: 'Somebody changed this complaint in the meantime. Load it again.' });
+      if (setup.features.serviceDesk && dto.ownerId && dto.ownerId !== row.ownerId && dto.ownerId !== user.id) {
+        const by = await tx.user.findUnique({ where: { id: user.id }, select: { name: true, email: true } });
+        await this.outbox.emit(tx, { eventType: 'crm.ticket-given', eventVersion: 1, aggregateType: 'crm_complaint', aggregateId: id, companyId: row.companyId, payload: { userId: dto.ownerId, ticketId: id, ...(row.number ? { number: row.number } : {}), by: by?.name || by?.email || 'A colleague', text: row.text.slice(0, 200) } });
+      }
     });
-    if (changed.count === 0) throw new ConflictException({ code: 'CHANGED', message: 'Somebody changed this complaint in the meantime. Load it again.' });
     await this.audit.logTenant(user, { action: AuditAction.UPDATE, entityType: 'crm_complaint', entityId: id, metadata: { state } });
-    return (await this.complaintsJson([await this.prisma.crmComplaint.findUniqueOrThrow({ where: { id }, include: COMPLAINT })]))[0];
+    return this.complaint(scope, setup, id);
   }
 
   // ── referrals ─────────────────────────────────────────────────────────────
@@ -231,7 +279,9 @@ export class CareService {
   // ── feedback ──────────────────────────────────────────────────────────────
 
   async feedback(user: RequestUser) {
-    const { where } = await this.open(user);
+    const { where: here } = await this.open(user);
+    // Whether a ticket was solved stands on the ticket, and is no mark for the shop.
+    const where = { ...here, item: { kind: 'FEEDBACK' } };
     const answered = { ...where, answeredAt: { not: null } };
     const [asked, sums, rows] = await Promise.all([
       this.prisma.crmFeedback.count({ where }),

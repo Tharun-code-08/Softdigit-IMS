@@ -16,7 +16,8 @@ import { timed } from '../report-builder/report-limits';
 import { CrmSetupService } from '../setup/crm-setup.service';
 import type { CrmSetup } from '../setup/crm-setup.schema';
 import { dueFor } from './care-due';
-import { CARE_LIMITS, LATE_DAYS, LINK_DAYS, purposeOf, unsent } from './care-kinds';
+import { CARE_LIMITS, LATE_DAYS, LINK_DAYS, asks, purposeOf, unsent } from './care-kinds';
+import { askedTicket } from './tickets';
 
 const ITEM = { rule: { include: { template: true, shop: { select: { shopName: true } }, company: { select: { companyName: true } } } }, customer: { select: { customerName: true, phone: true } } } satisfies Prisma.CrmCareItemInclude;
 type Item = Prisma.CrmCareItemGetPayload<{ include: typeof ITEM }>;
@@ -63,8 +64,9 @@ export class CareSweep {
         const timeZone = await companyTimeZone(this.prisma, companyId);
         const today = businessDate(now, timeZone);
         for (const rule of await this.prisma.crmCareRule.findMany({ where: { companyId, active: true } })) {
+          if (rule.kind === 'SOLVED' && !setup.features.serviceDesk) continue;
           const since = businessDate(rule.activeSince ?? now, timeZone);
-          const found = await timed(this.prisma, 15_000, (tx) => dueFor(tx, rule, today, since, CARE_LIMITS.found), 'Took too long');
+          const found = await timed(this.prisma, 15_000, (tx) => dueFor(tx, rule, today, since, CARE_LIMITS.found, timeZone), 'Took too long');
           if (found.length > 0) await this.prisma.crmCareItem.createMany({ data: found.map((one) => ({ companyId, shopId: rule.shopId, ruleId: rule.id, kind: rule.kind, customerId: one.customerId, about: one.about.slice(0, 200), aboutDate: one.aboutDate, sourceKey: one.key })), skipDuplicates: true });
         }
         const atWork = nextWorkingMoment(now, setup.workingHours, timeZone).getTime() <= now.getTime();
@@ -126,6 +128,11 @@ export class CareSweep {
   /** Why this customer is not written to by the program, or null. */
   private async cannot(item: Item, setup: CrmSetup, account: Account | null, address: string | null): Promise<string | null> {
     if (!item.rule) return 'The reminder was deleted';
+    if (item.kind === 'SOLVED') {
+      const { id, solvedAt } = askedTicket(item.sourceKey);
+      const ticket = setup.features.serviceDesk ? await this.prisma.crmComplaint.findFirst({ where: { id, companyId: item.companyId, state: 'SOLVED' }, select: { solvedAt: true } }) : null;
+      if (ticket?.solvedAt?.getTime() !== solvedAt) return 'The ticket was opened again';
+    }
     if (!setup.features.inbox) return 'The WhatsApp inbox is switched off';
     if (!account || account.businessAccountId !== item.rule.template!.wabaId) return 'No WhatsApp number is connected for this message';
     if (!address) return 'No mobile number';
@@ -139,7 +146,7 @@ export class CareSweep {
 
   /** False when this round should end. */
   private async write(item: Item, template: CrmWaTemplate, account: Account, address: string): Promise<boolean> {
-    const token = item.kind === 'FEEDBACK' ? randomBytes(24).toString('base64url') : null;
+    const token = asks(item.kind) ? randomBytes(24).toString('base64url') : null;
     const base = this.base();
     if (token && !base) {
       await this.pass(item, 'The address of the feedback page is not set up');

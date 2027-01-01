@@ -130,6 +130,16 @@ export const visibleTasks = (scope: CrmScope): Prisma.CrmTaskWhereInput => ({
   ],
 });
 
+/**
+ * Tickets of the service desk. One about a customer is the whole shop's, as complaints always were. One about somebody who
+ * is no customer yet came from a chat or a lead, and those are not everybody's: whoever has it, wrote it, or may see the person.
+ */
+export const visibleTickets = (scope: CrmScope): Prisma.CrmComplaintWhereInput => (scope.company ? { companyId: scope.companyId } : {
+  companyId: scope.companyId,
+  shopId: { in: scope.shopIds },
+  OR: [{ customerId: { not: null } }, { ownerId: { in: [scope.userId, ...scope.teamUserIds] } }, { createdById: scope.userId }, { shopId: { in: scope.seenShopIds } }, { contact: visibleContacts(scope) }],
+});
+
 /** What is in the Bin of the shops this person manages. The same condition fits leads and deals. */
 export const binned = (scope: CrmScope) => ({ companyId: scope.companyId, deletedAt: { not: null }, ...(scope.company ? {} : { shopId: { in: scope.managedShopIds } }) });
 
