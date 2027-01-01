@@ -44,7 +44,7 @@ export default function ChatScreen() {
           contentContainerStyle={styles.messages}
           keyboardShouldPersistTaps="handled"
           // Drawn from the end, the foot of the list is its top.
-          ListFooterComponent={chat.earlier && !chat.earlier.shared ? <Muted>What was said before with another shop is not shown here.</Muted> : null}
+          ListFooterComponent={chat.earlier && !chat.earlier.shared ? <Muted>What was said before with another shop is not shown here.</Muted> : undefined}
         />
       )}
     </Screen>

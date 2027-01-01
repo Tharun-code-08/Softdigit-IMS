@@ -20,7 +20,7 @@ export const leadCallPage = (id: string) => `${leadPage(id)}&call=1`;
 export const dealPage = (id: string) => `/crm/deal?id=${encodeURIComponent(id)}`;
 export const chatPage = (id: string) => `/crm/chat?id=${encodeURIComponent(id)}`;
 
-export const isCrmLink = (link: unknown): link is string => typeof link === 'string' && /^\/crm(?:[/?#]|$)/.test(link);
+export const isCrmLink = (link: unknown): boolean => typeof link === 'string' && /^\/crm(?:[/?#]|$)/.test(link);
 
 export function crmRouteFor(link: string): string | null {
   const [address, asked = ''] = link.trim().split('#')[0].split('?');
