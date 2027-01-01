@@ -103,7 +103,7 @@ export function DealsPage() {
               <SavedViews of="deals" now={view} canSave={Object.keys(view).length > 0} onOpen={(saved) => setParams(saved)} />
             </div>
           </Card>
-          {access.write && list ? <ManyDealsBar selection={selection} total={rows.data?.total ?? 0} readAll={() => readDealIds(filters, MOST_AT_ONCE)} manages={managesPeople} people={managesPeople ? people.people : [{ id: access.userId, name: 'Me' }]} /> : null}
+          {access.write && list ? <ManyDealsBar selection={selection} total={rows.data?.total ?? 0} readAll={() => readDealIds(filters, MOST_AT_ONCE)} manages={managesPeople} mayDelete={access.manage} people={managesPeople ? people.people : [{ id: access.userId, name: 'Me' }]} /> : null}
           {list ? (
             <QueryState query={rows} what="deals" rows={8} cols={6} isEmpty={(answer) => answer.total === 0} empty={nothing}>
               {(answer) => (

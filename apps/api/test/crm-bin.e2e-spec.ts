@@ -54,12 +54,36 @@ describe('the Bin and many at once (e2e)', () => {
     await crm.call(priya.token, 'delete', `/crm/leads/${lead.id}`, 403);
     await crm.call(priya.token, 'get', '/crm/bin', 403);
     // Through the door for many, too.
-    expect(await crm.call(priya.token, 'post', '/crm/leads/batch', 200, { ids: [lead.id], action: 'delete' })).toEqual({ done: 0, skipped: [{ id: lead.id, name: 'Ravi Kumar', reason: 'Only a manager deletes a lead' }] });
+    for (const kind of ['leads', 'deals']) await crm.call(priya.token, 'post', `/crm/${kind}/batch`, 403, { ids: [lead.id], action: 'delete' });
     await boss('delete', `/leads/${lead.id}`, 200);
     await crm.call(priya.token, 'post', `/crm/leads/${lead.id}/restore`, 403);
     const other = await crmCompany(app);
     await other.call(other.owner.token, 'post', `/crm/leads/${lead.id}/restore`, 404);
     expect((await other.call(other.owner.token, 'get', '/crm/bin', 200)).items).toEqual([]);
+  });
+
+  it('rights count shop by shop, and seeing the whole company is no right to delete', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const two = await crmCompany(app);
+    const sell = ['crm_lead:read', 'crm_lead:write'];
+    await crm.prisma.systemSetting.create({ data: { key: `role_permissions_v1:company:${two.owner.companyId}`, value: { SALES: [...sell, 'crm_lead:manage'], SHOP_USER: sell, ACCOUNTANT: [...sell, 'crm_lead:company'] } } });
+    const [meera, sees] = [await two.person('Meera'), await two.person('Anil', two.shopA, 'ACCOUNTANT')];
+    // Meera manages shop A, and only sells in shop B.
+    const seller = await crm.prisma.role.findFirstOrThrow({ where: { name: 'SHOP_USER' } });
+    await TenantContext.runWithSystemAccess(() => crm.prisma.userShopAccess.create({ data: { companyId: two.owner.companyId, userId: meera.id, shopId: two.shopB, roleId: seller.id } }));
+    const [here, there] = [await two.lead(two.owner.token, { owner: 'rule' }), await two.lead(two.owner.token, { owner: 'rule', shopId: two.shopB })];
+
+    await two.call(sees.token, 'get', `/crm/leads/${there.id}`, 200);
+    await two.call(sees.token, 'delete', `/crm/leads/${there.id}`, 403);
+    await two.call(sees.token, 'post', '/crm/leads/batch', 403, { ids: [here.id, there.id], action: 'delete' });
+
+    await two.call(meera.token, 'get', `/crm/leads/${there.id}`, 200);
+    await two.call(meera.token, 'delete', `/crm/leads/${there.id}`, 404);
+    expect(await two.call(meera.token, 'post', '/crm/leads/batch', 200, { ids: [here.id, there.id], action: 'delete' })).toMatchObject({ done: 1, skipped: [{ id: there.id, reason: 'Only a manager deletes a lead' }] });
+    await two.call(two.owner.token, 'delete', `/crm/leads/${there.id}`, 200);
+    expect((await two.call(meera.token, 'get', '/crm/bin', 200)).items.map((one: Json) => one.id)).toEqual([here.id]);
+    await two.call(meera.token, 'post', `/crm/leads/${there.id}/restore`, 404);
+    await two.call(meera.token, 'post', `/crm/leads/${here.id}/restore`, 200);
   });
 
   it('a deleted lead is nowhere, and comes back with its history and its reminder', async () => {
@@ -72,6 +96,7 @@ describe('the Bin and many at once (e2e)', () => {
     for (const said of (await everywhere()).slice(0, 6)) expect(said).toContain('Vanishing');
 
     expect(await boss('delete', `/leads/${lead.id}`, 409)).toMatchObject({ code: 'HAS_DEALS', message: 'This lead has 1 open deal' });
+    await boss('delete', `/leads/${lead.id}?withDeals=false`, 409);
     await boss('delete', `/leads/${lead.id}?withDeals=true`, 200);
     for (const said of await everywhere()) expect(said).not.toContain('Vanishing');
     for (const path of [`/leads/${lead.id}`, `/deals/${quiet.id}`, `/leads/${lead.id}/comments`]) await boss('get', path, 404);

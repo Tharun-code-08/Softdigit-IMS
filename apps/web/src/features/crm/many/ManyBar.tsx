@@ -25,6 +25,8 @@ type Shared = {
   /** Who can be given records: everybody for a manager, only themselves for the others. */
   people: Named[];
   manages: boolean;
+  /** Seeing every shop is enough to give records away, not to delete them. */
+  mayDelete: boolean;
 };
 
 /** What is done with the ticked leads. */
@@ -39,7 +41,7 @@ export function ManyLeadsBar({ setup, ...shared }: Shared & { setup: Setup | und
       <GiveTo {...shared} saving={many.isPending} onGive={(ownerId, name) => run({ action: 'give', ownerId }, (done) => (ownerId ? `${count(done, 'lead')} given to ${name}` : `${count(done, 'lead')} put back to the unassigned ones`))} />
       <Button type="button" size="sm" variant="outline" disabled={many.isPending} onClick={() => setAsking('status')}>Status</Button>
       <Button type="button" size="sm" variant="outline" disabled={many.isPending} onClick={() => setAsking('label')}>Label</Button>
-      {shared.manages ? <Button type="button" size="sm" variant="outline" disabled={many.isPending} onClick={() => setAsking('delete')}>Delete</Button> : null}
+      {shared.mayDelete ? <Button type="button" size="sm" variant="outline" disabled={many.isPending} onClick={() => setAsking('delete')}>Delete</Button> : null}
       <Dialog open={asking !== null} onOpenChange={(open) => { if (!open) setAsking(null); }}>
         <DialogContent>
           {asking === 'status' ? (
@@ -64,7 +66,7 @@ export function ManyDealsBar(shared: Shared) {
   return (
     <Bar {...shared} one="deal" saving={many.isPending} left={act.left}>
       <GiveTo {...shared} saving={many.isPending} onGive={(ownerId, name) => run({ action: 'give', ownerId }, (done) => (ownerId ? `${count(done, 'deal')} given to ${name}` : `${count(done, 'deal')} left with nobody`))} />
-      {shared.manages ? <Button type="button" size="sm" variant="outline" disabled={many.isPending} onClick={() => setDeleting(true)}>Delete</Button> : null}
+      {shared.mayDelete ? <Button type="button" size="sm" variant="outline" disabled={many.isPending} onClick={() => setDeleting(true)}>Delete</Button> : null}
       <Dialog open={deleting} onOpenChange={setDeleting}>
         <DialogContent>
           <DialogHeader>

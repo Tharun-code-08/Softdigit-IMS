@@ -1,5 +1,6 @@
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, HttpException, Injectable, Logger } from '@nestjs/common';
 import { AuditAction } from '@prisma/client';
+import { holdsPermission } from '../../../common/auth/permission-catalog';
 import type { RequestUser } from '../../../common/types/request-user';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
@@ -34,6 +35,7 @@ export class BatchService {
   ) {}
 
   async manyLeads(user: RequestUser, dto: ManyLeadsDto): Promise<BatchResult> {
+    assertMayDelete(user, dto.action);
     const opened = await this.leads.open(user);
     const rows = await this.prisma.crmLead.findMany({ where: { AND: [visibleLeads(opened.scope), { id: { in: dto.ids } }] }, select: { id: true, contactId: true, contact: { select: { name: true } } } });
     const given: string[] = [];
@@ -52,6 +54,7 @@ export class BatchService {
   }
 
   async manyDeals(user: RequestUser, dto: ManyDealsDto): Promise<BatchResult> {
+    assertMayDelete(user, dto.action);
     const opened = await this.leads.open(user);
     const rows = await this.prisma.crmDeal.findMany({ where: { AND: [visibleDeals(opened.scope), { id: { in: dto.ids } }] }, select: { id: true, title: true } });
     const result = await this.each(dto.ids, new Map(rows.map((row) => [row.id, row.title])), (id) => (dto.action === 'give' ? this.deals.giveOne(opened, id, dto.ownerId ?? null) : this.bin.dealIn(opened, id)));
@@ -87,6 +90,11 @@ export class BatchService {
     const ids = dto.ids.filter((id) => !left.has(id));
     await this.audit.logTenant(user, { action: dto.action === 'delete' ? AuditAction.DELETE : AuditAction.UPDATE, entityType, entityId: ids[0]!, metadata: { many: dto.action, done, ids } });
   }
+}
+
+/** The route asks for the right to write; deleting asks for more, as it does for one. Which shops it holds for is checked record by record. */
+function assertMayDelete(user: RequestUser, action: string): void {
+  if (action === 'delete' && !holdsPermission(user.permissions, 'crm_lead:manage')) throw new ForbiddenException('Only a manager deletes leads and deals');
 }
 
 /** What a single change would have answered. */

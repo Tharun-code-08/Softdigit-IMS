@@ -158,7 +158,7 @@ export function LeadsPage({ adding = false }: { adding?: boolean }) {
         </div>
       </Card>
 
-      {access.write && !board ? <ManyLeadsBar setup={setup.data} selection={selection} total={list.data?.total ?? 0} readAll={() => readLeadIds(filters, MOST_AT_ONCE)} manages={managesPeople} people={managesPeople ? people.people : [{ id: access.userId, name: 'Me' }]} /> : null}
+      {access.write && !board ? <ManyLeadsBar setup={setup.data} selection={selection} total={list.data?.total ?? 0} readAll={() => readLeadIds(filters, MOST_AT_ONCE)} manages={managesPeople} mayDelete={access.manage} people={managesPeople ? people.people : [{ id: access.userId, name: 'Me' }]} /> : null}
       {board ? (
         <QueryState query={columns} what="board" isEmpty={(all) => all.every((one) => one.total === 0)} empty={nothing}>{(all) => <LeadBoard columns={all} setup={setup.data} mayWrite={access.write} moving={move.moving} onMove={move.moveTo} />}</QueryState>
       ) : (

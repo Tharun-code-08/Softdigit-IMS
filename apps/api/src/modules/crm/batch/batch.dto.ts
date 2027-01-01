@@ -5,7 +5,6 @@ import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsIn, IsIn
 /** How many records one action takes. */
 export const MOST_AT_ONCE = 500;
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
-const yes = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';
 
 class ManyDto {
   @ApiProperty({ type: [String] }) @IsArray() @ArrayMinSize(1) @ArrayMaxSize(MOST_AT_ONCE) @ArrayUnique() @IsUUID(undefined, { each: true }) ids!: string[];
@@ -18,7 +17,7 @@ export class ManyLeadsDto extends ManyDto {
   @ApiPropertyOptional({ description: 'For "status"' }) @ValidateIf((dto: ManyLeadsDto) => dto.action === 'status') @IsString() @MaxLength(40) statusKey?: string;
   @ApiPropertyOptional({ description: 'For a status that closes the leads' }) @IsOptional() @Transform(trimmed) @IsString() @MaxLength(500) reason?: string;
   @ApiPropertyOptional({ description: 'For "label" and "unlabel"' }) @ValidateIf((dto: ManyLeadsDto) => dto.action === 'label' || dto.action === 'unlabel') @Transform(trimmed) @IsString() @MinLength(1) @MaxLength(40) label?: string;
-  @ApiPropertyOptional({ description: 'For "delete": their open deals go too' }) @IsOptional() @IsBoolean() withDeals?: boolean;
+  @ApiPropertyOptional({ description: 'For "delete": their open deals go too' }) @IsOptional() @Transform(({ obj }) => obj.withDeals === true) @IsBoolean() withDeals?: boolean;
 }
 
 export const DEAL_ACTIONS = ['give', 'delete'] as const;
@@ -32,5 +31,6 @@ export class BinPageDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit?: number;
 }
 export class DeleteLeadDto {
-  @ApiPropertyOptional({ description: 'Its open deals go too' }) @IsOptional() @Transform(yes) @IsBoolean() withDeals?: boolean;
+  /** Read as it was sent: implicit conversion would turn "false" into true, and delete the deals. */
+  @ApiPropertyOptional({ description: 'Its open deals go too' }) @IsOptional() @Transform(({ obj }) => obj.withDeals === 'true' || obj.withDeals === true) @IsBoolean() withDeals?: boolean;
 }
