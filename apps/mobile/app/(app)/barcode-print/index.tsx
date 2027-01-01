@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -16,7 +16,9 @@ import {
   buildSheetHtml,
   labelsPerPage,
   pageCount,
+  qrSide,
   totalLabels,
+  type LabelCode,
   type LabelOptions,
   type LabelSizeKey,
   type QueueEntry,
@@ -25,6 +27,9 @@ import { Button, Card, EmptyState, Input, Muted, Screen, Subtitle, colors, Keybo
 import { spacing, typography } from '@/theme';
 
 type PendingAction = 'print' | 'share' | null;
+
+/** What a code image is kept under: the picture depends only on its kind and the product code it carries. */
+const imageKey = (code: LabelCode, product: Product) => `${code}:${product.productCode}`;
 
 export default function BarcodePrintScreen() {
   const user = useAuthStore((s) => s.user);
@@ -35,6 +40,7 @@ export default function BarcodePrintScreen() {
   const [queue, setQueue] = useState<QueueEntry[]>([]);
   const [options, setOptions] = useState<LabelOptions>({
     size: 'small',
+    code: 'barcode',
     showName: true,
     showBarcode: true,
     showPrice: true,
@@ -84,20 +90,32 @@ export default function BarcodePrintScreen() {
     );
   }
 
-  /** Generate (and cache) one barcode image per queued product. */
-  async function resolveBarcodes(): Promise<Record<string, string>> {
-    const next = { ...barcodeCache };
-    for (const entry of queue) {
-      if (!next[entry.product.id]) {
-        next[entry.product.id] = await generateBarcode(entry.product.productCode, 'code128');
+  /** Generate (and cache) one code image per queued product, returned keyed by product. */
+  const resolveBarcodes = useCallback(
+    async (code: LabelCode): Promise<Record<string, string>> => {
+      const made: Record<string, string> = {};
+      const images: Record<string, string> = {};
+      for (const { product } of queue) {
+        const key = imageKey(code, product);
+        images[product.id] =
+          barcodeCache[key] ?? (made[key] = await generateBarcode(product.productCode, code === 'qr' ? 'qrcode' : 'code128'));
       }
-    }
-    setBarcodeCache(next);
-    return next;
-  }
+      // Only when something is new: the effect below runs again on every change of the cache.
+      if (Object.keys(made).length) setBarcodeCache((cache) => ({ ...cache, ...made }));
+      return images;
+    },
+    [queue, barcodeCache],
+  );
+
+  // The preview draws from the cache, so what it lacks is made while it is open: after the kind of code is switched,
+  // the code is switched on, or a product is added.
+  useEffect(() => {
+    if (!previewOpen || !options.showBarcode) return;
+    resolveBarcodes(options.code).catch((e) => setActionError(getApiErrorMessage(e, 'Could not generate the codes.')));
+  }, [previewOpen, options.showBarcode, options.code, resolveBarcodes]);
 
   async function buildHtml() {
-    const barcodes = options.showBarcode ? await resolveBarcodes() : {};
+    const barcodes = options.showBarcode ? await resolveBarcodes(options.code) : {};
     return buildSheetHtml(queue, barcodes, options, formatCurrency);
   }
 
@@ -120,7 +138,8 @@ export default function BarcodePrintScreen() {
       if (!(await Sharing.isAvailableAsync())) {
         throw new Error('Sharing is not available on this device');
       }
-      const { uri } = await Print.printToFileAsync({ html: await buildHtml() });
+      // A4 in points, rounded up. Left out, the file is US Letter, shorter than the sheet the labels are laid out on.
+      const { uri } = await Print.printToFileAsync({ html: await buildHtml(), width: 596, height: 842 });
       await Sharing.shareAsync(uri, { mimeType: 'application/pdf' });
     } catch (e) {
       setActionError(getApiErrorMessage(e, 'Could not create the PDF.'));
@@ -133,7 +152,7 @@ export default function BarcodePrintScreen() {
     if (!previewOpen && options.showBarcode) {
       setPending('print');
       try {
-        await resolveBarcodes();
+        await resolveBarcodes(options.code);
       } catch (e) {
         setActionError(getApiErrorMessage(e, 'Could not generate barcodes.'));
       } finally {
@@ -229,11 +248,29 @@ export default function BarcodePrintScreen() {
                   ))}
                 </View>
                 <Muted>{LABEL_SIZES[options.size].label}</Muted>
+                <View style={styles.sizeRow}>
+                  {(['barcode', 'qr'] as const).map((code) => (
+                    <Pressable
+                      key={code}
+                      testID={`label-code-${code}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: options.code === code }}
+                      onPress={() => {
+                        setActionError(null);
+                        setOptions((o) => ({ ...o, code }));
+                      }}
+                      style={[styles.chip, options.code === code && styles.chipActive]}
+                    >
+                      <Text style={styles.codeText}>{code === 'qr' ? 'QR code' : 'Barcode'}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {options.code === 'qr' ? <Muted>A QR code is read by a camera or a 2D scanner. A line-only scanner cannot read it.</Muted> : null}
 
                 {(
                   [
                     ['showName', 'Product name'],
-                    ['showBarcode', 'Barcode'],
+                    ['showBarcode', options.code === 'qr' ? 'QR code' : 'Barcode'],
                     ['showPrice', 'Price'],
                     ['showSku', 'SKU (text)'],
                   ] as const
@@ -263,33 +300,50 @@ export default function BarcodePrintScreen() {
                 <Card>
                   <Muted>Page 1 of {pages}</Muted>
                   <View style={styles.previewSheet}>
-                    {previewCells.map((cell) => (
-                      <View
-                        key={cell.key}
-                        style={[styles.previewLabel, { width: `${100 / size.cols - 1}%` }]}
-                      >
-                        {options.showName ? (
-                          <Text numberOfLines={1} style={styles.previewName}>
-                            {cell.product.description}
-                          </Text>
-                        ) : null}
-                        {options.showBarcode && barcodeCache[cell.product.id] ? (
-                          <Image
-                            source={{ uri: barcodeCache[cell.product.id] }}
-                            style={styles.previewBarcode}
-                            resizeMode="contain"
-                          />
-                        ) : null}
-                        {options.showSku && !options.showBarcode ? (
-                          <Text style={styles.previewPrice}>{cell.product.productCode}</Text>
-                        ) : null}
-                        {options.showPrice ? (
-                          <Text style={styles.previewPrice}>
-                            {formatCurrency(cell.product.sellingPrice)}
-                          </Text>
-                        ) : null}
-                      </View>
-                    ))}
+                    {previewCells.map((cell) => {
+                      const image = options.showBarcode ? barcodeCache[imageKey(options.code, cell.product)] : undefined;
+                      // As printed: a QR code stands beside the words, a barcode between them.
+                      const qr = options.code === 'qr' && !!image;
+                      const words = (
+                        <>
+                          {options.showName ? (
+                            <Text numberOfLines={1} style={styles.previewName}>
+                              {cell.product.description}
+                            </Text>
+                          ) : null}
+                          {image && !qr ? (
+                            <Image source={{ uri: image }} style={styles.previewBarcode} resizeMode="contain" />
+                          ) : null}
+                          {qr || (options.showSku && !options.showBarcode) ? (
+                            <Text style={styles.previewCode}>{cell.product.productCode}</Text>
+                          ) : null}
+                          {options.showPrice ? (
+                            <Text style={styles.previewPrice}>
+                              {formatCurrency(cell.product.sellingPrice)}
+                            </Text>
+                          ) : null}
+                        </>
+                      );
+                      return (
+                        <View
+                          key={cell.key}
+                          style={[styles.previewLabel, qr && styles.previewLabelQr, { width: `${100 / size.cols - 1}%` }]}
+                        >
+                          {qr ? (
+                            <>
+                              <Image
+                                source={{ uri: image }}
+                                style={[styles.previewQr, { width: `${(qrSide(options.size) / size.w) * 100}%` }]}
+                                resizeMode="contain"
+                              />
+                              <View style={styles.previewWords}>{words}</View>
+                            </>
+                          ) : (
+                            words
+                          )}
+                        </View>
+                      );
+                    })}
                   </View>
                 </Card>
               ) : null}
@@ -358,6 +412,7 @@ const styles = StyleSheet.create({
   },
   chipActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   chipText: { fontSize: 14, color: colors.text, textTransform: 'capitalize' },
+  codeText: { fontSize: 14, color: colors.text },
   toggleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -389,5 +444,9 @@ const styles = StyleSheet.create({
   },
   previewName: { fontSize: 8, color: colors.text, fontWeight: '600' },
   previewBarcode: { width: '95%', height: 26 },
+  previewLabelQr: { flexDirection: 'row', gap: 2 },
+  previewQr: { aspectRatio: 1 },
+  previewWords: { flex: 1, minWidth: 0 },
+  previewCode: { fontSize: 8, color: colors.text },
   previewPrice: { fontSize: 8, color: colors.text, fontWeight: '700' },
 });

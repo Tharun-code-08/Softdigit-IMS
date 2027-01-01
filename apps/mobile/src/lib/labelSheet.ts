@@ -9,8 +9,12 @@ export const LABEL_SIZES = {
 
 export type LabelSizeKey = keyof typeof LABEL_SIZES;
 
+/** What is printed for a scanner to read. Both carry the product code. */
+export type LabelCode = 'barcode' | 'qr';
+
 export type LabelOptions = {
   size: LabelSizeKey;
+  code: LabelCode;
   showName: boolean;
   showBarcode: boolean;
   showPrice: boolean;
@@ -21,6 +25,12 @@ export type QueueEntry = {
   product: Product;
   quantity: number;
 };
+
+/** The side of a printed QR code in millimetres: as large as the label allows while the words keep half of it. */
+export function qrSide(size: LabelSizeKey) {
+  const s = LABEL_SIZES[size];
+  return Math.min(s.h - 3, Math.round(s.w * 0.48));
+}
 
 export function totalLabels(queue: QueueEntry[]) {
   return queue.reduce((sum, e) => sum + e.quantity, 0);
@@ -46,20 +56,21 @@ function labelCell(
   formatPrice: (value: number) => string,
 ) {
   const s = LABEL_SIZES[opts.size];
+  const qr = opts.code === 'qr' && opts.showBarcode && !!barcodeDataUrl;
   const parts: string[] = [];
   if (opts.showName) {
     parts.push(
       `<div style="font-size:${s.font}px;font-weight:600;line-height:1.15;overflow:hidden;max-height:${s.font * 2.4}px;">${escapeHtml(product.description)}</div>`,
     );
   }
-  if (opts.showBarcode && barcodeDataUrl) {
+  if (!qr && opts.showBarcode && barcodeDataUrl) {
     parts.push(
       `<img src="${barcodeDataUrl}" style="width:92%;max-height:${Math.round(s.h * 0.45)}mm;object-fit:contain;"/>`,
     );
   }
   // The barcode image already renders the code as human-readable text, so the
-  // SKU line is only added when the barcode itself is hidden.
-  if (opts.showSku && !opts.showBarcode) {
+  // SKU line is only added when the barcode itself is hidden, or is a QR code.
+  if (qr || (opts.showSku && !opts.showBarcode)) {
     parts.push(`<div style="font-size:${s.font - 1}px;">${escapeHtml(product.productCode)}</div>`);
   }
   if (opts.showPrice) {
@@ -67,7 +78,9 @@ function labelCell(
       `<div style="font-size:${s.font + 1}px;font-weight:700;">${escapeHtml(formatPrice(product.sellingPrice))}</div>`,
     );
   }
-  return `<div class="label">${parts.join('')}</div>`;
+  if (!qr) return `<div class="label">${parts.join('')}</div>`;
+  const side = qrSide(opts.size);
+  return `<div class="label qr"><img src="${barcodeDataUrl}" style="width:${side}mm;height:${side}mm;"/><div class="words">${parts.join('')}</div></div>`;
 }
 
 /**
@@ -107,6 +120,8 @@ export function buildSheetHtml(
     border: 0.2mm dashed #bbb; /* cutting guide */
     page-break-inside: avoid;
   }
+  .label.qr { flex-direction: row; gap: 1mm; }
+  .words { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 </style></head>
 <body><div class="sheet">${cells.join('')}</div></body></html>`;
 }
