@@ -81,4 +81,16 @@ describe('lead forms', () => {
     open();
     expect(await screen.findByText(/a form cannot be opened yet/)).toBeInTheDocument();
   });
+
+  it('makes a chat box for the website, also where there are no forms', async () => {
+    const chats = { base: 'https://api.shop.test', protection: true, boxes: [{ id: 'b1', name: 'Main site', shopId: SHOP.id, active: true, colour: '#1d4ed8', greeting: 'Hello', consent: 'You may answer me.', origins: ['https://shop.test'], path: '/api/v1/public/crm/chat/abc/box.js', chats: 2 }] };
+    answerGet(api.get, { '/crm/setup': setup({ features: { ...setup().document.features, forms: false, hooks: false, googleLeads: false, inbox: true, siteChat: true } }), '/crm/site-chats': chats });
+    open();
+    expect(await screen.findByLabelText('To put it on your website')).toHaveValue('<script src="https://api.shop.test/api/v1/public/crm/chat/abc/box.js" async></script>');
+    expect(api.get).not.toHaveBeenCalledWith('/crm/forms');
+    fireEvent.click(screen.getByRole('button', { name: 'Change Main site' }));
+    fireEvent.change(screen.getByLabelText('Addresses of your website, one on each line'), { target: { value: 'https://shop.test\nhttps://www.shop.test\n' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith('/crm/site-chats/b1', { name: 'Main site', active: true, colour: '#1d4ed8', greeting: 'Hello', consent: 'You may answer me.', shopId: SHOP.id, origins: ['https://shop.test', 'https://www.shop.test'] }));
+  });
 });

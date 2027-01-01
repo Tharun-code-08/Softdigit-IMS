@@ -372,6 +372,12 @@ export type EmailTemplate = { id: string; name: string; subject: string; body: s
 
 // ── the inbox ───────────────────────────────────────────────────────────────
 
+/** What staff look up while they answer. */
+export type Article = { id: string; title: string; body: string; labels: string[]; updatedAt: string };
+/** A chat box for the shop's own website. */
+export type SiteChat = { id: string; name: string; shopId: string; active: boolean; colour: string; greeting: string; consent: string; origins: string[]; path: string; chats: number };
+export type SiteChats = { base: string | null; protection: boolean; boxes: SiteChat[] };
+
 export type ChatState = 'OPEN' | 'PENDING' | 'RESOLVED';
 export type ChatFilters = { view: 'all' | 'mine' | 'unassigned'; state: ChatState; q: string };
 export type ChatRow = {

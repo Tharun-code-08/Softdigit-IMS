@@ -9,6 +9,7 @@ import { SwitchedOff } from '@/features/crm/components/SwitchedOff';
 import { FormEditor } from '@/features/crm/forms/FormEditor';
 import { useForms } from '@/features/crm/forms/hooks';
 import { MetaPages } from '@/features/crm/forms/MetaPages';
+import { SiteChats } from '@/features/crm/forms/SiteChats';
 import { Share } from '@/features/crm/forms/Share';
 import { useSetup } from '@/features/crm/hooks';
 import type { LeadForm } from '@/features/crm/types';
@@ -16,7 +17,14 @@ import type { LeadForm } from '@/features/crm/types';
 export function FormsPage() {
   const features = useSetup().data?.document.features;
   if (!features || features.forms || features.hooks || features.googleLeads) return <Forms />;
+  // A company can have the chat box without the forms.
+  if (features.siteChat && features.inbox) return <OnlyChat />;
   return <AppLayout><PageHeader title="Lead forms" /><SwitchedOff what="Lead forms" /></AppLayout>;
+}
+
+function OnlyChat() {
+  const { shops } = useCrmAccess();
+  return <AppLayout><PageHeader title="Lead forms" description="Ways for strangers to reach you" /><SiteChats shops={shops} /></AppLayout>;
 }
 
 const counted = (form: LeadForm) => [`${form.received} received`, form.waiting ? `${form.waiting} waiting` : '', form.tests ? `${form.tests} test` : ''].filter(Boolean).join(', ');
@@ -24,7 +32,8 @@ const counted = (form: LeadForm) => [`${form.received} received`, form.waiting ?
 function Forms() {
   const forms = useForms();
   const { shops, company } = useCrmAccess();
-  const metaLeads = useSetup().data?.document.features.metaLeads;
+  const features = useSetup().data?.document.features;
+  const metaLeads = features?.metaLeads;
   /** null: closed. 'new' or the form being changed. */
   const [open, setOpen] = useState<LeadForm | 'new' | null>(null);
   const data = forms.data;
@@ -56,6 +65,7 @@ function Forms() {
         )}
       </QueryState>
       {metaLeads && company ? <MetaPages /> : null}
+      {features?.siteChat && features.inbox ? <SiteChats shops={shops} /> : null}
       {open && data ? <FormEditor data={data} shops={shops} form={open === 'new' ? null : open} onClose={() => setOpen(null)} /> : null}
     </AppLayout>
   );

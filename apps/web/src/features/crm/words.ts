@@ -2,6 +2,8 @@ import type { FieldType, AiSignal, CallOutcome, Lead, LeadMark, Permission, Setu
 
 export const TEMPERATURES: { value: Temperature; label: string }[] = [{ value: 'HOT', label: 'Hot' }, { value: 'WARM', label: 'Warm' }, { value: 'COLD', label: 'Cold' }];
 export const temperatureName = (value: Temperature) => TEMPERATURES.find((one) => one.value === value)!.label;
+/** Where a chat is held. */
+export const CHANNEL_NAME = { WHATSAPP: 'WhatsApp', EMAIL: 'Email', WEBSITE: 'Website' } as const;
 export const MARKS: Record<LeadMark, string> = { COMPANY: 'Company details do not fit', MISTAKE: 'Looks like a mistake', JUNK: 'Looks like junk' };
 /** A doubtful lead that nobody has settled by a call yet. */
 export const toVerify = (state: VerifyState | null | undefined) => state === 'PENDING' || state === 'NO_ANSWER' || state === 'TRY_AGAIN';

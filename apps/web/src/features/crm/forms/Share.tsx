@@ -15,7 +15,7 @@ export const outsideAddress = (base: string | null, path: string) => `${base ?? 
 export const embedCode = (link: string) =>
   `<iframe id="sd-lead-form" src="${link}" title="Enquiry form" style="width:100%;height:720px;border:0"></iframe>\n<script>var c=new URLSearchParams(location.search).get('utm_campaign');if(c)document.getElementById('sd-lead-form').src='${link}?c='+encodeURIComponent(c)</script>`;
 
-function Copy({ label, value }: { label: string; value: string }) {
+export function Copy({ label, value }: { label: string; value: string }) {
   const copy = () => void navigator.clipboard.writeText(value).then(() => toast.success('Copied'), () => toast.error('Could not copy. Select the text and copy it.'));
   return (
     <div>

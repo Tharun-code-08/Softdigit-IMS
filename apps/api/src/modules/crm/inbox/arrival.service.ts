@@ -163,7 +163,7 @@ export class ArrivalService {
   }
 
   /** Links the open lead, or makes one for a new enquiry. True when its owner was told just now. */
-  private async leadFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, arriving: Arriving): Promise<boolean> {
+  async leadFor(tx: Tx, setup: CrmSetup, period: CrmPeriod, personId: string, arriving: { companyId: string; from: string | null; at: Date; message: { body: string } }, sourceKey: 'whatsapp' | 'website' = 'whatsapp'): Promise<boolean> {
     const { companyId } = arriving;
     const known = await tx.crmLead.findMany({ where: { companyId, personId, shopId: period.shopId }, orderBy: { createdAt: 'desc' } });
     // A colleague's lead is not tied to somebody else's chat: the chat's owner would read it.
@@ -180,9 +180,9 @@ export class ArrivalService {
       return false;
     }
     // A closed lead stays closed and a deleted one deleted (a person presses "Make it a lead"), and a customer is no lead.
-    if (known.length > 0 || (await this.isCustomer(tx, companyId, arriving.from))) return false;
+    if (known.length > 0 || (arriving.from && (await this.isCustomer(tx, companyId, arriving.from)))) return false;
     const form = await this.formOf(tx, setup, companyId, arriving.message.body);
-    return this.makeLead(tx, setup, period, personId, { sourceKey: 'whatsapp', need: arriving.message.body, at: arriving.at, actorId: null, campaign: form ? (form.campaign ?? form.name) : undefined });
+    return this.makeLead(tx, setup, period, personId, { sourceKey, need: arriving.message.body, at: arriving.at, actorId: null, campaign: form ? (form.campaign ?? form.name) : undefined });
   }
 
   /** A chat opened by a form's "Chat on WhatsApp" link carries the form's code: it keeps the campaign and the shop. */
