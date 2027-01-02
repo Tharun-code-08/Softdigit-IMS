@@ -233,51 +233,54 @@ describe('What the phone app reads and sends (e2e)', () => {
     expect(differences(bill, renamed)[0]).toEqual({ field: 'items.0.gstRate', expected: 'amount', got: 'missing' });
   });
 
-  it.each(versions().map((version) => [version.name, version] as const))('takes what the app sends, and answers it (%s)', async (_name, { contracts, compare, requests }) => {
-    if (!E2E_DB_ENABLED) return;
-    const ctx = await seedWorkflowMasterData(app);
-    const { shopId, productId, customerId, supplierId, storageLocationId } = ctx;
-    const website = authed(app, ctx.token);
-    const today = todayDateString();
-    // As the requests say it: the sale is paid to the paisa, and the receipt is that of the supplier.
-    await asSystem(async () => {
-      await prisma.product.update({ where: { id: productId }, data: { sellingPrice: 20, gstRate: 0 } });
-      await prisma.supplier.update({ where: { id: supplierId }, data: { supplierName: 'Kumar Traders' } });
-    });
-    const receiptId = await receive(app, ctx, productId, 50, 10, 'Kumar Traders');
-    const { id: grItemId } = await asSystem(() => prisma.goodsReceiptItem.findFirstOrThrow({ where: { grHeaderId: receiptId }, select: { id: true } }));
-    const order = ok<Row>(await website.post('/api/v1/purchase-orders').send({ shopId, poDate: today, supplier: 'Kumar Traders', supplierId, items: [{ productId, orderQty: 5, rate: 10 }] }));
-    ok(await website.post(`/api/v1/purchase-orders/${order.id}/confirm`));
-    const invoice = ok<Row>(await website.post('/api/v1/invoices').send({ shopId, customerId, totalValue: 500, invoiceDate: today }));
-    const supplierBill = ok<Row>(await website.post('/api/v1/supplier-bills').send({ shopId, supplierId, billDate: today, supplierInvoiceNumber: uniqueCode('ANY'), items: [{ description: 'Rent', quantity: 1, unitCost: 500, gstRate: 0 }] }));
+  // Not it.each: the test kit gives only plain tests their access to the database.
+  for (const { name: version, contracts, compare, requests } of versions()) {
+    it(`takes what the app sends, and answers it (${version})`, async () => {
+      if (!E2E_DB_ENABLED) return;
+      const ctx = await seedWorkflowMasterData(app);
+      const { shopId, productId, customerId, supplierId, storageLocationId } = ctx;
+      const website = authed(app, ctx.token);
+      const today = todayDateString();
+      // As the requests say it: the sale is paid to the paisa, and the receipt is that of the supplier.
+      await asSystem(async () => {
+        await prisma.product.update({ where: { id: productId }, data: { sellingPrice: 20, gstRate: 0 } });
+        await prisma.supplier.update({ where: { id: supplierId }, data: { supplierName: 'Kumar Traders' } });
+      });
+      const receiptId = await receive(app, ctx, productId, 50, 10, 'Kumar Traders');
+      const { id: grItemId } = await asSystem(() => prisma.goodsReceiptItem.findFirstOrThrow({ where: { grHeaderId: receiptId }, select: { id: true } }));
+      const order = ok<Row>(await website.post('/api/v1/purchase-orders').send({ shopId, poDate: today, supplier: 'Kumar Traders', supplierId, items: [{ productId, orderQty: 5, rate: 10 }] }));
+      ok(await website.post(`/api/v1/purchase-orders/${order.id}/confirm`));
+      const invoice = ok<Row>(await website.post('/api/v1/invoices').send({ shopId, customerId, totalValue: 500, invoiceDate: today }));
+      const supplierBill = ok<Row>(await website.post('/api/v1/supplier-bills').send({ shopId, supplierId, billDate: today, supplierInvoiceNumber: uniqueCode('ANY'), items: [{ description: 'Rent', quantity: 1, unitCost: 500, gstRate: 0 }] }));
 
-    const phone = await phoneOf(ctx);
-    const known: Record<string, string> = {
-      shopId, productId, customerId, supplierId, storageLocationId, receiptId, grItemId, today, later: dayFromToday(30),
-      orderId: order.id, invoiceId: invoice.id, supplierBillId: supplierBill.id, words: 'Words',
-    };
-    const refused: string[] = [];
-    for (const [index, { name, path, body }] of requests.entries()) {
-      const own: Record<string, string> = { ...known, key: randomUUID(), CODE: `${uniqueCode('SENT')}-${index}`, name: `Somebody ${uniqueCode('N')}-${index}` };
-      const filled = (text: string) =>
-        text.replace(/\{(\w+)\}/g, (_whole, word: string) => {
-          if (!(word in own)) throw new Error(`${name}: this test does not know what {${word}} stands for`);
-          return own[word];
-        });
-      const send = () => phone.send(filled(path), JSON.parse(filled(JSON.stringify(body))) as object, own.key);
-      const res = await send();
-      if (res.status >= 300) {
-        refused.push(`${name}: ${res.status} ${JSON.stringify((res.body as { error?: unknown }).error ?? res.body)}`);
-        continue;
+      const phone = await phoneOf(ctx);
+      const known: Record<string, string> = {
+        shopId, productId, customerId, supplierId, storageLocationId, receiptId, grItemId, today, later: dayFromToday(30),
+        orderId: order.id, invoiceId: invoice.id, supplierBillId: supplierBill.id, words: 'Words',
+      };
+      const refused: string[] = [];
+      for (const [index, { name, path, body }] of requests.entries()) {
+        const own: Record<string, string> = { ...known, key: randomUUID(), CODE: `${uniqueCode('SENT')}-${index}`, name: `Somebody ${uniqueCode('N')}-${index}` };
+        const filled = (text: string) =>
+          text.replace(/\{(\w+)\}/g, (_whole, word: string) => {
+            if (!(word in own)) throw new Error(`${name}: this test does not know what {${word}} stands for`);
+            return own[word];
+          });
+        const send = () => phone.send(filled(path), JSON.parse(filled(JSON.stringify(body))) as object, own.key);
+        const res = await send();
+        if (res.status >= 300) {
+          refused.push(`${name}: ${res.status} ${JSON.stringify((res.body as { error?: unknown }).error ?? res.body)}`);
+          continue;
+        }
+        // After a lost answer the app sends it once more under the same key, and reads that answer the same way.
+        const again = path === ONCE_ONLY ? [] : [await send()];
+        const contract = contracts.find((one) => one.method === 'POST' && one.path === path.replace(/\{\w+\}/g, ':id'));
+        for (const { status, body: answer } of [res, ...again]) {
+          if (status >= 300) refused.push(`${name}, sent again: ${status} ${JSON.stringify(answer)}`);
+          else if (contract) refused.push(...compare(contract, answer).map(({ field, expected, got }) => `${name}: ${field} expected ${expected}, got ${got}`));
+        }
       }
-      // After a lost answer the app sends it once more under the same key, and reads that answer the same way.
-      const again = path === ONCE_ONLY ? [] : [await send()];
-      const contract = contracts.find((one) => one.method === 'POST' && one.path === path.replace(/\{\w+\}/g, ':id'));
-      for (const { status, body: answer } of [res, ...again]) {
-        if (status >= 300) refused.push(`${name}, sent again: ${status} ${JSON.stringify(answer)}`);
-        else if (contract) refused.push(...compare(contract, answer).map(({ field, expected, got }) => `${name}: ${field} expected ${expected}, got ${got}`));
-      }
-    }
-    expect(refused).toEqual([]);
-  });
+      expect(refused).toEqual([]);
+    });
+  }
 });
