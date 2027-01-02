@@ -3,7 +3,7 @@ import { AiModelRole, AiUsagePurpose, WhatsAppIntakeDocType } from '@prisma/clie
 import { StorageService } from '../../common/storage/storage.service';
 import { AI_VISION } from '../agent-platform/ai/provider/ai-provider.token';
 import type { VisionAi } from '../agent-platform/ai/provider/ai-provider.factory';
-import { TurnBudgetExceeded, type AiAttachment, type AiCallUsage } from '../agent-platform/ai/provider/ai-provider.interface';
+import { modelRefused, PDFS_NOT_READ, TurnBudgetExceeded, type AiAttachment, type AiCallUsage, type AiConversationResult } from '../agent-platform/ai/provider/ai-provider.interface';
 import { AiSettingsService } from '../agent-platform/settings/ai-settings.service';
 import { AiGuardrailsService } from '../agent-platform/ai/usage/ai-guardrails.service';
 import { callCostMicros, isPriced, microsToCents } from '../agent-platform/ai/usage/model-cost';
@@ -83,6 +83,10 @@ export class IntakeExtractionService {
     }
     const schema = SCHEMA_PROMPTS[doc.docType];
     if (!schema) return { ok: false, reason: 'unavailable', message: `${DOC_TYPE_LABEL[doc.docType]} cannot be read yet.`, model: vision.model, usage };
+    // After the checks above: a photo would not be read either while AI is off for this workspace.
+    if (doc.mediaMime === 'application/pdf' && vision.provider.readsPdfs?.(vision.model) === false) {
+      return { ok: false, reason: 'unavailable', message: PDFS_NOT_READ, reply: PDFS_NOT_READ, model: vision.model, usage };
+    }
 
     // The same two limits as a chat turn: the workspace's AI quota, then the sender's monthly allowance (which web and
     // WhatsApp chat share). A reading is far dearer than a question, so it is checked BEFORE the provider is called.
@@ -144,18 +148,26 @@ export class IntakeExtractionService {
       if (attempt === 2 && spent.over) break;
       const userMessage =
         attempt === 1 ? ask : `${ask}\n\nYour previous reply was not valid: ${lastIssues.join('; ')}. Reply again with the corrected JSON only.`;
-      const result = await vision.provider.runConversation({
-        model: vision.model,
-        system: EXTRACTION_SYSTEM,
-        maxTokens: 4000,
-        history: [],
-        userMessage,
-        tools: [],
-        executeTool: async () => ({ content: 'No tools are available.', isError: true }),
-        maxToolRounds: 0,
-        attachments: [attachment],
-        onUsage: (call) => this.bill(doc, call, usage, hold, spent),
-      });
+      let result: AiConversationResult;
+      try {
+        result = await vision.provider.runConversation({
+          model: vision.model,
+          system: EXTRACTION_SYSTEM,
+          maxTokens: 4000,
+          history: [],
+          userMessage,
+          tools: [],
+          executeTool: async () => ({ content: 'No tools are available.', isError: true }),
+          maxToolRounds: 0,
+          attachments: [attachment],
+          onUsage: (call) => this.bill(doc, call, usage, hold, spent),
+        });
+      } catch (err) {
+        // Anything else may pass, and the job is tried again. A refused model does not, and the sender would hear nothing.
+        if (!modelRefused(err)) throw err;
+        this.logger.error(`The vision model ${vision.model} is refused: set another AI_VISION_MODEL or give this server the right to it (${err instanceof Error ? err.message : String(err)})`);
+        return { ok: false, reason: 'unavailable', message: 'Reading documents is not available right now.', model: vision.model, usage };
+      }
       const parsed = parseExtraction(doc.docType, result.text);
       if (parsed.ok) return { ok: true, data: parsed.data, model: result.model ?? vision.model, usage };
       lastIssues = parsed.issues;

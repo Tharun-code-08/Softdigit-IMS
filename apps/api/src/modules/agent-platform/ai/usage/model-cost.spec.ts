@@ -36,6 +36,13 @@ describe('callCostMicros', () => {
     expect(isPriced('anthropic.claude-opus-5-5')).toBe(true);
   });
 
+  it('knows the prices of both Kimi models in India, with the cache rates of the newer one', () => {
+    const million = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+    expect(callCostMicros('in.moonshotai.kimi-k3', million)).toEqual({ micros: 19_800_000, estimated: false });
+    expect(callCostMicros('in.moonshotai.kimi-k3.1', million)).toEqual({ micros: 26_400_000, estimated: false });
+    expect(callCostMicros('in.moonshotai.kimi-k3.1', { inputTokens: 0, outputTokens: 0, cacheReadTokens: 1_000_000, cacheWrite5mTokens: 1_000_000 }).micros).toBe(5_720_000);
+  });
+
   it('bills a model with no price at the dearest known rate and marks it estimated', () => {
     expect(isPriced('deepseek.v3.2')).toBe(false);
     const cost = callCostMicros('deepseek.v3.2', { inputTokens: 1_000_000, outputTokens: 1_000_000 });

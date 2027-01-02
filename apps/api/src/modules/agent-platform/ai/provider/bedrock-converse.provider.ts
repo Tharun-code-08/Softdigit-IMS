@@ -9,14 +9,20 @@ const NOVA_MAX_OUTPUT_TOKENS = 10_000;
 const ANSWER_TOOL = 'give_answer';
 const IMAGE_FORMAT = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' } as const;
 
+/** It is read as it was measured: at its own effort. */
+const KIMI_K3 = 'in.moonshotai.kimi-k3';
+
 /**
- * Amazon Nova or Moonshot Kimi through Bedrock's Converse API, for reading photos and PDFs. One call in, one answer out: reading is
+ * Amazon Nova or Moonshot Kimi through Bedrock's Converse API, for reading photos (Nova: PDFs too). One call in, one answer out: reading is
  * the only thing this provider is for, so there is no tool loop and a request that brings tools is refused.
  *
  * - Region: BEDROCK_REGION, else AWS_REGION. Credentials: the default AWS chain (the server's IAM role).
- * - Model IDs are inference profiles, e.g. in.moonshotai.kimi-k3 or apac.amazon.nova-pro-v1:0 (AI_VISION_MODEL).
+ * - Model IDs are inference profiles, e.g. in.moonshotai.kimi-k3.1 or apac.amazon.nova-pro-v1:0 (AI_VISION_MODEL).
  * - `responseSchema` is met with a tool: its input is the reply. Nova is made to call it; Kimi refuses a forced
  *   tool choice (and a temperature), so it is only offered the tool, and a reply written as text is read as JSON.
+ * - `effort` goes to Kimi only, from K3.1 on; without one Kimi thinks at its own default, the highest. Converse takes the value without
+ *   checking it, so only the tokens of a reply show whether it did anything (`npm run ai:eval:reading`).
+ * - Converse refuses a PDF for every Kimi model.
  */
 @Injectable()
 export class BedrockConverseProvider implements AiProvider {
@@ -32,13 +38,21 @@ export class BedrockConverseProvider implements AiProvider {
     return Boolean(this.region());
   }
 
+  readsPdfs(model: string): boolean {
+    return !isKimi(model);
+  }
+
   async runConversation(request: AiConversationRequest): Promise<AiConversationResult> {
     if (request.tools.length) throw new Error('The Converse provider reads photos; it does not run tools');
     if (request.signal?.aborted) throw turnAborted();
     const timeout = AbortSignal.timeout(request.timeoutMs ?? Number(this.config.get('AI_REQUEST_TIMEOUT_MS') ?? 60_000));
-    const response = await this.getClient().send(new ConverseCommand(this.input(request)), {
-      abortSignal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout,
-    });
+    const response = await this.getClient()
+      .send(new ConverseCommand(this.input(request)), { abortSignal: request.signal ? AbortSignal.any([request.signal, timeout]) : timeout })
+      .catch((err: unknown): never => {
+        // The AWS client calls both an abort. Only the person stops a turn; a call that took too long is a failure, and may be tried again.
+        if (timeout.aborted && !request.signal?.aborted) throw Object.assign(new Error('The model did not answer in time'), { name: 'TimeoutError' });
+        throw err;
+      });
 
     const usage = response.usage;
     const inputTokens = usage?.inputTokens ?? 0;
@@ -86,6 +100,7 @@ export class BedrockConverseProvider implements AiProvider {
       ],
       // Copying what is on a paper: no creativity wanted.
       inferenceConfig: kimi ? { maxTokens: request.maxTokens } : { maxTokens: Math.min(request.maxTokens, NOVA_MAX_OUTPUT_TOKENS), temperature: 0 },
+      ...(kimi && request.model !== KIMI_K3 && request.effort ? { additionalModelRequestFields: { reasoning_effort: request.effort } } : {}),
       ...(request.responseSchema
         ? {
             toolConfig: {

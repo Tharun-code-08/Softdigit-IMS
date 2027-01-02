@@ -124,6 +124,17 @@ describe('WhatsApp document engine: the conversation', () => {
     expect(t.sent[t.sent.length - 1].text).toMatch(/sharper/);
   });
 
+  it('tells the sender in the reader’s own words why a file was not read', async () => {
+    const t = setup();
+    const words = 'PDFs cannot be read right now. Take a photo of the page.';
+    t.extraction.extract.mockResolvedValueOnce({ ok: false, reason: 'unavailable', message: words, reply: words, model: 'claude-test', usage: { inputTokens: 0, outputTokens: 0, costMicros: 0 } } as never);
+    await t.engine.handleInbound(t.inbound({ type: 'document', mediaId: 'm', mimeType: 'application/pdf' }));
+    await t.engine.handleInbound(t.inbound({ type: 'choice', choiceId: 'wi:type:VISITING_CARD' }));
+    await t.engine.handleExtract({ kind: 'extract', companyId: COMPANY, documentId: t.doc().id });
+    expect(t.doc()).toMatchObject({ status: WhatsAppIntakeStatus.FAILED, error: words });
+    expect(t.sent[t.sent.length - 1].text).toBe(words);
+  });
+
   it('reading twice (a repeated job) reads once', async () => {
     const t = setup();
     await t.engine.handleInbound(t.inbound({ type: 'image', mediaId: 'm', mimeType: 'image/jpeg' }));
