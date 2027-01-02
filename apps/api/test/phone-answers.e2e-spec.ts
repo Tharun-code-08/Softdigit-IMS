@@ -124,6 +124,9 @@ describe('What the phone app reads and sends (e2e)', () => {
     ok(await website.post(`/api/v1/barcodes/products/${productId}`).send({ barcodeValue: boxCode, uomId: box.id }));
     await phone.get('/barcodes/lookup', { query: { code: boxCode, source: 'CAMERA', shopId } });
     await phone.get('/barcodes/lookup', { query: { code: uniqueCode('NOBODY'), source: 'CAMERA', shopId } });
+    // What the phone keeps for work without a signal, beside the lists below.
+    await phone.get('/barcodes', { query: { limit: 500 } });
+    await phone.get('/storage-locations');
 
     // Buying: an order, a part of it received and billed, and a bill without goods.
     const order = await phone.post('/purchase-orders', { body: { shopId, poDate: today, supplier: 'E2E Supplier', supplierId, items: [{ productId, orderQty: 40, rate: 10 }] } });

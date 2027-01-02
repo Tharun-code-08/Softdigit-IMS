@@ -6,6 +6,7 @@ import { UnsentStep } from '@/components/crm/UnsentStep';
 import { HeadedList } from '@/components/kit/HeadedList';
 import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
 import { SheetText } from '@/components/kit/Sheet';
+import { ReadyWithoutSignal } from '@/components/ReadyWithoutSignal';
 import { SectionHeader } from '@/components/SectionHeader';
 import { showToast } from '@/components/Toast';
 import { Button, Muted, Screen } from '@/components/ui';
@@ -36,7 +37,8 @@ const documentPage = (row: OfflineOperation, id: string) => `${row.path}/${id}` 
 
 /**
  * "Not sent yet": the receipts and issues that were entered on this phone, and what was done in the CRM. What waits, what was refused, and the
- * documents that have been sent lately. Work of another kind (lib/waiting-work) is counted on top, with the way to its own page.
+ * documents that have been sent lately. Work of another kind (lib/waiting-work) is counted on top, with the way to its own page. Above it all stands what
+ * the phone has for work without a signal.
  */
 export default function NotSentYetScreen() {
   const online = useIsOnline();
@@ -170,6 +172,7 @@ export default function NotSentYetScreen() {
         renderItem={renderLine}
         head={
           <>
+            <ReadyWithoutSignal />
             {summary ? <Words>{summary}</Words> : null}
             {isCrmClosed && steps.data?.length ? <Muted>What you did in the CRM waits here until the CRM is open to you again.</Muted> : null}
             {elsewhere ? <Muted>{elsewhere}</Muted> : null}

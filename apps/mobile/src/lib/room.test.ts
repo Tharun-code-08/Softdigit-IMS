@@ -18,6 +18,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
       if (h.isStuck) throw new Error('database is locked');
       h.stored.delete(key);
     },
+    getAllKeys: async () => [...h.stored.keys()],
   },
 }));
 
@@ -33,8 +34,9 @@ beforeEach(() => {
 });
 
 describe('work that is nowhere else', () => {
-  it('takes the room of the copy of what was read, and nothing else goes', async () => {
-    h.stored.set('ims-query-cache', 'x'.repeat(80));
+  it('takes the room of the copies of what was read, and nothing else goes', async () => {
+    h.stored.set('ims-query-cache', 'x'.repeat(40));
+    h.stored.set('work-copy:A:products:u1', 'x'.repeat(40));
     h.stored.set('form-draft:c:invoice-new:u1', 'typed');
     queryClient.setQueryData(productKeys.detail('p1'), { id: 'p1' });
     await workStorage.setItem('warehouse-intents-v1', 'y'.repeat(60));

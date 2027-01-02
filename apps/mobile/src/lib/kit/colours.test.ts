@@ -40,7 +40,6 @@ const NOT_THE_LOOK: Record<string, string> = {
 /** A colour that is written outside of the theme. The numbers are those of today and may only become less, as in read-aloud.test.ts. */
 const OWN: Record<string, number> = {
   'components/OfflineBanner': 3,
-  'components/OrderToReceiveSheet': 1,
   'components/ProductImage': 7,
   'components/ReadOnlyBanner': 4,
   'components/SerialPicker': 1,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addQuantity, scanAdds } from './scan-add';
+import { addQuantity, notHere, scanAdds } from './scan-add';
 
 const pen = { productCode: 'PEN-1', uom: 'PCS', isActive: true };
 const found = { found: true as const, barcode: '890', duplicate: false, product: pen };
@@ -16,6 +16,15 @@ describe('scanAdds', () => {
     expect(scanAdds(found, true)).toMatchObject({ kind: 'refused', reason: 'variant-parent' });
     expect(scanAdds({ ...found, product: { ...pen, isTemplate: true } })).toMatchObject({ kind: 'refused', reason: 'variant-parent' });
     expect(scanAdds({ ...found, unit: { code: 'BOX', factor: 0 } })).toMatchObject({ kind: 'refused', reason: 'bad-pack' });
+  });
+
+  it('never counts a pack as one piece when the phone does not know how many are in it', () => {
+    const end = scanAdds({ ...found, unit: { code: '', factor: 0, isUnknown: true } });
+    expect(end).toMatchObject({ kind: 'refused', reason: 'bad-pack', message: 'PEN-1: this is a pack, and how many are in it is not on this phone. Scan one piece or type the number.' });
+  });
+
+  it('does not call a code unknown that is only not on the phone', () => {
+    expect(notHere('890')).toEqual({ kind: 'not-here', barcode: '890', message: 'Not on this phone: 890. It may be new. Scan it again when you have a signal.' });
   });
 
   it('passes on an unknown code and ignores a repeat', () => {

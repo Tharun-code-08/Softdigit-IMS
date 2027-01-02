@@ -214,10 +214,22 @@ Work that is done without a signal stands on the phone until the server has it. 
 
 One entry of the phone's store must stay below 2 MB, or Android cannot read it back. So a finished row keeps only what the list shows of it, and a list that grows has a limit in bytes (`textBytes`, `lib/text-mark`).
 
+## What the phone has without a signal
+
+Beside the last lists, the phone keeps a short copy of the products, their codes, the storage areas, the open purchase orders and the suppliers: the work copy. It belongs to one person in one company, and goes at every
+sign-out, change of company and change of their rights. `lib/work-copy` has its shapes and rules, `lib/work-copy-store` keeps it, and `lib/work-copy-read` asks for what is old.
+
+| For | Use |
+|---|---|
+| A page that goes on without an answer | `useWorkCopy` and `useNoAnswer` (`hooks/use-work-copy`). What comes from the copy stands beside the answer of a query, and never in it, or it would pass for new. Say how old it is: `asOf(readAt)` |
+| A scan onto a receipt, an issue or a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
+| Something in it was changed on this phone | `workCopy.change(part, …)` where the new row is known, else `workCopy.markOld(part)`, also after a lost answer. Orders are then read anew at once, the others the next time that the app comes to the front |
+| Products | Nothing: `savedProducts` (`lib/saved-products`) has those of the copy too |
+
 ## Customers and suppliers
 
 `CustomerPicker` and `SupplierPicker` with `adds={{ shopId }}` also offer the last five that were picked, and "Add new" in a window (`components/QuickParty`). Without it they are only the
-search, as at the till.
+search, as at the till. `offline` of `SupplierPicker` searches the suppliers of the phone when no answer comes.
 
 ## Moving a page onto the kit
 

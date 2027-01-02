@@ -210,11 +210,11 @@ export default function StockCountScreen() {
   /** Each scan adds one to that product's count, or the pieces in a scanned pack. */
   async function onScanned(code: string): Promise<boolean> {
     try {
-      const result = await scanForDocument(code, count?.shopId);
+      const result = await scanForDocument(code, count?.shopId, { phoneFirst: true });
       if (result.kind === 'unknown') {
         setScanning(false);
         unknown.offer(result.barcode, result.policy);
-      } else if (result.kind === 'refused') say(result.message, 'error');
+      } else if (result.kind === 'refused' || result.kind === 'not-here') say(result.message, 'error');
       else if (result.kind === 'add') {
         const { next, problem } = await countOn(result.product, result.quantity);
         say(problem ?? `✓ ${result.product.productCode}: ${next}${result.pack ? ` (${result.pack})` : ''}`, problem ? 'error' : 'success');

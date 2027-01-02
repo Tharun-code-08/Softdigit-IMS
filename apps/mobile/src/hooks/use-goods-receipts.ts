@@ -7,6 +7,7 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { answerOf } from '@/lib/answer-check';
 import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys, reportKeys } from '@/lib/query-keys';
 import { QUERY_STALE_TIME } from '@/lib/constants';
+import { workCopy } from '@/lib/work-copy-store';
 
 export type GoodsReceiptItem = {
   id: string;
@@ -109,7 +110,14 @@ function sumLineValues(items: unknown): number {
 }
 
 /** Posts a draft, for hooks/use-step. New ones are saved by the queue (hooks/use-queue-form). */
-export const postGoodsReceipt = (id: string, headers: Record<string, string>) => api.post(`/goods-receipts/${id}/post`, undefined, { headers });
+export async function postGoodsReceipt(id: string, headers: Record<string, string>) {
+  try {
+    return await api.post(`/goods-receipts/${id}/post`, undefined, { headers });
+  } finally {
+    // Also after a lost answer: the phone would go on offering what has come in.
+    void workCopy.markOld('orders');
+  }
+}
 
 /** After a receipt was made or posted: the lists, the stock, what the orders still wait for, and the figures of Home. The page of the receipt reads itself. */
 export function useRefreshGoodsReceipts(): () => void {

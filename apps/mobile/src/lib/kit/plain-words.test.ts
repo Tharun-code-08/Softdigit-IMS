@@ -42,8 +42,7 @@ const WORDS: Record<string, number> = {
   'app/customers': 4,
   'app/delivery-notes': 9,
   'app/eway-bills': 6,
-  'app/goods-issues': 11,
-  'app/goods-receipts': 9,
+  'app/goods-receipts': 1,
   'app/invoices': 14,
   'app/pos': 2,
   'app/purchase-orders': 3,
@@ -61,7 +60,6 @@ const WORDS: Record<string, number> = {
   'components/InvoiceList': 1,
   'components/MoneyCard': 2,
   'components/PaymentPage': 1,
-  'components/ReceiptLineCard': 2,
   'components/SaleLinesEditor': 1,
   'hooks/use-invoice-from': 3,
   'lib/api-error': 1,
@@ -83,7 +81,6 @@ const WORDS: Record<string, number> = {
   'lib/party-money': 2,
   'lib/po-form': 3,
   'lib/product-photo': 2,
-  'lib/receipt-form': 1,
   'lib/search-kinds': 1,
   'lib/stock-count': 1,
   'lib/stock-transfer-form': 3,
@@ -92,8 +89,6 @@ const WORDS: Record<string, number> = {
 };
 /** Labels such as "Gross Amount", for "Gross amount". */
 const CAPITALS: Record<string, number> = {
-  'app/goods-issues': 2,
-  'app/goods-receipts': 5,
   'app/purchase-orders': 6,
   'app/supplier-returns': 6,
   'components/forms/PurchaseOrderFields': 4,

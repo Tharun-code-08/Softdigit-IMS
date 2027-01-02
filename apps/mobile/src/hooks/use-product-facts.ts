@@ -2,8 +2,17 @@ import { useEffect, type Dispatch, type SetStateAction } from 'react';
 import { fetchProduct, productKeys, type Product } from '@/hooks/use-products';
 import { queryClient } from '@/lib/query-client';
 import type { Facts } from '@/lib/queued-form';
+import { findKeptProduct, productOf } from '@/lib/work-copy';
+import { workCopy } from '@/lib/work-copy-store';
 
 const AT_ONCE = 6;
+
+/** Out of the work copy, which has every product that is in use. */
+async function productHere(id: string): Promise<Product | undefined> {
+  await workCopy.open();
+  const kept = findKeptProduct(workCopy.get('products'), id);
+  return kept && productOf(kept);
+}
 
 /**
  * The products behind a form's lines (unit, serial numbers, whether an expiry date is required), for
@@ -19,7 +28,7 @@ export async function fetchProductFacts(ids: readonly string[]): Promise<Map<str
     try {
       facts.set(id, await queryClient.fetchQuery({ queryKey: productKeys.detail(id), queryFn: () => fetchProduct(id), staleTime: 5 * 60_000 }));
     } catch {
-      const kept = queryClient.getQueryData<Product>(productKeys.detail(id));
+      const kept = queryClient.getQueryData<Product>(productKeys.detail(id)) ?? (await productHere(id));
       if (kept) facts.set(id, kept);
     }
     return next();

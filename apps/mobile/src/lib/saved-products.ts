@@ -6,8 +6,9 @@ import type { FoundProduct } from '@/lib/persisted-keys';
  * Products already on the device, for searching and scanning while offline.
  *
  * Every product list the app has loaded (and the ones restored from the saved
- * cache at start-up) is kept under ['products', 'list', ...]. These helpers read
- * those lists instead of asking the server.
+ * cache at start-up) is kept under ['products', 'list', ...], and the products of the
+ * work copy among them (lib/query-client), once `workCopy.open()` has answered. These
+ * helpers read those lists instead of asking the server.
  */
 
 /** True when a request failed without any response: offline, DNS, timeout. */
@@ -16,8 +17,17 @@ export function isNetworkError(err: unknown): boolean {
   return !!e && e.isAxiosError === true && !e.response;
 }
 
+/** True when the server has answered, and its answer will be the same the next time: a refusal, and no fault or wait. */
+export function isClearNo(err: unknown): boolean {
+  const status = (err as { response?: { status?: number } } | null)?.response?.status;
+  return status !== undefined && status < 500 && status !== 408 && status !== 429;
+}
+
 /** A list of one shop says nothing about what there is in another one, or in all of them. */
-const withoutStock = ({ stockByShop: _byShop, totalStock: _total, currentStock: _current, ...product }: Product): Product => product;
+export const withoutStock = ({ stockByShop: _byShop, totalStock: _total, currentStock: _current, ...product }: Product): Product => product;
+
+/** A shop that does not keep the product is not offered it, as by the server. Where nobody has said which shops do, it is. */
+const isKeptIn = ({ plants }: Product, shopId: string): boolean => !shopId || !plants?.length || plants.some((plant) => plant.shopId === shopId);
 
 /**
  * `shopId`: whose stock will be shown, '' for that of all shops. A product that is only known from the list of another shop comes without a figure. Of several
@@ -42,18 +52,18 @@ export function savedProducts(client: QueryClient, shopId = ''): Product[] {
       byId.set(row.id, { product, knowsStock, at });
     }
   }
-  return [...byId.values()].map(({ product, knowsStock }) => (knowsStock ? product : withoutStock(product)));
+  return [...byId.values()].filter(({ product }) => isKeptIn(product, shopId)).map(({ product, knowsStock }) => (knowsStock ? product : withoutStock(product)));
 }
 
 /** Saved products whose code or description contains `term`. */
 export function searchSavedProducts(
   client: QueryClient,
   term: string,
-  { activeOnly = false, limit = 30, shopId }: { activeOnly?: boolean; limit?: number; shopId?: string } = {},
+  { activeOnly = false, limit = 30, shopId, category }: SavedListOptions = {},
 ): Product[] {
   const needle = term.trim().toLowerCase();
   return savedProducts(client, shopId)
-    .filter((p) => !activeOnly || p.isActive)
+    .filter((p) => (!activeOnly || p.isActive) && (!category || p.category === category))
     .filter((p) => !needle || p.productCode.toLowerCase().includes(needle) || p.description.toLowerCase().includes(needle))
     .sort((a, b) => a.productCode.localeCompare(b.productCode))
     .slice(0, limit);
@@ -66,11 +76,14 @@ export function findSavedProductByCode(client: QueryClient, code: string): Produ
   return savedProducts(client).find((p) => p.productCode.toLowerCase() === needle);
 }
 
+/** What a page shows when the server has not answered. */
+export type SavedListOptions = { activeOnly?: boolean; limit?: number; shopId?: string; category?: string };
+
 /** A product list built from saved products, flagged so screens can say so. */
 export function savedProductList(
   client: QueryClient,
   term: string,
-  options: { activeOnly?: boolean; limit?: number; shopId?: string } = {},
+  options: SavedListOptions = {},
 ): ProductListResult {
   const items = searchSavedProducts(client, term, options);
   return {

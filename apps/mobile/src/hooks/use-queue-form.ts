@@ -40,8 +40,8 @@ export type QueueFormOptions<T extends Values> = {
   restore: (kept: unknown, start: T) => T;
   /** The form of a queued document that was kept without it. */
   fromRequest: (payload: Record<string, unknown>) => T;
-  /** What was read about the values since, such as the unit of a product. It is shown, sent and kept, and never counts as typed. */
-  complete?: (values: T) => T;
+  /** What was read about the values since, such as the unit of a product. It is shown, sent and kept, and never counts as typed. `ownRows`: as in the answer of this hook. */
+  complete?: (values: T, ownRows: readonly string[]) => T;
   /** For fields whose values can be the same and written differently, such as lines. Taken once. */
   same?: SameRules<T>;
   /** A half-typed correction is about something else than the page: it waits until the page has followed. */
@@ -82,11 +82,12 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
   const screenOpen = useScreenOpen();
   const typed = useTyped<T>(options.start, options.same);
   const { set: typeIn, mark, bringBack, restart } = typed;
-  const values = options.complete ? options.complete(typed.values) : typed.values;
 
   /** One for each document, and the same one when it is saved again. */
   const [key, setKey] = useState(newSaveKey);
   const [replaces, setReplaces] = useState(queued);
+  const ownRows = replaces ? [key, replaces] : [key];
+  const values = options.complete ? options.complete(typed.values, ownRows) : typed.values;
   const [said, setSaid] = useState<Said>(null);
   const [saving, setSaving] = useState<SaveMode | null>(null);
   // The state is drawn too late for a second quick tap.
@@ -270,6 +271,8 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
     correction: queued ? { isGone, reason: stuck?.refusal?.message ?? null, payload: stuck?.payload ?? null } : null,
     /** This is another document than the one before, which may have been kept under its key. */
     takeNewKey: () => setKey(newSaveKey()),
+    /** The rows of the queue that are the document on this form: the one that it is saved as, and the refused one that it corrects. */
+    ownRows,
     save,
     /** For components/QueueFoot. */
     foot: { saving, isReady, refusal: said?.refusal ?? null, marked: said?.marked ?? [], onLook: Object.keys(typed.marks).length > 0 ? typed.look : undefined },

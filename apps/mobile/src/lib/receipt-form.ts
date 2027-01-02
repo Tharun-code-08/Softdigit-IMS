@@ -118,9 +118,33 @@ export function leftOnOrder({ items, receiptProgress = [] }: OrderToReceive): Ma
   return new Map([...ordered].map(([productId, quantity]) => [productId, Math.max(0, addQuantity(quantity, -(came.get(productId) ?? 0)))]));
 }
 
-/** The order laid over the form: its shop, its supplier, and a line for each product that is still to come. */
-export function orderLaidOver(order: OrderToReceive): Pick<ReceiptForm, 'shopId' | 'supplierName' | 'orderId' | 'lines'> {
-  const left = leftOnOrder(order);
+type QueuedDocument = { id: string; path: string; state: string; payload: Record<string, unknown> };
+/** What a document in the queue of the phone brings of an order, or null when it is no receipt against one. A finished row does not say it any more. */
+export function receivedIn({ path, payload }: Pick<QueuedDocument, 'path' | 'payload'>): { orderId: string; items: { productId: string; quantity: number }[] } | null {
+  const { purchaseOrderId, items } = payload as { purchaseOrderId?: unknown; items?: unknown };
+  if (path !== '/goods-receipts' || typeof purchaseOrderId !== 'string' || !purchaseOrderId || !Array.isArray(items)) return null;
+  return { orderId: purchaseOrderId, items: (items as { productId: string; quantity: unknown }[]).map(({ productId, quantity }) => ({ productId, quantity: Number(quantity) || 0 })) };
+}
+
+/**
+ * What other receipts for this order hold that are still on the phone, by product: the server does not know of it yet. `self`: the rows that are the document on
+ * the form itself, such as the refused one that is corrected. Counted too, they would take away their own goods.
+ */
+export function waitingOnPhone(rows: readonly QueuedDocument[], orderId: string, self: readonly string[]): Map<string, number> {
+  const waiting = new Map<string, number>();
+  for (const row of rows) {
+    const received = row.state === 'done' || self.includes(row.id) ? null : receivedIn(row);
+    if (received?.orderId !== orderId) continue;
+    for (const { productId, quantity } of received.items) waiting.set(productId, addQuantity(waiting.get(productId) ?? 0, quantity));
+  }
+  return waiting;
+}
+/** What is still to come beside what waits on the phone, or a second receipt would offer the same goods again. */
+export const minusWaiting = (left: ReadonlyMap<string, number>, waiting: ReadonlyMap<string, number>): Map<string, number> =>
+  new Map([...left].map(([productId, quantity]) => [productId, Math.max(0, addQuantity(quantity, -(waiting.get(productId) ?? 0)))]));
+
+/** The order laid over the form: its shop, its supplier, and a line for each product that is still to come. `left`: less what waits on the phone. */
+export function orderLaidOver(order: OrderToReceive, left: ReadonlyMap<string, number> = leftOnOrder(order)): Pick<ReceiptForm, 'shopId' | 'supplierName' | 'orderId' | 'lines'> {
   const lines: ReceiptLine[] = [];
   for (const { productId, rate, lineDescription, product } of order.items) {
     const stillToCome = left.get(productId) ?? 0;
@@ -241,7 +265,7 @@ function lineProblems(line: ReceiptLine, lines: readonly ReceiptLine[], { isPost
   const expiry = line.expiry === 'NONE' ? '' : line.expiryDate.trim();
   if (expiry && !isValidDateString(expiry)) wrong.expiryDate = 'Choose the expiry date again';
   else if (!expiry && isPost && line.expiry === 'MANDATORY') wrong.expiryDate = 'Choose the expiry date before posting';
-  if (!storageLocationId && !hasPlace) wrong.storageLocationId = 'Choose the storage location';
+  if (!storageLocationId && !hasPlace) wrong.storageLocationId = 'Choose the storage area';
   const serial = serialised ? serialProblem(label, quantity, serials) : null;
   if (serial && !wrong.quantity) wrong.serialNumbers = serial;
   return wrong;

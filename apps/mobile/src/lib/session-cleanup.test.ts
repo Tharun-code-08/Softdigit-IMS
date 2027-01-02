@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/secure-storage', () => ({ clearSession: vi.fn() }));
-const h = vi.hoisted(() => ({ clearQueryCache: vi.fn(async () => undefined), loadShop: vi.fn(async () => undefined) }));
-vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache }));
+const h = vi.hoisted(() => ({ clearQueryCache: vi.fn(async () => undefined), forgetWorkCopy: vi.fn(async () => undefined), invalidateQueries: vi.fn(async () => undefined), loadShop: vi.fn(async () => undefined) }));
+vi.mock('@/lib/query-client', () => ({ clearQueryCache: h.clearQueryCache, forgetWorkCopy: h.forgetWorkCopy, queryClient: { invalidateQueries: h.invalidateQueries } }));
 vi.mock('@/lib/working-shop-storage', () => ({ loadWorkingShop: h.loadShop }));
 
-import { clearLocalSession, moveToCompany } from './session-cleanup';
+import { clearLocalSession, moveToCompany, readAllAnew } from './session-cleanup';
 import { useAccessStore } from '@/store/accessStore';
 import { useSupportStore } from '@/store/supportStore';
 import { useWorkingShopStore } from '@/store/workingShopStore';
@@ -22,6 +22,11 @@ describe('signing out on the phone', () => {
     await clearLocalSession();
     expect(useWorkingShopStore.getState().choices).toEqual({});
   });
+});
+
+it('forgets the work copy when the person may do other things than before, and reads everything anew', () => {
+  readAllAnew();
+  expect([h.forgetWorkCopy.mock.calls.length, h.invalidateQueries.mock.calls.length]).toEqual([1, 1]);
 });
 
 describe('going on in another company', () => {
