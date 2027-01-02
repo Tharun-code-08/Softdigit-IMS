@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lineMarks, marksAfter, marksOf, ownName, type MarkRules } from './marks';
+import { atTheirPlaces, lineMarks, marksAfter, marksOf, ownName, type MarkRules } from './marks';
 
 const RULES: MarkRules = { names: { items: 'lines', customerId: 'customer' }, fields: ['customer', 'orderDate', 'lines'], lines: { lines: ['quantity', 'unitPrice'] } };
 
@@ -21,6 +21,11 @@ describe('the fields of a refusal', () => {
   it('are marked in a group of fields of its own, such as those of the company', () => {
     const refused = { 'customFields.grade': 'Grade is required', customFields: 'Must be an object' };
     expect(marksOf(refused, { names: { customFields: 'own' }, fields: ['customer'], groups: ['own'] })).toEqual({ marks: { 'own.grade': 'Grade is required' }, marked: ['customFields.grade'] });
+  });
+
+  it('go to the line that was sent, where not all of them are', () => {
+    const sentAt = [1, 3];
+    expect(atTheirPlaces({ 'items.1.quantity': 'Too many', 'items.0.uom': 'Unknown', items: 'None', remarks: 'Too long' }, (index) => sentAt[index])).toEqual({ 'items.3.quantity': 'Too many', 'items.1.uom': 'Unknown', items: 'None', remarks: 'Too long' });
   });
 
   it('are found line by line', () => {

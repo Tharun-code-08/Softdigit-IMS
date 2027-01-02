@@ -15,7 +15,7 @@ import { bothChangedText, checkEdit, draftOver, meanwhileText, saveEdit, type Ed
 import { clashesOf, type JoinRules, type SameRules } from '@/lib/kit/form-values';
 import { DISCARD_DRAFT } from '@/lib/kit/kept-form';
 import { leaveQuestion, type SaveStage } from '@/lib/kit/leave-rules';
-import { marksOf } from '@/lib/kit/marks';
+import { atTheirPlaces, marksOf } from '@/lib/kit/marks';
 import { isOnline } from '@/lib/network';
 import { searchKeys } from '@/lib/query-keys';
 import { NOT_SENT_OFFLINE } from '@/lib/save-once';
@@ -52,6 +52,8 @@ export type EditFormOptions<T extends object> = {
   fields?: readonly (keyof T & string)[];
   lines?: Record<string, readonly string[]>;
   groups?: readonly string[];
+  /** Where line N of the request stands in the form. Left out: at the same place. */
+  placeOf?: (values: T, index: number) => number;
   company?: CompanyRules;
   /** For fields whose values can be the same and written differently. It also counts while somebody types, so "50." is not the same as "50". Taken once. */
   same?: SameRules<T>;
@@ -145,9 +147,10 @@ export function useEditForm<T extends object>(options: EditFormOptions<T>) {
   const leave = () => askToLeave(question, clear);
   const letGo = useLeaveGuard(question, leave);
 
-  function refuse(why: Refusal): void {
+  function refuse(said: Refusal): void {
+    const { names, fields, lines, groups, placeOf, company: rulesNow } = latest.current;
+    const why = placeOf ? { ...said, fields: atTheirPlaces(said.fields, (index) => placeOf(typed.values, index)) } : said;
     setState({ stage: 'open', refusal: why, note: null, sent: null });
-    const { names, fields, lines, groups, company: rulesNow } = latest.current;
     // The settings have changed since this phone read them: a field that was added a minute ago appears, and is marked.
     if (ABOUT_FIELDS.has(why.code)) void queryClient.invalidateQueries({ queryKey: ['mobile-config'] });
     mark(marksOf((rulesNow ? refusalFor(why, rulesNow) : why).fields, { names, fields: fields ?? Object.keys(opened.values), lines, groups }).marks);

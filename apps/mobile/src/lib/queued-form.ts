@@ -40,5 +40,5 @@ export function savedWords({ posted, postError }: SavedDocument, mode: SaveMode,
   return { said: postError ? `${name} saved. ${postError}` : `${name} saved as a draft`, problem: null };
 }
 
-/** A receipt of a product whose expiry dates are required stays a draft without one, and the phone cannot change a saved draft. */
-export const explainExpiry = (reason: string): string => (/expiry date is required/i.test(reason) ? `${reason.replace(/\.$/, '')}. Add the date to this draft on the website, then post it.` : reason);
+/** A receipt of a product whose expiry dates are required stays a draft without one. */
+export const explainExpiry = (reason: string): string => (/expiry date is required/i.test(reason) ? `${reason.replace(/\.$/, '')}. Open the draft, tap Change, add the date, then post it.` : reason);

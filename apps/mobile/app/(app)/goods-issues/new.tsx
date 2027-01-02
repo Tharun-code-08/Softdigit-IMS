@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { Beside } from '@/components/Beside';
 import { CompanyFields } from '@/components/CompanyFields';
 import { FormSection } from '@/components/FormSection';
@@ -14,8 +13,7 @@ import { ProductPicker } from '@/components/ProductPicker';
 import { QueueFoot } from '@/components/QueueFoot';
 import { SelectField } from '@/components/SelectField';
 import { SerialLineButton } from '@/components/SerialLineButton';
-import { Button, Card, Muted } from '@/components/ui';
-import { scanForDocument } from '@/hooks/use-barcodes';
+import { Card, Muted } from '@/components/ui';
 import { useBusinessTemplate } from '@/hooks/use-catalogue';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useRefreshGoodsIssues } from '@/hooks/use-goods-issues';
@@ -24,11 +22,11 @@ import { useMissingFacts } from '@/hooks/use-product-facts';
 import { useProducts } from '@/hooks/use-products';
 import { useQueueForm } from '@/hooks/use-queue-form';
 import { useSalesOrder, useSalesOrders } from '@/hooks/use-sales-orders';
+import { useScanLines } from '@/hooks/use-scan-lines';
 import { useSerialsOn } from '@/hooks/use-serials';
 import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { useAreasOfShop } from '@/hooks/use-storage-locations';
 import { useUndo } from '@/hooks/use-undo';
-import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { companyProblems } from '@/lib/company-fields';
 import { describeError } from '@/lib/errors';
 import {
@@ -48,9 +46,7 @@ const NAMES = { items: 'lines', customFields: 'own', remarks: 'notes' };
 const MARKS = { names: NAMES, fields: ['shopId', 'giDate', 'issueType', 'otherReason', 'notes', 'lines'], lines: { lines: ISSUE_LINE_MARKS } };
 const NO_FACTS: Facts = new Map();
 const NO_STOCK: Readonly<Record<string, number>> = {};
-const SAID_MS = 2500;
 
-type Said = { message: string; tone: 'success' | 'error' | 'info' };
 type Picked = { id: string; productCode: string; description: string; uom: string; isSerialised?: boolean; stockByShop?: Record<string, number>; currentStock?: number };
 
 /**
@@ -148,51 +144,25 @@ export default function NewGoodsIssueScreen() {
     set((now) => withIssuingShop(now, id));
   }
 
-  const [isScanning, setScanning] = useState(false);
-  const [said, setSaid] = useState<Said | null>(null);
-  const [scanProblem, setScanProblem] = useState<string | null>(null);
-  const saidTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  function say(message: string, tone: Said['tone']) {
-    if (saidTimer.current) clearTimeout(saidTimer.current);
-    setSaid({ message, tone });
-    saidTimer.current = setTimeout(() => setSaid(null), SAID_MS);
-  }
-
   /** A product that is on the issue already gets more on its line. */
   function add(product: Picked, quantity = 1) {
     const held = (shopId ? product.stockByShop?.[shopId] : undefined) ?? product.currentStock;
     if (held !== undefined) setFound((now) => ({ ...now, [product.id]: held }));
-    setScanProblem(null);
     set(({ lines: now }) => ({
       lines: now.some(({ productId }) => productId === product.id)
         ? now.map((line) => (line.productId === product.id ? { ...line, issueQty: String(addQuantity(parseQuantity(line.issueQty) || 0, quantity)) } : line))
         : [...now, { ...manualLine(product, hasSerials), issueQty: String(quantity) }],
     }));
   }
-  const unknown = useUnknownCode({ shopId, where: 'issue', onResolved: (product) => add(product) });
-  async function onScanned(code: string): Promise<boolean> {
-    try {
-      const result = await scanForDocument(code, shopId || undefined, { phoneFirst: true });
-      if (result.kind === 'add') {
-        add(result.product, result.quantity);
-        say(`✓ ${result.message}`, 'success');
-      } else if (result.kind === 'refused') say(result.message, 'error');
-      else if (result.kind === 'not-here') {
-        // It stands in the form too, where it can be read for longer.
-        setScanProblem(result.message);
-        say(result.message, 'error');
-      } else if (result.kind === 'unknown') {
-        setScanning(false);
-        unknown.offer(result.barcode, result.policy);
-      }
-    } catch (error) {
-      // Closed, so that it is seen in the form.
-      setScanning(false);
-      setScanProblem(describeError(error, 'Could not look up the scanned barcode.').message);
-    }
-    // It stays open for the next one.
-    return false;
-  }
+  const scan = useScanLines({
+    shopId,
+    where: 'issue',
+    title: 'Scan items to issue',
+    onAdd: (product, quantity, words) => {
+      add(product, quantity);
+      return { message: `✓ ${words}`, tone: 'success' };
+    },
+  });
 
   const offerUndo = useUndo(!locked);
   const idOf = ({ productId }: GiLineDraft) => productId;
@@ -252,7 +222,7 @@ export default function NewGoodsIssueScreen() {
 
         <MarkedGroup error={form.field('lines').error}>
           <FormSection title={`Items (${lines.length})`} hint={lines.length > 0 ? undefined : isForOrder ? 'Choose a sales order above to fill the items, or add products below.' : undefined}>
-            {scanProblem ? <Muted style={styles.problem}>{scanProblem}</Muted> : null}
+            {scan.problem ? <Muted style={styles.problem}>{scan.problem}</Muted> : null}
             {lines.map((line, index) => {
               const { productId, label, soQty, issueQty, uom, batch, serialised, serials = [] } = line;
               const errors = form.lineErrors('lines')(index);
@@ -284,9 +254,7 @@ export default function NewGoodsIssueScreen() {
             })}
             {locked ? null : !shopId ? <Muted>Choose a shop first.</Muted> : (
               <>
-                <View style={styles.scan}>
-                  <Button label="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => { setScanProblem(null); setSaid(null); setScanning(true); }} />
-                </View>
+                <View style={styles.scan}>{scan.button}</View>
                 <ProductPicker shopId={shopId} placeholder="Type to add a product…" withOldStock={false} onPick={add} />
               </>
             )}
@@ -296,8 +264,8 @@ export default function NewGoodsIssueScreen() {
         <CompanyFields own={company.own} value={values.own} onChange={(own) => set({ own })} errors={form.groupErrors('own')} disabled={locked} />
       </FormPage>
 
-      <BarcodeScanner visible={isScanning} continuous title="Scan items to issue" statusMessage={said?.message} statusTone={said?.tone} onClose={() => setScanning(false)} onScanned={onScanned} />
-      {unknown.sheet}
+      {scan.scanner}
+      {scan.sheet}
     </PermissionGate>
   );
 }

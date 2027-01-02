@@ -1,6 +1,18 @@
 /** Goods that come in and go out (hooks/use-goods-receipts, hooks/use-goods-issues, and what lib/warehouse-queue sends). */
 import { amount, goods, list, moment, one, ownFields, text, z, type Answer } from './shape';
 
+const receiptLine = z.object({
+  id: text,
+  productId: text,
+  quantity: amount,
+  uom: text,
+  purchaseRate: amount,
+  lineValue: amount,
+  batchNumber: z.nullable(text),
+  serialNumber: z.nullable(text),
+  expiryDate: z.nullable(moment),
+  product: goods,
+});
 const receiptRow = z.object({
   id: text,
   grNumber: text,
@@ -18,20 +30,7 @@ const receiptRow = z.object({
   createdAt: moment,
   updatedAt: moment,
   shop: z.object({ shopName: text }),
-  items: z.array(
-    z.object({
-      id: text,
-      productId: text,
-      quantity: amount,
-      uom: text,
-      purchaseRate: amount,
-      lineValue: amount,
-      batchNumber: z.nullable(text),
-      serialNumber: z.nullable(text),
-      expiryDate: z.nullable(moment),
-      product: goods,
-    }),
-  ),
+  items: z.array(receiptLine),
 });
 /** What is made, or posted, by the queue. */
 const queued = z.object({ id: text, status: text });
@@ -45,6 +44,17 @@ export const receiptDocument = one(
     /** Null while it is a draft: then its lines are added up. */
     totalValue: z.nullable(amount),
     customFields: ownFields,
+    /** What a draft needs to be changed: each of its lines is sent back whole. */
+    items: z.array(
+      z.extend(receiptLine, {
+        storageLocationId: z.nullable(text),
+        serialNumbers: z.array(text),
+        entryUom: z.nullable(text),
+        entryQuantity: z.nullable(amount),
+        entryRate: z.nullable(amount),
+        product: z.extend(goods, { uom: text, expiryTracking: text, isSerialised: z.boolean() }),
+      }),
+    ),
     supplierBills: z.array(z.object({ id: text, billNumber: text, billDate: moment, status: text, totalValue: amount })),
   }),
 );
