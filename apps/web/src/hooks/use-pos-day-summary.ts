@@ -20,7 +20,8 @@ export type DaySummary = {
   };
   takings: { byMethod: Record<string, number>; cash: Money; total: Money };
   shifts: PosShift[];
-  closing: { id: string; status: string; openingCash: Money; expectedCash: Money; actualCash: Money | null; variance: Money; varianceReason: string | null } | null;
+  /** `cashSales` and `cashExpenses` (cash expenses, and suppliers paid from the drawer) are missing from older servers. */
+  closing: { id: string; status: string; openingCash: Money; cashSales?: Money; cashRefunds?: Money; cashExpenses?: Money; expectedCash: Money; actualCash: Money | null; variance: Money; varianceReason: string | null } | null;
 };
 
 export function usePosDaySummary(shopId?: string, date?: string) {

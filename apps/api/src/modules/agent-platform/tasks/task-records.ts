@@ -106,6 +106,13 @@ function nextStepFor(next: Next | undefined, status: unknown): TaskNextStep | nu
   return typeof status === 'string' && next.whenStatus.includes(status) ? next.step : null;
 }
 
+/** What kind of record a draft is for, known before it is approved; null for a type with none, or with more than one. */
+export function recordKindOf(taskType: string): TaskRecordKind | null {
+  const rule = Object.hasOwn(RULES, taskType) ? RULES[taskType] : undefined;
+  if (!rule || 'returned' in rule) return null;
+  return 'list' in rule ? rule.list : rule.kind;
+}
+
 /**
  * The record of a completed task: `results` are its steps' results by step name. Null for a type with none (an import)
  * and when the result does not name the record.

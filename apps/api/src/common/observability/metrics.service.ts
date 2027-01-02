@@ -32,6 +32,7 @@ export const AGENT_TOOL_LABELS = [
   'list_sales_orders',
   'list_invoices',
   'get_business_profile',
+  'open_record',
   'customer_dues',
   'supplier_payables',
   'returns_report',

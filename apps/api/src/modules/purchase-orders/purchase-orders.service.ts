@@ -39,6 +39,7 @@ import type { ListPurchaseOrdersDto, PoLifecycle } from './dto/list-purchase-ord
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
+import { orderProgress, ordersInState, receiptState, stillToComeByLine, TO_RECEIVE, type OrderPapers } from '../../common/purchasing/order-progress';
 
 const RECEIPT_INCLUDE = {
   select: {
@@ -394,16 +395,14 @@ export class PurchaseOrdersService {
     return { lines, total };
   }
 
+  /**
+   * The order with its state and a row for each of its lines, in the order they were entered: `receivedQty` is what came of
+   * the product on all its lines (less what went back), `remainingQty` is what is still to come on this line.
+   */
   private withLifecycle(
-    po: {
+    po: Omit<OrderPapers, 'items'> & {
       status: PurchaseOrderStatus;
-      items: Array<{
-        productId: string;
-        orderQty: Prisma.Decimal | number;
-        product?: { productCode?: string | null } | null;
-      }>;
-      goodsReceipts?: Array<{ status: string; items?: Array<{ productId: string; quantity: Prisma.Decimal | number }> }>;
-      supplierReturns?: Array<{ status: string; items?: Array<{ productId: string; quantity: Prisma.Decimal | number }> }>;
+      items: Array<OrderPapers['items'][number] & { createdAt?: Date; product?: { productCode?: string | null } | null }>;
     },
   ) {
     if (po.status === PurchaseOrderStatus.CANCELLED) {
@@ -413,48 +412,18 @@ export class PurchaseOrdersService {
       return { ...po, lifecycleStatus: 'DRAFT', receiptProgress: [] };
     }
 
-    const postedReceipts = (po.goodsReceipts ?? []).filter((gr) => gr.status === 'POSTED');
-    const receivedByProduct = new Map<string, Prisma.Decimal>();
-    for (const gr of postedReceipts) {
-      for (const line of gr.items ?? []) {
-        const curr = receivedByProduct.get(line.productId) ?? new Prisma.Decimal(0);
-        const qty = line.quantity instanceof Prisma.Decimal ? line.quantity : new Prisma.Decimal(line.quantity);
-        receivedByProduct.set(line.productId, curr.add(qty));
-      }
-    }
+    const progress = orderProgress(po);
+    const lines = asEntered(po.items);
+    const stillToCome = stillToComeByLine(lines, progress);
+    const receiptProgress = lines.map((line, index) => ({
+      productId: line.productId,
+      productCode: line.product?.productCode ?? null,
+      orderedQty: new Prisma.Decimal(line.orderQty),
+      receivedQty: progress.get(line.productId)?.kept ?? new Prisma.Decimal(0),
+      remainingQty: stillToCome[index],
+    }));
 
-    const postedReturns = (po.supplierReturns ?? []).filter((ret) => ret.status === 'POSTED');
-    for (const ret of postedReturns) {
-      for (const line of ret.items ?? []) {
-        const curr = receivedByProduct.get(line.productId) ?? new Prisma.Decimal(0);
-        const qty = line.quantity instanceof Prisma.Decimal ? line.quantity : new Prisma.Decimal(line.quantity);
-        const next = curr.sub(qty);
-        receivedByProduct.set(line.productId, next.lt(0) ? new Prisma.Decimal(0) : next);
-      }
-    }
-
-    const receiptProgress = po.items.map((line) => {
-      const ordered = line.orderQty instanceof Prisma.Decimal ? line.orderQty : new Prisma.Decimal(line.orderQty);
-      const receivedQty = receivedByProduct.get(line.productId) ?? new Prisma.Decimal(0);
-      const remainingQty = ordered.sub(receivedQty);
-      return {
-        productId: line.productId,
-        productCode: line.product?.productCode ?? null,
-        orderedQty: ordered,
-        receivedQty,
-        remainingQty: remainingQty.lt(0) ? new Prisma.Decimal(0) : remainingQty,
-      };
-    });
-
-    const hasAnyReceipt = receiptProgress.some((line) => line.receivedQty.gt(0));
-    const fullyReceived = receiptProgress.every((line) => line.remainingQty.eq(0));
-    const lifecycleStatus = fullyReceived
-      ? 'FULLY_RECEIVED'
-      : hasAnyReceipt
-        ? 'PARTIALLY_RECEIVED'
-        : 'CONFIRMED';
-
-    return { ...po, lifecycleStatus, receiptProgress };
+    return { ...po, lifecycleStatus: receiptState(progress), receiptProgress };
   }
 
   private serialize(po: ReturnType<PurchaseOrdersService['withLifecycle']>) {
@@ -488,7 +457,7 @@ export class PurchaseOrdersService {
           entryFactor?: Prisma.Decimal | number | null;
           entryQuantity?: Prisma.Decimal | number | null;
           entryRate?: Prisma.Decimal | number | null;
-          product?: { id: string; productCode: string; description: string };
+          product?: { id: string; productCode: string; description: string; uom: string };
         }
       >;
     };
@@ -556,6 +525,8 @@ export class PurchaseOrdersService {
               id: item.product.id,
               productCode: item.product.productCode,
               description: item.product.description,
+              // The stock unit, which the line is in unless it was entered in another one.
+              uom: item.product.uom,
             }
           : undefined,
       })),
@@ -571,8 +542,8 @@ export class PurchaseOrdersService {
 
   /**
    * Server-side lifecycle filter, so tabs filter the whole list rather than
-   * one page. Receipt states are derived the same way as withLifecycle():
-   * posted receipts minus posted supplier returns, per product.
+   * one page. Receipt states are worked out as in withLifecycle(). TO_RECEIVE is
+   * every confirmed order with something still to come.
    */
   private async lifecycleWhere(
     lifecycle: PoLifecycle | undefined,
@@ -581,43 +552,8 @@ export class PurchaseOrdersService {
     if (!lifecycle) return {};
     if (lifecycle === 'DRAFT') return { status: PurchaseOrderStatus.DRAFT };
     if (lifecycle === 'CANCELLED') return { status: PurchaseOrderStatus.CANCELLED };
-    const rows = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      WITH ordered AS (
-        SELECT poi.po_header_id AS po_id, poi.product_id, SUM(poi.order_qty) AS qty
-        FROM purchase_order_items poi
-        JOIN purchase_order_header poh ON poh.id = poi.po_header_id
-        WHERE poh.status = 'CONFIRMED'
-          ${shopIds.length ? Prisma.sql`AND poh.shop_id = ANY(${shopIds}::uuid[])` : Prisma.empty}
-        GROUP BY 1, 2
-      ), received AS (
-        SELECT grh.purchase_order_id AS po_id, gri.product_id, SUM(gri.quantity) AS qty
-        FROM goods_receipt_header grh
-        JOIN goods_receipt_items gri ON gri.gr_header_id = grh.id
-        WHERE grh.status = 'POSTED' AND grh.purchase_order_id IS NOT NULL
-        GROUP BY 1, 2
-      ), returned AS (
-        SELECT sr.purchase_order_id AS po_id, sri.product_id, SUM(sri.quantity) AS qty
-        FROM supplier_returns sr
-        JOIN supplier_return_items sri ON sri.return_id = sr.id
-        WHERE sr.status = 'POSTED' AND sr.purchase_order_id IS NOT NULL
-        GROUP BY 1, 2
-      ), net AS (
-        SELECT o.po_id, o.qty AS ordered,
-               GREATEST(COALESCE(r.qty, 0) - COALESCE(t.qty, 0), 0) AS got
-        FROM ordered o
-        LEFT JOIN received r ON r.po_id = o.po_id AND r.product_id = o.product_id
-        LEFT JOIN returned t ON t.po_id = o.po_id AND t.product_id = o.product_id
-      ), states AS (
-        SELECT po_id,
-               CASE WHEN bool_and(got >= ordered) THEN 'FULLY_RECEIVED'
-                    WHEN bool_or(got > 0) THEN 'PARTIALLY_RECEIVED'
-                    ELSE 'CONFIRMED' END AS lifecycle
-        FROM net
-        GROUP BY po_id
-      )
-      SELECT po_id::text AS id FROM states WHERE lifecycle = ${lifecycle}
-    `;
-    return { status: PurchaseOrderStatus.CONFIRMED, id: { in: rows.map((r) => r.id) } };
+    const states = lifecycle === 'TO_RECEIVE' ? TO_RECEIVE : [lifecycle];
+    return { status: PurchaseOrderStatus.CONFIRMED, id: { in: await ordersInState(this.prisma, states, shopIds.length ? shopIds : undefined) } };
   }
 
   async list(user: RequestUser, query: ListPurchaseOrdersDto) {

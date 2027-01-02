@@ -4185,6 +4185,10 @@ enum AlertType {
   CRM_TASK
   CRM_MEETING
   CRM_TICKET
+
+  // Ask AI, to the person who sent the paper: it was read, and its draft still waits. Never what is on the paper.
+  ASSISTANT_PAPER_READ
+  ASSISTANT_DRAFT_WAITING
 }
 
 model Customer {
@@ -6079,6 +6083,7 @@ model NotificationPreference {
   deviceAlert         Boolean  @default(true) @map("device_alert")
   pushEnabled         Boolean  @default(true) @map("push_enabled")
   emailEnabled        Boolean  @default(false) @map("email_enabled")
+  assistantNotices    Boolean  @default(true) @map("assistant_notices")
   whatsappEnabled     Boolean  @default(false) @map("whatsapp_enabled")
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -16719,6 +16724,8 @@ enum CommentedRecordType {
   LEAD
   DEAL
   TICKET
+  SUPPLIER_BILL
+  DAMAGED_STOCK
 }
 
 enum RecordAttachmentState {

@@ -59,6 +59,8 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   CRM_TASK: 'You have a task to do',
   CRM_MEETING: 'News of a meeting',
   CRM_TICKET: 'A service ticket needs you',
+  ASSISTANT_PAPER_READ: 'Ask AI is done with your paper',
+  ASSISTANT_DRAFT_WAITING: 'A draft is waiting for your yes',
 };
 
 /**
@@ -84,8 +86,14 @@ export const isCrmNotice = (type: AlertType): boolean => CRM_NOTICES.includes(ty
 const HR_NOTICES: readonly AlertType[] = [AlertType.HR_BANK_CHANGED, AlertType.HR_PAY_CHANGED, AlertType.HR_STAFF_CHANGED, AlertType.HR_WAITING];
 export const isHrNotice = (type: AlertType): boolean => HR_NOTICES.includes(type);
 
-/** Of HR only a bank account rings at night: a wrong one costs money. The email about it goes at once too. */
-export const waitsForMorning = (type: AlertType): boolean => isHrNotice(type) && type !== AlertType.HR_BANK_CHANGED;
+/** A product at its minimum or used up: one switch in the settings decides about both. */
+export const isLowStockNotice = (type: AlertType): boolean => type === AlertType.LOW_STOCK || type === AlertType.CRITICAL_STOCK;
+
+/**
+ * Low stock does not ring at night, also when a product is used up: nobody orders it before the morning. Of HR only a bank account
+ * does: a wrong one costs money, and the email about it goes at once too. The notice itself stands in the app at once.
+ */
+export const waitsForMorning = (type: AlertType): boolean => isLowStockNotice(type) || (isHrNotice(type) && type !== AlertType.HR_BANK_CHANGED);
 
 /** A change of pay that waits for the Owner's yes. Nothing takes its notice away when they have decided. */
 export const asksAboutPay = ({ module, type }: { module: NotificationModule; type: AlertType }): boolean => module === NotificationModule.APPROVAL && type === AlertType.HR_PAY_CHANGED;
@@ -112,7 +120,7 @@ export function pushTextFor(n: { module: NotificationModule; type: AlertType }):
 
 type PreferenceKey = keyof Pick<
   NotificationPreference,
-  'grCreated' | 'grApproved' | 'grRejected' | 'poApprovalRequired' | 'poApproved' | 'poRejected' | 'lowStockAlert' | 'transferCompleted' | 'inventoryAdjustment' | 'loginAlert' | 'deviceAlert'
+  'grCreated' | 'grApproved' | 'grRejected' | 'poApprovalRequired' | 'poApproved' | 'poRejected' | 'lowStockAlert' | 'transferCompleted' | 'inventoryAdjustment' | 'loginAlert' | 'deviceAlert' | 'assistantNotices'
 >;
 
 const PREFERENCE: Partial<Record<AlertType, PreferenceKey>> = {
@@ -128,6 +136,8 @@ const PREFERENCE: Partial<Record<AlertType, PreferenceKey>> = {
   INVENTORY_ADJUSTMENT_COMPLETED: 'inventoryAdjustment',
   NEW_DEVICE_LOGIN: 'deviceAlert',
   LOGIN_ATTEMPT_LOCKOUT: 'loginAlert',
+  ASSISTANT_PAPER_READ: 'assistantNotices',
+  ASSISTANT_DRAFT_WAITING: 'assistantNotices',
 };
 
 /**

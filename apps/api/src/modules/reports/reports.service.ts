@@ -13,8 +13,12 @@ import { accessibleShopIds, assertShopScope, requireCompanyId, isShopScopedRole,
 import { SubscriptionService } from '../billing/subscription.service';
 import { StockService } from '../stock/stock.service';
 import { effectiveCurrentStockExpr } from '../stock/effective-current-stock';
+import { movementSource } from '../stock/movement-source';
 import { businessDate } from '../../common/utils/business-date';
 import { companyToday } from '../../common/utils/tenant-today';
+import { holdsPermission } from '../../common/auth/permission-catalog';
+import { goodsOnTheWay, lastOrdered, type LastOrdered } from '../../common/purchasing/on-the-way';
+import { valueToCome } from '../../common/purchasing/order-progress';
 
 /** Upper bound on rows a single register request loads into memory. */
 const REGISTER_ROW_LIMIT = 5000;
@@ -48,6 +52,22 @@ function pageOf(paging: RegisterPaging) {
   const limit = Math.min(Math.max(Math.trunc(Number(paging.limit) || 50), 1), 200);
   return { page, limit, skip: (page - 1) * limit };
 }
+
+/** What somebody needs to know of a product in a shop before ordering it. */
+type OrderFacts = {
+  /** How much is ordered at a time; null when nobody has set it. */
+  reorderQty: Prisma.Decimal | null;
+  onOrder: Prisma.Decimal;
+  onDraftOrder: Prisma.Decimal;
+  requested: Prisma.Decimal;
+  lastSupplier: LastOrdered['supplier'] | null;
+  lastRate: Prisma.Decimal | null;
+};
+
+const documentColumns = (row: Parameters<typeof movementSource>[0]) => {
+  const { type, id } = movementSource(row);
+  return { source_type: type, source_id: id };
+};
 
 function searchText(paging?: RegisterPaging): string | undefined {
   const q = paging?.q?.trim();
@@ -668,8 +688,8 @@ export class ReportsService {
         shop: shopWhere,
       },
       include: {
-        product: { select: { id: true, productCode: true, description: true, category: true } },
-        shop: { select: { id: true } },
+        product: { select: { id: true, productCode: true, description: true, category: true, uom: true } },
+        shop: { select: { id: true, shopName: true } },
       },
       orderBy: [{ product: { productCode: 'asc' } }, { shopId: 'asc' }],
       take: REGISTER_ROW_LIMIT,
@@ -690,6 +710,9 @@ export class ReportsService {
           stockByKey.get(`${a.productId}:${a.shopId}`) ?? 0,
         ),
         min_stock_level: a.minStockLevel,
+        // Last, as downloads take their columns from here in this order.
+        shop_name: a.shop.shopName,
+        uom: a.product.uom,
       }))
       .filter((r) =>
         lowOnly
@@ -698,6 +721,32 @@ export class ReportsService {
       );
   }
 
+  /**
+   * For each of these rows what is ordered and asked for already, how much one reorders, and who sold it last for how
+   * much. Supplier and price stand on a purchase order, so only people who may see the orders of that shop get them.
+   */
+  private async orderFacts(user: RequestUser, rows: ReadonlyArray<{ productId: string; shopId: string }>): Promise<OrderFacts[]> {
+    if (!rows.length) return [];
+    const productIds = [...new Set(rows.map((r) => r.productId))];
+    const shopIds = [...new Set(rows.map((r) => r.shopId))];
+    const seesOrders = shopIds.filter((shopId) => holdsPermission(user.shopPermissions?.[shopId] ?? user.permissions ?? [], 'purchase_order:read'));
+    const [plants, onTheWay, last] = await Promise.all([
+      this.prisma.productPlant.findMany({ where: { productId: { in: productIds }, shopId: { in: shopIds } }, select: { productId: true, shopId: true, reorderQty: true } }),
+      goodsOnTheWay(this.prisma, shopIds, productIds),
+      lastOrdered(this.prisma, seesOrders, productIds),
+    ]);
+    const reorderQtyOf = new Map(plants.map((p) => [`${p.productId}:${p.shopId}`, p.reorderQty]));
+    return rows.map(({ productId, shopId }) => {
+      const { onOrder, onDraftOrder, requested } = onTheWay(productId, shopId);
+      const before = last(productId, shopId);
+      return { reorderQty: reorderQtyOf.get(`${productId}:${shopId}`) ?? null, onOrder, onDraftOrder, requested, lastSupplier: before?.supplier ?? null, lastRate: before?.rate ?? null };
+    });
+  }
+
+  /**
+   * With `paging.page` each row also says its shop and what is needed to order the product. The plain list stays as it
+   * is: it is printed column by column in downloads and read out in messages.
+   */
   async lowStock(user: RequestUser, shop_id?: string, category?: string, paging?: RegisterPaging) {
     const data = await this.inventory(user, { shop_id, category, low_stock_only: true, q: searchText(paging) });
     const rows = data.map((r) => ({
@@ -716,8 +765,21 @@ export class ReportsService {
       const band = lowStockBand(Number(r.current_stock), Number(r.min_stock_level));
       bands[band] = (bands[band] ?? 0) + 1;
     }
+    const shown = data.slice(skip, skip + limit);
+    const facts = await this.orderFacts(user, shown.map((r) => ({ productId: r.product_id, shopId: r.shop_id })));
     return {
-      rows: rows.slice(skip, skip + limit),
+      rows: rows.slice(skip, skip + limit).map((r, index) => ({
+        ...r,
+        shop_id: shown[index].shop_id,
+        shop_name: shown[index].shop_name,
+        uom: shown[index].uom,
+        reorder_qty: facts[index].reorderQty,
+        on_order: facts[index].onOrder,
+        on_draft_order: facts[index].onDraftOrder,
+        requested: facts[index].requested,
+        last_supplier: facts[index].lastSupplier,
+        last_rate: facts[index].lastRate,
+      })),
       summary: { bands },
       pagination: { page, limit, totalCount: rows.length },
     };
@@ -1124,30 +1186,9 @@ export class ReportsService {
     };
   }
 
-  private async openPoValue(shopIds: string[], from: Date, to: Date) {
-    const shopArray = Prisma.sql`ARRAY[${Prisma.join(
-      shopIds.map((id) => Prisma.sql`${id}::uuid`),
-    )}]::uuid[]`;
-    const rows = await this.prisma.$queryRaw<Array<{ open_value: string | null }>>(
-      Prisma.sql`
-        SELECT COALESCE(SUM(GREATEST(
-          COALESCE(po.total_value, 0)
-          - COALESCE(gr.total_received, 0), 0
-        )), 0)::text AS open_value
-        FROM purchase_order_header po
-        LEFT JOIN (
-          SELECT purchase_order_id, COALESCE(SUM(total_value), 0) as total_received
-          FROM goods_receipt_header
-          WHERE status = 'POSTED'
-          GROUP BY purchase_order_id
-        ) gr ON gr.purchase_order_id = po.id
-        WHERE po.shop_id = ANY(${shopArray})
-          AND po.status = 'CONFIRMED'
-          AND po.po_date BETWEEN ${from} AND ${to}
-      `,
-    );
-    const row = rows[0] ?? { open_value: '0' };
-    return Number(row.open_value ?? 0);
+  /** What the confirmed orders of the period still wait for, goods that went back to the supplier among it, at the prices of the orders. */
+  private openPoValue(shopIds: string[], from: Date, to: Date) {
+    return valueToCome(this.prisma, Prisma.sql`poh.status = 'CONFIRMED' AND poh.shop_id = ANY(${shopIds}::uuid[]) AND poh.po_date BETWEEN ${from} AND ${to}`);
   }
 
   async executiveSummary(
@@ -1361,6 +1402,7 @@ COALESCE(
       WITH base AS (
         SELECT
           pp.shop_id,
+          p.id AS product_id,
           p.product_code,
           p.description,
           ${stockQty} AS current_stock,
@@ -1410,6 +1452,7 @@ COALESCE(
     // Without a bucket the rows cover every bucket, oldest first, so the table matches the totals above it.
     const rows = await this.prisma.$queryRaw<
       Array<{
+        product_id: string;
         product_code: string;
         description: string;
         shop_id: string;
@@ -1421,6 +1464,7 @@ COALESCE(
     >(Prisma.sql`
       ${aged}
       SELECT
+        product_id,
         product_code,
         description,
         shop_id,
@@ -1437,6 +1481,7 @@ COALESCE(
     return {
       buckets,
       rows: rows.map((row) => ({
+        productId: String(row.product_id ?? ''),
         productCode: String(row.product_code ?? ''),
         description: String(row.description ?? ''),
         shopId: String(row.shop_id ?? ''),
@@ -1538,6 +1583,7 @@ COALESCE(
         total_issued_qty: Prisma.Decimal;
         velocity: Prisma.Decimal;
         is_top_velocity_decile: boolean;
+        product_id: string;
       }[]
     >(Prisma.sql`
       WITH bounds AS (
@@ -1565,7 +1611,7 @@ COALESCE(
         FROM vel v
       )
       SELECT p.product_code, p.description, r.total_issued_qty, r.velocity,
-             (r.velocity_rank >= 0.9) as is_top_velocity_decile
+             (r.velocity_rank >= 0.9) as is_top_velocity_decile, p.id::text AS product_id
       FROM ranked r
       JOIN products p ON p.id = r.product_id
       ORDER BY r.total_issued_qty DESC, p.product_code ASC
@@ -1734,6 +1780,8 @@ COALESCE(
     paging?: RegisterPaging,
     /** A product's movements in every shop this person may see, not only in their working shop. A shop named wins. */
     allShops = false,
+    /** Each row also names its document (`source_type`, `source_id`), for the pages. Downloads and messages go without. */
+    withDocument = false,
   ) {
     await this.assertReportsAllowed(user);
     const { from, to } = await this.resolveDateRange(user, date_from, date_to);
@@ -1792,6 +1840,7 @@ COALESCE(
       // Last, as exports take their columns from here in this order.
       shop_id: row.shopId,
       shop_name: row.shop.shopName,
+      ...(withDocument ? documentColumns(row) : {}),
     });
     if (paging?.page) {
       // Paged: newest first, so the first page is the latest movements.
@@ -2109,6 +2158,8 @@ COALESCE(
       sort_by?: 'urgency' | 'daysLeft' | 'avgSalesPerDay';
       page?: number;
       limit?: number;
+      /** Each item also says what is on the way and who sold it last (for the pages and the chat; the action center goes without). */
+      with_orders?: boolean;
     },
   ) {
     await this.assertReportsAllowed(user);
@@ -2240,10 +2291,11 @@ COALESCE(
       warning: bucket('warning'),
       normal: bucket('normal'),
     };
+    const facts = filters.with_orders ? await this.orderFacts(user, rows.map((r) => ({ productId: r.product_id, shopId }))) : null;
 
     return {
       summary,
-      items: rows.map((r) => {
+      items: rows.map((r, index) => {
         const avgSalesPerDay = r.avg_sales_per_day;
         const daysRemaining = r.days_remaining;
         const suggestedOrderQty = Math.max(r.suggested_order_qty, 0);
@@ -2275,6 +2327,17 @@ COALESCE(
           suggestedOrderQty,
           leadTimeDays: r.lead_time_days,
           lastRestockDate: r.last_restock_date?.toISOString() ?? null,
+          ...(facts
+            ? {
+                shopId,
+                reorderQty: facts[index].reorderQty === null ? null : Number(facts[index].reorderQty),
+                onOrder: Number(facts[index].onOrder),
+                onDraftOrder: Number(facts[index].onDraftOrder),
+                requested: Number(facts[index].requested),
+                lastSupplier: facts[index].lastSupplier,
+                lastRate: facts[index].lastRate === null ? null : Number(facts[index].lastRate),
+              }
+            : {}),
           urgency,
           riskScore,
           calculation: {

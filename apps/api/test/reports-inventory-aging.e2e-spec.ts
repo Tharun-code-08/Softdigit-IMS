@@ -5,7 +5,7 @@ import { ageStock, EXPECTED, seedEmptyCompany, seedOtherCompany, seedReportCompa
 
 type Aging = {
   buckets: { bucket: string; itemCount: number; totalValue: number }[];
-  rows: { productCode: string; description: string; shopId: string; currentStock: number; ageDays: number; stockValue: number }[];
+  rows: { productId: string; productCode: string; description: string; shopId: string; currentStock: number; ageDays: number; stockValue: number }[];
 };
 
 /** Inventory aging: stock on hand by days since it last moved, with the products behind each bucket. */
@@ -44,6 +44,8 @@ describe('Report: inventory aging (e2e)', () => {
     // The bug this guards: rows came back empty unless a bucket was picked, under non-zero totals.
     const { rows } = await aging(main);
     expect(rows.map((r) => r.productCode)).toEqual([main.productB.code, main.productA.code]);
+    // For opening the product from its row.
+    expect(rows.map((r) => r.productId)).toEqual([main.productB.id, main.productA.id]);
     expect(rows[0]).toMatchObject({ currentStock: EXPECTED.slowB.onHand, stockValue: EXPECTED.slowB.value, shopId: main.shopId });
     expect(rows[0].ageDays).toBeGreaterThanOrEqual(74);
     expect(rows[1]).toMatchObject({ currentStock: EXPECTED.widgetA.onHand, stockValue: EXPECTED.widgetA.value, ageDays: 0 });

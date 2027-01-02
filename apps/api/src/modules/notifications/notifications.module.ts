@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
+import { CacheModule } from '../../common/cache/cache.module';
 import { TenantConfigModule } from '../../common/config/config.module';
 import { NotificationsProcessor } from './notifications.processor';
 import { NotificationsService } from './notifications.service';
@@ -10,7 +11,8 @@ import { PUSH_QUEUE, PushProcessor, PushService } from './push/push.service';
 
 @Module({
   // TenantConfigModule: whether a company has the CRM on, before something of it is told.
-  imports: [TenantConfigModule, BullModule.registerQueue({ name: 'notifications' }), BullModule.registerQueue({ name: PUSH_QUEUE })],
+  // CacheModule: what a phone rang for in the last hour.
+  imports: [TenantConfigModule, CacheModule, BullModule.registerQueue({ name: 'notifications' }), BullModule.registerQueue({ name: PUSH_QUEUE })],
   providers: [
     // Legacy queue-based delivery (used by alerts/email flows).
     NotificationsProcessor,

@@ -54,6 +54,7 @@ export type InvoiceListQuery = {
   cf?: string;
   shop_id?: string;
   status?: InvoiceStatus;
+  unpaid?: boolean;
   customer_id?: string;
   search?: string;
   date_from?: string;
@@ -94,6 +95,8 @@ export class InvoicesService {
       ...(query.shop_id ? { shopId: query.shop_id } : {}),
     };
     if (query.status) where.status = query.status;
+    // Beside `status`, not in its place: both asked for means both hold.
+    if (query.unpaid) where.AND = [{ status: { in: [InvoiceStatus.ISSUED, InvoiceStatus.PARTIALLY_PAID] } }];
     if (query.customer_id) where.customerId = query.customer_id;
     const term = query.search?.trim();
     if (term) {

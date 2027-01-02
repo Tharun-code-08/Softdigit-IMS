@@ -21,12 +21,13 @@ import { ModuleRegistryService } from '../../common/config/module-registry.servi
 import { UserPreferenceService } from '../../common/config/user-preference.service';
 import type { UserPreferences } from '../../common/config/user-preference.schema';
 import { entitledTo, grantedFeatures } from '../../common/plans/feature-grants';
-import { planAllowsFeature } from '../../common/plans/plan-config';
+import { planAllowsFeature, type PlanFeature } from '../../common/plans/plan-config';
 import type { RequestUser } from '../../common/types/request-user';
 import type { PhoneSection } from '../platform-notifications/phone-switches';
 import { cachedReference } from '../../common/cache/reference-cache';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
+import { HrDoor } from '../../common/auth/hr-door.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { BillingQuoteService } from '../billing/billing-quote.service';
 import { SubscriptionService } from '../billing/subscription.service';
@@ -69,6 +70,8 @@ export type MePlan = {
   /** Only for holders of billing:manage. A limit of null means no limit. */
   limits?: MePlanCounts<number | null>;
   usage?: MePlanCounts<number>;
+  /** What the plan, or a grant to the workspace, opens beyond the modules, of what the app asks for. Empty once the plan has ended. */
+  has: PlanFeature[];
 };
 
 export type MeConfigResponse = {
@@ -96,6 +99,10 @@ export type MeConfigResponse = {
   plan?: MePlan;
   /** Phone app only, like `phoneOff`: what this server can do that an older one cannot (phone-abilities.ts). */
   serverCan?: string[];
+  /** Phone app only, and only for holders of user:manage: whether this sign-in may invite, give a role and switch somebody on. */
+  mayChangeLogins?: boolean;
+  /** Phone app only: this person can look a GSTIN up on the GST portal (POST /accounting/gst-portal/gstin/lookup). Absent when not. */
+  gstPortal?: true;
 };
 
 const ORG_ADMIN_ROLES: ReadonlySet<RoleName> = new Set([RoleName.OWNER, RoleName.ADMIN]);
@@ -110,6 +117,7 @@ export class MeConfigService {
     private readonly extensions: ExtensionRuntimeService,
     private readonly subscriptions: SubscriptionService,
     private readonly quotes: BillingQuoteService,
+    private readonly hrDoor?: HrDoor,
   ) {}
 
   /** The plan block of the phone app (see MePlan). */
@@ -131,6 +139,7 @@ export class MeConfigService {
       state: readOnly ? 'read_only' : isTrial ? 'trial' : 'active',
       reason,
       validUntil: isTrial ? snapshot.trialEndsAt : snapshot.subscriptionEndsAt,
+      has: snapshot.features.enterpriseReports ? ['enterprise_reports'] : [],
     };
     if (!holdsPermission(user.permissions ?? [], 'billing:manage')) return plan;
     // Counted as the plan's own limit checks count them.
@@ -142,8 +151,26 @@ export class MeConfigService {
     };
   }
 
-  /** Everything the client needs to render for this user, plus a strong ETag over it. `phoneOff` and `plan`: the phone app only, which also gets `serverCan`. */
-  async build(user: RequestUser, phoneOff?: PhoneSection[], plan?: MePlan): Promise<{ body: MeConfigResponse; etag: string }> {
+  /** Whether this sign-in may add a login or change one; unknown for somebody who manages no users. */
+  async mayChangeLogins(user: RequestUser): Promise<boolean | undefined> {
+    return holdsPermission(user.permissions ?? [], 'user:manage') ? this.hrDoor?.mayAddWayIn(user) : undefined;
+  }
+
+  /**
+   * Whether a GSTIN can be looked up: that goes through the company's own credentials at the portal, so one of its
+   * registrations must have verified ones. Not looked up for somebody who may not ask the portal anyway.
+   */
+  async gstPortal(user: RequestUser): Promise<boolean> {
+    if (!holdsPermission(user.permissions ?? [], 'shop:write')) return false;
+    const companyId = requireTenantCompanyId();
+    return (await this.prisma.gstRegistration.count({ where: { companyId, isActive: true, gspVerifiedAt: { not: null }, gspProvider: { not: null } } })) > 0;
+  }
+
+  /**
+   * Everything the client needs to render for this user, plus a strong ETag over it. `phoneOff`, `plan`, `mayChangeLogins`
+   * and `gstPortal`: the phone app only, which also gets `serverCan`.
+   */
+  async build(user: RequestUser, phoneOff?: PhoneSection[], plan?: MePlan, mayChangeLogins?: boolean, gstPortal?: boolean): Promise<{ body: MeConfigResponse; etag: string }> {
     const companyId = requireTenantCompanyId();
     const company = await cachedReference(this.prisma, ['Company', 'TenantRegionalSettings', 'CompanyFeatureGrant'], `me-config:${companyId}`, () => this.prisma.company.findUnique({
       where: { id: companyId },
@@ -239,6 +266,10 @@ export class MeConfigService {
       ...(plan ? { plan } : {}),
       // Only the phone app is given `phoneOff`; its plan may be unknown.
       ...(phoneOff ? { serverCan: [...PHONE_ABILITIES] } : {}),
+      ...(mayChangeLogins === undefined ? {} : { mayChangeLogins }),
+      // The portal belongs to GST & TDS. That somebody may not open its pages does not close the look-up to them; the end of
+      // the plan does, as it does to everything that is sent.
+      ...(gstPortal && plan?.state !== 'read_only' && modules.compliance.blockedBy !== 'config' && modules.compliance.blockedBy !== 'plan' ? { gstPortal: true as const } : {}),
     };
     // Hash the whole payload: plan, role or permission changes alter it without a new version.
     const etag = `"${createHash('sha256').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;

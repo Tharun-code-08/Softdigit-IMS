@@ -34,10 +34,12 @@ const ALWAYS_WRITABLE = [
 
 /**
  * Shutting somebody out always works, without renewing first: revoking a leaked API key (B6.2a), blocking a staff login,
- * signing a lost phone out, taking the HR role or the sight of salaries away. Letting somebody in does not.
+ * signing a lost phone out, taking the HR role or the sight of salaries away, switching a user off, cancelling an
+ * invitation. Letting somebody in does not.
  */
 const ALWAYS_WRITABLE_PATTERNS = [
   /^\/api\/v1\/api-access\/keys\/[^/]+\/revoke$/,
+  /^\/api\/v1\/users\/([^/]+\/switch-off|invitations\/[^/]+)$/,
   /^\/api\/v1\/staff-logins\/[^/]+\/(block|phones\/[^/]+\/sign-out)$/,
   /^\/api\/v1\/hr-roles\/([^/]+\/(take|salaries\/refuse)|invitations\/[^/]+)$/,
   // These only read: a file of an employee, which is never sent to a plain link, and the list, whose export is recorded.

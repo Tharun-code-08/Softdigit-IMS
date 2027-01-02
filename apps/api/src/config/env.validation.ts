@@ -146,6 +146,11 @@ export const envValidationSchema = Joi.object({
   SUPPORT_BOT_TIMEOUT_SECONDS: Joi.number().integer().min(5).max(300).optional(),
   SUPPORT_STUCK_SECONDS: Joi.number().integer().min(30).max(3_600).optional(),
   SUPPORT_SWEEP_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').optional(),
+  /**
+   * The daily alert checks at 07:30 in India: low stock, quote deadlines, contracts and late orders, with at most one email
+   * a day to staff for each kind and shop. Off unless "true". The button on the page of alerts works either way.
+   */
+  ALERT_CHECKS_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
   ADMIN_PUBLIC_URL: Joi.string().trim().uri({ scheme: ['http', 'https'] }).allow('').optional(),
 
   RATE_LIMIT_AUTH_TTL: Joi.number().integer().min(1).default(60),
@@ -386,6 +391,11 @@ export const envValidationSchema = Joi.object({
   AI_EMBEDDING_MODEL: Joi.string().trim().empty('').optional(),
   AI_STREAM_MODE: Joi.string().trim().lowercase().valid('progressive', 'buffered').default('progressive'),
   AI_TURN_RESERVE_MICROS: Joi.number().integer().min(1_000).max(10_000_000).default(150_000),
+  /**
+   * At its start the API ends the assistant's questions that the last server left unanswered, so that they can be asked
+   * again at once. "false" where more than one API process runs: one that starts would end what another is answering.
+   */
+  AI_END_UNFINISHED_ON_START: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
   /**
    * Prices for models the built-in table lacks, or corrections to it: JSON of model id to rates in micro-USD per
    * million tokens, e.g. {"deepseek.v3.2":{"input":620000,"output":1850000}}. A model without a price is not used.

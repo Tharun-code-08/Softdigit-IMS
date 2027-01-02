@@ -1,6 +1,7 @@
 import { Controller, Get, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiPropertyOptional, ApiTags, ApiProperty } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, Max, Min } from 'class-validator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../../common/decorators/require-permission.decorator';
 import { QueryFlag } from '../../../common/dto/query-flag.decorator';
@@ -43,6 +44,19 @@ export class GeneralLedgerQueryDto extends DimensionRangeDto {
   @ApiProperty()
   @IsUUID()
   accountId!: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, description: 'Asks for a page of this many lines, newest first, with `nextCursor`. Without `take` and `cursor` the lines come all at once, oldest first' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  take?: number;
+
+  @ApiPropertyOptional({ description: '`nextCursor` of the page before, asked for with the same account and dates' })
+  @IsOptional()
+  @IsUUID()
+  cursor?: string;
 }
 
 export class BalanceSheetQueryDto extends ReportRangeDto {
@@ -207,6 +221,7 @@ export class AccountingReportsController {
   @Get('general-ledger')
   @ApiOperation({ summary: "General ledger: one account's lines with opening and running balance" })
   generalLedger(@CurrentUser() user: RequestUser, @Query() query: GeneralLedgerQueryDto) {
-    return this.reports.generalLedger(requireCompanyId(user), query);
+    const paged = query.take !== undefined || query.cursor !== undefined;
+    return paged ? this.reports.generalLedgerPage(requireCompanyId(user), query) : this.reports.generalLedger(requireCompanyId(user), query);
   }
 }

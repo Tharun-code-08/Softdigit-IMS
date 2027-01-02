@@ -32,6 +32,7 @@ import { SO_LINE_ORDER } from './line-order';
 import { DocumentNumberService } from '../stock/document-number.service';
 import { StockReservationsService } from '../stock/stock-reservations.service';
 import { ModuleAccessService } from '../../common/config/module-access.service';
+import { LowStockService } from '../stock/low-stock.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
@@ -87,6 +88,8 @@ export class SalesOrdersService {
     @Optional() private readonly serials?: SerialNumbersService,
     /** Customer documents on the workspace's own WhatsApp number; absent in hand-built unit tests. */
     @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
+    /** Absent in hand-built unit tests. */
+    @Optional() private readonly lowStock?: LowStockService,
   ) {}
 
   async list(user: RequestUser, query: SalesOrderListQuery = {}) {
@@ -1145,6 +1148,12 @@ export class SalesOrdersService {
         ...(allShipped ? { status: SalesOrderStatus.FULFILLED } : {}),
         updatedById: user.id,
       },
+    });
+    await this.lowStock?.announce(tx, {
+      shopId: so.shopId,
+      userId: user.id,
+      document: { type: opts.sourceType, number: opts.documentNumber ?? so.soNumber },
+      left: lines.map((line) => ({ productId: itemById.get(line.itemId)!.productId, quantity: line.quantity })),
     });
     return next;
   }

@@ -151,20 +151,28 @@ export class UserAllowanceService {
     return spent < limit;
   }
 
-  /** True while one of the person's turns is still being answered (its hold is open). */
-  async turnInProgress(userId: string, now: Date = new Date()): Promise<boolean> {
-    const active = await TenantContext.runWithSystemAccess(() => this.prisma.aiUsageReservation.count({ where: { userId, settledAt: null, expiresAt: { gt: now } } }));
+  /** True while one of the person's turns is still being answered (its hold is open). `exceptTurn` does not count. */
+  async turnInProgress(userId: string, { exceptTurn, now = new Date() }: { exceptTurn?: string; now?: Date } = {}): Promise<boolean> {
+    const open = { userId, settledAt: null, expiresAt: { gt: now }, ...(exceptTurn ? { turnId: { not: exceptTurn } } : {}) };
+    const active = await TenantContext.runWithSystemAccess(() => this.prisma.aiUsageReservation.count({ where: open }));
     return active > 0;
   }
 
-  /** Holds the allowance for one turn, or says why the turn may not start. */
-  async reserve(userId: string, turnId: string, now: Date = new Date()): Promise<ReserveResult> {
+  /**
+   * Holds the allowance for one turn, or says why the turn may not start.
+   *
+   * `resumes`: for a turn of which the caller knows that it runs once at a time. An open hold of the same turn was then left
+   * by a server that stopped, and is closed first. Without it the open hold is what keeps a resend from running beside the
+   * first try.
+   */
+  async reserve(userId: string, turnId: string, { resumes = false, now = new Date() }: { resumes?: boolean; now?: Date } = {}): Promise<ReserveResult> {
     const reserve = this.reserveMicros();
     const enforce = this.mode() === 'enforce';
     const outcome = await TenantContext.runWithSystemAccess(() =>
       this.prisma.$transaction(async (tx) => {
         // One person's turns are reserved one at a time, so two questions sent together cannot both slip under the limit.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ai-allowance:${userId}`}))`;
+        if (resumes) await tx.aiUsageReservation.updateMany({ where: { userId, turnId, settledAt: null }, data: { settledAt: now } });
         const active = await tx.aiUsageReservation.count({ where: { userId, settledAt: null, expiresAt: { gt: now } } });
         const spent = await this.spentMicros(userId, now, tx);
         // Read under the lock, so a top-up given a moment ago counts for this question.
@@ -208,6 +216,23 @@ export class UserAllowanceService {
     } catch (err) {
       this.logger.error(`Could not settle AI allowance reservation ${reservationId}: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  /** The turns of holds still open that were made before `before`. */
+  async turnsHeldBefore(before: Date, now: Date = new Date()): Promise<string[]> {
+    const held = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.aiUsageReservation.findMany({ where: { settledAt: null, expiresAt: { gt: now }, createdAt: { lt: before } }, select: { turnId: true } }),
+    );
+    return [...new Set(held.map(({ turnId }) => turnId))];
+  }
+
+  /** Ends the holds of these turns that were made before `before`; what the turns had used stays counted. */
+  async settleTurns(turnIds: string[], before: Date): Promise<number> {
+    if (!turnIds.length) return 0;
+    const { count } = await TenantContext.runWithSystemAccess(() =>
+      this.prisma.aiUsageReservation.updateMany({ where: { turnId: { in: turnIds }, settledAt: null, createdAt: { lt: before } }, data: { settledAt: new Date() } }),
+    );
+    return count;
   }
 
   private async spentMicros(userId: string, now: Date, client: AllowanceDb = this.prisma): Promise<number> {

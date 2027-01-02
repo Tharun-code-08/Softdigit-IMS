@@ -46,7 +46,7 @@ describe('how a document stands', () => {
   });
 
   it('also says how much of a purchase order has come', () => {
-    const service = readFileSync(path.resolve(__dirname, '../../../../api/src/modules/purchase-orders/purchase-orders.service.ts'), 'utf8');
+    const service = ['modules/purchase-orders/purchase-orders.service.ts', 'common/purchasing/order-progress.ts'].map((file) => readFileSync(path.resolve(__dirname, '../../../../api/src', file), 'utf8')).join('\n');
     const codes = ['DRAFT', 'CONFIRMED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED', 'CANCELLED'];
     for (const code of codes) expect([service.includes(`'${code}'`), isKnownStatus('purchase-order', code)]).toEqual([true, true]);
   });

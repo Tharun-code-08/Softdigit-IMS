@@ -44,6 +44,7 @@ import { CreateCustomerRefundDto } from './dto/create-customer-refund.dto';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { LowStockService } from '../stock/low-stock.service';
 import { StockService } from '../stock/stock.service';
 import { ApplyCreditNoteDto } from './dto/apply-credit-note.dto';
 import { CreateCustomerReturnDto } from './dto/create-customer-return.dto';
@@ -271,6 +272,8 @@ export class ReturnsService {
     @Inject(BILLING_PORT) private readonly billing: BillingPort,
     /** B3.7c: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
+    /** Absent in hand-built unit tests. */
+    @Optional() private readonly lowStock?: LowStockService,
   ) {}
 
   /** B3.7c: whether serialised products move by serial for this shop's company (serials module). */
@@ -1901,6 +1904,7 @@ export class ReturnsService {
       pricing: { ...priced.totals, items: priced.rows },
       taxTemplateId: priced.taxTemplateId,
     });
+    await this.lowStock?.announce(tx, { shopId: ret.shopId, userId, document: { type: 'SUPPLIER_RETURN', number: ret.returnNumber }, left: ret.items });
   }
 
   async postSupplierReturn(user: RequestUser, id: string) {

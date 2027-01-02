@@ -1,19 +1,21 @@
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { OpsSignalsService } from '../../../common/ops-signals/ops-signals.service';
 import { ConfigService } from '@nestjs/config';
 import { NotificationStatus, type AlertType, type NotificationModule } from '@prisma/client';
 import { Job, Queue, type JobsOptions } from 'bullmq';
+import Redis from 'ioredis';
 import { type ClientCapability, MOBILE_APP_CLIENT } from '../../../common/auth/app-session';
 import { mayOpenHrAt } from '../../../common/auth/company-members';
 import { crmOpeners } from '../../../common/auth/crm-openers';
+import { REDIS_CLIENT } from '../../../common/cache/redis.provider';
 import { ModuleAccessService } from '../../../common/config/module-access.service';
 import { TenantContext } from '../../../common/tenant/tenant-context';
 import { isNight, nextAt, NIGHT_ENDS } from '../../../common/utils/night';
 import { companyTimeZone } from '../../../common/utils/tenant-today';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { ExpoPushClient, isExpoPushToken, type ExpoMessage } from './expo-push.client';
-import { asksAboutPay, isCrmNotice, isHrNotice, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
+import { asksAboutPay, isCrmNotice, isHrNotice, isLowStockNotice, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
 
 export const PUSH_QUEUE = 'push';
 /** `waited`: kept back over the night, so it goes out now whatever the clock says. */
@@ -28,6 +30,9 @@ export type ReceiptJob = { notificationIds: []; tickets: Array<{ id: string; tok
 export type ReceiptOutcome = { delivered: number; failed: number; removed: number };
 /** Expo advises asking for receipts after a quarter of an hour. */
 export const RECEIPT_DELAY_MS = 15 * 60_000;
+
+/** A busy day at the till takes many products to their minimum, and every push of it says the same: a phone rings for it once in this time. */
+export const LOW_STOCK_PUSH_EVERY_S = 3600;
 
 /** `PUSH_PROVIDER=expo` switches pushes on; unset (the default) keeps them off. */
 export function pushEnabled(config: ConfigService): boolean {
@@ -114,6 +119,7 @@ type Told = { id: string; companyId: string; userId: string; module: Notificatio
  *
  * Of HR it tells only who may open HR, on phones whose app has the HR pages, and at night only what is urgent. Of the CRM it
  * tells only who may open the CRM, on phones whose app has its pages, and nobody once it is switched off for the company.
+ * Of low stock it tells each person once an hour for each company, and at night nothing. The app lists every notice.
  *
  * Expo accepting a message does not mean a phone got it, so a second job on the same queue reads the
  * receipts: a missing or wrong Google key shows only there.
@@ -130,6 +136,8 @@ export class PushProcessor extends WorkerHost {
     @Optional() @InjectQueue(PUSH_QUEUE) private readonly queue?: Queue,
     /** Absent in hand-built unit tests: nothing of the CRM is pushed then. */
     @Optional() private readonly modules?: ModuleAccessService,
+    /** Absent in hand-built unit tests: low stock rings every time then. */
+    @Optional() @Inject(REDIS_CLIENT) private readonly redis?: Redis,
   ) {
     super();
   }
@@ -251,6 +259,20 @@ export class PushProcessor extends WorkerHost {
     return ({ companyId, userId }) => open.has(`${companyId} ${userId}`);
   }
 
+  /**
+   * Asked last, when a push is really going out. The notice that rings is written down: when Expo does not answer, the job runs
+   * again, and the same notice may ring then. Without an answer from Redis it rings.
+   */
+  private async mayRing({ id, companyId, userId, type }: Told): Promise<boolean> {
+    if (!this.redis || !isLowStockNotice(type)) return true;
+    const key = `push:low-stock:${companyId}:${userId}`;
+    try {
+      return (await this.redis.set(key, id, 'EX', LOW_STOCK_PUSH_EVERY_S, 'NX')) === 'OK' || (await this.redis.get(key)) === id;
+    } catch {
+      return true;
+    }
+  }
+
   async send(notificationIds: string[], client: Pick<ExpoPushClient, 'send'>, { waited = false, now = new Date() } = {}): Promise<PushOutcome> {
     const outcome: PushOutcome = { sent: 0, failed: 0, removed: 0, skipped: 0 };
     const unread = await this.prisma.notification.findMany({
@@ -273,7 +295,7 @@ export class PushProcessor extends WorkerHost {
     for (const n of notifications) {
       const [isHr, isCrm] = [isHrNotice(n.type), isCrmNotice(n.type)];
       const phones = (phonesOf.get(n.userId) ?? []).filter(({ showsHr, showsCrm }) => (showsHr || !isHr) && (showsCrm || !isCrm));
-      if (!phones.length || (isHr && !opensHr(n)) || (isCrm && !opensCrm(n)) || !pushAllowed(prefsOf.get(n.userId) ?? null, n)) {
+      if (!phones.length || (isHr && !opensHr(n)) || (isCrm && !opensCrm(n)) || !pushAllowed(prefsOf.get(n.userId) ?? null, n) || !(await this.mayRing(n))) {
         outcome.skipped += 1;
         continue;
       }

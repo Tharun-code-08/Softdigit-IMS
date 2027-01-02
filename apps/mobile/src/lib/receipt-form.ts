@@ -106,15 +106,16 @@ export type OrderToReceive = {
   supplier: string;
   remarks: string | null;
   items: readonly { productId: string; orderQty: number; rate: number; lineDescription: string | null; product?: { productCode: string; description: string; uom?: string } }[];
-  receiptProgress?: readonly { productId: string; remainingQty: number }[];
+  /** A row for each line. `receivedQty` is what came of the product on all its lines, and not on this one alone. */
+  receiptProgress?: readonly { productId: string; receivedQty: number }[];
 };
 
-/** What the order still waits for, by product. */
+/** What the order still waits for, by product: all of it that was ordered, on however many lines, less what has come. */
 export function leftOnOrder({ items, receiptProgress = [] }: OrderToReceive): Map<string, number> {
-  const progress = new Map(receiptProgress.map(({ productId, remainingQty }) => [productId, Number(remainingQty)]));
-  const left = new Map<string, number>();
-  for (const { productId, orderQty } of items) left.set(productId, progress.get(productId) ?? addQuantity(left.get(productId) ?? 0, Number(orderQty)));
-  return left;
+  const ordered = new Map<string, number>();
+  for (const { productId, orderQty } of items) ordered.set(productId, addQuantity(ordered.get(productId) ?? 0, Number(orderQty)));
+  const came = new Map(receiptProgress.map(({ productId, receivedQty }) => [productId, Number(receivedQty)]));
+  return new Map([...ordered].map(([productId, quantity]) => [productId, Math.max(0, addQuantity(quantity, -(came.get(productId) ?? 0)))]));
 }
 
 /** The order laid over the form: its shop, its supplier, and a line for each product that is still to come. */

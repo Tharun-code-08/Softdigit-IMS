@@ -1,7 +1,7 @@
 import type { Conversation, UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
-import { AiOrchestratorService, REPLIES, allowanceReachedReply, whatsAppSystemPrompt } from './ai-orchestrator.service';
-import { TurnBudgetExceeded, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
+import { AiOrchestratorService, REPLIES, allowanceReachedReply, toolStatus, whatsAppSystemPrompt } from './ai-orchestrator.service';
+import { TurnBudgetExceeded, turnAborted, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import { ToolRegistry, type AgentToolContext } from './tools/tool-registry';
 import { allowanceMock, reportUsage } from './usage/allowance.mock-spec';
 import { guardrailsMock } from './usage/guardrails.mock-spec';
@@ -246,7 +246,7 @@ describe('AiOrchestratorService.respond', () => {
     expect(h.usage.record).toHaveBeenCalledTimes(1);
     expect(h.usage.recordTurnStats).toHaveBeenCalledWith('row-1', expect.objectContaining({ toolErrors: 0, toolCallCount: 1, toolRounds: 1 }));
     // The turn was held against the person's allowance and released.
-    expect(h.allowance.reserve).toHaveBeenCalledWith('u1', expect.any(String));
+    expect(h.allowance.reserve).toHaveBeenCalledWith('u1', expect.any(String), { resumes: false });
     expect(h.allowance.settle).toHaveBeenCalledWith('res-1');
   });
 
@@ -519,11 +519,45 @@ describe('AiOrchestratorService tool dispatch safeguards', () => {
       stream: { signal: stop.signal, onText: jest.fn(), onStatus: jest.fn(), onReset: jest.fn(), progressive: false },
     });
 
-    expect(out.status).toBe('stopped');
+    expect(out).toEqual({ status: 'stopped', reply: '' });
     expect(h.health.abandon).toHaveBeenCalledTimes(1);
     expect(h.health.abandon).toHaveBeenCalledWith('ai_provider', h.admission);
     expect(h.health.recordSuccess).not.toHaveBeenCalled();
     expect(h.health.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it('tells the steps of a whole reply in their order, without asking the provider to stream', async () => {
+    const h = buildHarness();
+    (h.provider as { supportsStreaming?: boolean }).supportsStreaming = true;
+    h.provider.runConversation.mockImplementationOnce(async (req: AiConversationRequest) => {
+      expect(req).not.toHaveProperty('onText');
+      req.onRoundEnd?.({ toolNames: ['customer_dues'] });
+      req.onRoundEnd?.({ toolNames: ['open_record'] });
+      return { text: 'Asha Stores does.', usage: { inputTokens: 1, outputTokens: 1 }, toolCallCount: 2, toolErrorCount: 0, toolRounds: 2, stopReason: 'end_turn' };
+    });
+    const onStatus = jest.fn();
+    await h.service.respondInApp(requestUser, [], 'who owes us?', undefined, [], { stream: { signal: new AbortController().signal, onStatus, onReset: jest.fn(), progressive: false } });
+    expect(onStatus.mock.calls).toEqual([['Checking who owes you…'], ['Opening the record…']]);
+  });
+
+  it('has words of its own for every tool that looks something up', () => {
+    const tools = ['customer_dues', 'supplier_payables', 'gst_summary', 'stock_movements', 'goods_receipts', 'goods_issues', 'product_margins', 'dead_stock', 'returns_report', 'open_record'];
+    const words = tools.map((name) => toolStatus([name]));
+    expect(words).not.toContain('Looking that up…');
+    expect(new Set(words).size).toBe(tools.length);
+  });
+
+  it('says on a stopped turn that a draft had been made, and only then', async () => {
+    const h = buildHarness();
+    h.registry.register({ name: 'create_purchase_order', description: 'draft a PO', inputSchema: { type: 'object', properties: {} }, requiredPermission: 'product:read', featureFlag: 'purchase', confirmationRequired: true, auditRequired: true, handler: jest.fn().mockResolvedValue({ summary: 'PO draft' }) });
+    const stop = new AbortController();
+    h.provider.runConversation.mockImplementationOnce(async (req: AiConversationRequest) => {
+      await req.executeTool({ id: 't1', name: 'create_purchase_order', input: {} });
+      stop.abort();
+      throw turnAborted();
+    });
+    const out = await h.service.respondInApp(requestUser, [], 'order 10 pens from Acme', 'conv-app-1', [], { stream: { signal: stop.signal, onStatus: jest.fn(), onReset: jest.fn(), progressive: false } });
+    expect(out).toEqual({ status: 'stopped', reply: '', drafted: true });
   });
 
   it('does not call a handler when the dispatch signal is already aborted', async () => {
@@ -592,6 +626,48 @@ describe('AiOrchestratorService.respondInApp page context', () => {
     const without = buildHarness();
     await without.service.respondInApp(requestUser, [], 'which of these is overdue?');
     expect(systemOf(without)).not.toContain('The person is on');
+  });
+});
+
+describe('AiOrchestratorService.respondInApp and the records of an answer', () => {
+  /** The model looks the product up and answers with `text`. */
+  function withLookUp(text: string, records?: (value: unknown) => Array<{ kind: 'product'; id: string; number: string }>) {
+    const h = buildHarness();
+    h.registry.register({ name: 'product_details', description: 'one product', inputSchema: {}, requiredPermission: 'product:read', featureFlag: 'stock', handler: async () => ({ id: 'p1', description: 'Blue Pen', totalStock: 42 }), records });
+    h.provider.runConversation.mockImplementation(async (req: AiConversationRequest) => {
+      await req.executeTool({ id: 't1', name: 'product_details', input: {} });
+      return { text, usage: { inputTokens: 1, outputTokens: 1 }, toolCallCount: 1, toolErrorCount: 0, toolRounds: 1, stopReason: 'end_turn' };
+    });
+    return h;
+  }
+  const pen = () => [{ kind: 'product' as const, id: 'p1', number: 'Blue Pen' }];
+
+  it('gives those the answer names, and nothing when it names none', async () => {
+    expect((await withLookUp('Blue Pen: 42 left.', pen).service.respondInApp(requestUser, [], 'pens?')).records).toEqual([{ kind: 'product', id: 'p1', number: 'Blue Pen' }]);
+    expect(await withLookUp('42 are left.', pen).service.respondInApp(requestUser, [], 'pens?')).not.toHaveProperty('records');
+    expect(await withLookUp('Blue Pen: 42 left.').service.respondInApp(requestUser, [], 'pens?')).not.toHaveProperty('records');
+  });
+});
+
+describe('AiOrchestratorService.respondInApp on the page of a record', () => {
+  const answered = { text: 'Open the order to see that.', toolCallCount: 0, toolRounds: 0 };
+  const withStored = () => {
+    const h = buildHarness({ providerResult: answered });
+    const freeAnswers = { tryAnswer: jest.fn().mockResolvedValue(null) };
+    const answerCache = { contextHash: jest.fn().mockReturnValue('hash'), consider: jest.fn().mockResolvedValue(undefined) };
+    Object.assign(h.service, { freeAnswers, answerCache });
+    return { ...h, freeAnswers, answerCache };
+  };
+
+  it('neither takes a stored answer nor leaves one behind', async () => {
+    const onRecord = withStored();
+    await onRecord.service.respondInApp(requestUser, [], 'what is still to come', 'conv-1', [], { pageNote: 'The person is looking at one purchase order.', aboutRecord: true });
+    expect(onRecord.freeAnswers.tryAnswer).toHaveBeenCalledWith(expect.objectContaining({ aboutRecord: true }));
+    expect(onRecord.answerCache.consider).not.toHaveBeenCalled();
+
+    const elsewhere = withStored();
+    await elsewhere.service.respondInApp(requestUser, [], 'what is still to come', 'conv-1');
+    expect(elsewhere.answerCache.consider).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -666,7 +742,9 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
     const fixable = withReading({ result: { ok: false, reason: 'too_long', message: 'That paper has too many lines for one reading. Send it in two parts.' } });
     expect(await fixable.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'ok', reply: 'That paper has too many lines for one reading. Send it in two parts.' });
     const failed = withReading({ result: { ok: false, reason: 'unreadable', message: 'I could not read that photo. Please try again.' } });
-    expect(await failed.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'failure', reply: 'I could not read that photo. Please try again.' });
+    expect(await failed.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'failure', reply: 'I could not read that photo. Please try again.', reason: 'unreadable' });
+    const down = withReading({ result: { ok: false, reason: 'unavailable', message: 'Not just now.' } });
+    expect(await down.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).toEqual({ status: 'failure', reply: 'Not just now.', reason: 'unavailable' });
     expect(fixable.provider.runConversation).not.toHaveBeenCalled();
     expect(failed.provider.runConversation).not.toHaveBeenCalled();
     expect(fixable.health.acquire).not.toHaveBeenCalled();
@@ -744,15 +822,33 @@ describe('AiOrchestratorService: cost and the monthly allowance', () => {
   it('answers one question at a time per person', async () => {
     const h = buildHarness();
     h.allowance.reserve.mockResolvedValue({ allowed: false, reason: 'turn_in_progress', view: { percentUsed: 10, state: 'ok', resetsAt: '2027-01-31T18:30:00.000Z' } });
-    await expect(h.service.respondInApp(requestUser, [], 'low stock?')).resolves.toEqual({ status: 'failure', reply: REPLIES.turnInProgress });
+    await expect(h.service.respondInApp(requestUser, [], 'low stock?')).resolves.toEqual({ status: 'failure', reply: REPLIES.turnInProgress, reason: 'busy' });
     await expect(h.service.respond(link, conversation, 'low stock?')).resolves.toBe(REPLIES.turnInProgress);
+  });
+
+  it('marks a WhatsApp photo that came while another question is open, so that it can wait', async () => {
+    const h = buildHarness();
+    (h.service as unknown as { readingTurn: unknown }).readingTurn = { available: () => true, read: jest.fn() };
+    const send = () => h.service.respondToPhotos(link, conversation, { attachments: [], caption: '', turnId: 'photo-1' });
+    h.allowance.reserve.mockResolvedValueOnce({ allowed: false, reason: 'turn_in_progress', view: { percentUsed: 10, state: 'ok', resetsAt: '2027-01-31T18:30:00.000Z' } });
+    await expect(send()).resolves.toMatchObject({ busy: true, failed: false, action: { kind: 'none' } });
+    // With nothing left of the allowance, waiting does not help.
+    h.allowance.reserve.mockResolvedValueOnce({ allowed: false, reason: 'quota_reached', view: { percentUsed: 100, state: 'reached', resetsAt: '2027-01-31T18:30:00.000Z' } });
+    await expect(send()).resolves.not.toHaveProperty('busy');
   });
 
   it('uses the turn id it is given, so every call of a saved question shares it', async () => {
     const h = buildHarness();
     await h.service.respondInApp(requestUser, [], 'low stock?', 'conv-app-1', [], { turnId: 'turn-42' });
-    expect(h.allowance.reserve).toHaveBeenCalledWith('u1', 'turn-42');
+    // Not known to run once at a time: an open hold of the same turn is left alone.
+    expect(h.allowance.reserve).toHaveBeenCalledWith('u1', 'turn-42', { resumes: false });
     expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ turnId: 'turn-42', conversationId: 'conv-app-1' }));
+  });
+
+  it('takes over what an earlier try left open only where the turn runs once at a time', async () => {
+    const h = buildHarness();
+    await h.service.respondInApp(requestUser, [], 'low stock?', 'conv-app-1', [], { turnId: 'turn-42', resumes: true });
+    expect(h.allowance.reserve).toHaveBeenCalledWith('u1', 'turn-42', { resumes: true });
   });
 
   it('stops a turn that spends past what is left, bills what it used, and releases the hold', async () => {

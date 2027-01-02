@@ -12,6 +12,7 @@ import { assertShopScope, isShopScopedRole, requireCompanyId, shopIdsForUser } f
 import { baseCurrencyFor } from '../../common/utils/base-currency';
 import { EFFECTIVE_CURRENT_STOCK_SQL } from '../stock/effective-current-stock';
 import { participantWhere } from '../approvals/services/approval.service';
+import { countOrdersToReceive } from '../../common/purchasing/order-progress';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Longest sales/purchases period the dashboard aggregates in one request. */
@@ -275,7 +276,7 @@ export class DashboardService {
       // Confirmed POs not yet fully received (net of posted supplier returns), the
       // same lifecycle the purchase order list uses. A confirmed PO stays CONFIRMED
       // after its last receipt, so counting the status alone overstated this.
-      this.countPendingPurchaseOrders(shopIds),
+      countOrdersToReceive(this.prisma, shopIds),
       this.prisma.salesOrderHeader.count({
         where: {
           status: SalesOrderStatus.CONFIRMED,
@@ -744,44 +745,6 @@ export class DashboardService {
       purchasesTotal: money(row?.purchases_total),
       purchasesCount: Number(row?.purchases_count ?? 0),
     };
-  }
-
-  /** Confirmed POs with any line not fully received, net of posted supplier returns. */
-  private async countPendingPurchaseOrders(shopIds: string[]): Promise<number> {
-    const rows = await this.prisma.$queryRaw<Array<{ pending: number | null }>>(Prisma.sql`
-      WITH open_pos AS (
-        SELECT poh.id FROM purchase_order_header poh
-        WHERE poh.status = 'CONFIRMED' AND poh.shop_id = ANY(${shopIds}::uuid[])
-      ), ordered AS (
-        SELECT poi.po_header_id AS po_id, poi.product_id, SUM(poi.order_qty) AS qty
-        FROM purchase_order_items poi
-        JOIN open_pos o ON o.id = poi.po_header_id
-        GROUP BY 1, 2
-      ), received AS (
-        SELECT grh.purchase_order_id AS po_id, gri.product_id, SUM(gri.quantity) AS qty
-        FROM goods_receipt_header grh
-        JOIN goods_receipt_items gri ON gri.gr_header_id = grh.id
-        JOIN open_pos o ON o.id = grh.purchase_order_id
-        WHERE grh.status = 'POSTED'
-        GROUP BY 1, 2
-      ), returned AS (
-        SELECT sr.purchase_order_id AS po_id, sri.product_id, SUM(sri.quantity) AS qty
-        FROM supplier_returns sr
-        JOIN supplier_return_items sri ON sri.return_id = sr.id
-        JOIN open_pos o ON o.id = sr.purchase_order_id
-        WHERE sr.status = 'POSTED'
-        GROUP BY 1, 2
-      ), pending AS (
-        SELECT o.po_id
-        FROM ordered o
-        LEFT JOIN received r ON r.po_id = o.po_id AND r.product_id = o.product_id
-        LEFT JOIN returned t ON t.po_id = o.po_id AND t.product_id = o.product_id
-        GROUP BY o.po_id
-        HAVING NOT bool_and(GREATEST(COALESCE(r.qty, 0) - COALESCE(t.qty, 0), 0) >= o.qty)
-      )
-      SELECT COUNT(*)::int AS pending FROM pending
-    `);
-    return Number(rows?.[0]?.pending ?? 0);
   }
 
   private async fetchTopProducts(shopIds: string[], limit: number) {

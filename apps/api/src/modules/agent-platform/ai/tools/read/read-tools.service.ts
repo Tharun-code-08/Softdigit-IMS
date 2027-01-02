@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit, HttpException, Inject, Optional } from '@nestjs/common';
 import { InvoiceStatus, PurchaseOrderStatus, SalesOrderStatus } from '@prisma/client';
+import { leftToOrder, ON_THE_WAY_DAYS } from '@/common/purchasing/on-the-way';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { BarcodesService } from '@/modules/barcodes/barcodes.service';
@@ -11,6 +12,7 @@ import { ReportsService } from '@/modules/reports/reports.service';
 import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
+import { rowsAre } from '../../answer-records';
 import { ToolRegistry } from '../tool-registry';
 import { accessibleShopIds, assertShopScope } from '@/common/utils/shop-scope';
 import { ProductFinderService, productIdOf } from '../product-finder.service';
@@ -24,6 +26,24 @@ function pick(source: unknown, keys: string[]): Record<string, unknown> {
   }
   return out;
 }
+
+/** Of a row of the reorder report. Its `calculation` says the same once more, and with it ten products are longer than an answer to the model may be. */
+const REORDER_KEYS = [
+  'productId',
+  'productCode',
+  'name',
+  'currentStock',
+  'minStockLevel',
+  'avgSalesPerDay',
+  'daysRemaining',
+  'urgency',
+  'suggestedOrderQty',
+  'onOrder',
+  'requested',
+  'lastRate',
+];
+
+const PRODUCT_RECORDS = rowsAre('product', 'description', 'productCode');
 
 const PRODUCT_KEYS = [
   'id',
@@ -114,6 +134,7 @@ export class ReadToolsService implements OnModuleInit {
         const rows = await this.lookUp(user, String(input.query ?? ''), { shopId: typeof input.shop_id === 'string' ? input.shop_id : undefined, limit: 10 });
         return rows.map((p) => pick(p, PRODUCT_KEYS));
       },
+      records: PRODUCT_RECORDS,
     });
 
     this.registry.register({
@@ -139,6 +160,7 @@ export class ReadToolsService implements OnModuleInit {
         });
         return rows.map((p) => pick(p, PRODUCT_KEYS));
       },
+      records: PRODUCT_RECORDS,
     });
 
     this.registry.register({
@@ -156,6 +178,7 @@ export class ReadToolsService implements OnModuleInit {
         // As the other two count it: in every store of the person, and not in that of the request alone.
         return pick({ ...product, currentStock: product.totalStock }, [...PRODUCT_KEYS, 'hsnCode', 'gstRate', 'isActive', 'barcodes']);
       },
+      records: PRODUCT_RECORDS,
     });
 
     this.registry.register({
@@ -252,7 +275,7 @@ export class ReadToolsService implements OnModuleInit {
     this.registry.register({
       name: 'reorder_advice',
       description:
-        'Reorder intelligence for ONE warehouse: urgency, days of stock left, and average daily sales per product. Use for "what should I reorder?". It is for the store of `shop_id`, else the person\'s own: name the `store` of the result in your answer when it gives one.',
+        'Reorder intelligence for ONE warehouse: urgency, days of stock left, and average daily sales per product. Use for "what should I reorder?". `leftToOrder` is how much to order now: what is on order already, on orders of the last ' + ON_THE_WAY_DAYS + ' days (`onOrder`, of it `onUnconfirmedOrder` on orders that are not confirmed yet) is taken off the `suggestedOrderQty`. When something is on order, say so. `requested` is asked for on a material request and not ordered yet; `lastSupplier` and `lastRate` are those of the last order. It is for the store of `shop_id`, else the person\'s own: name the `store` of the result in your answer when it gives one.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -269,8 +292,18 @@ export class ReadToolsService implements OnModuleInit {
           shop_id: shopId,
           category: typeof input.category === 'string' ? input.category : undefined,
           limit: typeof input.limit === 'number' ? input.limit : 10,
+          with_orders: true,
         });
-        return { ...(await this.storeOf(user, shopId)), ...advice };
+        // The report's totals of what to order have in them what is on order, so only the counts are given.
+        const { totalProducts, urgent, warning, normal } = advice.summary;
+        const summary = { totalProducts, urgent: urgent.count, warning: warning.count, normal: normal.count };
+        const items = advice.items.map((item) => ({
+          ...pick(item, REORDER_KEYS),
+          leftToOrder: leftToOrder(item),
+          ...(item.onDraftOrder ? { onUnconfirmedOrder: item.onDraftOrder } : {}),
+          ...(item.lastSupplier ? { lastSupplier: item.lastSupplier.name } : {}),
+        }));
+        return { ...(await this.storeOf(user, shopId)), ...advice, summary, items };
       },
     });
 
@@ -301,6 +334,7 @@ export class ReadToolsService implements OnModuleInit {
         const result = await this.suppliers.list(user, { search: input.search as string | undefined, take: 20 });
         return result.data.map((s) => pick(s, ['id', 'supplierCode', 'supplierName', 'contactPerson', 'phone', 'email', 'isActive']));
       },
+      records: rowsAre('supplier', 'supplierName', 'supplierCode'),
     });
 
     this.registry.register({
@@ -318,6 +352,7 @@ export class ReadToolsService implements OnModuleInit {
         const result = await this.customers.list(user, { search: input.search as string | undefined, take: 20 });
         return result.data.map((c) => pick(c, ['id', 'customerCode', 'customerName', 'phone', 'email', 'isActive']));
       },
+      records: rowsAre('customer', 'customerName', 'customerCode'),
     });
 
     this.registry.register({
@@ -340,6 +375,7 @@ export class ReadToolsService implements OnModuleInit {
           pick(po, ['id', 'poNumber', 'status', 'supplier', 'totalValue', 'poDate']),
         );
       },
+      records: rowsAre('purchase-order', 'poNumber'),
     });
 
     this.registry.register({
@@ -363,6 +399,7 @@ export class ReadToolsService implements OnModuleInit {
           customerName: so.customer?.customerName ?? null,
         }));
       },
+      records: rowsAre('sales-order', 'soNumber'),
     });
 
     this.registry.register({
@@ -386,6 +423,7 @@ export class ReadToolsService implements OnModuleInit {
           customerName: inv.customer?.customerName ?? null,
         }));
       },
+      records: rowsAre('invoice', 'invoiceNumber'),
     });
 
     this.registry.register({

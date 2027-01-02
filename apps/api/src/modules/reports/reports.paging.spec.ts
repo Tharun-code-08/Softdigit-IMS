@@ -119,6 +119,10 @@ describe('register paging', () => {
     const result: any = await service.stockLedger(owner, undefined, RANGE.date_from, RANGE.date_to, undefined, { page: 1 });
     expect(result.pagination).toEqual({ page: 1, limit: 50, totalCount: 1 });
     expect(result.rows[0]).toMatchObject({ product_code: 'A', reference_number: 'GR-1', shop_id: 's1', shop_name: 'Town shop' });
+    // The document is for the pages that open it. A download has a column for everything that stands in a row.
+    expect(result.rows[0]).not.toHaveProperty('source_id');
+    const [asked]: any = await service.stockLedger(owner, undefined, RANGE.date_from, RANGE.date_to, undefined, undefined, false, true);
+    expect(asked).toMatchObject({ product_code: 'A', source_type: null, source_id: null });
     expect(prisma.stockLedger.findMany.mock.calls[0][0].orderBy[0]).toEqual({ transactionDate: 'desc' });
   });
 
@@ -143,13 +147,62 @@ describe('register paging', () => {
     expect(await asked('s2', true)).toMatchObject({ shopId: 's2' });
   });
 
-  it('sends one page of low stock with bands counted over all of it', async () => {
-    const service = new ReportsService({} as any, subscriptions, {} as any);
-    const rows = Array.from({ length: 3 }, (_, i) => ({ product_id: `p${i}`, product_code: `P${i}`, description: '', category: 'G', shop_id: 's1', current_stock: new Prisma.Decimal(i), min_stock_level: new Prisma.Decimal(10) }));
-    jest.spyOn(service, 'inventory').mockResolvedValue(rows as any);
-    const result: any = await service.lowStock(owner, undefined, undefined, { page: 2, limit: 2 });
-    expect(result.rows).toHaveLength(1);
-    expect(result.summary.bands).toEqual({ 'Out of stock': 1, Critical: 2 });
-    expect(result.pagination).toEqual({ page: 2, limit: 2, totalCount: 3 });
+  describe('low stock', () => {
+    const buyer = { ...owner, permissions: ['report:view', 'purchase_order:read'] };
+    /** Three low products of two shops. The third is on an order of 20, 5 of it a draft, and was last bought from Sri Traders. */
+    function lowStock() {
+      const product = (i: number, shopId: string) => ({ product_id: `p${i}`, product_code: `P${i}`, description: '', category: 'G', shop_id: shopId, current_stock: new Prisma.Decimal(i), min_stock_level: new Prisma.Decimal(10), shop_name: `Shop ${shopId}`, uom: 'PCS' });
+      const $queryRaw = jest.fn(async ({ sql }: Prisma.Sql) =>
+        sql.includes('still_to_come')
+          ? [{ shop_id: 's2', product_id: 'p2', on_order: new Prisma.Decimal(20), on_draft: new Prisma.Decimal(5) }]
+          : [{ shop_id: 's2', product_id: 'p2', supplier_id: 'sup-1', supplier_name: 'Sri Traders', rate: new Prisma.Decimal(210) }],
+      );
+      const prisma = {
+        $queryRaw,
+        productPlant: { findMany: jest.fn().mockResolvedValue([{ productId: 'p2', shopId: 's2', reorderQty: new Prisma.Decimal(24) }]) },
+        materialRequestItem: { findMany: jest.fn().mockResolvedValue([{ productId: 'p2', quantity: new Prisma.Decimal(12), orderedQuantity: new Prisma.Decimal(4), request: { shopId: 's2' } }]) },
+      };
+      const service = new ReportsService(prisma as any, subscriptions, {} as any);
+      jest.spyOn(service, 'inventory').mockResolvedValue([product(0, 's1'), product(1, 's1'), product(2, 's2')] as any);
+      return { service, prisma };
+    }
+    const plain = (row: Record<string, unknown>) => JSON.parse(JSON.stringify(row));
+
+    it('sends one page with bands counted over all of it, and looks up what is on the way for that page only', async () => {
+      const { service, prisma } = lowStock();
+      const result: any = await service.lowStock(buyer, undefined, undefined, { page: 2, limit: 2 });
+      expect(result.rows.map(plain)).toEqual([
+        {
+          product_id: 'p2', product_code: 'P2', description: '', category: 'G', current_stock: '2', min_stock_level: '10',
+          shop_id: 's2', shop_name: 'Shop s2', uom: 'PCS', reorder_qty: '24', on_order: '20', on_draft_order: '5', requested: '8', last_supplier: { id: 'sup-1', name: 'Sri Traders' }, last_rate: '210',
+        },
+      ]);
+      expect(result.summary.bands).toEqual({ 'Out of stock': 1, Critical: 2 });
+      expect(result.pagination).toEqual({ page: 2, limit: 2, totalCount: 3 });
+      expect(prisma.$queryRaw.mock.calls.map(([query]) => [query.values.some((v) => JSON.stringify(v) === '["p2"]'), query.values.some((v) => JSON.stringify(v).includes('p0'))])).toEqual([[true, false], [true, false]]);
+    });
+
+    it('says nothing of supplier and price to somebody who may not see purchase orders, in this shop or at all', async () => {
+      for (const user of [{ ...owner, permissions: ['report:view'] }, { ...buyer, shopPermissions: { s2: ['report:view'] } }]) {
+        const { service, prisma } = lowStock();
+        const result: any = await service.lowStock(user, undefined, undefined, { page: 2, limit: 2 });
+        expect(plain(result.rows[0])).toMatchObject({ on_order: '20', requested: '8', last_supplier: null, last_rate: null });
+        // It is not even read.
+        expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('keeps the plain list as it was', async () => {
+      const { service, prisma } = lowStock();
+      const rows: any = await service.lowStock(buyer);
+      expect(rows.map((row: object) => Object.keys(row))).toEqual(Array(3).fill(['product_id', 'product_code', 'description', 'category', 'current_stock', 'min_stock_level']));
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
+
+    it('asks nothing for an empty page', async () => {
+      const { service, prisma } = lowStock();
+      await expect(service.lowStock(buyer, undefined, undefined, { page: 9, limit: 2 })).resolves.toMatchObject({ rows: [], pagination: { totalCount: 3 } });
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    });
   });
 });

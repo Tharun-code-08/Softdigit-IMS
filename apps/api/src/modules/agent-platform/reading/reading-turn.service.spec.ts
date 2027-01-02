@@ -29,6 +29,42 @@ function build(read: jest.Mock) {
 const input = (onUsage: (u: AiCallUsage) => void) => ({ companyId: 'c1', userId: 'u1', conversationId: 'conv1', turnId: 't1', source: 'WEB' as const, attachments: [attachment], note: 'PO please', onUsage });
 const usage = (): AiCallUsage => ({ model: 'claude-opus-5-5', provider: 'anthropic', attempt: 1, round: 0, inputTokens: 20_000, outputTokens: 4_000, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0, estimated: false });
 
+describe('ReadingTurnService.photoLimits', () => {
+  const limitsOf = (maxFiles: number, maxBytes: number, pdf: boolean) =>
+    new ReadingTurnService({ limits: () => ({ maxFiles, maxBytes }), readsPdfs: () => pdf } as never, {} as never, {} as never).photoLimits();
+
+  it('is what the reader takes, and never more than an upload may hold', () => {
+    expect(limitsOf(4, 5_000_000, false)).toEqual({ pages: 4, bytesEach: 5_000_000, pdf: false });
+    expect(limitsOf(20, 99 * 1024 * 1024, true)).toEqual({ pages: 6, bytesEach: 12 * 1024 * 1024, pdf: true });
+  });
+});
+
+describe('ReadingTurnService, a turn that runs again', () => {
+  const built = (found: unknown) => {
+    const { service, reader, store } = build(jest.fn());
+    Object.assign(store, { findByTurn: jest.fn().mockResolvedValue(found) });
+    const progress = { set: jest.fn().mockResolvedValue(undefined) };
+    (service as unknown as { progress: unknown }).progress = progress;
+    return { service, reader, store, progress };
+  };
+
+  it('takes the reading it made before, pays nothing for it, and goes on with the answer', async () => {
+    const h = built({ number: 41, matched: matched() });
+    const onUsage = jest.fn();
+    expect(await h.service.read({ ...input(onUsage), reuseTurn: true })).toMatchObject({ ok: true, number: 41, lines: 3, costMicros: 0 });
+    expect(h.reader.read).not.toHaveBeenCalled();
+    expect(h.store.save).not.toHaveBeenCalled();
+    expect(onUsage).not.toHaveBeenCalled();
+    expect(h.progress.set.mock.calls).toEqual([['t1', { step: 'answering', lines: 3 }]]);
+  });
+
+  it('notes no step for WhatsApp, where nobody asks for it', async () => {
+    const h = built({ number: 41, matched: matched() });
+    await h.service.read({ ...input(jest.fn()), source: 'WHATSAPP', reuseTurn: true });
+    expect(h.progress.set).not.toHaveBeenCalled();
+  });
+});
+
 describe('ReadingTurnService', () => {
   it('prepares, reads, matches, keeps, and renders, billing each call with the number of photos', async () => {
     const onUsage = jest.fn();

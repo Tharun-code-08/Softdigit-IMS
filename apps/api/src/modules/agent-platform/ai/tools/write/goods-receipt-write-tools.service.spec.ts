@@ -1,3 +1,4 @@
+import { encodePoRemarks } from '@/common/pdf/po-remarks';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { businessToday } from '../business-date';
@@ -24,6 +25,7 @@ const tube = { id: 'p2', productCode: 'ELEC0002', description: 'LED Tube 20W', u
 
 const rack = { id: 'loc-1', code: 'RACK-A', name: 'Rack A', isActive: true };
 const bay = { id: 'loc-2', code: 'BAY-B', name: 'Bay B', isActive: true };
+const PO_ID = '3f6c1a52-8d4e-4b7a-9c05-1e2d7f8a6b90';
 
 function buildHarness() {
   const registry = new ToolRegistry();
@@ -231,14 +233,36 @@ describe('GoodsReceiptWriteToolsService — create_goods_receipt tool', () => {
 
   it('passes purchase_order_id through and flags the link in the summary', async () => {
     const h = buildHarness();
+    h.purchaseOrders.get.mockResolvedValue({ ...po, id: PO_ID });
     const result = (await h.tool.handler(ctx, {
       supplier_name: 'Acme',
-      purchase_order_id: 'po-1',
+      purchase_order_id: PO_ID,
       items: [{ product_id: 'p1', quantity: 2 }],
     })) as { summary: string };
     const payload = (h.tasks.createDraft.mock.calls[0][0] as { payload: { purchaseOrderId?: string } }).payload;
-    expect(payload.purchaseOrderId).toBe('po-1');
+    expect(payload.purchaseOrderId).toBe(PO_ID);
+    expect(h.purchaseOrders.get).toHaveBeenCalledWith(user, PO_ID);
     expect(result.summary).toContain('purchase order');
+    expect(result.summary).not.toContain('GST');
+  });
+
+  it('finds the order by its number too, and asks when no order has it', async () => {
+    const h = buildHarness();
+    h.purchaseOrders.list.mockResolvedValueOnce({ data: [{ id: PO_ID, poNumber: 'PO-00042' }] });
+    h.purchaseOrders.get.mockResolvedValue({ ...po, id: PO_ID });
+    const receive = () => h.tool.handler(ctx, { supplier_name: 'Acme', purchase_order_id: 'PO-00042', items: [{ product_id: 'p1', quantity: 2 }] }) as Promise<{ clarify?: string }>;
+    await receive();
+    expect(h.tasks.createDraft.mock.calls[0][0]).toMatchObject({ payload: { purchaseOrderId: PO_ID } });
+    expect((await receive()).clarify).toMatch(/No purchase order matches "PO-00042"/);
+    expect(h.tasks.createDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it('costs what the order says, not what the product card says, unless another price was said', async () => {
+    const h = buildHarness();
+    h.purchaseOrders.get.mockResolvedValue({ ...po, items: [{ ...po.items[0], rate: 92 }] });
+    for (const said of [{}, { purchase_rate: 92 }, { purchase_rate: 90 }]) await h.tool.handler(ctx, { supplier_name: 'Acme', purchase_order_id: PO_ID, items: [{ product_id: 'p1', quantity: 2, ...said }] });
+    const rates = h.tasks.createDraft.mock.calls.map(([{ payload }]) => (payload as { items: DraftedItems }).items[0].purchaseRate);
+    expect(rates).toEqual([92, 92, 90]);
   });
 
   it('rejects future GR dates and missing conversation context', async () => {
@@ -303,6 +327,108 @@ const po = {
 };
 const form = { po_id: 'po1', storage_location_id: 'loc-1', lines: [{ productId: 'p1', quantity: 6 }, { productId: 'p2', quantity: 3, batchNumber: 'B7', expiryDate: '2028-03-31' }], full: false };
 
+/** 10 of one product at 100 and 5 more of it at 90. What is left stands on each line, as the order gives it. */
+const onTwoLines = (first: number, second: number) => ({
+  items: [po.items[0], { ...po.items[0], orderQty: 5, rate: 90 }],
+  receiptProgress: [first, second].map((remainingQty, index) => ({ productId: 'p1', orderedQty: [10, 5][index], receivedQty: 15 - first - second, remainingQty })),
+});
+type DraftedItems = Array<{ productId: string; quantity: number; purchaseRate: number }>;
+const draftedItems = (h: ReturnType<typeof buildHarness>) =>
+  (h.tasks.createDraft.mock.calls[0][0].payload as { items: DraftedItems }).items.map(({ productId, quantity, purchaseRate }) => [productId, quantity, purchaseRate]);
+
+describe('a receipt for an order whose prices include GST', () => {
+  /** 118 with 18% GST in it is 100, and 189 with 5% is 180. */
+  const inclusive = {
+    ...po,
+    remarks: encodePoRemarks('Before Diwali', { pricesIncludeTax: true, lineItemTaxes: [{ lineIndex: 0, productId: 'p1', taxPercent: 18 }, { lineIndex: 1, productId: 'p2', taxPercent: 5 }] }),
+    items: [{ ...po.items[0], rate: 118 }, { ...po.items[1], rate: 189 }],
+  };
+  const SAID = 'The prices on the order include GST. Stock is valued without it.';
+  function harness(order: Record<string, unknown> = {}) {
+    const h = buildHarness();
+    h.purchaseOrders.get.mockResolvedValue({ ...inclusive, ...order });
+    return h;
+  }
+
+  it('costs the prices without it when all that is left is received', async () => {
+    const h = harness();
+    const out = (await h.registry.get('receive_purchase_order')!.handler(ctx, { po_id: 'po1' })) as { summary: string };
+    expect(draftedItems(h)).toEqual([['p1', 10, 100], ['p2', 3, 180]]);
+    expect(out.summary).toContain(SAID);
+    expect(out.summary).toContain('Total: ₹1,540');
+  });
+
+  it('costs the same from the WhatsApp form, which remembers the prices of the order', async () => {
+    const h = harness();
+    const out = (await h.service.draftReceiptFromForm(ctx, { ...form, lines: [{ productId: 'p1', rate: 118, quantity: 6 }, { productId: 'p2', rate: 189, quantity: 3 }] })) as { summary: string };
+    expect(draftedItems(h)).toEqual([['p1', 6, 100], ['p2', 3, 180]]);
+    expect(out.summary).toContain(SAID);
+  });
+
+  it('costs the same when a part of it is received, also when the price of the order is said, and another price stays as it was said', async () => {
+    const receive = async (line: Record<string, unknown>, order = {}) => {
+      const h = harness(order);
+      await h.tool.handler(ctx, { supplier_name: 'Acme', purchase_order_id: PO_ID, items: [{ product_id: 'p1', quantity: 6, ...line }] });
+      return draftedItems(h);
+    };
+    for (const said of [{}, { purchase_rate: 118 }, { purchase_rate: '118/pcs' }]) expect(await receive(said)).toEqual([['p1', 6, 100]]);
+    for (const other of [95, 100]) expect(await receive({ purchase_rate: other })).toEqual([['p1', 6, other]]);
+    // The price of the second of two lines.
+    const two = { items: [inclusive.items[0], { ...inclusive.items[0], rate: 59 }], remarks: encodePoRemarks('', { pricesIncludeTax: true, lineItemTaxes: [{ productId: 'p1', taxPercent: 18 }] }) };
+    expect(await receive({ purchase_rate: 59 }, two)).toEqual([['p1', 6, 50]]);
+  });
+
+  it('costs the price of a box without it when boxes were ordered, also when boxes came or their price is said', async () => {
+    // 600 is 508.47 without GST, and a piece of that box 42.3725.
+    const boxes = { items: [{ ...po.items[0], orderQty: 24, rate: 50, entryRate: 600, entryFactor: 12 }], receiptProgress: [{ productId: 'p1', orderedQty: 24, receivedQty: 0, remainingQty: 24 }] };
+    const all = harness(boxes);
+    await all.registry.get('receive_purchase_order')!.handler(ctx, { po_id: 'po1' });
+    expect(draftedItems(all)).toEqual([['p1', 24, 42.3725]]);
+    for (const said of [{}, { purchase_rate: 600 }, { purchase_rate: '600/box' }]) {
+      const h = harness(boxes);
+      h.products.list.mockResolvedValue({ data: [{ ...bulb, units: [{ factor: 12, uom: { code: 'BOX' } }] }] });
+      await h.tool.handler(ctx, { supplier_name: 'Acme', purchase_order_id: PO_ID, items: [{ product_id: 'p1', quantity: 2, uom: 'BOX', ...said }] });
+      expect(draftedItems(h)).toEqual([['p1', 2, 508.47]]);
+    }
+  });
+});
+
+describe('GoodsReceiptWriteToolsService: receive_purchase_order', () => {
+  function receive(order: Record<string, unknown>, product: Record<string, unknown> = bulb) {
+    const h = buildHarness();
+    h.purchaseOrders.get.mockResolvedValue({ ...po, ...order });
+    h.products.get.mockResolvedValue(product);
+    return { h, answer: h.registry.get('receive_purchase_order')!.handler(ctx, { po_id: 'po1' }) as Promise<{ summary?: string; clarify?: string }> };
+  }
+
+  it('drafts what is left on the order, and all of it when nothing has come', async () => {
+    const partly = receive({});
+    await partly.answer;
+    expect(draftedItems(partly.h)).toEqual([['p1', 10, 100], ['p2', 3, 180]]);
+    const untouched = receive({ receiptProgress: [] });
+    await untouched.answer;
+    expect(draftedItems(untouched.h)).toEqual([['p1', 10, 100], ['p2', 4, 180]]);
+  });
+
+  it('takes the rest of each line at its own price when one product stands on two', async () => {
+    const three = receive(onTwoLines(7, 5));
+    await three.answer;
+    expect(draftedItems(three.h)).toEqual([['p1', 7, 100], ['p1', 5, 90]]);
+    // 3 and not 3 and 3: the receipt would be refused.
+    const twelve = receive(onTwoLines(0, 3));
+    await twelve.answer;
+    expect(draftedItems(twelve.h)).toEqual([['p1', 3, 90]]);
+  });
+
+  it('says so when nothing is left, and names a product without its expiry date once', async () => {
+    const done = receive(onTwoLines(0, 0));
+    expect((await done.answer).clarify).toMatch(/already fully received/);
+    const dated = receive(onTwoLines(7, 5), { ...bulb, expiryTracking: 'MANDATORY' });
+    expect((await dated.answer).clarify).toMatch(/^LED Bulb 9W cannot be received without an expiry date/);
+    for (const { h } of [done, dated]) expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+});
+
 describe('GoodsReceiptWriteToolsService.draftReceiptFromForm', () => {
   function harness(over: Record<string, unknown> = {}) {
     const h = buildHarness();
@@ -341,6 +467,23 @@ describe('GoodsReceiptWriteToolsService.draftReceiptFromForm', () => {
     expect(h.purchaseOrders.get).toHaveBeenCalledWith(user, 'po1');
     expect(out).toEqual({ clarify: expect.stringContaining('only 3 left on PO-00042, not 6') });
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('counts a product on two lines together, and takes each line at the price it had in the form', async () => {
+    const lines = (first: number, second: number) => [{ productId: 'p1', rate: 100, quantity: first }, { productId: 'p1', rate: 90, quantity: second }];
+    const all = harness(onTwoLines(7, 5));
+    await all.service.draftReceiptFromForm(ctx, { ...form, lines: lines(7, 5), full: true });
+    expect(draftedItems(all)).toEqual([['p1', 7, 100], ['p1', 5, 90]]);
+
+    // Only the second of them came.
+    const second = harness(onTwoLines(7, 5));
+    await second.service.draftReceiptFromForm(ctx, { ...form, lines: [lines(0, 5)[1]!] });
+    expect(draftedItems(second)).toEqual([['p1', 5, 90]]);
+
+    // A form that was opened before more of it came offers too much.
+    const older = harness(onTwoLines(0, 3));
+    expect(await older.service.draftReceiptFromForm(ctx, { ...form, lines: lines(3, 3) })).toEqual({ clarify: expect.stringContaining('only 3 left on PO-00042, not 6') });
+    expect(older.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('refuses an order that is not confirmed, a product no longer on it, an empty list and a location that is not the warehouse’s', async () => {

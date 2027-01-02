@@ -224,7 +224,7 @@ export class SalesMenuService {
     return { body: `${plural(orders.length, noun)} ${state}.${more}\n${prompt}`, list: { buttonText: 'Pick one', rows: [...rows, { ...BACK_ROW }], sectionTitle: 'Sales Orders', prompt } };
   }
 
-  /** "42" means SO-00042, not SO-00142: the same number only (ignoring zeros and the prefix). A write must never start from a loose "contains" match. */
+  /** "42" means SO-00042, not SO-00142: the same number only (ignoring zeros, the prefix and the year of its series). A write must never start from a loose "contains" match. */
   private bestNumbered(rows: OrderRow[], typed: string): OrderRow[] {
     const ranked = rows.map((r) => ({ r, rank: numberRank(r.soNumber, typed) })).filter((x) => x.rank < 2);
     const best = Math.min(...ranked.map((x) => x.rank), 2);

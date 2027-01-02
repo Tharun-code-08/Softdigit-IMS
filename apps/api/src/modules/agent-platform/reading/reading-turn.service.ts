@@ -9,6 +9,10 @@ import { ReadingProgressService, type ReadingStage } from './reading-progress.se
 import { ReadingService } from './reading.service';
 import { ReadingInputError, type IncomingFile } from './image-prep';
 import type { MatchedReading, ReadingKind } from './reading.types';
+import { MAX_UPLOAD_PHOTO_BYTES, MAX_UPLOAD_PHOTOS } from '../assistant/attachment-inspection';
+
+/** What one paper may be sent as: how many pages, how large each, and whether as a PDF. */
+export type PhotoLimits = { pages: number; bytesEach: number; pdf: boolean };
 
 export type ReadTurnInput = {
   companyId: string;
@@ -59,10 +63,17 @@ export class ReadingTurnService {
     return this.reader.limits().maxFiles;
   }
 
+  /** What the app may send: what the reader takes, and no more than an upload may hold. */
+  photoLimits(): PhotoLimits {
+    const { maxFiles, maxBytes } = this.reader.limits();
+    return { pages: Math.min(maxFiles, MAX_UPLOAD_PHOTOS), bytesEach: Math.min(maxBytes, MAX_UPLOAD_PHOTO_BYTES), pdf: this.reader.readsPdfs() };
+  }
+
   async read(input: ReadTurnInput): Promise<ReadTurnResult> {
     if (input.reuseTurn) {
       const made = await this.store.findByTurn(input.companyId, input.turnId);
       if (made) {
+        if (input.source === 'WEB') await this.progress?.set(input.turnId, { step: 'answering', lines: made.matched.lines.length });
         return {
           ok: true,
           number: made.number,

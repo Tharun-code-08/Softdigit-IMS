@@ -5,7 +5,7 @@ type Where = { OR: [{ shop: unknown; shopId?: string }, { shopId: null }] };
 
 function setup() {
   const findMany = jest.fn(async (_query: { where: Where; take: number }) => []);
-  return { service: new AlertsService({ alertEvent: { findMany } } as never), findMany };
+  return { service: new AlertsService({ alertEvent: { findMany } } as never, {} as never), findMany };
 }
 
 const person = (more: Partial<RequestUser>) => ({ id: 'u1', companyId: 'c1', shopId: 'main', tenantShopIds: ['main', 'town', 'far'], permissions: ['report:view'], ...more }) as RequestUser;

@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { RequireAnyPermission } from '../../common/decorators/require-any-permission.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
 import type { RequestUser } from '../../common/types/request-user';
 import { AcceptAutoLinkQuotationDto } from './dto/accept-auto-link-quotation.dto';
@@ -16,7 +17,8 @@ import { RequiresModule } from '../../common/config/requires-module.decorator';
 export class QuotationsController {
   constructor(private readonly quotations: QuotationsService) {}
 
-  @RequirePermission('quote:read')
+  /** Who may see the requests for prices (rfq:read) also sees what the suppliers answered. */
+  @RequireAnyPermission('quote:read', 'rfq:read')
   @Get()
   list(@CurrentUser() user: RequestUser, @Query('rfq_id') rfqId?: string) {
     return this.quotations.list(user, rfqId);
@@ -28,7 +30,7 @@ export class QuotationsController {
     return this.quotations.create(user, dto);
   }
 
-  @RequirePermission('quote:read')
+  @RequireAnyPermission('quote:read', 'rfq:read')
   @Get(':id')
   get(@CurrentUser() user: RequestUser, @Param('id') id: string) {
     return this.quotations.get(user, id);

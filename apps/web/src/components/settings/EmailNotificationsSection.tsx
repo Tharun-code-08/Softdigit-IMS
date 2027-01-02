@@ -57,7 +57,7 @@ const INTERNAL_ALERT_META: Record<
 > = {
   lowStock: {
     label: 'Low Stock',
-    description: 'Email inventory managers when stock falls below minimum level.',
+    description: 'Email inventory managers when stock falls below minimum level, once a day at most for each shop.',
     defaultRecipients: 'role:inventory',
   },
   rfqDeadline: {
@@ -67,7 +67,7 @@ const INTERNAL_ALERT_META: Record<
   },
   invoiceOverdue: {
     label: 'Invoice Overdue',
-    description: 'Email accounts when a customer invoice is past due with open balance.',
+    description: 'Email accounts when a customer invoice is past due with open balance, once a day at most for each shop.',
     defaultRecipients: 'role:accounts',
   },
   goodsReceiptPosted: {

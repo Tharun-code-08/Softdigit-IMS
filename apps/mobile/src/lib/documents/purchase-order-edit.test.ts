@@ -33,6 +33,16 @@ describe('a saved purchase order in the form', () => {
     expect(lines[1]).not.toHaveProperty('productId');
   });
 
+  it('shows a line in the unit of its product when it was ordered in that, and a service without one', () => {
+    const plain: SavedOrderLine = { ...rice, entryUom: null, entryQuantity: null, entryRate: null, product: { ...rice.product!, uom: 'PCS' } };
+    const service: SavedOrderLine = { ...freight, product: { ...freight.product!, uom: 'EA' } };
+    const po = order({ items: [plain, service, { ...rice, product: plain.product }] });
+    const { lines } = purchaseOrderEntry(po, {});
+    expect(lines.map(({ orderQty, uom, isOtherUnit }) => [orderQty, uom, isOtherUnit])).toEqual([['24', 'PCS', undefined], ['1', '', undefined], ['2', 'BOX', true]]);
+    // An order of a server that does not say the unit holds the same.
+    expect(change(po, () => ({ lines: purchaseOrderEntry(order({ items: [{ ...plain, product: rice.product }, service, rice] }), {}).lines }))).toEqual({});
+  });
+
   it('takes a line for a service only when it is booked against no real product', () => {
     expect(isServiceLine({ lineCategory: 'Service', product: { productCode: 'REPAIR', description: 'Repair of a phone' } })).toBe(false);
     expect(isServiceLine({ lineCategory: 'Service', product: { productCode: 'SVC-MAIN', description: 'Renamed by somebody' } })).toBe(true);

@@ -32,6 +32,8 @@ export type FreeAnswerInput = {
   promptVersion: string;
   /** WhatsApp drafts by default; the panel drafts only in a saved conversation. */
   drafting?: boolean;
+  /** Asked on the page of one record: an answer that was stored for somebody else is about something else. */
+  aboutRecord?: boolean;
 };
 
 const whatsApp = (body: string) => body.replace(/\*\*/g, '*');
@@ -127,7 +129,7 @@ export class FreeAnswerService {
     if (howTo) return { tier: 'howto', key: howTo.id, reply: { body: inApp ? howTo.body : whatsApp(howTo.body) } };
 
     // Last: an answer the model already gave. Not when the person is answering the assistant's question.
-    if (!this.cache || asksSomething(input.lastReply)) return null;
+    if (!this.cache || input.aboutRecord || asksSomething(input.lastReply)) return null;
     const contextHash = await this.cacheContext(input);
     if (!contextHash) return null;
     const hit = await this.cache.lookup(input.companyId, text, input.promptVersion, contextHash);

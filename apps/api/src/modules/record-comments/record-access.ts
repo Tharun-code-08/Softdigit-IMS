@@ -120,6 +120,14 @@ export class RecordAccess {
       const where = { id, companyId };
       this.inStore(user, await this.prisma.deliveryNote.findFirst({ where, select: { shopId: true } }), 'Delivery note');
     },
+    SUPPLIER_BILL: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      this.inStore(user, await this.prisma.supplierBillHeader.findFirst({ where, select: { shopId: true } }), 'Supplier bill');
+    },
+    DAMAGED_STOCK: async (user, companyId, id) => {
+      const where = { id, shop: { companyId } };
+      this.inStore(user, await this.prisma.damagedStock.findFirst({ where, select: { shopId: true } }), 'Damage report');
+    },
     // Not a matter of the store: a colleague's lead is not theirs to read.
     LEAD: async (user, _companyId, id) => {
       const { setup } = await this.leads.visible(user, id);

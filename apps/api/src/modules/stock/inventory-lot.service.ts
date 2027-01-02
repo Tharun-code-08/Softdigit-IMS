@@ -1,7 +1,8 @@
-import { Inject, Injectable, BadRequestException, InternalServerErrorException } from '@nestjs/common';
+import { Inject, Injectable, BadRequestException, InternalServerErrorException, Optional } from '@nestjs/common';
 import { InventoryLot, Prisma, TransactionType } from '@prisma/client';
 import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
+import { LowStockService } from './low-stock.service';
 import { StockValuationService } from './stock-valuation.service';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
@@ -23,6 +24,8 @@ export class InventoryLotService {
     private readonly prisma: PrismaService,
     private readonly valuation: StockValuationService,
     @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
+    /** Absent in hand-built unit tests. */
+    @Optional() private readonly lowStock?: LowStockService,
   ) {}
 
   /**
@@ -73,6 +76,7 @@ export class InventoryLotService {
         byCategory: await stockValuesByCategory(tx, [{ productId: lot.productId, value }]),
       });
 
+      await this.lowStock?.announce(tx, { shopId: lot.shopId, userId, document: { type: 'INVENTORY_LOT', number: lot.lotNumber }, left: [{ productId: lot.productId, quantity: lot.qtyOnHand }] });
       return { success: true, scrappedQuantity: lot.qtyOnHand.toString() };
     });
   }

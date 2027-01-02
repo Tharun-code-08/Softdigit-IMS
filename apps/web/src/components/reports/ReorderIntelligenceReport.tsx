@@ -131,6 +131,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
                     <TableHead>Product</TableHead>
                     <TableHead>Category</TableHead>
                     <TableHead className="text-right">Current stock</TableHead>
+                    <TableHead className="text-right" title="Still to come on purchase orders of the last 90 days">On the way</TableHead>
                     <TableHead className="text-right">Daily sales</TableHead>
                     <TableHead className="text-right">Days left</TableHead>
                     <TableHead className="text-right">Order qty</TableHead>
@@ -140,7 +141,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
                 <TableBody>
                   {data.items.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                      <TableCell colSpan={8} className="py-8 text-center text-muted-foreground">
                         Nothing to reorder: every product has healthy stock.
                       </TableCell>
                     </TableRow>
@@ -161,6 +162,11 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
                               {item.minStockLevel > 0 && (
                                 <div className="text-xs text-muted-foreground">Min {item.minStockLevel.toLocaleString(locale)}</div>
                               )}
+                            </TableCell>
+                            <TableCell className="text-right tabular-nums">
+                              {item.onOrder?.toLocaleString(locale) ?? '—'}
+                              {!!item.onDraftOrder && <div className="text-xs text-muted-foreground">{item.onDraftOrder.toLocaleString(locale)} on a draft order</div>}
+                              {!!item.requested && <div className="text-xs text-muted-foreground">{item.requested.toLocaleString(locale)} asked for</div>}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">
                               {item.avgSalesPerDay}
@@ -207,7 +213,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
                           </TableRow>
                           {open && (
                             <TableRow className="bg-muted/40 hover:bg-muted/40">
-                              <TableCell id={detailsId} colSpan={7}>
+                              <TableCell id={detailsId} colSpan={8}>
                                 <CalculationDetails item={item} />
                               </TableCell>
                             </TableRow>

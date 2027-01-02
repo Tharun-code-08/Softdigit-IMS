@@ -94,17 +94,19 @@ export function parseDocumentRequest(text: string): DocumentRequest | null {
 }
 
 const digitsOf = (s: string) => s.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+/** The figure a number ends with: what counts up, in a series that also carries the year ("INV-2026-00042"). */
+const lastFigureOf = (s: string) => (s.match(/\d+/g)?.at(-1) ?? '').replace(/^0+(?=\d)/, '');
 const lettersOf = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 const normalized = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /**
- * How well a document's number matches what was typed: 0 the same, 1 the same figure with other zeros or a missing
- * prefix ("42" for "INV-00042"), 2 contains it, 3 not at all. Lower is better.
+ * How well a document's number matches what was typed: 0 the same, 1 the same figure with other zeros, a missing prefix
+ * or a missing year ("42" for "INV-00042" and "INV-2026-00042"), 2 contains it, 3 not at all. Lower is better.
  */
 export function numberRank(candidate: string, typed: string): 0 | 1 | 2 | 3 {
   if (normalized(candidate) === normalized(typed)) return 0;
   const wanted = digitsOf(typed);
-  if (wanted && digitsOf(candidate) === wanted) {
+  if (wanted && (digitsOf(candidate) === wanted || lastFigureOf(candidate) === wanted)) {
     const prefix = lettersOf(typed);
     if (!prefix || lettersOf(candidate).startsWith(prefix) || prefix.startsWith(lettersOf(candidate))) return 1;
   }

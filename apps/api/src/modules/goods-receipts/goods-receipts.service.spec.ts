@@ -150,6 +150,7 @@ function buildTx(overrides: Record<string, any> = {}) {
   return {
     $executeRaw: jest.fn().mockResolvedValue(1),
     purchaseOrderHeader: { findUnique: jest.fn() },
+    supplierReturn: { findMany: jest.fn().mockResolvedValue([]) },
     goodsReceiptHeader: {
       findUnique: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -471,7 +472,7 @@ describe('GoodsReceiptsService.post', () => {
       shopId: 's1',
       status: 'CONFIRMED',
       lifecycleStatus: 'CONFIRMED',
-      items: [{ productId: 'p1', orderQty: new Prisma.Decimal(10) }],
+      items: [{ productId: 'p1', orderQty: new Prisma.Decimal(10), product: { productCode: 'RICE-5' } }],
     });
     tx.goodsReceiptHeader.findUniqueOrThrow.mockResolvedValue({
       id: 'gr-1',
@@ -534,7 +535,7 @@ describe('GoodsReceiptsService.post', () => {
       shopId: 's1',
       status: 'CONFIRMED',
       lifecycleStatus: 'CONFIRMED',
-      items: [{ productId: 'p1', orderQty: new Prisma.Decimal(10) }],
+      items: [{ productId: 'p1', orderQty: new Prisma.Decimal(10), product: { productCode: 'RICE-5' } }],
     });
     (tx.goodsReceiptHeader as any).findMany = jest.fn().mockResolvedValue([]);
     const prisma = makePrisma(tx);
@@ -558,8 +559,43 @@ describe('GoodsReceiptsService.post', () => {
       notificationsFactory(),
       outboxFactory(), ledgerPortStub() as never,
     );
-    // 6 + 6 = 12 against an order of 10.
-    await expect(service.post(adminUser, 'gr-1')).rejects.toThrow('exceeds PO quantity');
+    // 6 + 6 = 12 against an order of 10. The refusal names the product by its code.
+    await expect(service.post(adminUser, 'gr-1')).rejects.toThrow('Partial GR exceeds PO quantity for product RICE-5. Remaining qty: 10');
+  });
+
+  describe('against an order of 15 on two lines', () => {
+    const quantity = (value: number) => new Prisma.Decimal(value);
+    const order = {
+      id: 'po-1',
+      shopId: 's1',
+      status: 'CONFIRMED',
+      items: [10, 5].map((orderQty) => ({ productId: 'p1', orderQty: quantity(orderQty), product: { productCode: 'RICE-5' } })),
+    };
+    const receive = (receiving: number, came: number[], wentBack: number[]) => {
+      const tx = buildTx();
+      tx.purchaseOrderHeader.findUnique.mockResolvedValue(order);
+      (tx.goodsReceiptHeader as any).findMany = jest.fn().mockResolvedValue(came.map((value) => ({ status: 'POSTED', items: [{ productId: 'p1', quantity: quantity(value) }] })));
+      tx.supplierReturn.findMany.mockResolvedValue(wentBack.map((value) => ({ status: 'DONE', items: [{ productId: 'p1', quantity: quantity(value) }] })));
+      const service = new GoodsReceiptsService(
+        makePrisma(tx), stockFactory(), numbersFactory(), auditFactory(), costingFactory(), emailNotificationsFactory(),
+        documentPdfFactory(), documentEmailFactory(), notificationsFactory(), outboxFactory(), ledgerPortStub() as never,
+      );
+      return { tx, check: (service as any).validateAgainstPurchaseOrder(tx, null, 'po-1', [{ productId: 'p1', quantity: quantity(receiving) }], 's1') as Promise<void> };
+    };
+
+    it('takes what is left on both lines together, and no more', async () => {
+      await expect(receive(3, [12], []).check).resolves.toBeUndefined();
+      await expect(receive(4, [12], []).check).rejects.toThrow('for product RICE-5. Remaining qty: 3');
+    });
+
+    it('takes again what went back to the supplier, and no more', async () => {
+      await expect(receive(1, [15], []).check).rejects.toThrow('Remaining qty: 0');
+      const { tx, check } = receive(4, [15], [4]);
+      await expect(check).resolves.toBeUndefined();
+      // Only returns whose goods have left the shop.
+      expect(tx.supplierReturn.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { purchaseOrderId: 'po-1', status: { in: ['POSTED', 'ACKNOWLEDGED', 'DONE'] } } }));
+      await expect(receive(5, [15], [4]).check).rejects.toThrow('Remaining qty: 4');
+    });
   });
 
   it('emits goods-receipt.created inside the posting transaction', async () => {

@@ -81,7 +81,7 @@ describe('Receive goods: from opening the form to the receipt draft', () => {
     const reply = await answer(h, flow.token, { storage_location: 'l2', supplier_ref: 'INV-9', items: '1) rice, 6\n2) sugar, 3, B7, 31/03/2028', remarks: '' });
     expect(h.receipts.draftReceiptFromForm.mock.calls[0][1]).toEqual({
       po_id: 'po1', storage_location_id: 'l2',
-      lines: [{ productId: 'p1', quantity: 6 }, { productId: 'p2', quantity: 3, batchNumber: 'B7', expiryDate: '2028-03-31' }],
+      lines: [{ productId: 'p1', rate: 100, quantity: 6 }, { productId: 'p2', rate: 180, quantity: 3, batchNumber: 'B7', expiryDate: '2028-03-31' }],
       supplier_ref: 'INV-9', full: false,
     });
     expect(reply).toMatchObject({ body: 'receipt draft', buttons: [{ id: 'approve #71' }, { id: 'cancel #71' }] });

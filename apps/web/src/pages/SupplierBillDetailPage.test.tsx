@@ -12,6 +12,9 @@ vi.mock('@/api/client', () => ({ api: { get: vi.fn() } }));
 vi.mock('@/components/AppLayout', () => ({ AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock('@/hooks/use-breadcrumbs', () => ({ useBreadcrumbs: () => ({ items: [], subtitle: undefined }) }));
 vi.mock('@/components/shared/DocumentDetailActions', () => ({ DocumentDetailActions: () => <button type="button">Download PDF</button> }));
+vi.mock('@/components/comments/CommentsPanel', () => ({
+  CommentsPanel: ({ kind, recordId }: { kind: string; recordId: string }) => <div data-testid="comments-panel">{kind}:{recordId}</div>,
+}));
 vi.mock('@/hooks/use-module-config', () => ({ useModuleUsable: () => (key: string) => modules.includes(key), useCustomModuleLabel: () => () => undefined }));
 vi.mock('@/store/authStore', () => ({ useAuthStore: (select: (s: unknown) => unknown) => select({ user: { role: 'ACCOUNTANT', permissions: ['accounting:read'] } }) }));
 afterEach(cleanup);
@@ -76,6 +79,14 @@ describe('Supplier bill page', () => {
     expect(within(screen.getByTestId('bill-payments')).getByRole('link', { name: 'SPAY-2' })).toHaveAttribute('href', '/supplier-payments/sp1');
     await user.click(screen.getByRole('tab', { name: 'Ledger' }));
     expect(api.get).toHaveBeenCalledWith('/accounting/vouchers', { params: { sourceType: 'SUPPLIER_BILL', sourceId: 'b1' } });
+  });
+
+  it('has the comments and files of this bill among its details, and not on the other tabs', async () => {
+    modules = ['supplier-bills'];
+    const user = show('/supplier-bills/b1', '/supplier-bills/:id', <SupplierBillDetailPage />);
+    expect(await screen.findByTestId('comments-panel')).toHaveTextContent('supplier-bills:b1');
+    await user.click(screen.getByRole('tab', { name: 'Payments' }));
+    expect(screen.queryByTestId('comments-panel')).toBeNull();
   });
 
   it('opens a payment from anywhere on its row', async () => {

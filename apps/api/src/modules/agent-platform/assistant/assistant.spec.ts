@@ -5,7 +5,10 @@ import type { RequestUser } from '@/common/types/request-user';
 import { AiOrchestratorService, IN_APP_HISTORY_LIMIT, IN_APP_PROMPT_CANARY, REPLIES } from '../ai/ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult } from '../ai/provider/ai-provider.interface';
 import { ToolRegistry } from '../ai/tools/tool-registry';
-import { AssistantChatDto, AssistantController } from './assistant.controller';
+import { AssistantChatDto, AssistantController, AssistantFileDto, AssistantPhotosDto } from './assistant.controller';
+import { AssistantChatsController } from './assistant-chats.controller';
+import { TurnStopService } from './turn-stop.service';
+import { assistantPhotosMulterOptions } from './attachment-inspection';
 import { allowanceMock, reportUsage } from '../ai/usage/allowance.mock-spec';
 import { guardrailsMock } from '../ai/usage/guardrails.mock-spec';
 import {
@@ -127,7 +130,7 @@ describe('AiOrchestratorService.respondInApp', () => {
 
   it('degrades to a friendly failure and still meters it when the provider fails', async () => {
     const { service, usage, health } = harness({ fail: true });
-    expect(await service.respondInApp(user, [], 'hi')).toEqual({ status: 'failure', reply: REPLIES.failure });
+    expect(await service.respondInApp(user, [], 'hi')).toEqual({ status: 'failure', reply: REPLIES.failure, reason: 'unavailable' });
     expect(health.recordFailure).toHaveBeenCalledWith('ai_provider', expect.objectContaining({ allowed: true }));
     expect(usage.record).toHaveBeenCalledWith(expect.objectContaining({ conversationId: null, toolErrors: 1 }));
   });
@@ -435,6 +438,125 @@ describe('AssistantController', () => {
     expect(await errors({ message: 'ok', history: [{ role: 'system', text: 'x' }] })).toEqual(['history']);
     expect(await errors({ message: 'ok', history: [{ role: 'assistant', text: 'x', sig: 'y'.repeat(200) }] })).toEqual(['history']);
     expect(await errors({ message: 'ok', history: Array.from({ length: IN_APP_HISTORY_LIMIT + 1 }, () => ({ role: 'user', text: 'x' })) })).toEqual(['history']);
+  });
+});
+
+describe('AssistantController: how many pages a paper may have', () => {
+  const key = '6f1c2f9e-0a41-4f6a-9d2b-3c1d5e7a8b90';
+  const page = (n: number) => ({ originalname: `page${n}.jpg`, buffer: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(8)]), mimetype: 'image/jpeg', size: 11 }) as Express.Multer.File;
+  const pages = (count: number) => Array.from({ length: count }, (_, i) => page(i + 1));
+
+  function build(limits = { pages: 4, bytesEach: 12_582_912, pdf: false }, switchedOff = false) {
+    const orchestrator = { switchedOff: jest.fn().mockResolvedValue(switchedOff), inAppAvailable: jest.fn().mockReturnValue(true), visionAvailable: jest.fn().mockReturnValue(true) };
+    const turns = { askAboutDocument: jest.fn().mockResolvedValue({ status: 'ok', chat: { id: 'chat-1', title: 'PO' }, turnId: 'turn-1', userMessage: null, message: null, draft: null }) };
+    const chats = { turnOf: jest.fn().mockResolvedValue(null) };
+    const scanner = { scan: jest.fn().mockResolvedValue(undefined), scanMany: jest.fn().mockResolvedValue(undefined) };
+    const progress = { get: jest.fn().mockResolvedValue({ step: 'reading' }) };
+    const reading = { photoLimits: jest.fn().mockReturnValue(limits) };
+    const papers = { send: jest.fn().mockResolvedValue({ pending: true, chat: { id: 'chat-1', title: 'PO' }, turnId: 'turn-1', userMessage: { id: 'm1' } }) };
+    const c = new AssistantController(orchestrator as never, {} as never, {} as never, {} as never, chats as never, turns as never, {} as never, scanner as never, progress as never, undefined, reading as never, papers as never);
+    return { c, turns, chats, scanner, progress, papers };
+  }
+
+  it('tells the app what the reader takes, also while AI is switched off', async () => {
+    const limits = { pages: 4, bytesEach: 12_582_912, pdf: false };
+    expect(await build(limits).c.status(user)).toEqual({ available: true, readsDocuments: true, switchedOff: false, photos: limits });
+    expect(await build(limits, true).c.status(user)).toEqual({ available: false, readsDocuments: false, switchedOff: true, photos: limits });
+  });
+
+  it('refuses more before anything is scanned, saved or read', async () => {
+    const h = build();
+    await expect(h.c.photos(user, pages(5), { clientKey: key })).rejects.toMatchObject({ response: { code: 'TOO_MANY_PAGES', message: 'Send up to 4 photos at a time.' } });
+    expect(h.scanner.scanMany).not.toHaveBeenCalled();
+    expect(h.turns.askAboutDocument).not.toHaveBeenCalled();
+    await h.c.photos(user, pages(4), { clientKey: key });
+    expect(h.turns.askAboutDocument.mock.calls[0][1].attachments).toHaveLength(4);
+    await expect(build({ pages: 1, bytesEach: 1_000, pdf: true }).c.photos(user, pages(2), { clientKey: key })).rejects.toMatchObject({ response: { message: 'Send up to 1 photo at a time.' } });
+  });
+
+  it('hands on the page the photo was taken on', async () => {
+    const h = build();
+    await h.c.photos(user, pages(1), { clientKey: key, page: '/purchase-orders' });
+    await h.c.attach(user, page(1), { clientKey: key, page: '/goods-receipts' }, 'key-12345678');
+    expect(h.turns.askAboutDocument.mock.calls.map(([, input]) => input.page)).toEqual(['/purchase-orders', '/goods-receipts']);
+  });
+
+  it('answers a paper that is read in the background at once, after the same checks, and every other one as before', async () => {
+    const h = build();
+    expect(await h.c.photos(user, pages(2), { clientKey: key, message: 'make a PO', page: '/purchase-orders', background: 'true' })).toEqual({
+      kind: 'document', status: 'pending', reply: '', chat: { id: 'chat-1', title: 'PO' }, turnId: 'turn-1', userMessage: { id: 'm1' }, message: null, draft: null,
+    });
+    expect(h.papers.send).toHaveBeenCalledWith(user, expect.objectContaining({ clientKey: key, note: 'make a PO', fileName: '2 photos', page: '/purchase-orders' }));
+    expect(h.scanner.scanMany).toHaveBeenCalledTimes(1);
+    expect(h.turns.askAboutDocument).not.toHaveBeenCalled();
+    await expect(h.c.photos(user, pages(5), { clientKey: key, background: 'true' })).rejects.toMatchObject({ response: { code: 'TOO_MANY_PAGES' } });
+    await expect(h.c.photos({ ...user, companyId: null }, pages(1), { clientKey: key, background: 'true' })).rejects.toBeInstanceOf(ForbiddenException);
+
+    h.papers.send.mockResolvedValue({ pending: false, reply: { status: 'failure', reason: 'unreadable', chat: { id: 'chat-1', title: 'PO' }, turnId: 'turn-1', userMessage: null, message: { id: 'm2', text: 'Not clear.' }, draft: null } });
+    expect(await h.c.photos(user, pages(1), { clientKey: key, background: 'true' })).toMatchObject({ kind: 'document', status: 'failure', reason: 'unreadable', reply: 'Not clear.' });
+    expect(h.papers.send).toHaveBeenCalledTimes(2);
+
+    expect(await h.c.photos(user, pages(1), { clientKey: key })).toMatchObject({ status: 'ok' });
+    expect(h.papers.send).toHaveBeenCalledTimes(2);
+    expect(h.turns.askAboutDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes "background" as the word true only, and only for photos', async () => {
+    const errors = async (body: unknown) => (await validate(plainToInstance(AssistantPhotosDto, body, { enableImplicitConversion: true }))).map((e) => e.property);
+    expect(await errors({ clientKey: key, page: '/invoices', background: 'true' })).toEqual([]);
+    expect(await errors({ clientKey: key })).toEqual([]);
+    for (const background of ['false', '', '1', 'TRUE']) expect(await errors({ clientKey: key, background })).toEqual(['background']);
+    const ofFiles = await validate(plainToInstance(AssistantFileDto, { clientKey: key, background: 'true' }), { whitelist: true, forbidNonWhitelisted: true });
+    expect(ofFiles.map((e) => e.property)).toEqual(['background']);
+  });
+
+  it('says where a message stands beside how far its photos are, and that it does not know it', async () => {
+    const h = build();
+    expect(await h.c.photoProgress(user, key)).toEqual({ stage: null, turn: null });
+    expect(h.progress.get).not.toHaveBeenCalled();
+    const turn = { id: 'turn-1', chatId: 'chat-1', outcome: 'pending' };
+    h.chats.turnOf.mockResolvedValue(turn);
+    expect(await h.c.photoProgress(user, key)).toEqual({ stage: { step: 'reading' }, turn });
+    expect(h.progress.get).toHaveBeenCalledWith('turn-1');
+    expect(await h.c.photoProgress({ ...user, companyId: null }, key)).toEqual({ stage: null, turn: null });
+  });
+
+  it('takes the fields of an upload, a page of at most 200 letters among them', async () => {
+    const errors = async (body: unknown) => (await validate(plainToInstance(AssistantFileDto, body))).map((e) => e.property);
+    expect(await errors({ clientKey: key, page: '/invoices' })).toEqual([]);
+    expect(await errors({ clientKey: key, page: 'x'.repeat(201) })).toEqual(['page']);
+    const { fields, files, parts } = assistantPhotosMulterOptions.limits as { fields?: number; files?: number; parts?: number };
+    expect(fields).toBeGreaterThan(Object.keys({ clientKey: 1, chatId: 1, message: 1, page: 1, background: 1 }).length);
+    expect(parts).toBeGreaterThanOrEqual(files! + fields!);
+  });
+});
+
+describe('AssistantChatsController: stopping a question', () => {
+  const key = '6f1c2f9e-0a41-4f6a-9d2b-3c1d5e7a8b90';
+
+  function build(turn: unknown) {
+    const stops = new TurnStopService();
+    const chats = { turnOf: jest.fn().mockResolvedValue(turn) };
+    return { stops, chats, c: new AssistantChatsController(chats as never, {} as never, {} as never, {} as never, undefined, stops) };
+  }
+
+  it('finds it by its key among the questions of this person, and stops it while it is answered', async () => {
+    const h = build({ id: 'turn-1', chatId: 'chat-1', outcome: 'pending' });
+    expect(await h.c.stop(user, { clientKey: key })).toEqual({ state: 'not_running' });
+    const running = h.stops.begin('turn-1', { mayStop: true });
+    expect(await h.c.stop(user, { clientKey: key })).toEqual({ state: 'stopping' });
+    expect(running.signal.aborted).toBe(true);
+    expect(h.chats.turnOf).toHaveBeenCalledWith(user, key);
+    running.done();
+    expect(await h.c.stop(user, { clientKey: key })).toEqual({ state: 'not_running' });
+  });
+
+  it('says the same of a key it does not know, and stops nothing else', async () => {
+    const h = build(null);
+    const other = h.stops.begin('turn-1', { mayStop: true });
+    expect(await h.c.stop(user, { clientKey: key })).toEqual({ state: 'not_running' });
+    expect(other.signal.aborted).toBe(false);
+    await expect(h.c.stop({ ...user, companyId: null }, { clientKey: key })).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
 

@@ -76,6 +76,11 @@ export async function setIdempotentResult(
   });
 }
 
+/** Frees the key: what was kept under it did not come about, so the same request may be sent again. */
+export async function forgetIdempotentResult(tx: Prisma.TransactionClient, key: string | undefined, scope?: string) {
+  if (key) await tx.idempotencyKey.deleteMany({ where: { key: compose(scope, key) } });
+}
+
 /** Read cached idempotency result without failing the caller when storage is unavailable. */
 export async function tryGetIdempotentResult<T>(
   tx: Prisma.TransactionClient,

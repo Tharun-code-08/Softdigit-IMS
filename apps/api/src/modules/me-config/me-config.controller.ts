@@ -33,7 +33,7 @@ export class MeConfigController {
     const { body, etag } =
       version === null
         ? await this.meConfig.build(user)
-        : await this.meConfig.build(user, await this.phoneOff(version), await this.meConfig.planSummary(user));
+        : await this.meConfig.build(user, await this.phoneOff(version), await this.meConfig.planSummary(user), await this.meConfig.mayChangeLogins(user), await this.meConfig.gstPortal(user));
     res.setHeader('ETag', etag);
     res.setHeader('Cache-Control', 'private, no-cache');
     if (ifNoneMatch?.split(',').some((tag) => tag.trim().replace(/^W\//, '') === etag)) {

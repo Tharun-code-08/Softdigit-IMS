@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodePoRemarks, parsePoRemarks } from './po-document';
 import {
+  cameByProduct,
   documentFromForm,
   effectiveTaxPercent,
   lineAmounts,
@@ -309,6 +310,16 @@ describe('a draft kept on the phone by an earlier version', () => {
 });
 
 describe('receiving goods against an order', () => {
+  it('counts a product on two lines once', () => {
+    const rows = (rice: number) => [{ productId: 'p1', productCode: 'RICE1', orderedQty: 10, receivedQty: rice }, { productId: 'p2', orderedQty: 4, receivedQty: 0 }, { productId: 'p1', productCode: 'RICE1', orderedQty: 5, receivedQty: rice }];
+    const figures = (rice: number) => cameByProduct(rows(rice)).map(({ productId, ordered, received, toCome }) => [productId, ordered, received, toCome]);
+    expect(figures(3)).toEqual([['p1', 15, 3, 12], ['p2', 4, 0, 4]]);
+    expect(figures(12)).toEqual([['p1', 15, 12, 3], ['p2', 4, 0, 4]]);
+    // An older order may hold more than was ordered.
+    expect(figures(17)[0]).toEqual(['p1', 15, 17, 0]);
+    expect(cameByProduct([])).toEqual([]);
+  });
+
   const mrp = (taxes: Array<{ productId: string; taxPercent: number }>) =>
     encodePoRemarks('', { pricesIncludeTax: true, lineItemTaxes: taxes.map((t, lineIndex) => ({ lineIndex, ...t })) });
 

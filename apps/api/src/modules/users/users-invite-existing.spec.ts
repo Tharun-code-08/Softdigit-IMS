@@ -12,13 +12,17 @@ describe('UsersService.invite and existing accounts (multi-workspace 4d)', () =>
     const prisma = {
       employee: { count: jest.fn().mockResolvedValue(0) },
       user: { findFirst: jest.fn().mockResolvedValue(member), findUnique: jest.fn().mockResolvedValue({ id: 'admin-1', shop: null }) },
-      role: { findFirst: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }), findUnique: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }) },
+      role: { findFirst: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }), findUnique: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }), findUniqueOrThrow: jest.fn().mockResolvedValue({ id: 'role-sales', name: RoleName.SALES }) },
+      shop: { findUnique: jest.fn().mockResolvedValue({ shopName: 'S', companyId: 'co-1', company: { companyName: 'Asha Traders' } }) },
+      userInvitation: { count: jest.fn().mockResolvedValue(0) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
       company: { findUnique: jest.fn().mockResolvedValue({ companyName: 'Asha Traders' }) },
       $transaction: jest.fn(async () => { throw new Error('stop after the checks'); }),
     } as any;
     const subscriptions = { resolveCompanyIdForUser: jest.fn().mockResolvedValue('co-1'), assertUserLimit: jest.fn() };
-    const service = new UsersService(prisma, { get: jest.fn() } as any, { log: jest.fn() } as any, {} as any, subscriptions as any, {} as any, { del: jest.fn() } as any, new HrOffice({ isEnabled: async () => false } as never));
+    const config = { get: (key: string) => (key === 'WEB_ORIGIN' ? 'https://app.example.com' : undefined) };
+    const templates = { prepareTemplateForShop: jest.fn().mockResolvedValue({ enabled: true, subject: 's', text: 't', html: 'h' }) };
+    const service = new UsersService(prisma, config as any, { log: jest.fn() } as any, {} as any, subscriptions as any, templates as any, { del: jest.fn() } as any, new HrOffice({ isEnabled: async () => false } as never));
     return { service, prisma };
   }
   const dto = { email: 'Ravi@Example.com', roleId: RoleName.SALES } as any;
@@ -53,9 +57,9 @@ describe('UsersService.invite and existing accounts (multi-workspace 4d)', () =>
   it('sends an invitation to see salaries past the mail settings of the workspace, which an Admin can change', async () => {
     const send = async (role: { id: string; name: RoleName; permissions: string[] }) => {
       const { prisma } = harness(null);
-      prisma.role = { findFirst: jest.fn().mockResolvedValue(role), findUnique: jest.fn().mockResolvedValue(role) };
+      prisma.role = { findFirst: jest.fn().mockResolvedValue(role), findUnique: jest.fn().mockResolvedValue(role), findUniqueOrThrow: jest.fn().mockResolvedValue(role) };
       prisma.$transaction = jest.fn(async (work: (tx: unknown) => unknown) =>
-        work({ userInvitation: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'i1', role, shopId: 'shop-1', shop: { shopName: 'S', companyId: 'co-1', company: { companyName: 'Asha Traders' } } }) } }));
+        work({ userInvitation: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 'i1', createdAt: new Date() }) } }));
       const mail = { sendPlatformMail: jest.fn(), sendTenantMailOrPlatform: jest.fn() };
       const templates = { prepareTemplateForShop: jest.fn().mockResolvedValue({ enabled: true, subject: 's', text: 't', html: 'h', bcc: ['admin@example.com'] }) };
       const subscriptions = { resolveCompanyIdForUser: jest.fn().mockResolvedValue('co-1'), assertUserLimit: jest.fn() };

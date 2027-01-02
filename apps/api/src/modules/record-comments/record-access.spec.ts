@@ -13,6 +13,8 @@ const STORE_DOCUMENTS = [
   ['SALES_QUOTATION', 'salesQuotationHeader', { shop: { companyId: 'co1' } }, 'Sales quotation not found'],
   ['SALES_ORDER', 'salesOrderHeader', { shop: { companyId: 'co1' } }, 'Sales order not found'],
   ['DELIVERY_NOTE', 'deliveryNote', { companyId: 'co1' }, 'Delivery note not found'],
+  ['SUPPLIER_BILL', 'supplierBillHeader', { shop: { companyId: 'co1' } }, 'Supplier bill not found'],
+  ['DAMAGED_STOCK', 'damagedStock', { shop: { companyId: 'co1' } }, 'Damage report not found'],
 ] as const;
 
 const NEW_TYPES = [...STORE_DOCUMENTS.map(([type]) => type), 'STOCK_TRANSFER'] as const;
@@ -37,6 +39,8 @@ function setup(found: { material?: object | null; order?: object | null; product
     salesQuotationHeader: documents(),
     salesOrderHeader: documents(),
     deliveryNote: documents(),
+    supplierBillHeader: documents(),
+    damagedStock: documents(),
   };
   const leads = {
     visible: jest.fn(async () => {
@@ -146,7 +150,7 @@ describe('RecordAccess', () => {
 
   it('does not ask the plan about the other documents', async () => {
     const { access, subscriptions } = setup({ document: { shopId: 's1' } });
-    await access.require(person(), 'GOODS_ISSUE', 'r1');
+    for (const type of ['GOODS_ISSUE', 'SUPPLIER_BILL', 'DAMAGED_STOCK'] as const) await access.require(person(), type, 'r1');
     expect(subscriptions.assertFeatureForShop).not.toHaveBeenCalled();
   });
 });

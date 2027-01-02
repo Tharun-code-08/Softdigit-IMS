@@ -59,6 +59,19 @@ describe('SalesMenuService: invoicing a sales order', () => {
     expect((await none.service.invoiceOrders(none.who(), '42')).body).toContain('couldn’t find a confirmed sales order 42');
   });
 
+  it('a typed number finds its order in a series that carries the year, and lists it when two years have it', async () => {
+    const one = build({ orders: [order(SO1, 'SO-2026-00142'), order(SO2, 'SO-2026-00042')] });
+    await one.service.invoiceOrders(one.who(), '42');
+    expect(one.invoiceTools.draftInvoiceFromForm).toHaveBeenCalledWith(expect.anything(), { sales_order_id: SO2 });
+    for (const act of ['invoiceOrders', 'confirmOrders'] as const) {
+      const two = build({ orders: [order(SO1, 'SO-2027-00042'), order(SO2, 'SO-2026-00042')] });
+      const reply = await two.service[act](two.who(), '42');
+      expect(reply.list!.rows.map((row) => row.title)).toEqual(expect.arrayContaining(['SO-2027-00042', 'SO-2026-00042']));
+      expect(two.invoiceTools.draftInvoiceFromForm).not.toHaveBeenCalled();
+      expect(two.salesTools.draftConfirmSalesOrder).not.toHaveBeenCalled();
+    }
+  });
+
   it('says when nothing is ready, and an order that stopped being ready between the list and the tap', async () => {
     const h = build();
     expect((await h.service.invoiceOrders(h.who())).body).toContain('No confirmed sales order is waiting');

@@ -480,3 +480,43 @@ describe('StockTransfersService post: ledger-only movement, concurrency, idempot
     await expect(service.list(otherCompanyAdmin, { from_shop_id: 'shop-1' })).rejects.toBeInstanceOf(ForbiddenException);
   });
 });
+
+describe('StockTransfersService remove', () => {
+  function draft(more: Record<string, unknown> = {}) {
+    const tx = { stockTransferHeader: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) } };
+    const transfer = { id: 'st-1', transferNumber: 'ST-1', status: DocumentStatus.DRAFT, fromShopId: 'shop-1', toShopId: 'shop-2', materialRequestId: 'mr-1', items: [], ...more };
+    const prisma = { stockTransferHeader: { findUnique: jest.fn().mockResolvedValue(transfer) }, $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) };
+    const requests = { resolve: jest.fn(), refresh: jest.fn() };
+    const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() };
+    const service = new StockTransfersService(prisma as never, {} as never, {} as never, audit as never, {} as never, ledgerPortStub() as never, requests as never);
+    return { service, tx, requests, audit };
+  }
+
+  it('deletes a draft only while it is one, and counts the request it was made from again', async () => {
+    const { service, tx, requests, audit } = draft();
+    await expect(service.remove(orgAdmin, 'st-1')).resolves.toEqual({ ok: true });
+    expect(tx.stockTransferHeader.deleteMany).toHaveBeenCalledWith({ where: { id: 'st-1', status: DocumentStatus.DRAFT } });
+    expect(requests.refresh).toHaveBeenCalledWith(tx, 'mr-1');
+    expect(audit.logTenant).toHaveBeenCalledWith(orgAdmin, expect.objectContaining({ action: 'DELETE', entityType: 'STOCK_TRANSFER', entityId: 'st-1' }), tx);
+  });
+
+  it('leaves a transfer alone that was posted, before or in the meantime', async () => {
+    const posted = draft({ status: DocumentStatus.POSTED });
+    await expect(posted.service.remove(orgAdmin, 'st-1')).rejects.toThrow('Only DRAFT can be deleted');
+    expect(posted.tx.stockTransferHeader.deleteMany).not.toHaveBeenCalled();
+
+    const raced = draft();
+    raced.tx.stockTransferHeader.deleteMany.mockResolvedValue({ count: 0 });
+    await expect(raced.service.remove(orgAdmin, 'st-1')).rejects.toThrow('Only DRAFT can be deleted');
+    expect(raced.requests.refresh).not.toHaveBeenCalled();
+    expect(raced.audit.logTenant).not.toHaveBeenCalled();
+  });
+
+  it('asks for both shops: somebody of one of them may read the transfer, and not delete it', async () => {
+    const { service, tx } = draft();
+    const keeper: RequestUser = { ...orgAdmin, role: RoleName.WAREHOUSE_STAFF, shopId: 'shop-1', accessibleShopIds: ['shop-1'] };
+    await expect(service.get(keeper, 'st-1')).resolves.toMatchObject({ id: 'st-1' });
+    await expect(service.remove(keeper, 'st-1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.stockTransferHeader.deleteMany).not.toHaveBeenCalled();
+  });
+});

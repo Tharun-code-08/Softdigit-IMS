@@ -69,6 +69,52 @@ describe('PurchaseOrdersService withLifecycle', () => {
     expect(Number(result.receiptProgress[0].receivedQty)).toBe(0);
   });
 
+  it('shares what came among the lines of one product, in the order they were entered', () => {
+    const line = (orderQty: number, minute: number) => ({ productId: 'p1', orderQty: new Prisma.Decimal(orderQty), createdAt: new Date(2027, 0, 1, 9, minute), product: { productCode: 'RICE-5' } });
+    const received = (quantity: number) =>
+      withLifecycle({
+        status: PurchaseOrderStatus.CONFIRMED,
+        // The line entered second is read first.
+        items: [line(5, 2), line(10, 1)],
+        goodsReceipts: [{ status: 'POSTED', items: [{ productId: 'p1', quantity: new Prisma.Decimal(quantity) }] }],
+      });
+    const rows = (result: any) => result.receiptProgress.map((row: any) => [row.productCode, Number(row.orderedQty), Number(row.receivedQty), Number(row.remainingQty)]);
+
+    // 12 of 15: the received quantity is the product's, what is left is the line's.
+    expect(rows(received(12))).toEqual([['RICE-5', 10, 12, 0], ['RICE-5', 5, 12, 3]]);
+    expect(received(12).lifecycleStatus).toBe('PARTIALLY_RECEIVED');
+    expect(received(15).lifecycleStatus).toBe('FULLY_RECEIVED');
+  });
+
+  it('gives the stock unit of each product, which a line is in unless it was entered in another one', () => {
+    const product = { id: 'p1', productCode: 'RICE-5', description: 'Rice 5 kg', uom: 'BAG' };
+    const line = { id: 'l1', productId: 'p1', currentStock: 0, minStock: 0, suggestedQty: 0, orderQty: 10, rate: 50, lineValue: 500, entryUom: null, product };
+    const shown = (service as any).serialize(withLifecycle({ status: PurchaseOrderStatus.CONFIRMED, items: [line] }));
+    expect(shown.items[0]).toMatchObject({ entryUom: null, product });
+  });
+
+  it('counts a return whose goods the supplier has accepted', () => {
+    const result = withLifecycle({
+      status: PurchaseOrderStatus.CONFIRMED,
+      items: [{ productId: 'p1', orderQty: 10 }],
+      goodsReceipts: [{ status: 'POSTED', items: [{ productId: 'p1', quantity: 10 }] }],
+      supplierReturns: [{ status: 'DONE', items: [{ productId: 'p1', quantity: 4 }] }, { status: 'SUBMITTED', items: [{ productId: 'p1', quantity: 2 }] }],
+    });
+    expect(result.lifecycleStatus).toBe('PARTIALLY_RECEIVED');
+    expect(Number(result.receiptProgress[0].remainingQty)).toBe(4);
+  });
+
+  it.each([
+    ['TO_RECEIVE', ['CONFIRMED', 'PARTIALLY_RECEIVED']],
+    ['PARTIALLY_RECEIVED', ['PARTIALLY_RECEIVED']],
+  ])('filters the list by %s', async (lifecycle, states) => {
+    const $queryRaw = jest.fn().mockResolvedValue([{ id: 'po-1' }]);
+    const asked = new PurchaseOrdersService({ $queryRaw } as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    await expect((asked as any).lifecycleWhere(lifecycle, ['shop-1'])).resolves.toEqual({ status: 'CONFIRMED', id: { in: ['po-1'] } });
+    const { values } = $queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(values.filter((value) => ['CONFIRMED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED'].includes(value as string))).toEqual(states);
+  });
+
   it('allows supplier send only for CONFIRMED purchase orders', () => {
     expect(() => assertPoAction(PurchaseOrderStatus.CONFIRMED, PurchaseOrderAction.SEND)).not.toThrow();
     expect(() => assertPoAction(PurchaseOrderStatus.DRAFT, PurchaseOrderAction.SEND)).toThrow(

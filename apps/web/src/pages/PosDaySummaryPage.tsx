@@ -125,6 +125,15 @@ export function DayReport({ day }: { day: DaySummary }) {
               {day.closing ? (
                 <>
                   <p>Store closing: {CLOSING_LABELS[day.closing.status] ?? day.closing.status}</p>
+                  {day.closing.actualCash !== null && day.closing.cashExpenses !== undefined ? (
+                    <div className="space-y-1 py-1">
+                      <Row label="Opening cash" value={money(day.closing.openingCash)} />
+                      <Row label="Cash received" value={money(day.closing.cashSales)} />
+                      <Row label="Handed back in cash" value={`− ${money(day.closing.cashRefunds)}`} />
+                      <Row label="Cash expenses and suppliers paid in cash" value={`− ${money(day.closing.cashExpenses)}`} />
+                      <Row label="Expected cash" value={money(day.closing.expectedCash)} strong />
+                    </div>
+                  ) : null}
                   {day.closing.actualCash !== null ? <p className="tabular-nums text-muted-foreground">Counted {money(day.closing.actualCash)} · expected {money(day.closing.expectedCash)}{variance ? ` · ${variance > 0 ? 'over' : 'short'} ${money(Math.abs(variance))}` : ''}</p> : null}
                 </>
               ) : (

@@ -33,6 +33,9 @@ import { DeepSeekProvider } from './ai/provider/deepseek.provider';
 import { StorageModule } from '@/common/storage/storage.module';
 import { AnthropicProvider } from './ai/provider/anthropic.provider';
 import { ReadToolsService } from './ai/tools/read/read-tools.service';
+import { RecordFinderService } from './ai/tools/read/record-finder.service';
+import { RecordReadToolsService } from './ai/tools/read/record-read-tools.service';
+import { RecordSourcesService } from './ai/tools/read/record-sources.service';
 import { ShopRefService } from './ai/tools/shop-ref.service';
 import { CrmReadToolsService } from './ai/tools/read/crm-read-tools.service';
 import { ReportReadToolsService } from './ai/tools/read/report-read-tools.service';
@@ -105,6 +108,12 @@ import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
 import { AssistantChatsController } from './assistant/assistant-chats.controller';
 import { AssistantChatsService } from './assistant/assistant-chats.service';
 import { AssistantTurnService } from './assistant/assistant-turn.service';
+import { AssistantNoticesService } from './assistant/assistant-notices.service';
+import { KeptPapersService } from './assistant/kept-papers.service';
+import { PaperPagesService } from './assistant/paper-pages.service';
+import { PaperReadingService } from './assistant/paper-reading.service';
+import { TurnRecoveryService } from './assistant/turn-recovery.service';
+import { TurnStopService } from './assistant/turn-stop.service';
 import { DataImportModule } from '../data-import/data-import.module';
 import { CommonPdfModule } from '../../common/pdf/common-pdf.module';
 import { WhatsAppAdapter } from './channels/whatsapp/whatsapp.adapter';
@@ -248,6 +257,9 @@ import { LearnedNamesService } from './reading/learned-names.service';
     IntentService,
     ToolRegistry,
     ReadToolsService,
+    RecordFinderService,
+    RecordReadToolsService,
+    RecordSourcesService,
     ShopRefService,
     ProductFinderService,
     PartyFinderService,
@@ -368,6 +380,12 @@ import { LearnedNamesService } from './reading/learned-names.service';
     AssistantFilesService,
     AssistantChatsService,
     AssistantTurnService,
+    AssistantNoticesService,
+    KeptPapersService,
+    PaperPagesService,
+    PaperReadingService,
+    TurnRecoveryService,
+    TurnStopService,
     NotificationPrefsService,
     NotificationCommandService,
     SummarizationService,

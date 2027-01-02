@@ -11,6 +11,7 @@ import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, s
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { LowStockService } from '../stock/low-stock.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
@@ -47,6 +48,8 @@ export class StockTransfersService {
     private readonly materialRequests: MaterialRequestLinksService,
     /** B3.7d: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
+    /** Absent in hand-built unit tests. */
+    @Optional() private readonly lowStock?: LowStockService,
   ) {}
 
   private serializeListRow(row: StockTransferListRow) {
@@ -546,7 +549,37 @@ export class StockTransfersService {
         tx,
       );
       await setIdempotentResult(tx, idem.key, postIdempotencyResult(idem), user.id, idem.scope);
+      // The shop it leaves. In the other one the goods have just come.
+      await this.lowStock?.announce(tx, { shopId: fresh.fromShopId, userId: user.id, document: { type: 'STOCK_TRANSFER', number: fresh.transferNumber }, left: fresh.items });
       return posted;
+    });
+  }
+
+  /**
+   * Takes a draft away. Like making and posting one, this needs both shops. A draft counts on the material request it was
+   * made from as ordered, so the request is counted again and is open once more.
+   */
+  async remove(user: RequestUser, id: string) {
+    const existing = await this.get(user, id);
+    assertShopScope(user, existing.fromShopId);
+    assertShopScope(user, existing.toShopId);
+    if (existing.status !== DocumentStatus.DRAFT) throw new BadRequestException('Only DRAFT can be deleted');
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // Conditional on the status, so a post that commits in between is never deleted.
+      const deleted = await tx.stockTransferHeader.deleteMany({ where: { id, status: DocumentStatus.DRAFT } });
+      if (deleted.count === 0) throw new BadRequestException('Only DRAFT can be deleted');
+      if (existing.materialRequestId) await this.materialRequests.refresh(tx, existing.materialRequestId);
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.DELETE,
+          entityType: 'STOCK_TRANSFER',
+          entityId: id,
+          oldValues: { transferNumber: existing.transferNumber, fromShopId: existing.fromShopId, toShopId: existing.toShopId, status: existing.status },
+        },
+        tx,
+      );
+      return { ok: true };
     });
   }
 }

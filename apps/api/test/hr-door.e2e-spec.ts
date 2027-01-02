@@ -1,10 +1,12 @@
 import { randomUUID } from 'crypto';
 import type { INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { MfaMethod, RoleName, SubscriptionStatus } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { generateSync } from 'otplib';
 import request = require('supertest');
+import { signStepUpPass } from '../src/common/auth/step-up';
 import { FeatureFlagsService } from '../src/common/workflow-engine/ops/feature-flags.service';
 import type { RequestUser } from '../src/common/types/request-user';
 import { PhoneNumberService } from '../src/modules/auth/phone-number.service';
@@ -268,8 +270,10 @@ describe('HR pages: two-step and fresh code (e2e)', () => {
     const email = `door-${randomUUID().slice(0, 8)}@e2e.local`;
     expect(await call(samePhone, 'patch', `/users/${owner.user.id}`, 403, { password: 'Another-pass-2027!' })).toMatchObject(other);
     expect(await call(samePhone, 'patch', `/users/${owner.user.id}`, 403, { email })).toMatchObject(other);
-    expect(await call(samePhone, 'post', '/users', 403, { name: 'New login', email, password: 'Another-pass-2027!', roleId, shopId: owner.shopId })).toMatchObject(other);
-    expect(await call(samePhone, 'post', '/users/invite', 403, { email, roleId, shopId: owner.shopId })).toMatchObject(other);
+    // Also after the person confirmed on this phone that it is them.
+    const confirmed = { 'X-Step-Up': signStepUpPass(app.get(ConfigService), owner.user.id, byNumber['X-Device-Id']).token };
+    expect(await call(samePhone, 'post', '/users', 403, { name: 'New login', email, password: 'Another-pass-2027!', roleId, shopId: owner.shopId }, confirmed)).toMatchObject(other);
+    expect(await call(samePhone, 'post', '/users/invite', 403, { email, roleId, shopId: owner.shopId }, confirmed)).toMatchObject(other);
     const seller = await colleague(RoleName.SALES, {});
     expect(await call(samePhone, 'patch', `/users/${seller.id}`, 403, { roleId })).toMatchObject(other);
     expect(await call(samePhone, 'patch', '/users/roles/SALES/permissions', 403, { permissions: ['product:read'] })).toMatchObject(other);

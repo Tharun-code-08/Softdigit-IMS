@@ -9,6 +9,7 @@ import { RecordCommentCleanupService } from './cleanup.service';
 import { RecordAccess } from './record-access';
 import { CommentMentions } from './mentions.service';
 import {
+  DamagedStockCommentsController,
   DealCommentsController,
   TicketCommentsController,
   DeliveryNoteCommentsController,
@@ -22,6 +23,7 @@ import {
   SalesQuotationCommentsController,
   StockTransferCommentsController,
   StocktakeCommentsController,
+  SupplierBillCommentsController,
   SupplierReturnCommentsController,
 } from './record-comments.controller';
 import { RecordCommentsService } from './record-comments.service';
@@ -44,6 +46,8 @@ import { RecordCommentsService } from './record-comments.service';
     LeadCommentsController,
     DealCommentsController,
     TicketCommentsController,
+    SupplierBillCommentsController,
+    DamagedStockCommentsController,
   ],
   providers: [
     RecordCommentsService,

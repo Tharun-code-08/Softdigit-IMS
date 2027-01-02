@@ -125,6 +125,7 @@ describe('draft claims in Hindi, Hinglish and Tamil', () => {
     'अगर आप चाहें तो मैं ड्राफ्ट तैयार कर दूँगा, सप्लायर बताइए।',
     'Kitne blue pen chahiye?',
     'Blue Pen ka stock 120 hai.',
+    'Blue Pen ke 10 pcs ka order already hai.',
   ])('leaves a question or a refusal alone: %s', (text) => {
     expect(claimsDraftMade(text)).toBe(false);
   });

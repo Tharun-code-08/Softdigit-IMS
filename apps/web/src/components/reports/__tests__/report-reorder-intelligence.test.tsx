@@ -68,6 +68,27 @@ describe('Reorder intelligence report', () => {
     expect(within(salt).getByText('Healthy')).toBeInTheDocument();
   });
 
+  it('says what is on the way, how much of it is only a draft, and what is asked for', () => {
+    const [sugar, salt] = REORDER.items;
+    reportHooks.useReorderIntelligence.mockImplementation(() =>
+      loadedQuery({ ...REORDER, items: [{ ...sugar, onOrder: 1200, onDraftOrder: 200, requested: 40 }, { ...salt, onOrder: 0, onDraftOrder: 0, requested: 0 }] }),
+    );
+    page();
+    const column = screen.getAllByRole('columnheader').findIndex((header) => header.textContent === 'On the way');
+    expect(screen.getAllByRole('columnheader')[column]).toHaveAttribute('title', 'Still to come on purchase orders of the last 90 days');
+    const onTheWay = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell')[column];
+    expect(onTheWay(/SUGAR-1/)).toHaveTextContent('1,200');
+    expect(within(onTheWay(/SUGAR-1/)).getByText('200 on a draft order')).toBeInTheDocument();
+    expect(within(onTheWay(/SUGAR-1/)).getByText('40 asked for')).toBeInTheDocument();
+    expect(onTheWay(/SALT-1/).textContent).toBe('0');
+  });
+
+  it('leaves the column without a figure when the server does not say it', () => {
+    page();
+    const column = screen.getAllByRole('columnheader').findIndex((header) => header.textContent === 'On the way');
+    expect(within(screen.getByRole('row', { name: /SUGAR-1/ })).getAllByRole('cell')[column].textContent).toBe('—');
+  });
+
   it('explains how an order quantity is worked out', () => {
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Show how the order quantity for SUGAR-1 is worked out' }));
