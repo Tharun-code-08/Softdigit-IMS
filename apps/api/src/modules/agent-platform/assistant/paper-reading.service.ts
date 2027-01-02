@@ -57,8 +57,8 @@ export const PAPER_NOT_READ = 'I could not read your paper just now. Please try 
 const paperNotTaken = () => new ServiceUnavailableException({ code: 'PAPER_NOT_TAKEN', message: 'Your paper could not be taken just now. Try again.' });
 const jobIdOf = (attempt: string) => `paper-${attempt}`;
 const reasonOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-/** Whether a paper may go on waiting for another question of its person. */
-const mayWait = ({ waitingSince }: PaperJob, now: Date) => waitingSince === undefined || now.getTime() - waitingSince < LONGEST_WAIT_MS;
+/** Whether a paper, or a photo sent on WhatsApp, may go on waiting for another question of its person. */
+export const mayWait = ({ waitingSince }: { waitingSince?: number }, now: Date): boolean => waitingSince === undefined || now.getTime() - waitingSince < LONGEST_WAIT_MS;
 
 /** What is answered to a paper: that it waits to be read, or its whole answer when there is one. */
 export type SentPaper = { pending: true; chat: { id: string; title: string }; turnId: string; userMessage: BegunTurn['userMessage'] } | { pending: false; reply: ChatTurnReply };
@@ -252,14 +252,14 @@ export class PaperReadingService {
   }
 
   /** Says that the paper is done, and sets the reminder for its draft. The answer is saved by then: nothing here may undo that. */
-  private async tell(userId: string, about: AboutPaper, { paperRead, message, draft, chat, turnId }: PaperReply): Promise<void> {
+  private async tell(userId: string, about: AboutPaper, { paperRead, message, draft, replacedDraft, chat, turnId }: PaperReply): Promise<void> {
     // No message: the chat was deleted while the paper was read, or the turn had its answer already.
     if (!message) return;
     try {
       const waits = draft?.status === 'WAITING_APPROVAL' ? draft : null;
       // The card of the chat can be an older draft. Only what came of this paper is told.
       const made = waits && (await this.prisma.agentTask.count({ where: { id: waits.id, originTurnId: turnId } })) > 0 ? waits : null;
-      await this.notices.paperRead({ userId, companyId: about.companyId, chatId: chat.id }, { read: paperRead === true, draft: made });
+      await this.notices.paperRead({ userId, companyId: about.companyId, chatId: chat.id }, { read: paperRead === true, draft: made, ...(replacedDraft ? { replaced: replacedDraft } : {}) });
       if (made) {
         const reminder: DraftReminderJob = { ...about, taskId: made.id, userId };
         await this.queue.add(DRAFT_REMINDER_JOB, reminder, { jobId: `remind-${made.id}`, delay: REMIND_AFTER_MS, attempts: 3, backoff: { type: 'fixed', delay: MINUTE }, removeOnComplete: true, removeOnFail: 500 });

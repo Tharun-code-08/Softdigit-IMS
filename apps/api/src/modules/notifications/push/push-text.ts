@@ -89,8 +89,11 @@ export const isHrNotice = (type: AlertType): boolean => HR_NOTICES.includes(type
 /** A product at its minimum or used up: one switch in the settings decides about both. */
 export const isLowStockNotice = (type: AlertType): boolean => type === AlertType.LOW_STOCK || type === AlertType.CRITICAL_STOCK;
 
-/** Of HR only a bank account rings at night: a wrong one costs money. The email about it goes at once too. */
-export const waitsForMorning = (type: AlertType): boolean => isHrNotice(type) && type !== AlertType.HR_BANK_CHANGED;
+/**
+ * Low stock does not ring at night, also when a product is used up: nobody orders it before the morning. Of HR only a bank account
+ * does: a wrong one costs money, and the email about it goes at once too. The notice itself stands in the app at once.
+ */
+export const waitsForMorning = (type: AlertType): boolean => isLowStockNotice(type) || (isHrNotice(type) && type !== AlertType.HR_BANK_CHANGED);
 
 /** A change of pay that waits for the Owner's yes. Nothing takes its notice away when they have decided. */
 export const asksAboutPay = ({ module, type }: { module: NotificationModule; type: AlertType }): boolean => module === NotificationModule.APPROVAL && type === AlertType.HR_PAY_CHANGED;

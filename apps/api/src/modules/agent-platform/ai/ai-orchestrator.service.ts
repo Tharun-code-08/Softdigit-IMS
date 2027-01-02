@@ -533,6 +533,8 @@ export type PhotoReply = {
   readings: Array<{ number: number; rendering: string }>;
   /** Nothing was read and the same photos can be sent again. */
   failed: boolean;
+  /** Another question of the person is still being answered: nothing was read, and the same photos can be read in a moment. */
+  busy?: true;
 };
 
 export type InAppStream = {
@@ -680,9 +682,9 @@ export class AiOrchestratorService {
     return this.withAllowanceWarning(reply, link.userId, reserved.hold.startPercent);
   }
 
-  /** True while an earlier question of this person is still being answered. */
-  busy(userId: string): Promise<boolean> {
-    return this.allowance.turnInProgress(userId);
+  /** True while an earlier question of this person is still being answered. `exceptTurn` does not count. */
+  busy(userId: string, exceptTurn?: string): Promise<boolean> {
+    return this.allowance.turnInProgress(userId, { exceptTurn });
   }
 
   /** Whether SoftDigit switched AI off for this workspace (Control Center). Support chat is not part of it. */
@@ -699,7 +701,7 @@ export class AiOrchestratorService {
     link: UserChannelLink,
     options: { photos: boolean; turnId?: string },
   ): Promise<
-    | { ok: false; reply: string }
+    | { ok: false; reply: string; busy?: true }
     | { ok: true; user: RequestUser; resolved: Awaited<ReturnType<AiSettingsService['forCompany']>>; model: string; reserved: Extract<Awaited<ReturnType<UserAllowanceService['reserve']>>, { allowed: true }>; turnId: string }
   > {
     if (options.photos && !this.readingTurn?.available()) return { ok: false, reply: REPLIES.visionNotConfigured };
@@ -726,7 +728,7 @@ export class AiOrchestratorService {
     // The turn of a photo is named by its job, and WhatsAppPhotoProcessor runs a job once at a time.
     const reserved = await this.allowance.reserve(link.userId, turnId, { resumes: options.turnId !== undefined });
     if (!reserved.allowed) {
-      return { ok: false, reply: reserved.reason === 'turn_in_progress' ? REPLIES.turnInProgress : allowanceReachedReply(new Date(reserved.view.resetsAt)) };
+      return reserved.reason === 'turn_in_progress' ? { ok: false, reply: REPLIES.turnInProgress, busy: true } : { ok: false, reply: allowanceReachedReply(new Date(reserved.view.resetsAt)) };
     }
     return { ok: true, user, resolved, model, reserved, turnId };
   }
@@ -743,7 +745,7 @@ export class AiOrchestratorService {
     input: { attachments: AiAttachment[]; caption: string; turnId: string; excludeMessageId?: string; sourceMessageIds?: string[] },
   ): Promise<PhotoReply> {
     const opened = await this.openWhatsAppTurn(link, { photos: true, turnId: input.turnId });
-    if (!opened.ok) return { body: opened.reply, action: { kind: 'none' }, readings: [], failed: false };
+    if (!opened.ok) return { body: opened.reply, action: { kind: 'none' }, readings: [], failed: false, ...(opened.busy ? { busy: true as const } : {}) };
     const { user, resolved, model, reserved } = opened;
     let reply: PhotoReply;
     try {

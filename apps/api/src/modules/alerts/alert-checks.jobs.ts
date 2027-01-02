@@ -14,10 +14,16 @@ export const ALERT_CHECKS_JOB_ID = 'alert-checks-daily';
 /** 07:30 every morning in India, before the shops open. */
 export const ALERT_CHECKS_CRON = '30 7 * * *';
 export const ALERT_CHECKS_TIME_ZONE = 'Asia/Kolkata';
+export const ALERT_CLEANUP_JOB_ID = 'alert-cleanup-daily';
+/** Half past three at night in India, when the shops are closed. */
+export const ALERT_CLEANUP_CRON = '30 3 * * *';
 
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Registers the daily checks. Off unless ALERT_CHECKS_ENABLED is 'true': they email staff. */
+/**
+ * Registers the daily clean-up of old alerts and notices, and the daily checks. The checks are off unless
+ * ALERT_CHECKS_ENABLED is 'true': they email staff. The clean-up tells nobody anything and always runs.
+ */
 @Injectable()
 export class AlertChecksScheduler implements OnApplicationBootstrap {
   private readonly logger = new Logger(AlertChecksScheduler.name);
@@ -30,21 +36,25 @@ export class AlertChecksScheduler implements OnApplicationBootstrap {
   async onApplicationBootstrap(): Promise<void> {
     const isOn = String(this.config.get('ALERT_CHECKS_ENABLED') ?? '').trim().toLowerCase() === 'true';
     try {
-      await removeStaleJobSchedulers(this.queue, isOn ? [ALERT_CHECKS_JOB_ID] : []);
+      await removeStaleJobSchedulers(this.queue, [ALERT_CLEANUP_JOB_ID, ...(isOn ? [ALERT_CHECKS_JOB_ID] : [])]);
+      await this.schedule(ALERT_CLEANUP_JOB_ID, ALERT_CLEANUP_CRON);
       if (!isOn) return this.logger.log('Daily alert checks are off (ALERT_CHECKS_ENABLED)');
-      await this.queue.upsertJobScheduler(
-        ALERT_CHECKS_JOB_ID,
-        { pattern: ALERT_CHECKS_CRON, tz: ALERT_CHECKS_TIME_ZONE },
-        { name: ALERT_CHECKS_JOB_ID, data: {}, opts: { removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_400 } } },
-      );
+      await this.schedule(ALERT_CHECKS_JOB_ID, ALERT_CHECKS_CRON);
       this.logger.log(`Daily alert checks scheduled with cron: ${ALERT_CHECKS_CRON} (${ALERT_CHECKS_TIME_ZONE})`);
     } catch (error) {
-      this.logger.error(`Failed to register the daily alert checks: ${reasonOf(error)}`);
+      this.logger.error(`Failed to register the daily jobs of the alerts: ${reasonOf(error)}`);
     }
+  }
+
+  private async schedule(id: string, pattern: string): Promise<void> {
+    await this.queue.upsertJobScheduler(id, { pattern, tz: ALERT_CHECKS_TIME_ZONE }, { name: id, data: {}, opts: { removeOnComplete: { age: 86_400 }, removeOnFail: { age: 7 * 86_400 } } });
   }
 }
 
-/** Checks each company as that company (RLS bounds it), and takes away what nobody is shown any more: old alerts and notices past their time. */
+/**
+ * Two jobs, each company as that company (RLS bounds it). One checks it. The other takes away what nobody is shown any more:
+ * old alerts, and notices past their time.
+ */
 @Processor(ALERT_CHECKS_QUEUE)
 export class AlertChecksProcessor extends WorkerHost {
   private readonly logger = new Logger(AlertChecksProcessor.name);
@@ -57,30 +67,39 @@ export class AlertChecksProcessor extends WorkerHost {
     super();
   }
 
-  process(_job: Job) {
-    return this.runAll();
+  /** Only the job of the checks emails anybody. */
+  process(job: Job) {
+    return job.name === ALERT_CHECKS_JOB_ID ? this.runAll() : this.cleanUp();
   }
 
+  /** The checks of every company. */
   async runAll() {
-    const shopsOf = await TenantContext.runWithSystemAccess(() => this.shopsByCompany());
     let generated = 0;
+    const companies = await this.forEachCompany('Daily alert checks', async (companyId, shopIds) => {
+      generated += (await this.checks.checkCompany(companyId, shopIds)).generated;
+    });
+    return { companies, generated };
+  }
+
+  async cleanUp() {
+    let alertsDeleted = 0;
+    const companies = await this.forEachCompany('The clean-up of old alerts', async (companyId) => {
+      alertsDeleted += (await this.checks.deleteOld(companyId)).deleted;
+    });
+    return { companies, alertsDeleted, noticesDeleted: await this.deleteOldNotices() };
+  }
+
+  /** One company after the other. One that fails does not stop those after it. */
+  private async forEachCompany(what: string, work: (companyId: string, shopIds: string[]) => Promise<void>): Promise<number> {
+    const shopsOf = await TenantContext.runWithSystemAccess(() => this.shopsByCompany());
     for (const [companyId, shopIds] of shopsOf) {
       try {
-        generated += await runJobAsCompany(
-          'alert-checks',
-          () => companyId,
-          async () => {
-            const run = await this.checks.checkCompany(companyId, shopIds);
-            await this.checks.deleteOld(companyId);
-            return run.generated;
-          },
-          this.logger,
-        );
+        await runJobAsCompany(ALERT_CHECKS_QUEUE, () => companyId, () => work(companyId, shopIds), this.logger);
       } catch (error) {
-        this.logger.error(`Daily alert checks failed for company ${companyId}: ${reasonOf(error)}`);
+        this.logger.error(`${what} failed for company ${companyId}: ${reasonOf(error)}`);
       }
     }
-    return { companies: shopsOf.size, generated, noticesDeleted: await this.deleteOldNotices() };
+    return shopsOf.size;
   }
 
   private async shopsByCompany(): Promise<Map<string, string[]>> {

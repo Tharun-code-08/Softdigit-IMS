@@ -119,7 +119,7 @@ type Told = { id: string; companyId: string; userId: string; module: Notificatio
  *
  * Of HR it tells only who may open HR, on phones whose app has the HR pages, and at night only what is urgent. Of the CRM it
  * tells only who may open the CRM, on phones whose app has its pages, and nobody once it is switched off for the company.
- * Of low stock it tells each person once an hour for each company. The app lists every notice.
+ * Of low stock it tells each person once an hour for each company, and at night nothing. The app lists every notice.
  *
  * Expo accepting a message does not mean a phone got it, so a second job on the same queue reads the
  * receipts: a missing or wrong Google key shows only there.

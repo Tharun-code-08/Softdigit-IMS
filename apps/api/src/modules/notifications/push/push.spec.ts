@@ -86,8 +86,8 @@ describe('push settings (mobile A12)', () => {
     expect(hiddenInPhoneApp({ showsHr: true, showsCrm: true })).toEqual([]);
   });
 
-  it('of HR only a changed bank account rings at night; nothing else waits', () => {
-    expect(Object.values(AlertType).filter(waitsForMorning).sort()).toEqual(['HR_PAY_CHANGED', 'HR_STAFF_CHANGED', 'HR_WAITING']);
+  it('low stock waits for the morning, and of HR all but a changed bank account; nothing else waits', () => {
+    expect(Object.values(AlertType).filter(waitsForMorning).sort()).toEqual(['CRITICAL_STOCK', 'HR_PAY_CHANGED', 'HR_STAFF_CHANGED', 'HR_WAITING', 'LOW_STOCK']);
   });
 
   it('still pushes the other approvals, a CRM deal approval among them', () => {
@@ -246,6 +246,9 @@ describe('PushProcessor (mobile A12)', () => {
 
   it('asks later for the receipts of what Expo accepted, and a queue fault does not fail the send', async () => {
     const { prisma } = setup();
+    // One that rings at any hour: with a queue, low stock waits for the morning.
+    const received = ['u1', 'u2'].map((userId, i) => ({ ...lowStock(`n${i + 1}`, userId), module: NotificationModule.GOODS_RECEIPT, type: AlertType.GOODS_RECEIPT_CREATED }));
+    prisma.notification.findMany.mockResolvedValue(received);
     const queue = { add: jest.fn() };
     const processor = new PushProcessor(prisma as never, new ConfigService({}), undefined, queue as never);
     const client = { send: jest.fn(async (messages: ExpoMessage[]) => messages.map((m, i) => ({ token: m.to, ok: true, gone: false, id: `ticket-${i}` }))) };
@@ -301,9 +304,10 @@ describe('PushProcessor (mobile A12)', () => {
 describe('pushes about low stock', () => {
   const notice = (id: string, more: Record<string, unknown> = {}) => ({ id, userId: 'owner', companyId: 'co', module: NotificationModule.INVENTORY, type: AlertType.LOW_STOCK, deepLink: `/products/${id}`, ...more });
 
-  function setup() {
+  function setup({ queue }: { queue?: { add: jest.Mock } } = {}) {
     const prisma = {
       notification: { findMany: jest.fn() },
+      tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ timeZone: 'Asia/Kolkata' }) },
       notificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
       deviceRegistration: {
         findMany: jest.fn().mockResolvedValue([['owner', TOKEN_A], ['buyer', TOKEN_B]].map(([userId, pushToken]) => ({ userId, deviceId: `of-${userId}`, pushToken, capabilities: [] }))),
@@ -317,7 +321,7 @@ describe('pushes about low stock', () => {
       get: jest.fn(async (key: string) => kept.get(key) ?? null),
     };
     const client = { send: jest.fn(async (messages: ExpoMessage[]) => messages.map((m) => ({ token: m.to, ok: true, gone: false }))) };
-    const processor = new PushProcessor(prisma as never, new ConfigService({}), undefined, undefined, undefined, redis as never);
+    const processor = new PushProcessor(prisma as never, new ConfigService({}), undefined, queue as never, undefined, redis as never);
     /** The notices that rang, each sent in a job of its own. */
     const ring = async (...notices: ReturnType<typeof notice>[]) => {
       client.send.mockClear();
@@ -339,6 +343,28 @@ describe('pushes about low stock', () => {
     expect(await ring(notice('gr', { module: NotificationModule.GOODS_RECEIPT, type: AlertType.GOODS_RECEIPT_CREATED }))).toEqual(['gr']);
     kept.clear();
     expect(await ring(notice('dal'))).toEqual(['dal']);
+  });
+
+  it('wait for seven in the morning at night, and then ring once for all of them', async () => {
+    const queue = { add: jest.fn() };
+    const { prisma, client, processor, redis } = setup({ queue });
+    const night = new Date('2027-01-04T23:15:00+05:30');
+    const all = [notice('rice'), notice('dal', { type: AlertType.CRITICAL_STOCK })];
+    for (const one of all) {
+      prisma.notification.findMany.mockResolvedValueOnce([one]);
+      await processor.send([one.id], client, { now: night });
+    }
+    expect(client.send).not.toHaveBeenCalled();
+    // The hour of the morning is not taken by the night.
+    expect(redis.set).not.toHaveBeenCalled();
+    const untilSeven = new Date('2027-01-05T07:00:00+05:30').getTime() - night.getTime();
+    expect(queue.add.mock.calls.map(([, data, { jobId, delay }]) => [data, jobId, delay])).toEqual(['rice', 'dal'].map((id) => [{ notificationIds: [id], waited: true }, `morning-${id}`, untilSeven]));
+
+    for (const one of all) {
+      prisma.notification.findMany.mockResolvedValueOnce([one]);
+      await processor.send([one.id], client, { waited: true });
+    }
+    expect(client.send.mock.calls.flatMap(([messages]) => messages.map(({ data }) => data.notificationId))).toEqual(['rice']);
   });
 
   it('take the hour only when a push really goes out', async () => {
@@ -418,10 +444,10 @@ describe('pushes about HR', () => {
 
   it('wait at night until 07:00, each under one name, while a bank account and everything else ring', async () => {
     const { processor, client, queue, sent } = setup({
-      notices: [notice('w', AlertType.HR_WAITING), notice('p', AlertType.HR_PAY_CHANGED), notice('b', AlertType.HR_BANK_CHANGED), notice('s', AlertType.LOW_STOCK)],
+      notices: [notice('w', AlertType.HR_WAITING), notice('p', AlertType.HR_PAY_CHANGED), notice('b', AlertType.HR_BANK_CHANGED), notice('g', AlertType.GOODS_RECEIPT_CREATED)],
     });
-    await processor.send(['w', 'p', 'b', 's'], client, { now: NIGHT });
-    expect(sent().map(([, , id]) => id)).toEqual(['b', 's']);
+    await processor.send(['w', 'p', 'b', 'g'], client, { now: NIGHT });
+    expect(sent().map(([, , id]) => id)).toEqual(['b', 'g']);
     const untilSeven = new Date('2026-12-25T07:00:00+05:30').getTime() - NIGHT.getTime();
     expect(queue.add.mock.calls).toEqual(['w', 'p'].map((id) => ['send', { notificationIds: [id], waited: true }, expect.objectContaining({ jobId: `morning-${id}`, delay: untilSeven, attempts: 4 })]));
   });

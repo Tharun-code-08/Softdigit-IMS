@@ -1,5 +1,8 @@
-import { Navigate, Route, useLocation } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { Navigate, Route, useLocation, useParams } from 'react-router-dom';
 import { useMeConfig } from '@/hooks/use-me-config';
+import { hasAnyPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 
 /** An old address of a page that moved; the query string (e.g. ?side=PAYABLE) and the hash come along. */
 export function RedirectKeepingQuery({ to }: { to: string }) {
@@ -38,6 +41,25 @@ export function OldCrmAddress() {
   const { search } = useLocation();
   const leads = useMeConfig()?.modules.crm?.usable === true;
   return <RedirectKeepingQuery to={leads && !new URLSearchParams(search).has('tab') ? '/crm/leads' : '/customer-groups'} />;
+}
+
+/** `/products/<id>`, as notices and the phone app name a product. Here the list of products opens it. */
+export function ProductAddress() {
+  const { id = '' } = useParams();
+  return <Navigate to={`/products?${new URLSearchParams({ record: id }).toString()}`} replace />;
+}
+
+/**
+ * A notice about many low products leads to the low-stock report, which is for everybody who sees reports or stock. Where it
+ * does not open, because the company or its plan is without reports, the products show what is low.
+ */
+export function LowStockAddress({ children }: { children: ReactNode }) {
+  const { search } = useLocation();
+  const user = useAuthStore((s) => s.user);
+  const blockedBy = useMeConfig()?.modules.reports?.blockedBy;
+  const opens = blockedBy !== 'config' && blockedBy !== 'plan' && hasAnyPermission(user, 'report:view', 'stock:read');
+  if (user && !opens && new URLSearchParams(search).get('tab') === 'low-stock') return <Navigate to="/products?filter=low-stock" replace />;
+  return <>{children}</>;
 }
 
 /** The redirect routes for a table of moved pages, to place inside `<Routes>`. */

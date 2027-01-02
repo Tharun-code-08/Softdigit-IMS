@@ -241,6 +241,7 @@ describe('Papers read in the background (e2e)', () => {
     const first = randomUUID();
     ok<Sent>(await send(api, first));
     await ended(api, first);
+    await noticed(ctx);
     const earlier = ok<{ draft: Sent['draft'] }>(await api.get(`/api/v1/assistant/chats/${(await standing(api, first))!.chatId}`)).draft!;
 
     const before = visionCalls;
@@ -252,9 +253,16 @@ describe('Papers read in the background (e2e)', () => {
     const sent = ok<Sent>(await send(api, key));
     expect(await ended(api, key)).toMatchObject({ outcome: 'complete' });
     expect([visionCalls, await readingsPaid(sent.turnId)]).toEqual([before + 1, 1]);
-    const { messages } = ok<{ messages: Array<{ role: string; text: string }> }>(await api.get(`/api/v1/assistant/chats/${sent.chat.id}`));
+    const { messages, draft } = ok<{ messages: Array<{ role: string; text: string }>; draft: Sent['draft'] }>(await api.get(`/api/v1/assistant/chats/${sent.chat.id}`));
     // Put as for the phone app, which sent it.
     expect(messages.filter(({ role }) => role === 'assistant').map(({ text }) => text)).toEqual([`I read your list.\n\nThis replaces draft #${earlier.taskNumber}, which can no longer be approved.`]);
+
+    // The notice in the other chat said that the earlier draft waits. Nobody has read it, and it is not true any more.
+    const told = await until('the notice of the second paper', async () => {
+      const notices = await noticesOf(ctx);
+      return notices.some(({ referenceId }) => referenceId === sent.chat.id) && notices;
+    });
+    expect(told.map(({ message }) => message)).toEqual([`Product list draft #${draft!.taskNumber} waits for your yes. This replaces draft #${earlier.taskNumber}, which can no longer be approved.`]);
   });
 
   it('has one switch for its pushes, which is on until the person turns it off', async () => {

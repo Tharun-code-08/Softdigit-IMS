@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { goodsOnTheWay, lastOrdered, leftToOrder } from './on-the-way';
+import { goodsOnTheWay, lastOrdered, leftToOrder, ON_THE_WAY_DAYS } from './on-the-way';
 
 const quantity = (value: number) => new Prisma.Decimal(value);
 
@@ -44,12 +44,14 @@ describe('goods on the way', () => {
     expect(plain('dal', 's2')).toEqual([0, 0, 0, false]);
   });
 
-  it('counts draft and confirmed orders, and requests that are still open', async () => {
+  it('counts draft and confirmed orders that are not older than 90 days, and requests that are still open', async () => {
     const db = database({});
-    await goodsOnTheWay(db as never, ['s1'], ['rice']);
+    // In India it is the 2nd of January already.
+    await goodsOnTheWay(db as never, ['s1'], ['rice'], new Date('2027-01-01T20:00:00Z'));
     const query = db.$queryRaw.mock.calls[0][0] as Prisma.Sql;
-    expect(query.sql).toContain("poh.status IN ('DRAFT', 'CONFIRMED')");
-    expect(query.values).toEqual(expect.arrayContaining([['s1'], ['rice']]));
+    expect(query.sql).toMatch(/poh\.status IN \('DRAFT', 'CONFIRMED'\) AND poh\.po_date >= \?::date AND/);
+    expect(ON_THE_WAY_DAYS).toBe(90);
+    expect(query.values).toEqual(expect.arrayContaining(['2026-10-04', ['s1'], ['rice']]));
     expect(db.materialRequestItem.findMany.mock.calls[0][0].where).toEqual({ productId: { in: ['rice'] }, request: { status: { in: ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'] }, shopId: { in: ['s1'] } } });
   });
 
@@ -76,6 +78,8 @@ describe('who sold it last', () => {
     expect(last('rice', 's2')?.supplier).toEqual({ id: null, name: 'Kumar' });
     expect(last('dal', 's1')).toBeNull();
     const { sql } = db.$queryRaw.mock.calls[0][0] as Prisma.Sql;
+    // The last price stays the last price, however long ago it was.
+    expect(sql).not.toContain('poh.po_date >=');
     expect(sql).toContain("poh.status = 'CONFIRMED'");
     expect(sql).toContain('poh.one_time_supplier_name IS NULL');
   });

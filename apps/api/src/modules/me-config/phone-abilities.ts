@@ -32,8 +32,8 @@ export const PHONE_ABILITIES: readonly string[] = [
   'edit-drafts',
   // `take` and `cursor` on GET /accounting/reports/general-ledger: pages, newest line first, with the balances of the whole range.
   'ledger-pages',
-  // What is ordered counts: GET /reports/low-stock (with `page`) and /reports/reorder-intelligence say for each product what is on order, on a draft
-  // order and asked for, its reorder quantity and its last supplier, and POST /material-requests/reorder-check leaves out what is on the way.
+  // What is ordered counts: GET /reports/low-stock (with `page`) and /reports/reorder-intelligence say for each product what is on order (of the last
+  // 90 days), on a draft order and asked for, its reorder quantity and its last supplier, and POST /material-requests/reorder-check leaves out what is on the way.
   'order-low-stock',
   // `lifecycle=TO_RECEIVE` on GET /purchase-orders: the confirmed orders with something still to come.
   'orders-to-receive',

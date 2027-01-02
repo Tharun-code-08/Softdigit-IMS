@@ -1,30 +1,35 @@
 import { DelayedError } from 'bullmq';
 import { TenantContext } from '@/common/tenant/tenant-context';
-import { DRAFT_REMINDER_JOB, PAPER_CLEAN_JOB, PAPER_JOB } from '../assistant/paper-reading.service';
+import { DRAFT_REMINDER_JOB, LOOK_AGAIN_MS, PAPER_CLEAN_JOB, PAPER_JOB } from '../assistant/paper-reading.service';
 import { TurnStopService } from '../assistant/turn-stop.service';
 import { WhatsAppPhotoProcessor } from './whatsapp-photos.processor';
 
 function build() {
   const seen: Array<string | null | undefined> = [];
   const inCompany = jest.fn(async () => void seen.push(TenantContext.get()?.companyId));
-  const photos = { companyOf: jest.fn().mockResolvedValue('c-wa'), collect: jest.fn(inCompany), giveUp: jest.fn(inCompany) };
+  const photos = { companyOf: jest.fn().mockResolvedValue('c-wa'), waitsStill: jest.fn().mockResolvedValue(false), collect: jest.fn(inCompany), giveUp: jest.fn(inCompany) };
   const papers = { waitUntil: jest.fn().mockResolvedValue(null), read: jest.fn(inCompany), clean: jest.fn(inCompany), remind: jest.fn(inCompany), giveUp: jest.fn(inCompany) };
   const metrics = { bullJobDuration: { labels: () => ({ observe: jest.fn() }) } };
   const processor = new WhatsAppPhotoProcessor(photos as never, { record: jest.fn().mockResolvedValue(undefined) } as never, metrics as never, papers as never, new TurnStopService());
   return { processor, photos, papers, seen };
 }
 const jobOf = (name: string, over: Record<string, unknown> = {}) =>
-  ({ name, data: { messageId: 'm1', companyId: 'c-app', attempt: 'a1', keys: ['k1'] }, attemptsMade: 0, opts: { attempts: 2 }, moveToDelayed: jest.fn().mockResolvedValue(undefined), ...over }) as never;
+  ({ name, data: { messageId: 'm1', companyId: 'c-app', attempt: 'a1', keys: ['k1'] }, attemptsMade: 0, opts: { attempts: 2 }, moveToDelayed: jest.fn().mockResolvedValue(undefined), updateData: jest.fn().mockResolvedValue(undefined), ...over }) as never;
 
 describe('the jobs of the reading queue', () => {
+  it('run two at a time, as the tills are served by the same process', () => {
+    expect(Reflect.getMetadataKeys(WhatsAppPhotoProcessor).map((key) => Reflect.getMetadata(key, WhatsAppPhotoProcessor))).toContainEqual({ concurrency: 2 });
+  });
+
   it('each go to who knows them, as the company they belong to', async () => {
     const h = build();
     for (const name of ['collect', PAPER_JOB, PAPER_CLEAN_JOB, DRAFT_REMINDER_JOB]) await h.processor.process(jobOf(name));
-    expect(h.photos.collect).toHaveBeenCalledWith('m1');
+    expect(h.photos.collect).toHaveBeenCalledWith('m1', { mayWait: true });
     for (const run of [h.papers.read, h.papers.clean, h.papers.remind]) expect(run).toHaveBeenCalledTimes(1);
     expect(h.seen).toEqual(['c-wa', 'c-app', 'c-app', 'c-app']);
-    // A photo on WhatsApp is never asked whether it has to wait.
+    // A photo on WhatsApp takes the photos sent with it first, and is asked after that whether it has to wait.
     expect(h.papers.waitUntil).toHaveBeenCalledTimes(3);
+    expect(h.photos.waitsStill).not.toHaveBeenCalled();
   });
 
   it('put a paper off without running it, and without using a try', async () => {
@@ -44,6 +49,34 @@ describe('the jobs of the reading queue', () => {
     const job = jobOf(PAPER_JOB);
     await expect(h.processor.process(job, 'token-1')).rejects.toBeInstanceOf(DelayedError);
     expect((job as { moveToDelayed: jest.Mock }).moveToDelayed).toHaveBeenCalledWith(until.getTime(), 'token-1');
+  });
+
+  it('put the photos of WhatsApp off while another question of the person is open, at most for eleven minutes', async () => {
+    const h = build();
+    jest.useFakeTimers({ now: new Date('2027-01-04T06:00:00Z'), doNotFake: ['setImmediate', 'nextTick'] });
+    try {
+      const now = Date.now();
+      const first = jobOf('collect');
+      h.photos.collect.mockResolvedValueOnce(true as never);
+      await expect(h.processor.process(first, 'token-1')).rejects.toBeInstanceOf(DelayedError);
+      const { updateData, moveToDelayed } = first as { updateData: jest.Mock; moveToDelayed: jest.Mock };
+      expect(updateData).toHaveBeenCalledWith(expect.objectContaining({ messageId: 'm1', waitingSince: now }));
+      expect(moveToDelayed).toHaveBeenCalledWith(now + LOOK_AGAIN_MS, 'token-1');
+
+      // Looked at again: it is known before the run begins that it still waits.
+      const since = (minutes: number) => jobOf('collect', { data: { messageId: 'm1', waitingSince: now - minutes * 60_000 } });
+      h.photos.waitsStill.mockResolvedValue(true);
+      await expect(h.processor.process(since(10), 'token-2')).rejects.toBeInstanceOf(DelayedError);
+      expect(h.photos.collect).toHaveBeenCalledTimes(1);
+      // After that it is a try like any other, and waits no more.
+      await expect(h.processor.process(since(11))).resolves.toBeUndefined();
+      expect(h.photos.collect).toHaveBeenLastCalledWith('m1', { mayWait: false });
+      h.photos.waitsStill.mockResolvedValue(false);
+      await expect(h.processor.process(since(1))).resolves.toBeUndefined();
+      expect(h.photos.collect).toHaveBeenLastCalledWith('m1', { mayWait: true });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('read the photos of a message once at a time: given out again while that goes on, the job waits', async () => {

@@ -271,6 +271,14 @@ describe('the job that reads a paper', () => {
     expect(h.pages.remove).toHaveBeenCalled();
   });
 
+  it('says which waiting draft its own took the place of', async () => {
+    const h = build();
+    const replacedDraft = { taskNumber: 420, type: 'reading.po' };
+    h.turns.completeDocument.mockResolvedValue(answer({ draft, replacedDraft }));
+    await h.service.read(jobOf());
+    expect(h.notices.paperRead).toHaveBeenCalledWith(whom, { read: true, draft, replaced: replacedDraft });
+  });
+
   it('reminds of the draft it made two hours later, and not of one that waited before', async () => {
     const h = build();
     h.turns.completeDocument.mockResolvedValue(answer({ draft }));

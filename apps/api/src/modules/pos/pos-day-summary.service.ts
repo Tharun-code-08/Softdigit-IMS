@@ -59,7 +59,8 @@ export class PosDaySummaryService {
     const shifts = await this.shifts.list(user, { shopId, date: iso });
     const closing = await this.prisma.storeClosingSession.findUnique({
       where: { shopId_closingDate: { shopId, closingDate: date } },
-      select: { id: true, status: true, openingCash: true, cashRefunds: true, expectedCash: true, actualCash: true, variance: true, varianceReason: true },
+      // With everything the expected cash is made of, as it was counted.
+      select: { id: true, status: true, openingCash: true, cashSales: true, cashRefunds: true, cashExpenses: true, expectedCash: true, actualCash: true, variance: true, varianceReason: true },
     });
 
     const sold = roundMoney(asMoney(invoices._sum.totalValue ?? 0));

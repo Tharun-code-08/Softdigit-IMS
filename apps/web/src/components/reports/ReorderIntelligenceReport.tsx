@@ -131,7 +131,7 @@ export default function ReorderIntelligenceReport({ shopId, dateFrom, dateTo }: 
                     <TableHead>Product</TableHead>
                     <TableHead>Category</TableHead>
                     <TableHead className="text-right">Current stock</TableHead>
-                    <TableHead className="text-right">On the way</TableHead>
+                    <TableHead className="text-right" title="Still to come on purchase orders of the last 90 days">On the way</TableHead>
                     <TableHead className="text-right">Daily sales</TableHead>
                     <TableHead className="text-right">Days left</TableHead>
                     <TableHead className="text-right">Order qty</TableHead>

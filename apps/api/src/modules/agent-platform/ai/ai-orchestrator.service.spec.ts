@@ -826,6 +826,17 @@ describe('AiOrchestratorService: cost and the monthly allowance', () => {
     await expect(h.service.respond(link, conversation, 'low stock?')).resolves.toBe(REPLIES.turnInProgress);
   });
 
+  it('marks a WhatsApp photo that came while another question is open, so that it can wait', async () => {
+    const h = buildHarness();
+    (h.service as unknown as { readingTurn: unknown }).readingTurn = { available: () => true, read: jest.fn() };
+    const send = () => h.service.respondToPhotos(link, conversation, { attachments: [], caption: '', turnId: 'photo-1' });
+    h.allowance.reserve.mockResolvedValueOnce({ allowed: false, reason: 'turn_in_progress', view: { percentUsed: 10, state: 'ok', resetsAt: '2027-01-31T18:30:00.000Z' } });
+    await expect(send()).resolves.toMatchObject({ busy: true, failed: false, action: { kind: 'none' } });
+    // With nothing left of the allowance, waiting does not help.
+    h.allowance.reserve.mockResolvedValueOnce({ allowed: false, reason: 'quota_reached', view: { percentUsed: 100, state: 'reached', resetsAt: '2027-01-31T18:30:00.000Z' } });
+    await expect(send()).resolves.not.toHaveProperty('busy');
+  });
+
   it('uses the turn id it is given, so every call of a saved question shares it', async () => {
     const h = buildHarness();
     await h.service.respondInApp(requestUser, [], 'low stock?', 'conv-app-1', [], { turnId: 'turn-42' });

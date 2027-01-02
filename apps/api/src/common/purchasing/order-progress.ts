@@ -142,6 +142,24 @@ export async function ordersInState(db: Pick<Prisma.TransactionClient, '$queryRa
   return rows.map((row) => row.id);
 }
 
+/**
+ * What the goods still to come on the orders that `orders` picks are worth, each line at its own price. What is left on a
+ * line is the sum of `stillToComeByLine`: what came of a product fills its lines one after the other, the first line first.
+ */
+export async function valueToCome(db: Pick<Prisma.TransactionClient, '$queryRaw'>, orders: Prisma.Sql): Promise<number> {
+  const rows = await db.$queryRaw<Array<{ value: string | null }>>(Prisma.sql`
+    SELECT ROUND(SUM(line_value * LEAST(GREATEST(ordered_so_far - kept, 0), order_qty) / order_qty), 2)::text AS value
+    FROM (
+      SELECT poi.line_value, poi.order_qty, progress.kept,
+             SUM(poi.order_qty) OVER (PARTITION BY poi.po_header_id, poi.product_id ORDER BY poi.created_at, poi.id) AS ordered_so_far
+      FROM (${orderProgressSql(orders)}) progress
+      JOIN purchase_order_items poi ON poi.po_header_id = progress.po_id AND poi.product_id = progress.product_id
+    ) lines
+    WHERE order_qty > 0
+  `);
+  return Number(rows[0]?.value ?? 0);
+}
+
 /** How many orders of these shops wait for goods: as many as `ordersInState` finds for TO_RECEIVE. */
 export async function countOrdersToReceive(db: Pick<Prisma.TransactionClient, '$queryRaw'>, shopIds: readonly string[]): Promise<number> {
   const rows = await db.$queryRaw<Array<{ pending: number | null }>>(Prisma.sql`

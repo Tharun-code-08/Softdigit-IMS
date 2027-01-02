@@ -55,7 +55,7 @@ function harness(env: Record<string, string> = {}) {
   const queue = { add: jest.fn().mockResolvedValue(undefined) };
   const adapter = { markRead: jest.fn().mockResolvedValue(undefined), downloadMedia: jest.fn().mockResolvedValue({ buffer: jpeg, mimeType: 'image/jpeg' }) };
   const okReply: PhotoReply = { body: 'Draft', action: { kind: 'draft', taskNumber: 8, blocked: false }, readings: [{ number: 41, rendering: '[Photo reading #41] ...' }], failed: false };
-  const orchestrator = { respondToPhotos: jest.fn().mockResolvedValue(okReply) };
+  const orchestrator = { respondToPhotos: jest.fn().mockResolvedValue(okReply), busy: jest.fn().mockResolvedValue(false) };
   const reading = { maxPhotos: () => 4 };
   const outbox = { queueReply: jest.fn().mockResolvedValue(undefined), queueText: jest.fn().mockResolvedValue(undefined) };
   const links = { touchLastSeen: jest.fn().mockResolvedValue(undefined) };
@@ -189,6 +189,17 @@ describe('WhatsAppPhotoService.collect', () => {
     expect(h.rows.every((r) => r.status === 'READ')).toBe(true);
   });
 
+  it('still says what was left out when the photos had to wait first', async () => {
+    const h = harness();
+    const rows = [];
+    for (let i = 1; i <= 6; i += 1) rows.push(await h.arrive(i));
+    h.orchestrator.busy.mockResolvedValueOnce(true);
+    expect(await h.service.collect(rows[5]!.id, { mayWait: true })).toBe(true);
+    await h.service.collect(rows[5]!.id, { mayWait: true });
+    expect(h.orchestrator.respondToPhotos.mock.calls[0]![2].attachments).toHaveLength(4);
+    expect(h.outbox.queueReply.mock.calls[0]![1].body).toContain('I read the first 4 photos. 2 more were left out');
+  });
+
   it('tells the person plainly when a file cannot be downloaded, and does not read anything', async () => {
     const h = harness();
     const a = await h.arrive(1);
@@ -234,6 +245,48 @@ describe('WhatsAppPhotoService.collect', () => {
     }
     expect(h.orchestrator.respondToPhotos).not.toHaveBeenCalled();
     expect(h.rows[0]!.status).toBe('FAILED');
+  });
+});
+
+describe('photos that arrive while another question of the person is open', () => {
+  it('are taken together and wait, with nothing downloaded and nothing said, and are read after it', async () => {
+    const h = harness();
+    await h.arrive(1, { caption: 'for Ravi' });
+    const last = await h.arrive(2);
+    h.orchestrator.busy.mockResolvedValue(true);
+    expect(await h.service.collect(last.id, { mayWait: true })).toBe(true);
+    // Its own turn does not count: a server that stopped in the middle left it open.
+    expect(h.orchestrator.busy).toHaveBeenCalledWith('u1', turnIdFor(last.id));
+    expect(h.rows.map(({ status, turnId }) => [status, turnId])).toEqual(Array(2).fill(['QUEUED', turnIdFor(last.id)]));
+    for (const call of [h.adapter.downloadMedia, h.orchestrator.respondToPhotos, h.outbox.queueReply, h.outbox.queueText]) expect(call).not.toHaveBeenCalled();
+    expect(await h.service.waitsStill(last.id)).toBe(true);
+
+    // A photo sent meanwhile is a note of its own.
+    const later = await h.arrive(3);
+    h.orchestrator.busy.mockResolvedValue(false);
+    expect(await h.service.waitsStill(last.id)).toBe(false);
+    expect(await h.service.collect(last.id, { mayWait: true })).toBe(false);
+    expect(h.orchestrator.respondToPhotos.mock.calls[0]![2]).toMatchObject({ caption: 'for Ravi', turnId: turnIdFor(last.id) });
+    expect(h.orchestrator.respondToPhotos.mock.calls[0]![2].attachments).toHaveLength(2);
+    expect(later.status).toBe('RECEIVED');
+  });
+
+  it('wait also when that question got in first, and after the long wait count as a try that failed', async () => {
+    const h = harness();
+    const photo = await h.arrive(1);
+    h.orchestrator.respondToPhotos.mockResolvedValue({ body: 'Your previous question is still being answered.', action: { kind: 'none' }, readings: [], failed: false, busy: true });
+    expect(await h.service.collect(photo.id, { mayWait: true })).toBe(true);
+    await expect(h.service.collect(photo.id)).rejects.toThrow('another question of the person is still open');
+    expect(h.outbox.queueReply).not.toHaveBeenCalled();
+    expect(h.rows[0]!.status).toBe('QUEUED');
+    await h.service.giveUp(photo.id);
+    expect(h.outbox.queueText.mock.calls[0]![1]).toContain('Please send it again');
+  });
+
+  it('are not waited for when their message is gone', async () => {
+    const h = harness();
+    expect(await h.service.waitsStill('gone')).toBe(false);
+    expect(h.orchestrator.busy).not.toHaveBeenCalled();
   });
 });
 

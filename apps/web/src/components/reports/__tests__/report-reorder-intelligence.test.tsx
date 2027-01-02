@@ -75,6 +75,7 @@ describe('Reorder intelligence report', () => {
     );
     page();
     const column = screen.getAllByRole('columnheader').findIndex((header) => header.textContent === 'On the way');
+    expect(screen.getAllByRole('columnheader')[column]).toHaveAttribute('title', 'Still to come on purchase orders of the last 90 days');
     const onTheWay = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell')[column];
     expect(onTheWay(/SUGAR-1/)).toHaveTextContent('1,200');
     expect(within(onTheWay(/SUGAR-1/)).getByText('200 on a draft order')).toBeInTheDocument();
