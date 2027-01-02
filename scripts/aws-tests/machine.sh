@@ -231,9 +231,11 @@ ENV
 pids=()
 if [ "${REAL_AI:-}" = examples ]; then
   n=0
-  for which in '--channel web' '--channel whatsapp' '--channel web --set language' '--channel whatsapp --set language'; do
+  # WhatsApp has the most questions, and Tamil and Hindi the fewest: of each dollar, so much.
+  for which in '0.7 --channel web' '1 --channel whatsapp' '0.3 --channel web --set language' '0.3 --channel whatsapp --set language'; do
     n=$((n + 1))
-    job "examples-$n" "$CODE" /jobs/examples.env "npm run ai:eval:chat --workspace=api -- $which --show --most ${REAL_AI_LIMIT:-1} --report $OUT/e2e/real-ai-examples-$n.jsonl" &
+    most=$(awk "BEGIN { print ${REAL_AI_LIMIT:-1} * ${which%% *} }")
+    job "examples-$n" "$CODE" /jobs/examples.env "npm run ai:eval:chat --workspace=api -- ${which#* } --show --most $most --report $OUT/e2e/real-ai-examples-$n.jsonl" &
     pids+=($!)
   done
 fi

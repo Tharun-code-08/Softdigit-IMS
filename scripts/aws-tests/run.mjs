@@ -41,7 +41,7 @@ const realAi = examples ? 'examples' : args.has('--real-ai') ? 'all' : option('r
 const aiPerFile = Number(option('ai-per-file')) || (realAi === 'all' || examples ? MOST_FOR_AI / 5 : 0.3);
 if (!(aiPerFile > 0 && aiPerFile <= MOST_FOR_AI / 5)) throw new Error(`--ai-per-file is more than 0 and at most ${MOST_FOR_AI / 5}.`);
 const voiceTrial = args.has('--voice-trial');
-const mostForAi = voiceTrial ? MOST_FOR_VOICE : realAi ? aiPerFile * (examples ? 4 : 5) : 0;
+const mostForAi = voiceTrial ? MOST_FOR_VOICE : realAi ? aiPerFile * (examples ? 2.3 : 5) : 0;
 const only = examples ? 'examples' : option('only') || (realAi ? 'e2e' : '');
 const specs = option('specs') || (realAi && !examples ? 'whatsapp-ai' : '');
 const toBuild = option('build');
