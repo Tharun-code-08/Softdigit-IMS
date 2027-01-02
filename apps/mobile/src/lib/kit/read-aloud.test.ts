@@ -12,7 +12,6 @@ const ROLES: Record<string, number> = {
   'app/barcode-print': 1,
   'components/assistant/PhotoSheet': 1,
   'components/ErrorBoundary': 1,
-  'components/SignOutSheet': 1,
 };
 /** A field or a switch without `label` or `accessibilityLabel`. */
 const NAMES: Record<string, number> = {
