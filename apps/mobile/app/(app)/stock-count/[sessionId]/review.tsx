@@ -44,7 +44,7 @@ const idOf = ({ id }: StocktakeItem) => id;
 const DRAWN_SCREENS = 7;
 /** What there is to say once nothing more is to be done. */
 const OVER: Record<string, string> = {
-  APPROVED: 'Approved. Someone with stock permissions needs to post the adjustments.',
+  APPROVED: 'Approved. Somebody whose role may change stock has to post the differences.',
   POSTED: 'Posted. Stock was adjusted by the differences. A mistake is corrected with a new count.',
   CANCELLED: 'Cancelled. Nothing was changed.',
 };
@@ -145,7 +145,7 @@ export default function StockCountReviewScreen() {
   function words(now: Stocktake): string | null {
     if (isReadOnly && !(now.status in OVER)) return READ_ONLY_MESSAGE;
     if (isNotStarted(now.status)) return 'This count has not been started yet.';
-    if (isOpen) return main ? 'The system quantity stays hidden until you submit, so the count is what is really on the shelf.' : isApprover ? 'You approve this count. The person counting submits it.' : 'Counting and submitting need stock permissions.';
+    if (isOpen) return main ? 'The system quantity stays hidden until you submit, so the count is what is really on the shelf.' : isApprover ? 'You approve this count. The person counting submits it.' : 'Your role can’t count stock.';
     if (isDeciding) return differingLines(now.items).length > 0 ? 'Give a reason for each difference, then approve. Approving posts the adjustments and can’t be undone.' : 'Nothing differs. Approving posts the count.';
     if (isWaiting(now.status)) return 'Waiting for the approver. Stock is not changed until the count is approved.';
     return main ? null : (OVER[now.status] ?? null);
@@ -262,7 +262,7 @@ function ReviewHead({ count, entry, showsDifferences, children }: { count: Stock
       <Statuses
         statuses={[
           documentStatus('stock-count', count.status),
-          { label: `${counted}/${total} counted`, tone: uncounted > 0 ? 'warning' : 'success' },
+          { label: `${counted} of ${total} counted`, tone: uncounted > 0 ? 'warning' : 'success' },
           ...(showsDifferences ? [
             { label: `Matched ${matched}`, tone: 'success' as const },
             { label: `Short ${short}`, tone: short > 0 ? 'danger' as const : 'default' as const },

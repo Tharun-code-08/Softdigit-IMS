@@ -249,7 +249,7 @@ export function CountWithSave({ id }: { id: string }) {
     return (
       <PermissionGate permission={['shop:read', 'stock:read']}>
         <Screen style={styles.notice}>
-          <Words>{!isOpen ? 'This count has been submitted, so it can no longer be changed here.' : isApprover ? 'You approve this count, so you cannot count it.' : isReadOnly ? 'Your plan has ended, so counting is off.' : 'Counting needs stock permissions.'}</Words>
+          <Words>{!isOpen ? 'This count has been submitted, so it can no longer be changed here.' : isApprover ? 'You approve this count, so you cannot count it.' : isReadOnly ? 'Your plan has ended, so counting is off.' : 'Your role can’t count stock.'}</Words>
           <Button label="Open review" onPress={() => router.replace(`/stock-count/${id}/review` as Href)} />
         </Screen>
       </PermissionGate>
@@ -327,7 +327,7 @@ function CountHead({ count, isRecount, clashes, isStarting, onLeaveOut, broughtB
     <View style={styles.head}>
       {broughtBack ? <BroughtBack {...broughtBack} /> : null}
       <Words tone="strong">{`${count.sessionNumber} · ${countTitle(count)}`}</Words>
-      <Statuses statuses={[{ label: isRecount ? `${toRecount} to recount` : `${counted}/${total} counted`, tone: left === 0 ? 'success' : 'warning' }]} />
+      <Statuses statuses={[{ label: isRecount ? `${toRecount} to recount` : `${counted} of ${total} counted`, tone: left === 0 ? 'success' : 'warning' }]} />
       <Muted>Count what is on the shelf: the system quantity stays hidden.</Muted>
       {isRecount ? (
         <Section title="Recount required" warning>

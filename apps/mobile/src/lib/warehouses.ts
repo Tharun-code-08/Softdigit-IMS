@@ -1,5 +1,6 @@
 /** The warehouses, and what stands in one. Pure rules, tested in warehouses.test.ts. */
 import type { Status } from '@/lib/kit/status';
+import { STOCK } from '@/lib/product-stock';
 
 /**
  * `listed`: every shop of the company, also those that are switched off. `allowed`: the open ones that the person may act in. Who may act
@@ -15,6 +16,8 @@ export const shopStatus = (isActive: boolean): Status => (isActive ? { label: 'A
 type Kept = { productCode: string; description: string; currentStock: number; minStockLevel: number };
 /** At or under its low-stock level. Without one a product is never low. */
 export const isLow = ({ currentStock, minStockLevel }: Pick<Kept, 'currentStock' | 'minStockLevel'>): boolean => minStockLevel > 0 && currentStock <= minStockLevel;
+/** The word for a row that needs somebody to look at it, as the chips have it. Nothing for what there is enough of. */
+export const levelOf = (row: Pick<Kept, 'currentStock' | 'minStockLevel'>): Status[] => (row.currentStock <= 0 ? [STOCK.out] : isLow(row) ? [STOCK.low] : []);
 /** "120 products · 3 low on stock" */
 export function stockText(rows: readonly Kept[]): string {
   const low = rows.filter(isLow).length;

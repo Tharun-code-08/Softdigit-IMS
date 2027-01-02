@@ -135,7 +135,7 @@ export default function NewStockCountScreen() {
             <Muted>Nobody else can approve a count in this shop yet. Give a colleague permission to change stock first, on the website.</Muted>
           </MarkedGroup>
         ) : people.length > MOST_SHOWN ? (
-          <SelectField label="Approver" required placeholder="Choose approver" {...form.field('approverId')} options={choices.map(({ id, name, role }) => ({ value: id, label: name, description: role }))} />
+          <SelectField label="Approver" required placeholder="Choose who approves" {...form.field('approverId')} options={choices.map(({ id, name, role }) => ({ value: id, label: name, description: role }))} />
         ) : (
           <ChoiceField {...form.field('approverId')} choices={choices.map(({ id, name, role }) => ({ value: id, title: name, body: role }))} />
         )}

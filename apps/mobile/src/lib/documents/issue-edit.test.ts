@@ -57,8 +57,8 @@ describe('what is wrong with a change', () => {
     // A usage that was made without a reason, and serial numbers that are missing: neither was asked for where it was made.
     const made = edit([phone({ serialNumbers: [] })], { issueReason: 'Usage' });
     expect(issueEditProblems('s1', made, { remarks: 'x' }, TODAY)).toEqual({});
-    expect(issueEditProblems('s1', made, { lines: made.lines, otherReason: '' }, TODAY)).toEqual({ otherReason: 'Enter the usage reason for this issue', 'lines.0.serialNumbers': 'PHONE — Phone: scan 2 serials (0 so far).' });
-    expect(issueEditProblems('s1', { ...made, lines: [] }, { lines: [] }, TODAY)).toEqual({ lines: 'Add at least one line with an issue quantity greater than zero' });
+    expect(issueEditProblems('s1', made, { lines: made.lines, otherReason: '' }, TODAY)).toEqual({ otherReason: 'Say what the goods are used for', 'lines.0.serialNumbers': 'PHONE — Phone: scan 2 serials (0 so far).' });
+    expect(issueEditProblems('s1', { ...made, lines: [] }, { lines: [] }, TODAY)).toEqual({ lines: 'Add a product, and enter how many go out' });
     expect(issueEditProblems('s1', { ...made, giDate: '2027-01-03' }, { giDate: '2027-01-03' }, TODAY)).toEqual({ giDate: 'Issue date cannot be in the future' });
   });
 });

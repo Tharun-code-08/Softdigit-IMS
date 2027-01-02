@@ -36,24 +36,9 @@ const UNSAID: Record<string, readonly string[]> = {
 const STATES = 'src/lib/kit/state-names.ts';
 
 /** Texts with a word that has another one in this app, such as "plant" for a shop. */
-const WORDS: Record<string, number> = {
-  'app/purchase-orders': 1,
-  'app/supplier-returns': 2,
-  'app/warehouses': 5,
-  'lib/documents/purchase-order-edit': 1,
-  'lib/po-form': 3,
-  'lib/product-photo': 2,
-  'lib/stock-count': 1,
-  'lib/warehouse-queue': 2,
-};
+const WORDS: Record<string, number> = {};
 /** Labels such as "Gross Amount", for "Gross amount". */
-const CAPITALS: Record<string, number> = {
-  'app/purchase-orders': 6,
-  'app/supplier-returns': 6,
-  'lib/documents/purchase-order-edit': 4,
-  'lib/po-form': 2,
-  'lib/supplier-return': 1,
-};
+const CAPITALS: Record<string, number> = {};
 
 const files = appFiles().filter((file) => !OTHERS_WORDS.test(file));
 const said = (source: string, file: string) => saidIn(source, [...NAMES, ...(UNSAID[file] ?? [])]);

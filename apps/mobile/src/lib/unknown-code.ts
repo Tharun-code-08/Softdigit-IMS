@@ -26,7 +26,7 @@ const takesStock = (where: ScannedOn): boolean => where === 'transfer' || where 
 export function unknownCodeOffer({ policy, where, canWrite, isReadOnly }: { policy: UnknownBarcodePolicy; where: ScannedOn; canWrite: boolean; isReadOnly: boolean }): UnknownCodeOffer {
   const closed = { title: 'Barcode not found', canSolve: false, canAdd: false, startsNew: false };
   if (policy === 'REJECT') {
-    return { ...closed, title: 'Barcode not allowed', text: 'This barcode is not registered. Registration of unknown barcodes is disabled by company policy.', canReport: false };
+    return { ...closed, title: 'Barcode not allowed', text: 'No product has this barcode, and your company does not allow new ones here.', canReport: false };
   }
   if (isReadOnly) return { ...closed, text: READ_ONLY_MESSAGE, canReport: false };
   if (!canWrite) return { ...closed, text: 'No product has this barcode. Ask somebody who can add products.', canReport: true };

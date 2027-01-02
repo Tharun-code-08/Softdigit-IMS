@@ -13,6 +13,7 @@ import { Section, Statuses, Words } from '@/components/kit/Parts';
 import { RecordTop } from '@/components/kit/RecordTop';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { PermissionGate } from '@/components/PermissionGate';
+import { ProblemText } from '@/components/ProblemText';
 import { ScannedLine } from '@/components/ScannedLine';
 import { SearchBar } from '@/components/SearchBar';
 import { showToast } from '@/components/Toast';
@@ -351,7 +352,7 @@ function CountPage({ id }: { id: string }) {
         <Screen>
           <ScrollView contentContainerStyle={styles.notice}>
             <CountNotes entry={entry} />
-            <Words>{!isOpen ? 'This count has been submitted, so it can no longer be changed here.' : isApprover ? 'You approve this count, so you cannot count it.' : isReadOnly ? 'Your plan has ended, so counting is off.' : 'Counting needs stock permissions.'}</Words>
+            <Words>{!isOpen ? 'This count has been submitted, so it can no longer be changed here.' : isApprover ? 'You approve this count, so you cannot count it.' : isReadOnly ? 'Your plan has ended, so counting is off.' : 'Your role can’t count stock.'}</Words>
             <Button label="Open review" onPress={() => router.replace(`/stock-count/${id}/review` as Href)} />
           </ScrollView>
         </Screen>
@@ -398,7 +399,7 @@ function CountPage({ id }: { id: string }) {
           <View style={styles.tools}>
             <SearchBar initial={search} placeholder="Find a product in this count…" onSearch={(text) => setSearch(text.trim())} style={styles.search} />
             {isBusy ? null : scan.button}
-            {scan.problem ? <Words>{scan.problem}</Words> : null}
+            {scan.problem ? <ProblemText>{scan.problem}</ProblemText> : null}
           </View>
           <FilterChips options={chips} value={part.value} onChange={(value) => setPart(({ turn }) => ({ value: value as Part, turn: turn + 1 }))} />
         </ListPage>

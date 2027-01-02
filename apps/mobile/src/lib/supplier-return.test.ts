@@ -14,7 +14,7 @@ describe('supplier return lines', () => {
   });
 
   it('ignores a line that is not picked, whatever was typed in it', () => {
-    expect(wrong({ enabled: false, quantity: 'three' })).toEqual({ lines: 'Select at least one goods receipt line' });
+    expect(wrong({ enabled: false, quantity: 'three' })).toEqual({ lines: 'Tick what goes back' });
   });
 
   it('marks each line with its own mistake', () => {
@@ -38,15 +38,15 @@ describe('supplier return lines', () => {
     expect([isEmptyReturn(form({ lines: [first] })), isEmptyReturn(form()), isEmptyReturn(form({ lines: [], remarks: 'broken' }))]).toEqual([true, false, false]);
   });
 
-  it('uses the web’s reason names', () => {
-    expect(REASONS.map((r) => r.label)).toEqual(['Damaged', 'Wrong Item', 'Expired', 'Excess']);
+  it('names the reasons of the web', () => {
+    expect(REASONS.map((r) => r.label)).toEqual(['Damaged', 'Wrong item', 'Expired', 'Excess']);
   });
 });
 
 describe('the rest of the return form', () => {
   it('needs a posted goods receipt, a date that is not in the future, and a valid CC email', () => {
-    expect(returnProblems(emptyReturn('', '2026-12-19'), now)).toEqual({ grId: 'Select a posted goods receipt', returnDate: 'Return date cannot be in the future' });
-    expect(returnProblems(form({ internalCcEmail: 'buyer@' }), now).internalCcEmail).toMatch(/CC email/);
+    expect(returnProblems(emptyReturn('', '2026-12-19'), now)).toEqual({ grId: 'Choose a goods receipt', returnDate: 'Return date cannot be in the future' });
+    expect(returnProblems(form({ internalCcEmail: 'buyer@' }), now).internalCcEmail).toMatch(/for the copy/);
     expect(returnProblems(form({ internalCcEmail: 'buyer@company.com' }), now)).toEqual({});
   });
 

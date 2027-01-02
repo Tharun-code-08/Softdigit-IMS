@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { atLevel, foundIn, isLow, stockText, warehousesOf } from './warehouses';
+import { atLevel, foundIn, isLow, levelOf, stockText, warehousesOf } from './warehouses';
 
 const [main, town, old] = [{ id: 'main', isActive: true }, { id: 'town', isActive: true }, { id: 'old', isActive: false }];
 
@@ -26,6 +26,10 @@ describe('the stock of a warehouse', () => {
   it('is narrowed to what is low, counted as above, or to what is gone', () => {
     const codes = (level?: 'low' | 'out') => atLevel(rows, level).map(({ productCode }) => productCode);
     expect([codes(), codes('low'), codes('out')]).toEqual([['RICE1', 'DAL2', 'SALT'], ['RICE1'], ['SALT']]);
+  });
+
+  it('says in words what is low or gone', () => {
+    expect(rows.map((one) => levelOf(one).map(({ label }) => label))).toEqual([['Low stock'], [], ['Out of stock']]);
   });
 
   it('is searched by the code or the name', () => {

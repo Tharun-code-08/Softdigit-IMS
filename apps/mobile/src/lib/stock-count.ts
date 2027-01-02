@@ -99,7 +99,7 @@ export const REASONS = [
   { value: 'DAMAGE', label: 'Damage' },
   { value: 'EXPIRED', label: 'Expired' },
   { value: 'THEFT_OR_LOSS', label: 'Theft or loss' },
-  { value: 'ENTRY_ERROR', label: 'Entry error' },
+  { value: 'ENTRY_ERROR', label: 'Wrong entry' },
   { value: 'UNRECORDED_RECEIPT', label: 'Unrecorded receipt' },
   { value: 'OTHER', label: 'Other' },
 ] as const;

@@ -3,11 +3,12 @@ import { Keyboard, Pressable, StyleSheet, Text, View, type TextInputInstance } f
 import { Ionicons } from '@expo/vector-icons';
 import { Button, Input } from '@/components/ui';
 import { parseQuantity } from '@/lib/quantity';
+import { RECEIPT_LINE_WORDS } from '@/lib/receipt-words';
 import { addQuantity } from '@/lib/scan-add';
 import { colors, radius, spacing, typography } from '@/theme';
 
 /** The line that was scanned last, over the camera: of many equal pieces one is scanned, and the number typed. */
-export function ScannedLine({ label, count, quantity, rest, note, fieldLabel = `Received quantity of ${label}`, onChange, onAllCame, onTyping }: {
+export function ScannedLine({ label, count, quantity, rest, note, fieldLabel = RECEIPT_LINE_WORDS.quantityOf(label), onChange, onAllCame, onTyping }: {
   label: string;
   /** "12 of 24 BAG" */
   count: string;
@@ -44,7 +45,7 @@ export function ScannedLine({ label, count, quantity, rest, note, fieldLabel = `
       <Text style={styles.label}>{label}</Text>
       <Text style={styles.count} accessibilityLiveRegion="polite">{count}</Text>
       <View style={styles.row}>
-        <Step icon="remove" name={`One less of ${label}`} isOff={now <= 0} onPress={() => step(-1)} />
+        <Step icon="remove" name={RECEIPT_LINE_WORDS.oneLess(label)} isOff={now <= 0} onPress={() => step(-1)} />
         <View style={styles.field}>
           <Input
             ref={field}
@@ -58,10 +59,10 @@ export function ScannedLine({ label, count, quantity, rest, note, fieldLabel = `
             accessibilityLabel={fieldLabel}
           />
         </View>
-        <Step icon="add" name={`One more of ${label}`} isOff={rest !== undefined && rest < 1} onPress={() => step(1)} />
-        {onAllCame ? <Button label="All came" variant="secondary" fullWidth={false} disabled={rest !== undefined && rest <= 0} onPress={onAllCame} accessibilityLabel={`All of ${label} came`} /> : null}
+        <Step icon="add" name={RECEIPT_LINE_WORDS.oneMore(label)} isOff={rest !== undefined && rest < 1} onPress={() => step(1)} />
+        {onAllCame ? <Button label={RECEIPT_LINE_WORDS.allCame} variant="secondary" fullWidth={false} disabled={rest !== undefined && rest <= 0} onPress={onAllCame} accessibilityLabel={RECEIPT_LINE_WORDS.allCameOf(label)} /> : null}
       </View>
-      {note ? <Text style={styles.note}>{note}</Text> : null}
+      {note ? <Text style={styles.note} accessibilityLiveRegion="polite">{note}</Text> : null}
     </View>
   );
 }

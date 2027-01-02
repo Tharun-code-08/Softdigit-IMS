@@ -14,6 +14,7 @@ import type { FieldErrors } from '@/lib/errors';
 import { formatDate, formatMoney } from '@/lib/format';
 import { companyToday } from '@/lib/kit/clock';
 import { boxWords, lineValue, neededBy, type ReceiptLine } from '@/lib/receipt-form';
+import { RECEIPT_ITEMS_WORDS, RECEIPT_LINE_WORDS } from '@/lib/receipt-words';
 
 /**
  * One line of a goods receipt: how much came, at which rate, and where it is put. Against an order it is counted up from nothing, so the number stands by itself
@@ -47,17 +48,17 @@ export function ReceiptLineCard({ line, entered, waiting = 0, isForOrder, shopId
 }) {
   const { label, uom, quantity, purchaseRate, expiry, expiryDate, batchNumber, storageLocationId, remainingQty, serialised, serials = [] } = line;
   const spot = useMarkedSpot(isLooked);
-  const waits = waiting > 0 ? `${waiting} more wait${waiting === 1 ? 's' : ''} on this phone.` : '';
-  const count = remainingQty === undefined ? null : isForOrder ? [`${entered} of ${remainingQty} ${uom}`, waits].filter(Boolean).join('. ') : `Still to come on the order: ${remainingQty}`;
+  const waits = waiting > 0 ? RECEIPT_LINE_WORDS.waiting(waiting) : '';
+  const count = remainingQty === undefined ? null : isForOrder ? [RECEIPT_LINE_WORDS.countOf(entered, remainingQty, uom), waits].filter(Boolean).join('. ') : RECEIPT_LINE_WORDS.stillToCome(remainingQty);
   const boxes = boxWords(line);
 
-  const number = <TextField label={uom ? `Received quantity (${uom})` : 'Received quantity'} keyboardType="decimal-pad" value={quantity} onChange={(text) => onChange({ quantity: text })} error={errors.quantity} disabled={disabled} accessibilityLabel={`Received quantity of ${label}`} />;
-  const rate = <TextField label="Purchase rate" keyboardType="decimal-pad" value={purchaseRate} onChange={(text) => onChange({ purchaseRate: text })} error={errors.purchaseRate} disabled={disabled} accessibilityLabel={`Purchase rate of ${label}`} />;
+  const number = <TextField label={RECEIPT_LINE_WORDS.quantity(uom)} keyboardType="decimal-pad" value={quantity} onChange={(text) => onChange({ quantity: text })} error={errors.quantity} disabled={disabled} accessibilityLabel={RECEIPT_LINE_WORDS.quantityOf(label)} />;
+  const rate = <TextField label={RECEIPT_LINE_WORDS.rate} keyboardType="decimal-pad" value={purchaseRate} onChange={(text) => onChange({ purchaseRate: text })} error={errors.purchaseRate} disabled={disabled} accessibilityLabel={RECEIPT_LINE_WORDS.rateOf(label)} />;
   const rest = (
     <>
       {expiry === 'NONE' ? null : (
         <DayField
-          label={expiry === 'MANDATORY' ? 'Expiry date (needed to post)' : 'Expiry date (optional)'}
+          label={expiry === 'MANDATORY' ? RECEIPT_LINE_WORDS.expiryNeeded : RECEIPT_LINE_WORDS.expiry}
           value={expiryDate}
           onChange={(day) => onChange({ expiryDate: day })}
           min={companyToday()}
@@ -66,11 +67,11 @@ export function ReceiptLineCard({ line, entered, waiting = 0, isForOrder, shopId
           disabled={disabled}
         />
       )}
-      <TextField label="Batch number" placeholder="Optional" autoCapitalize="characters" value={batchNumber} onChange={(text) => onChange({ batchNumber: text })} error={errors.batchNumber} disabled={disabled} accessibilityLabel={`Batch number of ${label}`} />
+      <TextField label={RECEIPT_LINE_WORDS.batch} placeholder={RECEIPT_LINE_WORDS.optional} autoCapitalize="characters" value={batchNumber} onChange={(text) => onChange({ batchNumber: text })} error={errors.batchNumber} disabled={disabled} accessibilityLabel={RECEIPT_LINE_WORDS.batchOf(label)} />
       <SelectField
-        label="Storage area"
+        label={RECEIPT_LINE_WORDS.area}
         required
-        placeholder="Choose the storage area"
+        placeholder={RECEIPT_LINE_WORDS.chooseArea}
         value={storageLocationId || (places[0]?.id ?? '')}
         options={places.map(({ id, name, code }) => ({ value: id, label: name || code }))}
         onChange={(id) => onChange({ storageLocationId: id })}
@@ -83,9 +84,9 @@ export function ReceiptLineCard({ line, entered, waiting = 0, isForOrder, shopId
           <SerialLineButton label={label} quantity={quantity} mode="in" productId={line.productId} shopId={shopId || undefined} value={serials} onChange={(numbers) => onChange({ serials: numbers })} disabled={disabled} />
         </MarkedGroup>
       ) : null}
-      {boxes ? <DetailField label="Received as" value={boxes} /> : null}
-      <DetailField label="Total value" value={formatMoney(lineValue(line))} />
-      {disabled ? null : <Button label="Add another batch of this" variant="ghost" size="sm" onPress={onSplit} />}
+      {boxes ? <DetailField label={RECEIPT_LINE_WORDS.receivedAs} value={boxes} /> : null}
+      <DetailField label={RECEIPT_LINE_WORDS.total} value={formatMoney(lineValue(line))} />
+      {disabled ? null : <Button label={RECEIPT_LINE_WORDS.split} variant="ghost" size="sm" accessibilityLabel={RECEIPT_LINE_WORDS.splitOf(label)} onPress={onSplit} />}
     </>
   );
   const head = <LineHeader title={label} detail={count} onRemove={disabled ? undefined : onRemove} />;
@@ -107,16 +108,16 @@ export function ReceiptLineCard({ line, entered, waiting = 0, isForOrder, shopId
   const needs = neededBy(line);
   const isWrongInside = Object.keys(errors).some((name) => name !== 'quantity');
   const place = places.find(({ id }) => id === storageLocationId);
-  const summary = [purchaseRate.trim() ? `Rate ${formatMoney(Number(purchaseRate))}` : 'No rate', expiryDate ? `expires ${formatDate(expiryDate)}` : '', batchNumber, place ? place.name || place.code : ''].filter(Boolean).join(' · ');
+  const summary = [purchaseRate.trim() ? RECEIPT_LINE_WORDS.rateIs(formatMoney(Number(purchaseRate))) : RECEIPT_LINE_WORDS.noRate, expiryDate ? RECEIPT_LINE_WORDS.expires(formatDate(expiryDate)) : '', batchNumber, place ? place.name || place.code : ''].filter(Boolean).join(' · ');
   return (
     <View ref={spot} collapsable={false}>
       <Card>
         {head}
         {number}
-        {disabled || !onAllCame ? null : <Button label="All came" variant="secondary" size="sm" onPress={onAllCame} accessibilityLabel={`All of ${label} came`} />}
+        {disabled || !onAllCame ? null : <Button label={RECEIPT_LINE_WORDS.allCame} variant="secondary" size="sm" onPress={onAllCame} accessibilityLabel={RECEIPT_LINE_WORDS.allCameOf(label)} />}
         {boxes ? <Words tone="muted">{boxes}</Words> : null}
         {/* It opens by itself each time something in it is asked for: what is closed cannot be scrolled to. */}
-        <Fold title="Rate, batch and storage area" summary={summary} statuses={needs ? [{ label: `Needed before posting: ${needs}`, tone: 'warning' }] : []} opens={isWrongInside ? `wrong ${looks}` : needs ? `needs ${isLooked ? looks : ''}` : false}>
+        <Fold title={RECEIPT_LINE_WORDS.rest} summary={summary} statuses={needs ? [{ label: RECEIPT_ITEMS_WORDS.needed(needs), tone: 'warning' }] : []} opens={isWrongInside ? `wrong ${looks}` : needs ? `needs ${isLooked ? looks : ''}` : false}>
           {rate}
           {rest}
         </Fold>

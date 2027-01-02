@@ -11,7 +11,7 @@ import { shopStatus, warehousesOf } from '@/lib/warehouses';
 
 const idOf = ({ id }: Shop) => id;
 
-/** Stock › Warehouses: the shops that the person may use. */
+/** Inventory › Stock by shop: the shops that the person may use. */
 export default function WarehousesScreen() {
   const query = useShops();
   const { shops } = useShopScope();
@@ -22,11 +22,11 @@ export default function WarehousesScreen() {
       <Screen style={styles.screen}>
         <ListPage
           list={list}
-          about="the warehouses"
+          about="the shops"
           part=""
-          empty={{ icon: 'business-outline', message: 'No warehouses found.' }}
+          empty={{ icon: 'business-outline', message: 'No shops found.' }}
           renderItem={({ id, shopName, shopNumber, isActive }) => (
-            <OpenCard title={shopName} about={`#${shopNumber}`} statuses={[shopStatus(isActive)]} hint="Opens the warehouse" onPress={() => router.push(`/warehouses/${id}` as Href)} />
+            <OpenCard title={shopName} about={`#${shopNumber}`} statuses={[shopStatus(isActive)]} hint="Opens its stock" onPress={() => router.push(`/warehouses/${id}` as Href)} />
           )}
         />
       </Screen>

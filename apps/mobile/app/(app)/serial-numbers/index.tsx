@@ -59,7 +59,7 @@ export default function SerialNumbersScreen() {
           about="the serial numbers"
           part={JSON.stringify(asked)}
           search={{ value: asked.search, placeholder: 'Serial, product code or customer', onSearch: (search) => change({ search }) }}
-          empty={{ icon: 'qr-code-outline', title: 'No serial numbers yet', message: 'Mark a product as serialised on the website, then enter one serial for each unit when you receive it.' }}
+          empty={{ icon: 'qr-code-outline', title: 'No serial numbers yet', message: 'Switch on “Serialised” for a product, then enter a serial number for each piece when you receive it.' }}
           isFiltered={isFiltered}
           onShowAll={showAll}
           header={rows.length >= MOST_SERIALS ? <Muted>{`These are the latest ${MOST_SERIALS}. Type more of the number to find others.`}</Muted> : undefined}

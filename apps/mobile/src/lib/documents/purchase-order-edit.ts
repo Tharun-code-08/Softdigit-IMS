@@ -160,6 +160,6 @@ export const PO_ALIKE: SameRules<PoEntry> = {
   oneTime: (one, other) => isSameText(one.name.replace(/\s+/g, ' '), other.name) && isSameText(one.phone, other.phone) && isSameText(one.email, other.email),
 };
 export const PO_LABELS: Record<keyof PoEntry, string> = {
-  shopId: 'Delivery Plant', poDate: 'PO Date', poType: 'PO Type', supplier: 'Supplier', oneTime: 'One-time supplier', deliveryAddress: 'Delivery address', paymentTerms: 'Payment Terms', requisitioner: 'Requested By',
-  department: 'Department', shipVia: 'Ship via', fob: 'F.O.B.', shippingTerms: 'Shipping terms', useManualPoNumber: 'PO number', poNumber: 'PO number', remarks: 'Remarks', lines: 'Line Items', pricesIncludeTax: 'Rates with GST', rfqId: 'Quote request', own: 'Additional fields',
+  shopId: 'Shop', poDate: 'Order date', poType: 'Order type', supplier: 'Supplier', oneTime: 'One-time supplier', deliveryAddress: 'Delivery address', paymentTerms: 'Payment terms', requisitioner: 'Requested by',
+  department: 'Department', shipVia: 'Ship via', fob: 'Delivery terms', shippingTerms: 'Shipping terms', useManualPoNumber: 'PO number', poNumber: 'PO number', remarks: 'Remarks', lines: 'Items', pricesIncludeTax: 'Rates with GST', rfqId: 'Quote request', own: 'Additional fields',
 };
