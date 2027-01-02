@@ -1,3 +1,4 @@
+import type { CountEntry } from '@/lib/count-sheet';
 import type { Step } from '@/lib/crm/steps';
 import type { Status } from '@/lib/kit/status';
 import { formatDate } from '@/lib/format';
@@ -72,15 +73,16 @@ export const STEP_STATUS: Record<Step['state'], Status> = {
 };
 
 /** The page "Not sent yet", line by line. */
-export type NotSentLine = { kind: 'document'; id: string; row: OfflineOperation } | { kind: 'step'; id: string; step: Step } | { kind: 'title'; id: string };
+export type NotSentLine = { kind: 'document'; id: string; row: OfflineOperation } | { kind: 'step'; id: string; step: Step } | { kind: 'count'; id: string; entry: CountEntry } | { kind: 'title'; id: string };
 const FINISHED: readonly QueuedAs[] = ['sent', 'deleted'];
 /** What is unfinished stands on top, whatever it is, and what has been sent from this phone lately below it. */
-export function notSentLines(documents: readonly OfflineOperation[], steps: readonly Step[]): NotSentLine[] {
+export function notSentLines(documents: readonly OfflineOperation[], steps: readonly Step[], counts: readonly CountEntry[] = []): NotSentLine[] {
   const rows = inOrder(documents).map((row) => ({ kind: 'document' as const, id: row.id, row }));
   const finished = rows.filter(({ row }) => FINISHED.includes(queuedAs(row)));
   const part = (title: string, lines: NotSentLine[]): NotSentLine[] => (lines.length > 0 ? [{ kind: 'title', id: title }, ...lines] : []);
   return [
     ...rows.filter((line) => !finished.includes(line)),
+    ...part('Stock counts', counts.map((entry) => ({ kind: 'count', id: entry.countId, entry }))),
     ...part('From the CRM', steps.map((step) => ({ kind: 'step', id: step.id, step }))),
     ...part('Finished', finished),
   ];

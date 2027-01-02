@@ -38,4 +38,9 @@ describe('scanAdds', () => {
     expect(addQuantity(5, 12)).toBe(17);
     expect(addQuantity('0.1236', 0.2)).toBe(0.3236);
   });
+
+  it('keeps as many decimals of a pack as the business takes: a shop three, a guest house four', () => {
+    const sachet = { ...found, unit: { code: 'SACHET', factor: 0.0125 } };
+    expect([scanAdds(sachet), scanAdds(sachet, undefined, 4)]).toMatchObject([{ kind: 'add', quantity: 0.013 }, { kind: 'add', quantity: 0.0125 }]);
+  });
 });

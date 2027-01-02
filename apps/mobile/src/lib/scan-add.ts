@@ -35,7 +35,9 @@ export type ScanAdd<P> =
 export type NotHere = { kind: 'not-here'; barcode: string; message: string };
 export const notHere = (barcode: string): NotHere => ({ kind: 'not-here', barcode, message: `Not on this phone: ${barcode}. It may be new. Scan it again when you have a signal.` });
 
-const tidy = (quantity: number) => Math.round(quantity * 1000) / 1000;
+/** A shop takes three decimals of a quantity, and refuses more. Only a guest house has four (`quantityPlaces`, lib/po-form). */
+const SHOP_PLACES = 3;
+const tidy = (quantity: number, places: number) => Math.round(quantity * 10 ** places) / 10 ** places;
 
 /** A line's quantity with more added, without the small errors of adding decimals. It can have four of them, as in a guest house. */
 export function addQuantity(current: number | string, add: number): number {
@@ -43,7 +45,8 @@ export function addQuantity(current: number | string, add: number): number {
   return Math.round(((Number.isFinite(before) ? before : 0) + add) * 10_000) / 10_000;
 }
 
-export function scanAdds<P extends ScannableProduct>(result: ScanLookup<P>, isTemplate?: boolean): ScanAdd<P> {
+/** `places`: how many decimals a quantity can have here. */
+export function scanAdds<P extends ScannableProduct>(result: ScanLookup<P>, isTemplate?: boolean, places = SHOP_PLACES): ScanAdd<P> {
   if (result.duplicate) return { kind: 'repeat' };
   if (!result.found) return { kind: 'unknown', barcode: result.barcode, policy: result.policy ?? 'ASK' };
 
@@ -59,7 +62,7 @@ export function scanAdds<P extends ScannableProduct>(result: ScanLookup<P>, isTe
   if (unit && !(Number.isFinite(unit.factor) && unit.factor > 0)) {
     return { kind: 'refused', reason: 'bad-pack', product, message: `${code}: this pack’s size is not set. Set it on the website.` };
   }
-  const quantity = unit ? tidy(unit.factor) : 1;
+  const quantity = unit ? tidy(unit.factor, places) : 1;
   const pack = unit && quantity !== 1 ? `1 ${unit.code.toLowerCase()} = ${quantity} ${product.uom.toLowerCase()}` : null;
   return { kind: 'add', product, quantity, pack, message: pack ? `${code} +${quantity} (${pack})` : `${code} +${quantity}` };
 }

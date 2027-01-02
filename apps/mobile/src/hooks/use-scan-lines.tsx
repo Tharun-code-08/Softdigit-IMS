@@ -2,9 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { Button } from '@/components/ui';
 import { scanForDocument, type ScannedProduct } from '@/hooks/use-barcodes';
+import { useBusinessTemplate } from '@/hooks/use-catalogue';
 import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { describeError } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
+import { quantityPlaces } from '@/lib/po-form';
+import { isGuestHouse } from '@/lib/pos/till';
 import type { ScannedOn } from '@/lib/unknown-code';
 
 /** What became of a scan. `stays`: it is long or has to be acted on, so it can be read in the form too, once the scanner is closed. */
@@ -42,6 +45,8 @@ export function useScanLines(options: {
   // Scans arrive between two renders.
   const latest = useRef(options);
   latest.current = options;
+  const businessTemplate = useBusinessTemplate();
+  const places = where === 'count' ? quantityPlaces(isGuestHouse({ businessTemplate })) : undefined;
   const [isOpen, setOpen] = useState(false);
   const [isTyping, setTyping] = useState(false);
   const [said, setSaid] = useState<Said | null>(null);
@@ -70,7 +75,7 @@ export function useScanLines(options: {
   const unknown = useUnknownCode({ shopId, where, onResolved: (product) => tell(latest.current.onAdd(product, 1, `${product.productCode} added`)) });
   async function onScanned(code: string): Promise<boolean> {
     try {
-      const result = await scanForDocument(code, latest.current.shopId || undefined, { phoneFirst: true });
+      const result = await scanForDocument(code, latest.current.shopId || undefined, { phoneFirst: true, places });
       const { onAdd, onUnknown } = latest.current;
       if (result.kind === 'add') {
         const said = onAdd(result.product, result.quantity, result.message);

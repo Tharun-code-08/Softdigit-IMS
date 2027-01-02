@@ -1,5 +1,6 @@
 import { mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
 import { ownerOf } from '@/lib/auth/session-rules';
+import { countSheets } from '@/lib/count-store';
 import { queryClient } from '@/lib/query-client';
 import { workCopy } from '@/lib/work-copy-store';
 import { afterLostShop, type ShopChoice } from '@/lib/working-shop';
@@ -45,8 +46,9 @@ export function watchChosenShop(say: (words: string) => void): () => void {
   const look = (user: AuthUser | null) => {
     const lost = afterLostShop(user, currentChoice(user));
     if (!user || !lost) return;
-    // It has the orders and the stock of that shop too.
+    // It has the orders, the stock and the counts of that shop too.
     void workCopy.forget();
+    void countSheets.forget();
     moveToShop(user, lost.choice);
     say(lost.words);
   };

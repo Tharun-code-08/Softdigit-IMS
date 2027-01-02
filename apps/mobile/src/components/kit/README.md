@@ -238,8 +238,8 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
 
 ## What waits on the phone
 
-Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, the steps of the CRM, and papers for Ask AI (`lib/paper-box`), whose
-pages are files that go with them.
+Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, the steps of the CRM, papers for Ask AI (`lib/paper-box`), whose
+pages are files that go with them, and the numbers of stock counts.
 
 | For | Use |
 |---|---|
@@ -264,6 +264,17 @@ sign-out, change of company and change of their rights. `lib/work-copy` has its 
 | A scan by hand, such as in a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
 | Something in it was changed on this phone | `workCopy.change(part, …)` where the new row is known, else `workCopy.markOld(part)`, also after a lost answer. Orders are then read anew at once, the others the next time that the app comes to the front |
 | Products | Nothing: `savedProducts` (`lib/saved-products`) has those of the copy too |
+
+### A stock count
+
+A count that is going on is kept beside the work copy (`lib/count-store`), and goes when that goes. What somebody counts is work, and stands apart from it (`lib/count-numbers`): a number goes there first and is sent from there,
+with a signal or without.
+
+- `useCountSheet` (`hooks/use-count-sheet`) has the count with these numbers in it, `enterOnCount` (`lib/send-counts`) takes one, and `CountNotes` says what the person has to settle. The rules stand in `lib/count-sheet`.
+- A number goes out with its age, never with a time, and with the receipts and issues of this phone that were made before it. While one of those needs fixing, or is only a draft, the number waits.
+- Of two people the later number counts. Of two phones of one person the person is asked. Nothing is taken or left out without a word.
+- `sendBeforeSubmit` comes before a count is submitted: what still waits would go in as 0.
+- `CountWithSave` is the page for a server without `count-lines`.
 
 ## Customers and suppliers
 
