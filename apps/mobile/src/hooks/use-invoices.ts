@@ -141,11 +141,12 @@ export function invoiceBalance(invoice: Pick<Invoice, 'totalValue' | 'paidValue'
   return Math.max(0, invoice.totalValue - invoice.paidValue - (invoice.creditedValue ?? 0));
 }
 
-export type InvoiceFilters = { shopId?: string; customerId?: string; status?: InvoiceStatus; search?: string; from?: string; to?: string };
+/** `unpaid`: only what has something left to pay, from a server that knows `unpaid-bills`. */
+export type InvoiceFilters = { shopId?: string; customerId?: string; status?: InvoiceStatus; unpaid?: true; search?: string; from?: string; to?: string };
 
-/** The list of customer bills, page by page. Every server knows these filters. A mobile number is found by a newer one only. */
-export function useInvoiceList({ shopId, customerId, status, search, from, to }: InvoiceFilters) {
-  const params = { shop_id: shopId, customer_id: customerId, status, search, date_from: from, date_to: to };
+/** The list of customer bills, page by page. Every server knows the other filters. A mobile number is found by a newer one only. */
+export function useInvoiceList({ shopId, customerId, status, unpaid, search, from, to }: InvoiceFilters) {
+  const params = { shop_id: shopId, customer_id: customerId, status, unpaid, search, date_from: from, date_to: to };
   return usePagedList<Invoice>({
     queryKey: [...invoiceKeys.list(params), 'pages'],
     path: '/invoices',

@@ -4,8 +4,11 @@ import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useAuthStore } from '@/store/authStore';
 import { hasPermission } from '@/lib/permissions';
 import { usePhoneOff } from '@/hooks/use-phone-switches';
-import { phoneApp, section, type PhoneAppId, type PhoneLink } from '@/lib/apps/manifest';
-import { linkVisible, otherApps, redirectFrom, usableApps } from '@/lib/apps/resolve';
+import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useServerCan } from '@/hooks/use-server-can';
+import { jobsFor, type Job, type JobApp } from '@/lib/apps/jobs';
+import { linkOf, phoneApp, section, type PhoneAppId, type PhoneLink, type PhoneSection } from '@/lib/apps/manifest';
+import { linkVisible, mayCreate, otherApps, redirectFrom, usableApps, type LinkContext } from '@/lib/apps/resolve';
 import { setLastApp } from '@/lib/apps/last-app';
 import { holdsHrRight, isHrRight } from '@/lib/hr/hr-rights';
 import { worksOnlyForHr } from '@/lib/hr/who';
@@ -18,21 +21,49 @@ export function useUsableApps(): PhoneAppId[] {
   return useMemo(() => usableApps(config.data, { hrAlone, visible }), [config.data, hrAlone, visible]);
 }
 
-/** A link filter: module usable, not switched off for phones, permission held. */
-export function useLinkFilter(): (link: PhoneLink) => boolean {
-  const config = useMobileConfig();
+/** Who looks at the links, and what is switched on for them. */
+function useLinkContext(): LinkContext {
+  const config = useMobileConfig().data;
   const user = useAuthStore((s) => s.user);
   const phoneOff = usePhoneOff();
-  return useCallback(
-    (link: PhoneLink) => linkVisible(link, { config: config.data, can: (p) => (isHrRight(p) ? holdsHrRight(user, p) : hasPermission(user, p)), phoneOff }),
-    [config.data, user, phoneOff],
-  );
+  return useMemo(() => ({ config, can: (permission: string) => (isHrRight(permission) ? holdsHrRight(user, permission) : hasPermission(user, permission)), phoneOff }), [config, user, phoneOff]);
+}
+
+/** A link filter: module usable, not switched off for phones, permission held. */
+export function useLinkFilter(): (link: PhoneLink) => boolean {
+  const now = useLinkContext();
+  return useCallback((link: PhoneLink) => linkVisible(link, now), [now]);
+}
+
+/** Whether somebody may make a new one in this list, by the id of its link: the "New" of the list, as the "+" offers it. Never once the plan has ended. */
+export function useCanMake(linkId: string): boolean {
+  const now = useLinkContext();
+  const isReadOnly = useReadOnlyPlan();
+  const link = linkOf(linkId);
+  return !isReadOnly && link !== undefined && mayCreate(link, now);
+}
+
+/** What this person can make new in an app. None once the plan has ended, as every one of them makes something. */
+export function useJobs(app: JobApp): Job[] {
+  const now = useLinkContext();
+  const isReadOnly = useReadOnlyPlan();
+  const listsUnpaid = useServerCan('unpaid-bills');
+  return useMemo(() => (isReadOnly ? [] : jobsFor(app, { mayMake: (link) => mayCreate(link, now), listsUnpaid })), [app, now, isReadOnly, listsUnpaid]);
 }
 
 /** The visible links of one section of an app. */
 export function useSectionLinks(app: PhoneAppId, sectionId: string): PhoneLink[] {
   const visible = useLinkFilter();
   return (section(app, sectionId)?.links ?? []).filter(visible);
+}
+
+/** The groups of the tab "Documents", each with the lists that this person may open. */
+export function useDocumentGroups(): PhoneSection[] {
+  const isVisible = useLinkFilter();
+  return useMemo(
+    () => phoneApp('inventory').sections.filter(({ tab }) => tab === 'documents').map((group) => ({ ...group, links: group.links.filter(isVisible) })).filter(({ links }) => links.length > 0),
+    [isVisible],
+  );
 }
 
 /** Opens another app: remembered as this person's app on this phone (approved choice 1). */

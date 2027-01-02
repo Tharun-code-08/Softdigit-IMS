@@ -93,6 +93,12 @@ export function readChoice(raw: string | null): ShopChoice | null {
 }
 
 export const EVERY_SHOP = 'ALL';
+
+/** The shop that the address of a page asks for, '' for every shop. Without one, or with one that is not theirs, it is that of the lists. */
+export function askedShop(asked: string | undefined, shops: readonly ShopRow[], listShopId: string): string {
+  if (asked === EVERY_SHOP) return '';
+  return has(shops, asked) ? asked : listShopId;
+}
 const nameIn = (shops: readonly ShopRow[], shopId: string): string | undefined => shops.find(({ id }) => id === shopId)?.shopName;
 const choiceOfShop = (shopId: string, across: boolean, shops: readonly ShopRow[]): ShopChoice => {
   const name = nameIn(shops, shopId);

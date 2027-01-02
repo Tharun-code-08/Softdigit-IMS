@@ -2,7 +2,8 @@
 import type { Status } from '@/lib/kit/status';
 import { knowsStock, stockStatus, type Product } from '@/lib/product-record';
 
-const STOCK: Record<ReturnType<typeof stockStatus>, Status> = {
+/** How much there is of a product, against its minimum. */
+export const STOCK: Record<ReturnType<typeof stockStatus>, Status> = {
   in: { label: 'In stock', tone: 'success' },
   low: { label: 'Low stock', tone: 'warning' },
   out: { label: 'Out of stock', tone: 'danger' },

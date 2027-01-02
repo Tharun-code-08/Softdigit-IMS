@@ -1,5 +1,6 @@
 import { crmRouteFor, isCrmLink } from '@/lib/crm/crm-links';
 import { hrRouteFor, isHrLink } from '@/lib/hr/hr-links';
+import { lowStockPage } from '@/lib/low-stock';
 
 /**
  * The phone's notifications inbox (mobile roadmap P13): the server's list, not a list kept on the
@@ -57,8 +58,6 @@ const LIST_SCREENS: Record<string, string> = {
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
-/** The list of what is low. */
-const LOW_STOCK_PAGE = '/products?show=low_stock';
 const CHAT_PAGE = '/assistant?chat=';
 
 /**
@@ -70,7 +69,8 @@ function askedRouteFor(deepLink: string): string | null {
   const asked = (name: string) => query.split('&').find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
   const chatId = asked('assistant');
   if (path === '/' && ID.test(chatId)) return `${CHAT_PAGE}${chatId}`;
-  return path === '/reports' && asked('tab') === 'low-stock' ? LOW_STOCK_PAGE : null;
+  const shopId = asked('shopId');
+  return path === '/reports' && asked('tab') === 'low-stock' ? lowStockPage(ID.test(shopId) ? shopId : '') : null;
 }
 
 /** The chat that a route of this file opens, or null. It opens in the one page that the chat has: `openNoticed` (lib/open-ask-ai). */
@@ -131,11 +131,11 @@ export function recordRoute(referenceType: unknown, referenceId: unknown): strin
  * Where a notification leads, in the inbox and from a tapped push: the record its link names, else
  * the record it is about, else the list its link names. The link comes first because an escalated
  * approval names the document's kind beside the approval's id, while its link names the approval. A link whose query says what it
- * is about comes first too: several products that are low are told in one notice, which names the first of them.
+ * is about comes first too (`askedRouteFor`): several products that are low are told in one notice, which names the first of them.
  */
 export function notificationRoute(notice: { deepLink?: unknown; referenceType?: unknown; referenceId?: unknown } | null | undefined): string | null {
   const link = typeof notice?.deepLink === 'string' ? phoneRouteFor(notice.deepLink) : null;
-  if (link && (link.includes('?') || link.split('/').filter(Boolean).length > 1)) return link;
+  if (link && (link.includes('?') || link === lowStockPage() || link.split('/').filter(Boolean).length > 1)) return link;
   return recordRoute(notice?.referenceType, notice?.referenceId) ?? link;
 }
 

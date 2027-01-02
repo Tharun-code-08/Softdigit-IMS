@@ -5,15 +5,14 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useStocktakes } from '@/hooks/use-stock-count';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { instantText } from '@/lib/format';
 import { ID } from '@/lib/kit/address';
 import { documentStatus } from '@/lib/kit/document-status';
-import { hasAnyPermission } from '@/lib/permissions';
 import { countProgress, countTitle, isCountable, isWaiting, type Stocktake } from '@/lib/stock-count';
 import { useAuthStore } from '@/store/authStore';
 
@@ -29,9 +28,8 @@ function howFar(count: Stocktake): string {
 /** Stock › Stock counts, of one shop: the server lists no more at once. */
 export default function StockCountListScreen() {
   const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
   // Starting a count means choosing an approver; the server lists the people who may approve for this shop.
-  const canStart = !isReadOnly && hasAnyPermission(user, 'shop:write', 'stock_count:write');
+  const canCreate = useCanMake('stock-count');
   const { shops, shopId: workingShop } = useShopScope();
   const { asked, change } = useListAddress({ shop: ID }, ['shop']);
   const shop = shops.find(({ id }) => id === asked.shop) ?? shops.find(({ id }) => id === workingShop) ?? shops[0];
@@ -47,8 +45,8 @@ export default function StockCountListScreen() {
           about="the stock counts"
           part={shop?.id ?? ''}
           shown={isOfSeveral && shop ? `Counts of ${shop.shopName}` : undefined}
-          empty={{ icon: 'clipboard-outline', title: 'No stock counts yet', message: canStart ? 'Start one to check what is on the shelf against the system.' : 'Your role can’t start a count.' }}
-          add={canStart ? { label: 'New count', onPress: () => router.push('/stock-count/new' as Href) } : null}
+          empty={{ icon: 'clipboard-outline', title: 'No stock counts yet', message: canCreate ? 'Start one to check what is on the shelf against the system.' : 'Your role can’t start a count.' }}
+          add={canCreate ? { label: 'New count', onPress: () => router.push('/stock-count/new' as Href) } : null}
           renderItem={(count) => (
             <OpenCard
               title={`${count.sessionNumber} · ${countTitle(count)}`}

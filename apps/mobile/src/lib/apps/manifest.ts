@@ -3,8 +3,8 @@ import type { Href } from 'expo-router';
 import type { PhoneSwitch } from '@/lib/phone-switches';
 
 /**
- * The phone's pages by app and section (mobile roadmap 2.1, M1): the one list the Transactions tab,
- * both More tabs and the Accounting tabs read. It mirrors the website's page list
+ * The phone's pages by app and section (mobile roadmap 2.1, M1): the one list that the tab Documents,
+ * the More tabs and the Accounting tabs read. It mirrors the website's page list
  * (apps/web/src/lib/apps/manifest.ts): a link with a `webId` must sit in the same app and use the
  * same module as that website page; manifest-parity.test.ts keeps the two in step.
  *
@@ -24,19 +24,40 @@ export type PhoneLink = {
   /** The module whose `/me/config` usable flag decides whether the link shows. */
   module?: string;
   permission?: string;
-  /** The page still has something to show through this when the module or permission above does not allow it. */
-  fallback?: { module?: string; permission?: string };
+  /**
+   * The page still has something to show through this when the module or permission above does not allow it. `besideRight`: the module is asked for a
+   * right that this person need not have, so it counts as open to them unless the company or the plan leaves it out.
+   */
+  fallback?: { module?: string; permission?: string; besideRight?: true };
   /** The office can switch this page off for phones (`phoneOff`). */
   phoneSwitch?: PhoneSwitch;
-  /** Route to create a new document, shown as a "New" action where it exists. */
-  createRoute?: Href;
-  createPermission?: string;
+  /**
+   * What can be made new here: what the job is called (lib/apps/jobs), its page, and the rights of which any one is enough. Its module and its
+   * switch are those of this link.
+   */
+  create?: { label: string; route: Href; rights: readonly string[] };
 };
 
-export type PhoneSection = { id: string; title: string; links: PhoneLink[] };
+export type PhoneSection = {
+  id: string;
+  title: string;
+  /** It stands on the tab "Documents", and so not under More. */
+  tab?: 'documents';
+  links: PhoneLink[];
+};
 export type PhoneApp = { id: PhoneAppId; title: string; icon: keyof typeof Ionicons.glyphMap; homeRoute: Href; sections: PhoneSection[] };
 
 const r = (path: string) => path as Href;
+
+/** Who may make bills and take or make payments (lib/permissions canMakeBills). */
+const BILLS = ['shop:write', 'billing:write'] as const;
+const NEW_CUSTOMER = { label: 'New customer', route: r('/customers/edit'), rights: ['shop:write'] };
+const NEW_SUPPLIER = { label: 'New supplier', route: r('/suppliers/edit'), rights: ['supplier:write'] };
+
+/** The products have a tab of their own, and so no link in a menu. */
+export const PRODUCTS: PhoneLink = {
+  id: 'products', label: 'Products', icon: 'cube-outline', route: r('/products'), module: 'products', permission: 'product:read', create: { label: 'Add product', route: r('/products/new'), rights: ['product:write'] },
+};
 
 /** Shared by both apps' More tabs. */
 const WORKSPACE: PhoneSection = {
@@ -57,37 +78,52 @@ export const PHONE_APPS: PhoneApp[] = [
     homeRoute: r('/'),
     sections: [
       {
-        id: 'transactions',
-        title: 'Transactions',
+        id: 'selling',
+        title: 'Selling',
+        tab: 'documents',
         links: [
-          { id: 'goods-issues', webId: 'goods-issues', label: 'Goods issues', description: 'Stock going out of a warehouse', icon: 'exit-outline', route: r('/goods-issues'), module: 'goods-issues', permission: 'goods_issue:read', createRoute: r('/goods-issues/new'), createPermission: 'goods_issue:create' },
-          { id: 'goods-receipts', webId: 'goods-receipts', label: 'Goods receipts', description: 'Stock coming in, against a PO or not', icon: 'enter-outline', route: r('/goods-receipts'), module: 'goods-receipts', permission: 'goods_receipt:read', createRoute: r('/goods-receipts/new'), createPermission: 'goods_receipt:create' },
-          { id: 'stock-transfers', webId: 'stock-transfers', label: 'Stock transfers', description: 'Moves between warehouses', icon: 'swap-horizontal-outline', route: r('/stock-transfers'), module: 'stock-transfers', permission: 'stock_transfer:read', createRoute: r('/stock-transfers/new'), createPermission: 'stock_transfer:create' },
-          { id: 'stock-count', webId: 'stocktakes', label: 'Stock counts', description: 'Count, approve and post adjustments', icon: 'clipboard-outline', route: r('/stock-count'), module: 'warehouse', permission: 'shop:read', fallback: { module: 'warehouse', permission: 'stock:read' } },
-          { id: 'damaged-stock', label: 'Damaged stock', description: 'Write off broken or expired items', icon: 'warning-outline', route: r('/damaged-stock'), permission: 'damage:read', createRoute: r('/damaged-stock/new'), createPermission: 'damage:create' },
+          { id: 'sales-orders', webId: 'sales', label: 'Sales orders', description: 'What customers have ordered', icon: 'cart-outline', route: r('/sales-orders'), module: 'sales', permission: 'shop:read', create: { label: 'Sales order', route: r('/sales-orders/new'), rights: ['shop:write'] } },
+          { id: 'quotations', webId: 'quotations', label: 'Price quotes', description: 'Price offers for customers', icon: 'pricetag-outline', route: r('/quotations'), module: 'sales-quotations', permission: 'shop:read', phoneSwitch: 'quotations', create: { label: 'Price quote', route: r('/quotations/new'), rights: ['shop:write'] } },
+          { id: 'delivery-notes', webId: 'delivery-notes', label: 'Delivery notes', description: 'Pick and deliver confirmed orders', icon: 'cube-outline', route: r('/delivery-notes'), module: 'dispatch', permission: 'shop:read' },
+          { id: 'returns', label: 'Customer returns', description: 'Goods that customers bring back', icon: 'return-down-back-outline', route: r('/returns'), module: 'returns', permission: 'shop:read', phoneSwitch: 'customer-returns', create: { label: 'Customer return', route: r('/returns/new'), rights: ['shop:write'] } },
+          { id: 'eway-bills', label: 'E-way bills', description: 'Move goods with an e-way bill', icon: 'car-outline', route: r('/eway-bills'), module: 'eway-bills', permission: 'shop:read', phoneSwitch: 'eway-bills' },
         ],
       },
       {
-        id: 'procurement',
-        title: 'Procurement',
+        id: 'buying',
+        title: 'Buying',
+        tab: 'documents',
         links: [
-          { id: 'purchase-orders', webId: 'purchase-orders', label: 'Purchase orders', icon: 'document-text-outline', route: r('/purchase-orders'), module: 'purchase-orders', permission: 'purchase_order:read' },
-          { id: 'material-requests', webId: 'material-requests', label: 'Material requests', description: 'Ask for goods to buy or move, with approval', icon: 'clipboard-outline', route: r('/material-requests'), module: 'purchase-orders', permission: 'shop:read', fallback: { module: 'purchase-orders', permission: 'material_request:read' } },
-          { id: 'supplier-returns', webId: 'returns', label: 'Supplier returns', description: 'Send goods back to a supplier, with photos', icon: 'arrow-undo-outline', route: r('/supplier-returns'), module: 'returns', permission: 'shop:read', phoneSwitch: 'supplier-returns' },
-          { id: 'suppliers', webId: 'suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read' },
+          { id: 'purchase-orders', webId: 'purchase-orders', label: 'Purchase orders', description: 'What you order from suppliers', icon: 'document-text-outline', route: r('/purchase-orders'), module: 'purchase-orders', permission: 'purchase_order:read', create: { label: 'Purchase order', route: r('/purchase-orders/new'), rights: ['purchase_order:create'] } },
+          { id: 'material-requests', webId: 'material-requests', label: 'Material requests', description: 'Ask for goods to buy or move, with approval', icon: 'clipboard-outline', route: r('/material-requests'), module: 'purchase-orders', permission: 'shop:read', fallback: { module: 'purchase-orders', permission: 'material_request:read' }, create: { label: 'Material request', route: r('/material-requests/new'), rights: ['shop:write', 'material_request:write'] } },
+          { id: 'supplier-returns', webId: 'returns', label: 'Supplier returns', description: 'Send goods back to a supplier, with photos', icon: 'arrow-undo-outline', route: r('/supplier-returns'), module: 'returns', permission: 'shop:read', phoneSwitch: 'supplier-returns', create: { label: 'Return to supplier', route: r('/supplier-returns/new'), rights: ['shop:write'] } },
+        ],
+      },
+      {
+        id: 'stock',
+        title: 'Stock',
+        tab: 'documents',
+        links: [
+          { id: 'goods-receipts', webId: 'goods-receipts', label: 'Goods receipts', description: 'Stock coming in, against an order or not', icon: 'enter-outline', route: r('/goods-receipts'), module: 'goods-receipts', permission: 'goods_receipt:read', create: { label: 'Receive goods', route: r('/goods-receipts/new'), rights: ['goods_receipt:create'] } },
+          { id: 'goods-issues', webId: 'goods-issues', label: 'Goods issues', description: 'Stock going out of a shop', icon: 'exit-outline', route: r('/goods-issues'), module: 'goods-issues', permission: 'goods_issue:read', create: { label: 'Issue goods', route: r('/goods-issues/new'), rights: ['goods_issue:create'] } },
+          { id: 'stock-transfers', webId: 'stock-transfers', label: 'Stock transfers', description: 'Moves between shops', icon: 'swap-horizontal-outline', route: r('/stock-transfers'), module: 'stock-transfers', permission: 'stock_transfer:read', create: { label: 'Move stock', route: r('/stock-transfers/new'), rights: ['stock_transfer:create'] } },
+          { id: 'stock-count', webId: 'stocktakes', label: 'Stock counts', description: 'Count, approve and post adjustments', icon: 'clipboard-outline', route: r('/stock-count'), module: 'warehouse', permission: 'shop:read', fallback: { module: 'warehouse', permission: 'stock:read' }, create: { label: 'Stock count', route: r('/stock-count/new'), rights: ['shop:write', 'stock_count:write'] } },
+          { id: 'damaged-stock', label: 'Damage reports', description: 'Write off broken or expired items', icon: 'warning-outline', route: r('/damaged-stock'), permission: 'damage:read', create: { label: 'Report damage', route: r('/damaged-stock/new'), rights: ['damage:create'] } },
         ],
       },
       {
         id: 'sales',
-        title: 'Sales',
+        title: 'Selling',
         links: [
-          { id: 'pos', webId: 'pos', label: 'Point of sale', description: 'Sell at the counter, take payment, give change', icon: 'storefront-outline', route: r('/pos'), module: 'invoices', permission: 'shop:write', phoneSwitch: 'pos' },
-          { id: 'delivery-notes', webId: 'delivery-notes', label: 'Deliveries', description: 'Pick and deliver confirmed orders', icon: 'cube-outline', route: r('/delivery-notes'), module: 'dispatch', permission: 'shop:read' },
-          { id: 'eway-bills', label: 'E-way bills', description: 'Move goods with an e-way bill', icon: 'car-outline', route: r('/eway-bills'), module: 'eway-bills', permission: 'shop:read', phoneSwitch: 'eway-bills' },
-          { id: 'sales-orders', webId: 'sales', label: 'Sales orders', icon: 'cart-outline', route: r('/sales-orders'), module: 'sales', permission: 'shop:read', createRoute: r('/sales-orders/new'), createPermission: 'shop:write' },
-          { id: 'quotations', webId: 'quotations', label: 'Price quotes', description: 'Price offers for customers', icon: 'pricetag-outline', route: r('/quotations'), module: 'sales-quotations', permission: 'shop:read', phoneSwitch: 'quotations' },
-          { id: 'returns', label: 'Customer returns', icon: 'return-down-back-outline', route: r('/returns'), module: 'returns', permission: 'shop:read', phoneSwitch: 'customer-returns' },
-          { id: 'customers', webId: 'customers', label: 'Customers', icon: 'people-outline', route: r('/customers'), module: 'customers', permission: 'shop:read' },
+          { id: 'pos', webId: 'pos', label: 'Point of sale', description: 'Sell at the counter, take payment, give change', icon: 'storefront-outline', route: r('/pos'), module: 'invoices', permission: 'shop:write', phoneSwitch: 'pos', create: { label: 'New sale', route: r('/pos'), rights: ['shop:write'] } },
+        ],
+      },
+      {
+        id: 'parties',
+        title: 'Parties',
+        links: [
+          { id: 'customers', webId: 'customers', label: 'Customers', icon: 'people-outline', route: r('/customers'), module: 'customers', permission: 'shop:read', create: NEW_CUSTOMER },
+          { id: 'suppliers', webId: 'suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read', create: NEW_SUPPLIER },
         ],
       },
       {
@@ -95,7 +131,9 @@ export const PHONE_APPS: PhoneApp[] = [
         title: 'Inventory',
         links: [
           { id: 'warehouses', webId: 'warehouse', label: 'Warehouses', icon: 'storefront-outline', route: r('/warehouses'), module: 'warehouse', permission: 'shop:read', fallback: { module: 'warehouse', permission: 'store:read' } },
-          { id: 'alerts', label: 'Low stock alerts', icon: 'alert-circle-outline', route: r('/alerts'), permission: 'report:view' },
+          // The server counts stock for whoever may see it, also without the right to see reports.
+          { id: 'low-stock', label: 'Low stock', icon: 'trending-down-outline', route: r('/low-stock'), module: 'reports', permission: 'report:view', fallback: { module: 'reports', permission: 'stock:read', besideRight: true } },
+          { id: 'alerts', label: 'Alerts', icon: 'alert-circle-outline', route: r('/alerts'), permission: 'report:view' },
           { id: 'barcode-print', webId: 'barcode-print', label: 'Print labels', icon: 'pricetags-outline', route: r('/barcode-print'), module: 'barcode-print', permission: 'product:read' },
           { id: 'barcode-management', label: 'Barcode mappings', icon: 'barcode-outline', route: r('/barcode-management'), module: 'products', permission: 'product:read' },
         ],
@@ -120,21 +158,21 @@ export const PHONE_APPS: PhoneApp[] = [
         id: 'receivables',
         title: 'Money in',
         links: [
-          { id: 'invoices', webId: 'invoices', label: 'Customer bills', description: 'Invoices and what is still owed', icon: 'receipt-outline', route: r('/accounting/bills'), module: 'invoices', permission: 'shop:read' },
+          { id: 'invoices', webId: 'invoices', label: 'Customer bills', description: 'What customers were billed, and what is still owed', icon: 'receipt-outline', route: r('/accounting/bills'), module: 'invoices', permission: 'shop:read', create: { label: 'New bill', route: r('/invoices/new'), rights: BILLS } },
           { id: 'credit-notes', webId: 'credit-notes', label: 'Credit notes', description: 'Credit given to customers', icon: 'return-down-back-outline', route: r('/credit-notes'), module: 'invoices', permission: 'shop:read' },
           // The till stays in Inventory: what it took is counted here, and its pages lead here.
           { id: 'store-closing', webId: 'store-closing', label: 'Store closing', description: 'Count the cash and close the day', icon: 'lock-closed-outline', route: r('/store-closing'), module: 'payments', permission: 'shop:read' },
-          { id: 'payments', webId: 'payments', label: 'Payments received', description: 'What customers have paid, and by what', icon: 'cash-outline', route: r('/payments'), module: 'payments', permission: 'shop:read' },
-          { id: 'acc-customers', webId: 'acc-customers', label: 'Customers', icon: 'people-outline', route: r('/customers'), module: 'customers', permission: 'shop:read' },
+          { id: 'payments', webId: 'payments', label: 'Payments received', description: 'What customers have paid, and by what', icon: 'cash-outline', route: r('/payments'), module: 'payments', permission: 'shop:read', create: { label: 'Receive payment', route: r('/pick-bill?side=customer'), rights: BILLS } },
+          { id: 'acc-customers', webId: 'acc-customers', label: 'Customers', icon: 'people-outline', route: r('/customers'), module: 'customers', permission: 'shop:read', create: NEW_CUSTOMER },
         ],
       },
       {
         id: 'payables',
         title: 'Money out',
         links: [
-          { id: 'supplier-bills', webId: 'supplier-bills', label: 'Supplier bills', description: 'Bills and expenses, and what you still owe', icon: 'document-text-outline', route: r('/accounting/bills?side=supplier'), module: 'supplier-bills', permission: 'shop:read' },
-          { id: 'supplier-payments', webId: 'supplier-payments', label: 'Payments made', description: 'What you have paid suppliers', icon: 'card-outline', route: r('/supplier-payments'), module: 'supplier-payments', permission: 'shop:read' },
-          { id: 'acc-suppliers', webId: 'acc-suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read' },
+          { id: 'supplier-bills', webId: 'supplier-bills', label: 'Supplier bills', description: 'Bills and expenses, and what you still owe', icon: 'document-text-outline', route: r('/accounting/bills?side=supplier'), module: 'supplier-bills', permission: 'shop:read', create: { label: 'Supplier bill', route: r('/supplier-bills/new'), rights: BILLS } },
+          { id: 'supplier-payments', webId: 'supplier-payments', label: 'Payments made', description: 'What you have paid suppliers', icon: 'card-outline', route: r('/supplier-payments'), module: 'supplier-payments', permission: 'shop:read', create: { label: 'Pay a supplier', route: r('/pick-bill?side=supplier'), rights: BILLS } },
+          { id: 'acc-suppliers', webId: 'acc-suppliers', label: 'Suppliers', icon: 'business-outline', route: r('/suppliers'), module: 'suppliers', permission: 'supplier:read', create: NEW_SUPPLIER },
         ],
       },
       {
@@ -162,7 +200,7 @@ export const PHONE_APPS: PhoneApp[] = [
         title: 'Your work',
         links: [
           { id: 'crm-my-day', webId: 'crm-my-day', label: 'My day', description: 'Who to call today, and what is late', icon: 'today-outline', route: r('/crm'), module: 'crm', permission: 'crm_lead:read' },
-          { id: 'crm-leads', webId: 'crm-leads', label: 'Leads', description: 'People who asked about something', icon: 'person-add-outline', route: r('/crm/leads'), module: 'crm', permission: 'crm_lead:read', createRoute: r('/crm/lead-new'), createPermission: 'crm_lead:write' },
+          { id: 'crm-leads', webId: 'crm-leads', label: 'Leads', description: 'People who asked about something', icon: 'person-add-outline', route: r('/crm/leads'), module: 'crm', permission: 'crm_lead:read', create: { label: 'Add lead', route: r('/crm/lead-new'), rights: ['crm_lead:write'] } },
           // No webId: on the website tasks are a part of My day.
           { id: 'crm-tasks', label: 'Tasks', description: 'Work to be done by a day', icon: 'checkbox-outline', route: r('/crm/tasks'), module: 'crm', permission: 'crm_lead:read' },
         ],
@@ -215,6 +253,11 @@ export const PHONE_APPS: PhoneApp[] = [
 
 export function phoneApp(id: PhoneAppId): PhoneApp {
   return PHONE_APPS.find((a) => a.id === id) ?? PHONE_APPS[0];
+}
+
+/** The link of a list, whatever app and section it stands in. */
+export function linkOf(id: string): PhoneLink | undefined {
+  return id === PRODUCTS.id ? PRODUCTS : PHONE_APPS.flatMap(({ sections }) => sections.flatMap(({ links }) => links)).find((link) => link.id === id);
 }
 
 export function section(app: PhoneAppId, id: string): PhoneSection | undefined {

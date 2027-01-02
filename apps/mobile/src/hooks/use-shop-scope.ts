@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { showToast } from '@/components/Toast';
 import { useShops } from '@/hooks/use-shops';
-import { allowedShops, choiceAfter, chosenWords, EVERY_SHOP, figuresShop, looksAcross, shopForForm, soleShop, workingShop } from '@/lib/working-shop';
+import { allowedShops, askedShop, choiceAfter, chosenWords, EVERY_SHOP, figuresShop, looksAcross, shopForForm, soleShop, workingShop } from '@/lib/working-shop';
 import { moveToShop } from '@/lib/working-shop-move';
 import { useAuthStore, type ShopRow } from '@/store/authStore';
 import { choiceOf, useWorkingShopStore } from '@/store/workingShopStore';
@@ -54,10 +54,13 @@ export type ListShop = {
   nameOf: (shopId: string | null | undefined, name?: string | null) => string | undefined;
 };
 
-/** The shop of a list. `isTaken` false: an older server knows no shop in this list and sends those of every shop, so each row names its own. */
-export function useListShop(isTaken = true): ListShop {
+/**
+ * The shop of a list. `isTaken` false: an older server knows no shop in this list and sends those of every shop, so each row names its own.
+ * `asked`: the shop that the address of the page names, which can be another one than that of the lists.
+ */
+export function useListShop(isTaken = true, asked?: string): ListShop {
   const { shops, listShopId } = useShopScope();
-  const shopId = isTaken ? listShopId : '';
+  const shopId = isTaken ? askedShop(asked, shops, listShopId) : '';
   const named = (id: string | null | undefined) => shops.find((shop) => shop.id === id)?.shopName;
   return {
     shopId,

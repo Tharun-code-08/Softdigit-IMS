@@ -5,22 +5,18 @@ import { ListPage } from '@/components/kit/ListPage';
 import { PermissionGate } from '@/components/PermissionGate';
 import { TransferCard } from '@/components/TransferCard';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useStockTransferList } from '@/hooks/use-stock-transfers';
 import { statusChips } from '@/lib/kit/document-status';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 
 const TABS = ['DRAFT', 'POSTED'] as const;
 const CHIPS = statusChips('stock-transfer', TABS);
 
 /** Stock › Stock transfers. Each has two shops, so the list is of every shop that the person may see. */
 export default function StockTransfersScreen() {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
-  const canCreate = !isReadOnly && hasPermission(user, 'stock_transfer:create');
+  const canCreate = useCanMake('stock-transfers');
   const canSearch = useServerCan('document-search');
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
   const list = useStockTransferList({ status: asked.status, search: canSearch ? asked.search : undefined });

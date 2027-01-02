@@ -5,24 +5,20 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useGoodsIssueList } from '@/hooks/use-goods-issues';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate } from '@/lib/format';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 
 const TABS = ['DRAFT', 'POSTED'] as const;
 const CHIPS = statusChips('goods-issue', TABS);
 
 /** Stock › Goods issues. */
 export default function GoodsIssuesScreen() {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
-  const canCreate = !isReadOnly && hasPermission(user, 'goods_issue:create');
+  const canCreate = useCanMake('goods-issues');
   const canSearch = useServerCan('document-search');
   const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });

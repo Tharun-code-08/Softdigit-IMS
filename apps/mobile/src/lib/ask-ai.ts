@@ -21,16 +21,19 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   // The tabs.
   '': 'round',
   products: RECORDS,
-  transactions: 'round',
+  create: 'round',
+  documents: 'round',
   more: 'round',
   accounting: 'round',
   // Lists and figures.
   alerts: 'round',
   'barcode-management': 'round',
   'finance-reports': 'round',
+  'low-stock': 'round',
   notifications: 'round',
   reports: 'round',
   statement: 'round',
+  'stock-movements': 'round',
   warehouses: 'round',
   // Records.
   'credit-notes': RECORDS,
@@ -64,6 +67,7 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   'journal-entries': 'none',
   'payment-entries': 'none',
   people: 'none',
+  'pick-bill': 'none',
   pos: 'none',
   'record-payment': 'none',
   search: 'none',

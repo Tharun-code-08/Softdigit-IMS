@@ -4,20 +4,16 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useCustomerList } from '@/hooks/use-customers';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
-import { hasPermission } from '@/lib/permissions';
 import { NOT_IN_USE } from '@/lib/supplier-form';
-import { useAuthStore } from '@/store/authStore';
 
 /** Sales › Customers, and Accounting › Parties. */
 export default function CustomersScreen() {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
-  const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
+  const canCreate = useCanMake('customers');
   const findsNumbers = useServerCan('document-search');
   const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
