@@ -4,9 +4,10 @@ import { Sheet } from '@/components/kit/Sheet';
 import { Button } from '@/components/ui';
 import type { SaveMode } from '@/lib/queued-form';
 import type { OtherScan, ReceiptReview, ReviewRow } from '@/lib/receipt-form';
+import { RECEIPT_REVIEW_WORDS, RECEIVE_WORDS } from '@/lib/receipt-words';
 import { colors, radius, spacing, typography } from '@/theme';
 
-/** Before a delivery is posted: what came, held against the order. It is the question, so nothing else is asked. */
+/** Before a receipt is posted: what came, held against the order. It is the question, so nothing else is asked. */
 export function ReceiptReviewSheet({ review, others, onLine, onSave, onClose }: {
   review: ReceiptReview;
   others: readonly OtherScan[];
@@ -18,22 +19,22 @@ export function ReceiptReviewSheet({ review, others, onLine, onSave, onClose }: 
   const { inFull, short, notCounted, needed } = review;
   return (
     <Sheet
-      title="Check the delivery"
+      title={RECEIPT_REVIEW_WORDS.title}
       onClose={onClose}
       footer={
         <View style={styles.foot}>
-          <Button label="Save & Post" onPress={() => onSave('post')} />
-          <Button label="Save draft" variant="secondary" onPress={() => onSave('draft')} />
-          <Button label="Back" variant="ghost" onPress={onClose} />
+          <Button label={RECEIVE_WORDS.post} onPress={() => onSave('post')} />
+          <Button label={RECEIVE_WORDS.draft} variant="secondary" onPress={() => onSave('draft')} />
+          <Button label={RECEIPT_REVIEW_WORDS.back} variant="ghost" onPress={onClose} />
         </View>
       }
     >
-      <Text style={styles.text}>{`Came in full: ${inFull} ${inFull === 1 ? 'product' : 'products'}`}</Text>
-      <Group title="Less than ordered" rows={short} onLine={onLine} />
-      <Group title="Not counted: they stay open on the order" rows={notCounted} onLine={onLine} />
-      <Group title="Needed before posting" rows={needed} onLine={onLine} />
-      <Group title="Scanned, and not on this order: not saved" rows={others.map(({ code, label, quantity }) => ({ key: code, lineId: null, label, text: String(quantity) }))} onLine={onLine} />
-      {others.length > 0 ? <Text style={styles.text}>Receive these on their own, without the order.</Text> : null}
+      <Text style={styles.text}>{RECEIPT_REVIEW_WORDS.inFull(inFull)}</Text>
+      <Group title={RECEIPT_REVIEW_WORDS.short} rows={short} onLine={onLine} />
+      <Group title={RECEIPT_REVIEW_WORDS.notCounted} rows={notCounted} onLine={onLine} />
+      <Group title={RECEIPT_REVIEW_WORDS.needed} rows={needed} onLine={onLine} />
+      <Group title={RECEIPT_REVIEW_WORDS.others} rows={others.map(({ code, label, quantity }) => ({ key: code, lineId: null, label, text: String(quantity) }))} onLine={onLine} />
+      {others.length > 0 ? <Text style={styles.text}>{RECEIPT_REVIEW_WORDS.othersNote}</Text> : null}
     </Sheet>
   );
 }
@@ -46,7 +47,7 @@ function Group({ title, rows, onLine }: { title: string; rows: readonly ReviewRo
       {rows.map(({ key, lineId, label, text }) => (lineId === null ? (
         <View key={key} style={styles.row} accessible accessibilityLabel={`${label}: ${text}`}><Row label={label} text={text} /></View>
       ) : (
-        <Pressable key={key} onPress={() => onLine(lineId)} style={({ pressed }) => [styles.row, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`${label}: ${text}`} accessibilityHint="Goes to this line">
+        <Pressable key={key} onPress={() => onLine(lineId)} style={({ pressed }) => [styles.row, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`${label}: ${text}`} accessibilityHint={RECEIPT_REVIEW_WORDS.goes}>
           <Row label={label} text={text} />
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </Pressable>

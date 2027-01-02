@@ -8,8 +8,6 @@ import type { Status } from '@/lib/kit/status';
 import { difference, FLAG_LABEL, reasonLabel, REASONS, type StocktakeItem, type VarianceReason } from '@/lib/stock-count';
 import { colors, spacing, typography } from '@/theme';
 
-const signed = (quantity: number) => `${quantity > 0 ? '+' : ''}${quantity}`;
-
 /** What the approver says of a line: why it differs, or that it is to be counted again. */
 type Deciding = { reason: VarianceReason | ''; onReason: (reason: VarianceReason) => void; note: string; onNote: (note: string) => void; isTicked: boolean; onTick: () => void };
 
@@ -28,7 +26,7 @@ export function CountReviewCard({ item, showsSystem, by, deciding, disabled }: {
   const differs = showsSystem ? difference(item) : null;
   const statuses: Status[] = [
     ...(showsSystem && flag && flag !== 'NORMAL' ? [{ label: FLAG_LABEL[flag], tone: flag === 'LARGE' ? 'warning' as const : 'danger' as const }] : []),
-    ...(!counted ? [{ label: recountRequired ? 'To recount' : 'Not counted', tone: 'warning' as const }] : differs === null ? [] : [differs === 0 ? { label: 'Match', tone: 'success' as const } : { label: signed(differs), tone: 'danger' as const }]),
+    ...(!counted ? [{ label: recountRequired ? 'To recount' : 'Not counted', tone: 'warning' as const }] : differs === null ? [] : [differs === 0 ? { label: 'Match', tone: 'success' as const } : { label: differs < 0 ? `Short ${-differs}` : `Over ${differs}`, tone: 'danger' as const }]),
   ];
   const figures = [showsSystem && expectedQty !== null ? `System ${expectedQty}` : null, counted ? `Counted ${countedQty}${by ? ` by ${by}` : ''}` : null].filter(Boolean).join(' · ');
   return (

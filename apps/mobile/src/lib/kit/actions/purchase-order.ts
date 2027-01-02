@@ -52,7 +52,7 @@ export const PURCHASE_ORDER_ACTIONS: readonly RecordAction<PurchaseOrderFacts, P
     when: (po, { serverCan }) => po.status === 'DRAFT' && !isForWebsite(po) && serverCan('edit-drafts'),
     may: needs('purchase_order:create'),
   },
-  { id: 'receive', label: 'Receive items', icon: 'enter-outline', when: ({ lifecycleStatus }, { usable }) => usable('goods-receipts') && (lifecycleStatus === 'CONFIRMED' || lifecycleStatus === 'PARTIALLY_RECEIVED'), may: needs('goods_receipt:create') },
+  { id: 'receive', label: 'Receive goods', icon: 'enter-outline', when: ({ lifecycleStatus }, { usable }) => usable('goods-receipts') && (lifecycleStatus === 'CONFIRMED' || lifecycleStatus === 'PARTIALLY_RECEIVED'), may: needs('goods_receipt:create') },
   {
     id: 'email',
     label: 'Email to the supplier',
@@ -66,7 +66,7 @@ export const PURCHASE_ORDER_ACTIONS: readonly RecordAction<PurchaseOrderFacts, P
   // A window asks why. Once goods came in against it, or a receipt is drafted, the server refuses.
   {
     id: 'cancel',
-    label: 'Cancel PO',
+    label: 'Cancel purchase order',
     icon: 'close-circle-outline',
     tone: 'danger',
     when: ({ status, lifecycleStatus }) => status === 'DRAFT' || (status === 'CONFIRMED' && lifecycleStatus === 'CONFIRMED'),

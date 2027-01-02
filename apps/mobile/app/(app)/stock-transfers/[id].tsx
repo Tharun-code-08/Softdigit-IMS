@@ -48,7 +48,7 @@ export default function StockTransferScreen() {
         query={query}
         about="this transfer"
         record={{ kind: 'stock-transfer', id }}
-        head={({ transferNumber, status, fromShop, toShop }) => ({ title: transferNumber, statuses: [documentStatus('stock-transfer', status)], who: fromShop && toShop ? `${fromShop.shopName} → ${toShop.shopName}` : null })}
+        head={({ transferNumber, status, fromShop, toShop }) => ({ title: transferNumber, statuses: [documentStatus('stock-transfer', status)], who: fromShop && toShop ? `${fromShop.shopName} to ${toShop.shopName}` : null })}
         actions={isOfBoth ? can : withoutAction(withoutAction(can, 'post'), 'delete')}
         onAction={onAction}
         step={step}
@@ -63,7 +63,7 @@ export default function StockTransferScreen() {
               {postedAt ? <DetailField label="Posted" value={instantText(postedAt)} /> : null}
               {notes ? <DetailField label="Notes" value={notes} /> : null}
             </Section>
-            <Section title={`Lines (${items.length})`}>
+            <Section title={`Items (${items.length})`}>
               {items.map(({ id: lineId, product, quantity, uom, serialNumbers }, index) => (
                 <Item key={lineId} first={index === 0}>
                   <Words tone="strong">{product?.description ?? 'Product'}</Words>

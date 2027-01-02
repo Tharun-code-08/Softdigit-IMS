@@ -79,7 +79,7 @@ export default function GoodsReceiptScreen() {
               {postedAt ? <DetailField label="Posted" value={instantText(postedAt)} /> : null}
             </Section>
 
-            <Section title={`Lines (${items.length})`}>
+            <Section title={`Items (${items.length})`}>
               {items.map(({ id: lineId, product, quantity, uom, purchaseRate, lineValue, batchNumber, expiryDate }, index) => (
                 <Item key={lineId} first={index === 0}>
                   <Words tone="strong">{product.description}</Words>

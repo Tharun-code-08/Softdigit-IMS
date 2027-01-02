@@ -42,29 +42,23 @@ const WORDS: Record<string, number> = {
   'app/eway-bills': 6,
   'app/invoices': 14,
   'app/pos': 2,
-  'app/purchase-orders': 1,
   'app/record-payment': 1,
   'app/returns': 1,
   'app/sales-orders': 5,
   'app/settings': 1,
-  'app/supplier-returns': 2,
-  'app/warehouses': 5,
   'components/ErrorBoundary': 1,
   'components/forms/CustomerFields': 1,
-  'components/forms/PurchaseOrderFields': 3,
   'components/InvoiceFieldsSheet': 1,
   'components/MoneyCard': 2,
   'components/PaymentPage': 1,
   'components/SaleLinesEditor': 1,
   'hooks/use-invoice-from': 3,
   'lib/api-error': 1,
-  'lib/apps/manifest': 1,
   'lib/assistant': 1,
   'lib/assistant-draft': 3,
   'lib/assistant-words': 2,
   'lib/documents/bill-form': 1,
   'lib/documents/credit-form': 1,
-  'lib/documents/purchase-order-edit': 1,
   'lib/entry-view': 1,
   'lib/errors': 2,
   'lib/invoice-chase': 1,
@@ -73,22 +67,10 @@ const WORDS: Record<string, number> = {
   'lib/kit/actions/invoice': 2,
   'lib/kit/actions/sales-order': 1,
   'lib/party-money': 2,
-  'lib/po-form': 3,
-  'lib/product-photo': 2,
-  'lib/stock-count': 1,
-  'lib/warehouse-queue': 2,
   'lib/whatsapp-send': 1,
 };
 /** Labels such as "Gross Amount", for "Gross amount". */
-const CAPITALS: Record<string, number> = {
-  'app/purchase-orders': 6,
-  'app/supplier-returns': 6,
-  'components/forms/PurchaseOrderFields': 4,
-  'components/PoLinesEditor': 4,
-  'lib/documents/purchase-order-edit': 4,
-  'lib/po-form': 2,
-  'lib/supplier-return': 1,
-};
+const CAPITALS: Record<string, number> = {};
 
 const files = appFiles().filter((file) => !OTHERS_WORDS.test(file));
 const said = (source: string, file: string) => saidIn(source, [...NAMES, ...(UNSAID[file] ?? [])]);

@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { LineHeader } from '@/components/LineHeader';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductPicker } from '@/components/ProductPicker';
 import { Button, Card, Input, Muted, Subtitle } from '@/components/ui';
 import { useUndo } from '@/hooks/use-undo';
@@ -15,8 +16,8 @@ const FIELD_WIDTH = 120;
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * The lines of a purchase order, with the web's columns: Product, Stock, Description, Order Qty, UOM, Rate, GST %,
- * Line Total. Each line is a card; the order's Subtotal (Excl. GST), GST / Tax and Gross Amount are below.
+ * The lines of a purchase order, with the web's columns: product, stock, description, quantity, unit, rate, GST % and
+ * line total. Each line is a card, and the sums of the order are below.
  */
 export function PoLinesEditor({
   lines,
@@ -33,7 +34,7 @@ export function PoLinesEditor({
 }: {
   lines: PoLineDraft[];
   onChange: (lines: PoLineDraft[]) => void;
-  /** The delivery plant: its stock and minimum are shown, and the product search is for it. */
+  /** The shop that the goods go to: its stock and minimum are shown, and the product search is for it. */
   plantId: string;
   pricesIncludeTax: boolean;
   editable?: boolean;
@@ -72,7 +73,7 @@ export function PoLinesEditor({
               detail={[lineStockText(line), line.most === undefined ? null : `${line.most} ${line.uom} left to order`].filter(Boolean).join(' · ') || null}
               onRemove={editable ? () => remove(line, index) : undefined}
             />
-            {wrong.productId ? <Muted style={styles.wrong}>{wrong.productId}</Muted> : null}
+            {wrong.productId ? <ProblemText>{wrong.productId}</ProblemText> : null}
             {hidden.has('lineDescription') ? null : (
               <Input
                 label={line.productId ? 'Description' : 'Description *'}
@@ -90,7 +91,7 @@ export function PoLinesEditor({
             <View style={styles.row}>
               <View style={[styles.field, basis]}>
                 <Input
-                  label="Order Qty"
+                  label="Quantity"
                   keyboardType="decimal-pad"
                   value={line.orderQty}
                   error={wrong.orderQty}
@@ -100,7 +101,7 @@ export function PoLinesEditor({
                 />
               </View>
               <View style={[styles.field, basis]}>
-                <Input label="UOM" value={line.uom} error={wrong.uom} editable={false} placeholder="—" accessibilityLabel={`Unit, line ${index + 1}`} />
+                <Input label="Unit" value={line.uom} error={wrong.uom} editable={false} placeholder="—" accessibilityLabel={`Unit, line ${index + 1}`} />
               </View>
             </View>
             <View style={styles.row}>
@@ -128,8 +129,8 @@ export function PoLinesEditor({
                 />
               </View>
             </View>
-            <View style={styles.total}>
-              <Muted>Line Total</Muted>
+            <View style={styles.total} accessible>
+              <Muted>Line total</Muted>
               <Text style={styles.money}>{formatMoney(amounts.lineTotal)}</Text>
             </View>
           </Card>
@@ -138,7 +139,7 @@ export function PoLinesEditor({
 
       {editable && !isFromQuote ? (
         <>
-          <Subtitle>Add Item</Subtitle>
+          <Subtitle>Add an item</Subtitle>
           <ProductPicker
             shopId={plantId || undefined}
             placeholder="Search products by code or name"
@@ -157,10 +158,10 @@ export function PoLinesEditor({
       ) : null}
 
       <Card>
-        <TotalRow label="Subtotal (Excl. GST)" value={totals.subtotal} />
-        <TotalRow label="GST / Tax" value={totals.taxTotal} />
+        <TotalRow label="Before GST" value={totals.subtotal} />
+        <TotalRow label="GST" value={totals.taxTotal} />
         {shipping > 0 ? <TotalRow label="Shipping" value={shipping} /> : null}
-        <TotalRow label="Gross Amount" value={totals.grandTotal + shipping} strong />
+        <TotalRow label="Total" value={totals.grandTotal + shipping} strong />
         {pricesIncludeTax ? <Muted>Rates include GST (MRP pricing): the GST is worked out of them.</Muted> : null}
       </Card>
     </View>
@@ -169,7 +170,7 @@ export function PoLinesEditor({
 
 function TotalRow({ label, value, strong }: { label: string; value: number; strong?: boolean }) {
   return (
-    <View style={styles.total}>
+    <View style={styles.total} accessible>
       <Text style={[styles.totalLabel, strong && styles.strong]}>{label}</Text>
       <Text style={[styles.money, strong && styles.strong]}>{formatMoney(value)}</Text>
     </View>
@@ -179,8 +180,8 @@ function TotalRow({ label, value, strong }: { label: string; value: number; stro
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm },
   field: { flexGrow: 1, flexShrink: 1 },
-  wrong: { color: colors.danger },
-  total: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 2 },
+  // With large text the amount goes below its words.
+  total: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm, justifyContent: 'space-between', alignItems: 'center', paddingVertical: 2 },
   totalLabel: { fontSize: typography.size.base, color: colors.text },
   money: { fontSize: typography.size.base, color: colors.text, fontVariant: ['tabular-nums'] },
   strong: { fontWeight: typography.weight.semibold as '600', fontSize: typography.size.lg },

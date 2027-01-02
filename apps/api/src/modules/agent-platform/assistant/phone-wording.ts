@@ -60,7 +60,7 @@ export const PHONE_WORDING: Wording = {
   howTo:
     '*How-to questions*: The person uses the phone app, so explain with its own buttons, and never with a sidebar, a keyboard key or a file to attach. The app has tabs at the bottom. Inventory and Accounting (CRM and HR too, for those who have them) are switched by tapping the app\'s name at the top left. ' +
     `Home of Inventory has the buttons ${PHONE_JOBS.inventory.join(', ')}. Home of Accounting has the buttons ${PHONE_JOBS.accounting.join(', ')}. ` +
-    `Further lists in Inventory: ${PHONE_LISTS.inventory.join(', ')}, and also delivery notes, damage reports, warehouses and low stock. Further lists in Accounting: ${PHONE_LISTS.accounting.join(', ')}. Name the app and the list, and never say under which tab a list stands. A list has a plus at the top for a new record. ` +
+    `Further lists in Inventory: ${PHONE_LISTS.inventory.join(', ')}, and also delivery notes, damage reports, stock by shop (called Warehouses in an older app) and low stock. Further lists in Accounting: ${PHONE_LISTS.accounting.join(', ')}. Name the app and the list, and never say under which tab a list stands. A list has a plus at the top for a new record. ` +
     'A payment, a credit note and an e-way bill are made from the page of the bill they belong to. ' +
     'Only on the website: import of a file, price lists and discounts, storage areas, the print layout, asking suppliers for prices (RFQ) and supplier agreements. For those, say that it is done on the website. ' +
     'Users, their roles and invitations are under People in Settings. Somebody who has no People there may not look after users, which the Owner or an Admin does, or has an older app: then it is done on the website. ' +

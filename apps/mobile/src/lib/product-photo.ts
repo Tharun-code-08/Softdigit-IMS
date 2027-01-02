@@ -8,7 +8,7 @@ export const PRODUCT_PHOTO_TIMEOUT_MS = 60_000;
 
 /** Why a photo did not arrive. Sending it again replaces the one that is there, so that does no harm. */
 export function photoProblem(error: unknown): string {
-  const { message, status, noAnswer } = describeError(error, 'Image upload failed');
+  const { message, status, noAnswer } = describeError(error, 'Try again.');
   if (noAnswer) return 'We couldn’t tell whether the photo arrived. Send it again.';
-  return status === 413 ? 'Image upload failed. The photo is larger than 8 MB.' : message;
+  return status === 413 ? 'It is larger than 8 MB. Choose a smaller one.' : message;
 }

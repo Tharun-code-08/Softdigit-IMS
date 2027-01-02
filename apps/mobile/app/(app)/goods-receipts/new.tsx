@@ -39,6 +39,7 @@ import {
   emptyReceipt, isAllThere, isEmptyReceipt, keepsEnteredLines, leftOnOrder, linesAsKnown, minusWaiting, orderLaidOver, placeOfReceived, RECEIPT_LINE_MARKS, receiptBody, receiptFormFromPayload, receiptProblems, restoredReceipt, reviewOf,
   sameReceiptLines, typeFromLines, unknownProducts, waitingOnPhone, withReceivingShop, withRestOfOrder, type ReceiptForm,
 } from '@/lib/receipt-form';
+import { RECEIVE_WORDS } from '@/lib/receipt-words';
 import { asOf } from '@/lib/work-copy';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
@@ -47,8 +48,8 @@ const NAMES = { items: 'lines', customFields: 'own' };
 const MARKS = { names: NAMES, fields: ['shopId', 'grDate', 'receiptType', 'inwardShift', 'supplierName', 'supplierRef', 'remarks', 'lines'], lines: { lines: RECEIPT_LINE_MARKS } };
 const NO_FACTS: Facts = new Map();
 const NONE_WAITING: ReadonlyMap<string, number> = new Map();
-const TYPES = [{ value: 'FULL', label: 'Full' }, { value: 'PARTIAL', label: 'Partial' }];
-const SHIFTS = [{ value: '', label: 'None' }, { value: 'DAY_SHIFT', label: 'Day shift' }, { value: 'NIGHT_SHIFT', label: 'Night shift' }];
+const TYPES = [{ value: 'FULL', label: RECEIVE_WORDS.full }, { value: 'PARTIAL', label: RECEIVE_WORDS.partial }];
+const SHIFTS = [{ value: '', label: RECEIVE_WORDS.noShift }, { value: 'DAY_SHIFT', label: RECEIVE_WORDS.dayShift }, { value: 'NIGHT_SHIFT', label: RECEIVE_WORDS.nightShift }];
 
 /**
  * Purchasing › New goods receipt: what has come, on its own or against a purchase order, whose lines are counted up and looked
@@ -94,7 +95,7 @@ export default function NewGoodsReceiptScreen() {
     company,
     marks: MARKS,
     placeOf: ({ lines: sent }, index) => placeOfReceived(sent, index, Boolean(poId)),
-    words: { kind: 'Goods receipt', posted: (name) => `${name} saved and posted. Stock updated.`, explain: explainExpiry },
+    words: { kind: RECEIVE_WORDS.kind, posted: RECEIVE_WORDS.posted, explain: explainExpiry },
     onSaved: refreshReceipts,
     onStartOver: () => setRefills((count) => count + 1),
   });
@@ -161,7 +162,7 @@ export default function NewGoodsReceiptScreen() {
     if (!order || !left) return;
     const { lines: toCome } = orderLaidOver(order, left);
     set({ lines: toCome, isCounted: true });
-    offerUndo('The lines are empty again', () => set({ lines, isCounted: false }));
+    offerUndo(RECEIVE_WORDS.emptied, () => set({ lines, isCounted: false }));
   }
 
   // Against an order the lines say it.
@@ -189,8 +190,8 @@ export default function NewGoodsReceiptScreen() {
   /** Without the order the receipt would be saved as bought outside one. */
   function waitsFor(): string | null {
     if (isReadOnly) return READ_ONLY_MESSAGE;
-    if (poId && !order) return isOrderMissing ? `Could not load the purchase order. ${describeError(orderError).message}` : 'Loading the purchase order…';
-    if (order && !canReceive) return `This purchase order is ${documentStatus('purchase-order', order.lifecycleStatus).label.toLowerCase()}. Goods can only be received against confirmed or partially received orders.`;
+    if (poId && !order) return isOrderMissing ? RECEIVE_WORDS.orderFailed(describeError(orderError).message) : RECEIVE_WORDS.orderLoading;
+    if (order && !canReceive) return RECEIVE_WORDS.orderClosed(documentStatus('purchase-order', order.lifecycleStatus).label.toLowerCase());
     return null;
   }
   const orderShop = order?.shop?.shopName ?? scope.shops.find(({ id }) => id === shopId)?.shopName;
@@ -200,38 +201,38 @@ export default function NewGoodsReceiptScreen() {
       <FormPage
         form={{ values, broughtBack: form.broughtBack, looks: form.looks + lookedAt.times }}
         hidesKeyboard
-        foot={<QueueFoot foot={form.foot} draftLabel="Save draft" postLabel={isReviewed ? 'Review' : 'Save & Post'} reason={waitsFor()} onSave={(mode) => (mode === 'post' ? post() : save(mode))} />}
+        foot={<QueueFoot foot={form.foot} draftLabel={RECEIVE_WORDS.draft} postLabel={isReviewed ? RECEIVE_WORDS.review : RECEIVE_WORDS.post} reason={waitsFor()} onSave={(mode) => (mode === 'post' ? post() : save(mode))} />}
       >
         {correction ? (
           <Card>
             {correction.reason && !correction.isGone ? <Words tone="strong">{correction.reason}</Words> : null}
-            <Muted>{correction.isGone ? 'This document is no longer waiting to be corrected. Look in “Not sent yet”.' : 'Correct what was refused, then save. It replaces the document waiting on this phone.'}</Muted>
+            <Muted>{correction.isGone ? RECEIVE_WORDS.correctedAlready : RECEIVE_WORDS.correct}</Muted>
           </Card>
         ) : null}
 
-        <FormSection title="Receipt details">
+        <FormSection title={RECEIVE_WORDS.details}>
           {poId ? (
             <View style={styles.order}>
-              <Words tone="strong">{order ? `Against ${order.poNumber} · ${order.supplier}` : 'Against a purchase order'}</Words>
-              {orderShop ? <Muted>{`For ${orderShop}`}</Muted> : null}
-              {order && savedAt !== null ? <Words>{`As of ${asOf(savedAt)}. What came in since is not in it.`}</Words> : null}
-              {waiting.size > 0 ? <Words>Another receipt for this order waits on this phone. What came with it is not offered again here.</Words> : null}
-              {order && orderPricesIncludeTax(order.remarks) ? <Muted>The order’s rates include GST. Each purchase rate below is without it, because GST is not part of what the stock costs.</Muted> : null}
-              {locked ? null : <Button label="Not against a purchase order" variant="ghost" size="sm" onPress={leaveOrder} />}
+              <Words tone="strong">{order ? RECEIVE_WORDS.against(order.poNumber, order.supplier) : RECEIVE_WORDS.againstAnOrder}</Words>
+              {orderShop ? <Muted>{RECEIVE_WORDS.forShop(orderShop)}</Muted> : null}
+              {order && savedAt !== null ? <Words>{RECEIVE_WORDS.orderAsOf(asOf(savedAt))}</Words> : null}
+              {waiting.size > 0 ? <Words>{RECEIVE_WORDS.waitsBeside}</Words> : null}
+              {order && orderPricesIncludeTax(order.remarks) ? <Muted>{RECEIVE_WORDS.ratesWithGst}</Muted> : null}
+              {locked ? null : <Button label={RECEIVE_WORDS.leaveOrder} variant="ghost" size="sm" onPress={leaveOrder} />}
             </View>
           ) : (
             <>
               {scope.shops.length > 1 || form.field('shopId').error ? (
-                <SelectField label="Shop" required placeholder="Choose the shop" {...form.field('shopId')} options={scope.shops.map(({ id, shopName }) => ({ value: id, label: shopName }))} onChange={(id) => set((now) => withReceivingShop(now, id))} />
+                <SelectField label={RECEIVE_WORDS.shop} required placeholder={RECEIVE_WORDS.chooseShop} {...form.field('shopId')} options={scope.shops.map(({ id, shopName }) => ({ value: id, label: shopName }))} onChange={(id) => set((now) => withReceivingShop(now, id))} />
               ) : null}
               {hasPermission(user, 'purchase_order:read') ? (
                 <View style={styles.order}>
-                  <Button label="Receive against a purchase order" icon="document-text-outline" variant="secondary" disabled={!shopId || locked} onPress={() => setOpen('order')} />
+                  <Button label={RECEIVE_WORDS.takeOrder} icon="document-text-outline" variant="secondary" disabled={!shopId || locked} onPress={() => setOpen('order')} />
                 </View>
               ) : null}
             </>
           )}
-          <TextField label="Supplier name *" placeholder="Supplier name" {...form.field('supplierName')} editable={!poId} />
+          <TextField label={RECEIVE_WORDS.supplier} placeholder={RECEIVE_WORDS.supplierHint} {...form.field('supplierName')} editable={!poId} />
           {poId || locked || !hasPermission(user, 'supplier:read') ? null : isPickingSupplier ? (
             <View style={styles.order}>
               <SupplierPicker
@@ -242,12 +243,12 @@ export default function NewGoodsReceiptScreen() {
                 }}
               />
             </View>
-          ) : <Button label="Choose from your suppliers" variant="ghost" size="sm" onPress={() => setPickingSupplier(true)} />}
+          ) : <Button label={RECEIVE_WORDS.chooseSupplier} variant="ghost" size="sm" onPress={() => setPickingSupplier(true)} />}
           <ReceiptHeadFields supplierRef={form.field('supplierRef')} grDate={form.field('grDate')} remarks={form.field('remarks')}>
             {poId ? null : (
               <>
-                <SelectField label="Receipt type" required {...form.field('receiptType')} value={receiptType} options={TYPES} onChange={(type) => set({ receiptType: type as ReceiptForm['receiptType'] })} />
-                <SelectField label="Shift" {...form.field('inwardShift')} options={SHIFTS} onChange={(shift) => set({ inwardShift: shift as ReceiptForm['inwardShift'] })} />
+                <SelectField label={RECEIVE_WORDS.type} required {...form.field('receiptType')} value={receiptType} options={TYPES} onChange={(type) => set({ receiptType: type as ReceiptForm['receiptType'] })} />
+                <SelectField label={RECEIVE_WORDS.shift} {...form.field('inwardShift')} options={SHIFTS} onChange={(shift) => set({ inwardShift: shift as ReceiptForm['inwardShift'] })} />
               </>
             )}
           </ReceiptHeadFields>
@@ -255,8 +256,8 @@ export default function NewGoodsReceiptScreen() {
 
         {order && !isCounted && lines.length > 0 && !locked ? (
           <Card>
-            <Words>These lines were filled in before.</Words>
-            <Button label="Count again from 0" variant="ghost" size="sm" onPress={countAgain} />
+            <Words>{RECEIVE_WORDS.filledBefore}</Words>
+            <Button label={RECEIVE_WORDS.countAgain} variant="ghost" size="sm" onPress={countAgain} />
           </Card>
         ) : null}
         <ReceiptLines
@@ -276,7 +277,7 @@ export default function NewGoodsReceiptScreen() {
         />
 
         <CompanyFields own={company.own} value={values.own} onChange={(own) => set({ own })} errors={form.groupErrors('own')} disabled={locked} />
-        <Muted style={styles.note}>Draft receipts do not change the stock. Use Save & Post to increase the stock of the shop.</Muted>
+        <Muted style={styles.note}>{RECEIVE_WORDS.draftNote}</Muted>
       </FormPage>
 
       <OrderToReceiveSheet visible={open === 'order'} shopId={shopId} onPick={(id) => router.setParams({ poId: id })} onClose={() => setOpen(null)} />

@@ -15,7 +15,7 @@ export function RequestFields({ form, shop }: { form: FormPart<RequestForm>; /**
   return (
     <>
       {shop}
-      <SelectField label="To" options={TO} {...purpose} onChange={(value) => purpose.onChange(value as RequestForm['purpose'])} />
+      <SelectField label="What for" options={TO} {...purpose} onChange={(value) => purpose.onChange(value as RequestForm['purpose'])} />
       <DayField label="Needed by" isOptional {...form.field('requiredBy')} />
 
       <FormSection title={`Products (${lines.length})`}>

@@ -4,6 +4,7 @@ import { FormSection } from '@/components/FormSection';
 import type { FieldOf } from '@/components/forms/field-of';
 import { MarkedGroup, TextField } from '@/components/kit/Fields';
 import { LineHeader } from '@/components/LineHeader';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductPicker } from '@/components/ProductPicker';
 import { SelectField } from '@/components/SelectField';
 import { SerialLineButton } from '@/components/SerialLineButton';
@@ -14,10 +15,10 @@ import { useSerialsOn } from '@/hooks/use-serials';
 import { useShopStock } from '@/hooks/use-shop-stock';
 import { useUndo } from '@/hooks/use-undo';
 import type { FieldErrors } from '@/lib/errors';
-import { ISSUE_TYPES, issuedQuantity, needsReason, withIssued, type GiLineDraft } from '@/lib/goods-issue-form';
+import { ISSUE_TYPES, issuedQuantity, issueTypeText, needsReason, withIssued, type GiLineDraft } from '@/lib/goods-issue-form';
 import { otherUnits } from '@/lib/line-units';
 import { backAt } from '@/lib/queued-form';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 const FOR_AN_ORDER = 'Sales Order';
 
@@ -29,8 +30,8 @@ export function IssueTypeFields({ issueType, otherReason, seesSales }: { issueTy
   const types: readonly string[] = value === '' || (known as readonly string[]).includes(value) ? known : [value, ...known];
   return (
     <>
-      <SelectField label="Issue type" {...issueType} options={types.map((type) => ({ value: type, label: type }))} />
-      {needsReason(value) ? <TextField label={value === 'Usage' ? 'Usage reason *' : 'Other reason *'} placeholder="Describe why this issue is being raised" {...otherReason} /> : null}
+      <SelectField label="Issue type" {...issueType} options={types.map((type) => ({ value: type, label: issueTypeText(type) }))} />
+      {needsReason(value) ? <TextField label={value === 'Usage' ? 'Usage reason *' : 'Other reason *'} placeholder="What the goods are for" {...otherReason} /> : null}
     </>
   );
 }
@@ -78,7 +79,7 @@ export function IssueLines({ lines, shopId, stock, error, errorsOf, locked, hint
     <>
       <MarkedGroup error={error}>
         <FormSection title={`Items (${lines.length})`} hint={hint}>
-          {scan.problem ? <Muted style={styles.problem}>{scan.problem}</Muted> : null}
+          {scan.problem ? <ProblemText>{scan.problem}</ProblemText> : null}
           {lines.map((line, index) => {
             const { productId, label, soQty, issueQty, uom, unit, batch, serialised, serials = [] } = line;
             const errors = errorsOf(index);
@@ -138,5 +139,4 @@ export function IssueLines({ lines, shopId, stock, error, errorsOf, locked, hint
 
 const styles = StyleSheet.create({
   scan: { marginBottom: spacing.md },
-  problem: { color: colors.danger, marginBottom: spacing.sm },
 });

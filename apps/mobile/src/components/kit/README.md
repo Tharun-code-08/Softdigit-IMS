@@ -175,6 +175,7 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 | A window to choose from, where a tap beside it closes it | `MenuSheet`, and `SelectSheet` for one of several. Never where something is typed |
 | A question | `confirmAction`, or `chooseAction` with more than two answers (`components/ConfirmSheet`). Both decline under the app lock |
 | A part of a page | `Section`, `Item`, `Words`, `Buttons`, `Locked`, `NotUpToDate` (`Parts`) |
+| What went wrong in it, in red, and told to a screen reader | `ProblemText` (`components/ProblemText`). Under a field the field says it, and over the button of a form `RefusalText` |
 | How something stands | `Statuses` with a word and a colour each (`lib/kit/status`) |
 | Something that opens with a tap | `Fold`. With `opens` it opens by itself, such as when a field in it is wrong: what is closed is not there, and cannot be scrolled to |
 | One month or one day, with the one before and after it | `MonthField`, `DayStepper`, and `Stepper` for anything else (`Steppers`) |

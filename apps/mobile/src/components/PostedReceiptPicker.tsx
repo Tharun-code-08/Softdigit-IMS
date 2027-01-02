@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ProblemText } from '@/components/ProblemText';
 import { Button, EmptyState, Input, Muted } from '@/components/ui';
 import { useDebounce } from '@/hooks/use-debounce';
 import { usePagedList } from '@/hooks/use-paged-list';
@@ -26,11 +27,11 @@ export function PostedReceiptPicker({ shopId, showsShop = false, onPick }: { sho
   return (
     <View>
       {canSearch ? <Input placeholder="Search receipts by number or supplier" value={typed} onChangeText={setTyped} autoCorrect={false} accessibilityLabel="Search goods receipts" /> : null}
-      {view === 'error' ? <Muted style={styles.error}>{`Could not load the goods receipts.${error ? ` ${error}` : ''}`}</Muted> : null}
+      {view === 'error' ? <ProblemText>{`Could not load the goods receipts.${error ? ` ${error}` : ''}`}</ProblemText> : null}
       {view === 'loading' ? <Muted>Loading…</Muted> : null}
       {view === 'empty' ? <EmptyState message={search ? 'No posted goods receipts match.' : 'No posted goods receipts yet.'} /> : null}
       {rows.map(({ id, grNumber, grDate, supplierName, shopName }) => (
-        <Pressable key={id} style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={() => onPick(id)} accessibilityRole="button" accessibilityLabel={`Choose ${grNumber}, ${supplierName}`}>
+        <Pressable key={id} style={({ pressed }) => [styles.row, pressed && styles.pressed]} onPress={() => onPick(id)} accessibilityRole="button" accessibilityLabel={`Choose ${grNumber}, ${supplierName}, ${formatDate(grDate)}`}>
           <Text style={styles.number}>{grNumber}</Text>
           <Muted>{[supplierName, formatDate(grDate), showsShop ? shopName : null].filter(Boolean).join(' · ')}</Muted>
         </Pressable>
@@ -44,5 +45,4 @@ const styles = StyleSheet.create({
   row: { minHeight: 48, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.borderLight, justifyContent: 'center' },
   pressed: { backgroundColor: colors.pressed },
   number: { fontSize: typography.size.base, color: colors.text, fontWeight: typography.weight.semibold as '600' },
-  error: { color: colors.danger },
 });

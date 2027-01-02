@@ -103,7 +103,7 @@ export default function MaterialRequestScreen() {
           <>
             <Section>
               <DetailField label="For" value={purpose === 'TRANSFER' ? 'Moving in from another shop' : 'Buying'} />
-              <DetailField label="Raised" value={formatDate(requestDate)} />
+              <DetailField label="Asked on" value={formatDate(requestDate)} />
               {requiredBy ? <DetailField label="Needed by" value={formatDate(requiredBy)} /> : null}
               {notes ? <DetailField label="Notes" value={notes} /> : null}
               {/* The server takes it out once the request is sent again. */}

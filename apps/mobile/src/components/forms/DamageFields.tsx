@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { FieldOf } from '@/components/forms/field-of';
 import { ChoiceField, MarkedGroup, TextField } from '@/components/kit/Fields';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductPicker } from '@/components/ProductPicker';
 import { SerialLineButton } from '@/components/SerialLineButton';
 import { Button, Card, Muted, Subtitle } from '@/components/ui';
@@ -66,7 +67,7 @@ export function DamageFields({ shopId, product, quantity, serials, reason, other
           </Card>
         ) : locked ? null : (
           <>
-            {scan.problem ? <Muted style={styles.problem}>{scan.problem}</Muted> : null}
+            {scan.problem ? <ProblemText>{scan.problem}</ProblemText> : null}
             {shopId ? <View style={styles.scan}>{scan.button}</View> : null}
             <ProductPicker shopId={shopId || undefined} onPick={(picked) => take({ product: picked, serials: [] })} />
           </>
@@ -93,5 +94,4 @@ export function DamageFields({ shopId, product, quantity, serials, reason, other
 const styles = StyleSheet.create({
   name: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
   scan: { marginBottom: spacing.md },
-  problem: { color: colors.danger, marginBottom: spacing.sm },
 });

@@ -22,7 +22,7 @@ Manage your shop's stock, sales and purchases from your phone. SoftdigitIMS work
 STOCK
 - Stock value, goods in and out, and low stock alerts
 - Add products, and scan and link barcodes with the camera
-- Goods receipts, goods issues and transfers between warehouses
+- Goods receipts, goods issues and transfers between shops
 - Stock counts and damaged stock
 - Print product labels
 

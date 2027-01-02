@@ -96,7 +96,7 @@ function ProductRow({ product, shopId }: { product: Product; shopId?: string }) 
         onPress={() => open(id)}
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         accessibilityRole="button"
-        accessibilityLabel={[description, productCode, stock, ...statuses.map(({ label }) => label)].filter(Boolean).join(', ')}
+        accessibilityLabel={[description, productCode, stock, formatCurrency(sellingPrice), ...statuses.map(({ label }) => label)].filter(Boolean).join(', ')}
         accessibilityHint="Opens the product"
       >
         <ProductImage uri={thumbnailUrl} category={category} size={44} />

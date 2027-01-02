@@ -1,12 +1,13 @@
 import { StyleSheet, View } from 'react-native';
 import { Item, Words } from '@/components/kit/Parts';
 import { Sheet } from '@/components/kit/Sheet';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductPicker } from '@/components/ProductPicker';
-import { Button, Muted } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { useScanLines, type Said } from '@/hooks/use-scan-lines';
 import { useUndo } from '@/hooks/use-undo';
 import { MOST_CHOSEN, withProducts, type ChosenProduct } from '@/lib/count-form';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 type Found = { id: string; productCode: string; description: string };
 
@@ -34,7 +35,7 @@ export function ChooseProductsSheet({ shopId, chosen, onChange, onClose }: {
   return (
     <Sheet title="Choose products" subtitle={chosen.length === 0 ? 'Nothing is chosen yet.' : `${chosen.length} chosen`} onClose={onClose} footer={<Button label="Done" onPress={onClose} />}>
       {scan.button}
-      {scan.problem ? <Muted style={styles.problem}>{scan.problem}</Muted> : null}
+      {scan.problem ? <ProblemText>{scan.problem}</ProblemText> : null}
       <ProductPicker shopId={shopId} placeholder="Find products to count…" onPick={(product) => void add(product)} />
       <View>
         {chosen.map((product, index) => (
@@ -58,5 +59,4 @@ export function ChooseProductsSheet({ shopId, chosen, onChange, onClose }: {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   who: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
-  problem: { color: colors.danger },
 });

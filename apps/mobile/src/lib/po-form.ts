@@ -14,7 +14,7 @@ export const DEFAULT_PAYMENT_TERMS = 'Net 30';
 
 export const DEPARTMENT_OPTIONS = ['Procurement', 'IT', 'Operations', 'Warehouse', 'Sales', 'Finance'] as const;
 
-/** Values are what is stored (and printed on the order); labels are what the web's pickers show. */
+/** Values are what is stored (and printed on the order); labels are what the pickers show. */
 export const SHIP_VIA_OPTIONS = [
   { value: 'FedEx — Standard / Priority / Overnight', label: 'FedEx' },
   { value: 'UPS — Ground / 2-Day / Next Day Air', label: 'UPS' },
@@ -27,28 +27,31 @@ export const SHIP_VIA_OPTIONS = [
 ] as const;
 
 export const FOB_OPTIONS = [
-  { value: 'FOB Origin — Buyer owns from seller dock', label: 'FOB Origin' },
-  { value: 'FOB Destination — Seller risk until delivery', label: 'FOB Destination' },
-  { value: 'FOB Origin, Freight Prepaid', label: 'FOB Origin, Freight Prepaid' },
-  { value: 'FOB Origin, Freight Collect', label: 'FOB Origin, Freight Collect' },
-  { value: 'FOB Destination, Freight Prepaid', label: 'FOB Destination, Freight Prepaid' },
-  { value: 'FOB Destination, Freight Collect', label: 'FOB Destination, Freight Collect' },
+  { value: 'FOB Origin — Buyer owns from seller dock', label: 'Yours when sent' },
+  { value: 'FOB Destination — Seller risk until delivery', label: 'Yours on arrival' },
+  { value: 'FOB Origin, Freight Prepaid', label: 'Yours when sent, seller pays' },
+  { value: 'FOB Origin, Freight Collect', label: 'Yours when sent, you pay' },
+  { value: 'FOB Destination, Freight Prepaid', label: 'Yours on arrival, seller pays' },
+  { value: 'FOB Destination, Freight Collect', label: 'Yours on arrival, you pay' },
 ] as const;
+
+/** The delivery terms of a saved order in the words of the form. What the website has typed otherwise stays as it is. */
+export const deliveryTermsText = (saved: string | undefined): string | undefined => FOB_OPTIONS.find(({ value }) => value === saved)?.label ?? saved;
 
 export const SHIPPING_TERMS_OPTIONS = [
   { value: 'Prepaid — Seller pays freight', label: 'Prepaid' },
   { value: 'Collect — Buyer pays on delivery', label: 'Collect' },
   { value: 'Prepaid & Add — Seller pays, invoices buyer', label: 'Prepaid & Add' },
-  { value: 'Third Party — Billed to third party', label: 'Third Party' },
-  { value: 'No Charge — Free shipping', label: 'No Charge' },
+  { value: 'Third Party — Billed to third party', label: 'Third party' },
+  { value: 'No Charge — Free shipping', label: 'No charge' },
   { value: 'CIF — Cost, Insurance & Freight', label: 'CIF' },
   { value: 'EXW — Ex Works', label: 'EXW (Ex Works)' },
   { value: 'DAP — Delivered at Place', label: 'DAP' },
 ] as const;
 
 export const PO_TYPES = [
-  { value: 'DIRECT', label: 'Direct PO' },
-  { value: 'ONE_TIME', label: 'One Time Supplier' },
+  { value: 'DIRECT', label: 'Saved supplier' },
+  { value: 'ONE_TIME', label: 'One-time supplier' },
 ] as const;
 export type PoType = (typeof PO_TYPES)[number]['value'];
 
@@ -164,7 +167,7 @@ export function lineAmounts(line: Pick<PoLineDraft, 'orderQty' | 'rate' | 'taxPe
   return { subtotal: amount, taxPercent, taxAmount, lineTotal: amount + taxAmount };
 }
 
-/** "Subtotal (Excl. GST)", "GST / Tax" and "Gross Amount" of the whole order. */
+/** "Before GST", "GST" and "Total" of the whole order. */
 export function orderTotals(lines: PoLineDraft[], pricesIncludeTax = false) {
   return lines.reduce(
     (sum, line) => {
@@ -177,8 +180,8 @@ export function orderTotals(lines: PoLineDraft[], pricesIncludeTax = false) {
 
 /** PO date: required, and not in the future (the web refuses a future date). `today` is YYYY-MM-DD. */
 export function poDateProblem(date: string, today: string): string | null {
-  if (!date.trim()) return 'Date is required';
-  if (date > today) return 'PO date cannot be in the future';
+  if (!date.trim()) return 'Choose a date';
+  if (date > today) return 'The order date cannot be in the future';
   return null;
 }
 
@@ -373,8 +376,8 @@ export function purchaseOrderProblems(values: PoFormValues, { today, places }: {
   const date = poDateProblem(values.poDate, today);
   const ofOneTime = values.poType === 'ONE_TIME' ? oneTimeSupplierProblems(values.oneTime) : {};
   return {
-    ...(values.shopId ? {} : { shopId: 'Delivery plant is required' }),
-    ...(values.poType === 'ONE_TIME' || values.supplier ? {} : { supplier: 'Supplier is required' }),
+    ...(values.shopId ? {} : { shopId: 'Choose the shop' }),
+    ...(values.poType === 'ONE_TIME' || values.supplier ? {} : { supplier: 'Choose the supplier' }),
     ...Object.fromEntries(Object.entries(ofOneTime).map(([field, said]) => [`oneTime.${field}`, said])),
     ...(date ? { poDate: date } : {}),
     ...(values.useManualPoNumber && !values.poNumber.trim() ? { poNumber: 'Enter the PO number, or switch to an automatic number' } : {}),
@@ -424,7 +427,7 @@ function legacyGst(subtotal: number, doc: PoDocumentMeta): number {
 }
 
 /**
- * A saved order's Subtotal (Excl. GST), GST / Tax, shipping and Gross Amount, worked out as the web does from the
+ * A saved order's sum before GST, its GST, shipping and total, worked out as the web does from the
  * lines and the document stored in its remarks. Never less than the total the server holds.
  */
 export function savedOrderTotals(items: SavedLine[], document: PoDocumentMeta, serverTotal?: number | null) {

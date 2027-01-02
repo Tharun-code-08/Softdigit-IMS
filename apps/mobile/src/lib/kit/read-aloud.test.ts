@@ -20,7 +20,6 @@ const NAMES: Record<string, number> = {
 /** A picture without `accessibilityLabel`, and not marked as one to leave out (`accessible={false}`). */
 const PICTURES: Record<string, number> = {
   'components/ProductImage': 1,
-  'components/ProductPhotoCard': 1,
 };
 /** The switch in YesNoField is left out by the reader, as the row around it is the switch. */
 const HIDDEN = ['src/components/kit/Fields.tsx'];
