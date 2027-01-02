@@ -4,9 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppModal } from '@/components/AppModal';
 import { PagedList } from '@/components/PagedList';
 import { SearchBar } from '@/components/SearchBar';
-import { Button, ListRow, Subtitle } from '@/components/ui';
+import { Button, ListRow, Muted, Subtitle } from '@/components/ui';
 import { useOpenOrders } from '@/hooks/use-open-orders';
 import { formatDate, humanizeCode } from '@/lib/format';
+import { asOf } from '@/lib/work-copy';
 import { colors, radius, spacing } from '@/theme';
 
 /** Choosing the purchase order goods have arrived against: all open ones of the shop, with search. */
@@ -20,6 +21,7 @@ export function OrderToReceiveSheet({ visible, shopId, onPick, onClose }: { visi
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
         <Subtitle>Receive against an order</Subtitle>
         <SearchBar placeholder="Order number or supplier" onSearch={setSearch} />
+        {list.savedAt === null ? null : <Muted>{`No signal. Open orders as of ${asOf(list.savedAt)}.`}</Muted>}
         <View style={styles.list}>
           <PagedList
             list={list}
@@ -44,7 +46,7 @@ export function OrderToReceiveSheet({ visible, shopId, onPick, onClose }: { visi
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  backdrop: { flex: 1, backgroundColor: colors.overlay },
   sheet: { height: '75%', backgroundColor: colors.card, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: spacing.base, gap: spacing.sm },
   list: { flex: 1 },
 });

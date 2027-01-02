@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { useNoAnswer, useWorkCopy } from '@/hooks/use-work-copy';
 import { QUERY_STALE_TIME } from '@/lib/constants';
+import { placesIn } from '@/lib/work-copy';
 
 export type StorageLocation = {
   id: string;
@@ -39,4 +41,22 @@ export function useStorageLocations(shopId?: string) {
     enabled: !!shopId,
     staleTime: QUERY_STALE_TIME.lists,
   });
+}
+
+/**
+ * The storage areas of a shop, for a document that can be made without a signal: without an answer, those of the phone. `hint`: why there is none in use, ''
+ * while there is, or while nobody knows yet.
+ */
+export function useAreasOfShop(shopId: string): { areas: StorageLocation[]; hint: string } {
+  const query = useStorageLocations(shopId || undefined);
+  const { copy } = useWorkCopy();
+  const isUnanswered = useNoAnswer(query, shopId);
+  const kept = isUnanswered ? copy.get('places') : undefined;
+  const areas = query.data ?? (kept ? placesIn(kept.rows, shopId) : []);
+  return { areas, hint: shopId && !areas.some(({ isActive }) => isActive) ? whyNone({ isUnanswered: isUnanswered && areas.length === 0, isError: query.isError && areas.length === 0, isKnown: areas.length > 0 || query.data !== undefined }) : '' };
+}
+function whyNone({ isUnanswered, isError, isKnown }: { isUnanswered: boolean; isError: boolean; isKnown: boolean }): string {
+  if (isUnanswered) return 'The storage areas of this shop are not on this phone yet. Connect once.';
+  if (isError) return 'The storage areas could not be loaded. Connect, and open this again.';
+  return isKnown ? 'This shop has no storage area yet. Add one on the website.' : '';
 }

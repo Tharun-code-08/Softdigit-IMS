@@ -5,11 +5,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LIST_KEPT_MS, QUERY_STALE_TIME } from '@/lib/constants';
 import { CRM_ON_THE_WAY } from '@/lib/crm/crm-keys';
 import { hrKeys } from '@/lib/hr/hr-keys';
-import { openCopy, signCopy } from '@/lib/kept-copy';
+import { MOST_READ, MOST_WITH_PRODUCTS, openCopy, signCopy, worthKeeping, writtenText } from '@/lib/kept-copy';
 import { joinSearches, KEPT_ON_PHONE } from '@/lib/persisted-keys';
-import { barcodeKeys, closingKeys, poKeys, posKeys, supplierKeys } from '@/lib/query-keys';
+import { barcodeKeys, closingKeys, poKeys, posKeys, productKeys, supplierKeys } from '@/lib/query-keys';
 import { mayTryAgain, waitBeforeTry } from '@/lib/retry-rule';
 import { forgetTaggedSettings } from '@/lib/settings-tag';
+import { productOf, type CopyEntry } from '@/lib/work-copy';
+import { workCopy } from '@/lib/work-copy-store';
 import { useAuthStore } from '@/store/authStore';
 
 /**
@@ -53,11 +55,27 @@ queryClient.setQueryDefaults(hrKeys.payroll, { gcTime: PAY_KEPT_MS });
 // It has the salaries of before and after, and the ends of account numbers.
 queryClient.setQueryDefaults(hrKeys.histories, { gcTime: PAY_KEPT_MS });
 
+/** The products of the work copy stand among the lists that were read, so that whoever looks for a product without a signal finds them too (lib/saved-products). */
+const COPIED_PRODUCTS = productKeys.list({ copy: true });
+let copied: CopyEntry<'products'> | undefined;
+workCopy.subscribe(() => {
+  const products = workCopy.get('products');
+  if (products === copied) return;
+  copied = products;
+  if (!products) return queryClient.removeQueries({ queryKey: COPIED_PRODUCTS, exact: true });
+  const items = products.rows.map(productOf);
+  queryClient.setQueryData(COPIED_PRODUCTS, { items, meta: { total: items.length, page: 1, limit: Math.max(1, items.length), totalPages: 1 } }, { updatedAt: products.readAt });
+});
+
 const onPhone = createAsyncStoragePersister({
   storage: AsyncStorage,
   key: 'ims-query-cache',
-  // Here, as it is written once a second at most, and handed in at every change.
-  serialize: (copy) => JSON.stringify(joinSearches(copy)),
+  // It is handed in at every change, and can be large.
+  throttleTime: 5_000,
+  serialize: (copy) => {
+    const hasProducts = workCopy.isStored('products');
+    return writtenText(joinSearches(worthKeeping(copy, { now: Date.now(), hasProducts })), hasProducts ? MOST_READ : MOST_WITH_PRODUCTS);
+  },
 });
 
 /**
@@ -70,13 +88,18 @@ export const asyncStoragePersister: Persister = {
   removeClient: () => onPhone.removeClient(),
 };
 
-/** Drops every cached query, in memory at once and on disk, so the next user starts clean. */
+/** The person may do other things than before: the work copy can have shops in it that are no longer theirs. It is read anew. */
+export const forgetWorkCopy = (): Promise<void> => workCopy.forget();
+
+/** Drops everything that was read, in memory at once and then on the phone, the work copy with it, so the next user starts clean. */
 export async function clearQueryCache(): Promise<void> {
   queryClient.clear();
+  const forgotten = workCopy.forget();
   forgetTaggedSettings();
   try {
     await asyncStoragePersister.removeClient();
   } catch {
     // Storage failures must not block sign-out.
   }
+  await forgotten;
 }

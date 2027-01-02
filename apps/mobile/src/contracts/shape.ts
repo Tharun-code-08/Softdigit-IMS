@@ -29,8 +29,8 @@ export const amounts = z.custom<Record<string, number | string>>((value) => isOb
 /** The fields that a company has made itself, by its own names. */
 export const ownFields = z.nullable(z.custom<Record<string, unknown>>(isObject, { params: { expected: 'object' } }));
 
-/** How a list is read on: from its last row, by the number of the page, by the word that there is more, or not at all, as it comes whole. */
-export type Pages = 'cursor' | 'numbers' | 'more' | 'whole';
+/** How a list is read on: from its last row, by the number of the page, by the word that there is more, by how many there are of how many a page, or not at all, as it comes whole. */
+export type Pages = 'cursor' | 'numbers' | 'more' | 'counted' | 'whole';
 
 export type Contract<S extends Shape = Shape> = {
   /** Letters and dots. It stands in reports. */

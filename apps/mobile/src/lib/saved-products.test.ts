@@ -3,6 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 import type { Product } from '@/hooks/use-products';
 import {
   findSavedProductByCode,
+  isClearNo,
   isNetworkError,
   savedProductList,
   savedProducts,
@@ -32,6 +33,13 @@ function clientWithSavedLists() {
   return client;
 }
 
+describe('an answer that will be the same the next time', () => {
+  it('is a refusal, and no fault of the server, no wait and no silence', () => {
+    const clear = [400, 403, 404, 409, 408, 429, 500, 503].filter((status) => isClearNo({ isAxiosError: true, response: { status } }));
+    expect([clear, isClearNo({ isAxiosError: true }), isClearNo(null)]).toEqual([[400, 403, 404, 409], false, false]);
+  });
+});
+
 describe('saved products', () => {
   it('collects products from plain and paged lists once each, ignoring details', () => {
     const codes = savedProducts(clientWithSavedLists()).map((p) => p.productCode).sort();
@@ -56,6 +64,16 @@ describe('saved products', () => {
     // That of all shops says it for each of them, and comes first.
     client.setQueryData(['products', 'list', {}, 'pages'], { pages: [page([{ ...tea, stockByShop: { main: 7, town: 2 }, totalStock: 9 }])], pageParams: [null] });
     expect([stockIn('town')[0][0], stockIn()[0][1]]).toEqual([{ main: 7, town: 2 }, 9]);
+  });
+
+  it('leaves out what a shop does not keep, as the server does, and looks in one category', () => {
+    const client = new QueryClient();
+    const kept = { ...product('TEA-001', 'Ceylon Tea 500g'), plants: [{ shopId: 'main', minStockLevel: 0 }] };
+    client.setQueryData(['products', 'list', { copy: true }], page([kept, product('OIL-01', 'Sunflower Oil'), { ...product('PEN-1', 'Pen'), category: 'Office' }]));
+    const codes = (options: Parameters<typeof searchSavedProducts>[2]) => searchSavedProducts(client, '', options).map(({ productCode }) => productCode);
+    expect(codes({ shopId: 'main' })).toEqual(['OIL-01', 'PEN-1', 'TEA-001']);
+    expect(codes({ shopId: 'town' })).toEqual(['OIL-01', 'PEN-1']);
+    expect(codes({ category: 'Office' })).toEqual(['PEN-1']);
   });
 
   it('takes the latest answer about a product, whichever was there first', () => {

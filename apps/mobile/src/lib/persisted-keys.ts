@@ -6,7 +6,7 @@ import { productKeys } from '@/lib/query-keys';
 /**
  * The answers that are also written to the phone, to be there without a signal. mobile-config is among them so that
  * module access is known when the app starts offline; storage locations, because a goods receipt made offline needs one
- * on every line. Nothing about HR is ever written to the phone. A list of products that somebody has searched for is not written as it is (`joinSearches`).
+ * on every line. The lists of products stand here only until the work copy has them (`worthKeeping`, lib/kept-copy). Nothing about HR is ever written to the phone. A list of products that somebody has searched for is not written as it is (`joinSearches`).
  */
 export const KEPT_ON_PHONE = ['dashboard', 'products', 'alerts', 'shops', 'storage-locations', 'mobile-config'] as const;
 

@@ -1,5 +1,5 @@
 import { clearSession } from '@/lib/secure-storage';
-import { clearQueryCache, queryClient } from '@/lib/query-client';
+import { clearQueryCache, forgetWorkCopy, queryClient } from '@/lib/query-client';
 import { loadWorkingShop } from '@/lib/working-shop-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
@@ -47,6 +47,7 @@ export async function moveToCompany(user: AuthUser, open: () => void, stillWante
 
 /** The person may do other things than before: what stands on a page is read again at once, and the rest when it is next shown. */
 export function readAllAnew(): void {
+  void forgetWorkCopy();
   void queryClient.invalidateQueries();
 }
 

@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ kept: new Map<string, string>() }));
 vi.mock('@react-native-async-storage/async-storage', () => ({
-  default: { getItem: async (key: string) => h.kept.get(key) ?? null, setItem: async (key: string, value: string) => void h.kept.set(key, value) },
+  default: {
+    getItem: async (key: string) => h.kept.get(key) ?? null,
+    setItem: async (key: string, value: string) => void h.kept.set(key, value),
+    removeItem: async (key: string) => void h.kept.delete(key),
+    getAllKeys: async () => [...h.kept.keys()],
+  },
 }));
 vi.mock('@/api/client', () => ({ api: {} }));
 vi.mock('@/lib/query-client', async () => {
@@ -13,6 +18,7 @@ vi.mock('@/lib/query-client', async () => {
 import { mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
 import { rulesToSaveUnder } from '@/lib/offline-queue';
 import { queryClient } from '@/lib/query-client';
+import { workCopy } from '@/lib/work-copy-store';
 import type { ShopChoice } from '@/lib/working-shop';
 import { moveToShop, watchChosenShop } from './working-shop-move';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
@@ -108,6 +114,17 @@ describe('a shop that is taken away', () => {
     expect(currentChoice(withoutTown)).toEqual({ shopId: 'main', across: false, name: 'main shop' });
     signIn({ ...withoutTown });
     expect(say).toHaveBeenCalledTimes(1);
+    stop();
+  });
+
+  it('takes the work copy along, which has the orders and the stock of that shop', async () => {
+    await workCopy.open();
+    await workCopy.put('suppliers', [], workCopy.begin());
+    moveToShop(user, town);
+    const stop = watchChosenShop(vi.fn());
+    expect(workCopy.get('suppliers')).toBeDefined();
+    signIn(withoutTown);
+    expect(workCopy.get('suppliers')).toBeUndefined();
     stop();
   });
 

@@ -17,7 +17,9 @@ import { newSaveKey } from '@/lib/save-key';
 import { idempotencyHeaders, readCheck } from '@/lib/save-once';
 import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys, reportKeys, waitingKeys } from '@/lib/query-keys';
 import { refusedWords } from '@/lib/queue-words';
+import { receivedIn } from '@/lib/receipt-form';
 import { tellRefusal } from '@/lib/waiting-news';
+import { workCopy } from '@/lib/work-copy-store';
 import {
   isUnsent,
   moduleStamp,
@@ -134,8 +136,22 @@ function keptSettings(user: AuthUser) {
   });
 }
 
+const sentListeners = new Set<() => void>();
+/** Tells `listener` that documents of the queue have reached the server. Answers how to stop. */
+export function onDocumentsSent(listener: () => void): () => void {
+  sentListeners.add(listener);
+  return () => void sentListeners.delete(listener);
+}
+
+/** What came with a receipt that is posted now is not offered again out of the copied order. Said here, as the finished row does not keep its lines. */
+function noteReceived(row: OfflineOperation): void {
+  const received = receivedIn(row);
+  if (received) void workCopy.receive(received.orderId, received.items);
+}
+
 /** Lists, products and totals after a queued document reached the server. */
 function refreshAfterSave() {
+  sentListeners.forEach((listener) => listener());
   for (const queryKey of [grKeys.all, giKeys.all, poKeys.all, productKeys.all, dashboardKeys.all, alertKeys.all, reportKeys.all]) {
     void queryClient.invalidateQueries({ queryKey });
   }
@@ -197,10 +213,13 @@ export async function syncWarehouseQueue(): Promise<OfflineOperation[]> {
     post: async (row) => {
       sameSession();
       await api.post(`${row.path}/${row.documentId}/post`, undefined, { headers: { ...inShop(row.shopId), ...idempotencyHeaders(`${row.id}:post`) } });
+      noteReceived(row);
     },
     isPosted: async (row) => {
       sameSession();
-      return unwrapData<{ status?: string }>((await api.get(`${row.path}/${row.documentId}`, { headers: inShop(row.shopId) })).data).status === 'POSTED';
+      const isPosted = unwrapData<{ status?: string }>((await api.get(`${row.path}/${row.documentId}`, { headers: inShop(row.shopId) })).data).status === 'POSTED';
+      if (isPosted) noteReceived(row);
+      return isPosted;
     },
     // Whoever still waits at its form hears it there.
     onRefused: (row) => (saving.has(row.id) ? undefined : tellRefusal(refusedWords(row))),

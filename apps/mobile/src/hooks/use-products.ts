@@ -4,6 +4,7 @@ import { api } from '@/api/client';
 import { productList, productOne } from '@/contracts/product';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
+import { useWorkCopy } from '@/hooks/use-work-copy';
 import { answerOf, checked } from '@/lib/answer-check';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
@@ -15,6 +16,8 @@ import { queryClient } from '@/lib/query-client';
 import { dashboardKeys, productKeys } from '@/lib/query-keys';
 import { isNetworkError, savedProductList, searchSavedProducts } from '@/lib/saved-products';
 import { idempotencyHeaders } from '@/lib/save-once';
+import { keptProduct, withRow } from '@/lib/work-copy';
+import { workCopy } from '@/lib/work-copy-store';
 
 export { resolveProductStock, stockStatus, type Product } from '@/lib/product-record';
 export { productKeys } from '@/lib/query-keys';
@@ -114,6 +117,7 @@ export function useProducts(filters: ProductFilters = {}) {
       } catch (err) {
         // Offline: search the products already on the device instead.
         if (filters.search && isNetworkError(err)) {
+          await workCopy.open();
           return savedProductList(queryClient, filters.search, { activeOnly: filters.isActive, limit: filters.limit, shopId: filters.shopId });
         }
         throw err;
@@ -123,12 +127,9 @@ export function useProducts(filters: ProductFilters = {}) {
   });
 }
 
-/** What is looked for among the products that are on the phone: more than this nobody scrolls through. */
-const MOST_SAVED = 100;
-
 /**
- * The list of products, page by page. Without an answer a search goes through the products that are on the phone, and the list
- * says that it is not up to date.
+ * The list of products, page by page. Without an answer it is made of the products that are on the phone, and says that it is
+ * not up to date.
  */
 export function useProductList({ search, shopId, category, stockStatus: level, isActive = true }: Omit<ProductFilters, 'page' | 'limit'>): PagedList<Product> {
   const list = usePagedList<Product>({
@@ -142,10 +143,13 @@ export function useProductList({ search, shopId, category, stockStatus: level, i
   });
   // How much of it there is hangs on figures that only the server has.
   const isUnanswered = list.view === 'error' && !level && (list.error === NO_SIGNAL_WORDS || list.error === SLOW_WORDS);
+  const { version } = useWorkCopy();
   const saved = useMemo(() => {
-    if (!isUnanswered || !search) return [];
-    return searchSavedProducts(queryClient, search, { activeOnly: isActive, limit: MOST_SAVED, shopId }).filter((product) => product.isActive === isActive && (!category || product.category === category));
-  }, [isUnanswered, search, category, isActive, shopId]);
+    if (!isUnanswered) return [];
+    return searchSavedProducts(queryClient, search ?? '', { activeOnly: isActive, limit: Infinity, shopId, category }).filter((product) => product.isActive === isActive);
+    // `version`: the products of the work copy are among them.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isUnanswered, search, category, isActive, shopId, version]);
   return saved.length === 0 ? list : { ...list, rows: saved, total: saved.length, view: 'rows', refreshFailed: true };
 }
 
@@ -164,22 +168,37 @@ export function useProduct(id: string) {
 }
 
 /** Adds a product. The key makes a resend return the product the first try made. */
-export const postProduct = async (body: ProductBody, key: string): Promise<Product> =>
-  normalizeOneProduct(unwrapData((await api.post('/products', body, { headers: idempotencyHeaders(key) })).data));
+export async function postProduct(body: ProductBody, key: string): Promise<Product> {
+  const product = normalizeOneProduct(unwrapData((await api.post('/products', body, { headers: idempotencyHeaders(key) })).data));
+  // It can be scanned without a signal from now on.
+  if (product.id && product.isActive) void workCopy.change('products', (rows) => withRow(rows, keptProduct(product), ({ id }) => id));
+  return product;
+}
 
 /** Changes what is named and nothing else. The server asks "Confirm it’s you" before a price, and the request client sees to that. */
-export const patchProduct = (id: string, changes: ProductChanges) => api.patch(`/products/${id}`, changes);
+export async function patchProduct(id: string, changes: ProductChanges): Promise<void> {
+  try {
+    await api.patch(`/products/${id}`, changes);
+  } finally {
+    // Also after a lost answer: a scan would go on with the price of before.
+    void workCopy.markOld('products');
+  }
+}
 
 /** Sets the stock levels of a product in one shop. `hasRoute` false: an older server, which takes them as a row of a list. */
 export async function saveLevels({ id, productCode }: Product, shop: { id: string; shopNumber: string }, changes: LevelChanges, hasRoute: boolean): Promise<void> {
-  if (hasRoute) {
-    await api.patch(`/products/${id}/shops/${shop.id}/levels`, changes);
-    return;
+  try {
+    if (hasRoute) {
+      await api.patch(`/products/${id}/shops/${shop.id}/levels`, changes);
+      return;
+    }
+    const answer = await api.post('/products/bulk-inventory', { rows: [levelsRow(productCode, shop.shopNumber, changes)] });
+    const problem = refusedRow(unwrapData(answer.data));
+    // Nothing of it was saved, as if it had not been sent.
+    if (problem) throw new NotSentError(problem);
+  } finally {
+    void workCopy.markOld('products');
   }
-  const answer = await api.post('/products/bulk-inventory', { rows: [levelsRow(productCode, shop.shopNumber, changes)] });
-  const problem = refusedRow(unwrapData(answer.data));
-  // Nothing of it was saved, as if it had not been sent.
-  if (problem) throw new NotSentError(problem);
 }
 
 /** After a product was made or has changed: the lists, its page and the figures of Home. Answers once what is on the screen was read again. */
