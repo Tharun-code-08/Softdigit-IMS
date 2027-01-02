@@ -55,7 +55,7 @@ export default function NewMaterialRequestScreen() {
   if (!hasAnyPermission(user, 'shop:write', 'material_request:write')) {
     return (
       <Screen>
-        <EmptyState icon="lock-closed-outline" message="Your role can’t raise material requests." />
+        <EmptyState icon="lock-closed-outline" message="Your role can’t make material requests." />
       </Screen>
     );
   }

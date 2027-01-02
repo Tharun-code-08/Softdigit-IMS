@@ -25,10 +25,10 @@ export class NotSentError extends Error {
   readonly notSent = true;
 }
 
-export const DEFAULT_WORDS = 'Something went wrong. Please try again.';
+export const DEFAULT_WORDS = 'Something went wrong. Try again.';
 export const NO_SIGNAL_WORDS = 'Cannot reach the server. Check your internet connection and try again.';
 export const SLOW_WORDS = 'The server took too long to answer. Check your connection and try again.';
-export const SERVER_FAULT_WORDS = 'Something went wrong on our side. Please try again.';
+export const SERVER_FAULT_WORDS = 'Something went wrong on our side. Try again.';
 
 /** Bare words that servers, proxies and libraries answer with, which say nothing to a person. */
 const BARE =

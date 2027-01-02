@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { encodePoRemarks, parsePoRemarks } from './po-document';
 import {
   cameByProduct,
+  deliveryTermsText,
   documentFromForm,
   effectiveTaxPercent,
+  FOB_OPTIONS,
   lineAmounts,
   lineFromProduct,
   lineStockText,
@@ -51,6 +53,13 @@ const values = (over: Partial<PoFormValues> = {}): PoFormValues => ({
   remarks: 'Deliver before Friday',
   lines: [line()],
   ...over,
+});
+
+describe('the delivery terms of an order', () => {
+  it('are said in plain words, and kept as the website has them', () => {
+    expect(['FOB Destination, Freight Prepaid', 'FOB Chennai', undefined].map(deliveryTermsText)).toEqual(['Yours on arrival, seller pays the freight', 'FOB Chennai', undefined]);
+    expect(FOB_OPTIONS.every(({ value, label }) => value.startsWith('FOB ') && !/FOB/.test(label))).toBe(true);
+  });
 });
 
 describe('the PO document stored in remarks (same format as the web)', () => {
@@ -162,8 +171,8 @@ describe('line amounts and totals', () => {
 
 describe('what must be fixed before saving', () => {
   it('needs a date that is not in the future', () => {
-    expect(poDateProblem('', '2026-12-18')).toBe('Date is required');
-    expect(poDateProblem('2026-12-19', '2026-12-18')).toBe('PO date cannot be in the future');
+    expect(poDateProblem('', '2026-12-18')).toBe('Choose a date');
+    expect(poDateProblem('2026-12-19', '2026-12-18')).toBe('The order date cannot be in the future');
     expect(poDateProblem('2026-12-18', '2026-12-18')).toBeNull();
   });
 
@@ -184,9 +193,9 @@ describe('what must be fixed before saving', () => {
 
   it('names everything that is missing in the form, in the web’s words', () => {
     expect(purchaseOrderProblems(values({ shopId: '', supplier: null, lines: [], useManualPoNumber: true }), { today: '2026-12-18' })).toEqual({
-      shopId: 'Delivery plant is required', supplier: 'Supplier is required', poNumber: expect.stringMatching(/PO number/), lines: 'Add at least one item',
+      shopId: 'Choose the shop', supplier: 'Choose the supplier', poNumber: expect.stringMatching(/PO number/), lines: 'Add at least one item',
     });
-    expect(purchaseOrderProblems(values(), { today: '2026-12-17' })).toEqual({ poDate: 'PO date cannot be in the future' });
+    expect(purchaseOrderProblems(values(), { today: '2026-12-17' })).toEqual({ poDate: 'The order date cannot be in the future' });
     expect(purchaseOrderProblems(values(), { today: '2026-12-18' })).toEqual({});
   });
 

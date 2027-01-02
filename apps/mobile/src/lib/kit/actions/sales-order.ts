@@ -45,7 +45,7 @@ export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAc
     when: ({ status }) => status === 'DRAFT',
     may: needs('shop:write'),
     step: {
-      ask: ({ soNumber }) => ({ title: `Confirm order ${soNumber}?`, message: 'It can be delivered and billed then, and its lines no longer change.', confirmLabel: 'Confirm order' }),
+      ask: ({ soNumber }) => ({ title: `Confirm order ${soNumber}?`, message: 'It can be delivered and billed then, and its items no longer change.', confirmLabel: 'Confirm order' }),
       done: ({ soNumber }) => `Order ${soNumber} confirmed`,
       stands: inState('CONFIRMED', 'FULFILLED', 'CLOSED'),
     },
@@ -61,7 +61,7 @@ export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAc
     when: (order, { usable }) => canShip(order) && !usable('dispatch'),
     may: needs('shop:write'),
     step: {
-      ask: ({ soNumber }) => ({ title: `Fulfill order ${soNumber}?`, message: 'What is still to leave on every line goes out of stock now.', confirmLabel: 'Fulfill order' }),
+      ask: ({ soNumber }) => ({ title: `Fulfill order ${soNumber}?`, message: 'What has not left yet of each item goes out of stock now.', confirmLabel: 'Fulfill order' }),
       done: ({ soNumber }) => `Order ${soNumber} fulfilled. Stock updated.`,
       stands: inState('FULFILLED'),
       other: 'This order was already fulfilled by somebody else, with other serial numbers.',
@@ -69,7 +69,7 @@ export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAc
   },
   {
     id: 'invoice',
-    label: 'Invoice this order',
+    label: 'Bill this order',
     icon: 'receipt-outline',
     // Goods that left on a delivery note are billed from there. A closed order is left out: its bill would be over all that was
     // ordered, and not over what has left.

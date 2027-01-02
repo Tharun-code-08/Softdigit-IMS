@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Buttons, Section, Words } from '@/components/kit/Parts';
 import { StepNotes } from '@/components/kit/StepNotes';
 import { Button, Muted } from '@/components/ui';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { useStep } from '@/hooks/use-step';
 import { readStocktake, startStocktake, stockCountKeys, takeOverProducts, useRefreshStocktakes } from '@/hooks/use-stock-count';
 import { formatDate } from '@/lib/format';
@@ -23,6 +24,7 @@ export function CountToStart({ count, canCount, kept }: {
   kept: number;
 }) {
   const { id, sessionNumber, clashes, lineCount, scheduledDate, remarks, assignedCounterIds } = count;
+  const end = usePageEnd();
   const user = useAuthStore((s) => s.user);
   const queryClient = useQueryClient();
   const step = useStep<Stocktake>({ record: count, reread: () => rereadRecord(queryClient, stockCountKeys.detail(id), () => readStocktake(id)), onChanged: useRefreshStocktakes() });
@@ -32,7 +34,7 @@ export function CountToStart({ count, canCount, kept }: {
   const start = () => void step.take(count, { id: 'start', rules: startStep(clashes.length), send: (headers) => startStocktake(id, clashes.length > 0, headers) });
   const move = () => void step.take(count, { id: 'take-over', rules: takeOverStep, send: (headers) => takeOverProducts(id, toMove, headers) });
   return (
-    <ScrollView contentContainerStyle={styles.page}>
+    <ScrollView contentContainerStyle={[styles.page, { paddingBottom: end }]}>
       <Words tone="strong">{`${sessionNumber} · ${countTitle(count)}`}</Words>
       <Words>{`${lineCount} product${lineCount === 1 ? '' : 's'} to count.`}</Words>
       {counters ? <Muted>{`Counted by ${counters}`}</Muted> : null}

@@ -15,6 +15,7 @@ import { useHrAddress } from '@/hooks/use-hr-address';
 import { useHrSender } from '@/hooks/use-hr-answers';
 import { useHrMonths } from '@/hooks/use-hr-months';
 import { useHrSettings } from '@/hooks/use-hr-setup';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { ID, MONTH } from '@/lib/hr/address';
@@ -39,6 +40,7 @@ export default function HrMonthCloseScreen() {
 const FIRST_MONTH: readonly HrSettingKey[] = ['CLOSE_FROM'];
 
 function MonthClose() {
+  const end = usePageEnd();
   const settings = useHrSettings();
   const first = settings.data?.find(({ key }) => key === 'CLOSE_FROM');
   const isInFront = useIsFocused();
@@ -49,7 +51,7 @@ function MonthClose() {
   if (!months.data) return months.isError ? <ErrorState message={getApiErrorMessage(months.error, 'Could not load the months.')} onRetry={() => void months.refetch()} /> : <Loading />;
   if (months.data.length === 0) {
     return (
-      <ScrollView contentContainerStyle={styles.none}>
+      <ScrollView contentContainerStyle={[styles.none, { paddingBottom: end }]}>
         <EmptyState icon="calendar-outline" title="No first month is set" message="Choose the first month that is closed here. The days before it stay as they are." />
         <HrSettingCards keys={FIRST_MONTH} />
       </ScrollView>
@@ -126,7 +128,7 @@ function Months({ months, isInFront, canChangeFirst }: { months: readonly Closin
 
 const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
-  none: { gap: spacing.md, paddingBottom: spacing.xl },
+  none: { gap: spacing.md },
   head: { gap: spacing.md },
   loading: { paddingVertical: spacing.xl },
 });

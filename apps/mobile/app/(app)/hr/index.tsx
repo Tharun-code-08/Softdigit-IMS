@@ -13,6 +13,7 @@ import { Screen } from '@/components/ui';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useHrHome } from '@/hooks/use-hr-home';
 import { useHrPages } from '@/hooks/use-hr-pages';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { homeOf } from '@/lib/hr/home-rows';
 import { hrKeys } from '@/lib/hr/hr-keys';
@@ -26,6 +27,7 @@ import { colors, spacing } from '@/theme';
  * server does not show HR home comes to payroll, or else to the first page that is theirs.
  */
 export default function HrHomeScreen() {
+  const end = usePageEnd();
   const queryClient = useQueryClient();
   const isInFront = useIsFocused();
   const { holds } = useHrRights();
@@ -49,7 +51,7 @@ export default function HrHomeScreen() {
       <AppBar title="HR" app="hr" />
       {/* Home says what salaries come to, and what people owe. */}
       {holds('payroll:read') ? <HrNoScreenshots /> : null}
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void refresh()} tintColor={colors.primary} />}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: end }]} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void refresh()} tintColor={colors.primary} />}>
         {mayAsk ? <SearchBar placeholder="Search people" onSubmit={(typed) => openHrAddress(employeesPath(typed))} /> : null}
         {home ? <HrHomeCards home={home} query={query} isInFront={isInFront} /> : null}
         {!home && !hasNoHome ? (query.isError ? <ErrorState message={getApiErrorMessage(query.error, 'Could not load HR home.')} onRetry={() => void query.refetch()} /> : <DetailSkeleton />) : null}

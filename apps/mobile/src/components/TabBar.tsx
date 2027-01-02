@@ -5,6 +5,7 @@ import { CreateSheet } from '@/components/CreateSheet';
 import { tabLabel } from '@/components/TabLabel';
 import type { JobApp } from '@/lib/apps/jobs';
 import { iconColor } from '@/lib/icon-color';
+import { TAB_WORDS } from '@/lib/shell-words';
 import { colors } from '@/theme';
 
 /** The look of every bar of tabs: a plain ground with a thin line on top, and an icon with its name. Each main page draws its own bar on top (`AppBar`). */
@@ -32,7 +33,7 @@ export const hiddenUnless = (isThere: boolean) => (isThere ? {} : HIDDEN);
 export const plusTab = (app: JobApp, hasJobs: boolean) => (hasJobs ? PLUS[app] : HIDDEN);
 
 const plusOf = (app: JobApp) => ({
-  title: 'Create',
+  title: TAB_WORDS.create,
   tabBarIcon: () => <PlusSign />,
   tabBarButton: ({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) => <PlusButton app={app} style={style}>{children}</PlusButton>,
 });
@@ -50,7 +51,7 @@ function PlusButton({ app, style, children }: { app: JobApp; style?: StyleProp<V
   const [isOpen, setOpen] = useState(false);
   return (
     <>
-      <Pressable onPress={() => setOpen(true)} style={({ pressed }) => [style, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel="Create" testID="tab-create">
+      <Pressable onPress={() => setOpen(true)} style={({ pressed }) => [style, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={TAB_WORDS.create} testID="tab-create">
         {children}
       </Pressable>
       <CreateSheet app={app} visible={isOpen} onClose={() => setOpen(false)} />

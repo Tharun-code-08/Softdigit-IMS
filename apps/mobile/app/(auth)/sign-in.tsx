@@ -139,7 +139,7 @@ export default function SignInScreen() {
   // Nobody signs in by hand meanwhile: of two sign-ins on one phone the server keeps the later one.
   if (isTrying) return <OpeningScreen />;
   return (
-    <Screen style={{ justifyContent: 'center' }}>
+    <Screen isBare style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <View style={styles.brand}>
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.card, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.lg },
   error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm },
   googleError: { marginTop: spacing.sm, marginBottom: 0, textAlign: 'center' },
-  forgot: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
+  forgot: { alignSelf: 'center', marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
   link: { color: colors.primaryText, fontSize: typography.size.base, fontWeight: '600' },
   footer: { textAlign: 'center', color: colors.muted, fontSize: typography.size.xs, marginTop: spacing.lg },
   dev: { marginTop: spacing.sm, fontSize: typography.size.xs, color: colors.muted, textAlign: 'center' },

@@ -3,6 +3,8 @@
  * shows: the latest published update of an incident affecting this workspace, and planned maintenance. The server
  * decides who is affected (from the session's workspace); the phone only formats and lets a notice be dismissed.
  */
+import { stampText } from '@/lib/kit/clock';
+
 export type IncidentStatus = 'INVESTIGATING' | 'IDENTIFIED' | 'MONITORING' | 'RESOLVED';
 export type ServiceNotices = {
   incidents: { id: string; services: string[]; status: IncidentStatus; message: string; updatedAt: string }[];
@@ -17,11 +19,11 @@ export const STATUS_TEXT: Record<IncidentStatus, string> = {
   RESOLVED: 'Resolved',
 };
 
-/** "5 Dec, 14:30" in the phone's time zone. */
+/** "5 Dec 2026, 14:30" by the clock of the company. */
 export function noticeTime(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
-  return d.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return stampText(iso);
 }
 
 /**

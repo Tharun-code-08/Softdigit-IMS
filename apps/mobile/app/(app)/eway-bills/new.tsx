@@ -25,7 +25,7 @@ export default function NewEwayBillScreen() {
   return (
     <PermissionGate permission={['shop:write', 'eway_bill:write']}>
       {invoiceId ? <FromInvoice id={invoiceId} /> : deliveryNoteId ? <FromDelivery id={deliveryNoteId} /> : (
-        <Screen><EmptyState icon="car-outline" message="Open an invoice or a delivery and make its e-way bill from there." /></Screen>
+        <Screen><EmptyState icon="car-outline" message="Open a customer bill or a delivery note and make its e-way bill from there." /></Screen>
       )}
     </PermissionGate>
   );
@@ -35,8 +35,8 @@ function FromInvoice({ id }: { id: string }) {
   const query = useInvoice(id);
   const can = useActions(INVOICE_ACTIONS, query.data);
   return (
-    <ReadGate query={query} about="this invoice">
-      {(invoice) => <Transport from={{ invoiceId: id }} document={invoice} title={`Invoice ${invoice.invoiceNumber}`} over={invoiceEwayIsOver(invoice)} isOffered={isOffered(can, 'make-eway-bill')} />}
+    <ReadGate query={query} about="this customer bill">
+      {(invoice) => <Transport from={{ invoiceId: id }} document={invoice} title={`Customer bill ${invoice.invoiceNumber}`} over={invoiceEwayIsOver(invoice)} isOffered={isOffered(can, 'make-eway-bill')} />}
     </ReadGate>
   );
 }
@@ -46,7 +46,7 @@ function FromDelivery({ id }: { id: string }) {
   const can = useActions(DELIVERY_NOTE_ACTIONS, query.data);
   return (
     <ReadGate query={query} about="this delivery note">
-      {(note) => <Transport from={{ deliveryNoteId: id }} document={note} title={`Delivery ${note.dnNumber}`} over={deliveryEwayIsOver(note)} isOffered={isOffered(can, 'make-eway-bill')} />}
+      {(note) => <Transport from={{ deliveryNoteId: id }} document={note} title={`Delivery note ${note.dnNumber}`} over={deliveryEwayIsOver(note)} isOffered={isOffered(can, 'make-eway-bill')} />}
     </ReadGate>
   );
 }
@@ -96,7 +96,7 @@ function Transport({ from, document: { id: sourceId, shopId, customer }, title, 
       </Section>
       <Subtitle>How the goods travel</Subtitle>
       <TransportFields field={form.field} />
-      <Muted>The vehicle and distance can wait for the draft, but the GST portal needs both to generate the bill.</Muted>
+      <Muted>The vehicle and distance can wait for the draft, but the GST portal needs both to generate the e-way bill.</Muted>
     </FormPage>
   );
 }

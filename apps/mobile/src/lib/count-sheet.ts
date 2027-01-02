@@ -353,7 +353,7 @@ export function submitProblem(entry: CountEntry | undefined): string | null {
   const sentFirst = open.flatMap(({ after = [] }) => after).find(({ end }) => end === undefined);
   return toSettle > 0
     ? `${many(toSettle, 'number of this phone needs', 'numbers of this phone need')} you first. Go back to counting to see ${toSettle === 1 ? 'it' : 'them'}.`
-    : `${waitingWords(open.length)} Without ${open.length === 1 ? 'it the line' : 'them their lines'} would go in as 0. ${sentFirst ? `Your ${sentFirst.kind} from ${timeOf(sentFirst.at)} has to be sent first: look in “Not sent yet”.` : 'Try again in a moment.'}`;
+    : `${waitingWords(open.length)} Without ${open.length === 1 ? 'it the item' : 'them their items'} would go in as 0. ${sentFirst ? `Your ${sentFirst.kind} from ${timeOf(sentFirst.at)} has to be sent first: look in “Not sent yet”.` : 'Try again in a moment.'}`;
 }
 
 /** As one of all the things that wait on the phone (lib/waiting-rules). */

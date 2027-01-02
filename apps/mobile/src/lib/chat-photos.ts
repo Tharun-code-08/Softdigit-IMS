@@ -50,7 +50,7 @@ export type PhotoStage = { step: string; lines?: number; label?: string } | null
 export function stageWords(stage: PhotoStage): string {
   switch (stage?.step) {
     case 'matching':
-      return stage.lines ? `Matching ${stage.lines} ${stage.lines === 1 ? 'line' : 'lines'} to your products…` : 'Matching your products…';
+      return stage.lines ? `Matching ${stage.lines} ${stage.lines === 1 ? 'item' : 'items'} to your products…` : 'Matching your products…';
     case 'checking':
       return 'Checking the figures…';
     case 'answering':

@@ -56,8 +56,8 @@ export function toStatement(raw: unknown): Statement {
 }
 
 const KIND_LABELS: Record<string, string> = {
-  INVOICE: 'Invoice',
-  TAX_INVOICE: 'Invoice',
+  INVOICE: 'Bill',
+  TAX_INVOICE: 'Bill',
   BILL_OF_SUPPLY: 'Bill of supply',
   DEBIT_NOTE: 'Debit note',
   CREDIT_NOTE: 'Credit note',

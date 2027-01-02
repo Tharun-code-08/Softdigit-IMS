@@ -15,7 +15,7 @@ describe('what must be fixed before saving', () => {
 
   it('needs a line, a quantity above 0 and a date that is not in the future', () => {
     expect(problems()).toEqual({});
-    expect(problems({ lines: [] })).toEqual({ lines: 'Add at least one line' });
+    expect(problems({ lines: [] })).toEqual({ lines: 'Add at least one item' });
     expect(problems({ lines: [line(), line({ productId: 'p2', quantity: '0' })] })).toEqual({ 'lines.1.quantity': 'Enter a quantity greater than 0' });
     expect(problems({ transferDate: '2026-12-19' })).toEqual({ transferDate: 'Transfer date cannot be in the future' });
   });

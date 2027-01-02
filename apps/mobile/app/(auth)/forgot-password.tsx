@@ -11,7 +11,7 @@ import { setEmailHint } from '@/lib/auth/legacy-cleanup';
 import { completePasswordReset } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import { useSignInStore } from '@/store/signInStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 type Step = 'email' | 'reset';
 
@@ -86,7 +86,7 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <Screen style={{ justifyContent: 'center' }}>
+    <Screen isBare style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <View style={styles.brand}>
@@ -110,7 +110,7 @@ export default function ForgotPasswordScreen() {
                 onChangeText={setEmail}
                 onSubmitEditing={() => void onRequestCode()}
               />
-              {error ? <Text style={styles.error}>{error}</Text> : null}
+              {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
               <Button label="Send code" onPress={() => void onRequestCode()} loading={loading} />
               <Button label={signedIn ? 'Back' : 'Back to sign in'} variant="ghost" onPress={back} />
             </>
@@ -158,7 +158,7 @@ export default function ForgotPasswordScreen() {
                 onChangeText={setConfirmPassword}
                 onSubmitEditing={() => void onReset()}
               />
-              {error ? <Text style={styles.error}>{error}</Text> : null}
+              {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
               <Button label="Set new password" onPress={() => void onReset()} loading={loading} />
               <Button label="Send a new code" variant="ghost" onPress={() => { setStep('email'); setCode(''); setError(null); }} />
             </>
@@ -173,5 +173,5 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginBottom: spacing.xl },
   center: { textAlign: 'center' },
   gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
-  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm },
+  error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm },
 });

@@ -7,6 +7,7 @@ import { SearchBar } from '@/components/SearchBar';
 import { Button, ListRow, Muted, Subtitle } from '@/components/ui';
 import { useOpenOrders } from '@/hooks/use-open-orders';
 import { formatDate, humanizeCode } from '@/lib/format';
+import { ORDER_CHOICE_WORDS } from '@/lib/receipt-words';
 import { asOf } from '@/lib/work-copy';
 import { colors, radius, spacing } from '@/theme';
 
@@ -17,16 +18,16 @@ export function OrderToReceiveSheet({ visible, shopId, onPick, onClose }: { visi
   const list = useOpenOrders(shopId, search.trim(), visible);
   return (
     <AppModal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={ORDER_CHOICE_WORDS.close} />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
-        <Subtitle>Receive against an order</Subtitle>
-        <SearchBar placeholder="Order number or supplier" onSearch={setSearch} />
-        {list.savedAt === null ? null : <Muted>{`No signal. Open orders as of ${asOf(list.savedAt)}.`}</Muted>}
+        <Subtitle>{ORDER_CHOICE_WORDS.title}</Subtitle>
+        <SearchBar placeholder={ORDER_CHOICE_WORDS.search} onSearch={setSearch} />
+        {list.savedAt === null ? null : <Muted>{ORDER_CHOICE_WORDS.noSignal(asOf(list.savedAt))}</Muted>}
         <View style={styles.list}>
           <PagedList
             list={list}
-            failedMessage="Could not load purchase orders."
-            empty={{ message: search.trim() ? 'No open order matches.' : 'No open purchase orders for this shop.', icon: 'document-text-outline' }}
+            failedMessage={ORDER_CHOICE_WORDS.failed}
+            empty={{ message: search.trim() ? ORDER_CHOICE_WORDS.noMatch : ORDER_CHOICE_WORDS.none, icon: 'document-text-outline' }}
             renderItem={(order) => (
               <ListRow
                 title={`${order.poNumber} · ${order.supplier}`}
@@ -39,7 +40,7 @@ export function OrderToReceiveSheet({ visible, shopId, onPick, onClose }: { visi
             )}
           />
         </View>
-        <Button label="Cancel" variant="secondary" onPress={onClose} />
+        <Button label={ORDER_CHOICE_WORDS.cancel} variant="secondary" onPress={onClose} />
       </View>
     </AppModal>
   );

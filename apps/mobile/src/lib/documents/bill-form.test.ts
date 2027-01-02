@@ -26,8 +26,8 @@ describe('a new bill', () => {
   });
 
   it('marks everything that is missing at once, and a due date before the bill', () => {
-    expect(billProblems(emptyBill('', TODAY))).toEqual({ shopId: 'Choose the shop', customer: 'Choose the customer', lines: 'Add at least one line' });
-    expect(billProblems(filled({ dueDate: '2027-01-01', lines: [freeLine('f')] }))).toEqual({ dueDate: 'Not before the invoice date', 'lines.0.description': 'Say what it is for', 'lines.0.unitPrice': 'Enter the price' });
+    expect(billProblems(emptyBill('', TODAY))).toEqual({ shopId: 'Choose the shop', customer: 'Choose the customer', lines: 'Add at least one item' });
+    expect(billProblems(filled({ dueDate: '2027-01-01', lines: [freeLine('f')] }))).toEqual({ dueDate: 'Not before the bill date', 'lines.0.description': 'Say what it is for', 'lines.0.unitPrice': 'Enter the price' });
     expect(billProblems(filled({ dueDate: TODAY }))).toEqual({});
   });
 
@@ -82,7 +82,7 @@ describe('a bill of an order', () => {
   });
 
   it('is due no day before it is made', () => {
-    expect([extrasProblems({ ...noExtras(), dueDate: '2027-01-01' }, TODAY), extrasProblems(noExtras(), TODAY)]).toEqual([{ dueDate: 'Not before the invoice date' }, {}]);
+    expect([extrasProblems({ ...noExtras(), dueDate: '2027-01-01' }, TODAY), extrasProblems(noExtras(), TODAY)]).toEqual([{ dueDate: 'Not before the bill date' }, {}]);
     expect(billExtras(noExtras())).toEqual({});
   });
 

@@ -135,7 +135,7 @@ export const PHONE_APPS: PhoneApp[] = [
         id: 'inventory',
         title: 'Inventory',
         links: [
-          { id: 'warehouses', webId: 'warehouse', label: 'Warehouses', icon: 'storefront-outline', route: r('/warehouses'), module: 'warehouse', permission: 'shop:read', fallback: { module: 'warehouse', permission: 'store:read' } },
+          { id: 'warehouses', webId: 'warehouse', label: 'Stock by shop', icon: 'storefront-outline', route: r('/warehouses'), module: 'warehouse', permission: 'shop:read', fallback: { module: 'warehouse', permission: 'store:read' } },
           // The server counts stock for whoever may see it, also without the right to see reports.
           { id: 'low-stock', label: 'Low stock', icon: 'trending-down-outline', route: r('/low-stock'), module: 'reports', permission: 'report:view', fallback: { module: 'reports', permission: 'stock:read', besideRight: true } },
           { id: 'alerts', label: 'Alerts', icon: 'alert-circle-outline', route: r('/alerts'), permission: 'report:view' },

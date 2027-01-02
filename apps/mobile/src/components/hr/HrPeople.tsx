@@ -153,7 +153,7 @@ const styles = StyleSheet.create({
   boxPressed: { borderColor: colors.primary },
   boxError: { borderColor: colors.danger },
   off: { opacity: 0.5 },
-  value: { flex: 1, fontSize: 16, color: colors.text },
+  value: { flex: 1, fontSize: typography.size.md, color: colors.text },
   empty: { color: colors.muted },
   hint: { fontSize: typography.size.sm, lineHeight: 18, color: colors.muted, marginTop: spacing.xs },
   error: { fontSize: typography.size.xs, color: colors.danger, marginTop: spacing.xs },

@@ -281,7 +281,7 @@ describe('approving with a reason for every difference', () => {
     expect(linesMissingReason(items, {}).map((i) => i.id)).toEqual(['short', 'over']);
     expect(linesMissingReason(items, { short: 'DAMAGE' }).map((i) => i.id)).toEqual(['over']);
     expect(linesMissingReason(items, { short: 'DAMAGE', over: 'UNRECORDED_RECEIPT' })).toEqual([]);
-    expect(missingReasonText(items, { short: 'DAMAGE' })).toBe('Give a reason for each difference. 1 line needs one: A100.');
+    expect(missingReasonText(items, { short: 'DAMAGE' })).toBe('Give a reason for each difference. 1 item needs one: A100.');
     expect(missingReasonText(items, { short: 'DAMAGE', over: 'OTHER' })).toBeNull();
   });
 

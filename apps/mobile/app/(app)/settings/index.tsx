@@ -6,6 +6,7 @@ import Constants from 'expo-constants';
 import { getWebOrigin } from '@/api/client';
 import { PlanCard } from '@/components/PlanCard';
 import { WorkingShopSheet } from '@/components/WorkingShopSheet';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useShopScope } from '@/hooks/use-shop-scope';
@@ -30,6 +31,7 @@ import { crashReportingOn } from '@/lib/crash-reporting';
 import { reportError } from '@/lib/error-reporting';
 
 export default function SettingsScreen() {
+  const end = usePageEnd();
   const user = useAuthStore((s) => s.user);
   const readOnly = useReadOnlyPlan();
   const hasPeople = useServerCan('people');
@@ -73,15 +75,14 @@ export default function SettingsScreen() {
 
   return (
     <Screen>
-      <ScrollView>
-
+      <ScrollView contentContainerStyle={{ paddingBottom: end }}>
         {/* Who is signed in. */}
         <Card style={styles.profile}>
           <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{(user?.name ?? '?').trim().charAt(0).toUpperCase()}</Text>
+            <Text style={styles.avatarText} maxFontSizeMultiplier={typography.most.chip}>{(user?.name ?? '?').trim().charAt(0).toUpperCase()}</Text>
           </View>
           <View style={styles.profileText}>
-            <Text style={styles.profileName}>{user?.name ?? '—'}</Text>
+            <Text style={styles.profileName} accessibilityRole="header">{user?.name ?? '—'}</Text>
             <Muted>{user?.email ?? '—'}</Muted>
             <View style={styles.profileBadges}>
               {user?.role ? <Badge label={hrAlone ? 'HR' : humanizeCode(user.role)} tone="primary" /> : null}
@@ -117,7 +118,7 @@ export default function SettingsScreen() {
           <ListRow
             left={<IconCircle name="notifications-outline" tone="default" size={36} />}
             title="Notifications"
-            subtitle="Which pushes you get"
+            subtitle="What you are told about"
             onPress={() => router.push('/settings/notifications' as Href)}
           />
           <ListRow
@@ -200,11 +201,11 @@ export default function SettingsScreen() {
         <Subtitle>About</Subtitle>
         <Card>
           <DetailField label="Version" value={appVersion() ?? 'unknown'} />
-          <DetailField label="API" value={Constants.expoConfig?.extra?.apiUrl ?? '—'} />
+          <DetailField label="Server" value={Constants.expoConfig?.extra?.apiUrl ?? '—'} />
           {/* Test builds only: to see that a report from this phone reaches the crash service. */}
           {crashReportingOn && showsTestLabel(currentVariant()) ? (
             <Button
-              label="Send a test error report"
+              label="Send a test report"
               variant="ghost"
               size="sm"
               onPress={() => {

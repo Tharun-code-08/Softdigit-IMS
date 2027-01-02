@@ -8,10 +8,10 @@ import { Muted } from '@/components/ui';
 import { useActionContext } from '@/hooks/use-actions';
 import type { useDashboard } from '@/hooks/use-dashboard';
 import { useIsOnline } from '@/lib/network';
+import { STOCK_WORDS, TODAY_WORDS } from '@/lib/home-words';
 import { stockRows, todayRows, type HomePlan, type StockCounts } from '@/lib/home/blocks';
 import { colors, spacing } from '@/theme';
 
-const TODAY = 'Today';
 const LOADING = [0, 1, 2];
 
 type Summary = ReturnType<typeof useDashboard>;
@@ -30,12 +30,12 @@ export function Figures({ plan, summary, counts, shopId, shopName, children }: P
       {plan.summary ? <Today plan={plan} summary={summary} shopName={shopName} /> : null}
       {children}
       {plan.summary || rows.length === 0 ? null : <OfShop name={shopName} />}
-      <HomeRows title="Stock" rows={rows} />
+      <HomeRows title={STOCK_WORDS.title} rows={rows} />
     </>
   );
 }
 
-const OfShop = ({ name }: { name?: string }) => (name ? <Muted style={styles.part}>{`The figures are of ${name}.`}</Muted> : null);
+const OfShop = ({ name }: { name?: string }) => (name ? <Muted style={styles.part}>{TODAY_WORDS.ofShop(name)}</Muted> : null);
 
 /** It also says what became of the whole answer. */
 function Today({ plan, summary, shopName }: Pick<Props, 'plan' | 'summary' | 'shopName'>) {
@@ -44,7 +44,7 @@ function Today({ plan, summary, shopName }: Pick<Props, 'plan' | 'summary' | 'sh
   const { data, refused, isError, isFetching, isOfToday, refetch } = summary;
   const readAgain = () => void refetch();
   if (refused) return <View style={styles.part}><Locked>{shopName ? `${shopName}: ${refused}` : refused}</Locked></View>;
-  if (!data) return isError ? <StaleNotice message={isOnline ? 'Could not load the figures of today and of your stock.' : 'The figures of today and of your stock need a connection.'} onRetry={readAgain} /> : <Loading />;
+  if (!data) return isError ? <StaleNotice message={isOnline ? TODAY_WORDS.failed : TODAY_WORDS.offline} onRetry={readAgain} /> : <Loading />;
 
   // An older server sends no figures of a day.
   const hasToday = data.period !== null && (plan.sales || plan.purchases);
@@ -53,9 +53,9 @@ function Today({ plan, summary, shopName }: Pick<Props, 'plan' | 'summary' | 'sh
     <>
       <OfShop name={shopName} />
       <NotUpToDate query={summary} />
-      {!hasToday ? null : isOfToday ? <HomeRows title={TODAY} rows={today} /> : (
-        <ListGroup title={TODAY}>
-          <Muted style={styles.words}>{isFetching ? 'Loading today’s figures…' : isOnline ? 'Today’s figures could not be loaded.' : 'Today’s figures need a connection.'}</Muted>
+      {!hasToday ? null : isOfToday ? <HomeRows title={TODAY_WORDS.title} rows={today} /> : (
+        <ListGroup title={TODAY_WORDS.title}>
+          <Muted style={styles.words}>{isFetching ? TODAY_WORDS.loading : isOnline ? TODAY_WORDS.notLoaded : TODAY_WORDS.needsSignal}</Muted>
         </ListGroup>
       )}
     </>

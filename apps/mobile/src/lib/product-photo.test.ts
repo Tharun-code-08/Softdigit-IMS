@@ -12,7 +12,7 @@ describe('the photo of a product', () => {
   it('says why it did not arrive', () => {
     const refused = (status: number, message: string) => ({ isAxiosError: true, response: { status, data: { error: { message } } } });
     expect(photoProblem(refused(400, 'Image must be a PNG, JPEG, or WebP file'))).toBe('Image must be a PNG, JPEG, or WebP file');
-    expect(photoProblem(refused(413, 'File too large'))).toBe('Image upload failed. The photo is larger than 8 MB.');
+    expect(photoProblem(refused(413, 'File too large'))).toBe('It is larger than 8 MB. Choose a smaller one.');
     expect(photoProblem({ isAxiosError: true, message: 'Network Error' })).toMatch(/couldn’t tell/);
   });
 });

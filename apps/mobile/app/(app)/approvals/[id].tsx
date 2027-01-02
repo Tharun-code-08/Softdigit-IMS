@@ -98,11 +98,11 @@ export default function ApprovalScreen() {
                 {requester?.name ? <DetailField label="Asked by" value={requester.name} /> : null}
                 {approver?.name && assignedTo !== userId ? <DetailField label="Asked of" value={approver.name} /> : null}
                 <DetailField label="Asked on" value={instantText(createdAt)} />
-                {decisionFor(now, userId, false).kind !== 'decided' ? <DetailField label="Pending for" value={pendingFor(createdAt)} /> : null}
-                {requiredAt ? <DetailField label="Required by" value={formatDate(requiredAt)} /> : null}
-                {rejectionReason ? <DetailField label="Rejection reason" value={rejectionReason} /> : null}
+                {decisionFor(now, userId, false).kind !== 'decided' ? <DetailField label="Waiting for" value={pendingFor(createdAt)} /> : null}
+                {requiredAt ? <DetailField label="Needed by" value={formatDate(requiredAt)} /> : null}
+                {rejectionReason ? <DetailField label="Why it was rejected" value={rejectionReason} /> : null}
               </Section>
-              {description ? <Section title="Description"><Words>{description}</Words></Section> : null}
+              {description ? <Section title="What it is about"><Words>{description}</Words></Section> : null}
               {route ? <Button label="Open the document" icon="document-text-outline" variant="secondary" onPress={() => router.push(route as Href)} /> : null}
               {note ? <Muted>{note}</Muted> : null}
               {entryKind ? <EntryLines entry={entry} /> : null}

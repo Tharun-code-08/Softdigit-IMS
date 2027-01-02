@@ -99,7 +99,7 @@ export const REASONS = [
   { value: 'DAMAGE', label: 'Damage' },
   { value: 'EXPIRED', label: 'Expired' },
   { value: 'THEFT_OR_LOSS', label: 'Theft or loss' },
-  { value: 'ENTRY_ERROR', label: 'Entry error' },
+  { value: 'ENTRY_ERROR', label: 'Wrong entry' },
   { value: 'UNRECORDED_RECEIPT', label: 'Unrecorded receipt' },
   { value: 'OTHER', label: 'Other' },
 ] as const;
@@ -333,11 +333,11 @@ export function linesMissingReason(items: StocktakeItem[], chosen: Record<string
   return differingLines(items).filter((item) => !chosen[item.id]);
 }
 
-/** "3 lines need a reason: A1, B2, C3, …", or null when each has one. */
+/** "3 items need a reason: A1, B2, C3, …", or null when each has one. */
 export function missingReasonText(items: StocktakeItem[], chosen: Record<string, VarianceReason | undefined>): string | null {
   const missing = linesMissingReason(items, chosen).map(({ productCode }) => productCode);
   if (missing.length === 0) return null;
-  return `Give a reason for each difference. ${missing.length} line${missing.length === 1 ? ' needs' : 's need'} one: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ', …' : ''}.`;
+  return `Give a reason for each difference. ${missing.length} item${missing.length === 1 ? ' needs' : 's need'} one: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ', …' : ''}.`;
 }
 
 /** Asked before the lines that nobody has counted are sent in as 0. `others`: who has counted here too. */

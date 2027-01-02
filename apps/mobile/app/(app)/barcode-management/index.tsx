@@ -50,7 +50,7 @@ export default function BarcodeManagementScreen() {
           about="the barcodes"
           part={JSON.stringify(asked)}
           search={{ value: asked.search, placeholder: 'Search barcode or product…', onSearch: (search) => change({ search }) }}
-          empty={{ icon: 'barcode-outline', title: 'No registered barcodes', message: 'Barcodes are added on the page of a product, or when a scan finds none.' }}
+          empty={{ icon: 'barcode-outline', title: 'No barcodes yet', message: 'Barcodes are added on the page of a product, or when a scan finds none.' }}
           isFiltered={isFiltered}
           onShowAll={showAll}
           renderItem={(row) => (

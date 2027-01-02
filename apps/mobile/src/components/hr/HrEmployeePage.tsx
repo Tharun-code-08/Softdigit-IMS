@@ -102,7 +102,7 @@ const styles = StyleSheet.create({
   screen: { padding: 0 },
   content: { padding: spacing.base, gap: spacing.md },
   card: { gap: spacing.md, marginBottom: 0 },
-  link: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.md },
+  link: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.md },
   pressed: { backgroundColor: colors.pressed },
   words: { flexGrow: 1, flexShrink: 1, gap: spacing.xs },
   name: { fontSize: typography.size.xl, fontWeight: '700', color: colors.text },

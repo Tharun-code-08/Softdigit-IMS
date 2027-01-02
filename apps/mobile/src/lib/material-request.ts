@@ -27,7 +27,7 @@ export const isEmptyRequest = ({ lines, notes, requiredBy }: RequestForm): boole
 /** What the form marks in a line, in the server's words (`lines` of hooks/use-create-form). */
 export const REQUEST_LINE_MARKS = ['productId', 'quantity', 'notes'] as const;
 
-/** What the request is for, as the web words it ("To"). */
+/** What the request is for, in the words of the web. */
 export const PURPOSES = [
   { value: 'PURCHASE', label: 'Buy' },
   { value: 'TRANSFER', label: 'Move from another shop' },
@@ -97,7 +97,7 @@ const sameLines = (write: (line: RequestLine) => unknown[]) => (one: readonly Re
 export const REQUEST_SAME: SameRules<RequestForm> = { lines: sameLines(({ productId, quantity, notes = '' }) => [productId, quantity, notes]) };
 /** What counts as saved after a lost answer. */
 export const REQUEST_STANDS: SameRules<RequestForm> = { lines: sameLines(({ productId, quantity, notes = '' }) => [productId, Number(quantity), notes.trim()]), notes: isSameText };
-export const REQUEST_LABELS: Record<keyof RequestForm, string> = { shopId: 'Shop', purpose: 'To', requiredBy: 'Needed by', notes: 'Notes', lines: 'Products' };
+export const REQUEST_LABELS: Record<keyof RequestForm, string> = { shopId: 'Shop', purpose: 'What it is for', requiredBy: 'Needed by', notes: 'Notes', lines: 'Products' };
 
 /** The server's rule, as on the web: a request can be changed until somebody has to decide about it, and again once it was sent back. */
 export const canChangeRequest = (status: string): boolean => status === 'DRAFT' || status === 'REJECTED';

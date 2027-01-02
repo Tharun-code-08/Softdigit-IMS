@@ -38,7 +38,7 @@ export function ListGroup({
 const styles = StyleSheet.create({
   wrap: { marginBottom: spacing.lg },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: spacing.sm, minHeight: 32 },
-  title: { fontSize: typography.size.lg, fontWeight: '600', color: colors.text },
+  title: { flexShrink: 1, fontSize: typography.size.lg, fontWeight: '600', color: colors.text },
   group: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,

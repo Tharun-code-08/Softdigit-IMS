@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
   card: { marginBottom: 0, gap: spacing.sm },
   ticked: { borderColor: colors.primary },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs },
-  open: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, minHeight: 44, borderRadius: radius.md },
+  open: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs, minHeight: 48, borderRadius: radius.md },
   main: { flex: 1, gap: spacing.xs },
   pressed: { backgroundColor: colors.pressed },
   // With large text the amount goes below the name instead of squeezing it.

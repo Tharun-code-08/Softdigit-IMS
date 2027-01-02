@@ -9,7 +9,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { describeError } from '@/lib/errors';
 import { useStepUpRequest } from '@/lib/auth/step-up';
 import { codeWays, type StepUpOptions } from '@/lib/auth/step-up-rules';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 type Sent = { ticket: string; emailMasked: string; testMode: boolean };
 
@@ -104,7 +104,7 @@ export default function StepUpScreen() {
   const useAuthenticator = Boolean(ways?.authenticator) && !sent;
 
   return (
-    <Screen>
+    <Screen isBare>
       <KeyboardAvoider>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           <Title style={styles.title}>Confirm it’s you</Title>
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
   loading: { paddingVertical: spacing.xl, alignItems: 'center' },
   title: { textAlign: 'center', marginTop: spacing.lg },
   gap: { textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
-  error: { color: colors.danger, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
-  link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  linkText: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
+  error: { color: colors.danger, fontSize: typography.size.base, marginTop: spacing.sm, textAlign: 'center' },
+  link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
+  linkText: { color: colors.primaryText, fontSize: typography.size.base, fontWeight: '600' },
 });

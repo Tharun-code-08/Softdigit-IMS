@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router, type Href } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '@/store/authStore';
+import { usePageTop } from '@/hooks/use-bar-above';
 import { useUnreadCount } from '@/hooks/use-notifications';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { companyName, contextLine, shopLabel } from '@/lib/context-line';
 import { searchPage } from '@/lib/search-kinds';
+import { TOP_WORDS } from '@/lib/shell-words';
 import { Ionicons } from '@expo/vector-icons';
 import { IconButton } from '@/components/ui';
 import { AppSwitcher } from '@/components/AppSwitcher';
@@ -39,7 +40,7 @@ export function AppBar({
   /** The screen has the way to the search itself, right below. */
   hasSearch?: boolean;
 }) {
-  const insets = useSafeAreaInsets();
+  const pageTop = usePageTop();
   const isLarge = useWindowDimensions().fontScale > LARGE_TEXT;
   const user = useAuthStore((s) => s.user);
   const unread = useUnreadCount().data ?? 0;
@@ -50,22 +51,22 @@ export function AppBar({
   const hasOwnScope = app === 'hr' || app === 'crm';
 
   return (
-    <View style={[styles.bar, { paddingTop: insets.top + spacing.sm }]}>
+    <View style={[styles.bar, { paddingTop: pageTop + spacing.sm }]}>
       <View style={isLarge ? styles.stacked : styles.top}>
         <View style={isLarge ? null : styles.titleWrap}>
           <AppSwitcher current={app} />
-          <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+          <Text style={styles.title} numberOfLines={2} accessibilityRole="header">
             {title}
           </Text>
         </View>
         <View style={styles.actions}>
           {actions}
           {/* HR and the CRM have searches of their own, and their people are in no other one. */}
-          {hasSearch || hasOwnScope ? null : <IconButton icon="search-outline" variant="plain" accessibilityLabel="Search everything" onPress={() => router.push(searchPage({ app }) as Href)} />}
+          {hasSearch || hasOwnScope ? null : <IconButton icon="search-outline" variant="plain" accessibilityLabel={TOP_WORDS.search} onPress={() => router.push(searchPage({ app }) as Href)} />}
           <IconButton
             icon="notifications-outline"
             variant="plain"
-            accessibilityLabel="Notifications"
+            accessibilityLabel={TOP_WORDS.notifications}
             badge={unread > 0 ? Math.min(unread, 99) : undefined}
             onPress={() => router.push('/notifications' as Href)}
           />
@@ -74,17 +75,15 @@ export function AppBar({
             hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
             style={({ pressed }) => [styles.avatar, pressed && styles.avatarPressed]}
             accessibilityRole="button"
-            accessibilityLabel={`Account: ${user?.name ?? 'profile'}`}
+            accessibilityLabel={TOP_WORDS.account(user?.name ?? TOP_WORDS.noName)}
           >
-            <Text style={styles.avatarText}>{initial}</Text>
+            <Text style={styles.avatarText} maxFontSizeMultiplier={typography.most.chip}>{initial}</Text>
           </Pressable>
         </View>
       </View>
       {hasOwnScope ? company && <ContextText>{company}</ContextText> : <ShopLine company={company} />}
       {typeof subtitle === 'string' ? (
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {subtitle}
-        </Text>
+        <Text style={styles.subtitle}>{subtitle}</Text>
       ) : (
         subtitle ?? null
       )}
@@ -102,7 +101,7 @@ function ShopLine({ company }: { company: string | null }) {
   if (!canChoose) return context ? <ContextText>{context}</ContextText> : null;
   return (
     <>
-      <Pressable onPress={() => setChoosing(true)} hitSlop={8} style={({ pressed }) => [styles.contextButton, pressed && styles.avatarPressed]} accessibilityRole="button" accessibilityLabel={`${context}. Change the working shop`}>
+      <Pressable onPress={() => setChoosing(true)} hitSlop={8} style={({ pressed }) => [styles.contextButton, pressed && styles.avatarPressed]} accessibilityRole="button" accessibilityLabel={TOP_WORDS.changeShop(context)}>
         {/* Two lines: the shop stands last, and would be cut off first. */}
         <Text style={[styles.context, styles.shrink]} numberOfLines={2} testID="context-line">{context}</Text>
         <Ionicons name="chevron-down" size={14} color={colors.muted} />
@@ -139,5 +138,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarPressed: { opacity: 0.8 },
-  avatarText: { color: colors.primaryText, fontSize: 15, fontWeight: '700' },
+  avatarText: { color: colors.primaryText, fontSize: typography.size.md, fontWeight: '700' },
 });

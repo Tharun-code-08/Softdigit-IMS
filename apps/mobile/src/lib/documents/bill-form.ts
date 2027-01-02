@@ -63,13 +63,13 @@ const coreProblems = ({ shopId, customer, isWalkIn, invoiceDate, lines }: BillFo
   ...(shopId ? {} : { shopId: 'Choose the shop' }),
   ...(customer || isWalkIn ? {} : { customer: 'Choose the customer' }),
   ...(invoiceDate ? {} : { invoiceDate: 'Choose a date' }),
-  ...(lines.length > 0 ? lineProblems(lines) : { lines: 'Add at least one line' }),
+  ...(lines.length > 0 ? lineProblems(lines) : { lines: 'Add at least one item' }),
 });
 
 /** What is missing or wrong, by the fields of the form. */
 export const billProblems = (form: BillForm): FieldErrors => ({ ...coreProblems(form), ...buyerProblems(form), ...dueProblem(form.dueDate, form.invoiceDate) });
 /** Both days are written so that the later one is the greater one. */
-const dueProblem = (dueDate: string, from: string): FieldErrors => (dueDate && from && dueDate < from ? { dueDate: 'Not before the invoice date' } : {});
+const dueProblem = (dueDate: string, from: string): FieldErrors => (dueDate && from && dueDate < from ? { dueDate: 'Not before the bill date' } : {});
 
 /** The totals do not hang on who the walk-in buyer is, and would be asked anew at each letter of the name. */
 const SOMEBODY = 'Walk-in customer';

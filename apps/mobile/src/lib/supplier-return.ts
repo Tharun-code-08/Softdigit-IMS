@@ -5,18 +5,18 @@ import type { ReturnReason, SupplierReturnBody } from '../hooks/use-supplier-ret
 
 /**
  * A supplier return as on the web (apps/web/src/pages/ReturnsPage.tsx): a posted goods receipt, a return date, the
- * supplier's reference, an internal CC email and remarks, then the receipt's lines to pick: Select, Product, GR Qty,
- * UOM, Return Qty and Reason (and the serials for a serial-numbered product). Pure rules, tested in supplier-return.test.ts.
+ * supplier's reference, an email for a copy and remarks, then the receipt's lines to pick, each with how many came,
+ * how many go back and why (and the serials for a serial-numbered product). Pure rules, tested in supplier-return.test.ts.
  */
 export type ReturnLine = {
   grItemId: string;
   label: string;
-  /** GR Qty: what the receipt brought in. */
+  /** What the receipt brought in. */
   received: number;
   uom?: string;
   /** The line is picked to go back (the web's "Select"). */
   enabled: boolean;
-  /** Return Qty. */
+  /** How many go back. */
   quantity: string;
   reason: ReturnReason;
   serialised?: boolean;
@@ -25,10 +25,10 @@ export type ReturnLine = {
 /** The names of its fields are also those of an unfinished save that an older version of the app kept. */
 export type ReturnForm = { grId: string; /** YYYY-MM-DD */ returnDate: string; supplierRef: string; internalCcEmail: string; remarks: string; lines: ReturnLine[] };
 
-/** The web's reasons, in its words. */
+/** The web's reasons. The value is sent, and drafts hold it. */
 export const REASONS: { value: ReturnReason; label: string }[] = [
   { value: 'DAMAGED', label: 'Damaged' },
-  { value: 'WRONG_ITEM', label: 'Wrong Item' },
+  { value: 'WRONG_ITEM', label: 'Wrong item' },
   { value: 'EXPIRED', label: 'Expired' },
   { value: 'EXCESS', label: 'Excess' },
 ];
@@ -65,10 +65,10 @@ export function returnProblems(form: ReturnForm, { today, serialsOn }: { today: 
     return serials ? [[`lines.${index}.serialNumbers`, serials]] : [];
   });
   return {
-    ...(grId ? {} : { grId: 'Select a posted goods receipt' }),
+    ...(grId ? {} : { grId: 'Choose a goods receipt' }),
     ...(returnDate && returnDate > today ? { returnDate: 'Return date cannot be in the future' } : {}),
-    ...(internalCcEmail.trim() && !isEmail(internalCcEmail.trim()) ? { internalCcEmail: 'The internal CC email is not a valid email address' } : {}),
-    ...(grId && !lines.some(({ enabled }) => enabled) ? { lines: 'Select at least one goods receipt line' } : {}),
+    ...(internalCcEmail.trim() && !isEmail(internalCcEmail.trim()) ? { internalCcEmail: 'Check the email address for the copy' } : {}),
+    ...(grId && !lines.some(({ enabled }) => enabled) ? { lines: 'Tick what goes back' } : {}),
     ...Object.fromEntries(ofLines),
   };
 }

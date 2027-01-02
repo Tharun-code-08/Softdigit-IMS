@@ -26,7 +26,7 @@ const idOf = ({ id }: Stocktake) => id;
 
 function howFar(count: Stocktake): string {
   const { counted, total } = countProgress(count);
-  return isCountable(count.status) ? `${counted}/${total} counted` : `${total} item${total === 1 ? '' : 's'}`;
+  return isCountable(count.status) ? `${counted} of ${total} counted` : `${total} item${total === 1 ? '' : 's'}`;
 }
 
 /** Stock › Stock counts, of one shop: the server lists no more at once. */

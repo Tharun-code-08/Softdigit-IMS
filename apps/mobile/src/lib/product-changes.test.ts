@@ -69,7 +69,7 @@ describe('the levels of a shop', () => {
   });
 
   it('are checked together with what the shop has already', () => {
-    expect(changeProblems(now, { levels: { s1: { minStock: '60' } } }, context())).toEqual({ 'levels.s1.maxStock': 'Max stock level must be greater than or equal to min stock level' });
+    expect(changeProblems(now, { levels: { s1: { minStock: '60' } } }, context())).toEqual({ 'levels.s1.maxStock': 'The maximum can’t be below the low-stock level' });
     expect(changeProblems(now, { levels: { s1: { minStock: '60', maxStock: '' } } }, context())).toEqual({});
     expect(changeProblems(now, { levels: { s1: { minStock: 'ten' }, gone: { minStock: 'ten' } } }, context())).toEqual({ 'levels.s1.minStock': 'A number with at most 3 decimals' });
   });

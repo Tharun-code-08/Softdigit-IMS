@@ -6,6 +6,7 @@ import { FormSection } from '@/components/FormSection';
 import { DayField, MarkedGroup, TextField } from '@/components/kit/Fields';
 import { FormPage } from '@/components/kit/FormPage';
 import { PostedReceiptPicker } from '@/components/PostedReceiptPicker';
+import { ProblemText } from '@/components/ProblemText';
 import { SaveFooter } from '@/components/SaveFooter';
 import { SelectField } from '@/components/SelectField';
 import { SerialLineButton } from '@/components/SerialLineButton';
@@ -27,8 +28,8 @@ import { colors, spacing, typography } from '@/theme';
 const LINE_MARKS = ['returnQty', 'serialNumbers'];
 
 /**
- * New supplier return, laid out as on the web: Return Details (the posted goods receipt, return date, supplier reference, internal
- * CC email, remarks), then the receipt's lines to pick, each with its GR Qty, UOM, Return Qty and Reason, and the serials of a
+ * New supplier return, laid out as on the web: the posted goods receipt, the day, the supplier's reference, who gets a
+ * copy of the email, and remarks, then the receipt's lines to pick, each with how many came, how many go back and why, and the serials of a
  * serial-numbered product. A saved return then gets photos and is sent to the supplier.
  */
 export default function NewSupplierReturnScreen() {
@@ -84,13 +85,13 @@ export default function NewSupplierReturnScreen() {
       foot={
         <SaveFooter
           {...form.foot}
-          label="Save as Draft"
+          label="Save draft"
           onSave={() => void form.submit(returnBody(form.values, { serialsOn }), returnProblems(form.values, { today, serialsOn }))}
           reason={isOnline ? null : 'You’re offline. The return is kept on this phone until you’re connected.'}
         />
       }
     >
-      <FormSection title="Return Details">
+      <FormSection title="Return details">
         <MarkedGroup error={form.field('grId').error}>
           {grId ? (
             <Card>
@@ -99,7 +100,7 @@ export default function NewSupplierReturnScreen() {
               {receipt.isLoading ? <Muted>Loading the receipt…</Muted> : null}
               {receipt.isError && !gr ? (
                 <>
-                  <Muted style={styles.error}>Could not load the goods receipt.</Muted>
+                  <ProblemText>Could not load the goods receipt.</ProblemText>
                   <Button label="Try again" variant="secondary" size="sm" onPress={() => void receipt.refetch()} />
                 </>
               ) : null}
@@ -107,18 +108,18 @@ export default function NewSupplierReturnScreen() {
             </Card>
           ) : locked ? null : (
             <>
-              <Muted>{`Select a posted goods receipt${ofShop.shown ? ` of ${ofShop.shown}` : ''}`}</Muted>
+              <Muted>{`Choose the goods receipt they came with${ofShop.shown ? `, of ${ofShop.shown}` : ''}.`}</Muted>
               <PostedReceiptPicker shopId={ofShop.shopId || undefined} showsShop={shops.length > 1} onPick={choose} />
             </>
           )}
         </MarkedGroup>
-        <DayField label="Return Date" max={today} {...form.field('returnDate')} />
-        <TextField label="Supplier Ref" placeholder="Optional supplier reference" {...form.field('supplierRef')} />
-        <TextField label="Internal CC Email" placeholder="buyer@company.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} {...form.field('internalCcEmail')} />
-        <TextField label="Remarks" placeholder="Internal notes or supplier context" multiline maxLength={500} {...form.field('remarks')} />
+        <DayField label="Return date" max={today} {...form.field('returnDate')} />
+        <TextField label="Supplier’s reference" placeholder="Optional" {...form.field('supplierRef')} />
+        <TextField label="Send a copy to (email)" placeholder="buyer@company.com" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} {...form.field('internalCcEmail')} />
+        <TextField label="Remarks" placeholder="Optional notes" multiline maxLength={500} {...form.field('remarks')} />
       </FormSection>
 
-      <FormSection title="Items" hint={grId ? 'Select the lines that go back.' : 'Choose a goods receipt to see its lines.'}>
+      <FormSection title="Items" hint={grId ? 'Tick what goes back.' : 'Choose a goods receipt to see its items.'}>
         <MarkedGroup error={form.field('lines').error}>
           {lines.map((line, index) => (
             <ReturnLineCard
@@ -159,16 +160,16 @@ function ReturnLineCard({ line: { label, received, uom, enabled, quantity, reaso
 }) {
   return (
     <Card>
-      <Pressable onPress={() => onChange({ enabled: !enabled })} disabled={!editable} style={styles.pick} accessibilityRole="checkbox" accessibilityState={{ checked: enabled, disabled: !editable }} accessibilityLabel={`Select ${label}`}>
+      <Pressable onPress={() => onChange({ enabled: !enabled })} disabled={!editable} style={styles.pick} accessibilityRole="checkbox" accessibilityState={{ checked: enabled, disabled: !editable }} accessibilityLabel={`${label}, ${received}${uom ? ` ${uom}` : ''} received`}>
         <Ionicons name={enabled ? 'checkbox' : 'square-outline'} size={24} color={enabled ? colors.primary : colors.muted} />
         <View style={styles.pickText}>
           <Text style={styles.strong}>{label}</Text>
-          <Muted>{`GR Qty ${received}${uom ? ` ${uom}` : ''}`}</Muted>
+          <Muted>{`Received: ${received}${uom ? ` ${uom}` : ''}`}</Muted>
         </View>
       </Pressable>
       {enabled ? (
         <>
-          <Input label="Return Qty" keyboardType="decimal-pad" value={quantity} placeholder="0" editable={editable} error={wrong.returnQty} onChangeText={(text) => onChange({ quantity: text })} accessibilityLabel={`Return quantity, ${label}`} />
+          <Input label="Return quantity" keyboardType="decimal-pad" value={quantity} placeholder="0" editable={editable} error={wrong.returnQty} onChangeText={(text) => onChange({ quantity: text })} accessibilityLabel={`Return quantity of ${label}`} />
           <SelectField label="Reason" value={reason} options={REASONS} disabled={!editable} onChange={(value) => onChange({ reason: value as ReturnLine['reason'] })} />
           <MarkedGroup error={wrong.serialNumbers}>{serials}</MarkedGroup>
         </>
@@ -181,5 +182,4 @@ const styles = StyleSheet.create({
   pick: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 48 },
   pickText: { flex: 1 },
   strong: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
-  error: { color: colors.danger },
 });

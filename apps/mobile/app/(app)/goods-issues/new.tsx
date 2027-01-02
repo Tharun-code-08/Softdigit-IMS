@@ -138,7 +138,7 @@ export default function NewGoodsIssueScreen() {
 
         <FormSection title="Goods issue">
           <IssueTypeFields issueType={{ ...form.field('issueType'), onChange: (type) => set((now) => withIssueType(now, type as IssueType)) }} otherReason={form.field('otherReason')} seesSales={seesSales} />
-          {isForOrder ? <SelectField label="Sales order" placeholder="Select sales order" value={salesOrder?.id ?? ''} options={orders.map(({ id, soNumber, customer }) => ({ value: id, label: soNumber, description: customer?.customerName }))} onChange={chooseOrder} hint={orderHint()} disabled={locked} /> : null}
+          {isForOrder ? <SelectField label="Sales order" placeholder="Choose the sales order" value={salesOrder?.id ?? ''} options={orders.map(({ id, soNumber, customer }) => ({ value: id, label: soNumber, description: customer?.customerName }))} onChange={chooseOrder} hint={orderHint()} disabled={locked} /> : null}
           <DayField label="Issue date" {...form.field('giDate')} max={companyToday()} />
           <TextField label="Notes" placeholder="Optional notes for this issue" multiline {...form.field('notes')} />
         </FormSection>

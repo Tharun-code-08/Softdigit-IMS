@@ -10,6 +10,7 @@ import { FIGURES_OFF, useDashboard, useSeesDashboard } from '@/hooks/use-dashboa
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { recentActivity } from '@/lib/activity';
 import { hasPermission } from '@/lib/permissions';
+import { DOCUMENT_WORDS, TAB_WORDS } from '@/lib/shell-words';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
@@ -28,7 +29,7 @@ export default function DocumentsScreen() {
 
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Documents" />
+      <AppBar title={TAB_WORDS.documents} />
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]}
         refreshControl={<RefreshControl refreshing={dashboard.isRefetching} onRefresh={() => void dashboard.refetch()} />}
@@ -42,7 +43,7 @@ export default function DocumentsScreen() {
         ))}
 
         {activity.length > 0 ? (
-          <ListGroup title={across && dashboard.shopName ? `Recent activity in ${dashboard.shopName}` : 'Recent activity'}>
+          <ListGroup title={across && dashboard.shopName ? DOCUMENT_WORDS.recentIn(dashboard.shopName) : DOCUMENT_WORDS.recent}>
             {activity.map((a) => (
               <Link key={a.key} href={a.href as Href} asChild>
                 <ListRow
@@ -55,7 +56,7 @@ export default function DocumentsScreen() {
             ))}
           </ListGroup>
         ) : isOff || figures || dashboard.refused ? (
-          <Muted style={styles.empty}>{isOff ? FIGURES_OFF : (dashboard.refused ?? 'No receipts or issues yet.')}</Muted>
+          <Muted style={styles.empty}>{isOff ? FIGURES_OFF : (dashboard.refused ?? DOCUMENT_WORDS.none)}</Muted>
         ) : null}
       </ScrollView>
     </Screen>

@@ -195,7 +195,7 @@ function BillLineCard({ line, entry, about, hasSerials, shopId, wrong, disabled,
     <Card>
       <Text style={styles.name}>{productCode ? `${productCode} — ${description}` : description}</Text>
       <Muted style={styles.about}>{`Sold ${sold} ${uom} · returned ${returned} · ${about}`}</Muted>
-      {remaining <= 0 ? <Muted>Nothing left to return on this line.</Muted> : (
+      {remaining <= 0 ? <Muted>Nothing left to return of this item.</Muted> : (
         <>
           <TextField label={`Quantity (up to ${remaining})`} value={entry.quantity} onChange={(text) => onChange({ quantity: text })} error={wrong[`${billLineNo}.quantity`]} keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Quantity of ${description} coming back, up to ${remaining}`} />
           {isComing ? <TextField label="Price each" value={entry.price} onChange={(text) => onChange({ price: text })} error={wrong[`${billLineNo}.price`]} placeholder={netUnitPrice.toFixed(2)} hint="Leave it empty for what was billed." keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Price each for ${description}`} /> : null}

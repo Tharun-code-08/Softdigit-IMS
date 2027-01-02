@@ -1,5 +1,4 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { FilterChips } from '@/components/FilterChips';
 import { MarkedGroup, TextField } from '@/components/kit/Fields';
 import { Sheet, SheetText } from '@/components/kit/Sheet';
 import { SaveFooter } from '@/components/SaveFooter';
@@ -81,7 +80,7 @@ export function HandBackSheet({ returnNumber, shopId, most, handBack: { save, cl
       <TextField label="Amount" {...form.field('amount')} onChange={(text) => set({ amount: text })} keyboardType="decimal-pad" placeholder={most.toFixed(2)} disabled={save.locked} />
       <MarkedGroup error={form.field('method').error}>
         <Text style={styles.label}>Paid back by</Text>
-        <FilterChips options={names.map((name) => ({ value: name, label: name }))} value={method} onChange={(name) => (save.locked ? undefined : set({ method: name }))} />
+        <ChoiceChips options={names.map((name) => ({ value: name, label: name }))} value={method} disabled={save.locked} onChange={(name) => set({ method: name })} />
       </MarkedGroup>
       {tills.length > 0 ? (
         <MarkedGroup error={form.field('shiftId').error}>

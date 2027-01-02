@@ -40,7 +40,7 @@ export function transferProblems({ fromShopId, toShopId, transferDate, lines }: 
     ...(fromShopId ? {} : { fromShopId: 'Choose the shop it leaves' }),
     ...(!toShopId ? { toShopId: 'Choose the shop it goes to' } : fromShopId === toShopId ? { toShopId: 'Choose another shop than the one it leaves' } : {}),
     ...(transferDate && transferDate <= today ? {} : { transferDate: transferDate ? 'Transfer date cannot be in the future' : 'Choose a date' }),
-    ...(lines.length > 0 ? {} : { lines: 'Add at least one line' }),
+    ...(lines.length > 0 ? {} : { lines: 'Add at least one item' }),
     ...Object.fromEntries(lines.flatMap((line, index) => Object.entries(lineProblems(line)).map(([name, said]) => [`lines.${index}.${name}`, said]))),
   };
 }

@@ -6,7 +6,7 @@ import { documentStatus } from '@/lib/kit/document-status';
 
 /** A stock transfer in a list: from where to where. */
 export function TransferCard({ transfer: { id, transferNumber, transferDate, status, fromShop, toShop, itemCount } }: { transfer: StockTransfer }) {
-  const way = `${fromShop?.shopName ?? 'Another shop'} → ${toShop?.shopName ?? 'another shop'}`;
+  const way = `${fromShop?.shopName ?? 'Another shop'} to ${toShop?.shopName ?? 'another shop'}`;
   return (
     <OpenCard
       title={`${transferNumber} · ${way}`}

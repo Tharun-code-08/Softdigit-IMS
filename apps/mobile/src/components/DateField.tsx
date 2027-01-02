@@ -74,7 +74,7 @@ export function DateField({
           accessibilityHint="Opens a calendar"
           accessibilityState={{ disabled }}
         >
-          <Text style={[styles.value, !selected && styles.placeholder]} numberOfLines={1}>
+          <Text style={[styles.value, !selected && styles.placeholder]}>
             {selected ? format(value) : placeholder}
           </Text>
           <Ionicons name="calendar-outline" size={18} color={colors.muted} />
@@ -112,6 +112,7 @@ const styles = StyleSheet.create({
   box: {
     flex: 1,
     minHeight: 48,
+    paddingVertical: spacing.sm,
     borderWidth: 1,
     borderColor: colors.fieldBorder,
     borderRadius: radius.md,
@@ -126,9 +127,9 @@ const styles = StyleSheet.create({
   boxDisabled: { opacity: 0.6 },
   value: { flex: 1, fontSize: typography.size.md, color: colors.text },
   placeholder: { color: colors.muted },
-  error: { fontSize: 12, color: colors.danger, marginTop: 4 },
-  hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
+  error: { fontSize: typography.size.xs, color: colors.danger, marginTop: spacing.xs },
+  hint: { fontSize: typography.size.xs, color: colors.muted, marginTop: spacing.xs },
   clear: { minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md },
   clearPressed: { backgroundColor: colors.pressed },
-  clearText: { fontSize: 14, fontWeight: '600', color: colors.primaryText },
+  clearText: { fontSize: typography.size.base, fontWeight: '600', color: colors.primaryText },
 });

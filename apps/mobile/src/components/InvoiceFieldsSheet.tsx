@@ -65,10 +65,10 @@ export function InvoiceFieldsSheet({ title, text, from, invoice }: { title: stri
       onClose={() => void close()}
       footer={
         <View style={styles.foot}>
-          {isHeld ? <UnknownSavePanel save={save} what="invoice" /> : (
+          {isHeld ? <UnknownSavePanel save={save} what="bill" /> : (
             <>
               <RefusalText refusal={refusal} shown={refusal ? marksOf(refusal.fields, MARKS).marked : []} />
-              <Button label="Make invoice" icon="receipt-outline" onPress={() => void confirm()} loading={isSending} disabled={disabled} />
+              <Button label="Make bill" icon="receipt-outline" onPress={() => void confirm()} loading={isSending} disabled={disabled} />
             </>
           )}
           <Button label="Back" variant="ghost" onPress={() => void close()} disabled={isSending} />

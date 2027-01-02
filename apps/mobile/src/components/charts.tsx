@@ -1,9 +1,12 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, G } from 'react-native-svg';
 import { colors, spacing, typography } from '@/theme';
 
 /** Chart series colours, in order. */
 export const chartColors = [colors.chart1, colors.chart2, colors.chart3, colors.chart4, colors.chart5, colors.chart6];
+
+/** With larger text than this the legend has no room beside the ring. */
+const LARGE_TEXT = 1.3;
 
 export type Segment = { label: string; value: number; color?: string };
 
@@ -27,6 +30,7 @@ export function DonutChart({
   /** side: legend to the right of the ring (compact). */
   layout?: 'stacked' | 'side';
 }) {
+  const isBeside = useWindowDimensions().fontScale <= LARGE_TEXT && layout === 'side';
   const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0);
   const merged = mergeSmall(segments, total);
   const r = (size - thickness) / 2;
@@ -36,7 +40,7 @@ export function DonutChart({
 
   return (
     <View
-      style={layout === 'side' ? styles.donutWrapSide : styles.donutWrap}
+      style={isBeside ? styles.donutWrapSide : styles.donutWrap}
       accessible
       accessibilityLabel={`${centerLabel} ${centerValue}. ${merged
         .map((s) => `${s.label} ${s.value}, ${pct(s.value, total)}`)
@@ -71,19 +75,17 @@ export function DonutChart({
           </G>
         </Svg>
         <View style={styles.donutCenter} pointerEvents="none">
-          <Text style={styles.donutCenterLabel}>{centerLabel}</Text>
+          <Text style={styles.donutCenterLabel} maxFontSizeMultiplier={typography.most.chip}>{centerLabel}</Text>
           <Text style={styles.donutCenterValue} numberOfLines={1} adjustsFontSizeToFit>
             {centerValue}
           </Text>
         </View>
       </View>
-      <View style={layout === 'side' ? styles.legendSide : styles.legend}>
+      <View style={isBeside ? styles.legendSide : styles.legend}>
         {merged.map((s, i) => (
           <View key={s.label} style={styles.legendRow}>
             <View style={[styles.legendDot, { backgroundColor: s.color ?? chartColors[i % chartColors.length] }]} />
-            <Text style={styles.legendLabel} numberOfLines={1}>
-              {s.label}
-            </Text>
+            <Text style={styles.legendLabel}>{s.label}</Text>
             <Text style={styles.legendValue}>{s.value}</Text>
             <Text style={styles.legendPct}>{pct(s.value, total)}</Text>
           </View>
@@ -173,17 +175,17 @@ const styles = StyleSheet.create({
   donutWrapSide: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
   legendSide: { flex: 1, gap: spacing.sm },
   donutCenter: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32 },
-  donutCenterLabel: { fontSize: 12, color: colors.muted, fontWeight: '500' },
+  donutCenterLabel: { fontSize: typography.size.xs, color: colors.muted, fontWeight: '500' },
   donutCenterValue: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   legend: { alignSelf: 'stretch', marginTop: spacing.base, gap: spacing.sm },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   legendDot: { width: 10, height: 10, borderRadius: 5 },
-  legendLabel: { flex: 1, fontSize: 14, color: colors.text },
-  legendValue: { fontSize: 14, fontWeight: '600', color: colors.text, minWidth: 32, textAlign: 'right' },
-  legendPct: { fontSize: 13, color: colors.muted, minWidth: 40, textAlign: 'right' },
-  colLegend: { flexDirection: 'row', gap: spacing.base, marginBottom: spacing.md },
+  legendLabel: { flex: 1, fontSize: typography.size.base, color: colors.text },
+  legendValue: { fontSize: typography.size.base, fontWeight: '600', color: colors.text, minWidth: 32, textAlign: 'right' },
+  legendPct: { fontSize: typography.size.sm, color: colors.muted, minWidth: 40, textAlign: 'right' },
+  colLegend: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.base, marginBottom: spacing.md },
   colLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  colLegendText: { fontSize: 12, color: colors.muted },
+  colLegendText: { fontSize: typography.size.xs, color: colors.muted },
   colPlot: { flexDirection: 'row', alignItems: 'flex-end', borderBottomWidth: 1, borderBottomColor: colors.border },
   gridLine: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   colGroup: { flex: 1, height: '100%', justifyContent: 'flex-end', alignItems: 'center' },

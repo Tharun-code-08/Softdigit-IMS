@@ -244,9 +244,9 @@ export function draftGate(draft: Pick<AssistantDraft, 'type' | 'status' | 'stepU
   if (draft.status !== 'WAITING_APPROVAL') return { ...NO_BUTTONS, note: '' };
   if (planEnded) return { ...NO_BUTTONS, note: 'Your plan has ended, so this cannot be approved or cancelled.' };
   if (isList(draft)) {
-    if (listsOff || !draft.list) return { approve: false, cancel: true, review: false, note: 'Lists are checked line by line and approved on the website for now.' };
+    if (listsOff || !draft.list) return { approve: false, cancel: true, review: false, note: 'Lists are checked item by item and approved on the website for now.' };
     const blocked = draft.list.blockers.length > 0;
-    return { approve: !blocked, cancel: true, review: true, note: blocked ? 'Check the lines before you approve.' : approveNote(draft) };
+    return { approve: !blocked, cancel: true, review: true, note: blocked ? 'Check the items before you approve.' : approveNote(draft) };
   }
   if (draft.type === FILE_IMPORT_TYPE) return { approve: false, cancel: true, review: false, note: 'File imports are approved on the website.' };
   return { approve: true, cancel: true, review: false, note: approveNote(draft) };

@@ -3,6 +3,7 @@ import { router, type Href } from 'expo-router';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { Buttons, Item, Section, Statuses, Words } from '@/components/kit/Parts';
+import { ProblemText } from '@/components/ProblemText';
 import { showToast } from '@/components/Toast';
 import { Button, Muted } from '@/components/ui';
 import { useActionContext } from '@/hooks/use-actions';
@@ -13,7 +14,6 @@ import { describeError, NotSentError } from '@/lib/errors';
 import { isOnline } from '@/lib/network';
 import { NOT_SENT_OFFLINE } from '@/lib/save-once';
 import { useProductExtrasStore } from '@/store/productExtrasStore';
-import { colors } from '@/theme';
 
 /** The codes that a scan finds this product by: add one, make one, say which is the main one, print labels. */
 export function ProductBarcodes({ product: { id, productCode, description }, canChange }: { product: Product; canChange: boolean }) {
@@ -84,22 +84,22 @@ export function ProductBarcodes({ product: { id, productCode, description }, can
           <Muted>{`Could not load the barcodes. ${describeError(query.error).message}`}</Muted>
           <Button label="Try again" variant="secondary" size="sm" fullWidth={false} onPress={() => void query.refetch()} />
         </Buttons>
-      ) : query.data === undefined ? <Muted>Loading…</Muted> : rows.length === 0 ? <Muted>{`No barcodes registered. A scan also finds the product by its code, ${productCode}.`}</Muted> : null}
+      ) : query.data === undefined ? <Muted>Loading…</Muted> : rows.length === 0 ? <Muted>{`No barcodes yet. A scan also finds the product by its code, ${productCode}.`}</Muted> : null}
       {rows.map((row, index) => (
         <Item key={row.id} first={index === 0 && !waiting}>
           <Words tone="strong">{row.barcode}</Words>
           <Statuses statuses={[...(row.isPrimary ? [{ label: 'Main', tone: 'primary' as const }] : []), { label: barcodeKind(row.barcodeType), tone: 'default' as const }]} />
           {row.uom ? <Muted>{`On a pack: ${row.uom.code.toLowerCase()}`}</Muted> : null}
-          {row.supplier ? <Muted>{`Of ${row.supplier.supplierName}`}</Muted> : null}
+          {row.supplier ? <Muted>{`Supplier: ${row.supplier.supplierName}`}</Muted> : null}
           {canChange ? (
             <Buttons>
-              {row.isPrimary || row.uom ? null : <Button label="Make this the main one" variant="ghost" size="sm" fullWidth={false} onPress={() => void run(`main:${row.id}`, `${row.barcode} is the main barcode now`, () => makeMainBarcode(row.id))} loading={busy === `main:${row.id}`} disabled={busy !== null} />}
+              {row.isPrimary || row.uom ? null : <Button label="Make this the main one" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Make ${row.barcode} the main barcode`} onPress={() => void run(`main:${row.id}`, `${row.barcode} is the main barcode now`, () => makeMainBarcode(row.id))} loading={busy === `main:${row.id}`} disabled={busy !== null} />}
               <Button label="Remove" variant="ghost" size="sm" fullWidth={false} accessibilityLabel={`Remove barcode ${row.barcode}`} onPress={() => void remove(row)} loading={busy === row.id} disabled={busy !== null} />
             </Buttons>
           ) : null}
         </Item>
       ))}
-      {problem ? <Muted style={{ color: colors.danger }}>{problem}</Muted> : null}
+      {problem ? <ProblemText>{problem}</ProblemText> : null}
       {canChange || canPrint ? (
         <Buttons>
           {canChange ? <Button label="Scan to add" icon="barcode-outline" variant="secondary" size="sm" fullWidth={false} onPress={() => setScanning(true)} disabled={busy !== null} /> : null}

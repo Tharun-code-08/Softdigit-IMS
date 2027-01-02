@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppModal } from '@/components/AppModal';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { ProblemText } from '@/components/ProblemText';
 import { Button, Input, Muted } from '@/components/ui';
 import { useSerialsInStock } from '@/hooks/use-serials';
 import { addSerial, serialsNeeded } from '@/lib/serials';
@@ -56,12 +57,13 @@ export function SerialPicker({
     <AppModal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
-        <Text style={styles.title}>{label}</Text>
+        <Text style={styles.title} accessibilityRole="header">{label}</Text>
         <Muted>{needed === null ? 'Enter a whole number of units first.' : `${value.length} of ${needed} serial${needed === 1 ? '' : 's'}`}</Muted>
         <View style={styles.row}>
           <View style={styles.grow}>
             <Input
               placeholder={mode === 'out' ? 'Type or search a serial' : 'Type a serial'}
+              accessibilityLabel="Serial number"
               value={typed}
               onChangeText={setTyped}
               autoCapitalize="characters"
@@ -74,13 +76,13 @@ export function SerialPicker({
           <Button label="Add" size="sm" fullWidth={false} onPress={() => (!add(typed) ? setTyped('') : undefined)} />
         </View>
         <Button label="Scan serials" icon="barcode-outline" variant="secondary" onPress={() => setScanning(true)} disabled={needed === null} />
-        {problem ? <Muted style={styles.problem}>{problem}</Muted> : null}
+        {problem ? <ProblemText>{problem}</ProblemText> : null}
         <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
           {value.map((s) => (
             <View key={s} style={styles.item}>
               <Ionicons name="checkmark-circle" size={18} color={colors.success} />
               <Text style={styles.serial}>{s}</Text>
-              <Pressable onPress={() => onChange(value.filter((v) => v !== s))} accessibilityRole="button" accessibilityLabel={`Remove ${s}`} hitSlop={8}>
+              <Pressable onPress={() => onChange(value.filter((v) => v !== s))} accessibilityRole="button" accessibilityLabel={`Remove ${s}`} style={styles.remove}>
                 <Ionicons name="close-circle-outline" size={20} color={colors.danger} />
               </Pressable>
             </View>
@@ -89,7 +91,7 @@ export function SerialPicker({
             stock.isLoading ? (
               <Muted>Loading the serials in stock…</Muted>
             ) : stock.isError ? (
-              <Muted style={styles.problem}>Could not load the serials in stock.</Muted>
+              <ProblemText>Could not load the serials in stock.</ProblemText>
             ) : choices.length ? (
               <>
                 <Muted>In stock here</Muted>
@@ -121,13 +123,13 @@ export function SerialPicker({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  backdrop: { flex: 1, backgroundColor: colors.overlay },
   sheet: { maxHeight: '85%', backgroundColor: colors.card, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, padding: spacing.base, gap: spacing.sm },
   title: { fontSize: typography.size.lg, fontWeight: typography.weight.semibold as '600', color: colors.text },
   row: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
   grow: { flex: 1 },
   list: { maxHeight: 320 },
-  item: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  item: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   serial: { flex: 1, fontSize: typography.size.base, color: colors.text, fontFamily: 'monospace' },
-  problem: { color: colors.danger },
+  remove: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
 });

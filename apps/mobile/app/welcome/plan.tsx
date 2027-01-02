@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Button, Card, IconCircle, KeyboardAvoider, Muted, Screen, Subtitle, Title, colors } from '@/components/ui';
+import { TermsCheck } from '@/components/TermsCheck';
 import { TrialByNumber } from '@/components/TrialByNumber';
-import { getWebOrigin } from '@/api/client';
 import { getWelcomePlan, markBusinessPending, refreshStage, startTrialWithGoogle, startTrialWithVerifiedNumber } from '@/lib/welcome';
 import { trialPath, type WelcomePlan } from '@/lib/welcome-rules';
 import { setupRoute } from '@/lib/auth/start-route';
@@ -12,7 +11,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { PLANS_ON_WEBSITE } from '@/lib/plan-wording';
 import { logoutSession } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /**
  * Sign-up set-up, step 2 (mobile roadmap P6): the free trial in the app, with the number proved
@@ -80,15 +79,15 @@ export default function PlanScreen() {
 
   if (loadError) {
     return (
-      <Screen style={{ justifyContent: 'center' }}>
-        <Text style={styles.error}>{loadError}</Text>
+      <Screen isBare style={{ justifyContent: 'center' }}>
+        <Text style={styles.error} accessibilityRole="alert">{loadError}</Text>
         <Button label="Try again" onPress={load} />
       </Screen>
     );
   }
   if (!plan) {
     return (
-      <Screen style={{ justifyContent: 'center' }}>
+      <Screen isBare style={{ justifyContent: 'center' }}>
         <Muted style={styles.center}>Loading…</Muted>
       </Screen>
     );
@@ -96,19 +95,10 @@ export default function PlanScreen() {
 
   const path = trialPath(plan);
   const inAppTrial = path === 'verified-number' || path === 'google';
-  const terms = (
-    <Pressable style={styles.check} onPress={() => setAgreed(!agreed)} accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} testID="plan-terms">
-      <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.primary : colors.muted} />
-      <Text style={styles.checkText}>
-        I agree to the{' '}
-        <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/terms`)}>Terms of Service</Text> and the{' '}
-        <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}>Privacy Policy</Text>.
-      </Text>
-    </Pressable>
-  );
+  const terms = <TermsCheck isOn={agreed} onChange={setAgreed} testID="plan-terms" />;
 
   return (
-    <Screen>
+    <Screen isBare>
       <KeyboardAvoider>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         <Title style={styles.center}>Choose how to start</Title>
@@ -169,8 +159,5 @@ const styles = StyleSheet.create({
   card: { gap: spacing.md },
   row: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
   text: { flex: 1, gap: spacing.xs },
-  check: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, minHeight: 44 },
-  checkText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20 },
-  link: { color: colors.primaryText, fontWeight: '600' },
-  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: typography.size.base, textAlign: 'center' },
 });

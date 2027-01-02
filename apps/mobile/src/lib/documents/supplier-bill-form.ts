@@ -57,7 +57,7 @@ export function billProblems({ shopId, supplier, billDate, lines }: SupplierBill
     ...(shopId ? {} : { shopId: 'Choose the shop' }),
     ...(supplier ? {} : { supplier: 'Choose the supplier' }),
     ...(billDate ? {} : { billDate: 'Choose a date' }),
-    ...(lines.length > 0 ? billLineProblems(lines, needsAccounts) : { lines: 'Add at least one line' }),
+    ...(lines.length > 0 ? billLineProblems(lines, needsAccounts) : { lines: 'Add at least one item' }),
   };
 }
 /** What the preview is asked with, or null while something is missing. */

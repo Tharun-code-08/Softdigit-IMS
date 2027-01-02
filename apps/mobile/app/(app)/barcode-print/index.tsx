@@ -6,10 +6,12 @@ import * as Sharing from 'expo-sharing';
 import { TextField, YesNoField } from '@/components/kit/Fields';
 import { LabelEntry } from '@/components/LabelEntry';
 import { PermissionGate } from '@/components/PermissionGate';
+import { ProblemText } from '@/components/ProblemText';
 import { SelectField } from '@/components/SelectField';
 import { Button, Card, colors, EmptyState, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useGoodsReceipt } from '@/hooks/use-goods-receipts';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { fetchProductFacts } from '@/hooks/use-product-facts';
 import { useProduct, useProducts, type Product } from '@/hooks/use-products';
 import { useListShop } from '@/hooks/use-shop-scope';
@@ -30,6 +32,7 @@ const CODES: { value: LabelCode; label: string }[] = [{ value: 'barcode', label:
 export default function BarcodePrintScreen() {
   const { productId = '', grId = '' } = useLocalSearchParams<{ productId?: string; grId?: string }>();
   const { shopId, shown } = useListShop();
+  const end = usePageEnd();
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
 
@@ -174,18 +177,18 @@ export default function BarcodePrintScreen() {
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
         <KeyboardAvoider>
-          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          <ScrollView contentContainerStyle={{ paddingBottom: end }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             <Muted style={styles.hint}>
-              {receipt ? `Labels for what came with ${receipt.grNumber}. Print the whole sheet on A4.` : `Add products${shown ? ` of ${shown}` : ''} to the queue, then print the whole sheet on A4.`}
+              {receipt ? `Labels for what came with ${receipt.grNumber}. Print them on A4 paper.` : `Add products${shown ? ` of ${shown}` : ''}, then print their labels on A4 paper.`}
             </Muted>
 
-            <TextField placeholder="Search code or description" accessibilityLabel="Search products" value={search} onChange={setSearch} autoCorrect={false} />
+            <TextField placeholder="Search by name or code" accessibilityLabel="Search products by name or code" value={search} onChange={setSearch} autoCorrect={false} />
             {query.isError ? (
-              <Muted style={styles.error}>{getApiErrorMessage(query.error, 'Could not load products.')}</Muted>
+              <ProblemText>{getApiErrorMessage(query.error, 'Could not load products.')}</ProblemText>
             ) : null}
-            {linked.isError && !linked.data ? <Muted style={styles.error}>{getApiErrorMessage(linked.error, 'Could not load the product. Search for it here.')}</Muted> : null}
-            {receiptQuery.isError && !receipt ? <Muted style={styles.error}>{getApiErrorMessage(receiptQuery.error, 'Could not load the goods receipt. Search for its products here.')}</Muted> : null}
-            {receiptProblem ? <Muted style={styles.error}>{receiptProblem}</Muted> : null}
+            {linked.isError && !linked.data ? <ProblemText>{getApiErrorMessage(linked.error, 'Could not load the product. Search for it here.')}</ProblemText> : null}
+            {receiptQuery.isError && !receipt ? <ProblemText>{getApiErrorMessage(receiptQuery.error, 'Could not load the goods receipt. Search for its products here.')}</ProblemText> : null}
+            {receiptProblem ? <ProblemText>{receiptProblem}</ProblemText> : null}
             {debouncedSearch.trim() ? (
               results.length === 0 ? (
                 <EmptyState
@@ -205,9 +208,9 @@ export default function BarcodePrintScreen() {
               )
             ) : null}
 
-            <Subtitle>{`Print queue (${queue.length})`}</Subtitle>
+            <Subtitle>{`To print (${queue.length})`}</Subtitle>
             {queue.length === 0 ? (
-              <EmptyState icon="print-outline" message={isFilling ? 'Loading what came…' : 'Queue is empty. Search and add products above.'} />
+              <EmptyState icon="print-outline" message={isFilling ? 'Loading what came…' : 'Nothing to print yet. Search for a product above.'} />
             ) : (
               queue.map((entry, at) => {
                 const key = entryKey(entry);
@@ -244,12 +247,12 @@ export default function BarcodePrintScreen() {
                       ['showBarcode', options.code === 'qr' ? 'QR code' : 'Barcode'],
                       ['showPrice', 'Price'],
                       ['showMrp', 'MRP (when set)'],
-                      ['showSku', 'SKU (text)'],
+                      ['showSku', 'Product code'],
                     ] as const
                   ).map(([key, label]) => <YesNoField key={key} label={label} value={options[key]} onChange={(isOn) => setOptions((now) => ({ ...now, [key]: isOn }))} />)}
 
                   <Muted style={styles.totals}>
-                    {`Total labels: ${labelTotal} · ${pages} A4 page${pages === 1 ? '' : 's'} (${perPage}/page)`}
+                    {`${labelTotal} label${labelTotal === 1 ? '' : 's'} on ${pages} A4 page${pages === 1 ? '' : 's'}, ${perPage} on a page`}
                   </Muted>
                 </Card>
 
@@ -263,7 +266,7 @@ export default function BarcodePrintScreen() {
                 {previewOpen ? (
                   <Card>
                     <Muted>{`Page 1 of ${pages}`}</Muted>
-                    <View style={styles.previewSheet}>
+                    <View style={styles.previewSheet} accessible accessibilityRole="image" accessibilityLabel="The first page as it will be printed">
                       {previewCells.map(({ key, label }) => {
                         const image = options.showBarcode ? pictures[pictureKey(options.code, label)] : undefined;
                         // As printed: a QR code stands beside the words, a barcode between them.
@@ -295,7 +298,7 @@ export default function BarcodePrintScreen() {
                   </Card>
                 ) : null}
 
-                {actionError ? <Muted style={styles.error}>{actionError}</Muted> : null}
+                {actionError ? <ProblemText>{actionError}</ProblemText> : null}
                 {notYet ? <Muted>{notYet}</Muted> : null}
 
                 <Button
@@ -312,7 +315,7 @@ export default function BarcodePrintScreen() {
                   disabled={!!pending || notYet !== null}
                 />
                 <Button
-                  label="Clear queue"
+                  label="Remove all"
                   variant="secondary"
                   onPress={() => {
                     setQueue([]);
@@ -332,7 +335,6 @@ export default function BarcodePrintScreen() {
 const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
   hint: { marginBottom: spacing.md },
-  error: { color: colors.danger, marginBottom: spacing.md },
   resultRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -350,7 +352,7 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 2,
     marginTop: spacing.sm,
-    // Looks like the printed sheet: white paper in both themes.
+    // Looks like the printed sheet: white paper.
     backgroundColor: '#ffffff',
     padding: 4,
     borderWidth: 1,

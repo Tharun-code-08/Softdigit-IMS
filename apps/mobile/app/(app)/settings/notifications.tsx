@@ -9,6 +9,7 @@ import { useUsableApps } from '@/hooks/use-apps';
 import { useBlockedByPhone } from '@/hooks/use-blocked-by-phone';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useNotificationPreferences, useSaveNotificationPreferences } from '@/hooks/use-notifications';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { worksOnlyForHr } from '@/lib/hr/who';
 import { preferenceGroups, type PreferenceKey } from '@/lib/notification-rules';
 import { useAuthStore } from '@/store/authStore';
@@ -20,6 +21,7 @@ import { spacing } from '@/theme';
  * which pushes are sent; each switch saves at once. Approvals always notify (someone is waiting).
  */
 export default function NotificationPreferencesScreen() {
+  const end = usePageEnd();
   const blocked = useBlockedByPhone();
   const hrAlone = useAuthStore((s) => worksOnlyForHr(s.user));
   // Both are told what waits in HR; only the Owner is told of a changed bank account.
@@ -40,7 +42,7 @@ export default function NotificationPreferencesScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: end }]}>
         <NotUpToDate query={prefs} />
         {blocked ? (
           <Section warning>
@@ -49,10 +51,10 @@ export default function NotificationPreferencesScreen() {
           </Section>
         ) : null}
         <Section>
-          <YesNoField label="Push notifications on this account" hint="Alerts on your phone’s lock screen. They never show amounts or names." value={value('pushEnabled')} onChange={(v) => toggle('pushEnabled', v)} />
+          <YesNoField label="Notifications on your phone" hint="They also show on the lock screen, and never with amounts or names." value={value('pushEnabled')} onChange={(v) => toggle('pushEnabled', v)} />
         </Section>
-        <Muted>Which pushes you get. The list of notifications in the app still shows everything. Approvals waiting for you always notify.</Muted>
-        {toldOfHr ? <Muted>{`Pushes about HR wait from 9 pm to 7 am.${isOwner ? ' Only a changed bank account is told at once.' : ''}`}</Muted> : null}
+        <Muted>Choose what your phone tells you about. The list in the app still shows everything, and you are always told of approvals that wait for you.</Muted>
+        {toldOfHr ? <Muted>{`Notifications about HR wait from 9 pm to 7 am.${isOwner ? ' Only a changed bank account is told at once.' : ''}`}</Muted> : null}
         {preferenceGroups(prefs.data, hrAlone).map((group) => (
           <Section key={group.title} title={group.title}>
             {group.items.map((item) => (

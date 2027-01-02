@@ -127,7 +127,7 @@ export function YesNoField({ label, hint, value, onChange, disabled = false, err
         </View>
         {/* The whole row is the switch for a screen reader. */}
         <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-          <Switch value={value} onValueChange={onChange} disabled={disabled} trackColor={{ true: colors.primary, false: colors.border }} />
+          <Switch value={value} onValueChange={onChange} disabled={disabled} trackColor={{ true: colors.primary, false: colors.fieldBorder }} />
         </View>
       </Pressable>
       <Below error={error} />

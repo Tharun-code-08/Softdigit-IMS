@@ -108,7 +108,7 @@ const Clear = ({ about, onPress }: { about: string; onPress: () => void }) => <B
 
 const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
+  chip: { minHeight: 48, justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
   chipOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
   chipText: { color: colors.text, fontSize: typography.size.sm },
   chipTextOn: { color: colors.primaryText, fontWeight: typography.weight.semibold },

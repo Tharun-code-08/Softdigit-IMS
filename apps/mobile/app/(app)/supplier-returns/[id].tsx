@@ -79,11 +79,11 @@ export default function SupplierReturnScreen() {
             <Section>
               <DetailField label="Return date" value={formatDate(one.returnDate)} />
               {one.shop?.shopName ? <DetailField label="Shop" value={one.shop.shopName} /> : null}
-              {one.supplierRef ? <DetailField label="Supplier Ref" value={one.supplierRef} /> : null}
+              {one.supplierRef ? <DetailField label="Supplier’s reference" value={one.supplierRef} /> : null}
               {one.remarks ? <DetailField label="Remarks" value={one.remarks} /> : null}
             </Section>
 
-            <Section title={`Lines (${one.items?.length ?? 0})`}>
+            <Section title={`Items (${one.items?.length ?? 0})`}>
               {(one.items ?? []).map(({ id: itemId, product, quantity, reasonCode, serialNumbers }, index) => (
                 <Item key={itemId} first={index === 0}>
                   <Words tone="strong">{product ? `${product.productCode} — ${product.description}` : 'Item'}</Words>

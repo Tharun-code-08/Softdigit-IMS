@@ -7,21 +7,11 @@ import { silentPictures, withoutName, withoutRole, withoutWords } from './source
  * lowers its line, and takes it out at 0. New pages have none.
  */
 /** Something to tap without `accessibilityRole`. */
-const ROLES: Record<string, number> = {
-  'app/(auth)/two-step': 8,
-  'components/ErrorBoundary': 1,
-};
+const ROLES: Record<string, number> = {};
 /** A field or a switch without `label` or `accessibilityLabel`. */
-const NAMES: Record<string, number> = {
-  'components/assistant/ProductMatch': 1,
-  'components/CustomerPicker': 1,
-  'components/SerialPicker': 1,
-};
+const NAMES: Record<string, number> = {};
 /** A picture without `accessibilityLabel`, and not marked as one to leave out (`accessible={false}`). */
-const PICTURES: Record<string, number> = {
-  'components/ProductImage': 1,
-  'components/ProductPhotoCard': 1,
-};
+const PICTURES: Record<string, number> = {};
 /** The switch in YesNoField is left out by the reader, as the row around it is the switch. */
 const HIDDEN = ['src/components/kit/Fields.tsx'];
 

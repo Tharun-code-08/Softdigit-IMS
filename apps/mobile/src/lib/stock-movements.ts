@@ -69,5 +69,5 @@ export function movementDays({ from, to }: DayRange, today: string): { from: str
   return { from: from ?? lastDays(last).from, to: last };
 }
 
-/** "+5" or "-3" */
-export const movedText = ({ inQty, outQty }: Pick<StockMovement, 'inQty' | 'outQty'>): string => (inQty > 0 ? `+${inQty}` : `-${outQty}`);
+/** "In 5" or "Out 3": a screen reader leaves out a minus, and takes "5 in" for inches. */
+export const movedText = ({ inQty, outQty }: Pick<StockMovement, 'inQty' | 'outQty'>): string => (inQty > 0 ? `In ${inQty}` : `Out ${outQty}`);

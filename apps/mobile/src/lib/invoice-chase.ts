@@ -32,7 +32,7 @@ export function requestProblems(form: RequestForm, { balance, email }: { balance
   const isAmount = /^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
   return {
     ...(amount && !isAmount ? { amount: 'Enter the amount, like 1500 or 1500.50' } : {}),
-    ...(isAmount && Number(amount) > balance + CENT ? { amount: `That is more than is open on this invoice (${balance.toFixed(2)})` } : {}),
+    ...(isAmount && Number(amount) > balance + CENT ? { amount: `That is more than is open on this bill (${balance.toFixed(2)})` } : {}),
     ...(recipient && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) ? { recipient: 'Enter a valid email' } : {}),
     ...(!recipient && !email?.trim() ? { recipient: 'Enter the customer’s email' } : {}),
     ...(form.message.length > MESSAGE_MOST ? { message: `Keep the message under ${MESSAGE_MOST} characters` } : {}),

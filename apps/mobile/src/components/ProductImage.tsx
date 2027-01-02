@@ -19,13 +19,13 @@ const CATEGORY_ICONS: Array<{
   icon: keyof typeof Ionicons.glyphMap;
   color: string;
 }> = [
-  { match: /electr|electronic/i, icon: 'flash-outline', color: '#f59e0b' },
-  { match: /hardware|tool|mechanical/i, icon: 'hammer-outline', color: '#64748b' },
-  { match: /food|grocery|beverage|drink/i, icon: 'fast-food-outline', color: '#22c55e' },
-  { match: /cloth|apparel|garment|textile/i, icon: 'shirt-outline', color: '#8b5cf6' },
-  { match: /medic|pharma|health/i, icon: 'medkit-outline', color: '#ef4444' },
-  { match: /stationery|office|paper/i, icon: 'document-text-outline', color: '#0ea5e9' },
-  { match: /chemical|paint/i, icon: 'flask-outline', color: '#14b8a6' },
+  { match: /electr|electronic/i, icon: 'flash-outline', color: colors.warning },
+  { match: /hardware|tool|mechanical/i, icon: 'hammer-outline', color: colors.muted },
+  { match: /food|grocery|beverage|drink/i, icon: 'fast-food-outline', color: colors.success },
+  { match: /cloth|apparel|garment|textile/i, icon: 'shirt-outline', color: colors.primary },
+  { match: /medic|pharma|health/i, icon: 'medkit-outline', color: colors.danger },
+  { match: /stationery|office|paper/i, icon: 'document-text-outline', color: colors.info },
+  { match: /chemical|paint/i, icon: 'flask-outline', color: colors.chart4 },
 ];
 
 function categoryFallback(category?: string | null) {
@@ -43,7 +43,7 @@ export function ProductImage({ uri, category, size = 44, radius = 8 }: Props) {
   const box = { width: size, height: size, borderRadius: radius };
 
   if (resolved && resolved !== failed) {
-    return <Image source={{ uri: resolved }} style={[styles.image, box]} resizeMode="cover" onError={() => setFailed(resolved)} />;
+    return <Image source={{ uri: resolved }} style={[styles.image, box]} resizeMode="cover" accessible={false} onError={() => setFailed(resolved)} />;
   }
   const fallback = categoryFallback(category);
   return (

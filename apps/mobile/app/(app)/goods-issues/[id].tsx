@@ -11,6 +11,7 @@ import { useCompanyFields } from '@/hooks/use-company-fields';
 import { deleteGoodsIssue, postGoodsIssue, readGoodsIssue, useGoodsIssue, useRefreshGoodsIssues, type GoodsIssue } from '@/hooks/use-goods-issues';
 import { useStep } from '@/hooks/use-step';
 import { formatDate, instantText } from '@/lib/format';
+import { issueTypeText } from '@/lib/goods-issue-form';
 import type { OfferedAction } from '@/lib/kit/actions';
 import { GOODS_ISSUE_ACTIONS, type GoodsIssueAction } from '@/lib/kit/actions/goods-issue';
 import { documentStatus } from '@/lib/kit/document-status';
@@ -49,7 +50,7 @@ export default function GoodsIssueScreen() {
         query={query}
         about="this goods issue"
         record={{ kind: 'goods-issue', id }}
-        head={({ giNumber, status, issueReason }) => ({ title: giNumber, statuses: [documentStatus('goods-issue', status)], who: issueReason })}
+        head={({ giNumber, status, issueReason }) => ({ title: giNumber, statuses: [documentStatus('goods-issue', status)], who: issueTypeText(issueReason) })}
         actions={actions}
         onAction={onAction}
         step={step}
@@ -64,7 +65,7 @@ export default function GoodsIssueScreen() {
               {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
               {postedAt ? <DetailField label="Posted" value={instantText(postedAt)} /> : null}
             </Section>
-            <Section title={`Lines (${items.length})`}>
+            <Section title={`Items (${items.length})`}>
               {items.map(({ id: lineId, product, quantity, uom, serialNumbers }, index) => (
                 <Item key={lineId} first={index === 0}>
                   <Words tone="strong">{product?.description ?? 'Item'}</Words>

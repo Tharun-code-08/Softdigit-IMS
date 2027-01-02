@@ -58,7 +58,7 @@ function DealView({ deal, doc, query }: { deal: DealDetail; doc: Setup['document
     <Screen style={styles.screen} footer={access.write && doc ? (
       <>
         {/* What a stage still asks for, in the words of the server. */}
-        {win.problem ? <Words tone="late">{win.problem}</Words> : null}
+        {win.problem ? <Words tone="wrong">{win.problem}</Words> : null}
         <Buttons>
           {open && won ? <Button label={won.name} icon="checkmark" size="sm" fullWidth={false} loading={win.busy} onPress={() => void moveDeal(win, deal, { stageKey: won.key })} /> : null}
           {open && lost ? <Button label={lost.name} variant="secondary" size="sm" fullWidth={false} disabled={win.busy} onPress={() => { win.setProblem(null); setWindow('lost'); }} /> : null}

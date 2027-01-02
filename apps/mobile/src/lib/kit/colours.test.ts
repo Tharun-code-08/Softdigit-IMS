@@ -10,14 +10,15 @@ const GROUNDS: readonly Name[] = ['card', 'bg', 'pressed'];
 /** Every text on the grounds of a page, and on those that are its own. */
 const TEXTS: readonly Pair[] = [
   ['text', [...GROUNDS, 'infoLight', 'warningLight', 'dangerLight', 'successLight', 'primaryLight']],
-  ['textSecondary', GROUNDS],
+  ['textSecondary', [...GROUNDS, 'infoLight', 'warningLight']],
   ['muted', [...GROUNDS, 'primaryLight', 'warningLight', 'dangerLight', 'successLight']],
   ['primaryText', [...GROUNDS, 'primaryLight', 'infoLight', 'warningLight']],
   ['danger', [...GROUNDS, 'dangerLight']],
   ['success', [...GROUNDS, 'successLight']],
   ['warning', [...GROUNDS, 'warningLight']],
   ['info', [...GROUNDS, 'infoLight']],
-  ['onPrimary', ['primary', 'dangerSolid', 'hero']],
+  ['onPrimary', ['primary', 'dangerSolid', 'hero', 'warning', 'messageBg', 'messageErrorBg']],
+  ['messageInfo', ['messageBg']],
 ];
 const LINES: readonly Pair[] = [
   ['fieldBorder', ['card', 'bg']],
@@ -38,14 +39,7 @@ const NOT_THE_LOOK: Record<string, string> = {
   'src/components/hr/HrOneTimeCodeSheet.tsx': 'The white ground that a camera needs around a QR code',
 };
 /** A colour that is written outside of the theme. The numbers are those of today and may only become less, as in read-aloud.test.ts. */
-const OWN: Record<string, number> = {
-  'components/OfflineBanner': 3,
-  'components/ProductImage': 7,
-  'components/ReadOnlyBanner': 4,
-  'components/SerialPicker': 1,
-  'components/TestBadge': 2,
-  'components/Toast': 9,
-};
+const OWN: Record<string, number> = {};
 /** `dangerSolid` as the colour of a text: it is that of a filled button, and `danger` is for text. */
 const SOLID: Record<string, number> = {};
 

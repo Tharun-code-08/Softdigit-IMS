@@ -10,13 +10,13 @@ describe('expense bill lines', () => {
 
   it('needs an account on every line only once the books are active', () => {
     const noAccount = { ...line, accountId: '', accountLabel: '' };
-    expect(billItems([noAccount], true).problem).toBe('Line 1 (Shop electricity): choose the account it is charged to.');
+    expect(billItems([noAccount], true).problem).toBe('Item 1 (Shop electricity): choose the account it is charged to.');
     expect(billItems([noAccount], false).items).toEqual([{ description: 'Shop electricity', quantity: 1, unitCost: 2000, gstRate: 18 }]);
   });
 
   it('names the line to fix', () => {
-    expect(billItems([], false).problem).toBe('Add at least one line.');
-    expect(billItems([{ ...line, description: ' ' }], false).problem).toBe('Line 1: describe what it is for.');
+    expect(billItems([], false).problem).toBe('Add at least one item.');
+    expect(billItems([{ ...line, description: ' ' }], false).problem).toBe('Item 1: describe what it is for.');
     expect(billItems([{ ...line, quantity: '0' }], false).problem).toMatch(/quantity greater than 0/);
     expect(billItems([{ ...line, unitCost: '' }], false).problem).toMatch(/enter the amount/);
     expect(billItems([{ ...line, gstRate: '' }], false).problem).toMatch(/choose the GST rate/);

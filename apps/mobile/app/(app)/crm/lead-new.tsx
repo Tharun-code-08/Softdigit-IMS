@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Notice, Panel, Words } from '@/components/crm/bits';
 import { PlanField } from '@/components/crm/PlanField';
-import { FilterChips } from '@/components/FilterChips';
+import { ChoiceChips } from '@/components/ShopChips';
 import { HrYesNoField } from '@/components/hr/HrFields';
 import { SelectField } from '@/components/SelectField';
 import { Button, Input, Muted, Screen } from '@/components/ui';
@@ -66,7 +66,7 @@ export default function NewLeadScreen() {
   };
 
   return (
-    <Screen footer={<>{step.problem ? <Words tone="late">{step.problem}</Words> : null}<Button label="Save lead" loading={step.busy} onPress={() => void save()} /></>}>
+    <Screen footer={<>{step.problem ? <Words tone="wrong">{step.problem}</Words> : null}<Button label="Save lead" loading={step.busy} onPress={() => void save()} /></>}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Input label="Phone number" value={typed.phone} onChangeText={(phone) => set({ phone })} keyboardType="phone-pad" maxLength={30} autoFocus hint={checkHint({ asked: person !== null, checking: check.isFetching, failed: check.isError, answer })} />
         {answer ? knownPerson(answer).map((one) => (
@@ -78,12 +78,12 @@ export default function NewLeadScreen() {
         <Input label="What do they need?" value={typed.need} onChangeText={(need) => set({ need })} placeholder="Example: 20 office chairs, in two weeks" maxLength={2000} multiline />
 
         <Words tone="strong">Where did they come from?</Words>
-        {sources.length > 0 ? <FilterChips options={sources.map((one) => ({ value: one.key, label: one.name }))} value={typed.sourceKey} onChange={(sourceKey) => set({ sourceKey })} /> : setup.isError ? <Button label="Could not load the sources. Try again" variant="secondary" size="sm" onPress={() => void setup.refetch()} /> : <Muted>Loading…</Muted>}
-        {problems.sourceKey ? <Words tone="late">{problems.sourceKey}</Words> : null}
+        {sources.length > 0 ? <ChoiceChips options={sources.map((one) => ({ value: one.key, label: one.name }))} value={typed.sourceKey} onChange={(sourceKey) => set({ sourceKey })} /> : setup.isError ? <Button label="Could not load the sources. Try again" variant="secondary" size="sm" onPress={() => void setup.refetch()} /> : <Muted>Loading…</Muted>}
+        {problems.sourceKey ? <Words tone="wrong">{problems.sourceKey}</Words> : null}
 
         {access.shops.length > 1 || access.company ? (
           <SelectField label="Shop" value={chosen} onChange={setChosenShop} error={problems.shop} options={[...access.shops.map((one) => ({ value: one.id, label: one.name })), ...(access.company ? [{ value: NO_SHOP, label: 'No shop yet' }] : [])]} />
-        ) : problems.shop ? <Words tone="late">You do not work in a shop yet. Ask your manager.</Words> : null}
+        ) : problems.shop ? <Words tone="wrong">You do not work in a shop yet. Ask your manager.</Words> : null}
         <PlanField value={typed.followUp} onChange={(followUp) => set({ followUp })} error={problems.followUp} />
 
         <Panel title="Did they agree to be contacted?">

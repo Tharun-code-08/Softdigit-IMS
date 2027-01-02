@@ -18,7 +18,7 @@ describe('a movement of stock', () => {
     expect(toStockMovement(raw)).toMatchObject({ shopName: undefined, sourceType: null, sourceId: null });
   });
 
-  it('says which way it went', () => expect([movedText({ inQty: 5, outQty: 0 }), movedText({ inQty: 0, outQty: 3 })]).toEqual(['+5', '-3']));
+  it('says which way it went', () => expect([movedText({ inQty: 5, outQty: 0 }), movedText({ inQty: 0, outQty: 3 })]).toEqual(['In 5', 'Out 3']));
 });
 
 describe('the document behind it', () => {

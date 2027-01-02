@@ -4,6 +4,7 @@ import { FormSection } from '@/components/FormSection';
 import type { FieldOf } from '@/components/forms/field-of';
 import { DayField, MarkedGroup, TextField } from '@/components/kit/Fields';
 import { Words } from '@/components/kit/Parts';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductPicker } from '@/components/ProductPicker';
 import { ReceiptLineCard } from '@/components/ReceiptLineCard';
 import { ScannedLine } from '@/components/ScannedLine';
@@ -20,8 +21,9 @@ import { lineName } from '@/lib/queued-form';
 import {
   addToReceipt, countedProducts, enteredOf, isOver, neededBy, notAddedWords, rateOf, splitLine, withAllCame, withOther, withoutFilled, withoutReceiptLine, withReceiptLineBack, type OtherScan, type ReceiptLine,
 } from '@/lib/receipt-form';
+import { RECEIPT_ITEMS_WORDS, RECEIPT_LINE_WORDS, RECEIVE_WORDS } from '@/lib/receipt-words';
 import { addQuantity } from '@/lib/scan-add';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 /** What a new receipt and the change of one have in common beside the lines. */
 export function ReceiptHeadFields({ supplierRef, grDate, remarks, children }: {
@@ -33,10 +35,10 @@ export function ReceiptHeadFields({ supplierRef, grDate, remarks, children }: {
 }) {
   return (
     <>
-      <TextField label="Supplier reference" placeholder="Supplier’s invoice or order number" {...supplierRef} />
-      <DayField label="Receipt date" {...grDate} max={companyToday()} />
+      <TextField label={RECEIVE_WORDS.reference} placeholder={RECEIVE_WORDS.referenceHint} {...supplierRef} />
+      <DayField label={RECEIVE_WORDS.date} {...grDate} max={companyToday()} />
       {children}
-      <TextField label="Remarks" placeholder="Optional notes" multiline {...remarks} />
+      <TextField label={RECEIVE_WORDS.remarks} placeholder={RECEIVE_WORDS.remarksHint} multiline {...remarks} />
     </>
   );
 }
@@ -117,17 +119,17 @@ export function ReceiptLines({ lines, others, order, shopId, storage, error, err
   function addUnknown(code: string): Said {
     setLast('');
     writeOthers(withOther(othersNow.current, { code, label: code, quantity: 1 }));
-    return { message: `Not on this order: "${code}"`, tone: 'error', stays: true };
+    return { message: RECEIPT_ITEMS_WORDS.unknown(code), tone: 'error', stays: true };
   }
   function removeLine(line: ReceiptLine, at: number): void {
     write(withoutReceiptLine(linesNow.current, line.lineId, isForOrder));
-    offerUndo('Line removed', () => write(withReceiptLineBack(linesNow.current, line, at)));
+    offerUndo(RECEIPT_ITEMS_WORDS.removed, () => write(withReceiptLineBack(linesNow.current, line, at)));
   }
   function allCame(): void {
     const { lines: next, filled } = withAllCame(linesNow.current);
     if (filled.size === 0) return;
     write(next);
-    offerUndo('Filled in what was still to come', () => write(withoutFilled(linesNow.current, filled)));
+    offerUndo(RECEIPT_ITEMS_WORDS.filled, () => write(withoutFilled(linesNow.current, filled)));
   }
   const allCameOn = (lineId: string) => write(withAllCame(linesNow.current, lineId).lines);
 
@@ -145,28 +147,28 @@ export function ReceiptLines({ lines, others, order, shopId, storage, error, err
         // Another one for each line, or the digits that are typed would go on into the product that was scanned meanwhile.
         key={lineId}
         label={label}
-        count={remainingQty === undefined ? `${entered} ${uom}` : `${entered} of ${remainingQty} ${uom}`}
+        count={remainingQty === undefined ? `${entered} ${uom}` : RECEIPT_LINE_WORDS.countOf(entered, remainingQty, uom)}
         quantity={quantity}
         rest={rest}
-        note={rest !== undefined && rest < 0 ? `Only ${remainingQty} still to come on this order` : needs ? `Needed before posting: ${needs}` : null}
+        note={rest !== undefined && remainingQty !== undefined && rest < 0 ? RECEIPT_ITEMS_WORDS.onlyToCome(remainingQty) : needs ? RECEIPT_ITEMS_WORDS.needed(needs) : null}
         onChange={(text) => changeLine(lineId, { quantity: text })}
         onAllCame={remainingQty === undefined ? undefined : () => allCameOn(lineId)}
         onTyping={onTyping}
       />
     );
   }
-  const scan = useScanLines({ shopId, where: 'receipt', title: 'Scan items to receive', label: isForOrder ? 'Scan what came' : undefined, onAdd: add, onUnknown: isForOrder ? addUnknown : undefined, panel });
+  const scan = useScanLines({ shopId, where: 'receipt', title: RECEIPT_ITEMS_WORDS.scanTitle, label: isForOrder ? RECEIPT_ITEMS_WORDS.scan : undefined, onAdd: add, onUnknown: isForOrder ? addUnknown : undefined, panel });
 
   const progress = order?.left ? countedProducts(lines, order.left) : null;
   const canFill = lines.some((line) => !line.quantity.trim() && (restOf(line) ?? 0) > 0);
   // Nobody knows yet what belongs to the order.
   const isWaiting = order !== null && order.left === null;
-  const tools = locked || isWaiting ? null : !shopId ? <Muted>Select a shop first.</Muted> : (
+  const tools = locked || isWaiting ? null : !shopId ? <Muted>{RECEIVE_WORDS.shopFirst}</Muted> : (
     <View style={styles.tools}>
       {canFill ? (
         <View style={styles.beside}>
           <View style={styles.tool}>{scan.button}</View>
-          <View style={styles.tool}><Button label="All of it came" variant="secondary" onPress={allCame} /></View>
+          <View style={styles.tool}><Button label={RECEIPT_ITEMS_WORDS.allOfIt} variant="secondary" onPress={allCame} /></View>
         </View>
       ) : scan.button}
     </View>
@@ -174,9 +176,9 @@ export function ReceiptLines({ lines, others, order, shopId, storage, error, err
   return (
     <>
       <MarkedGroup error={error}>
-        <FormSection title={isForOrder ? 'Items' : `Items (${lines.length})`} hint={progress ? `${progress.counted} of ${progress.all} counted` : undefined}>
+        <FormSection title={isForOrder ? RECEIPT_ITEMS_WORDS.title : RECEIPT_ITEMS_WORDS.titleOf(lines.length)} hint={progress ? RECEIPT_ITEMS_WORDS.counted(progress.counted, progress.all) : undefined}>
           {isForOrder ? tools : null}
-          {scan.problem ? <Muted style={styles.problem}>{scan.problem}</Muted> : null}
+          {scan.problem ? <ProblemText>{scan.problem}</ProblemText> : null}
           {lines.map((line, index) => (isForOrder && isOver(line) ? null : (
             <ReceiptLineCard
               key={line.lineId}
@@ -198,23 +200,23 @@ export function ReceiptLines({ lines, others, order, shopId, storage, error, err
             />
           )))}
           {isForOrder ? null : tools}
-          {isForOrder || locked || !shopId ? null : <ProductPicker shopId={shopId} placeholder="Type to add a product…" onPick={(product) => void add(product, 1, product.productCode)} />}
+          {isForOrder || locked || !shopId ? null : <ProductPicker shopId={shopId} placeholder={RECEIPT_ITEMS_WORDS.add} onPick={(product) => void add(product, 1, product.productCode)} />}
         </FormSection>
       </MarkedGroup>
       {others.length > 0 ? (
-        <FormSection title="Not on this order">
+        <FormSection title={RECEIPT_ITEMS_WORDS.others}>
           <Card>
             {others.map(({ code, label, quantity }) => <Words key={code}>{`${label}: ${quantity}`}</Words>)}
-            <Muted>These are not saved with this receipt. Receive them on their own, without the order.</Muted>
+            <Muted>{RECEIPT_ITEMS_WORDS.othersNote}</Muted>
             {locked ? null : (
               <Button
-                label="Clear this list"
+                label={RECEIPT_ITEMS_WORDS.clear}
                 variant="ghost"
                 size="sm"
                 onPress={() => {
                   const before = othersNow.current;
                   writeOthers([]);
-                  offerUndo('List cleared', () => writeOthers(othersNow.current.reduce<OtherScan[]>(withOther, before)));
+                  offerUndo(RECEIPT_ITEMS_WORDS.cleared, () => writeOthers(othersNow.current.reduce<OtherScan[]>(withOther, before)));
                 }}
               />
             )}
@@ -236,5 +238,4 @@ const styles = StyleSheet.create({
   // Beside each other as far as their words allow.
   beside: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   tool: { flexGrow: 1, flexShrink: 1, flexBasis: 140 },
-  problem: { color: colors.danger, marginBottom: spacing.sm },
 });

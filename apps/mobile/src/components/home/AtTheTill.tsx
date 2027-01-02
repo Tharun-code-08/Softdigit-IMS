@@ -5,7 +5,7 @@ import { Button, Muted, Title } from '@/components/ui';
 import { useMoney } from '@/hooks/use-party-money';
 import { useLastTillSales, type Shift } from '@/hooks/use-pos';
 import { useServerCan } from '@/hooks/use-server-can';
-import { countText } from '@/lib/accounting-home';
+import { TILL_WORDS } from '@/lib/home-words';
 import type { HomeRow } from '@/lib/home/blocks';
 import { companyToday, timeOn } from '@/lib/kit/clock';
 import { saleText } from '@/lib/pos/till-sales';
@@ -35,13 +35,13 @@ export function AtTheTill({ shift, shopId, shopName, canSell }: { shift: Shift; 
   return (
     <View style={styles.block}>
       <View>
-        <Title>{[shift.posProfile?.name ?? 'Shop counter', shopName].filter(Boolean).join(' · ')}</Title>
-        <Muted>{`Shift open since ${timeOn(today, shift.openedAt)} · ${countText(shift.salesCount, 'sale')}`}</Muted>
+        <Title>{[shift.posProfile?.name ?? TILL_WORDS.till, shopName].filter(Boolean).join(' · ')}</Title>
+        <Muted>{TILL_WORDS.openSince(timeOn(today, shift.openedAt), shift.salesCount)}</Muted>
       </View>
-      {canSell ? <Button label="New sale" icon="storefront-outline" size="lg" onPress={() => router.push((tillId ? `/pos?tillId=${tillId}` : '/pos') as Href)} /> : null}
+      {canSell ? <Button label={TILL_WORDS.sell} icon="storefront-outline" size="lg" onPress={() => router.push((tillId ? `/pos?tillId=${tillId}` : '/pos') as Href)} /> : null}
       <View style={styles.buttons}>
-        {canList ? <View style={styles.button}><Button label="Today’s sales" variant="secondary" size="sm" onPress={() => open('/pos/sales')} /></View> : null}
-        <View style={styles.button}><Button label="Close shift" variant="secondary" size="sm" onPress={() => open('/pos/shift')} /></View>
+        {canList ? <View style={styles.button}><Button label={TILL_WORDS.sales} variant="secondary" size="sm" onPress={() => open('/pos/sales')} /></View> : null}
+        <View style={styles.button}><Button label={TILL_WORDS.close} variant="secondary" size="sm" onPress={() => open('/pos/shift')} /></View>
       </View>
       <HomeRows rows={rows} />
     </View>

@@ -12,6 +12,7 @@ import { Button, Muted, Screen, Subtitle } from '@/components/ui';
 import { useActionContext } from '@/hooks/use-actions';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { usePlanHas } from '@/hooks/use-plan';
 import { usePulled } from '@/hooks/use-pulled';
 import { useReportDays } from '@/hooks/use-report-days';
@@ -48,6 +49,7 @@ function SalesReport() {
   // As on Home.
   const plan = homePlan({ ...now, modules: useMobileConfig({ passive: true }).data?.modules });
   const room = useAskAiRoom();
+  const end = usePageEnd();
   const asked = useReportDays('today');
   const { days } = asked;
   // Who is bound to shops gets the sums of one at a time from the server: so the rows below are those of the same one.
@@ -89,7 +91,7 @@ function SalesReport() {
 
   if (!hasDays || figures.refused) {
     return (
-      <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl + room }} refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void pull()} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: end + room }} refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void pull()} />}>
         {head}
       </ScrollView>
     );

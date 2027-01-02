@@ -9,6 +9,7 @@ import { KpiTile, Muted, Screen } from '@/components/ui';
 import { useActionContext } from '@/hooks/use-actions';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { FIGURES_OFF, useDashboard, useSeesDashboard, type DashboardSummary } from '@/hooks/use-dashboard';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { usePulled } from '@/hooks/use-pulled';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { countText } from '@/lib/accounting-home';
@@ -22,13 +23,14 @@ export default function StockOverviewScreen() {
   const isOn = useSeesDashboard();
   const query = useDashboard();
   const room = useAskAiRoom();
+  const end = usePageEnd();
   const { shops, figuresShopId } = useShopScope();
   const { pulled, pull } = usePulled(query.refetch);
   const data = !isOn || query.refused ? undefined : query.data;
   return (
     <PermissionGate permission="report:view">
       <Screen style={styles.screen}>
-        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing.xl + room }]} refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void pull()} tintColor={colors.primary} />}>
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: end + room }]} refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void pull()} tintColor={colors.primary} />}>
           {shops.length > 1 ? <Muted>{shopsShown(shops, figuresShopId)}</Muted> : null}
           {data ? (
             <>

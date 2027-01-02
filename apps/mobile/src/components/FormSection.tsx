@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors, spacing, typography } from '@/theme';
 
 /**
- * A titled block of a form, like the web's FormSection ("Order Details & Delivery", "Line Items"…). Every
+ * A titled block of a form, like the web's FormSection ("Order and delivery", "Items"…). Every
  * document form uses it, so the sections read the same on every screen.
  */
 export function FormSection({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {

@@ -51,7 +51,7 @@ export function CountLineCard({ item, shopId, typed, serials, usesSerials, isSav
         <>
           <Words tone="muted">{toName.mode === 'out' ? `Short by ${toName.quantity}: which serials are missing?` : `Over by ${toName.quantity}: which serials were found?`}</Words>
           <SerialLineButton label={productCode} quantity={toName.quantity} mode={toName.mode} productId={productId} shopId={shopId} value={serials ?? serialNumbers} onChange={onSerials} disabled={disabled} />
-          {serials === undefined ? null : <Button label="Save serials" size="sm" onPress={onSaveSerials} loading={isSaving} disabled={disabled} />}
+          {serials === undefined ? null : <Button label="Save serials" size="sm" onPress={onSaveSerials} loading={isSaving} disabled={disabled} accessibilityLabel={`Save the serials of ${productCode}`} />}
         </>
       ) : null}
     </Card>

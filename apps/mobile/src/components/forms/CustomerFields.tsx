@@ -33,7 +33,7 @@ export function CustomerFields({ form, own, stored, shops = [], isChange = false
       ) : null}
       <TextField label="Name *" {...field('customerName')} autoCapitalize="words" maxLength={150} />
       <TextField label="Phone" {...field('phone')} keyboardType="phone-pad" />
-      <TextField label="Email" {...field('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} hint="Invoices and receipts are emailed here." />
+      <TextField label="Email" {...field('email')} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} hint="Bills and receipts are emailed here." />
       {isChange && !isWalkIn ? <YesNoField label="In use" hint="Switched off, the customer is no longer offered on new documents." {...field('isActive')} /> : null}
 
       <FormSection title="Tax">

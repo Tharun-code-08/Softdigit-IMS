@@ -256,7 +256,7 @@ export default function SecuritySetupScreen() {
   }
 
   return (
-    <Screen>
+    <Screen isBare>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <Title>{title}</Title>

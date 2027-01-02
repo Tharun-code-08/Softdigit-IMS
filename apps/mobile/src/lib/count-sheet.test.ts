@@ -140,7 +140,7 @@ describe('before something is sent or submitted', () => {
 
   it('nothing may wait', () => {
     expect([submitProblem(undefined), submitProblem(empty)]).toEqual([null, null]);
-    expect(submitProblem(entered(empty, 'rice', 24))).toMatch(/^1 number waits on this phone\. Without it the line would go in as 0\. Try again/);
+    expect(submitProblem(entered(empty, 'rice', 24))).toMatch(/^1 number waits on this phone\. Without it the item would go in as 0\. Try again/);
     // The receipt before it is still on its way.
     expect(submitProblem(withDocuments(withEntered(empty, itemOf(count, 'rice'), { quantity: 24 }, AT), [receipt()]))).toMatch(/Your receipt from .* has to be sent first/);
     expect(submitProblem(withAnswers(entered(empty, 'rice', 24), entered(empty, 'rice', 24).numbers, [{ itemId: 'i-rice', end: 'again' }], BY))).toMatch(/needs you first/);

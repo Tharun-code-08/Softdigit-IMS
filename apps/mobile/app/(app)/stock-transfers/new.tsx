@@ -7,6 +7,7 @@ import { DayField, MarkedGroup, TextField } from '@/components/kit/Fields';
 import { FormPage } from '@/components/kit/FormPage';
 import { LineHeader } from '@/components/LineHeader';
 import { PermissionGate } from '@/components/PermissionGate';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductPicker } from '@/components/ProductPicker';
 import { SaveFooter } from '@/components/SaveFooter';
 import { SelectField } from '@/components/SelectField';
@@ -29,7 +30,7 @@ import { parseQuantity } from '@/lib/quantity';
 import { backAt, lineName } from '@/lib/queued-form';
 import { emptyTransfer, isEmptyTransfer, sentFrom, swapped, TRANSFER_LINE_MARKS, transferBody, transferProblems, transferWarning, withHeld, withProduct, type StockTransferBody, type TransferFormValues, type TransferLineDraft } from '@/lib/stock-transfer-form';
 import { isLostShop } from '@/lib/working-shop';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 type Picked = { id: string; productCode: string; description: string; uom: string; isSerialised?: boolean };
 
@@ -78,7 +79,7 @@ export default function NewStockTransferScreen() {
   const changeLine = (productId: string, patch: Partial<TransferLineDraft>) => set((now) => ({ lines: now.lines.map((line) => (line.productId === productId ? { ...line, ...patch } : line)) }));
   function removeLine(line: TransferLineDraft, at: number) {
     set((now) => ({ lines: now.lines.filter(({ productId }) => productId !== line.productId) }));
-    offerUndo('Line removed', () => set((now) => ({ lines: backAt(now.lines, line, at, idOf) })));
+    offerUndo('Item removed', () => set((now) => ({ lines: backAt(now.lines, line, at, idOf) })));
   }
   const add = (product: Picked, quantity: number, heldIn: (shopId: string) => number | null) =>
     set((now) => ({ lines: withProduct(now.lines, { productId: product.id, label: lineName(product), uom: product.uom, available: heldIn(now.fromShopId), serialised: hasSerials && Boolean(product.isSerialised) }, quantity) }));
@@ -111,7 +112,7 @@ export default function NewStockTransferScreen() {
         <FormSection title="Transfer details" hint="Move stock from one of your shops to another.">
           <SelectField label="From shop" required placeholder="Choose the shop" {...form.field('fromShopId')} options={shopChoices()} onChange={(id) => (id === fromShopId ? undefined : set((now) => sentFrom(now, id)))} />
           <SelectField label="From storage area (optional)" placeholder="Default" {...form.field('fromStorageLocationId')} options={placesOf(fromPlaces)} disabled={!fromShopId || locked} />
-          <Button label="Swap from / to" variant="secondary" icon="swap-vertical" size="sm" disabled={locked} onPress={() => set(swapped)} />
+          <Button label="Swap the two shops" variant="secondary" icon="swap-vertical" size="sm" disabled={locked} onPress={() => set(swapped)} />
           <SelectField label="To shop" required placeholder="Choose the shop" {...form.field('toShopId')} options={shopChoices(fromShopId)} onChange={(id) => set({ toShopId: id, toStorageLocationId: '' })} />
           <SelectField label="To storage area (optional)" placeholder="Default" {...form.field('toStorageLocationId')} options={placesOf(toPlaces)} disabled={!toShopId || locked} />
           <DayField label="Transfer date" {...form.field('transferDate')} max={companyToday()} />
@@ -119,8 +120,8 @@ export default function NewStockTransferScreen() {
         </FormSection>
 
         <MarkedGroup error={form.field('lines').error}>
-          <FormSection title={`Lines (${lines.length})`} hint={fromShopId ? undefined : 'Choose the shop it leaves to add products.'}>
-            {scan.problem ? <Muted style={styles.problem}>{scan.problem}</Muted> : null}
+          <FormSection title={`Items (${lines.length})`} hint={fromShopId ? undefined : 'Choose the shop it leaves to add products.'}>
+            {scan.problem ? <ProblemText>{scan.problem}</ProblemText> : null}
             {lines.map((line, index) => {
               const { productId, label, uom, quantity, available, serialised, serials = [] } = line;
               const errors = form.lineErrors('lines')(index);
@@ -164,5 +165,4 @@ export default function NewStockTransferScreen() {
 
 const styles = StyleSheet.create({
   scan: { marginBottom: spacing.md },
-  problem: { color: colors.danger, marginBottom: spacing.sm },
 });

@@ -31,7 +31,7 @@ import { idempotencyHeaders } from '@/lib/save-once';
 
 const formOf = (id: string) => `quotation-edit:${id}`;
 const openedQuote = (quote: Quotation): Opened<QuoteEdit> => ({ version: quote.updatedAt ?? '', values: quoteEdit(quote) });
-const LABELS = { quoteDate: 'Quote date', validUntil: 'Valid until', remarks: 'Remarks', lines: 'Lines' };
+const LABELS = { quoteDate: 'Quote date', validUntil: 'Valid until', remarks: 'Remarks', lines: 'Items' };
 
 /** Changes a draft quote. One that the customer wants at another price is changed and sent again in one go. */
 export default function ChangeQuotationScreen() {

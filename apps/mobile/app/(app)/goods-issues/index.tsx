@@ -11,6 +11,7 @@ import { useListAddress } from '@/hooks/use-list-address';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate } from '@/lib/format';
+import { issueTypeText } from '@/lib/goods-issue-form';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
 
 const TABS = ['DRAFT', 'POSTED'] as const;
@@ -39,7 +40,7 @@ export default function GoodsIssuesScreen() {
           onShowAll={showAll}
           renderItem={({ id, giNumber, giDate, issueReason, itemCount, status, shopId, shop: from }) => (
             <OpenCard
-              title={[giNumber, issueReason].filter(Boolean).join(' · ')}
+              title={[giNumber, issueTypeText(issueReason)].filter(Boolean).join(' · ')}
               about={[formatDate(giDate), itemCount === undefined ? null : `${itemCount} item${itemCount === 1 ? '' : 's'}`, shop.nameOf(shopId, from?.shopName)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('goods-issue', status)]}
               hint="Opens the issue"

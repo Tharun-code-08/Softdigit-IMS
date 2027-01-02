@@ -12,55 +12,9 @@ const SMALL: Record<string, number> = {
 };
 /** A size of text that is typed by hand, in place of `typography.size`. */
 const TYPED: Record<string, number> = {
-  'app/(auth)/code': 4,
-  'app/(auth)/create-account': 6,
-  'app/(auth)/email-code': 3,
-  'app/(auth)/forgot-password': 1,
-  'app/(auth)/google-link': 2,
-  'app/(auth)/google-signup': 2,
-  'app/(auth)/two-step': 5,
-  'app/choose-workspace': 3,
-  'app/invite': 3,
-  'app/pos': 1,
-  'app/settings': 2,
-  'app/step-up': 2,
-  'app/welcome/about': 2,
-  'app/welcome/plan': 2,
-  'components/AccountDeletion': 1,
-  'components/AppBar': 1,
-  'components/charts': 5,
-  'components/CodeInput': 1,
-  'components/DateField': 3,
-  'components/EntryLines': 1,
-  'components/GoogleButton': 1,
-  'components/hr/HrOneTimeCodeSheet': 1,
-  'components/hr/HrPeople': 1,
-  'components/HrOnlyScreen': 1,
-  'components/LineHeader': 2,
-  'components/LockScreen': 1,
-  'components/ReadOnlyBanner': 1,
-  'components/SelectField': 2,
-  'components/Toast': 2,
-  'components/TrialByNumber': 2,
 };
 /** Something to tap whose styles make it lower than 48, with its `hitSlop`. */
-const LOW: Record<string, number> = {
-  'app/(auth)/code': 2,
-  'app/(auth)/create-account': 4,
-  'app/(auth)/email-code': 1,
-  'app/(auth)/two-step': 9,
-  'app/support': 3,
-  'app/welcome/about': 1,
-  'app/welcome/plan': 1,
-  'components/AccountTree': 1,
-  'components/FieldInput': 1,
-  'components/HomeSearch': 1,
-  'components/hr/HrPaymentItem': 1,
-  'components/kit/Steppers': 1,
-  'components/PartyAdds': 1,
-  'components/SerialLineButton': 1,
-  'components/SerialPicker': 1,
-};
+const LOW: Record<string, number> = {};
 /** A text that stays on one line for a reason. */
 const ONE_LINE: Record<string, number> = {
   // The small picture of a label, as it will be printed.
@@ -71,13 +25,7 @@ const ONE_LINE: Record<string, number> = {
   'components/TabLabel': 1,
 };
 /** The others, which large text cuts off. */
-const CUT: Record<string, number> = {
-  'components/AppBar': 2,
-  'components/charts': 1,
-  'components/DateField': 1,
-  'components/SelectField': 1,
-  'components/ui': 1,
-};
+const CUT: Record<string, number> = {};
 
 const files = appFiles();
 

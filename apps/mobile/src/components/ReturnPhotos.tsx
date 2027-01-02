@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { Buttons, Section, Words } from '@/components/kit/Parts';
+import { ProblemText } from '@/components/ProblemText';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
 import { addReturnPhoto, removeReturnPhoto, type SupplierReturn } from '@/hooks/use-supplier-returns';
@@ -87,7 +88,7 @@ export function ReturnPhotos({ record, isEditable, reread }: {
           ) : null;
         })}
       </View>
-      {problem ? <Text style={styles.problem} accessibilityRole="alert">{problem}</Text> : null}
+      {problem ? <ProblemText>{problem}</ProblemText> : null}
       {isEditable ? (
         <Buttons>
           <Button label="Take photo" icon="camera-outline" variant="secondary" size="sm" fullWidth={false} onPress={() => void add('camera')} loading={busy === 'camera'} disabled={busy !== null} />
@@ -102,5 +103,4 @@ const styles = StyleSheet.create({
   photos: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   one: { minWidth: 96 },
   photo: { width: 96, height: 96, borderRadius: radius.md, backgroundColor: colors.bg },
-  problem: { color: colors.danger },
 });

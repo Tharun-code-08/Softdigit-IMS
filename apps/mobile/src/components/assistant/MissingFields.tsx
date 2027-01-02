@@ -22,7 +22,7 @@ export function MissingFields({ held, disabled, onChange }: { held: HeldField[];
             {field.type !== 'select' ? <Text style={styles.label}>{field.label}</Text> : null}
             {field.line === undefined && field.records > 1 ? <Muted style={styles.small}>{CARD_WORDS.fieldForAll(field.records)}</Muted> : null}
             {isReferenceField(field) ? null : <FieldInput field={field} value={entry.value} disabled={disabled} hasLabel={field.type === 'select'} placeholder={CARD_WORDS.choose} onChange={(value) => onChange(key, value)} />}
-            {problem ? <Text style={styles.problem}>{problem}</Text> : null}
+            {problem ? <Text style={styles.problem} accessibilityLiveRegion="polite">{problem}</Text> : null}
           </View>
         );
       })}

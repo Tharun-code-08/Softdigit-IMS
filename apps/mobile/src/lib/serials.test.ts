@@ -5,9 +5,9 @@ describe('serial numbers on a line', () => {
   it('adds trimmed serials once, up to the quantity', () => {
     let r = addSerial([], '  SN-1 ', 2);
     expect(r).toEqual({ list: ['SN-1'], problem: null });
-    expect(addSerial(r.list, 'SN-1', 2).problem).toBe('SN-1 is already on this line.');
+    expect(addSerial(r.list, 'SN-1', 2).problem).toBe('SN-1 is already on this item.');
     // Letter case does not make a second serial.
-    expect(addSerial(r.list, 'sn-1', 2).problem).toBe('sn-1 is already on this line.');
+    expect(addSerial(r.list, 'sn-1', 2).problem).toBe('sn-1 is already on this item.');
     expect(serialProblem('Phone', '2', ['SN-1', 'sn-1'])).toBe('Phone: a serial is listed twice.');
     r = addSerial(r.list, 'SN-2', 2);
     expect(r.list).toEqual(['SN-1', 'SN-2']);

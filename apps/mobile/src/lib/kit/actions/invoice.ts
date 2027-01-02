@@ -58,7 +58,7 @@ export const INVOICE_ACTIONS: readonly RecordAction<InvoiceFacts, InvoiceAction>
   { id: 'receive-payment', label: 'Receive payment', icon: 'cash-outline', when: ({ status, balance }, { usable }) => usable('payments') && isPayable(status, balance), may: needsBills },
   {
     id: 'email',
-    label: 'Email invoice',
+    label: 'Email bill',
     icon: 'mail-outline',
     isAside: true,
     // It goes to the customer's own address: with none there is nothing to press.
@@ -68,7 +68,7 @@ export const INVOICE_ACTIONS: readonly RecordAction<InvoiceFacts, InvoiceAction>
       ask: ({ invoiceNumber, customer, einvoice }) => {
         const notice = einvoiceNotice(einvoice);
         const message = `It goes to ${customer?.email?.trim()} with its PDF.`;
-        return { title: `Email ${invoiceNumber}?`, message: notice ? `${notice.message} ${message}` : message, confirmLabel: 'Email invoice', ...(notice ? { icon: 'warning-outline' as const } : {}) };
+        return { title: `Email ${invoiceNumber}?`, message: notice ? `${notice.message} ${message}` : message, confirmLabel: 'Email bill', ...(notice ? { icon: 'warning-outline' as const } : {}) };
       },
       done: ({ invoiceNumber }) => `${invoiceNumber} emailed to the customer`,
       isRepeatable: true,

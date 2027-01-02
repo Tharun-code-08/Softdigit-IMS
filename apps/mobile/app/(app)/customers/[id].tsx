@@ -74,15 +74,15 @@ export default function CustomerScreen() {
             <CompanyFieldValues own={company.own} stored={customer.customFields} />
             <MoneyCard partyType="CUSTOMER" partyId={customer.id} partyName={customer.customerName} />
 
-            {seesBills ? <SectionHeader title="Recent invoices" icon="receipt-outline" /> : null}
-            {seesBills && bills.length === 0 ? <Muted>{billList.view === 'error' ? 'Could not load the invoices. Pull down to try again.' : billList.view === 'loading' ? 'Loading…' : 'No invoices for this customer.'}</Muted> : null}
+            {seesBills ? <SectionHeader title="Recent bills" icon="receipt-outline" /> : null}
+            {seesBills && bills.length === 0 ? <Muted>{billList.view === 'error' ? 'Could not load the bills. Pull down to try again.' : billList.view === 'loading' ? 'Loading…' : 'No bills for this customer.'}</Muted> : null}
             {seesBills ? bills.map(({ id: billId, invoiceNumber, invoiceDate, totalValue, currency, status }) => (
               <OpenCard
                 key={billId}
                 title={invoiceNumber}
                 about={`${formatDate(invoiceDate)} · ${formatMoney(totalValue, currency)}`}
                 statuses={[documentStatus('invoice', status)]}
-                hint="Opens the invoice"
+                hint="Opens the bill"
                 onPress={() => router.push(`/invoices/${billId}` as Href)}
               />
             )) : null}

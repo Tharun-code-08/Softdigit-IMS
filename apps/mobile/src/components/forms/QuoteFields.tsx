@@ -45,7 +45,7 @@ export function QuoteTotals({ preview: { lines, totals }, isOld }: { preview: Qu
           <DetailField key={lineNo} label={`${productCode ?? ''} ${description ?? ''} · ${Number(quantity)} × ${formatMoney(Number(unitPrice))}`} value={formatMoney(Number(lineValue))} />
         ))}
         <DetailField label="Total (before GST)" value={formatMoney(Number(totals.totalValue))} />
-        <Muted>Prices from the server. Quotes are before GST.</Muted>
+        <Muted>{isOld ? 'Updating…' : 'Quotes are before GST.'}</Muted>
       </Card>
     </>
   );

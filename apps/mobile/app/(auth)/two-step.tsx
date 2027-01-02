@@ -8,7 +8,7 @@ import { api } from '@/api/client';
 import { canUseAuthenticator, isChallengeExpired, parseMfaFactor } from '@/lib/mfa';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useSignInStore } from '@/store/signInStore';
-import { spacing } from '@/theme';
+import { radius, spacing, typography } from '@/theme';
 
 /** Second step of a sign-in for accounts with two-step verification on. */
 export default function TwoStepScreen() {
@@ -95,7 +95,7 @@ export default function TwoStepScreen() {
   }
 
   return (
-    <Screen style={{ justifyContent: 'center' }}>
+    <Screen isBare style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <View style={styles.brand}>
@@ -108,11 +108,11 @@ export default function TwoStepScreen() {
               : useBackupCode
                 ? `Enter one of the backup codes you saved for ${who}.`
                 : showMobile
-                  ? sentNote ?? (challenge.codeSent ? `We sent a 6-digit code ${way(challenge.channel)} to ${challenge.phone}.` : `Tap Resend to get a code on ${challenge.phone}.`)
+                  ? sentNote ?? (challenge.codeSent ? `We sent a 6-digit code ${way(challenge.channel)} to ${challenge.phone}.` : `Tap “Resend code” to get a code on ${challenge.phone}.`)
                   : `Enter the 6-digit code from your authenticator app for ${who}.`}
           </Muted>
           {showMobile && !useBackupCode && !otherOpen && !challenge.codeSent && !sentNote && challenge.sendError ? (
-            <Text style={styles.error}>{challenge.sendError}</Text>
+            <Text style={styles.error} accessibilityRole="alert">{challenge.sendError}</Text>
           ) : null}
           {otherOpen ? (
             <View>
@@ -124,7 +124,7 @@ export default function TwoStepScreen() {
                 <Text style={styles.optionTitle}>Backup code</Text>
                 <Text style={styles.optionHint}>One of the single-use codes you saved.</Text>
               </Pressable>
-              <Pressable testID="mfa-back-to-mobile" onPress={() => setOtherOpen(false)} style={styles.textButton}>
+              <Pressable accessibilityRole="button" testID="mfa-back-to-mobile" onPress={() => setOtherOpen(false)} style={styles.textButton}>
                 <Text style={styles.link}>Back to the code from my mobile</Text>
               </Pressable>
             </View>
@@ -155,11 +155,11 @@ export default function TwoStepScreen() {
           <Button label="Verify" onPress={() => void onVerify()} loading={verifying} />
           {showMobile && !useBackupCode ? (
             <>
-              <Pressable testID="mfa-resend" disabled={sending} onPress={() => void resend('sms')} style={styles.textButton}>
+              <Pressable accessibilityRole="button" testID="mfa-resend" disabled={sending} onPress={() => void resend('sms')} style={styles.textButton}>
                 <Text style={styles.link}>Resend code</Text>
               </Pressable>
               {challenge.availableMethods?.includes('whatsapp') ? (
-                <Pressable testID="mfa-whatsapp" disabled={sending} onPress={() => void resend('whatsapp')} style={styles.textButton}>
+                <Pressable accessibilityRole="button" testID="mfa-whatsapp" disabled={sending} onPress={() => void resend('whatsapp')} style={styles.textButton}>
                   <Text style={styles.link}>Send on WhatsApp instead</Text>
                 </Pressable>
               ) : null}
@@ -172,21 +172,21 @@ export default function TwoStepScreen() {
           ) : (
             <>
               {useApp || (useBackupCode && canUseApp) ? (
-                <Pressable testID="mfa-use-mobile" onPress={() => chooseWay('main')} style={styles.textButton}>
+                <Pressable accessibilityRole="button" testID="mfa-use-mobile" onPress={() => chooseWay('main')} style={styles.textButton}>
                   <Text style={styles.link}>Use the code from my mobile</Text>
                 </Pressable>
               ) : null}
               {useBackupCode && canUseApp ? (
-                <Pressable testID="mfa-use-app-link" onPress={() => chooseWay('app')} style={styles.textButton}>
+                <Pressable accessibilityRole="button" testID="mfa-use-app-link" onPress={() => chooseWay('app')} style={styles.textButton}>
                   <Text style={styles.link}>Use the authenticator app (MFA)</Text>
                 </Pressable>
               ) : null}
               {!useBackupCode ? (
-                <Pressable testID="mfa-toggle-backup" onPress={() => chooseWay('backup')} style={styles.textButton}>
+                <Pressable accessibilityRole="button" testID="mfa-toggle-backup" onPress={() => chooseWay('backup')} style={styles.textButton}>
                   <Text style={styles.link}>Use a backup code instead</Text>
                 </Pressable>
               ) : !canUseApp ? (
-                <Pressable testID="mfa-toggle-backup" onPress={() => chooseWay('main')} style={styles.textButton}>
+                <Pressable accessibilityRole="button" testID="mfa-toggle-backup" onPress={() => chooseWay('main')} style={styles.textButton}>
                   <Text style={styles.link}>{sms ? 'Use the code from my mobile' : 'Use authenticator code instead'}</Text>
                 </Pressable>
               ) : null}
@@ -194,7 +194,7 @@ export default function TwoStepScreen() {
           )}
           </>
           )}
-          <Pressable testID="mfa-back" onPress={backToSignIn} style={styles.textButton}>
+          <Pressable accessibilityRole="button" testID="mfa-back" onPress={backToSignIn} style={styles.textButton}>
             <Text style={styles.muted}>Back to sign in</Text>
           </Pressable>
         </ScrollView>
@@ -207,11 +207,11 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginBottom: spacing.xl },
   center: { textAlign: 'center' },
   gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
-  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm },
-  textButton: { marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  link: { textAlign: 'center', color: colors.primary, fontSize: 14 },
-  muted: { textAlign: 'center', color: colors.muted, fontSize: 14 },
-  option: { borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, marginBottom: spacing.sm },
-  optionTitle: { color: colors.text, fontSize: 15, fontWeight: '600' },
-  optionHint: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm },
+  textButton: { marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
+  link: { textAlign: 'center', color: colors.primary, fontSize: typography.size.base },
+  muted: { textAlign: 'center', color: colors.muted, fontSize: typography.size.base },
+  option: { borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radius.lg, paddingVertical: spacing.md, paddingHorizontal: spacing.lg, marginBottom: spacing.sm },
+  optionTitle: { color: colors.text, fontSize: typography.size.md, fontWeight: '600' },
+  optionHint: { color: colors.muted, fontSize: typography.size.sm, marginTop: 2 },
 });

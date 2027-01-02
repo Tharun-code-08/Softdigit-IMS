@@ -55,7 +55,7 @@ export function HrLineHead({ line: { name, employeeCode, shop, kind, date }, det
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
   check: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center', marginLeft: -spacing.sm, marginTop: -spacing.sm },
-  open: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', borderRadius: radius.md },
+  open: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'flex-start', borderRadius: radius.md },
   pressed: { backgroundColor: colors.pressed },
   text: { flex: 1, gap: spacing.sm },
   // With large text the kind goes below the name instead of squeezing it.

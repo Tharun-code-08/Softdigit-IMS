@@ -48,7 +48,7 @@ export function ProductMatch({ line, onPick }: { line: DraftLine; onPick: (choic
 
   return (
     <View>
-      <Input placeholder={REVIEW_WORDS.searchProducts} value={search} onChangeText={setSearch} autoCorrect={false} />
+      <Input placeholder={REVIEW_WORDS.searchProducts} accessibilityLabel={REVIEW_WORDS.searchProducts} value={search} onChangeText={setSearch} autoCorrect={false} />
       {!term && line.suggestions.length ? (
         <>
           <Muted>{REVIEW_WORDS.suggestions}</Muted>

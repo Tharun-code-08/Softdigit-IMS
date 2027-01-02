@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ProblemText } from '@/components/ProblemText';
 import { QuickParty, type PartyKind } from '@/components/QuickParty';
 import { Button, Muted } from '@/components/ui';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
@@ -80,7 +81,7 @@ export function PartyAdds<T extends { id: string; isActive: boolean }>({ kind, t
           </View>
         </View>
       ) : null}
-      {problem ? <Text style={styles.problem} accessibilityLiveRegion="polite">{problem}</Text> : null}
+      {problem ? <ProblemText>{problem}</ProblemText> : null}
       {children(pick)}
       {canAdd ? <Button label={`Add new ${kind}`} icon="add" variant="secondary" size="sm" onPress={() => setAdding(true)} /> : null}
       {isAdding && adds ? <QuickParty kind={kind} typed={typed} shopId={adds.shopId} read={read} onAdded={pickChecked} onClose={() => setAdding(false)} /> : null}
@@ -91,9 +92,8 @@ export function PartyAdds<T extends { id: string; isActive: boolean }>({ kind, t
 const styles = StyleSheet.create({
   recent: { gap: spacing.xs, marginBottom: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: { minHeight: 44, maxWidth: '100%', justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
+  chip: { minHeight: 48, maxWidth: '100%', justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
   pressed: { backgroundColor: colors.pressed },
   reading: { opacity: 0.5 },
   name: { fontSize: typography.size.base, color: colors.text },
-  problem: { color: colors.danger, marginBottom: spacing.sm },
 });

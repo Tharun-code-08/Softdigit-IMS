@@ -1,6 +1,9 @@
 import { forwardRef } from 'react';
 import { StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native';
-import { colors, radius, spacing } from '@/theme';
+import { colors, radius, spacing, typography } from '@/theme';
+
+/** The six boxes share the width of the page, so that a digit has no more room than this. */
+const MOST_GROWTH = 1.6;
 
 type Props = {
   value: string;
@@ -27,7 +30,7 @@ export const CodeInput = forwardRef<TextInputInstance, Props>(function CodeInput
       <View style={styles.row} pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {Array.from({ length: 6 }, (_, i) => (
           <View key={i} style={[styles.box, i === digits.length && styles.boxActive]}>
-            <Text style={styles.digit}>{digits[i] ?? ''}</Text>
+            <Text style={styles.digit} maxFontSizeMultiplier={MOST_GROWTH}>{digits[i] ?? ''}</Text>
           </View>
         ))}
       </View>
@@ -62,6 +65,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center',
   },
   boxActive: { borderColor: colors.primary, borderWidth: 2 },
-  digit: { fontSize: 24, fontWeight: '700', color: colors.text },
+  digit: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   input: { ...StyleSheet.absoluteFill, opacity: 0.02, color: 'transparent', fontSize: 1 },
 });

@@ -229,7 +229,7 @@ export class OfflineQueue {
     const raw = await this.storage.getItem(this.key);
     if (!raw) return [];
     const rows: unknown = JSON.parse(raw);
-    if (!Array.isArray(rows)) throw new Error('Offline queue is damaged; retain storage for recovery');
+    if (!Array.isArray(rows)) throw new Error('Could not read what waits on this phone. Keep the app installed, and ask SoftDigit for help.');
     return rows as OfflineOperation[];
   }
 

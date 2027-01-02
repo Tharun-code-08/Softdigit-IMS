@@ -2,7 +2,7 @@ import { Component, type ReactNode } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { QueryErrorResetBoundary } from '@tanstack/react-query';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, typography } from '@/theme';
+import { colors, radius, spacing, typography } from '@/theme';
 import { reportError } from '@/lib/error-reporting';
 
 interface Props {
@@ -36,14 +36,14 @@ class ErrorBoundaryInner extends Component<Props & { onReset: () => void }, Stat
       return (
         <View style={styles.container}>
           <Ionicons name="warning-outline" size={48} color={colors.danger} />
-          <Text style={styles.title}>Something went wrong</Text>
+          <Text style={styles.title} accessibilityRole="alert">Something went wrong</Text>
           <Text style={styles.message}>
             {this.props.fallbackMessage ??
               // Raw error text helps while developing; users get a plain sentence.
               (__DEV__ ? this.state.error?.message : undefined) ??
-              'An unexpected error occurred. Try again, and restart the app if it keeps happening.'}
+              'Try again. If it happens again, close the app and open it.'}
           </Text>
-          <Pressable style={styles.button} onPress={this.reset}>
+          <Pressable style={styles.button} onPress={this.reset} accessibilityRole="button">
             <Text style={styles.buttonText}>Try again</Text>
           </Pressable>
         </View>
@@ -81,7 +81,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   message: {
-    fontSize: typography.size.sm,
+    fontSize: typography.size.base,
     color: colors.muted,
     textAlign: 'center',
     marginBottom: spacing.lg,
@@ -91,7 +91,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
-    borderRadius: 8,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: radius.md,
   },
   buttonText: {
     color: colors.onPrimary,

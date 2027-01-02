@@ -14,6 +14,8 @@ import { serialProblem } from '@/lib/serials';
 
 export const ISSUE_TYPES = ['Usage', 'Sales Order', 'Production', 'Maintenance', 'Transfer', 'Damage', 'Others'] as const;
 export type IssueType = (typeof ISSUE_TYPES)[number];
+/** How a type is shown. The value itself is sent, and drafts hold it. */
+export const issueTypeText = (type: string): string => (type === 'Sales Order' ? 'Sales order' : type);
 
 /** Types that carry a written reason. */
 export const needsReason = (type: string): boolean => type === 'Others' || type === 'Usage';
@@ -206,8 +208,8 @@ export function goodsIssueProblems({ shopId, giDate, issueType, otherReason, lin
   return {
     ...(shopId ? {} : { shopId: 'Choose the shop that the goods leave' }),
     ...(giDate && giDate <= today ? {} : { giDate: giDate ? 'Issue date cannot be in the future' : 'Choose a date' }),
-    ...(needsReason(issueType) && !otherReason.trim() ? { otherReason: issueType === 'Usage' ? 'Enter the usage reason for this issue' : 'Enter the other reason for this issue' } : {}),
-    ...(issuedLines(lines).length > 0 || Object.keys(marked).length > 0 ? {} : { lines: 'Add at least one line with an issue quantity greater than zero' }),
+    ...(needsReason(issueType) && !otherReason.trim() ? { otherReason: issueType === 'Usage' ? 'Say what the goods are used for' : 'Say what the goods are for' } : {}),
+    ...(issuedLines(lines).length > 0 || Object.keys(marked).length > 0 ? {} : { lines: 'Add a product, and enter how many go out' }),
     ...marked,
   };
 }

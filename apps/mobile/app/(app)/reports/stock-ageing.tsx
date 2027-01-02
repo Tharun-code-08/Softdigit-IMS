@@ -42,7 +42,7 @@ export default function StockAgeingReportScreen() {
               text={`${formatCurrency(value)}, not moved for ${countText(days, 'day')}`}
               facts={[
                 { label: 'Code', value: productCode },
-                { label: 'Stock qty', value: currentStock },
+                { label: 'In stock', value: currentStock },
                 { label: 'Last moved', value: lastMovedAt ? instantText(lastMovedAt) : undefined },
               ]}
               open={openProduct(productId)}

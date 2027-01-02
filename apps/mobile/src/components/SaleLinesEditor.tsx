@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { ChoiceChips } from '@/components/ShopChips';
 import { LineHeader } from '@/components/LineHeader';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductPicker } from '@/components/ProductPicker';
 import { Button, Card, Input, Muted, Subtitle } from '@/components/ui';
 import { useGstRates } from '@/hooks/use-catalogue';
@@ -9,20 +10,20 @@ import { useUndo } from '@/hooks/use-undo';
 import { addProductLine, freeLine, type SaleLineDraft } from '@/lib/documents/sale-lines';
 import type { FieldErrors } from '@/lib/errors';
 import { putBack, withoutLine } from '@/lib/kit/lines';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 /** A field keeps this much room, times the size of the text: with large text they stand below each other. */
 const FIELD_WIDTH = 90;
 
 /** Where the GST of a line with a product comes from. */
 function gstWords({ fromInvoice, gstRate, isFree, taxes }: SaleLineDraft): string {
-  if (fromInvoice) return `GST ${gstRate}% as on the invoice.`;
+  if (fromInvoice) return `GST ${gstRate}% as on the bill.`;
   const gst = taxes ? `GST ${Number((taxes.cgstRate + taxes.sgstRate + taxes.igstRate).toFixed(4))}% as it was saved.` : 'GST as set for this product.';
-  return isFree ? `A free line a pricing rule gives. ${gst}` : gst;
+  return isFree ? `Free, from a pricing rule. ${gst}` : gst;
 }
 
 /**
- * The lines of an invoice or credit note: products found by search, or lines without a product (a service, a
+ * The lines of a bill or credit note: products found by search, or lines without a product (a service, a
  * charge). Price and GST are left to the server unless typed (mobile 2.4).
  */
 export function SaleLinesEditor({
@@ -31,7 +32,7 @@ export function SaleLinesEditor({
   shopId,
   editable = true,
   newKey,
-  title = 'Lines',
+  title = 'Items',
   products = true,
   freeLines = true,
   discounts = true,
@@ -45,7 +46,7 @@ export function SaleLinesEditor({
   /** A fresh key for a line without a product. Left out where there are none of those. */
   newKey?: () => string;
   title?: string;
-  /** Offer the product search (a credit note starts from its invoice's lines instead). */
+  /** Offer the product search (a credit note starts from its bill's lines instead). */
   products?: boolean;
   /** Offer lines without a product (an order or quotation has products only). */
   freeLines?: boolean;
@@ -63,7 +64,7 @@ export function SaleLinesEditor({
   const update = (key: string, patch: Partial<SaleLineDraft>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   function remove(line: SaleLineDraft, index: number) {
     onChange(withoutLine(lines, line.key));
-    offerUndo('Line removed', () => latest.current.onChange(putBack(latest.current.lines, line, index)));
+    offerUndo('Item removed', () => latest.current.onChange(putBack(latest.current.lines, line, index)));
   }
 
   return (
@@ -74,10 +75,10 @@ export function SaleLinesEditor({
         const gst = wrong.gstRate ?? wrong.taxRate;
         return (
           <Card key={line.key}>
-            <LineHeader title={line.productId ? line.label : line.label || 'Line without a product'} onRemove={editable ? () => remove(line, index) : undefined} />
-            {wrong.productId ? <Muted style={styles.wrong}>{wrong.productId}</Muted> : null}
+            <LineHeader title={line.productId ? line.label : line.label || 'Item without a product'} onRemove={editable ? () => remove(line, index) : undefined} />
+            {wrong.productId ? <ProblemText>{wrong.productId}</ProblemText> : null}
             {line.productId ? null : (
-              <Input label="What it is for" value={line.label} error={wrong.description} editable={editable} onChangeText={(label) => update(line.key, { label })} placeholder="e.g. Installation" />
+              <Input label="What it is for" value={line.label} error={wrong.description} editable={editable} onChangeText={(label) => update(line.key, { label })} placeholder="Such as installation" />
             )}
             <View style={styles.row}>
               <View style={[styles.field, basis]}>
@@ -88,7 +89,7 @@ export function SaleLinesEditor({
                   error={wrong.quantity}
                   editable={editable}
                   onChangeText={(quantity) => update(line.key, { quantity })}
-                  accessibilityLabel={`Quantity for ${line.label || 'line'}`}
+                  accessibilityLabel={`Quantity${line.uom ? ` in ${line.uom}` : ''} for ${line.label || 'item'}`}
                 />
               </View>
               <View style={[styles.field, basis]}>
@@ -100,7 +101,7 @@ export function SaleLinesEditor({
                   editable={editable && !line.isFree}
                   placeholder={line.productId ? (rates?.[line.key] !== undefined ? String(rates[line.key]) : (line.defaultPrice ?? 'Usual price')) : ''}
                   onChangeText={(unitPrice) => update(line.key, { unitPrice })}
-                  accessibilityLabel={`Price for ${line.label || 'line'}`}
+                  accessibilityLabel={`Price for ${line.label || 'item'}`}
                 />
               </View>
               {discounts && !line.isFree ? (
@@ -113,7 +114,7 @@ export function SaleLinesEditor({
                     editable={editable}
                     placeholder="0"
                     onChangeText={(discount) => update(line.key, { discount })}
-                    accessibilityLabel={`Discount for ${line.label || 'line'}`}
+                    accessibilityLabel={`Discount for ${line.label || 'item'}`}
                   />
                 </View>
               ) : null}
@@ -123,7 +124,7 @@ export function SaleLinesEditor({
             ) : (
               <GstRate value={line.gstRate} onChange={(gstRate) => update(line.key, { gstRate })} disabled={!editable} />
             )}
-            {gst ? <Muted style={styles.wrong}>{gst}</Muted> : null}
+            {gst ? <ProblemText>{gst}</ProblemText> : null}
           </Card>
         );
       })}
@@ -135,7 +136,7 @@ export function SaleLinesEditor({
               <ProductPicker shopId={shopId} onPick={(product) => onChange(addProductLine(lines, product))} />
             </>
           ) : null}
-          {freeLines && newKey ? <Button label="Add a line without a product" variant="secondary" icon="add" onPress={() => onChange([...lines, freeLine(newKey())])} /> : null}
+          {freeLines && newKey ? <Button label="Add an item without a product" variant="secondary" icon="add" onPress={() => onChange([...lines, freeLine(newKey())])} /> : null}
         </>
       ) : null}
     </View>
@@ -156,5 +157,4 @@ function GstRate({ value, onChange, disabled }: { value: string; onChange: (rate
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm },
   field: { flexGrow: 1, flexShrink: 1 },
-  wrong: { color: colors.danger },
 });

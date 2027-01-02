@@ -43,7 +43,7 @@ const STATUS: Record<string, string> = {
   SENT: 'Sent',
   DELIVERED: 'Delivered',
   READ: 'Read',
-  FAILED: 'Failed',
+  FAILED: 'Not delivered',
   SKIPPED: 'Not sent',
 };
 export const statusWords = (status: string): string => STATUS[status] ?? 'Not known';

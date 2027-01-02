@@ -18,7 +18,7 @@ export const isEmptyCredit = ({ reason, lines }: CreditForm): boolean => lines.l
 export const creditProblems = ({ reason, creditDate, lines }: CreditForm): FieldErrors => ({
   ...(reason.trim().length < 3 ? { reason: 'Say why the credit is given' } : {}),
   ...(creditDate ? {} : { creditDate: 'Choose a date' }),
-  ...(lines.length > 0 ? lineProblems(lines) : { lines: 'Pick a line from the invoice, or add one' }),
+  ...(lines.length > 0 ? lineProblems(lines) : { lines: 'Pick an item from the bill, or add one' }),
 });
 
 /** What is sent, or null while something is missing. */

@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { ChoiceField, TextField } from '@/components/kit/Fields';
 import { Buttons, Words } from '@/components/kit/Parts';
 import { LineHeader } from '@/components/LineHeader';
+import { ProblemText } from '@/components/ProblemText';
 import { Button, Card, Muted } from '@/components/ui';
 import { barcodeFromCode, refreshBarcodes, useProductBarcodes, type ProductBarcodeRow } from '@/hooks/use-barcodes';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
@@ -13,7 +14,7 @@ import { isOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
 import { NOT_SENT_OFFLINE } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 type Choice = Pick<QueueEntry, 'pack' | 'barcode'>;
 
@@ -106,7 +107,7 @@ function LabelChoices({ entry: { product, pack, barcode }, onChoose }: { entry: 
           {canMake ? <Button label="Make one" variant="secondary" size="sm" fullWidth={false} accessibilityLabel={`Make a barcode for ${packName(pack)} of ${productCode}`} loading={isMaking} onPress={() => void make(pack)} /> : null}
         </View>
       ) : null}
-      {problem ? <Muted style={styles.problem}>{problem}</Muted> : null}
+      {problem ? <ProblemText>{problem}</ProblemText> : null}
       {!pack && own !== null ? (
         <ChoiceField
           label="Code on the label"
@@ -121,5 +122,4 @@ function LabelChoices({ entry: { product, pack, barcode }, onChoose }: { entry: 
 
 const styles = StyleSheet.create({
   missing: { gap: spacing.xs, marginBottom: spacing.md },
-  problem: { color: colors.danger, marginBottom: spacing.sm },
 });

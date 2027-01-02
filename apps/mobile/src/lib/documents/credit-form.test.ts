@@ -15,7 +15,7 @@ describe('credit on a bill', () => {
   });
 
   it('marks everything that is missing at once', () => {
-    expect(creditProblems(emptyCredit(TODAY))).toEqual({ reason: 'Say why the credit is given', lines: 'Pick a line from the invoice, or add one' });
+    expect(creditProblems(emptyCredit(TODAY))).toEqual({ reason: 'Say why the credit is given', lines: 'Pick an item from the bill, or add one' });
     expect(Object.keys(creditProblems(filled({ lines: [rice, freeLine('free-1')] })))).toEqual(['lines.1.description', 'lines.1.unitPrice']);
   });
 

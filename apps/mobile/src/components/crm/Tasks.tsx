@@ -41,9 +41,9 @@ export function TaskRow({ task, inPanel = false }: { task: Task; inPanel?: boole
         <Words tone={late ? 'late' : 'muted'}>{[done ? `Done ${whenText(task.doneAt!)}` : whenText(task.dueAt), task.repeat === 'NONE' ? '' : REPEAT[task.repeat], other].filter(Boolean).join(' · ')}</Words>
         {task.note ? <Words tone="muted">{task.note}</Words> : null}
         {task.about && !inPanel ? (
-          page ? <Pressable onPress={() => router.push(page as Href)} hitSlop={6} accessibilityRole="link"><Words>{task.about.name}</Words></Pressable> : <Words tone="muted">{task.about.name}</Words>
+          page ? <Pressable onPress={() => router.push(page as Href)} style={styles.about} accessibilityRole="link"><Words>{task.about.name}</Words></Pressable> : <Words tone="muted">{task.about.name}</Words>
         ) : null}
-        {step.problem ? <Words tone="late">{step.problem}</Words> : null}
+        {step.problem ? <Words tone="wrong">{step.problem}</Words> : null}
       </View>
     </View>
   );
@@ -118,4 +118,5 @@ const styles = StyleSheet.create({
   card: { padding: spacing.md, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
   tick: { width: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
   main: { flex: 1, gap: 2 },
+  about: { minHeight: 48, justifyContent: 'center' },
 });

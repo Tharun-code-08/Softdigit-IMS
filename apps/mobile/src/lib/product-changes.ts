@@ -172,7 +172,7 @@ function levelProblems(now: ShopLevels, typed: ShopLevels, canClear: boolean): F
       else if (!canClear && name !== 'minStock' && quantityOf(value) === null && !isBlank(now[shopId][name])) wrong[name] = 'Take this out on the website, or enter another number';
     }
     const most = quantityOf(maxStock);
-    if (!wrong.minStock && !wrong.maxStock && most !== null && most < (quantityOf(minStock) ?? 0)) wrong.maxStock = 'Max stock level must be greater than or equal to min stock level';
+    if (!wrong.minStock && !wrong.maxStock && most !== null && most < (quantityOf(minStock) ?? 0)) wrong.maxStock = 'The maximum can’t be below the low-stock level';
     return Object.entries(wrong).map(([name, said]) => [`levels.${shopId}.${name}`, said]);
   }));
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CompanyField } from '@/lib/company-fields';
 import {
-  buildBatchRemark, buildGiRemarks, buildUsageReason, emptyIssue, giFormFromPayload, goodsIssueBody, goodsIssueProblems, hasOrderLines, isEmptyIssue, issuedLines, issuedQuantity, issueLinesAsKnown, linesFromSalesOrder, manualLine, placeOfIssued, restoredIssue,
+  buildBatchRemark, buildGiRemarks, buildUsageReason, emptyIssue, giFormFromPayload, goodsIssueBody, goodsIssueProblems, hasOrderLines, isEmptyIssue, ISSUE_TYPES, issuedLines, issuedQuantity, issueLinesAsKnown, issueTypeText, linesFromSalesOrder, manualLine, placeOfIssued, restoredIssue,
   sameIssueLines, stockWarning, withIssued, withIssueType, withIssuingShop, withOrderLines, withSalesOrder, type GiFormValues, type GiLineDraft,
 } from './goods-issue-form';
 
@@ -19,6 +19,10 @@ const values = (over: Partial<GiFormValues> = {}): GiFormValues => ({
   ...over,
 });
 const TODAY = '2026-12-18';
+
+it('a type is shown in plain words, and one that this app does not know as it is', () => {
+  expect([...ISSUE_TYPES, 'Samples'].map(issueTypeText)).toEqual(['Usage', 'Sales order', 'Production', 'Maintenance', 'Transfer', 'Damage', 'Others', 'Samples']);
+});
 const problems = (over: Partial<GiFormValues> = {}) => goodsIssueProblems(values(over), TODAY);
 const stock = new Map([['p1', 10]]);
 
@@ -65,14 +69,14 @@ describe('what must be fixed before saving', () => {
   it('needs a shop, a date that is not in the future, and a reason for Others', () => {
     expect(problems({ shopId: '', giDate: '2026-12-19' })).toEqual({ shopId: 'Choose the shop that the goods leave', giDate: 'Issue date cannot be in the future' });
     expect(problems({ giDate: '' })).toEqual({ giDate: 'Choose a date' });
-    expect(problems({ issueType: 'Others', otherReason: '  ' })).toEqual({ otherReason: 'Enter the other reason for this issue' });
-    expect(problems({ issueType: 'Usage' })).toEqual({ otherReason: 'Enter the usage reason for this issue' });
+    expect(problems({ issueType: 'Others', otherReason: '  ' })).toEqual({ otherReason: 'Say what the goods are for' });
+    expect(problems({ issueType: 'Usage' })).toEqual({ otherReason: 'Say what the goods are used for' });
     expect(problems({ issueType: 'Others', otherReason: 'Sample' })).toEqual({});
   });
 
   it('needs a line with a quantity above 0', () => {
-    expect(problems({ lines: [] })).toEqual({ lines: 'Add at least one line with an issue quantity greater than zero' });
-    expect(problems({ lines: [line({ issueQty: '0' }), line({ productId: 'p2', issueQty: '' })] }).lines).toMatch(/at least one line/);
+    expect(problems({ lines: [] })).toEqual({ lines: 'Add a product, and enter how many go out' });
+    expect(problems({ lines: [line({ issueQty: '0' }), line({ productId: 'p2', issueQty: '' })] })).toEqual({ lines: 'Add a product, and enter how many go out' });
   });
 
   it('marks a quantity that is no number, and serial numbers that are missing', () => {

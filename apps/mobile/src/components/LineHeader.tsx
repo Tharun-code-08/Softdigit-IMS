@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing } from '@/theme';
+import { colors, spacing, typography } from '@/theme';
 
 /** Top of a document line card: product, an optional detail line and a remove (trash) button. */
 export function LineHeader({
@@ -37,8 +37,8 @@ export function LineHeader({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginBottom: spacing.sm },
   text: { flex: 1 },
-  title: { fontSize: 15, fontWeight: '600', color: colors.text },
-  detail: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  title: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
+  detail: { fontSize: typography.size.sm, color: colors.muted, marginTop: 2 },
   remove: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', marginTop: -8, marginRight: -8 },
   removePressed: { backgroundColor: colors.dangerLight },
 });

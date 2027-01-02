@@ -1,29 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Keyboard, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useGlobalSearchParams, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRoundAskAi } from '@/hooks/use-ask-ai';
+import { useIsTyping } from '@/hooks/use-is-typing';
 import { ASK_WORDS } from '@/lib/assistant-words';
 import { ROUND, roundBottom } from '@/lib/bottom-room';
 import { openAskAi } from '@/lib/open-ask-ai';
 import { useRoundButtonStore } from '@/store/roundButtonStore';
 import { colors, shadows } from '@/theme';
-
-/** Whether somebody types. `page`: another one is looked at anew, as the keyboard of a window can go without a word. */
-function useIsTyping(page: string): boolean {
-  const [isTyping, setTyping] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  useEffect(() => setTyping(Keyboard.isVisible()), [page]);
-  return isTyping;
-}
 
 /** The one round button of Ask AI, over the tabs and the lists (`askAiPlace` in lib/ask-ai). The page of a record has it in the bar on top. */
 export function AskAiButton() {

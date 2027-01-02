@@ -8,8 +8,8 @@ export function StaleNotice({ onRetry, message = 'Couldn’t refresh. Showing wh
     <View style={styles.row} accessibilityRole="alert" accessibilityLiveRegion="polite">
       <Ionicons name="cloud-offline-outline" size={18} color={colors.warning} />
       <Text style={styles.text}>{message}</Text>
-      <Pressable onPress={onRetry} hitSlop={8} style={styles.retry} accessibilityRole="button" accessibilityLabel="Try again">
-        <Text style={styles.retryText}>Retry</Text>
+      <Pressable onPress={onRetry} hitSlop={8} style={styles.retry} accessibilityRole="button">
+        <Text style={styles.retryText}>Try again</Text>
       </Pressable>
     </View>
   );

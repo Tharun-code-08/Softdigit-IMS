@@ -8,7 +8,7 @@ import { startPhoneSignIn, verifyPhoneSignIn } from '@/lib/session';
 import { codeIsSpent, codeProblem, phoneErrorMessage, resendWait } from '@/lib/auth/phone-sign-in-rules';
 import { extractApiError } from '@/lib/envelope';
 import { useSignInStore } from '@/store/signInStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /** Number sign-in, step 2 (mobile roadmap P3b): the 6-digit code from the text message. */
 export default function PhoneCodeScreen() {
@@ -88,7 +88,7 @@ export default function PhoneCodeScreen() {
   }
 
   return (
-    <Screen style={{ justifyContent: 'center' }}>
+    <Screen isBare style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
@@ -135,10 +135,10 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginBottom: spacing.xl },
   center: { textAlign: 'center' },
   gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
-  test: { marginTop: -spacing.sm, marginBottom: spacing.md, fontSize: 12 },
-  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
-  textButton: { marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  link: { textAlign: 'center', color: colors.primaryText, fontSize: 14, fontWeight: '600' },
+  test: { marginTop: -spacing.sm, marginBottom: spacing.md, fontSize: typography.size.xs },
+  error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm, textAlign: 'center' },
+  textButton: { marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
+  link: { textAlign: 'center', color: colors.primaryText, fontSize: typography.size.base, fontWeight: '600' },
   disabled: { color: colors.muted, fontWeight: '400' },
-  muted: { textAlign: 'center', color: colors.muted, fontSize: 14 },
+  muted: { textAlign: 'center', color: colors.muted, fontSize: typography.size.base },
 });

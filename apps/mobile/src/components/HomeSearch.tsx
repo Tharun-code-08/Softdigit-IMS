@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { IconButton } from '@/components/ui';
 import { useLinkFilter } from '@/hooks/use-apps';
 import type { PhoneAppId } from '@/lib/apps/manifest';
+import { HOME_WORDS } from '@/lib/home-words';
 import { PRODUCTS, searchPage } from '@/lib/search-kinds';
 import { colors, radius, spacing, typography } from '@/theme';
 
@@ -16,12 +17,12 @@ export function HomeSearch({ app }: { app: PhoneAppId }) {
         onPress={() => router.push(searchPage({ app }) as Href)}
         style={({ pressed }) => [styles.search, pressed && styles.pressed]}
         accessibilityRole="search"
-        accessibilityLabel="Search products, customers, suppliers and documents"
+        accessibilityLabel={HOME_WORDS.searchLabel}
       >
         <Ionicons name="search" size={18} color={colors.muted} />
-        <Text style={styles.text}>{app === 'accounting' ? 'Search bills, customers, suppliers…' : 'Search products, customers, orders…'}</Text>
+        <Text style={styles.text}>{app === 'accounting' ? HOME_WORDS.searchAccounting : HOME_WORDS.search}</Text>
       </Pressable>
-      {canScan ? <IconButton icon="barcode-outline" accessibilityLabel="Scan a barcode" onPress={() => router.push(searchPage({ app, scans: true }) as Href)} /> : null}
+      {canScan ? <IconButton icon="barcode-outline" accessibilityLabel={HOME_WORDS.scan} onPress={() => router.push(searchPage({ app, scans: true }) as Href)} /> : null}
     </View>
   );
 }
@@ -33,7 +34,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    minHeight: 44,
+    minHeight: 48,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.fieldBorder,

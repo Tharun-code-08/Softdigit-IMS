@@ -9,17 +9,11 @@ import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
 import { otherApps } from '@/lib/apps/resolve';
 import { waitingWords } from '@/lib/hr/approval-counts';
 import { countLabel } from '@/lib/notification-rules';
-import { colors, spacing, typography } from '@/theme';
+import { TOP_WORDS } from '@/lib/shell-words';
+import { colors, radius, spacing, typography } from '@/theme';
 
 /** The name is only 24 high. The title below it opens nothing, so a tap on its upper part counts for the name. */
 const BESIDE = { top: 8, bottom: 16, left: 8, right: 8 };
-
-const DESCRIPTIONS: Record<PhoneAppId, string> = {
-  inventory: 'Products, stock, buying and selling',
-  accounting: 'What customers owe, what you owe, cash and profit',
-  crm: 'Who to call, leads, deals and chats',
-  hr: 'What waits for an answer about your staff',
-};
 
 /**
  * The app name above a main screen's title (mobile 2.1, approved choice 2). Tapping it lists the
@@ -38,13 +32,13 @@ export function AppSwitcher({ current }: { current: PhoneAppId }) {
         hitSlop={BESIDE}
         style={styles.chip}
         accessibilityRole="button"
-        accessibilityLabel={`${phoneApp(current).title}. Switch app`}
+        accessibilityLabel={TOP_WORDS.switchFrom(phoneApp(current).title)}
         testID="app-switcher"
       >
         <Text style={styles.chipText}>{phoneApp(current).title}</Text>
         <Ionicons name="chevron-down" size={14} color={colors.primaryText} />
       </Pressable>
-      <MenuSheet visible={open} title="Switch app" onClose={() => setOpen(false)}>
+      <MenuSheet visible={open} title={TOP_WORDS.switchApp} onClose={() => setOpen(false)}>
         {usable.map((id) => {
           const Row = id === 'hr' ? HrRow : AppRow;
           return (
@@ -80,7 +74,7 @@ function AppRow({ id, selected, onPress, waiting = 0 }: RowProps & { waiting?: n
       <IconCircle name={app.icon} tone={selected ? 'primary' : 'default'} size={40} />
       <View style={styles.rowText}>
         <Text style={styles.rowTitle}>{app.title}</Text>
-        <Text style={styles.rowHint}>{DESCRIPTIONS[id]}</Text>
+        <Text style={styles.rowHint}>{TOP_WORDS.apps[id]}</Text>
       </View>
       {waiting > 0 ? <Badge label={countLabel(waiting)} tone="primary" /> : null}
       {selected ? <Ionicons name="checkmark" size={22} color={colors.primaryText} /> : null}
@@ -98,7 +92,7 @@ const styles = StyleSheet.create({
   // Over the title, or the title would take the tap.
   chip: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', marginBottom: 2, minHeight: 24, zIndex: 1 },
   chipText: { color: colors.primaryText, fontSize: typography.size.sm, fontWeight: '700' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: 12, minHeight: 56, marginBottom: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: radius.lg, minHeight: 56, marginBottom: spacing.sm },
   rowSelected: { backgroundColor: colors.primaryLight },
   rowText: { flex: 1 },
   rowTitle: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },

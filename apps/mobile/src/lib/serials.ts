@@ -16,14 +16,14 @@ const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
 export function addSerial(list: string[], value: string, max: number | null, inStock?: ReadonlySet<string>): { list: string[]; problem: string | null } {
   let serial = cleanSerial(value);
   if (!serial) return { list, problem: null };
-  if (list.some((s) => same(s, serial))) return { list, problem: `${serial} is already on this line.` };
+  if (list.some((s) => same(s, serial))) return { list, problem: `${serial} is already on this item.` };
   if (inStock && !inStock.has(serial)) {
     // Written as the stock has it. A list that may be cut short is left to the server.
     const held = [...inStock].find((s) => same(s, serial));
     if (held) serial = held;
     else if (inStock.size < STOCK_LIST_LIMIT) return { list, problem: `${serial} is not in stock here.` };
   }
-  if (max !== null && list.length >= max) return { list, problem: `This line needs ${max} serial${max === 1 ? '' : 's'}; remove one first.` };
+  if (max !== null && list.length >= max) return { list, problem: `This item needs ${max} serial${max === 1 ? '' : 's'}; remove one first.` };
   return { list: [...list, serial], problem: null };
 }
 

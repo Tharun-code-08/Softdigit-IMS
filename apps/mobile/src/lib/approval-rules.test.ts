@@ -88,8 +88,8 @@ describe('Approvals on the phone', () => {
   it('says how long a request has waited', () => {
     const now = Date.parse('2026-11-29T12:00:00Z');
     expect(pendingFor('2026-11-26T12:00:00Z', now)).toBe('3 days');
-    expect(pendingFor('2026-11-29T07:00:00Z', now)).toBe('5h');
-    expect(pendingFor('2026-11-29T11:50:00Z', now)).toBe('Just now');
+    expect(pendingFor('2026-11-29T07:00:00Z', now)).toBe('5 hours');
+    expect(pendingFor('2026-11-29T11:50:00Z', now)).toBe('less than an hour');
   });
 
   it('says how one stands, that it is about money, and that it is late while it waits', () => {

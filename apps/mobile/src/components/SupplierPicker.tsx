@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { PartyAdds } from '@/components/PartyAdds';
+import { ProblemText } from '@/components/ProblemText';
 import { EmptyState, Input, Muted } from '@/components/ui';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useServerCan } from '@/hooks/use-server-can';
@@ -48,7 +49,7 @@ export function SupplierPicker({ onPick, excludeOneTime = false, adds, offline =
           <Input placeholder={findsNumbers ? 'Search suppliers by name, code or phone' : 'Search suppliers by name or code'} accessibilityLabel="Search suppliers" value={search} onChangeText={setSearch} autoCorrect={false} />
           {kept ? <Muted>{`No signal. Suppliers as of ${asOf(kept.readAt)}.`}</Muted> : null}
           {query.isError && !kept ? (
-            <Muted style={styles.error}>Could not load suppliers.</Muted>
+            <ProblemText>Could not load suppliers.</ProblemText>
           ) : items.length === 0 ? (
             <EmptyState message={query.isFetching && !kept ? 'Searching…' : term ? 'No suppliers match.' : 'No suppliers yet.'} />
           ) : (
@@ -68,5 +69,4 @@ export function SupplierPicker({ onPick, excludeOneTime = false, adds, offline =
 const styles = StyleSheet.create({
   row: { minHeight: 48, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.borderLight, justifyContent: 'center' },
   name: { fontSize: typography.size.base, color: colors.text, fontWeight: typography.weight.semibold as '600' },
-  error: { color: colors.danger },
 });

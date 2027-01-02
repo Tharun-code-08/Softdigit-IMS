@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { Redirect, router, type Href } from 'expo-router';
 import { useAuthStore } from '@/store/authStore';
 import { refreshSessionOnce } from '@/api/client';
@@ -43,8 +43,8 @@ export default function FinishSetupScreen() {
   };
 
   return (
-    <Screen>
-      <View style={styles.body}>
+    <Screen isBare>
+      <ScrollView contentContainerStyle={styles.body}>
         <IconCircle name="construct-outline" tone="default" size={64} />
         <Title style={styles.center}>{copy.title}</Title>
         <Muted style={styles.center}>{copy.message}</Muted>
@@ -54,15 +54,15 @@ export default function FinishSetupScreen() {
         </Card>
         {user.onboardingStage === 'PLAN' ? <Muted style={styles.center}>{PLANS_ON_WEBSITE}</Muted> : null}
         <Button label="I’ve finished" variant="secondary" loading={checking} onPress={() => void checkAgain()} />
-        {note ? <Muted style={styles.center}>{note}</Muted> : null}
+        {note ? <View accessibilityRole="alert" accessibilityLiveRegion="polite"><Muted style={styles.center}>{note}</Muted></View> : null}
         <Button label="Sign out" variant="ghost" onPress={() => void logoutSession().then(() => router.replace('/(auth)/sign-in' as Href))} />
-      </View>
+      </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { flex: 1, justifyContent: 'center', gap: spacing.md, padding: spacing.lg },
+  body: { flexGrow: 1, justifyContent: 'center', gap: spacing.md, padding: spacing.lg },
   center: { textAlign: 'center' },
   card: { gap: spacing.xs },
 });

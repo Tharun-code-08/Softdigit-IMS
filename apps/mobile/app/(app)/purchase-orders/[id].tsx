@@ -21,7 +21,7 @@ import { paperOf } from '@/lib/kit/hand-over';
 import { rereadRecord } from '@/lib/kit/reread';
 import { hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
-import { cameByProduct, lineAmounts, savedOrderTotals } from '@/lib/po-form';
+import { cameByProduct, deliveryTermsText, lineAmounts, savedOrderTotals } from '@/lib/po-form';
 import { emailedWords, takeSending } from '@/lib/purchase-order-actions';
 import { poKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/store/authStore';
@@ -100,7 +100,7 @@ export default function PurchaseOrderScreen() {
           warning={isCommitted(order) ? 'The supplier is not told: tell them yourself.' : undefined}
           reason={{ hint: 'It is kept with the order.' }}
           isDanger
-          confirmLabel="Cancel PO"
+          confirmLabel="Cancel purchase order"
           step={step}
           onConfirm={(reason) => take(order, { id: 'cancel', rules: { ...cancelling, isFresh: isCommitted(order) }, send: (headers) => cancelPurchaseOrder(order.id, reason, headers) })}
           onClose={() => setCancelling(null)}
@@ -117,14 +117,14 @@ function Details({ po }: { po: PurchaseOrder }) {
   const { humanRemarks, document } = parsePoRemarks(po.remarks);
   const facts: [string, string | null | undefined][] = [
     ['One-time supplier', po.oneTimeSupplierName ? [po.oneTimeSupplierPhone, po.oneTimeSupplierEmail].filter(Boolean).join(' · ') : null],
-    ['Delivery Plant', po.shop?.shopName],
+    ['Shop', po.shop?.shopName],
     ['Delivery address', document.shipToAddress],
-    ['PO Date', formatDate(po.poDate)],
-    ['Payment Terms', document.paymentTerms],
-    ['Requested By', document.requisitioner],
+    ['Order date', formatDate(po.poDate)],
+    ['Payment terms', document.paymentTerms],
+    ['Requested by', document.requisitioner],
     ['Department', document.department],
     ['Ship via', document.shipVia],
-    ['F.O.B.', document.fob],
+    ['Delivery terms', deliveryTermsText(document.fob)],
     ['Shipping terms', document.shippingTerms],
     ['Remarks', humanRemarks],
   ];
@@ -138,7 +138,7 @@ function Lines({ po }: { po: PurchaseOrder }) {
   const money = (value: number) => formatMoney(value, po.currency);
   return (
     <>
-      <Section title={`Line Items (${lines.length})`}>
+      <Section title={`Items (${lines.length})`}>
         {lines.map((line, index) => {
           const item = po.items[index];
           const code = isServiceLine(item) ? 'Service' : item.product?.productCode;
@@ -146,16 +146,16 @@ function Lines({ po }: { po: PurchaseOrder }) {
             <Item key={line.key} first={index === 0}>
               <Words tone="strong">{line.lineDescription || line.label}</Words>
               <Words tone="muted">{[code, `${line.orderQty}${line.uom ? ` ${line.uom}` : ''} × ${money(Number(line.rate))}`, `GST ${line.taxPercent || 0}%`].filter(Boolean).join(' · ')}</Words>
-              <DetailField label="Line Total" value={money(lineAmounts(line, pricesIncludeTax).lineTotal)} />
+              <DetailField label="Item total" value={money(lineAmounts(line, pricesIncludeTax).lineTotal)} />
             </Item>
           );
         })}
       </Section>
       <Section>
-        <DetailField label="Subtotal (Excl. GST)" value={money(subtotal)} />
-        <DetailField label="GST / Tax" value={money(taxTotal)} />
+        <DetailField label="Before GST" value={money(subtotal)} />
+        <DetailField label="GST" value={money(taxTotal)} />
         {shippingAmount > 0 ? <DetailField label="Shipping" value={money(shippingAmount)} /> : null}
-        <DetailField label="Gross Amount" value={money(grossTotal)} />
+        <DetailField label="Total" value={money(grossTotal)} />
       </Section>
     </>
   );
@@ -166,10 +166,10 @@ function Received({ po: { receiptProgress = [], items } }: { po: PurchaseOrder }
   if (receiptProgress.length === 0) return null;
   const nameOf = (productId: string, code?: string) => {
     const item = items.find((one) => one.productId === productId);
-    return item && isServiceLine(item) ? 'Service lines' : (item?.product?.description ?? code ?? 'Item');
+    return item && isServiceLine(item) ? 'Services' : (item?.product?.description ?? code ?? 'Item');
   };
   return (
-    <Section title="Receipt Progress">
+    <Section title="What has come">
       {cameByProduct(receiptProgress).map(({ productId, productCode, ordered, received, toCome }, index) => (
         <Item key={productId} first={index === 0}>
           <Words tone="strong">{nameOf(productId, productCode)}</Words>

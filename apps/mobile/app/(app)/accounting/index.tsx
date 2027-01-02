@@ -19,8 +19,9 @@ import { useActionContext } from '@/hooks/use-actions';
 import { useFinanceOverview } from '@/hooks/use-finance-overview';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useListShop } from '@/hooks/use-shop-scope';
-import { countText, isEmpty, isNegative, lateText, overdueRoute, showBooksSetupNote, tileRoute, type Books, type OverdueItem, type Side } from '@/lib/accounting-home';
+import { isEmpty, isNegative, lateText, overdueRoute, showBooksSetupNote, tileRoute, type Books, type OverdueItem, type Side } from '@/lib/accounting-home';
 import { formatDate, formatMoney } from '@/lib/format';
+import { MONEY_WORDS } from '@/lib/home-words';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
@@ -46,7 +47,7 @@ export default function AccountingHome() {
 
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Accounting" subtitle={o?.asOf ? `As of ${formatDate(o.asOf)}` : undefined} app="accounting" hasSearch />
+      <AppBar title={MONEY_WORDS.title} subtitle={o?.asOf ? MONEY_WORDS.asOf(formatDate(o.asOf)) : undefined} app="accounting" hasSearch />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.refetch(); }} />}>
         <HomeSearch app="accounting" />
         <JobButtons jobs={jobs} />
@@ -56,40 +57,40 @@ export default function AccountingHome() {
         {query.isPending ? (
           <DetailSkeleton />
         ) : !o ? (
-          <ErrorState message="Could not load the accounting summary." onRetry={() => query.refetch()} />
+          <ErrorState message={MONEY_WORDS.failed} onRetry={() => query.refetch()} />
         ) : isEmpty(o) && !setupNote(null) ? (
-          <EmptyState icon="calculator-outline" message="Nothing to show here for your role yet." />
+          <EmptyState icon="calculator-outline" message={MONEY_WORDS.nothing} />
         ) : (
           <>
             {query.isError ? <StaleNotice onRetry={() => void query.refetch()} /> : null}
-            {listed ? <Muted>{`These amounts are of all your shops together. The lists show ${listed} only.`}</Muted> : null}
-            {o.receivables ? <SideCard title="To receive" icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel="Collected this month" route={tileRoute('receive')} opens="customer bills" /> : null}
-            {o.payables ? <SideCard title="To pay" icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel="Paid this month" route={tileRoute('pay')} opens="supplier bills" /> : null}
+            {listed ? <Muted>{MONEY_WORDS.allShops(listed)}</Muted> : null}
+            {o.receivables ? <SideCard title={MONEY_WORDS.receive} icon="arrow-down-circle-outline" side={o.receivables} money={money} settledLabel={MONEY_WORDS.received} route={tileRoute('receive')} opens={MONEY_WORDS.receiveOpens} /> : null}
+            {o.payables ? <SideCard title={MONEY_WORDS.pay} icon="arrow-up-circle-outline" side={o.payables} money={money} settledLabel={MONEY_WORDS.paid} route={tileRoute('pay')} opens={MONEY_WORDS.payOpens} /> : null}
 
             {o.books ? <CashCard amount={money(o.books.cashAndBank)} isBelow={isNegative(o.books.cashAndBank)} isOpen={seesAccounts} /> : null}
             {o.stockValue !== null ? (
               <Card style={styles.card}>
-                <Muted style={styles.cardTitle}>Stock value</Muted>
+                <Muted style={styles.cardTitle}>{MONEY_WORDS.stock}</Muted>
                 <Text style={[styles.big, isNegative(o.stockValue) && styles.negative]}>{money(o.stockValue)}</Text>
-                <Muted style={styles.small}>What the goods in your shops cost you</Muted>
+                <Muted style={styles.small}>{MONEY_WORDS.stockAbout}</Muted>
               </Card>
             ) : null}
             {o.books ? (
               <Card style={styles.card}>
-                <Muted style={styles.cardTitle}>This month</Muted>
-                <Row label="Sales" value={money(o.books.incomeMonthToDate)} />
-                <Row label="Expenses" value={money(o.books.expenseMonthToDate)} />
-                <Row label={isNegative(o.books.profitMonthToDate) ? 'Loss' : 'Profit'} value={money(o.books.profitMonthToDate)} strong negative={isNegative(o.books.profitMonthToDate)} />
+                <Muted style={styles.cardTitle}>{MONEY_WORDS.month}</Muted>
+                <Row label={MONEY_WORDS.sales} value={money(o.books.incomeMonthToDate)} />
+                <Row label={MONEY_WORDS.expenses} value={money(o.books.expenseMonthToDate)} />
+                <Row label={isNegative(o.books.profitMonthToDate) ? MONEY_WORDS.loss : MONEY_WORDS.profit} value={money(o.books.profitMonthToDate)} strong negative={isNegative(o.books.profitMonthToDate)} />
               </Card>
             ) : setupNote(o.books) ? (
               <Card style={styles.note}>
                 <Ionicons name="information-circle-outline" size={22} color={colors.info} />
-                <Text style={styles.noteText}>Set up your books on the website to see cash, bank and profit here.</Text>
+                <Text style={styles.noteText}>{MONEY_WORDS.setUp}</Text>
               </Card>
             ) : null}
 
-            <OverdueList title="Most overdue customers" items={o.receivables?.mostOverdue ?? []} money={money} side="receive" />
-            <OverdueList title="Most overdue suppliers" items={o.payables?.mostOverdue ?? []} money={money} side="pay" />
+            <OverdueList title={MONEY_WORDS.lateCustomers} items={o.receivables?.mostOverdue ?? []} money={money} side="receive" />
+            <OverdueList title={MONEY_WORDS.lateSuppliers} items={o.payables?.mostOverdue ?? []} money={money} side="pay" />
           </>
         )}
       </ScrollView>
@@ -98,6 +99,8 @@ export default function AccountingHome() {
 }
 
 function SideCard({ title, icon, side, money, settledLabel, route, opens }: { title: string; icon: keyof typeof Ionicons.glyphMap; side: Side; money: (v: string | null) => string; settledLabel: string; route: string | null; /** The list behind it, as its page is called. */ opens: string }) {
+  const overdue = MONEY_WORDS.overdue(side.overdueCount);
+  const dueSoon = MONEY_WORDS.dueSoon(side.dueIn7DaysCount);
   const body = (
     <Card style={styles.card}>
       <View style={styles.cardHead}>
@@ -106,14 +109,14 @@ function SideCard({ title, icon, side, money, settledLabel, route, opens }: { ti
         {route ? <Ionicons name="chevron-forward" size={18} color={colors.muted} /> : null}
       </View>
       <Text style={styles.big}>{money(side.open)}</Text>
-      <Muted style={styles.small}>{countText(side.openCount, 'open bill')}</Muted>
-      <Row label={`Overdue · ${countText(side.overdueCount, 'bill')}`} value={money(side.overdue)} negative={side.overdueCount > 0} />
-      <Row label={`Due in 7 days · ${countText(side.dueIn7DaysCount, 'bill')}`} value={money(side.dueIn7Days)} />
-      {side.settledThisMonth !== null ? <Row label={settledLabel} value={money(side.settledThisMonth)} /> : null}
+      <Muted style={styles.small}>{MONEY_WORDS.open(side.openCount)}</Muted>
+      <Row label={overdue} value={money(side.overdue)} negative={side.overdueCount > 0} isSaid={route !== null} />
+      <Row label={dueSoon} value={money(side.dueIn7Days)} isSaid={route !== null} />
+      {side.settledThisMonth !== null ? <Row label={settledLabel} value={money(side.settledThisMonth)} isSaid={route !== null} /> : null}
     </Card>
   );
   return route ? (
-    <Pressable onPress={() => router.push(route as Href)} accessibilityRole="button" accessibilityLabel={`${title}: ${money(side.open)}. Open ${opens}`}>
+    <Pressable onPress={() => router.push(route as Href)} accessibilityRole="button" accessibilityLabel={MONEY_WORDS.spoken([`${title}: ${money(side.open)}`, MONEY_WORDS.open(side.openCount), `${overdue}: ${money(side.overdue)}`, `${dueSoon}: ${money(side.dueIn7Days)}`, ...(side.settledThisMonth === null ? [] : [`${settledLabel}: ${money(side.settledThisMonth)}`])], opens)}>
       {body}
     </Pressable>
   ) : (
@@ -126,7 +129,7 @@ function CashCard({ amount, isBelow, isOpen }: { amount: string; isBelow: boolea
   const body = (
     <Card style={styles.card}>
       <View style={styles.cardLine}>
-        <Muted style={[styles.cardTitle, styles.flex]}>Cash and bank</Muted>
+        <Muted style={[styles.cardTitle, styles.flex]}>{MONEY_WORDS.cash}</Muted>
         {isOpen ? <Ionicons name="chevron-forward" size={18} color={colors.muted} /> : null}
       </View>
       <Text style={[styles.big, isBelow && styles.negative]}>{amount}</Text>
@@ -134,7 +137,7 @@ function CashCard({ amount, isBelow, isOpen }: { amount: string; isBelow: boolea
   );
   if (!isOpen) return body;
   return (
-    <Pressable onPress={() => router.push('/cash-bank' as Href)} accessibilityRole="button" accessibilityLabel={`Cash and bank: ${amount}. Open the accounts`}>
+    <Pressable onPress={() => router.push('/cash-bank' as Href)} accessibilityRole="button" accessibilityLabel={MONEY_WORDS.spoken([`${MONEY_WORDS.cash}: ${amount}`], MONEY_WORDS.cashOpens)}>
       {body}
     </Pressable>
   );
@@ -160,9 +163,10 @@ function OverdueList({ title, items, money, side }: { title: string; items: Over
   );
 }
 
-function Row({ label, value, strong, negative }: { label: string; value: string; strong?: boolean; negative?: boolean }) {
+/** `isSaid`: the card around it says the row already. */
+function Row({ label, value, strong, negative, isSaid = false }: { label: string; value: string; strong?: boolean; negative?: boolean; isSaid?: boolean }) {
   return (
-    <View style={styles.row}>
+    <View style={styles.row} accessible={!isSaid}>
       <Muted style={styles.rowLabel}>{label}</Muted>
       <Text style={[styles.rowValue, strong && styles.strong, negative && styles.negative]}>{value}</Text>
     </View>
@@ -179,7 +183,7 @@ const styles = StyleSheet.create({
   cardTitle: { fontSize: typography.size.sm, fontWeight: '600' },
   big: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   small: { fontSize: typography.size.xs, marginBottom: spacing.xs },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minHeight: 24, alignItems: 'center' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.md, minHeight: 24, alignItems: 'center' },
   rowLabel: { fontSize: typography.size.sm, flexShrink: 1 },
   rowValue: { fontSize: typography.size.base, color: colors.text },
   strong: { fontWeight: '700' },

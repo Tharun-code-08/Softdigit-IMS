@@ -17,7 +17,7 @@ import { useStorageLocations, type StorageLocation } from '@/hooks/use-storage-l
 import { useWarehouseInventory, type WarehouseStockRow } from '@/hooks/use-warehouse';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { hasAnyPermission, hasPermission } from '@/lib/permissions';
-import { atLevel, foundIn, isLow, shopStatus, stockText } from '@/lib/warehouses';
+import { atLevel, foundIn, levelOf, shopStatus, stockText } from '@/lib/warehouses';
 import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
@@ -78,7 +78,7 @@ function Stock({ shopId, shopName }: { shopId: string; shopName: string }) {
       onShowAll={showAll}
       empty={{ icon: 'cube-outline', message: 'No products are kept in this shop.' }}
       renderItem={(row) => (
-        <OpenCard title={row.description || row.productCode} about={row.productCode} statuses={[{ label: [row.currentStock, row.uom].filter((part) => part !== '').join(' '), tone: isLow(row) ? 'warning' : 'success' }]} hint="Opens the product" onPress={() => openProduct(row.productId)} />
+        <OpenCard title={row.description || row.productCode} about={row.productCode} statuses={[{ label: [row.currentStock, row.uom].filter((part) => part !== '').join(' '), tone: 'default' }, ...levelOf(row)]} hint="Opens the product" onPress={() => openProduct(row.productId)} />
       )}
     >
       <ProductSearch search={asked.search} placeholder="Search by name or code" shopId={shopId} newIn={shopId} onSearch={(search) => change({ search })} onFound={found} />

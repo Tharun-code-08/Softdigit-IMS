@@ -71,7 +71,7 @@ export function useProductPhoto(productId: string) {
       await refreshProducts();
       showToast('Photo removed');
     } catch (error) {
-      setProblem(describeError(error, 'The image could not be removed').message);
+      setProblem(describeError(error, 'Could not remove the photo. Try again.').message);
     } finally {
       setRemoving(false);
     }

@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { EntryLines } from '@/components/EntryLines';
 import { Badge, Muted, Screen } from '@/components/ui';
 import { useEntry } from '@/hooks/use-entries';
+import { usePageEnd } from '@/hooks/use-page-end';
 import type { EntryKind } from '@/lib/entry-view';
 import { colors, spacing, typography } from '@/theme';
 
@@ -10,11 +11,12 @@ const READ_ONLY_NOTE = 'Entries are written and changed on the website.';
 
 /** One journal or payment entry, read only. */
 export function EntryScreen({ kind }: { kind: EntryKind }) {
+  const end = usePageEnd();
   const { id } = useLocalSearchParams<{ id: string }>();
   const entry = useEntry(kind, id);
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: end }]}>
         {entry.view ? (
           <>
             <View style={styles.badges}>

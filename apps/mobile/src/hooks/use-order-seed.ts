@@ -89,7 +89,7 @@ export async function askOrderedMeanwhile({ message, fields }: Refusal, doing: s
   const lines = linesMeanwhile(fields);
   const choice = await chooseAction({
     title: 'Ordered already?',
-    message: [message, lines.size === 1 ? `${[...lines.values()][0]}.` : 'What there is of each by now stands at its line.'].join(' '),
+    message: [message, lines.size === 1 ? `${[...lines.values()][0]}.` : 'What there is of each by now stands at its item.'].join(' '),
     icon: 'people-outline',
     choices: [
       { value: 'leave-out', label: lines.size === 1 ? 'Leave it out' : `Leave out these ${lines.size}` },

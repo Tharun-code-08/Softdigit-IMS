@@ -39,7 +39,7 @@ const DRAFT_NAMES: Record<string, string> = {
   'purchase.post_gr': 'Add received goods to stock',
   'sales.create_so': 'Sales order',
   'sales.confirm_so': 'Confirm a sales order',
-  'sales.create_invoice': 'Invoice',
+  'sales.create_invoice': 'Customer bill',
   'inventory.create_stock_transfer': 'Stock transfer',
   'inventory.post_stock_transfer': 'Post a stock transfer',
   'inventory.write_off': 'Write-off',
@@ -81,7 +81,7 @@ const RECORD_NAMES: Record<string, string> = {
   'goods-receipt': 'Goods receipt',
   'sales-order': 'Sales order',
   'sales-quotation': 'Quotation',
-  invoice: 'Invoice',
+  invoice: 'Bill',
   'supplier-bill': 'Supplier bill',
   'stock-transfer': 'Stock transfer',
   'stock-count': 'Stock count',
@@ -122,7 +122,7 @@ export function recordPdf(record: TaskRecord): { url: string; filename: string }
 
 const NEXT_STEPS: Record<string, string> = {
   CONFIRM_ORDER: 'Open to confirm it',
-  INVOICE_ORDER: 'Open to invoice it',
+  INVOICE_ORDER: 'Open to bill it',
   POST_TO_STOCK: 'Open to add to stock',
   POST_TRANSFER: 'Open to post it',
 };

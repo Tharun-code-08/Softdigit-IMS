@@ -40,14 +40,14 @@ export function refusedWords(row: Pick<OfflineOperation, 'path' | 'documentNumbe
 
 type Shop = { id: string; shopName: string };
 /**
- * Who it is from or what it is for, its lines, its day, and its shop: that of the document, which can be another one than the one the
+ * Who it is from or what it is for, its items, its day, and its shop: that of the document, which can be another one than the one the
  * person works in by now. Somebody with one shop is not told its name, unless the row is of another one.
  */
 export function queuedAbout(row: Pick<OfflineOperation, 'about' | 'payload' | 'savedAt' | 'shopId'>, own: readonly Shop[], listed: readonly Shop[] = []): string {
   const { name, lines } = aboutOf(row);
   const isOnlyShop = own.length === 1 && own[0].id === row.shopId;
   const shop = [...own, ...listed].find(({ id }) => id === row.shopId)?.shopName;
-  return [name, `${lines} line${lines === 1 ? '' : 's'}`, row.savedAt ? formatDate(row.savedAt) : null, isOnlyShop ? null : shop].filter(Boolean).join(' · ');
+  return [name, `${lines} item${lines === 1 ? '' : 's'}`, row.savedAt ? formatDate(row.savedAt) : null, isOnlyShop ? null : shop].filter(Boolean).join(' · ');
 }
 
 /** What is wrong with it: why it was refused or not posted, and the fields that the server named. */

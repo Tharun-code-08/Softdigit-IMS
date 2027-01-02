@@ -81,7 +81,7 @@ warehouseQueue.onChange(() => void queryClient.invalidateQueries({ queryKey: wai
 function signedIn() {
   const user = useAuthStore.getState().user;
   // Nothing leaves the phone without a person, so a row that was next is not marked as one that may have arrived.
-  if (!user) throw new NotSentError('Sign in to reconcile warehouse operations');
+  if (!user) throw new NotSentError('Sign in first.');
   return { user, userId: user.id, companyId: user.companyId ?? 'none' };
 }
 
@@ -299,9 +299,9 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
   const { user, companyId } = signedIn();
   const owner = queueOwner();
   const rules = rulesToSaveUnder(keptSettings(user));
-  if (!rules) throw new Error('Connect once to load your warehouse configuration');
+  if (!rules) throw new Error('Connect once, so that this phone knows the settings of your company.');
   const { config } = rules;
-  if (!config.modules[path.slice(1)]?.usable) throw new Error('Module unavailable');
+  if (!config.modules[path.slice(1)]?.usable) throw new Error('This is not turned on for you.');
   const operationId = id ?? newSaveKey();
   const mine = actionable();
   const queued = await warehouseQueue.put(

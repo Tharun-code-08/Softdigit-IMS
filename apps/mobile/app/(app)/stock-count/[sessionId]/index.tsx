@@ -13,6 +13,7 @@ import { Section, Statuses, Words } from '@/components/kit/Parts';
 import { RecordTop } from '@/components/kit/RecordTop';
 import { ListSkeleton } from '@/components/ListSkeleton';
 import { PermissionGate } from '@/components/PermissionGate';
+import { ProblemText } from '@/components/ProblemText';
 import { ScannedLine } from '@/components/ScannedLine';
 import { SearchBar } from '@/components/SearchBar';
 import { showToast } from '@/components/Toast';
@@ -299,7 +300,7 @@ function CountPage({ id }: { id: string }) {
     const stays = idsIn(typedNow.current);
     if (stays.length > 0) {
       const chosen = await chooseAction({
-        title: stays.length === 1 ? '1 line is typed and does not count yet' : `${stays.length} lines are typed and do not count yet`,
+        title: stays.length === 1 ? '1 item is typed and does not count yet' : `${stays.length} items are typed and do not count yet`,
         message: 'They were typed before, or are no number.',
         icon: 'clipboard-outline',
         choices: [{ value: 'count', label: 'Count them and go on' }, { value: 'go', label: 'Go on without' }, { value: 'stay', label: 'Stay here' }],
@@ -351,7 +352,7 @@ function CountPage({ id }: { id: string }) {
         <Screen>
           <ScrollView contentContainerStyle={styles.notice}>
             <CountNotes entry={entry} />
-            <Words>{!isOpen ? 'This count has been submitted, so it can no longer be changed here.' : isApprover ? 'You approve this count, so you cannot count it.' : isReadOnly ? 'Your plan has ended, so counting is off.' : 'Counting needs stock permissions.'}</Words>
+            <Words>{!isOpen ? 'This count has been submitted, so it can no longer be changed here.' : isApprover ? 'You approve this count, so you cannot count it.' : isReadOnly ? 'Your plan has ended, so counting is off.' : 'Your role can’t count stock.'}</Words>
             <Button label="Open review" onPress={() => router.replace(`/stock-count/${id}/review` as Href)} />
           </ScrollView>
         </Screen>
@@ -362,7 +363,7 @@ function CountPage({ id }: { id: string }) {
   const waiting = (entry?.numbers ?? []).filter(({ state }) => state === 'waiting').length;
   const signal = isOnline ? '' : 'No signal. ';
   const chips: { value: Part; label: string }[] = [
-    { value: 'all', label: 'All lines' },
+    { value: 'all', label: 'All items' },
     { value: 'left', label: 'Not counted' },
     ...(lacking.length > 0 || part.value === 'serials' ? [{ value: 'serials' as const, label: `Serials needed ${lacking.length}` }] : []),
   ];
@@ -391,14 +392,14 @@ function CountPage({ id }: { id: string }) {
           empty={{ icon: 'clipboard-outline', title: 'Nothing to count', message: 'This count has no products.' }}
           isFiltered={search !== ''}
           onShowAll={() => setSearch('')}
-          shown={isShownWhole && order.length === open.length ? 'Nothing is left here. All lines are shown.' : undefined}
+          shown={isShownWhole && order.length === open.length ? 'Nothing is left here. All items are shown.' : undefined}
           header={count ? <CountHead count={count} isRecount={isRecount} entry={entry} savedAt={savedAt} isTooLarge={isTooLarge} broughtBack={drafts.restored && drafts.savedAt !== null && left.length > 0 ? { savedAt: drafts.savedAt, discard } : null} /> : undefined}
           renderItem={renderItem}
         >
           <View style={styles.tools}>
             <SearchBar initial={search} placeholder="Find a product in this count…" onSearch={(text) => setSearch(text.trim())} style={styles.search} />
             {isBusy ? null : scan.button}
-            {scan.problem ? <Words>{scan.problem}</Words> : null}
+            {scan.problem ? <ProblemText>{scan.problem}</ProblemText> : null}
           </View>
           <FilterChips options={chips} value={part.value} onChange={(value) => setPart(({ turn }) => ({ value: value as Part, turn: turn + 1 }))} />
         </ListPage>

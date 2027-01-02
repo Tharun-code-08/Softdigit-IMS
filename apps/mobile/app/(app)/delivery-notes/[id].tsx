@@ -20,7 +20,7 @@ import { DELIVERY_NOTE_ACTIONS, type DeliveryNoteAction } from '@/lib/kit/action
 import { documentStatus } from '@/lib/kit/document-status';
 import { rereadRecord } from '@/lib/kit/reread';
 
-const BILL_TEXT = 'Its lines are billed as they were delivered, at the prices and the GST of the order.';
+const BILL_TEXT = 'Its items are billed as they were delivered, at the prices and the GST of the order.';
 /** Its goods are still to be picked. */
 const isToPick = (note: DeliveryNote | undefined) => note !== undefined && appliesTo(DELIVERY_NOTE_ACTIONS, 'post', note);
 const inUnits = (quantity: string | number, uom: string) => `${Number(quantity)} ${uom}`;
@@ -43,7 +43,7 @@ export default function DeliveryNoteScreen() {
     if (action === 'make-eway-bill') return router.push(`/eway-bills/new?deliveryNoteId=${one.id}` as Href);
     if (action === 'invoice') {
       step.clear();
-      return void invoice.begin({ shopId: one.shopId, customerId: one.customerId, deliveryNoteId: one.id }, { title: `Invoice ${one.dnNumber}?`, message: BILL_TEXT });
+      return void invoice.begin({ shopId: one.shopId, customerId: one.customerId, deliveryNoteId: one.id }, { title: `Make the bill for ${one.dnNumber}?`, message: BILL_TEXT });
     }
     if (!rules) return;
     if (action === 'post') return void step.take(one, { id: action, rules, send: (headers) => shipDeliveryNote(one.id, headers) });
@@ -62,7 +62,7 @@ export default function DeliveryNoteScreen() {
         onAction={onAction}
         step={step}
         busyAction={invoice.save.busy ? 'invoice' : null}
-        notes={invoice.save.unknown ? <UnknownSavePanel save={invoice.save} what="invoice" /> : invoice.save.refusal ? <RefusalText refusal={invoice.save.refusal} /> : null}
+        notes={invoice.save.unknown ? <UnknownSavePanel save={invoice.save} what="bill" /> : invoice.save.refusal ? <RefusalText refusal={invoice.save.refusal} /> : null}
         onPull={isToPick(note) ? pick.refetch : undefined}
       >
         {(one) => {
@@ -76,7 +76,7 @@ export default function DeliveryNoteScreen() {
                 {one.notes ? <DetailField label="Notes" value={one.notes} /> : null}
               </Section>
 
-              <Section title={`Lines (${items.length})`}>
+              <Section title={`Items (${items.length})`}>
                 {items.map(({ id: itemId, product, quantity, uom, serialNumbers = [] }, index) => (
                   <Item key={itemId} first={index === 0}>
                     <Words tone="strong">{product.description}</Words>
@@ -88,7 +88,7 @@ export default function DeliveryNoteScreen() {
 
               {places.length > 0 ? <SectionHeader title="Where to pick" icon="location-outline" /> : null}
               {places.map(({ location, lines }) => (
-                <Section key={location?.id ?? 'none'} title={location ? `${location.code} · ${location.name}` : 'No storage location set'}>
+                <Section key={location?.id ?? 'none'} title={location ? `${location.code} · ${location.name}` : 'No storage area set'}>
                   {lines.map((line) => <DetailField key={line.productId} label={`${line.productCode} ${line.description}`} value={inUnits(line.quantity, line.uom)} />)}
                 </Section>
               ))}
@@ -96,9 +96,9 @@ export default function DeliveryNoteScreen() {
               {salesOrder && now.sees('sales-orders') ? (
                 <OpenCard title={salesOrder.soNumber} about="The order it delivers" statuses={[documentStatus('sales-order', salesOrder.status)]} hint="Opens the order" onPress={() => router.push(`/sales-orders/${salesOrder.id}` as Href)} />
               ) : null}
-              {invoices.length > 0 ? <SectionHeader title="Invoices" count={invoices.length} icon="receipt-outline" /> : null}
+              {invoices.length > 0 ? <SectionHeader title="Bills" count={invoices.length} icon="receipt-outline" /> : null}
               {invoices.map(({ id: invoiceId, invoiceNumber, status }) => (
-                <OpenCard key={invoiceId} title={invoiceNumber} statuses={[documentStatus('invoice', status)]} hint="Opens the invoice" onPress={() => router.push(`/invoices/${invoiceId}` as Href)} />
+                <OpenCard key={invoiceId} title={invoiceNumber} statuses={[documentStatus('invoice', status)]} hint="Opens the bill" onPress={() => router.push(`/invoices/${invoiceId}` as Href)} />
               ))}
               {ewayBills.length > 0 && now.sees('eway-bills') ? <SectionHeader title="E-way bills" count={ewayBills.length} icon="car-outline" /> : null}
               {now.sees('eway-bills') ? ewayBills.map(({ id: ewayId, ewayBillNumber, status }) => (
@@ -115,7 +115,7 @@ export default function DeliveryNoteScreen() {
         }}
       </RecordPage>
       {invoice.isAsking && note ? (
-        <InvoiceFieldsSheet title={`Invoice ${note.dnNumber}?`} text={BILL_TEXT} from={{ shopId: note.shopId, customerId: note.customerId, deliveryNoteId: note.id }} invoice={invoice} />
+        <InvoiceFieldsSheet title={`Make the bill for ${note.dnNumber}?`} text={BILL_TEXT} from={{ shopId: note.shopId, customerId: note.customerId, deliveryNoteId: note.id }} invoice={invoice} />
       ) : null}
     </PermissionGate>
   );

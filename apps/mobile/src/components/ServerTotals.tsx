@@ -31,14 +31,17 @@ export function ServerTotalsCard({
 }) {
   const money = (v: string | number | null | undefined) => formatMoney(n(v), currency);
   const igst = n(totals.totalIgst) > 0;
+  const note = [
+    pricesIncludeTax === undefined ? null : pricesIncludeTax ? 'Prices include GST.' : 'GST is added to the prices.',
+    placeOfSupply ? `Place of supply: state ${placeOfSupply}.` : null,
+    stale ? 'Updating…' : null,
+  ].filter(Boolean).join(' ');
   return (
     <Card style={stale ? styles.stale : undefined}>
       {lines.map((line) => (
-        <View key={line.lineNo} style={styles.line} accessible accessibilityLabel={`${line.description ?? `Line ${line.lineNo}`}: ${money(line.lineValue)}`}>
+        <View key={line.lineNo} style={styles.line} accessible accessibilityLabel={`${line.description ?? `Item ${line.lineNo}`}: ${money(line.lineValue)}`}>
           <View style={styles.lineText}>
-            <Text style={styles.description} numberOfLines={2}>
-              {line.description ?? `Line ${line.lineNo}`}
-            </Text>
+            <Text style={styles.description}>{line.description ?? `Item ${line.lineNo}`}</Text>
             <Muted>
               {`${n(line.quantity)} ${line.uom ?? ''} × ${money(line.unitPrice ?? line.unitCost)}${n(line.discountAmount) > 0 ? ` − ${money(line.discountAmount)}` : ''} · GST ${n(line.gstRate)}%`}
             </Muted>
@@ -60,24 +63,16 @@ export function ServerTotalsCard({
       {extra.map((row) => (
         <DetailField key={row.label} label={row.label} value={money(row.value)} />
       ))}
-      <Muted style={styles.note}>
-        {[
-          'Worked out by the server.',
-          pricesIncludeTax === undefined ? null : pricesIncludeTax ? 'Prices include GST.' : 'GST is added to the prices.',
-          placeOfSupply ? `Place of supply: state ${placeOfSupply}.` : null,
-          stale ? 'Updating…' : null,
-        ]
-          .filter(Boolean)
-          .join(' ')}
-      </Muted>
+      {note ? <Muted style={styles.note}>{note}</Muted> : null}
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
   stale: { opacity: 0.6 },
-  line: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
-  lineText: { flex: 1 },
+  // With large text the amount goes below.
+  line: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: spacing.md, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  lineText: { flexGrow: 1, flexShrink: 1, flexBasis: 180 },
   description: { fontSize: typography.size.base, color: colors.text },
   amount: { fontSize: typography.size.base, color: colors.text, fontWeight: typography.weight.semibold as '600' },
   note: { marginTop: spacing.sm },

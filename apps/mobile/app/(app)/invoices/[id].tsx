@@ -66,7 +66,7 @@ export default function InvoiceScreen() {
 
   const paper = (kind: HandOverKind, { id: documentId, invoiceNumber: number, status, updatedAt, einvoice }: Invoice) =>
     paperOf(kind, { id: documentId, number, status, version: paperVersion({ updatedAt, status, einvoice }) }, (permission) => hasPermission(user, permission));
-  // The slip of the till. The invoice itself is under "Send or print".
+  // The slip of the till. The bill itself is under "Send or print".
   const slip = usePaper(bill ? paper('pos-bill', bill) : null);
 
   async function printSlip({ einvoice }: Invoice) {
@@ -101,7 +101,7 @@ export default function InvoiceScreen() {
     <PermissionGate permission="shop:read">
       <RecordPage
         query={query}
-        about="this invoice"
+        about="this bill"
         record={{ kind: 'invoice', id }}
         head={(one) => ({ title: one.invoiceNumber, statuses: invoiceStatuses(one), who: buyerOf(one), amount: formatMoney(one.totalValue, one.currency) })}
         actions={can}
@@ -134,7 +134,7 @@ export default function InvoiceScreen() {
                 />
               ) : null}
               <Section>
-                <DetailField label="Invoice date" value={formatDate(one.invoiceDate)} />
+                <DetailField label="Bill date" value={formatDate(one.invoiceDate)} />
                 <DetailField label={isOverdue(one, companyToday()) ? 'Due date (overdue)' : 'Due date'} value={formatDate(one.dueDate)} />
                 {shop ? <DetailField label="Shop" value={shop} /> : null}
                 {one.placeOfSupply ? <DetailField label="Place of supply" value={placeOfSupplyText(one.placeOfSupply)} /> : null}
@@ -158,10 +158,10 @@ export default function InvoiceScreen() {
               <EinvoiceNumberCard einvoice={one.einvoice} />
 
               {lines.length > 0 ? (
-                <Section title={`Lines (${lines.length})`}>
+                <Section title={`Items (${lines.length})`}>
                   {lines.map((line, index) => (
                     <Item key={line.lineNo} first={index === 0}>
-                      <Words tone="strong">{line.description || 'Line'}</Words>
+                      <Words tone="strong">{line.description || 'Item'}</Words>
                       <Words tone="muted">{`${line.quantity}${line.uom ? ` ${line.uom}` : ''} × ${money(line.unitPrice)} · GST ${line.gstRate}%`}</Words>
                       <DetailField label="Value" value={money(line.lineValue)} />
                     </Item>

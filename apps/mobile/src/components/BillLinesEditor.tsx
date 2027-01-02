@@ -36,7 +36,7 @@ export function BillLinesEditor({ lines, onChange, accounts, needsAccounts, edit
   const update = (key: string, more: Partial<BillLineDraft>) => onChange(lines.map((line) => (line.key === key ? { ...line, ...more } : line)));
   function remove(line: BillLineDraft, index: number) {
     onChange(withoutLine(lines, line.key));
-    offerUndo('Line removed', () => latest.current.onChange(putBack(latest.current.lines, line, index)));
+    offerUndo('Item removed', () => latest.current.onChange(putBack(latest.current.lines, line, index)));
   }
 
   return (
@@ -48,8 +48,8 @@ export function BillLinesEditor({ lines, onChange, accounts, needsAccounts, edit
         const known = accountId && !options.some(({ value }) => value === accountId) ? [...options, { value: accountId, label: accountLabel }] : options;
         return (
           <Card key={key}>
-            <LineHeader title={description || `Line ${index + 1}`} onRemove={editable ? () => remove(line, index) : undefined} />
-            <Input label="What it is for" value={description} editable={editable} error={wrong.description} maxLength={300} placeholder="e.g. Shop electricity, October" onChangeText={(text) => update(key, { description: text })} accessibilityLabel={`What line ${index + 1} is for`} />
+            <LineHeader title={description || `Item ${index + 1}`} onRemove={editable ? () => remove(line, index) : undefined} />
+            <Input label="What it is for" value={description} editable={editable} error={wrong.description} maxLength={300} placeholder="Such as electricity of the shop, October" onChangeText={(text) => update(key, { description: text })} accessibilityLabel={`What item ${index + 1} is for`} />
             {known.length > 0 || needsAccounts ? (
               <SelectField
                 label={needsAccounts ? 'Charged to' : 'Charged to (optional)'}
@@ -63,17 +63,17 @@ export function BillLinesEditor({ lines, onChange, accounts, needsAccounts, edit
             ) : null}
             <View style={styles.row}>
               <View style={[styles.field, basis]}>
-                <Input label="Quantity" keyboardType="decimal-pad" value={quantity} editable={editable} error={wrong.quantity} onChangeText={(text) => update(key, { quantity: text })} accessibilityLabel={`Quantity, line ${index + 1}`} />
+                <Input label="Quantity" keyboardType="decimal-pad" value={quantity} editable={editable} error={wrong.quantity} onChangeText={(text) => update(key, { quantity: text })} accessibilityLabel={`Quantity, item ${index + 1}`} />
               </View>
               <View style={[styles.field, basis]}>
-                <Input label="Amount each" keyboardType="decimal-pad" value={unitCost} editable={editable} error={wrong.unitCost} onChangeText={(text) => update(key, { unitCost: text })} accessibilityLabel={`Amount each, line ${index + 1}`} />
+                <Input label="Amount each" keyboardType="decimal-pad" value={unitCost} editable={editable} error={wrong.unitCost} onChangeText={(text) => update(key, { unitCost: text })} accessibilityLabel={`Amount each, item ${index + 1}`} />
               </View>
             </View>
             <SelectField label="GST rate" value={gstRate} options={RATES} onChange={(chosen) => update(key, { gstRate: chosen })} disabled={!editable} error={wrong.gstRate} />
           </Card>
         );
       })}
-      {editable ? <Button label="Add a line" variant="secondary" icon="add" onPress={() => onChange([...lines, newBillLine(`l-${firstKey}-${(made.current += 1)}`)])} /> : null}
+      {editable ? <Button label="Add an item" variant="secondary" icon="add" onPress={() => onChange([...lines, newBillLine(`l-${firstKey}-${(made.current += 1)}`)])} /> : null}
     </View>
   );
 }

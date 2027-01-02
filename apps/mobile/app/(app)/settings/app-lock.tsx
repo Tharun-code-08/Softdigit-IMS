@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Badge, Card, IconCircle, ListRow, Muted, Screen, Subtitle, colors } from '@/components/ui';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { promptUnlock, saveLockSettings, unlockMethods } from '@/lib/auth/app-lock';
 import { LOCK_AFTER_CHOICES, PREVIEW_NOTE, lockActive, unlockMessage, type LockAfterMinutes } from '@/lib/auth/app-lock-rules';
 import { useLockStore } from '@/store/lockStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /** Settings › App lock: on/off and how long the app may stay in the background. */
 export default function AppLockScreen() {
+  const end = usePageEnd();
   const settings = useLockStore((s) => s.settings);
   const canLock = useLockStore((s) => s.canLock);
   const [methods, setMethods] = useState('');
@@ -45,7 +47,7 @@ export default function AppLockScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: end }]}>
         <Card style={styles.row}>
           <IconCircle name="lock-closed-outline" tone={active ? 'success' : 'default'} size={40} />
           <View style={styles.text}>
@@ -58,10 +60,10 @@ export default function AppLockScreen() {
             onValueChange={(v) => void toggle(v)}
             disabled={!canLock}
             accessibilityLabel="App lock"
-            trackColor={{ true: colors.primary, false: colors.border }}
+            trackColor={{ true: colors.primary, false: colors.fieldBorder }}
           />
         </Card>
-        {message ? <Text style={styles.message}>{message}</Text> : null}
+        {message ? <Text style={styles.message} accessibilityRole="alert" accessibilityLiveRegion="polite">{message}</Text> : null}
 
         {active ? (
           <>
@@ -71,7 +73,7 @@ export default function AppLockScreen() {
                 <ListRow
                   key={minutes}
                   title={`${minutes} minute${minutes === 1 ? '' : 's'} away`}
-                  right={settings.lockAfterMinutes === minutes ? <Badge label="Selected" tone="primary" /> : undefined}
+                  right={settings.lockAfterMinutes === minutes ? <Badge label="Chosen" tone="primary" /> : undefined}
                   onPress={() => void choose(minutes)}
                 />
               ))}
@@ -82,8 +84,8 @@ export default function AppLockScreen() {
         ) : (
           <Muted>
             {canLock
-              ? 'With the lock off, you are signed out after your workspace’s idle time, as on the website.'
-              : 'Set a PIN, pattern or fingerprint in your phone settings to use the app lock. Until then you are signed out after your workspace’s idle time.'}
+              ? 'With the lock off, you are signed out when you have not used the app for a while, as on the website.'
+              : 'Set a PIN, pattern or fingerprint in your phone settings to use the app lock. Until then you are signed out when you have not used the app for a while.'}
           </Muted>
         )}
       </ScrollView>
@@ -95,7 +97,7 @@ const styles = StyleSheet.create({
   body: { gap: spacing.md, paddingBottom: spacing.xl },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   text: { flex: 1, gap: spacing.xs },
-  title: { fontSize: 16, fontWeight: '600', color: colors.text },
+  title: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
   group: { gap: 0 },
-  message: { color: colors.danger, fontSize: 14 },
+  message: { color: colors.danger, fontSize: typography.size.base },
 });

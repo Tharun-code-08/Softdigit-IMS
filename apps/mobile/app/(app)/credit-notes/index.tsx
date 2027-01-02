@@ -28,8 +28,8 @@ export default function CreditNotesScreen() {
           list={list}
           about="the credit notes"
           part={JSON.stringify(asked)}
-          search={canSearch ? { value: asked.search, placeholder: 'Search by number, customer or invoice', onSearch: (search) => change({ search }) } : undefined}
-          empty={{ icon: 'return-down-back-outline', title: 'No credit notes yet', message: 'Give credit from the page of an invoice, or take goods back with a return.' }}
+          search={canSearch ? { value: asked.search, placeholder: 'Search by number, customer or bill', onSearch: (search) => change({ search }) } : undefined}
+          empty={{ icon: 'return-down-back-outline', title: 'No credit notes yet', message: 'Give credit from the page of a bill, or take goods back with a return.' }}
           add={null}
           shown={shop.shown}
           isFiltered={canSearch && isFiltered}

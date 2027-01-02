@@ -38,8 +38,9 @@ export function Facts({ rows }: { rows: readonly Fact[] }) {
   );
 }
 
-export const Words = ({ children, tone = 'plain' }: { children: string; tone?: 'plain' | 'muted' | 'late' | 'strong' }) => (
-  <Text style={[styles.words, tone === 'muted' && styles.muted, tone === 'late' && styles.late, tone === 'strong' && styles.strong]}>{children}</Text>
+/** `late` stands in lists. `wrong` looks the same, and a screen reader is told when it appears. */
+export const Words = ({ children, tone = 'plain' }: { children: string; tone?: 'plain' | 'muted' | 'late' | 'wrong' | 'strong' }) => (
+  <Text style={[styles.words, tone === 'muted' && styles.muted, (tone === 'late' || tone === 'wrong') && styles.late, tone === 'strong' && styles.strong]} accessibilityLiveRegion={tone === 'wrong' ? 'polite' : undefined}>{children}</Text>
 );
 
 /** Something to know before going on. `children`: what can be done about it. */

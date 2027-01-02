@@ -16,6 +16,7 @@ import { useShopScope } from '@/hooks/use-shop-scope';
 import { waitingWords } from '@/lib/hr/approval-counts';
 import { countLabel } from '@/lib/notification-rules';
 import { openAskAi } from '@/lib/open-ask-ai';
+import { MORE_WORDS, TAB_WORDS } from '@/lib/shell-words';
 import { badgeText } from '@/lib/support-chat';
 import { phoneApp, type PhoneAppId, type PhoneLink } from '@/lib/apps/manifest';
 import { useAuthStore } from '@/store/authStore';
@@ -34,7 +35,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const room = useAskAiRoom();
   // Whoever may work in several shops is told which one is theirs, as the bar on top says which one they work in.
   const { shops } = useShopScope();
-  const ownShop = user?.shop ? (shops.length > 1 ? `Home shop: ${user.shop.shopName}` : user.shop.shopName) : null;
+  const ownShop = user?.shop ? (shops.length > 1 ? MORE_WORDS.homeShop(user.shop.shopName) : user.shop.shopName) : null;
   // Shown only where the workspace has support chat on; the badge is the server's unread count, shared with the web.
   const support = useSupportUnread();
   const supportBadge = badgeText(support.data);
@@ -50,16 +51,16 @@ export function AppMore({ app }: { app: PhoneAppId }) {
 
   return (
     <Screen style={styles.screen}>
-      <AppBar title="More" app={app} />
+      <AppBar title={TAB_WORDS.more} app={app} />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]}>
         <ListGroup>
           <ListRow
             left={
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{initial}</Text>
+                <Text style={styles.avatarText} maxFontSizeMultiplier={typography.most.chip}>{initial}</Text>
               </View>
             }
-            title={user?.name ?? 'Account'}
+            title={user?.name ?? MORE_WORDS.account}
             subtitle={[user?.role ? humanizeCode(user.role) : null, ownShop].filter(Boolean).join(' · ')}
             onPress={() => router.push('/settings' as Href)}
           />
@@ -69,16 +70,16 @@ export function AppMore({ app }: { app: PhoneAppId }) {
           {assistant.data?.switchedOff || assistantOff ? null : (
             <ListRow
               left={<IconCircle name="sparkles-outline" tone="primary" size={36} />}
-              title="Ask AI"
-              subtitle="Ask about your shop or make a draft"
+              title={MORE_WORDS.askAi}
+              subtitle={MORE_WORDS.askAiAbout}
               onPress={() => openAskAi()}
             />
           )}
           {support.data?.available ? (
             <ListRow
               left={<IconCircle name="chatbubbles-outline" tone="primary" size={36} />}
-              title="Contact support"
-              subtitle={supportBadge ? 'New reply from SoftDigit support' : 'Chat with SoftDigit: the assistant first, a person when you need one'}
+              title={MORE_WORDS.support}
+              subtitle={supportBadge ? MORE_WORDS.supportNews : MORE_WORDS.supportAbout}
               right={supportBadge ? <Badge label={supportBadge} tone="primary" /> : undefined}
               onPress={() => router.push('/support' as Href)}
             />
@@ -86,7 +87,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
         </ListGroup>
 
         {others.length > 0 ? (
-          <ListGroup title="Apps">
+          <ListGroup title={MORE_WORDS.apps}>
             {/* The tab stays loaded behind the others: the number of HR is asked for only while it can be seen. */}
             {others.map((id) => (id === 'hr' && focused ? <OpenHrRow key={id} /> : <OpenAppRow key={id} id={id} />))}
           </ListGroup>
@@ -102,8 +103,8 @@ export function AppMore({ app }: { app: PhoneAppId }) {
           );
         })}
 
-        <Button label="Sign out" variant="secondary" icon="log-out-outline" onPress={() => void signOut()} />
-        <Text style={styles.version}>{`Version ${appVersion() ?? 'unknown'}`}</Text>
+        <Button label={MORE_WORDS.signOut} variant="secondary" icon="log-out-outline" onPress={() => void signOut()} />
+        <Text style={styles.version}>{MORE_WORDS.version(appVersion() ?? MORE_WORDS.noVersion)}</Text>
       </ScrollView>
     </Screen>
   );
@@ -132,7 +133,7 @@ function OpenAppRow({ id, waiting = 0 }: { id: PhoneAppId; waiting?: number }) {
   return (
     <ListRow
       left={<IconCircle name={phoneApp(id).icon} tone="primary" size={36} />}
-      title={`Open ${phoneApp(id).title}`}
+      title={MORE_WORDS.open(phoneApp(id).title)}
       subtitle={waiting > 0 ? waitingWords(waiting) : undefined}
       right={waiting > 0 ? <Badge label={countLabel(waiting)} tone="primary" /> : undefined}
       onPress={() => switchApp(id)}

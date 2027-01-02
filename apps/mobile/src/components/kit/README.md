@@ -25,7 +25,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | Rows that are ticked, to do something with them together | `TickCard` with a `ListBar` below the list. What is ticked is kept by a key of its own and as it stood then, as its place in the list changes, and a search leaves rows out (`lib/low-stock-ticks`) |
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |
 | The spinner over a list | Turns only after a pull (`usePulled`), not each time the list is read again by itself |
-| The titles of a section | `sectionLayout({ index, new, id })` |
+| The titles of a section | `sectionLayout({ index, new, id })`. A `Stack` by hand takes `useHeaderOptions()` (`hooks/use-bar-above`) as its `screenOptions`, or its bar leaves room for the clock twice while the bar below stands above it |
 | A list that can be long | The same `renderItem` each time: `useCallback`, or a function outside the page. Then only rows that have changed are drawn again (`(tabs)/products/index`) |
 
 ## A form
@@ -165,6 +165,10 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 | The days of a report | `useReportDays` and `DaysChips`, with the words of the website (`lib/report-days`). They stand in the address |
 | One more list on the tab "Documents" | A link in a section with `tab: 'documents'`. It is then not under More |
 | A page that an older server does not know, or whose module asks for a right that not everybody there has | `needs` and `besideRight` of its link. They hold for its job too. The page then says itself why it is closed: `screenDecides` in `lib/route-gates`, and a gate such as `components/cash/ExpenseGate` |
+| What is said above every page, such as that the phone is offline | `BarAbove`, with what it says in `lib/bar-above`. It pushes the pages down. A page that draws its own top takes `usePageTop()` (`hooks/use-bar-above`), and a window `useSafeAreaInsets`, as it covers the whole screen |
+| The last line of a page that scrolls and has nothing at its foot | `usePageEnd()` (`hooks/use-page-end`) as its `paddingBottom`, or the navigation bar of the phone lies over it. A page with neither a bar on top nor tabs, such as the sign-in: `Screen isBare` |
+| The words around the pages | `lib/shell-words` for the tabs, the bar on top, the "+" and More, `lib/home-words` for the two Homes, and `lib/assistant-words` for Ask AI: plain objects and small functions, and no text in the component. The names of pages and jobs stay in `lib/apps/manifest` |
+| A short message | `showToast`. A long one stays longer by itself (`lib/message-time`) |
 | Something that stands or lies at the bottom | The numbers of `lib/bottom-room`, so that the tabs, the round button and the messages do not lie over each other |
 
 ## A window, and a part of a page
@@ -175,6 +179,7 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 | A window to choose from, where a tap beside it closes it | `MenuSheet`, and `SelectSheet` for one of several. Never where something is typed |
 | A question | `confirmAction`, or `chooseAction` with more than two answers (`components/ConfirmSheet`). Both decline under the app lock |
 | A part of a page | `Section`, `Item`, `Words`, `Buttons`, `Locked`, `NotUpToDate` (`Parts`) |
+| What went wrong in it, in red, and told to a screen reader | `ProblemText` (`components/ProblemText`). Under a field the field says it, and over the button of a form `RefusalText` |
 | How something stands | `Statuses` with a word and a colour each (`lib/kit/status`) |
 | Something that opens with a tap | `Fold`. With `opens` it opens by itself, such as when a field in it is wrong: what is closed is not there, and cannot be scrolled to |
 | One month or one day, with the one before and after it | `MonthField`, `DayStepper`, and `Stepper` for anything else (`Steppers`) |

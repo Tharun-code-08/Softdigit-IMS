@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Button, Muted, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
@@ -10,7 +10,7 @@ import { heldWords, NOT_READ, NOT_READ_WORDS, type HeldWork } from '@/lib/auth/s
 import { logoutSession } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /** Covers the app until the person confirms it is them (fingerprint, face or phone PIN). */
 export function LockScreen() {
@@ -54,35 +54,39 @@ export function LockScreen() {
 
   return (
     <View style={styles.screen} accessibilityViewIsModal>
-      <AppLogo height={56} />
-      <Title style={styles.center}>SoftdigitIMS is locked</Title>
-      {email ? <Muted style={styles.center}>{email}</Muted> : null}
-      <View style={styles.actions}>
-        <Button label="Unlock" icon="finger-print-outline" size="lg" loading={busy} onPress={() => void unlock()} />
-        {message ? (
-          <Text style={styles.message} accessibilityRole="alert">
-            {message}
-          </Text>
-        ) : null}
-        {leaving ? (
-          <>
-            <Muted style={styles.center}>
-              {`Sign out? Drafts and downloaded files are removed from this phone.${heldWords(leaving) ? ` It has ${heldWords(leaving)}: kept for you.` : ''}${leaving.isWhole ? '' : ` ${NOT_READ_WORDS}`}`}
-            </Muted>
-            <Button label="Sign out" variant="danger" onPress={() => void signOut()} disabled={busy} />
-            <Button label="Cancel" variant="ghost" onPress={() => setLeaving(null)} disabled={busy} />
-          </>
-        ) : (
-          <Button label="Sign out" variant="ghost" onPress={() => void askSignOut()} disabled={busy} />
-        )}
-      </View>
+      {/* With large text there is more than one small phone can show at once. */}
+      <ScrollView contentContainerStyle={styles.page}>
+        <AppLogo height={56} />
+        <Title style={styles.center}>SoftdigitIMS is locked</Title>
+        {email ? <Muted style={styles.center}>{email}</Muted> : null}
+        <View style={styles.actions}>
+          <Button label="Unlock" icon="finger-print-outline" size="lg" loading={busy} onPress={() => void unlock()} />
+          {message ? (
+            <Text style={styles.message} accessibilityRole="alert">
+              {message}
+            </Text>
+          ) : null}
+          {leaving ? (
+            <>
+              <Muted style={styles.center}>
+                {`Sign out? Drafts and downloaded files are removed from this phone.${heldWords(leaving) ? ` It has ${heldWords(leaving)}: kept for you.` : ''}${leaving.isWhole ? '' : ` ${NOT_READ_WORDS}`}`}
+              </Muted>
+              <Button label="Sign out" variant="danger" onPress={() => void signOut()} disabled={busy} />
+              <Button label="Cancel" variant="ghost" onPress={() => setLeaving(null)} disabled={busy} />
+            </>
+          ) : (
+            <Button label="Sign out" variant="ghost" onPress={() => void askSignOut()} disabled={busy} />
+          )}
+        </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md },
+  screen: { flex: 1, backgroundColor: colors.bg },
+  page: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, paddingVertical: spacing['3xl'], gap: spacing.md },
   center: { textAlign: 'center' },
   actions: { alignSelf: 'stretch', gap: spacing.sm, marginTop: spacing.lg },
-  message: { color: colors.danger, textAlign: 'center', fontSize: 14 },
+  message: { color: colors.danger, textAlign: 'center', fontSize: typography.size.base },
 });

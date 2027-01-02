@@ -23,6 +23,7 @@ import { useMyShift } from '@/hooks/use-pos';
 import { usePulled } from '@/hooks/use-pulled';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { MAIN_JOBS } from '@/lib/apps/jobs';
+import { HOME_WORDS, START_WORDS } from '@/lib/home-words';
 import { homePlan, stockWaits } from '@/lib/home/blocks';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { clockOf } from '@/lib/kit/clock';
@@ -30,10 +31,7 @@ import { approvalKeys, dashboardKeys, leftOffKeys, poKeys, posKeys, reportKeys, 
 import { colors, spacing } from '@/theme';
 
 /** By the clock of the company, as the figures below are those of its day. */
-function greeting(now = new Date()): string {
-  const hour = Number(clockOf(now).time.slice(0, 2));
-  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-}
+const greeting = (now = new Date()): string => HOME_WORDS.greeting(Number(clockOf(now).time.slice(0, 2)));
 
 /** What a pull reads again. */
 const ON_HOME = [dashboardKeys.all, approvalKeys.all, posKeys.all, ewayKeys.lists(), reportKeys.all, poKeys.lists(), hrKeys.attendance, leftOffKeys.all, waitingKeys.all];
@@ -77,18 +75,18 @@ export default function HomeScreen() {
         </Figures>
         <LeftOff app="inventory" />
         {isNew ? (
-          <ListGroup title="Get started">
+          <ListGroup title={START_WORDS.title}>
             <ListRow
               left={<IconCircle name="cube-outline" tone="default" size={36} />}
-              title="Add your products"
-              subtitle="Name, price and GST, with the stock you have now. Or import many at once on the website."
+              title={START_WORDS.products}
+              subtitle={START_WORDS.productsAbout}
               onPress={() => (now.can('product:write') ? router.push('/products/new' as Href) : void Linking.openURL(`${getWebOrigin()}/products`))}
             />
             {canReceive ? (
               <ListRow
                 left={<IconCircle name="enter-outline" tone="default" size={36} />}
-                title="Receive stock as it arrives"
-                subtitle="Record what arrives from suppliers with a goods receipt."
+                title={START_WORDS.receive}
+                subtitle={START_WORDS.receiveAbout}
                 onPress={() => router.push('/goods-receipts/new' as Href)}
               />
             ) : null}
