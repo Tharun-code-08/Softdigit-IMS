@@ -171,10 +171,10 @@ export async function linkBarcode(productId: string, code: string): Promise<Link
   void refreshBarcodes();
   return end;
 }
-/** Makes a barcode of the code of the product, to print on labels. Asking twice gives the same one. */
-export async function barcodeFromCode(productId: string): Promise<void> {
+/** Makes a barcode of the code of the product, to print on labels, or one of its pack: that of its unit `uomId`. Asking twice gives the same one. */
+export async function barcodeFromCode(productId: string, uomId?: string): Promise<void> {
   try {
-    await api.post(`/barcodes/products/${productId}/generate`, {});
+    await api.post(`/barcodes/products/${productId}/generate`, uomId ? { uomId } : {});
   } finally {
     void workCopy.markOld('codes');
   }

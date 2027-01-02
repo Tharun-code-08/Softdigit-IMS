@@ -9,19 +9,16 @@ import { silentPictures, withoutName, withoutRole, withoutWords } from './source
 /** Something to tap without `accessibilityRole`. */
 const ROLES: Record<string, number> = {
   'app/(auth)/two-step': 8,
-  'app/barcode-print': 1,
   'components/ErrorBoundary': 1,
 };
 /** A field or a switch without `label` or `accessibilityLabel`. */
 const NAMES: Record<string, number> = {
-  'app/barcode-print': 2,
   'components/assistant/ProductMatch': 1,
   'components/CustomerPicker': 1,
   'components/SerialPicker': 1,
 };
 /** A picture without `accessibilityLabel`, and not marked as one to leave out (`accessible={false}`). */
 const PICTURES: Record<string, number> = {
-  'app/barcode-print': 2,
   'components/ProductImage': 1,
   'components/ProductPhotoCard': 1,
 };

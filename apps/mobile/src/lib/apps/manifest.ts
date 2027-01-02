@@ -136,6 +136,7 @@ export const PHONE_APPS: PhoneApp[] = [
           { id: 'alerts', label: 'Alerts', icon: 'alert-circle-outline', route: r('/alerts'), permission: 'report:view' },
           { id: 'barcode-print', webId: 'barcode-print', label: 'Print labels', icon: 'pricetags-outline', route: r('/barcode-print'), module: 'barcode-print', permission: 'product:read' },
           { id: 'barcode-management', label: 'Barcode mappings', icon: 'barcode-outline', route: r('/barcode-management'), module: 'products', permission: 'product:read' },
+          { id: 'serial-numbers', webId: 'serial-numbers', label: 'Serial numbers', description: 'Find a unit by its serial: where it is, its warranty and history', icon: 'qr-code-outline', route: r('/serial-numbers'), module: 'serials', permission: 'shop:read' },
         ],
       },
       {
