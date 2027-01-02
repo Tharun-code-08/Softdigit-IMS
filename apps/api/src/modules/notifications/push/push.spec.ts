@@ -14,6 +14,9 @@ describe('push text (mobile A12)', () => {
     expect(pushTextFor({ module: NotificationModule.INVENTORY, type: AlertType.LOW_STOCK }).title).toBe('Stock is running low');
     // Support replies (release 9 follow-up): the lock screen shows that support replied, never the reply.
     expect(pushTextFor({ module: NotificationModule.SYSTEM, type: AlertType.SUPPORT_REPLY })).toEqual({ title: 'SoftDigit support replied', body: 'Open SoftdigitIMS to see it.' });
+    // One sentence for a paper that was read and for one that was not.
+    expect(pushTextFor({ module: NotificationModule.SYSTEM, type: AlertType.ASSISTANT_PAPER_READ })).toEqual({ title: 'Ask AI is done with your paper', body: 'Open SoftdigitIMS to see it.' });
+    expect(pushTextFor({ module: NotificationModule.SYSTEM, type: AlertType.ASSISTANT_DRAFT_WAITING }).title).toBe('A draft is waiting for your yes');
   });
 
   it('reads approval notifications as approvals, not purchase orders', () => {
@@ -33,7 +36,7 @@ describe('push text (mobile A12)', () => {
 });
 
 describe('push settings (mobile A12)', () => {
-  const on = { pushEnabled: true, grCreated: true, grApproved: true, grRejected: true, poApprovalRequired: true, poApproved: true, poRejected: true, lowStockAlert: true, transferCompleted: true, inventoryAdjustment: true, loginAlert: true, deviceAlert: true };
+  const on = { pushEnabled: true, grCreated: true, grApproved: true, grRejected: true, poApprovalRequired: true, poApproved: true, poRejected: true, lowStockAlert: true, transferCompleted: true, inventoryAdjustment: true, loginAlert: true, deviceAlert: true, assistantNotices: true };
   const lowStock = { module: NotificationModule.INVENTORY, type: AlertType.LOW_STOCK };
   const approval = { module: NotificationModule.APPROVAL, type: AlertType.PURCHASE_ORDER_CREATED };
 
@@ -43,6 +46,16 @@ describe('push settings (mobile A12)', () => {
     expect(pushAllowed({ ...on, pushEnabled: false }, approval)).toBe(false);
   });
   it('a kind’s own switch', () => expect(pushAllowed({ ...on, lowStockAlert: false }, lowStock)).toBe(false));
+  it.each([AlertType.ASSISTANT_PAPER_READ, AlertType.ASSISTANT_DRAFT_WAITING])('Ask AI has one switch for its notices: %s', (type) => {
+    const notice = { module: NotificationModule.SYSTEM, type };
+    expect([pushAllowed(null, notice), pushAllowed(on, notice), pushAllowed({ ...on, assistantNotices: false }, notice), pushAllowed({ ...on, pushEnabled: false }, notice)]).toEqual([true, true, false, false]);
+    expect(pushAllowed({ ...on, assistantNotices: false }, lowStock)).toBe(true);
+  });
+  it('the notices of Ask AI ring at night too, and every build of the phone app lists them', () => {
+    const kinds = [AlertType.ASSISTANT_PAPER_READ, AlertType.ASSISTANT_DRAFT_WAITING];
+    expect(kinds.filter(waitsForMorning)).toEqual([]);
+    expect(hiddenInPhoneApp({ showsHr: false, showsCrm: false }).filter((type) => kinds.some((kind) => kind === type))).toEqual([]);
+  });
   it('approvals are pushed even when the purchase-order switch is off', () => expect(pushAllowed({ ...on, poApprovalRequired: false }, approval)).toBe(true));
   it('kinds without a switch are pushed', () => expect(pushAllowed(on, { module: NotificationModule.SYSTEM, type: AlertType.PERIOD_LOCK_REMINDER })).toBe(true));
 

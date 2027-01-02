@@ -62,6 +62,13 @@ describe('numberRank', () => {
     expect(numberRank('INV-00042', 'INV-42')).toBe(1);
     expect(numberRank('INV-00042', 'inv 42')).toBe(1);
   });
+  it('the same figure in a series that carries the year', () => {
+    expect(numberRank('INV-2026-00042', '42')).toBe(1);
+    expect(numberRank('INV-2026-00042', 'invoice 42')).toBe(1);
+    expect(numberRank('INV/26-27/0042', 'INV 42')).toBe(1);
+    expect(numberRank('INV-2026-00142', '42')).toBe(2);
+    expect(numberRank('PO-2026-00042', 'INV-42')).toBe(3);
+  });
   it('another figure is not a match, even when it contains the digits', () => {
     expect(numberRank('INV-00142', '42')).toBe(2);
     expect(numberRank('INV-00043', '42')).toBe(3);

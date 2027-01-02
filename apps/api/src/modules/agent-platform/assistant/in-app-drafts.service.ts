@@ -145,9 +145,12 @@ export class InAppDraftsService {
     return task ? { id: task.id, type: task.type, taskNumber: task.taskNumber, chatId: task.conversation.title ? task.conversationId : null } : null;
   }
 
-  /** The draft that was waiting before a turn, when a newer one has dropped it since. */
-  async replacedSince(before: WaitingDraftRef): Promise<ReplacedDraft | null> {
-    const dropped = await this.tasks.findSuperseded(before.id);
+  /**
+   * The draft that was waiting before a turn, when a newer one has dropped it since. `turnId`: a draft that an earlier try of the
+   * same turn made is not one; the person never saw it.
+   */
+  async replacedSince(before: WaitingDraftRef, turnId?: string): Promise<ReplacedDraft | null> {
+    const dropped = await this.tasks.findSuperseded(before.id, turnId);
     return dropped ? { taskNumber: dropped.taskNumber, type: dropped.type } : null;
   }
 

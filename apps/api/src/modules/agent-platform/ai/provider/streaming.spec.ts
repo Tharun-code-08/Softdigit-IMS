@@ -196,6 +196,26 @@ describe('Claude streaming', () => {
     expect(req.executeTool).not.toHaveBeenCalled();
   });
 
+  it('bills an estimate of what a whole call was given when it is stopped, and nothing for one that failed', async () => {
+    const stop = new AbortController();
+    const failing = (error: Error) =>
+      ({
+        create: jest.fn(async () => {
+          if (error.name === 'APIUserAbortError') stop.abort();
+          throw error;
+        }),
+        stream: jest.fn(),
+      }) as unknown as ClaudeMessages;
+    const calls: AiCallUsage[] = [];
+    const run = (error: Error, more: Partial<AiConversationRequest> = {}) =>
+      runClaudeConversation(failing(error), request({ signal: stop.signal, onUsage: (u) => calls.push(u), ...more }), { provider: 'anthropic', effort: null, serverFallback: false, logger }).catch((e: unknown) => e);
+    await run(new Error('overloaded'));
+    expect(calls).toEqual([]);
+    await run(Object.assign(new Error('Request was aborted.'), { name: 'APIUserAbortError' }), { system: 'x'.repeat(4_000) });
+    expect(calls).toEqual([expect.objectContaining({ outputTokens: 0, estimated: true })]);
+    expect(calls[0].inputTokens).toBeGreaterThanOrEqual(1_000);
+  });
+
   it('does not call the model at all once the turn is stopped', async () => {
     const stop = new AbortController();
     stop.abort();
@@ -273,6 +293,21 @@ describe('DeepSeek (OpenAI-compatible) streaming', () => {
     expect(result.text).toBe('Main and Back Store.');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('bills an estimate of what a whole call was given when it is stopped', async () => {
+    const stop = new AbortController();
+    jest.spyOn(global, 'fetch').mockImplementation(async () => {
+      stop.abort();
+      throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+    });
+    const calls: AiCallUsage[] = [];
+    const failure = await make('deepseek')
+      .runConversation(request({ model: 'deepseek-chat', system: 'x'.repeat(4_000), onUsage: (u) => calls.push(u), signal: stop.signal }))
+      .catch((e: unknown) => e);
+    expect(isAbort(failure)).toBe(true);
+    expect(calls).toEqual([expect.objectContaining({ round: 0, estimated: true })]);
+    expect(calls[0].inputTokens).toBeGreaterThanOrEqual(1_000);
   });
 
   it('estimates usage where the endpoint is not asked for it', async () => {

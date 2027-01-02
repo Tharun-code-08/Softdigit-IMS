@@ -15,8 +15,11 @@ import { PrismaService } from '@/prisma/prisma.service';
 import type { RequestUser } from '@/common/types/request-user';
 import type { AiHistoryTurn } from '../ai/provider/ai-provider.interface';
 import { IN_APP_HISTORY_LIMIT } from '../ai/ai-orchestrator.service';
+import { savedRecords, type AnswerRecord } from '../ai/answer-records';
 import { AssistantFilesService } from './assistant-files.service';
 import { InAppDraftsService, type WaitingDraftRef } from './in-app-drafts.service';
+import { keptPaper, type KeptPaper } from './kept-paper';
+import { PaperPagesService } from './paper-pages.service';
 import { toFeedbackView, type FeedbackView } from './assistant-feedback.service';
 import { readingsIn } from '../reading/reading-render';
 import { ReadingStoreService } from '../reading/reading-store.service';
@@ -57,6 +60,8 @@ export type ChatMessageView = {
   feedback?: FeedbackView | null;
   /** On the line an approval left: what was made, so its Done link is still there after a reload. */
   record?: TaskRecord;
+  /** On an answer: the records it names, for the app to open. */
+  records?: AnswerRecord[];
   /** Photos the reply read: the reading number and how many photos are still kept (30 days). */
   photos?: Array<{ reading: number; count: number }>;
   /** A photo or file the person sent on WhatsApp (only its place in the chat is kept in the message). */
@@ -76,11 +81,17 @@ export type OwnChat = { id: string; title: string; linkId: string; deletedAt: Da
 
 /** Where a question stands when it is (re)submitted with its key. */
 export type BegunTurn =
-  | { state: 'new' | 'retry'; chat: OwnChat; turnId: string; userMessage: ChatMessageView }
+  | { state: 'new' | 'retry'; chat: OwnChat; turnId: string; userMessage: ChatMessageView; /** The page it was first asked on, if any. */ page?: string }
   | { state: 'done'; chat: OwnChat; turnId: string; userMessage: ChatMessageView; reply: ChatMessageView | null }
-  | { state: 'in_progress'; chat: OwnChat; turnId: string };
+  | { state: 'in_progress'; chat: OwnChat; turnId: string; userMessage: ChatMessageView; page?: string; /** Set while the queue has it, or is about to. */ paper?: KeptPaper };
 
-const MESSAGE_SELECT = {
+/** How a turn ends: what is said, and what stays beside it. `onlyIfPending`: nothing is written when it has ended already. */
+type TurnEnding = { chatId: string; turnId: string; text: string; outcome: AssistantOutcome; payload?: Prisma.InputJsonValue; onlyIfPending?: boolean };
+
+/** Where the question of a key stands, in the words of the chat. */
+export type TurnPlace = { id: string; chatId: string; outcome: ChatMessageView['outcome'] };
+
+export const MESSAGE_SELECT = {
   id: true,
   direction: true,
   kind: true,
@@ -111,26 +122,42 @@ export function likePattern(text: string): string {
 }
 
 /** When a question's latest attempt began (`payload.askedAt`), if it was asked again. */
-function askedAtOf(payload: unknown): Date | null {
+export function askedAtOf(payload: unknown): Date | null {
   const value = payload && typeof payload === 'object' ? (payload as { askedAt?: unknown }).askedAt : null;
   const at = typeof value === 'string' ? new Date(value) : null;
   return at && !Number.isNaN(at.getTime()) ? at : null;
 }
 
+/** The page a question was asked on, as it was kept with it (`payload.page`). */
+export function pageOf(payload: unknown): string | undefined {
+  const page = payload && typeof payload === 'object' ? (payload as { page?: unknown }).page : undefined;
+  return typeof page === 'string' ? page : undefined;
+}
+
+/** What stays beside a question that is asked again. The pages of an earlier try do not: a job that still has them finds nothing to do. */
+function keptForAgain(payload: unknown): Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return {};
+  return Object.fromEntries(Object.entries(payload).filter(([name]) => name !== 'paper'));
+}
+
+const outcomeWord = (outcome: AssistantOutcome | null) => (outcome ?? AssistantOutcome.COMPLETE).toLowerCase() as ChatMessageView['outcome'];
+
 export function toMessageView(row: MessageRow): ChatMessageView {
   const askedAt = row.direction === MessageDirection.IN ? askedAtOf(row.payload) : null;
   const record = row.kind === AssistantMessageKind.DECISION ? savedRecord((row.payload as { record?: unknown } | null)?.record) : null;
+  const records = row.direction === MessageDirection.OUT ? savedRecords((row.payload as { records?: unknown } | null)?.records) : [];
   return {
     id: row.id,
     role: row.direction === MessageDirection.IN ? 'user' : 'assistant',
     kind: (row.kind ?? AssistantMessageKind.TEXT).toLowerCase() as ChatMessageView['kind'],
     text: row.body ?? '',
-    outcome: (row.outcome ?? AssistantOutcome.COMPLETE).toLowerCase() as ChatMessageView['outcome'],
+    outcome: outcomeWord(row.outcome),
     turnId: row.turnId,
     createdAt: row.createdAt.toISOString(),
     ...(askedAt ? { askedAt: askedAt.toISOString() } : {}),
     ...(row.direction === MessageDirection.OUT ? { feedback: toFeedbackView(row.feedback) } : {}),
     ...(record ? { record } : {}),
+    ...(records.length ? { records } : {}),
   };
 }
 
@@ -191,6 +218,7 @@ export class AssistantChatsService {
     private readonly drafts: InAppDraftsService,
     private readonly files: AssistantFilesService,
     @Optional() private readonly readings?: ReadingStoreService,
+    @Optional() private readonly pages?: PaperPagesService,
   ) {}
 
   /** The chats of this person's own WhatsApp link(s) in their current company (read-only here). */
@@ -423,7 +451,8 @@ export class AssistantChatsService {
    * 3. Cancelled and failed drafts lose their content. Completed drafts stay as they are: they are the audit record of
    *    a real change, which exists in the app anyway.
    * 4. Every message goes (feedback with them).
-   * Data import jobs are business records with their own page and stay. Photos read in the chat, and their readings, are deleted.
+   * Data import jobs are business records with their own page and stay. Photos read in the chat, and their readings, are deleted,
+   * and so are the pages of a paper that still waits to be read.
    * Deleting a chat that is already deleted finishes steps 3 and 4, so a failed delete can be repeated.
    */
   async softDelete(user: RequestUser, chatId: string): Promise<void> {
@@ -452,7 +481,10 @@ export class AssistantChatsService {
     });
     // Before the drafts lose their content: the import ids are in it.
     await this.files.releaseAbandoned(user);
+    // Before the messages go: they name the pages.
+    const waiting = this.pages ? await this.prisma.message.findMany({ where: { conversationId: chat.id, direction: MessageDirection.IN, outcome: AssistantOutcome.PENDING }, select: { payload: true } }) : [];
     await this.scrub(chat.id);
+    await this.pages?.remove(waiting.flatMap(({ payload }) => keptPaper(payload)?.keys ?? []));
     // The photos of papers sent in it, and what was read from them, go with the chat.
     if (user.companyId) await this.readings?.deleteForConversation(user.companyId, chat.id);
   }
@@ -503,20 +535,24 @@ export class AssistantChatsService {
     }));
   }
 
-  /**
-   * Saves a question before it is answered, exactly once per key: a retry of the same key finds the turn it started.
-   * A new chat is made when `chatId` is absent, named after the question.
-   */
-  /** The turn a message key started, for the person who sent it; null before the message is saved. */
-  async turnIdOf(user: RequestUser, clientKey: string): Promise<string | null> {
+  /** Where the question stands that a key started, for the person who sent it; null before it is saved, and once its chat is deleted. */
+  async turnOf(user: RequestUser, clientKey: string): Promise<TurnPlace | null> {
     const linkId = await this.drafts.linkFor(user);
-    const message = await this.prisma.message.findFirst({ where: { clientKey, direction: MessageDirection.IN, conversation: { userChannelLinkId: linkId } }, select: { turnId: true } });
-    return message?.turnId ?? null;
+    const message = await this.prisma.message.findFirst({
+      where: { clientKey, direction: MessageDirection.IN, conversation: { userChannelLinkId: linkId, deletedAt: null } },
+      select: { turnId: true, conversationId: true, outcome: true },
+    });
+    return message?.turnId ? { id: message.turnId, chatId: message.conversationId, outcome: outcomeWord(message.outcome) } : null;
   }
 
+  /**
+   * Saves a question before it is answered, exactly once per key: a retry of the same key finds the turn it started.
+   * A new chat is made when `chatId` is absent, named after the question. `page` stays with the question: asked again, it is
+   * about the page it was first asked on, whatever is open by then.
+   */
   async beginTurn(
     user: RequestUser,
-    input: { chatId?: string; clientKey: string; text: string; kind?: AssistantMessageKind; title?: string },
+    input: { chatId?: string; clientKey: string; text: string; kind?: AssistantMessageKind; title?: string; page?: string },
   ): Promise<BegunTurn> {
     const linkId = await this.drafts.linkFor(user);
     const chat = input.chatId ? await this.ownChat(user, input.chatId) : null;
@@ -532,19 +568,22 @@ export class AssistantChatsService {
         if (where.deletedAt || !where.title) throw new NotFoundException({ code: 'CHAT_NOT_FOUND', message: 'That chat was not found.' });
         const own: OwnChat = { id: where.id, title: where.title, linkId, deletedAt: null };
         const turnId = existing.turnId ?? randomUUID();
+        const page = pageOf(existing.payload);
         const stale = Date.now() - (askedAtOf(existing.payload) ?? existing.createdAt).getTime() > STALE_TURN_MS;
-        if (existing.outcome === AssistantOutcome.PENDING && !stale) return { state: 'in_progress', chat: own, turnId };
+        if (existing.outcome === AssistantOutcome.PENDING && !stale) {
+          const paper = keptPaper(existing.payload);
+          return { state: 'in_progress', chat: own, turnId, userMessage: toMessageView(existing), ...(page ? { page } : {}), ...(paper ? { paper } : {}) };
+        }
         if (existing.outcome === AssistantOutcome.PENDING || existing.outcome === AssistantOutcome.FAILED) {
           // Asked again: the failed reply goes, the question waits for a new one under the same turn.
           await tx.message.deleteMany({ where: { conversationId: own.id, turnId, direction: MessageDirection.OUT } });
           // This attempt's time goes beside the question; createdAt stays, since the order of the chat depends on it.
-          const kept = existing.payload && typeof existing.payload === 'object' && !Array.isArray(existing.payload) ? existing.payload : {};
           const again = await tx.message.update({
             where: { id: existing.id },
-            data: { outcome: AssistantOutcome.PENDING, turnId, payload: { ...kept, askedAt: new Date().toISOString() } as Prisma.InputJsonValue },
+            data: { outcome: AssistantOutcome.PENDING, turnId, payload: { ...keptForAgain(existing.payload), askedAt: new Date().toISOString() } as Prisma.InputJsonValue },
             select: MESSAGE_SELECT,
           });
-          return { state: 'retry', chat: own, turnId, userMessage: toMessageView(again) };
+          return { state: 'retry', chat: own, turnId, userMessage: toMessageView(again), ...(page ? { page } : {}) };
         }
         const reply = await tx.message.findFirst({
           where: { conversationId: own.id, turnId, direction: MessageDirection.OUT },
@@ -576,25 +615,45 @@ export class AssistantChatsService {
           clientKey: input.clientKey,
           turnId,
           createdAt: now,
+          ...(input.page ? { payload: { page: input.page } } : {}),
         },
         select: MESSAGE_SELECT,
       });
       await tx.conversation.update({ where: { id: own.id }, data: { lastMessageAt: now } });
-      return { state: 'new', chat: own, turnId, userMessage: toMessageView(message) };
+      return { state: 'new', chat: own, turnId, userMessage: toMessageView(message), ...(input.page ? { page: input.page } : {}) };
     });
   }
 
   /**
    * Saves the reply to a turn and how it ended. A chat deleted while its question was being answered keeps nothing:
-   * the reply is dropped and a draft the turn made is cancelled. Returns null then.
+   * the reply is dropped and a draft the turn made is cancelled. Returns null then, and also when `onlyIfPending` is set and
+   * the turn had ended already: its first answer stands.
    */
-  async finishTurn(
-    user: RequestUser,
-    input: { chatId: string; turnId: string; text: string; outcome: AssistantOutcome; payload?: Prisma.InputJsonValue },
-  ): Promise<ChatMessageView | null> {
-    const saved = await this.prisma.$transaction(async (tx) => {
+  async finishTurn(user: RequestUser, input: TurnEnding): Promise<ChatMessageView | null> {
+    const end = await this.endTurn(input);
+    if (end.kind === 'saved') return end.reply;
+    if (end.kind === 'no_chat') await this.softDelete(user, input.chatId).catch(() => undefined);
+    return null;
+  }
+
+  /**
+   * Ends a question that nobody is answering any more, so that it can be asked again. False, and nothing is written, when it has
+   * ended already or its chat is gone.
+   */
+  async endUnanswered(input: { chatId: string; turnId: string; text: string }): Promise<boolean> {
+    return (await this.endTurn({ ...input, outcome: AssistantOutcome.FAILED, onlyIfPending: true })).kind === 'saved';
+  }
+
+  private async endTurn(input: TurnEnding): Promise<{ kind: 'saved'; reply: ChatMessageView } | { kind: 'no_chat' } | { kind: 'ended_before' }> {
+    return this.prisma.$transaction(async (tx) => {
       const chat = await tx.conversation.findUnique({ where: { id: input.chatId }, select: { deletedAt: true } });
-      if (!chat || chat.deletedAt) return null;
+      if (!chat || chat.deletedAt) return { kind: 'no_chat' };
+      // First the question, then the reply: of two that end a turn at once, the second waits here and finds it ended.
+      const question = await tx.message.updateMany({
+        where: { conversationId: input.chatId, turnId: input.turnId, direction: MessageDirection.IN, ...(input.onlyIfPending ? { outcome: AssistantOutcome.PENDING } : {}) },
+        data: { outcome: input.outcome },
+      });
+      if (input.onlyIfPending && question.count === 0) return { kind: 'ended_before' };
       const now = new Date();
       const reply = await tx.message.create({
         data: {
@@ -611,15 +670,9 @@ export class AssistantChatsService {
         },
         select: MESSAGE_SELECT,
       });
-      await tx.message.updateMany({
-        where: { conversationId: input.chatId, turnId: input.turnId, direction: MessageDirection.IN },
-        data: { outcome: input.outcome },
-      });
       await tx.conversation.update({ where: { id: input.chatId }, data: { lastMessageAt: now } });
-      return { ...toMessageView(reply), ...(isInstant(input.payload) ? { instant: true } : {}) };
+      return { kind: 'saved', reply: { ...toMessageView(reply), ...(isInstant(input.payload) ? { instant: true } : {}) } };
     });
-    if (!saved) await this.softDelete(user, input.chatId).catch(() => undefined);
-    return saved;
   }
 
   /** A reply already saved for a turn, changed in place (an attached file's check finishing). */

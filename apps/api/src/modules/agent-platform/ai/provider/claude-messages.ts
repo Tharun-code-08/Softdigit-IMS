@@ -1,6 +1,6 @@
 import type { Logger } from '@nestjs/common';
 import type Anthropic from '@anthropic-ai/sdk';
-import { turnAborted, type AiAttachment, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiToolResult } from './ai-provider.interface';
+import { isAbort, turnAborted, type AiAttachment, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiToolResult } from './ai-provider.interface';
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export const EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -113,7 +113,17 @@ export async function runClaudeConversation(messagesApi: ClaudeMessages, request
         throw error;
       }
     } else {
-      response = await messagesApi.create(params, requestOptions);
+      try {
+        response = await messagesApi.create(params, requestOptions);
+      } catch (error) {
+        // Stopped while the model worked on it: no usage came back, so what it was given is estimated (4 characters a token).
+        // Not for photos, whose size says nothing about their tokens.
+        if (request.signal?.aborted && isAbort(error) && !attachments.length) {
+          const inputTokens = Math.ceil(JSON.stringify([system, messages, tools]).length / 4);
+          report({ inputTokens, outputTokens: 0, cacheReadTokens: 0, cacheWrite5mTokens: 0, cacheWrite1hTokens: 0 }, true);
+        }
+        throw error;
+      }
     }
     report(callUsage(response.usage), false);
 

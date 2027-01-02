@@ -7,6 +7,7 @@ import {
   FileText,
   Package,
   ShieldAlert,
+  Sparkles,
   Truck,
   Users,
   type LucideIcon,
@@ -23,7 +24,8 @@ export type NotificationVisual = {
  * Map a notification's `AlertType` to an icon + colour, matching the design:
  * green truck for goods received, orange check for approvals, blue doc for
  * bids/RFQs, red alert for stock warnings, money for changed pay or bank details,
- * people for staff who join or leave, a checked list for what waits in HR.
+ * people for staff who join or leave, a checked list for what waits in HR, sparkles
+ * for a paper Ask AI has read and for its draft.
  */
 export function notificationVisual(type: string, priority?: string): NotificationVisual {
   const t = (type || '').toUpperCase();
@@ -36,6 +38,9 @@ export function notificationVisual(type: string, priority?: string): Notificatio
   }
   if (t === 'HR_WAITING') {
     return { Icon: ClipboardCheck, badgeClass: 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400' };
+  }
+  if (t === 'ASSISTANT_PAPER_READ' || t === 'ASSISTANT_DRAFT_WAITING') {
+    return { Icon: Sparkles, badgeClass: 'bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-400' };
   }
   if (t.includes('GOODS_RECEIPT') || t.includes('TRANSFER')) {
     return { Icon: Truck, badgeClass: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400' };

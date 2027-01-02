@@ -32,6 +32,10 @@ export class BedrockConverseProvider implements AiProvider {
     return Boolean(this.region());
   }
 
+  readsPdfs(model: string): boolean {
+    return !isKimi(model);
+  }
+
   async runConversation(request: AiConversationRequest): Promise<AiConversationResult> {
     if (request.tools.length) throw new Error('The Converse provider reads photos; it does not run tools');
     if (request.signal?.aborted) throw turnAborted();

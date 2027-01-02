@@ -140,6 +140,8 @@ export interface AiProvider {
   readonly name: string;
   /** Can read photos and PDFs (`request.attachments`). */
   readonly supportsAttachments?: boolean;
+  /** Whether this model takes PDFs, and not photos only. Left out: every model of the provider does. */
+  readsPdfs?(model: string): boolean;
   /** Streams text through `request.onText`. */
   readonly supportsStreaming?: boolean;
   isConfigured(): boolean;

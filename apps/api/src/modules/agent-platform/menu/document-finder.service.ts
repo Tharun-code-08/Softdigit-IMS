@@ -13,6 +13,8 @@ export type FoundDocument = {
   number: string;
   /** The customer or supplier. */
   party: string | null;
+  /** The name of its shop: two shops can give the same number. */
+  shop?: string;
   total: number | null;
   /** What is still owed on it (invoices). */
   due: number | null;
@@ -35,12 +37,13 @@ const REVERSED = 'REVERSED';
 export const PICK_LIMIT = 10;
 /** Candidates read when a number was typed: enough to rank, few enough to stay cheap. */
 const RANK_POOL = 100;
+const SHOP = { select: { shopName: true } } as const;
 
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 const text = (q: string) => ({ contains: q, mode: 'insensitive' as const });
 
 /** A document number matching what was typed, loosely enough to catch zero padding; `numberRank` decides which one. */
-const numbered = <F extends string>(field: F, typed: string): { OR: Array<Record<F, { contains?: string; endsWith?: string; mode: 'insensitive' }>> } => ({
+export const numbered = <F extends string>(field: F, typed: string): { OR: Array<Record<F, { contains?: string; endsWith?: string; mode: 'insensitive' }>> } => ({
   OR: [
     { [field]: { contains: typed, mode: 'insensitive' } } as Record<F, { contains: string; mode: 'insensitive' }>,
     ...numberEndings(typed).map((ending) => ({ [field]: { endsWith: ending, mode: 'insensitive' } }) as Record<F, { endsWith: string; mode: 'insensitive' }>),
@@ -107,34 +110,34 @@ export class DocumentFinderService {
       case 'purchase-order': {
         const where = { ...base, ...(n ? numbered('poNumber', n) : {}), ...(party ? { supplier: text(party) } : {}) };
         const [rows, total] = await Promise.all([
-          this.prisma.purchaseOrderHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, poNumber: true, supplier: true, totalValue: true, poDate: true, status: true } }),
+          this.prisma.purchaseOrderHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, poNumber: true, supplier: true, totalValue: true, poDate: true, status: true, shop: SHOP } }),
           this.prisma.purchaseOrderHeader.count({ where }),
         ]);
-        return { total, items: rows.map((r) => ({ kind: 'purchase-order', id: r.id, number: r.poNumber, party: r.supplier, total: num(r.totalValue), due: null, date: r.poDate, status: r.status })) };
+        return { total, items: rows.map((r) => ({ kind: 'purchase-order', id: r.id, number: r.poNumber, party: r.supplier, shop: r.shop?.shopName, total: num(r.totalValue), due: null, date: r.poDate, status: r.status })) };
       }
       case 'goods-receipt': {
         const where = { ...base, ...(n ? numbered('grNumber', n) : {}), ...(party ? { supplierName: text(party) } : {}) };
         const [rows, total] = await Promise.all([
-          this.prisma.goodsReceiptHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, grNumber: true, supplierName: true, totalValue: true, grDate: true, status: true } }),
+          this.prisma.goodsReceiptHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, grNumber: true, supplierName: true, totalValue: true, grDate: true, status: true, shop: SHOP } }),
           this.prisma.goodsReceiptHeader.count({ where }),
         ]);
-        return { total, items: rows.map((r) => ({ kind: 'goods-receipt', id: r.id, number: r.grNumber, party: r.supplierName, total: num(r.totalValue), due: null, date: r.grDate, status: r.status })) };
+        return { total, items: rows.map((r) => ({ kind: 'goods-receipt', id: r.id, number: r.grNumber, party: r.supplierName, shop: r.shop?.shopName, total: num(r.totalValue), due: null, date: r.grDate, status: r.status })) };
       }
       case 'supplier-bill': {
         const where = { ...base, ...(n ? numbered('billNumber', n) : {}), ...(party ? { supplier: { supplierName: text(party) } } : {}) };
         const [rows, total] = await Promise.all([
-          this.prisma.supplierBillHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, billNumber: true, totalValue: true, billDate: true, status: true, supplier: { select: { supplierName: true } } } }),
+          this.prisma.supplierBillHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, billNumber: true, totalValue: true, billDate: true, status: true, shop: SHOP, supplier: { select: { supplierName: true } } } }),
           this.prisma.supplierBillHeader.count({ where }),
         ]);
-        return { total, items: rows.map((r) => ({ kind: 'supplier-bill', id: r.id, number: r.billNumber, party: r.supplier?.supplierName ?? null, total: num(r.totalValue), due: null, date: r.billDate, status: r.status })) };
+        return { total, items: rows.map((r) => ({ kind: 'supplier-bill', id: r.id, number: r.billNumber, party: r.supplier?.supplierName ?? null, shop: r.shop?.shopName, total: num(r.totalValue), due: null, date: r.billDate, status: r.status })) };
       }
       case 'sales-order': {
         const where = { ...base, ...(n ? numbered('soNumber', n) : {}), ...(party ? { customer: { customerName: text(party) } } : {}) };
         const [rows, total] = await Promise.all([
-          this.prisma.salesOrderHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, soNumber: true, totalValue: true, orderDate: true, status: true, customer: { select: { customerName: true } } } }),
+          this.prisma.salesOrderHeader.findMany({ where, orderBy: { createdAt: 'desc' }, take, select: { id: true, soNumber: true, totalValue: true, orderDate: true, status: true, shop: SHOP, customer: { select: { customerName: true } } } }),
           this.prisma.salesOrderHeader.count({ where }),
         ]);
-        return { total, items: rows.map((r) => ({ kind: 'sales-order', id: r.id, number: r.soNumber, party: r.customer?.customerName ?? null, total: num(r.totalValue), due: null, date: r.orderDate, status: r.status })) };
+        return { total, items: rows.map((r) => ({ kind: 'sales-order', id: r.id, number: r.soNumber, party: r.customer?.customerName ?? null, shop: r.shop?.shopName, total: num(r.totalValue), due: null, date: r.orderDate, status: r.status })) };
       }
       case 'invoice': {
         const where = {
@@ -144,7 +147,7 @@ export class DocumentFinderService {
           ...(n ? numbered('invoiceNumber', n) : {}),
           ...(party ? { customer: { customerName: text(party) } } : {}),
         };
-        const select = { id: true, invoiceNumber: true, totalValue: true, paidValue: true, creditedValue: true, invoiceDate: true, dueDate: true, status: true, customer: { select: { customerName: true } } } as const;
+        const select = { id: true, invoiceNumber: true, totalValue: true, paidValue: true, creditedValue: true, invoiceDate: true, dueDate: true, status: true, shop: SHOP, customer: { select: { customerName: true } } } as const;
         const [rows, total, sums] = await Promise.all([
           // Outstanding: the oldest due date first, because that is the one to chase.
           this.prisma.invoiceHeader.findMany({ where, orderBy: request.outstanding ? [{ dueDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }] : { createdAt: 'desc' }, take, select }),
@@ -160,6 +163,7 @@ export class DocumentFinderService {
             id: r.id,
             number: r.invoiceNumber,
             party: r.customer?.customerName ?? null,
+            shop: r.shop?.shopName,
             total: num(r.totalValue),
             due: Math.max(0, (num(r.totalValue) ?? 0) - (num(r.paidValue) ?? 0) - (num(r.creditedValue) ?? 0)),
             date: r.invoiceDate,

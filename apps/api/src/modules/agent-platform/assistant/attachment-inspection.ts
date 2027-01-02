@@ -50,10 +50,13 @@ export const assistantAttachmentMulterOptions: MulterOptions = {
   },
 };
 
+/** The fields beside the photos (the key, the chat, the words, the page and what comes next). */
+const PHOTO_FIELDS = 8;
+
 /** Photos and PDFs of a note, several at once (the pages of one paper), for the reading engine. In memory only. */
 export const assistantPhotosMulterOptions: MulterOptions = {
   storage: memoryStorage(),
-  limits: { fileSize: MAX_UPLOAD_PHOTO_BYTES + 1024, files: MAX_UPLOAD_PHOTOS, fields: 5, fieldSize: 2048, parts: MAX_UPLOAD_PHOTOS + 6 },
+  limits: { fileSize: MAX_UPLOAD_PHOTO_BYTES + 1024, files: MAX_UPLOAD_PHOTOS, fields: PHOTO_FIELDS, fieldSize: 2048, parts: MAX_UPLOAD_PHOTOS + PHOTO_FIELDS + 1 },
   fileFilter: (_req, file, cb) => {
     const mime = (file.mimetype ?? '').toLowerCase();
     if (!DOCUMENT.test(file.originalname ?? '') && !IMAGE_MIME.test(mime) && !(mime.startsWith('image/') || mime === 'application/pdf')) {

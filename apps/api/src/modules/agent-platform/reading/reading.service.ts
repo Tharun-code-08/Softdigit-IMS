@@ -70,6 +70,12 @@ export class ReadingService {
     return Boolean(this.vision?.provider.isConfigured() && this.vision.provider.supportsAttachments && model && isPriced(model));
   }
 
+  /** Whether the model that reads takes PDFs as well as photos. */
+  readsPdfs(): boolean {
+    const model = this.model();
+    return Boolean(model && (this.vision?.provider.readsPdfs?.(model) ?? true));
+  }
+
   limits(): ImageLimits {
     return {
       maxFiles: this.number('AI_READING_MAX_IMAGES', DEFAULTS.maxImages),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   assistantApi,
@@ -130,17 +130,22 @@ export function AiAssistant() {
   const [waText, setWaText] = useState('');
   const q = useDebouncedValue(search.trim(), 250);
 
-  // A link from a WhatsApp reply (`/?assistant=<chat id>`) opens that chat here, once, and is then cleaned from the address.
+  // A link to one chat (`?assistant=<chat id>`, from a WhatsApp reply or a notification) opens that chat here, each time the
+  // address brings one, and is then cleaned from the address.
+  const address = useLocation();
+  const navigate = useNavigate();
   useEffect(() => {
-    const url = new URL(window.location.href);
-    const id = url.searchParams.get('assistant');
+    const query = new URLSearchParams(address.search);
+    const id = query.get('assistant');
     if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
-    url.searchParams.delete('assistant');
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    query.delete('assistant');
+    navigate({ pathname: address.pathname, search: query.toString(), hash: address.hash }, { replace: true, state: address.state });
+    // The link tells of something new in it.
+    void queryClient.invalidateQueries({ queryKey: chatKey(companyId, id) });
     selectChat(id);
     setMode('fullscreen');
     setOpen(true);
-  }, [selectChat, setMode, setOpen]);
+  }, [address, navigate, queryClient, companyId, selectChat, setMode, setOpen]);
 
   const sectionRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLDivElement>(null);

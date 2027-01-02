@@ -53,6 +53,16 @@ describe('AgentTaskService lifecycle reliability', () => {
     }));
   });
 
+  it('finds a draft that a newer one replaced, and leaves out what an earlier try of the same turn made', async () => {
+    const { service, agentTask } = build();
+    await service.findSuperseded('t1');
+    await service.findSuperseded('t1', 'turn-1');
+    const [every, otherTurns] = agentTask.findFirst.mock.calls.map(([query]) => query.where);
+    expect(every).toEqual({ id: 't1', status: 'CANCELLED', failureReason: { startsWith: 'Superseded by task #' } });
+    // A draft without a turn is not one of this turn.
+    expect(otherTurns).toEqual({ ...every, OR: [{ originTurnId: null }, { originTurnId: { not: 'turn-1' } }] });
+  });
+
   it('refuses retry for unknown outcomes and clears the flag only on a valid retry', async () => {
     const { service, agentTask } = build();
     agentTask.updateMany.mockResolvedValue({ count: 0 });

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import type { AssistantDraft, ChatDetail, ChatMessage, ChatOutcome } from '@/api/assistant';
 import { AiAssistant, ASSISTANT_SUGGESTIONS, FormattedReply, fromWhatsApp } from './AiAssistant';
 import { useAssistantStore } from '@/lib/assistant-store';
@@ -115,6 +115,61 @@ function resetAll() {
     server.delete(chatId);
   });
 }
+
+describe('a link to one chat', () => {
+  beforeEach(resetAll);
+  const CHAT = '5b1f3a52-7c1e-4f0a-9d3b-2a6c8e4f1b70';
+
+  /** The page around the assistant: where it is, and a notification that leads to the chat. */
+  function Page() {
+    const { pathname, search } = useLocation();
+    const navigate = useNavigate();
+    return (
+      <>
+        <output data-testid="address">{pathname + search}</output>
+        <button type="button" onClick={() => navigate(`/orders?assistant=${CHAT}`)}>Your paper is read</button>
+      </>
+    );
+  }
+  const openAt = (address: string) =>
+    render(
+      <MemoryRouter initialEntries={[address]}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } })}>
+          <AiAssistant />
+          <Page />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+  const address = () => screen.getByTestId('address').textContent;
+  const save = (...answers: string[]) =>
+    server.set(CHAT, { chat: { id: CHAT, title: 'Purchase order' }, messages: answers.map((text, i) => msg('assistant', text, `t${i}`)), draft: null });
+
+  it('opens it with the page, and leaves the address', async () => {
+    save('I read your bill.');
+    openAt(`/orders?tab=due&assistant=${CHAT}`);
+    expect(await screen.findByText('I read your bill.')).toBeInTheDocument();
+    expect(address()).toBe('/orders?tab=due');
+  });
+
+  it('opens it from a page that was there already, and again with what came since', async () => {
+    save('I read your bill.');
+    openAt('/products');
+    expect(screen.queryByTestId('ai-assistant-panel')).not.toBeInTheDocument();
+    for (const answers of [['I read your bill.'], ['I read your bill.', 'And this is the second one.']]) {
+      save(...answers);
+      fireEvent.click(screen.getByRole('button', { name: 'Your paper is read', hidden: true }));
+      for (const answer of answers) expect(await screen.findByText(answer)).toBeInTheDocument();
+      expect(address()).toBe('/orders');
+      fireEvent.click(panel().getByRole('button', { name: 'Close AI assistant' }));
+      expect(screen.queryByTestId('ai-assistant-panel')).not.toBeInTheDocument();
+    }
+  });
+
+  it('opens nothing for an address that names no chat', () => {
+    openAt('/orders?assistant=../admin');
+    expect(screen.queryByTestId('ai-assistant-panel')).not.toBeInTheDocument();
+  });
+});
 
 describe('AiAssistant', () => {
   beforeEach(resetAll);

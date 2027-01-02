@@ -1,5 +1,6 @@
 import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UploadedFiles, UseInterceptors, Optional } from '@nestjs/common';
 import { ReadingProgressService, type ReadingStage } from '../reading/reading-progress.service';
+import { ReadingTurnService, type PhotoLimits } from '../reading/reading-turn.service';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { AssistantMessageKind, AssistantOutcome } from '@prisma/client';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
@@ -21,9 +22,10 @@ import { AssistantFilesService, type FileReply } from './assistant-files.service
 import { MAX_UPLOAD_PHOTOS, READ_DOCUMENT, assistantAttachmentMulterOptions, assistantPhotosMulterOptions, inspectDocument, inspectPhotos, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision, type ReplacedDraft, type WaitingDraftRef } from './in-app-drafts.service';
 import { DocumentAnswersService, documentUpload, type DocumentAnswer } from './document-answers.service';
-import { AssistantChatsService, type ChatMessageView } from './assistant-chats.service';
+import { AssistantChatsService, type ChatMessageView, type TurnPlace } from './assistant-chats.service';
 import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allowance.service';
 import { AssistantTurnService, savedReply, type ChatTurnReply } from './assistant-turn.service';
+import { PaperReadingService } from './paper-reading.service';
 import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
 
 export class AssistantTurnDto {
@@ -95,6 +97,20 @@ export class AssistantFileDto {
   @IsOptional()
   @IsUUID()
   chatId?: string;
+
+  @ApiPropertyOptional({ description: 'The route the person is on (with clientKey), as with a question: a photo taken on an order is then about that order' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  page?: string;
+}
+
+export class AssistantPhotosDto extends AssistantFileDto {
+  // A word, not a yes or no: form fields are text, and a text like "false" would be taken for yes.
+  @ApiPropertyOptional({ enum: ['true'], description: 'Answer as soon as the photos have arrived, read them afterwards and tell the person when it is done' })
+  @IsOptional()
+  @IsIn(['true'])
+  background?: string;
 }
 
 export class FileProgressQueryDto {
@@ -105,7 +121,7 @@ export class FileProgressQueryDto {
 }
 
 /** A file attached in a saved chat: the file's own answer plus where it was saved. */
-export type ChatFileReply = (FileReply | AssistantDocumentReply) & Partial<Pick<ChatTurnReply, 'chat' | 'turnId' | 'userMessage' | 'replacedDraft'>> & { message?: ChatMessageView | null };
+export type ChatFileReply = (FileReply | AssistantDocumentReply | WaitingPaperReply) & Partial<Pick<ChatTurnReply, 'chat' | 'turnId' | 'userMessage' | 'replacedDraft'>> & { message?: ChatMessageView | null };
 
 /** A decision on a draft, and the line it left in the chat that made it (when that is a saved chat). */
 export type ChatDraftDecision = DraftDecision & { message?: ChatMessageView | null };
@@ -116,6 +132,21 @@ export type AssistantChatReply = InAppReply & { sig?: string; draft?: DraftCard 
 /** What the AI made of an attached photo or PDF (AI-3): a chat reply, and the draft it prepared, if any. */
 export type AssistantDocumentReply = AssistantChatReply & { kind: 'document'; replacedDraft?: ReplacedDraft };
 
+/** A paper sent with `background` that is not read yet: the chat has its answer later. */
+export type WaitingPaperReply = { kind: 'document'; status: 'pending'; reply: ''; draft: null };
+
+/** The answer to a paper in a saved chat, from its turn. */
+const paperReply = (turn: ChatTurnReply): ChatFileReply => ({
+  kind: 'document',
+  status: turn.status,
+  ...(turn.reason ? { reason: turn.reason } : {}),
+  reply: turn.message?.text ?? '',
+  draft: turn.draft,
+  chat: turn.chat,
+  turnId: turn.turnId,
+  userMessage: turn.userMessage,
+  message: turn.message,
+});
 
 /**
  * The AI assistant panel in the web app. It answers as the signed-in user: tools are
@@ -140,16 +171,20 @@ export class AssistantController {
     private readonly scanner: ClamavScannerService,
     @Optional() private readonly progress?: ReadingProgressService,
     @Optional() private readonly answers?: DocumentAnswersService,
+    @Optional() private readonly reading?: ReadingTurnService,
+    @Optional() private readonly papers?: PaperReadingService,
   ) {}
 
   @Get('status')
-  @ApiOperation({ summary: 'Whether the AI assistant is set up and answering, and whether it can read photos and PDFs' })
-  async status(@CurrentUser() user: RequestUser): Promise<{ available: boolean; readsDocuments: boolean; switchedOff: boolean }> {
+  @ApiOperation({ summary: 'Whether the AI assistant is set up and answering, whether it can read photos and PDFs, and how many pages of a paper it takes, how large and whether as a PDF' })
+  async status(@CurrentUser() user: RequestUser): Promise<{ available: boolean; readsDocuments: boolean; switchedOff: boolean; photos?: PhotoLimits }> {
     const switchedOff = user.companyId ? await this.orchestrator.switchedOff(user.companyId) : false;
+    const photos = this.reading?.photoLimits();
     return {
       available: !switchedOff && this.orchestrator.inAppAvailable(),
       readsDocuments: !switchedOff && this.orchestrator.visionAvailable(),
       switchedOff,
+      ...(photos ? { photos } : {}),
     };
   }
 
@@ -281,18 +316,22 @@ export class AssistantController {
   /** Scanned, then answered: a spreadsheet goes to Data import, a photo or PDF is read. */
   private async legalAttachment(user: RequestUser, file: Express.Multer.File, note: string, key: string, dto: AssistantFileDto): Promise<FileReply | AssistantDocumentReply | ChatFileReply> {
     await this.scanner.scan(file.buffer, `Assistant file ${file.originalname ?? ''}`);
-    if (dto.clientKey) return this.attachInChat(user, file, note, key, dto.clientKey, dto.chatId);
+    if (dto.clientKey) return this.attachInChat(user, file, note, key, { clientKey: dto.clientKey, chatId: dto.chatId, page: dto.page });
     if (isSpreadsheet(file.originalname ?? '')) return this.withReplaced(user, await this.files.receive(user, file, note || undefined, key));
     return this.readDocument(user, file, note, key);
   }
 
   @Get('photos/progress/:clientKey')
   @Throttle({ global: { ttl: 60_000, limit: 120 } })
-  @ApiOperation({ summary: 'How far the photos sent under this clientKey have got (reading, matching lines…); null when not known' })
-  async photoProgress(@CurrentUser() user: RequestUser, @Param('clientKey', ParseUUIDPipe) clientKey: string): Promise<{ stage: ReadingStage | null }> {
-    if (!user.companyId) return { stage: null };
-    const turnId = await this.chats.turnIdOf(user, clientKey);
-    return { stage: turnId && this.progress ? await this.progress.get(turnId) : null };
+  @ApiOperation({
+    summary:
+      'How far the message sent under this clientKey has got (photos: reading, matching lines…; a question: working; with what it looks at in words; null when not known), and where it stands: its turn, ' +
+      'its chat and how it ended so far (pending, complete, blocked, failed, stopped). No turn: the message was never saved, so it can be sent',
+  })
+  async photoProgress(@CurrentUser() user: RequestUser, @Param('clientKey', ParseUUIDPipe) clientKey: string): Promise<{ stage: ReadingStage | null; turn: TurnPlace | null }> {
+    if (!user.companyId) return { stage: null, turn: null };
+    const turn = await this.chats.turnOf(user, clientKey);
+    return { stage: turn && this.progress ? await this.progress.get(turn.id) : null, turn };
   }
 
   @Post('photos')
@@ -303,18 +342,25 @@ export class AssistantController {
   @ApiOperation({
     summary:
       'Attach photos or a PDF of one paper (a note, an order or product list, a bill; several photos are its pages). The AI reads ' +
-      'them together, answers in the chat, and may draft what they show. Send the clientKey that names this turn',
+      'them together, answers in the chat, and may draft what they show. Send the clientKey that names this turn. With background=true ' +
+      'the answer is "pending" once the photos have arrived; they are read afterwards, and the person gets a notification',
   })
-  async photos(@CurrentUser() user: RequestUser, @UploadedFiles() files: Express.Multer.File[] | undefined, @Body() dto: AssistantFileDto): Promise<ChatFileReply> {
+  async photos(@CurrentUser() user: RequestUser, @UploadedFiles() files: Express.Multer.File[] | undefined, @Body() dto: AssistantPhotosDto): Promise<ChatFileReply> {
     if (!user.companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
     if (!dto.clientKey) throw new BadRequestException({ code: 'CLIENT_KEY_REQUIRED', message: 'Send a clientKey that names this message' });
+    // Refused here, and not as an answer in the chat: nothing is scanned, saved or paid for.
+    const most = this.reading?.photoLimits().pages ?? MAX_UPLOAD_PHOTOS;
+    if (files && files.length > most) throw new BadRequestException({ code: 'TOO_MANY_PAGES', message: `Send up to ${most} ${most === 1 ? 'photo' : 'photos'} at a time.` });
     await this.scanner.scanMany((files ?? []).map((f) => f.buffer), 'Assistant photos');
     const attachments = inspectPhotos(files ?? []);
     const note = dto.message ? normalizeUserText(dto.message) : '';
     const names = attachments.map((a) => displayName(a.name));
     const fileName = names.length === 1 ? names[0]! : `${names.length} photos`;
-    const turn = await this.turns.askAboutDocument(user, { chatId: dto.chatId, clientKey: dto.clientKey, note, fileName, attachments, prompt: note || READ_DOCUMENT });
-    return { kind: 'document', status: turn.status, reply: turn.message?.text ?? '', draft: turn.draft, chat: turn.chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.message };
+    const paper = { chatId: dto.chatId, clientKey: dto.clientKey, note, fileName, attachments, prompt: note || READ_DOCUMENT, page: dto.page };
+    if (!dto.background || !this.papers) return paperReply(await this.turns.askAboutDocument(user, paper));
+    const sent = await this.papers.send(user, paper);
+    if (!sent.pending) return paperReply(sent.reply);
+    return { kind: 'document', status: 'pending', reply: '', chat: sent.chat, turnId: sent.turnId, userMessage: sent.userMessage, message: null, draft: null };
   }
 
   /** A photo or PDF (AI-3): checked, screened like a chat message, then read by the provider that reads documents. */
@@ -381,14 +427,12 @@ export class AssistantController {
     file: Express.Multer.File,
     note: string,
     idempotencyKey: string,
-    clientKey: string,
-    chatId?: string,
+    { clientKey, chatId, page }: { clientKey: string; chatId?: string; page?: string },
   ): Promise<ChatFileReply> {
     const fileName = displayName(file.originalname);
     if (!isSpreadsheet(file.originalname ?? '')) {
       const attachment = inspectDocument(file);
-      const turn = await this.turns.askAboutDocument(user, { chatId, clientKey, note, fileName, attachments: [attachment], prompt: note || READ_DOCUMENT });
-      return { kind: 'document', status: turn.status, reply: turn.message?.text ?? '', draft: turn.draft, chat: turn.chat, turnId: turn.turnId, userMessage: turn.userMessage, message: turn.message };
+      return paperReply(await this.turns.askAboutDocument(user, { chatId, clientKey, note, fileName, attachments: [attachment], prompt: note || READ_DOCUMENT, page }));
     }
     const turn = await this.chats.beginTurn(user, { chatId, clientKey, text: note || `Attached ${fileName}`, kind: AssistantMessageKind.ATTACHMENT, title: note || fileName });
     if (turn.state === 'in_progress') {

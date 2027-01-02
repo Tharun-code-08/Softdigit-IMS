@@ -102,6 +102,16 @@ describe('FreeAnswerService', () => {
     expect(h.log.record).toHaveBeenCalledWith({ companyId: 'c1', userId: 'u1', channel: 'WHATSAPP', tier: 'shortcut', key: 'low_stock' });
   });
 
+  it('gives no stored answer to a question about one record, and still answers the rest for free', async () => {
+    const cache = { contextHash: jest.fn().mockReturnValue('hash'), lookup: jest.fn().mockResolvedValue({ id: 'a1', answer: 'Open the order: the page shows it.' }) };
+    const h = harness({ cache });
+    const question = 'what is still to receive';
+    expect(await h.ask(question, { channel: 'ASSISTANT' })).toMatchObject({ cacheEntryId: 'a1' });
+    expect(await h.ask(question, { channel: 'ASSISTANT', aboutRecord: true })).toBeNull();
+    expect(cache.lookup).toHaveBeenCalledTimes(1);
+    expect((await h.ask('low_stock', { channel: 'ASSISTANT', aboutRecord: true }))?.body).toContain('Blue pen');
+  });
+
   it('caps a long list', async () => {
     const rows = Array.from({ length: 14 }, (_, i) => ({ description: `Item ${i}`, current_stock: 0, min_stock_level: 5 }));
     const reply = await harness({ rows }).ask('low_stock');

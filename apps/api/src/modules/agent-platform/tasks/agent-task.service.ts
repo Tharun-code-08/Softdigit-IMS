@@ -165,10 +165,15 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  /** This task, when a newer draft has replaced it. */
-  async findSuperseded(taskId: string) {
+  /** This task, when a newer draft has replaced it; not when it was made in the turn `exceptOfTurn`. */
+  async findSuperseded(taskId: string, exceptOfTurn?: string) {
     return this.prisma.agentTask.findFirst({
-      where: { id: taskId, status: AgentTaskStatus.CANCELLED, failureReason: { startsWith: SUPERSEDED_BY } },
+      where: {
+        id: taskId,
+        status: AgentTaskStatus.CANCELLED,
+        failureReason: { startsWith: SUPERSEDED_BY },
+        ...(exceptOfTurn ? { OR: [{ originTurnId: null }, { originTurnId: { not: exceptOfTurn } }] } : {}),
+      },
       select: { taskNumber: true, type: true },
     });
   }

@@ -288,14 +288,17 @@ function ReportsRoute() {
 /**
  * The app host's "/" (the landing page's "Go to Dashboard" opens it): a signed-in person
  * goes to their home page, or the onboarding step they are on; anyone else to sign-in.
+ * A link to one chat of the assistant ("/?assistant=<chat id>") goes along: the home page opens it.
  */
 function AppHome() {
+  const chat = new URLSearchParams(useLocation().search).get('assistant');
   const initialized = useAuthStore((s) => s.initialized);
   const token = useAuthStore((s) => s.accessToken);
   const user = useAuthStore((s) => s.user);
   if (!initialized) return <PageFallback />;
   if (!token || !user) return <Navigate to="/login" replace />;
-  return <Navigate to={onboardingPath(user.onboardingStage) ?? dashboardHomePath(user.role)} replace />;
+  const home = onboardingPath(user.onboardingStage) ?? dashboardHomePath(user.role);
+  return <Navigate to={chat ? `${home}?${new URLSearchParams({ assistant: chat })}` : home} replace />;
 }
 
 /** `module`: the module the page needs; by default from the URL, `null` for a page that gates itself. `alsoNeeds`: further modules it needs. */

@@ -68,4 +68,12 @@ describe('older messages of a saved chat', () => {
     expect(toMessageView({ ...row, kind: 'TEXT' } as never)).not.toHaveProperty('record');
     expect(toMessageView({ ...row, kind: 'DECISION', payload: { record: 'x' } } as never)).not.toHaveProperty('record');
   });
+
+  it('gives back the records an answer names, on the answer only', () => {
+    const records = [{ kind: 'invoice', id: 'i1', number: 'INV-1' }];
+    const row = { id: 'm1', direction: 'OUT', kind: 'TEXT', body: 'INV-1 is paid.', outcome: 'COMPLETE', turnId: 't1', createdAt: new Date(START), feedback: null, payload: { records } };
+    expect(toMessageView(row as never).records).toEqual(records);
+    expect(toMessageView({ ...row, direction: 'IN' } as never)).not.toHaveProperty('records');
+    for (const payload of [null, {}, { records: 'x' }, { records: [{ kind: 'invoice' }] }]) expect(toMessageView({ ...row, payload } as never)).not.toHaveProperty('records');
+  });
 });

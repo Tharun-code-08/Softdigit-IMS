@@ -1,4 +1,4 @@
-import { recordOfTask, savedRecord } from './task-records';
+import { recordKindOf, recordOfTask, savedRecord } from './task-records';
 
 /** Every type of draft the assistant can make, with what its completed steps hold. */
 const DRAFTS: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
@@ -37,6 +37,16 @@ const DRAFTS: Array<[string, Record<string, unknown>, Record<string, unknown>]> 
   ['reading.goods_issue', {}, { 'reading.create_goods_issue': { id: 'gi', giNumber: 'GI-1' } }],
   ['reading.gi_return', {}, { 'reading.create_gi_return': { id: 'ret' } }],
 ];
+
+describe('the kind of record a draft is for', () => {
+  it('is known before it is approved, and is the kind its record has', () => {
+    for (const [type, payload, results] of DRAFTS) {
+      const kind = type === 'reading.gi_return' ? null : recordOfTask(type, payload, results)!.kind;
+      expect([type, recordKindOf(type)]).toEqual([type, kind]);
+    }
+    for (const type of ['import.file', 'constructor']) expect(recordKindOf(type)).toBeNull();
+  });
+});
 
 describe('the record a finished draft opens', () => {
   it.each(DRAFTS)('has one for %s', (type, payload, results) => {

@@ -11,6 +11,7 @@ import { ReportsService } from '@/modules/reports/reports.service';
 import { SalesOrdersService } from '@/modules/sales-orders/sales-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { SuppliersService } from '@/modules/suppliers/suppliers.service';
+import { rowsAre } from '../../answer-records';
 import { ToolRegistry } from '../tool-registry';
 import { accessibleShopIds, assertShopScope } from '@/common/utils/shop-scope';
 import { ProductFinderService, productIdOf } from '../product-finder.service';
@@ -24,6 +25,8 @@ function pick(source: unknown, keys: string[]): Record<string, unknown> {
   }
   return out;
 }
+
+const PRODUCT_RECORDS = rowsAre('product', 'description', 'productCode');
 
 const PRODUCT_KEYS = [
   'id',
@@ -114,6 +117,7 @@ export class ReadToolsService implements OnModuleInit {
         const rows = await this.lookUp(user, String(input.query ?? ''), { shopId: typeof input.shop_id === 'string' ? input.shop_id : undefined, limit: 10 });
         return rows.map((p) => pick(p, PRODUCT_KEYS));
       },
+      records: PRODUCT_RECORDS,
     });
 
     this.registry.register({
@@ -139,6 +143,7 @@ export class ReadToolsService implements OnModuleInit {
         });
         return rows.map((p) => pick(p, PRODUCT_KEYS));
       },
+      records: PRODUCT_RECORDS,
     });
 
     this.registry.register({
@@ -156,6 +161,7 @@ export class ReadToolsService implements OnModuleInit {
         // As the other two count it: in every store of the person, and not in that of the request alone.
         return pick({ ...product, currentStock: product.totalStock }, [...PRODUCT_KEYS, 'hsnCode', 'gstRate', 'isActive', 'barcodes']);
       },
+      records: PRODUCT_RECORDS,
     });
 
     this.registry.register({
@@ -301,6 +307,7 @@ export class ReadToolsService implements OnModuleInit {
         const result = await this.suppliers.list(user, { search: input.search as string | undefined, take: 20 });
         return result.data.map((s) => pick(s, ['id', 'supplierCode', 'supplierName', 'contactPerson', 'phone', 'email', 'isActive']));
       },
+      records: rowsAre('supplier', 'supplierName', 'supplierCode'),
     });
 
     this.registry.register({
@@ -318,6 +325,7 @@ export class ReadToolsService implements OnModuleInit {
         const result = await this.customers.list(user, { search: input.search as string | undefined, take: 20 });
         return result.data.map((c) => pick(c, ['id', 'customerCode', 'customerName', 'phone', 'email', 'isActive']));
       },
+      records: rowsAre('customer', 'customerName', 'customerCode'),
     });
 
     this.registry.register({
@@ -340,6 +348,7 @@ export class ReadToolsService implements OnModuleInit {
           pick(po, ['id', 'poNumber', 'status', 'supplier', 'totalValue', 'poDate']),
         );
       },
+      records: rowsAre('purchase-order', 'poNumber'),
     });
 
     this.registry.register({
@@ -363,6 +372,7 @@ export class ReadToolsService implements OnModuleInit {
           customerName: so.customer?.customerName ?? null,
         }));
       },
+      records: rowsAre('sales-order', 'soNumber'),
     });
 
     this.registry.register({
@@ -386,6 +396,7 @@ export class ReadToolsService implements OnModuleInit {
           customerName: inv.customer?.customerName ?? null,
         }));
       },
+      records: rowsAre('invoice', 'invoiceNumber'),
     });
 
     this.registry.register({

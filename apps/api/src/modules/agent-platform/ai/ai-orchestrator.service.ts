@@ -29,6 +29,7 @@ import { PlatformHealthService } from './platform-health.service';
 import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.service';
 import { businessToday } from './tools/business-date';
 import { dateWords } from './date-words';
+import { recordsIn, type AnswerRecord, type LookedUpRecord } from './answer-records';
 import { isFailedReply, saysNotOnFile, asksWhichStore, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statesFiguresWithoutLookup, ungroundedFigures, wrongScript, withoutFailures } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
@@ -121,7 +122,7 @@ const HISTORY_LIMIT = 20;
  * Each is one bullet of a prompt.
  */
 const RULE_CUT_LIST = `- A tool result may say only the first rows are shown ("omitted", "note"). Then say so ("top 12 of 48") and use the totals it gives. Never add up rows you cannot see, and never present a cut list as the whole one.`;
-const RULE_TOOL_CHOICE = `- Pick the tool that fits: customers owing money = customer_dues; what we owe suppliers = supplier_payables; GST = gst_summary (both dates needed: ask if missing); why stock changed = stock_movements; goods received = goods_receipts; goods issued or written off = goods_issues; profit and margin = product_margins; stock not selling = dead_stock; returns = returns_report. If a tool says the plan does not include it, say that and where to upgrade; do not estimate.`;
+const RULE_TOOL_CHOICE = `- Pick the tool that fits: one record the person names by its number ("what is on PO 12?", "is INV-0042 paid?") or is looking at = open_record; customers owing money = customer_dues; what we owe suppliers = supplier_payables; GST = gst_summary (both dates needed: ask if missing); why stock changed = stock_movements; goods received = goods_receipts; goods issued or written off = goods_issues; profit and margin = product_margins; stock not selling = dead_stock; returns = returns_report. If a tool says the plan does not include it, say that and where to upgrade; do not estimate.`;
 const RULE_PERIOD = `- A month, quarter or year the person names is a complete period: use its first and last day and never ask for dates. If no period was named at all ("how much GST do we owe?"), ask which period; never assume one, not this month and not last month.`;
 const RULE_VOCAB = `- Everyday shop words, Hindi and Tamil written in English letters: "mangwao / mangao / mangwa do / vangu" and "order bhej do / order do" to a named supplier = buy from that supplier (a purchase order); "nikal do / nikalna hai / de do" = stock leaving (a goods issue); "aa gaya / aaya / mil gaya / pahunch gaya / vandhuchu" = goods arrived (a goods receipt); "toot gaye / kharab / expire ho gaya / kho gaye / chori" = damaged, spoiled or lost (a write-off); "chennai se pune" with goods = a transfer from one store to another; "bika / becha / sale hui" = sold; "bacha / kitna hai / irukku" = in stock; "kam hai / khatam ho raha" = low on stock; "baaki / udhaar / lena hai" = a customer owes us ("asha stores ka kitna baaki hai" asks what that customer owes: look up the customer dues first); "dena hai" = we owe a supplier; "late / overdue" = past its due date. Numbers: ek 1, do 2, teen 3, char 4, paanch 5, das 10, bees 20, tees 30, chalis 40, pachaas 50, saath 60, sau 100, hazaar 1000; a dozen 12. "se" names where from and "ko" who to: "acme se" is from Acme.`;
 const RULE_SHOP_ID = `- A warehouse or store argument (shop_id): pass the store's name as the person wrote it ("Pune") or an id you already have; the app finds the store. Never invent an id or a number, and do not look the store up first.`;
@@ -140,7 +141,7 @@ const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once an
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2026-12n';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2027-01a';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
@@ -196,7 +197,7 @@ ${DRAFT_GOODS_ISSUE_WARNING}
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2026-12l';
+export const IN_APP_PROMPT_VERSION = '2027-01a';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
@@ -492,16 +493,28 @@ export function whatsAppSystemPrompt(input: {
 /** Most earlier turns the panel may send with a message. */
 export const IN_APP_HISTORY_LIMIT = 12;
 
+/**
+ * Why there is no answer. `busy`: an earlier question of the person is still being answered. `unreadable`: the photo was read
+ * and paid for, and reading it again gives the same. `unavailable`: anything that may work in a moment.
+ */
+export type FailureReason = 'busy' | 'unreadable' | 'unavailable';
+
 export type InAppReply = {
-  /** `stopped` only on a streamed turn the user stopped; the reply is what they had seen. */
+  /** `stopped` only on a turn the user stopped; the reply is what they had seen. */
   status: 'ok' | 'blocked' | 'not_configured' | 'quota_reached' | 'failure' | 'stopped';
   reply: string;
+  /** With `failure` only. */
+  reason?: FailureReason;
+  /** With `stopped` only: a draft was made before the stop arrived. */
+  drafted?: true;
   /** Answered without a model call (free-answers): nothing was taken from the person's allowance. */
   instant?: boolean;
   /** The stored answer this reply came from, so feedback reaches it. */
   cacheEntryId?: string;
   /** Photos read in this turn: kept with the reply so later turns of the chat know what was read. */
   readings?: Array<{ number: number; rendering: string }>;
+  /** The records the reply names, out of those its tools looked up: kept with it, for the app to open. */
+  records?: AnswerRecord[];
 };
 
 /** Where a streamed turn's progress goes (Assistant v2). Never the prompt, tool input or tool results. */
@@ -523,8 +536,8 @@ export type PhotoReply = {
 };
 
 export type InAppStream = {
-  /** Text of the reply as it is written, after StreamGuard's checks. */
-  onText: (delta: string) => void;
+  /** Text of the reply as it is written, after StreamGuard's checks. Left out, the provider is not asked to stream. */
+  onText?: (delta: string) => void;
   /** What the assistant is doing now ("Checking stock levels…"). */
   onStatus: (label: string) => void;
   /** Text sent so far is void. */
@@ -550,6 +563,16 @@ const TOOL_STATUS: Record<string, string> = {
   list_purchase_orders: 'Checking purchase orders…',
   list_customers: 'Looking up customers…',
   list_suppliers: 'Looking up suppliers…',
+  open_record: 'Opening the record…',
+  customer_dues: 'Checking who owes you…',
+  supplier_payables: 'Checking what you owe…',
+  gst_summary: 'Working out the GST…',
+  stock_movements: 'Checking stock movements…',
+  goods_receipts: 'Checking goods receipts…',
+  goods_issues: 'Checking goods issues…',
+  product_margins: 'Working out the margins…',
+  dead_stock: 'Looking for stock that does not sell…',
+  returns_report: 'Checking returns…',
   get_business_profile: 'Checking your business details…',
   find_leads: 'Looking through the leads…',
   lead_details: 'Looking up the lead…',
@@ -700,7 +723,8 @@ export class AiOrchestratorService {
       return { ok: false, reply: REPLIES.quotaReached };
     }
     const turnId = options.turnId ?? randomUUID();
-    const reserved = await this.allowance.reserve(link.userId, turnId);
+    // The turn of a photo is named by its job, and WhatsAppPhotoProcessor runs a job once at a time.
+    const reserved = await this.allowance.reserve(link.userId, turnId, { resumes: options.turnId !== undefined });
     if (!reserved.allowed) {
       return { ok: false, reply: reserved.reason === 'turn_in_progress' ? REPLIES.turnInProgress : allowanceReachedReply(new Date(reserved.view.resetsAt)) };
     }
@@ -1039,7 +1063,7 @@ export class AiOrchestratorService {
     userMessage: string,
     conversationId?: string,
     attachments: AiAttachment[] = [],
-    options: { turnId?: string; stream?: InAppStream; /** What the person wrote with the photos (not the stand-in question). */ caption?: string; /** Where the person is in the app (page-context.ts), already a safe line. */ pageNote?: string; /** The draft waiting for the person's decision, so a change to it can be applied. */ pendingDraft?: { taskNumber: number; summary: string | null } } = {},
+    options: { turnId?: string; /** This turn runs once at a time: what an earlier try of it left open is taken over (UserAllowanceService.reserve). */ resumes?: boolean; stream?: InAppStream; /** What the person wrote with the photos (not the stand-in question). */ caption?: string; /** Where the person is in the app (page-context.ts), already a safe line. */ pageNote?: string; /** That is the page of one record: the answer is about it, and no stored one fits. */ aboutRecord?: boolean; /** The draft waiting for the person's decision, so a change to it can be applied. */ pendingDraft?: { taskNumber: number; summary: string | null } } = {},
   ): Promise<InAppReply> {
     // Photos and PDFs are read first by the reading engine (the provider set by AI_VISION_PROVIDER: Bedrock in
     // production); the chat model then answers from what was read, with the same tools as any question.
@@ -1057,9 +1081,10 @@ export class AiOrchestratorService {
         lastReply: [...history].reverse().find((turn) => turn.role === 'assistant')?.text ?? null,
         promptVersion: IN_APP_PROMPT_VERSION,
         drafting: Boolean(conversationId),
+        aboutRecord: options.aboutRecord,
       });
       if (free) {
-        if (options.stream?.progressive) options.stream.onText(free.body);
+        if (options.stream?.progressive) options.stream.onText?.(free.body);
         return { status: 'ok', reply: free.body, instant: true, ...(free.cacheEntryId ? { cacheEntryId: free.cacheEntryId } : {}) };
       }
     }
@@ -1086,14 +1111,14 @@ export class AiOrchestratorService {
       return { status: 'quota_reached', reply: REPLIES.quotaReached };
     }
     const turnId = options.turnId ?? randomUUID();
-    const reserved = await this.allowance.reserve(user.id, turnId);
+    const reserved = await this.allowance.reserve(user.id, turnId, { resumes: options.resumes === true });
     if (!reserved.allowed) {
       return reserved.reason === 'turn_in_progress'
-        ? { status: 'failure', reply: REPLIES.turnInProgress }
+        ? { status: 'failure', reply: REPLIES.turnInProgress, reason: 'busy' }
         : { status: 'quota_reached', reply: allowanceReachedReply(new Date(reserved.view.resetsAt)) };
     }
     try {
-      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, options.caption ?? '', model, provider, attachments, reserved.hold, turnId, conversationId, options.stream, options.pageNote, options.pendingDraft);
+      return await this.respondInAppHeld(user, companyId, resolved, history, userMessage, options.caption ?? '', model, provider, attachments, reserved.hold, turnId, conversationId, options.stream, options.pageNote, options.pendingDraft, options.aboutRecord);
     } finally {
       await this.allowance.settle(reserved.hold.reservationId);
     }
@@ -1115,10 +1140,11 @@ export class AiOrchestratorService {
     stream?: InAppStream,
     pageNote?: string,
     pendingDraft?: { taskNumber: number; summary: string | null },
+    aboutRecord = false,
   ): Promise<InAppReply> {
     const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model, promptVersion: IN_APP_PROMPT_VERSION }, hold);
     // Tool calls written as text are held back like the prompt's markers: the provider asks again, and they are never shown.
-    const guard = stream ? new StreamGuard(IN_APP_PROMPT_CANARY, [...IN_APP_PROMPT_MARKERS, ...TOOL_MARKUP_STARTS], stream.onText, stream.progressive && provider.supportsStreaming === true) : null;
+    const guard = stream?.onText ? new StreamGuard(IN_APP_PROMPT_CANARY, [...IN_APP_PROMPT_MARKERS, ...TOOL_MARKUP_STARTS], stream.onText, stream.progressive && provider.supportsStreaming === true) : null;
     const voidText = () => {
       guard?.reset();
       stream?.onReset();
@@ -1136,12 +1162,13 @@ export class AiOrchestratorService {
     });
     let toolDurationMs = 0;
     let drafted = false;
+    const lookedUp: LookedUpRecord[] = [];
     const turnStartedAt = Date.now();
     const executeTool = async (call: AiToolCall): Promise<AiToolResult> => {
       if (stream?.signal.aborted) throw turnAborted();
       const startedAt = Date.now();
       try {
-        const answer = await this.dispatchTool(ctx, call, offered);
+        const answer = await this.dispatchTool(ctx, call, offered, lookedUp);
         drafted ||= this.madeDraft(call, answer);
         return answer;
       } finally {
@@ -1171,9 +1198,10 @@ export class AiOrchestratorService {
           ...(stream ? { signal: stream.signal } : {}),
         });
         if (!read.ok) {
-          await meter.finish({ toolDurationMs: null, durationMs: Date.now() - turnStartedAt, ...(read.reason === 'unreadable' || read.reason === 'unavailable' ? { failed: true } : {}) });
+          const failed = read.reason === 'unreadable' || read.reason === 'unavailable' ? read.reason : null;
+          await meter.finish({ toolDurationMs: null, durationMs: Date.now() - turnStartedAt, ...(failed ? { failed: true } : {}) });
           // A photo the person can fix (too many lines, not a supported file) is an answer; a failed read can be tried again.
-          return { status: read.reason === 'unreadable' || read.reason === 'unavailable' ? 'failure' : 'ok', reply: read.message };
+          return failed ? { status: 'failure', reply: read.message, reason: failed } : { status: 'ok', reply: read.message };
         }
         readings = [{ number: read.number, rendering: read.rendering }];
         if (read.overBudget) {
@@ -1186,7 +1214,7 @@ export class AiOrchestratorService {
       const admission = this.health.acquire('ai_provider');
       if (!admission.allowed) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt, failed: true });
-        return { status: 'failure', reply: REPLIES.failure, ...(readings.length ? { readings } : {}) };
+        return { status: 'failure', reply: REPLIES.failure, reason: 'unavailable', ...(readings.length ? { readings } : {}) };
       }
       const [{ named, hinted }, people] = await Promise.all([this.productsIn(user, userMessage), this.peopleIn(user, userMessage, tools)]);
       let result: AiConversationResult;
@@ -1208,7 +1236,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
           ...(stream
             ? {
                 signal: stream.signal,
-                ...(provider.supportsStreaming ? { onText: (delta: string) => guard!.push(delta) } : {}),
+                ...(guard && provider.supportsStreaming ? { onText: (delta: string) => guard.push(delta) } : {}),
                 onRoundEnd: ({ toolNames }: { toolNames: string[] }) => {
                   voidText();
                   stream.onStatus(toolStatus(toolNames));
@@ -1237,9 +1265,10 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
         return { status: 'blocked', reply: GUARD_REFUSAL };
       }
       const text = this.sendable(result.text, conversationId ?? `company ${companyId}`);
-      // Only a question that stood alone and read nothing may be remembered: earlier turns and tool results carry data.
+      // Only a question that stood alone and read nothing may be remembered: earlier turns and tool results carry data, and one
+      // asked on the page of a record is about that record.
       const cache = this.answerCache;
-      if (cache && !history.length && !attachments.length && result.toolCallCount === 0 && result.stopReason === 'end_turn' && text) {
+      if (cache && !aboutRecord && !history.length && !attachments.length && result.toolCallCount === 0 && result.stopReason === 'end_turn' && text) {
         const contextHash = cache.contextHash({ channel: 'ASSISTANT', drafting: Boolean(conversationId), user, settings: resolved });
         void cache.consider({
           companyId,
@@ -1256,7 +1285,9 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
           },
         });
       }
-      return { status: 'ok', reply: capReply(text) || REPLIES.empty, ...(readings.length ? { readings } : {}) };
+      const reply = capReply(text) || REPLIES.empty;
+      const records = recordsIn(reply, lookedUp);
+      return { status: 'ok', reply, ...(readings.length ? { readings } : {}), ...(records.length ? { records } : {}) };
     } catch (err) {
       if (err instanceof TurnBudgetExceeded) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt });
@@ -1265,7 +1296,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
       if (stream?.signal.aborted && isAbort(err)) {
         // The user stopped it: not a provider failure. What they saw is kept, marked stopped.
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt, timedOut: false });
-        return { status: 'stopped', reply: guard?.shownText().trim() ?? '' };
+        return { status: 'stopped', reply: guard?.shownText().trim() ?? '', ...(drafted ? { drafted: true as const } : {}) };
       }
       this.logger.error(`In-app AI turn${attachments.length ? ' (attachment)' : ''} failed for company ${companyId}: ${err instanceof Error ? err.message : String(err)}`);
       await meter.finish({
@@ -1275,7 +1306,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
         timedOut: err instanceof Error && err.name === 'AbortError',
         failed: true,
       });
-      return { status: 'failure', reply: REPLIES.failure };
+      return { status: 'failure', reply: REPLIES.failure, reason: 'unavailable' };
     }
   }
 
@@ -1343,11 +1374,15 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
     }
   }
 
-  /** Registry dispatch with permission re-check, cooperative cancellation and one timeout-bounded invocation. */
+  /**
+   * Registry dispatch with permission re-check, cooperative cancellation and one timeout-bounded invocation. `lookedUp` takes the
+   * records the tool returned, for the links under the answer.
+   */
   private async dispatchTool(
     ctx: AgentToolContext,
     call: AiToolCall,
     offered: ReadonlySet<string>,
+    lookedUp?: LookedUpRecord[],
   ): Promise<AiToolResult> {
     const startedAt = Date.now();
     if (ctx.signal?.aborted) throw turnAborted();
@@ -1369,6 +1404,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
     try {
       const value = await this.runWithTimeout(tool, ctx, await this.registry.resolveShopRefs(tool, ctx.user, call.input));
       this.metrics?.recordAgentToolCall(call.name, 'success', (Date.now() - startedAt) / 1_000);
+      lookedUp?.push(...(tool.records?.(value) ?? []));
       return { content: toToolJson(value) };
     } catch (err) {
       if (ctx.signal?.aborted && isAbort(err)) throw err;

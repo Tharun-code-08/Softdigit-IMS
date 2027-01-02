@@ -109,6 +109,9 @@ export const REPORTS: Array<[string, Record<string, unknown>]> = [
   ['dead_stock', {}],
   ['get_business_profile', {}],
   ['product_details', { product_id: 'Blue Pen' }],
+  ['open_record', { kind: 'product', number: 'Blue Pen' }],
+  ['open_record', { kind: 'customer', number: 'Asha Stores' }],
+  ['open_record', { kind: 'supplier', number: 'Kumar Agencies' }],
   ['barcode_lookup', { barcode: '8901719100017' }],
   ['barcode_lookup', { barcode: 'PEN01' }],
 ];

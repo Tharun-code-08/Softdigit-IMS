@@ -59,6 +59,8 @@ const BY_TYPE: Partial<Record<AlertType, string>> = {
   CRM_TASK: 'You have a task to do',
   CRM_MEETING: 'News of a meeting',
   CRM_TICKET: 'A service ticket needs you',
+  ASSISTANT_PAPER_READ: 'Ask AI is done with your paper',
+  ASSISTANT_DRAFT_WAITING: 'A draft is waiting for your yes',
 };
 
 /**
@@ -112,7 +114,7 @@ export function pushTextFor(n: { module: NotificationModule; type: AlertType }):
 
 type PreferenceKey = keyof Pick<
   NotificationPreference,
-  'grCreated' | 'grApproved' | 'grRejected' | 'poApprovalRequired' | 'poApproved' | 'poRejected' | 'lowStockAlert' | 'transferCompleted' | 'inventoryAdjustment' | 'loginAlert' | 'deviceAlert'
+  'grCreated' | 'grApproved' | 'grRejected' | 'poApprovalRequired' | 'poApproved' | 'poRejected' | 'lowStockAlert' | 'transferCompleted' | 'inventoryAdjustment' | 'loginAlert' | 'deviceAlert' | 'assistantNotices'
 >;
 
 const PREFERENCE: Partial<Record<AlertType, PreferenceKey>> = {
@@ -128,6 +130,8 @@ const PREFERENCE: Partial<Record<AlertType, PreferenceKey>> = {
   INVENTORY_ADJUSTMENT_COMPLETED: 'inventoryAdjustment',
   NEW_DEVICE_LOGIN: 'deviceAlert',
   LOGIN_ATTEMPT_LOCKOUT: 'loginAlert',
+  ASSISTANT_PAPER_READ: 'assistantNotices',
+  ASSISTANT_DRAFT_WAITING: 'assistantNotices',
 };
 
 /**
