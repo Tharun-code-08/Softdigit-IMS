@@ -10,7 +10,7 @@ export type PurchaseOrderFacts = {
   /** The quote request or the contract it was made from. */
   rfqId?: string | null;
   contractId?: string | null;
-  items?: readonly { rfqItemId?: string | null }[];
+  items?: readonly { productId?: string; rfqItemId?: string | null }[];
 };
 export type PurchaseOrderAction = 'confirm' | 'change' | 'receive' | 'email' | 'cancel';
 
