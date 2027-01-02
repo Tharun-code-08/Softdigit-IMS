@@ -311,7 +311,9 @@ describe('a request that was talked about instead of done', () => {
     expect(await run('அது பட்டியலில் கிடைக்கவில்லை.')).toEqual([2, 'Maggi is there.']);
     // A fair question, asked twice, stays the model's.
     expect(await run('எந்த கடையில்?')).toEqual([2, 'எந்த கடையில்?']);
-    expect(await run('The code is MAG70.')).toEqual([1, 'The code is MAG70.']);
+    expect(await run('அதன் குறியீடு MAG70.')).toEqual([1, 'அதன் குறியீடு MAG70.']);
+    // In English, to a question in Tamil, it is asked for once more in Tamil.
+    expect(await run('The code is MAG70.')).toEqual([2, 'The code is MAG70.']);
   });
   it('leaves an ordinary answer alone', async () => {
     expect(await ask('thanks, 5 minutes', 'You are welcome.')).toBe(1);
