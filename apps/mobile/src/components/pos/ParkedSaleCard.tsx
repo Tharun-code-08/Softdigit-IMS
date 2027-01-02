@@ -6,6 +6,7 @@ import { Button, Card, Muted } from '@/components/ui';
 import { postSale, useRefreshAfterSale, type CompletedSale, type HeldSale } from '@/hooks/use-pos';
 import { useSaveOnce } from '@/hooks/use-save-once';
 import { savedRoute } from '@/lib/save-once';
+import { HELD_SALE_WORDS } from '@/lib/till-words';
 
 type Props = {
   form: string;
@@ -42,10 +43,10 @@ export function ParkedSaleCard({ form, onGone, onPutBack }: Props) {
   if (sold) {
     return (
       <Card>
-        <Muted>That sale was saved. It was not charged twice.</Muted>
+        <Muted>{HELD_SALE_WORDS.wasSaved}</Muted>
         {held ? <HeldSaleSummary sale={held} /> : null}
-        <Button label="Open the bill" variant="secondary" size="sm" onPress={() => router.push(`/invoices/${sold}` as Href)} />
-        <Button label="Done" variant="ghost" size="sm" onPress={onGone} />
+        <Button label={HELD_SALE_WORDS.openBill} variant="secondary" size="sm" onPress={() => router.push(`/invoices/${sold}` as Href)} />
+        <Button label={HELD_SALE_WORDS.done} variant="ghost" size="sm" onPress={onGone} />
       </Card>
     );
   }
@@ -65,10 +66,8 @@ export function ParkedSaleCard({ form, onGone, onPutBack }: Props) {
   }
 
   async function remove() {
-    const words = unknown?.refused
-      ? 'It was not sold. Removing it forgets the cart and the payment noted on this phone.'
-      : 'It may have gone through. Removing it only forgets it on this phone, so look in Bills first.';
-    if (!(await confirmAction({ title: 'Remove this sale from the list?', message: words, confirmLabel: 'Remove', cancelLabel: 'Keep it', tone: 'danger' }))) return;
+    const message = unknown?.refused ? HELD_SALE_WORDS.removeNotSold : HELD_SALE_WORDS.removeMaybeSold;
+    if (!(await confirmAction({ title: HELD_SALE_WORDS.removeTitle, message, confirmLabel: HELD_SALE_WORDS.removeYes, cancelLabel: HELD_SALE_WORDS.removeNo, tone: 'danger' }))) return;
     await save.startNew();
     onGone();
   }
@@ -76,15 +75,15 @@ export function ParkedSaleCard({ form, onGone, onPutBack }: Props) {
   return (
     <Card>
       <HeldSaleSummary sale={unknown.body} />
-      {unknown.refused ? <Muted>{`Not sold, and nothing was recorded. ${unknown.refused}`}</Muted> : null}
-      {used ? <Muted>A different sale was already saved from this one. Look in Bills before selling it again.</Muted> : null}
+      {unknown.refused ? <Muted>{HELD_SALE_WORDS.refused(unknown.refused)}</Muted> : null}
+      {used ? <Muted>{HELD_SALE_WORDS.otherSavedAside}</Muted> : null}
       {unknown.note ? <Muted>{unknown.note}</Muted> : null}
-      {route ? <Button label="Open that bill" size="sm" onPress={() => router.push(route as Href)} disabled={busy} /> : null}
-      {unknown.canResend ? <Button label="Charge again" size="sm" onPress={() => void save.resend()} loading={busy} disabled={busy} /> : null}
-      <Button label="Check" variant="secondary" size="sm" onPress={() => void save.check()} disabled={busy} />
+      {route ? <Button label={HELD_SALE_WORDS.openThatBill} size="sm" onPress={() => router.push(route as Href)} disabled={busy} /> : null}
+      {unknown.canResend ? <Button label={HELD_SALE_WORDS.chargeAgain} size="sm" onPress={() => void save.resend()} loading={busy} disabled={busy} /> : null}
+      <Button label={HELD_SALE_WORDS.check} variant="secondary" size="sm" onPress={() => void save.check()} disabled={busy} />
       {notPutBack ? <Muted>{notPutBack}</Muted> : null}
-      {unknown.refused || used ? <Button label="Put back in the cart" variant="secondary" size="sm" onPress={() => void putBack()} disabled={busy} /> : null}
-      <Button label="Remove from this list" variant="ghost" size="sm" onPress={() => void remove()} disabled={busy} />
+      {unknown.refused || used ? <Button label={HELD_SALE_WORDS.putBack} variant="secondary" size="sm" onPress={() => void putBack()} disabled={busy} /> : null}
+      <Button label={HELD_SALE_WORDS.remove} variant="ghost" size="sm" onPress={() => void remove()} disabled={busy} />
     </Card>
   );
 }

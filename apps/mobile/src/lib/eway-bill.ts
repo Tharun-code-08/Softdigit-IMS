@@ -93,7 +93,7 @@ export const invoiceEwayIsOver = ({ invoiceNumber, status, invoiceType }: { invo
 /** The same for a delivery, which has one at a time. */
 export function deliveryEwayIsOver({ dnNumber, status, ewayBills = [] }: { dnNumber: string; status: string; ewayBills?: readonly { status: string }[] }): string | null {
   if (status === 'CANCELLED') return `${dnNumber} is cancelled, so no e-way bill is made from it.`;
-  return ewayBills.some((bill) => bill.status !== 'CANCELLED') ? `${dnNumber} already has an e-way bill. Open it from the delivery.` : null;
+  return ewayBills.some((bill) => bill.status !== 'CANCELLED') ? `${dnNumber} already has an e-way bill. Open it from the delivery note.` : null;
 }
 
 /** Its name: the portal's number once it has one. The one of a draft is only the server's own. */

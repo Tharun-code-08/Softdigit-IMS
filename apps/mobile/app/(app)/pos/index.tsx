@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
@@ -38,11 +38,14 @@ import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestH
 import { workStorage } from '@/lib/room';
 import { serialProblem } from '@/lib/serials';
 import type { Saved, SaveRecord } from '@/lib/save-once';
+import { TILL_WORDS } from '@/lib/till-words';
 import { useAuthStore } from '@/store/authStore';
 import { colors, spacing, typography } from '@/theme';
 
 /** After this long without an answer the next buyer need not wait for it. */
 const SLOW_SEND_MS = 5_000;
+/** A field keeps this much room, times the size of the text: with large text they stand below each other. */
+const FIELD_WIDTH = 110;
 
 const freshSale = (shopId: string, tillId = '', method = ''): TillDraft => ({ shopId, tillId, customer: null, walkIn: false, walkInName: '', walkInPhone: '', cart: [], method, split: null, received: '', references: {} });
 
@@ -53,6 +56,7 @@ const freshSale = (shopId: string, tillId = '', method = ''): TillDraft => ({ sh
  */
 export default function TillScreen() {
   const user = useAuthStore((s) => s.user);
+  const basis = { flexBasis: FIELD_WIDTH * useWindowDimensions().fontScale };
   // What this person may do, and which pages stand in their menus.
   const now = useActionContext();
   const readOnly = now.isReadOnly;
@@ -183,22 +187,24 @@ export default function TillScreen() {
       : null;
 
   const problem = !online
-    ? 'You’re offline. The till sells only while connected.'
+    ? TILL_WORDS.offline
     : lines.problem
       ? lines.problem
       : tillsQuery.isLoading
-        ? 'Loading the till…'
+        ? TILL_WORDS.loading
         : preview.isError
-          ? tillRefusal(preview.error, 'Could not work out the total.')
+          ? tillRefusal(preview.error, TILL_WORDS.noTotal)
           : !current
-            ? 'Working out the total…'
+            ? TILL_WORDS.workingOut
             : p?.shiftRequired
-              ? `Open a shift on ${till?.name ?? 'this till'} before selling.`
+              ? TILL_WORDS.shiftFirst(till?.name)
               : (serialIssue ??
                 walkInIssue ??
                 (p?.shortfalls.length
-                  ? `Not enough stock: ${p.shortfalls.map((s) => `${s.productCode} (${Number(s.available)} left)`).join(', ')}.`
+                  ? TILL_WORDS.tooLittle(p.shortfalls.map((s) => ({ code: s.productCode, left: Number(s.available) })))
                   : (payments?.problem ?? cash?.problem ?? null)));
+  /** Something to put right, and not only to wait for: it is said aloud. */
+  const isWrong = preview.isError || (current && Boolean(p?.shortfalls.length || serialIssue || p?.shiftRequired));
 
   /**
    * The server holds the sale. The sold cart is emptied and the next key taken together, with no
@@ -214,7 +220,7 @@ export default function TillScreen() {
     const changeText = change !== null ? String(change) : '';
     if (screenOpen()) router.push({ pathname: '/pos/receipt', params: { invoiceId: saved.via === 'send' ? saved.result.invoice.id : saved.id, change: changeText } } as never);
     // Gone to another screen meanwhile: the change to give back is still said.
-    else showToast(change ? `Sale saved. Change ${formatMoney(change, sentSale.current?.summary.currency)}` : 'Sale saved', 'success', 6000);
+    else showToast(TILL_WORDS.saved(change ? formatMoney(change, sentSale.current?.summary.currency) : null), 'success', 6000);
   }
 
   /** A sale an earlier version sent turns out to be saved: the cart is that sale, so it is done with. */
@@ -227,14 +233,14 @@ export default function TillScreen() {
 
   /** A set-aside sale goes back into the cart, under the key it was sent with. Answers why not, or null. */
   async function putBack(held: HeldSale, key: string | undefined): Promise<string | null> {
-    if (!drafts.ready || save.locked || !emptySale(draft)) return 'Complete or clear the sale in the cart first, then put this one back.';
+    if (!drafts.ready || save.locked || !emptySale(draft)) return TILL_WORDS.cartInUse;
     const next = putBackSale(held.form, key);
     const at = draftKey('pos-sale', user);
     try {
       // Written at once: the set-aside copy is removed next.
       if (at) await saveDraft(workStorage, at, next);
     } catch {
-      return 'Not put back: the phone could not keep the cart. Try again.';
+      return TILL_WORDS.notPutBack;
     }
     setDraft(next);
     save.adoptKey(key);
@@ -245,9 +251,9 @@ export default function TillScreen() {
   async function charge() {
     if (!sale) return;
     const { currency, change } = sale.summary;
-    const how = sale.request.payments.map((x) => `${formatMoney(x.amount, currency)} by ${methodLabel(x.method)}`).join(' and ');
-    const message = `${how}${change ? `. Change: ${formatMoney(change, currency)}` : ''}.`;
-    if (!(await confirmAction({ title: 'Complete the sale?', message, confirmLabel: 'Complete', icon: 'cash-outline' }))) return;
+    const how = sale.request.payments.map((x) => TILL_WORDS.askPart(formatMoney(x.amount, currency), methodLabel(x.method)));
+    const message = TILL_WORDS.askText(how, change ? formatMoney(change, currency) : null);
+    if (!(await confirmAction({ title: TILL_WORDS.askTitle, message, confirmLabel: TILL_WORDS.complete, icon: 'cash-outline' }))) return;
     // The sale that was asked about, whatever the page has read since.
     sentSale.current = sale;
     sentAt.current = Date.now();
@@ -261,7 +267,7 @@ export default function TillScreen() {
     if (!held) return;
     const record: SaveRecord<HeldSale> = { v: 1, key: save.key, body: held.body, firstSentAt: held.firstSentAt, ...(held.why === 'key-used' ? { keyUsed: true as const } : {}) };
     if (!(await parked.park(record))) {
-      showToast('Not set aside: the phone could not keep this sale. Check it, or try again.', 'error', 5000);
+      showToast(TILL_WORDS.notSetAside, 'error', 5000);
       return;
     }
     // Together, as in `finish`: the cart is emptied as the next key is taken.
@@ -287,7 +293,7 @@ export default function TillScreen() {
       addProduct(result.product, result.quantity);
       setScanNote({ text: result.message, tone: 'success' });
     } catch (error) {
-      setScanNote({ text: tillRefusal(error, 'Could not look up the barcode.'), tone: 'error' });
+      setScanNote({ text: tillRefusal(error, TILL_WORDS.scanFailed), tone: 'error' });
     }
   }
 
@@ -303,7 +309,7 @@ export default function TillScreen() {
 
   const unconfirmed = parked.forms.length ? (
     <View>
-      <Subtitle>Unconfirmed sales</Subtitle>
+      <Subtitle>{TILL_WORDS.unconfirmed}</Subtitle>
       {parked.forms.map((form) => (
         <ParkedSaleCard key={form} form={form} onGone={() => void parked.reload()} onPutBack={putBack} />
       ))}
@@ -313,7 +319,7 @@ export default function TillScreen() {
   if (!now.can('shop:write')) {
     return (
       <Screen>
-        <EmptyState icon="lock-closed-outline" message="Your role can’t sell at the till in this workspace." />
+        <EmptyState icon="lock-closed-outline" message={TILL_WORDS.notForRole} />
       </Screen>
     );
   }
@@ -321,14 +327,14 @@ export default function TillScreen() {
   if (readOnly && !save.unknown && !parked.forms.length) {
     return (
       <Screen>
-        <EmptyState icon="lock-closed-outline" message={READ_ONLY_MESSAGE} actionLabel="Today’s sales" onAction={openSales} />
+        <EmptyState icon="lock-closed-outline" message={READ_ONLY_MESSAGE} actionLabel={TILL_WORDS.sales} onAction={openSales} />
       </Screen>
     );
   }
   if (guestHouse) {
     return (
       <Screen>
-        <EmptyState icon="restaurant-outline" message="This business sells from its canteen menu. Make these sales on the website." />
+        <EmptyState icon="restaurant-outline" message={TILL_WORDS.guestHouse} />
       </Screen>
     );
   }
@@ -338,8 +344,8 @@ export default function TillScreen() {
       <Screen>
         <ScrollView>
           {unconfirmed}
-          <EmptyState icon="storefront-outline" message={tillRefusal(tillsQuery.error, 'Could not open the till.')} />
-          <Button label="Try again" variant="secondary" onPress={() => void tillsQuery.refetch()} />
+          <EmptyState icon="storefront-outline" message={tillRefusal(tillsQuery.error, TILL_WORDS.notOpened)} />
+          <Button label={TILL_WORDS.tryAgain} variant="secondary" onPress={() => void tillsQuery.refetch()} />
         </ScrollView>
       </Screen>
     );
@@ -362,15 +368,15 @@ export default function TillScreen() {
         ) : (
           <>
             <RefusalText refusal={save.refusal} />
-            {problem ? <Muted style={preview.isError || p?.shortfalls.length || serialIssue || p?.shiftRequired ? styles.problem : undefined}>{problem}</Muted> : null}
-            {preview.isError ? <Button label="Try again" variant="ghost" size="sm" onPress={() => void preview.refetch()} /> : null}
+            {problem ? (isWrong ? <Text style={styles.problem} accessibilityLiveRegion="polite">{problem}</Text> : <Muted>{problem}</Muted>) : null}
+            {preview.isError ? <Button label={TILL_WORDS.tryAgain} variant="ghost" size="sm" onPress={() => void preview.refetch()} /> : null}
             <Button
-              label={p && current ? `Charge ${formatMoney(Number(p.totals.totalValue), p.currency)}` : 'Charge'}
+              label={TILL_WORDS.charge(p && current ? formatMoney(Number(p.totals.totalValue), p.currency) : null)}
               onPress={() => void charge()}
               loading={save.busy}
               disabled={!!problem || !sale || save.locked || !drafts.ready}
             />
-            {slow && save.busy ? <Button label="Start a new sale" variant="ghost" size="sm" onPress={() => void startNewSale()} /> : null}
+            {slow && save.busy ? <Button label={TILL_WORDS.newSale} variant="ghost" size="sm" onPress={() => void startNewSale()} /> : null}
           </>
         )
       }
@@ -388,34 +394,34 @@ export default function TillScreen() {
             ) : null}
             {tills.length > 1 ? <ChoiceChips options={tills.map((t) => ({ value: t.id, label: t.name }))} value={till?.id ?? ''} onChange={(tillId) => edit({ tillId })} disabled={!editable} /> : null}
             <Card>
-              <Text style={styles.strong}>{till ? till.name : 'Shop counter'}</Text>
+              <Text style={styles.strong}>{till ? till.name : TILL_WORDS.counter}</Text>
               <Muted>
                 {shift
-                  ? `Shift open · float ${formatMoney(Number(shift.openingCash))} · ${shift.salesCount} sale${shift.salesCount === 1 ? '' : 's'}`
+                  ? TILL_WORDS.shiftOpen(formatMoney(Number(shift.openingCash)), shift.salesCount)
                   : till?.requiresShift
-                    ? 'No shift open: open one before selling.'
-                    : 'No shift needed on this till.'}
+                    ? TILL_WORDS.shiftNeeded
+                    : TILL_WORDS.noShiftNeeded}
               </Muted>
               <Buttons>
-                <Button label={shift ? 'Shift and closing' : 'Open a shift'} variant="ghost" size="sm" fullWidth={false} onPress={() => router.push({ pathname: '/pos/shift', params: { shopId: draft.shopId, tillId: till?.id ?? '' } } as never)} />
-                {openSales ? <Button label="Today’s sales" variant="ghost" size="sm" fullWidth={false} onPress={openSales} /> : null}
-                {now.sees('store-closing') ? <Button label="Close the day" variant="ghost" size="sm" fullWidth={false} onPress={() => router.push({ pathname: '/store-closing', params: { shopId: draft.shopId } } as unknown as Href)} /> : null}
+                <Button label={shift ? TILL_WORDS.shift : TILL_WORDS.openShift} variant="ghost" size="sm" fullWidth={false} onPress={() => router.push({ pathname: '/pos/shift', params: { shopId: draft.shopId, tillId: till?.id ?? '' } } as never)} />
+                {openSales ? <Button label={TILL_WORDS.sales} variant="ghost" size="sm" fullWidth={false} onPress={openSales} /> : null}
+                {now.sees('store-closing') ? <Button label={TILL_WORDS.closeDay} variant="ghost" size="sm" fullWidth={false} onPress={() => router.push({ pathname: '/store-closing', params: { shopId: draft.shopId } } as unknown as Href)} /> : null}
               </Buttons>
             </Card>
 
             <ProductPicker shopId={draft.shopId || undefined} onPick={(product) => editable && addProduct(product)} />
-            {editable ? <Button label="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => setScanning(true)} /> : null}
+            {editable ? <Button label={TILL_WORDS.scan} icon="barcode-outline" variant="secondary" onPress={() => setScanning(true)} /> : null}
 
-            <Subtitle>{`Cart (${draft.cart.length})`}</Subtitle>
+            <Subtitle>{TILL_WORDS.cart(draft.cart.length)}</Subtitle>
             {draft.cart.map((line) => (
               <Card key={line.productId}>
                 <LineHeader title={line.label} onRemove={editable ? () => edit((d) => ({ cart: d.cart.filter((l) => l.productId !== line.productId) })) : undefined} />
                 <View style={styles.row}>
-                  <View style={styles.grow}>
-                    <Input label={`Quantity (${line.uom})`} keyboardType="decimal-pad" value={line.quantity} editable={editable} onChangeText={(quantity) => edit((d) => ({ cart: d.cart.map((l) => (l.productId === line.productId ? { ...l, quantity } : l)) }))} />
+                  <View style={[styles.field, basis]}>
+                    <Input label={TILL_WORDS.quantity(line.uom)} accessibilityLabel={TILL_WORDS.quantityOf(line.label, line.uom)} keyboardType="decimal-pad" value={line.quantity} editable={editable} onChangeText={(quantity) => edit((d) => ({ cart: d.cart.map((l) => (l.productId === line.productId ? { ...l, quantity } : l)) }))} />
                   </View>
-                  <View style={styles.grow}>
-                    <Input label="Discount" keyboardType="decimal-pad" value={line.discount} placeholder="0" editable={editable} onChangeText={(discount) => edit((d) => ({ cart: d.cart.map((l) => (l.productId === line.productId ? { ...l, discount } : l)) }))} />
+                  <View style={[styles.field, basis]}>
+                    <Input label={TILL_WORDS.discount} accessibilityLabel={TILL_WORDS.discountOf(line.label)} keyboardType="decimal-pad" value={line.discount} placeholder="0" editable={editable} onChangeText={(discount) => edit((d) => ({ cart: d.cart.map((l) => (l.productId === line.productId ? { ...l, discount } : l)) }))} />
                   </View>
                 </View>
                 {needsSerials(line.productId) ? (
@@ -433,11 +439,11 @@ export default function TillScreen() {
               </Card>
             ))}
 
-            <Subtitle>Customer</Subtitle>
+            <Subtitle>{TILL_WORDS.customer}</Subtitle>
             {draft.customer ? (
               <Card>
                 <Text style={styles.strong}>{draft.customer.customerName}</Text>
-                {editable ? <Button label="Sell to walk-in instead" variant="ghost" size="sm" onPress={() => edit({ customer: null, walkIn: true })} /> : null}
+                {editable ? <Button label={TILL_WORDS.walkInInstead} variant="ghost" size="sm" onPress={() => edit({ customer: null, walkIn: true })} /> : null}
               </Card>
             ) : pickCustomer && editable ? (
               <CustomerPicker
@@ -449,9 +455,9 @@ export default function TillScreen() {
               />
             ) : walkIn ? (
               <Card>
-                <Text style={styles.strong}>Walk-in customer</Text>
+                <Text style={styles.strong}>{TILL_WORDS.walkIn}</Text>
                 <Input
-                  label="Customer’s name (optional)"
+                  label={TILL_WORDS.buyerName}
                   placeholder={CASH_CUSTOMER_NAME}
                   value={draft.walkInName ?? ''}
                   editable={editable}
@@ -461,7 +467,7 @@ export default function TillScreen() {
                   onChangeText={(walkInName) => edit({ walkInName })}
                 />
                 <Input
-                  label="Mobile number (optional)"
+                  label={TILL_WORDS.buyerPhone}
                   keyboardType="phone-pad"
                   value={draft.walkInPhone ?? ''}
                   editable={editable}
@@ -469,43 +475,43 @@ export default function TillScreen() {
                   autoComplete="off"
                   onChangeText={(walkInPhone) => edit({ walkInPhone })}
                 />
-                {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
+                {editable ? <Button label={TILL_WORDS.chooseCustomer} variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
               </Card>
             ) : (
               <Card>
-                <Muted>{p ? p.customer.customerName : (till?.defaultCustomer?.customerName ?? 'Walk-in customer')}</Muted>
-                {editable ? <Button label="Choose a customer" variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
-                {editable ? <Button label="Sell to walk-in" variant="ghost" size="sm" onPress={() => edit({ walkIn: true })} /> : null}
+                <Muted>{p ? p.customer.customerName : (till?.defaultCustomer?.customerName ?? TILL_WORDS.walkIn)}</Muted>
+                {editable ? <Button label={TILL_WORDS.chooseCustomer} variant="ghost" size="sm" onPress={() => setPickCustomer(true)} /> : null}
+                {editable ? <Button label={TILL_WORDS.toWalkIn} variant="ghost" size="sm" onPress={() => edit({ walkIn: true })} /> : null}
               </Card>
             )}
 
             {p && body ? (
               <>
-                <Subtitle>Total</Subtitle>
+                <Subtitle>{TILL_WORDS.total}</Subtitle>
                 <ServerTotalsCard lines={p.lines} totals={p.totals} pricesIncludeTax={p.pricesIncludeTax} placeOfSupply={p.placeOfSupply} currency={p.currency} stale={!current} />
 
-                <Subtitle>Payment</Subtitle>
+                <Subtitle>{TILL_WORDS.payment}</Subtitle>
                 <ChoiceChips options={methods.map((m) => ({ value: m, label: methodLabel(m) }))} value={method} onChange={(m) => edit({ method: m })} disabled={!editable} />
                 {draft.split ? (
                   <Card>
-                    <Muted>Second way to pay</Muted>
+                    <Muted>{TILL_WORDS.secondWay}</Muted>
                     <ChoiceChips
                       options={methods.filter((m) => m !== method).map((m) => ({ value: m, label: methodLabel(m) }))}
                       value={draft.split.method}
                       onChange={(m) => edit((d) => ({ split: d.split ? { ...d.split, method: m } : null }))}
                       disabled={!editable}
                     />
-                    <Input label={`Paid by ${methodLabel(draft.split.method)}`} keyboardType="decimal-pad" value={draft.split.amount} editable={editable} onChangeText={(amount) => edit((d) => ({ split: d.split ? { ...d.split, amount } : null }))} />
-                    {payments?.payments ? <Muted>{`${methodLabel(method)}: ${formatMoney(payments.payments[0].amount, p.currency)}`}</Muted> : null}
-                    {editable ? <Button label="Pay one way" variant="ghost" size="sm" onPress={() => edit({ split: null })} /> : null}
+                    <Input label={TILL_WORDS.paidBy(methodLabel(draft.split.method))} keyboardType="decimal-pad" value={draft.split.amount} editable={editable} onChangeText={(amount) => edit((d) => ({ split: d.split ? { ...d.split, amount } : null }))} />
+                    {payments?.payments ? <Muted>{TILL_WORDS.rest(methodLabel(method), formatMoney(payments.payments[0].amount, p.currency))}</Muted> : null}
+                    {editable ? <Button label={TILL_WORDS.dontSplit} variant="ghost" size="sm" onPress={() => edit({ split: null })} /> : null}
                   </Card>
                 ) : methods.length > 1 && editable ? (
-                  <Button label="Split the payment" variant="ghost" size="sm" onPress={() => edit({ split: { method: methods.find((m) => m !== method) ?? methods[0], amount: '' } })} />
+                  <Button label={TILL_WORDS.split} variant="ghost" size="sm" onPress={() => edit({ split: { method: methods.find((m) => m !== method) ?? methods[0], amount: '' } })} />
                 ) : null}
                 {cash && cash.cashPart > 0 ? (
                   <>
-                    <Input label="Cash received" keyboardType="decimal-pad" value={draft.received} editable={editable} placeholder={cash.cashPart.toFixed(2)} onChangeText={(received) => edit({ received })} />
-                    {cash.change !== null ? <Text style={styles.change}>{`Change to give: ${formatMoney(cash.change, p.currency)}`}</Text> : null}
+                    <Input label={TILL_WORDS.cashReceived} keyboardType="decimal-pad" value={draft.received} editable={editable} placeholder={cash.cashPart.toFixed(2)} onChangeText={(received) => edit({ received })} />
+                    {cash.change !== null ? <Text style={styles.change}>{TILL_WORDS.change(formatMoney(cash.change, p.currency))}</Text> : null}
                   </>
                 ) : null}
                 {(payments?.payments ?? [])
@@ -513,8 +519,8 @@ export default function TillScreen() {
                   .map((x) => (
                     <Input
                       key={x.method}
-                      label={`${methodLabel(x.method)} reference (optional)`}
-                      placeholder="Slip or transaction number"
+                      label={TILL_WORDS.reference(methodLabel(x.method))}
+                      placeholder={TILL_WORDS.referenceHint}
                       value={draft.references?.[x.method] ?? ''}
                       editable={editable}
                       maxLength={100}
@@ -527,7 +533,7 @@ export default function TillScreen() {
           </>
         )}
       </ScrollView>
-      <BarcodeScanner visible={scanning} onClose={closeScanner} onScanned={onScanned} continuous title="Scan products" statusMessage={scanNote?.text ?? null} statusTone={scanNote?.tone ?? 'info'} />
+      <BarcodeScanner visible={scanning} onClose={closeScanner} onScanned={onScanned} continuous title={TILL_WORDS.scanTitle} statusMessage={scanNote?.text ?? null} statusTone={scanNote?.tone ?? 'info'} />
       {unknownCode.sheet}
     </Screen>
   );
@@ -536,8 +542,8 @@ export default function TillScreen() {
 const styles = StyleSheet.create({
   strong: { fontSize: typography.size.base, fontWeight: typography.weight.semibold as '600', color: colors.text },
   warning: { borderColor: colors.warning, borderWidth: 1 },
-  problem: { color: colors.danger },
+  problem: { fontSize: typography.size.sm, lineHeight: 18, color: colors.danger },
   change: { fontSize: typography.size.lg, fontWeight: typography.weight.semibold as '600', color: colors.text, marginBottom: spacing.sm },
-  row: { flexDirection: 'row', gap: spacing.sm },
-  grow: { flex: 1 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.sm },
+  field: { flexGrow: 1, flexShrink: 1 },
 });

@@ -49,10 +49,10 @@ function Deliver({ order }: { order: SalesOrder }) {
     shownFrom: keptDeliveryForm,
     route: (id) => `/delivery-notes/${id}` as Href,
     what: 'delivery',
-    saved: (note) => `${note ? `Delivery ${note.dnNumber}` : 'Delivery'} saved: pick and post it`,
+    saved: (note) => `${note ? `Delivery note ${note.dnNumber}` : 'Delivery note'} saved. Pick the goods, then post it.`,
     onSaved: refreshNotes,
   });
-  const instead = useInsteadOfForm(form, { over: deliveryIsOver(order), isOffered: isOffered(can, 'deliver'), notHere: 'Deliveries can’t be made here.' });
+  const instead = useInsteadOfForm(form, { over: deliveryIsOver(order), isOffered: isOffered(can, 'deliver'), notHere: 'Delivery notes can’t be made here.' });
   const { typed, serials } = form.values;
   const rows = order.items.map((item) => ({
     item,
@@ -89,6 +89,7 @@ function Deliver({ order }: { order: SalesOrder }) {
               {left > 0 ? (
                 <TextField
                   label="Deliver now"
+                  accessibilityLabel={`Deliver now, ${line.label}`}
                   value={quantity}
                   onChange={(value) => form.set({ typed: { ...typed, [line.id]: value } })}
                   keyboardType="decimal-pad"

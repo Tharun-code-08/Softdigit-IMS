@@ -12,7 +12,6 @@ const SMALL: Record<string, number> = {
 };
 /** A size of text that is typed by hand, in place of `typography.size`. */
 const TYPED: Record<string, number> = {
-  'app/pos': 1,
 };
 /** Something to tap whose styles make it lower than 48, with its `hitSlop`. */
 const LOW: Record<string, number> = {};

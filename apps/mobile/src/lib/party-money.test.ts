@@ -26,7 +26,7 @@ describe('Customer and supplier money on the phone (mobile 2.2, N1)', () => {
   });
 
   it('names document and entry types in plain words', () => {
-    expect(kindLabel('INVOICE')).toBe('Invoice');
+    expect([kindLabel('INVOICE'), kindLabel('TAX_INVOICE')]).toEqual(['Bill', 'Bill']);
     expect(kindLabel('TDS')).toBe('TDS deducted');
     expect(kindLabel('SOMETHING_NEW')).toBe('Something new');
     expect(lateness(1)).toBe('1 day late');

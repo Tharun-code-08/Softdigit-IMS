@@ -109,12 +109,14 @@ export default function SearchScreen() {
 
         {isLoading ? <ActivityIndicator color={colors.primary} accessibilityLabel="Searching" style={styles.loading} /> : null}
         {isNothing && !hasFailed ? (
-          <EmptyState
-            icon="search-outline"
-            title="Nothing found"
-            message={inShop ? `Nothing in ${inShop} matches “${search}”.` : `Nothing matches “${search}”.`}
-            {...(inShop ? { actionLabel: 'Look in all shops', onAction: () => setEverywhere(true) } : {})}
-          />
+          <View accessibilityLiveRegion="polite">
+            <EmptyState
+              icon="search-outline"
+              title="Nothing found"
+              message={inShop ? `Nothing in ${inShop} matches “${search}”.` : `Nothing matches “${search}”.`}
+              {...(inShop ? { actionLabel: 'Look in all shops', onAction: () => setEverywhere(true) } : {})}
+            />
+          </View>
         ) : null}
       </ScrollView>
       <ProductScanner visible={isScanning && canScan} onClose={() => setScanning(false)} />

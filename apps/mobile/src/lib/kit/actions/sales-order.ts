@@ -69,7 +69,7 @@ export const SALES_ORDER_ACTIONS: readonly RecordAction<OrderFacts, SalesOrderAc
   },
   {
     id: 'invoice',
-    label: 'Invoice this order',
+    label: 'Bill this order',
     icon: 'receipt-outline',
     // Goods that left on a delivery note are billed from there. A closed order is left out: its bill would be over all that was
     // ordered, and not over what has left.

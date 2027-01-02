@@ -138,10 +138,10 @@ function ReturnedLineCard({ line: { productId, label, uom, quantity, unitPrice, 
       <LineHeader title={label} onRemove={onRemove} />
       <View style={styles.row}>
         <View style={[styles.field, basis]}>
-          <TextField label={`Quantity (${uom})`} value={quantity} onChange={(text) => onChange({ quantity: text })} error={wrong.quantity} keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Quantity for ${label}`} />
+          <TextField label={`Quantity (${uom})`} value={quantity} onChange={(text) => onChange({ quantity: text })} error={wrong.quantity} keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Quantity for ${label}, in ${uom}`} />
         </View>
         <View style={[styles.field, basis]}>
-          <TextField label="Unit price" value={unitPrice} onChange={(text) => onChange({ unitPrice: text })} error={wrong.unitPrice} keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Unit price for ${label}`} />
+          <TextField label="Price each" value={unitPrice} onChange={(text) => onChange({ unitPrice: text })} error={wrong.unitPrice} keyboardType="decimal-pad" disabled={disabled} accessibilityLabel={`Price each for ${label}`} />
         </View>
       </View>
       {serialised ? (

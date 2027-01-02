@@ -37,20 +37,10 @@ const STATES = 'src/lib/kit/state-names.ts';
 
 /** Texts with a word that has another one in this app, such as "plant" for a shop. */
 const WORDS: Record<string, number> = {
-  'app/customers': 4,
-  'app/delivery-notes': 6,
-  'app/eway-bills': 6,
-  'app/pos': 2,
   'app/purchase-orders': 1,
-  'app/returns': 1,
-  'app/sales-orders': 5,
   'app/supplier-returns': 2,
   'app/warehouses': 5,
   'lib/documents/purchase-order-edit': 1,
-  'lib/kit/actions/customer': 1,
-  'lib/kit/actions/delivery-note': 1,
-  'lib/kit/actions/sales-order': 1,
-  'lib/party-money': 2,
   'lib/po-form': 3,
   'lib/product-photo': 2,
   'lib/stock-count': 1,
