@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import * as turnstile from '../src/common/security/turnstile';
@@ -224,6 +225,31 @@ describe('CRM lead forms (e2e)', () => {
     // Half a character, left by cutting a long text, is not something the database takes.
     const { path } = await crm.call(crm.owner.token, 'post', `/crm/forms/${form.id}/secret`, 201, { kind: 'hook' });
     await web().post(path).send({ phone: digits(), message: `${'x'.repeat(999)}\u{1F600}` }).expect(200);
+  });
+
+  it('shows on the button that the page is being sent, and takes no second press until it comes back', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const form = await make({});
+    const page = await web().get(form.url).expect(200);
+    const [, nonce, program] = /<script nonce="([^"]+)">([\s\S]+?)<\/script>/.exec(page.text)!;
+    expect(page.headers['content-security-policy']).toContain(`script-src 'nonce-${nonce}' https://challenges.cloudflare.com;`);
+
+    // The button and the events of a browser, as far as the program uses them.
+    const heard: Record<string, () => void> = {};
+    const listens = { addEventListener: (name: string, heardBy: () => void) => { heard[name] = heardBy; } };
+    const button: Json = { disabled: false, busy: null, setAttribute: (_: string, value: string) => { button.busy = value; }, removeAttribute: () => { button.busy = null; } };
+    const later: (() => void)[] = [];
+    runInNewContext(program!, { document: { querySelector: () => ({ ...listens, querySelector: () => button }) }, window: listens, setTimeout: (run: (on: boolean) => void, _: number, on: boolean) => later.push(() => run(on)) });
+    expect(button).toMatchObject({ disabled: false, busy: null });
+    heard.submit!();
+    expect(button).toMatchObject({ disabled: true, busy: 'true' });
+    later[0]!();
+    expect(button).toMatchObject({ disabled: false, busy: null });
+    heard.submit!();
+    heard.pageshow!();
+    expect(button).toMatchObject({ disabled: false, busy: null });
+    // Nothing of ours runs where nothing is sent.
+    expect((await web().get(form.url.replace(/[^/]+$/, 'no-such-form'))).text).not.toContain('<script');
   });
 
   it('asks a conditional question only after its answer, without script, and keeps nothing that was not asked', async () => {

@@ -17,10 +17,25 @@ input[type=file]{display:block;width:100%;margin-top:6px;font:inherit;font-weigh
 .tick{display:flex;gap:10px;align-items:flex-start;font-weight:400}
 .tick input{width:18px;height:18px;margin:2px 0 0;flex:none}
 button{width:100%;padding:13px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;font:inherit;font-weight:600;font-size:16px}
+button[aria-busy=true]{opacity:.7;cursor:progress}
+button[aria-busy=true]::after{content:"";display:inline-block;width:14px;height:14px;margin-left:10px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){button[aria-busy=true]::after{animation-duration:4s}}
 .error{padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b}
 .hp{position:absolute;left:-9999px}
 .check{margin:0 0 14px;min-height:65px}
 `;
+
+/**
+ * Shows on the button that the page is being sent, and takes no second press meanwhile. Without words, because a form can be
+ * in any language. The button comes back when somebody returns to the page, or stopped the sending.
+ */
+const SENDING = `(function () {
+  var form = document.querySelector('form'), button = form.querySelector('button[type=submit]');
+  function busy(on) { button.disabled = on; if (on) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy'); }
+  form.addEventListener('submit', function () { busy(true); setTimeout(busy, 20000, false); });
+  window.addEventListener('pageshow', function () { busy(false); });
+})();`;
 
 export type PageValues = Record<string, string | undefined>;
 export type FormView = {
@@ -37,12 +52,13 @@ export type FormView = {
 
 /**
  * These pages are shown inside other people's websites, so they alone may be framed. They run nothing but the check
- * that a person is there, load nothing else, and send only to this server.
+ * that a person is there and the sign on the button (`SENDING`), load nothing else, and send only to this server.
  */
 export function sendPage(res: Response, status: number, language: string, title: string, body: (nonce: string) => string, css = '') {
   const nonce = randomBytes(16).toString('base64');
+  const html = body(nonce);
   res.removeHeader('X-Frame-Options');
-  res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'nonce-${nonce}'; script-src ${TURNSTILE}; frame-src ${TURNSTILE}; form-action 'self'; base-uri 'none'; frame-ancestors *`);
+  res.setHeader('Content-Security-Policy', `default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}' ${TURNSTILE}; frame-src ${TURNSTILE}; form-action 'self'; base-uri 'none'; frame-ancestors *`);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Referrer-Policy', 'no-referrer');
   return res.status(status).type('html').send(`<!doctype html>
@@ -54,7 +70,8 @@ export function sendPage(res: Response, status: number, language: string, title:
 <title>${escapeHtml(title)}</title>
 <style nonce="${nonce}">${STYLE}${css}</style>
 </head>
-<body><main>${body(nonce)}</main></body>
+<body><main>${html}</main>${html.includes('<form ') ? `
+<script nonce="${nonce}">${SENDING}</script>` : ''}</body>
 </html>`);
 }
 
