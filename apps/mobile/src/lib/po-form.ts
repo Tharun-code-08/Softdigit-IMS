@@ -524,13 +524,14 @@ export function restorePoDraft<T extends PoFormValues & { own?: OwnAnswers }>(sa
 /**
  * The rate to receive a line at. With MRP pricing a purchase order's rate includes GST, which is input tax and not part of what
  * the stock costs, so the receipt takes the rate without it (the web's receive-against-an-order form does the same). A rate on an
- * order priced without GST, or a line with no GST, is used as it is.
+ * order priced without GST, or a line with no GST, is used as it is. `decimals`: the server keeps four, and the price of a gram needs them.
  */
-export function receiptRate(remarks: string | null | undefined, productId: string, rate: number): number {
+export function receiptRate(remarks: string | null | undefined, productId: string, rate: number, decimals: 2 | 4 = 2): number {
   const { document } = parsePoRemarks(remarks);
   if (!document.pricesIncludeTax) return rate;
   const taxPercent = Number(document.lineItemTaxes?.find((t) => t.productId === productId)?.taxPercent ?? 0);
-  return taxPercent > 0 ? Math.round((rate / (1 + taxPercent / 100)) * 100) / 100 : rate;
+  const parts = 10 ** decimals;
+  return taxPercent > 0 ? Math.round((rate / (1 + taxPercent / 100)) * parts) / parts : rate;
 }
 
 /** Whether the order's rates include GST (MRP pricing), so the receipt shows them without it. */

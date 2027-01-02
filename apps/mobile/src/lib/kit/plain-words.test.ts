@@ -42,7 +42,6 @@ const WORDS: Record<string, number> = {
   'app/customers': 4,
   'app/delivery-notes': 9,
   'app/eway-bills': 6,
-  'app/goods-receipts': 1,
   'app/invoices': 14,
   'app/pos': 2,
   'app/purchase-orders': 3,

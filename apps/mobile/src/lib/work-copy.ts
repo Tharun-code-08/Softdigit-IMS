@@ -48,7 +48,7 @@ export type KeptOrder = {
   lifecycleStatus: string;
   /** They say whether the rates include GST. */
   remarks: string | null;
-  items: { productId: string; orderQty: number; rate: number; lineDescription: string | null; product?: { productCode: string; description: string; uom?: string } }[];
+  items: { productId: string; orderQty: number; rate: number; lineDescription: string | null; product?: { productCode: string; description: string; uom?: string }; /** Only of a line that was ordered in another unit, such as boxes. */ entryUom?: string; entryQuantity?: number; entryRate?: number }[];
   receiptProgress: { productId: string; receivedQty: number }[];
 };
 export type KeptSupplier = { id: string; supplierName: string; supplierCode: string; taxId?: string };
@@ -152,9 +152,10 @@ export function keptOrder(raw: unknown): KeptOrder {
   const { id, poNumber, poDate, shopId, supplier, status, lifecycleStatus, remarks, items = [], receiptProgress = [] } = raw as PurchaseOrderAnswer;
   return {
     id: textOf(id), poNumber: textOf(poNumber), poDate: textOf(poDate), shopId: textOf(shopId), supplier: textOf(supplier), status: textOf(status), lifecycleStatus: textOf(lifecycleStatus), remarks: remarks ?? null,
-    items: items.map(({ productId, orderQty, rate, lineDescription, product }) => ({
+    items: items.map(({ productId, orderQty, rate, lineDescription, product, entryUom, entryQuantity, entryRate }) => ({
       productId, orderQty: numberOf(orderQty), rate: numberOf(rate), lineDescription: lineDescription ?? null,
       ...(product ? { product: { productCode: textOf(product.productCode), description: textOf(product.description), ...(product.uom ? { uom: product.uom } : {}) } } : {}),
+      ...(entryUom ? { entryUom, entryQuantity: numberOf(entryQuantity), entryRate: numberOf(entryRate) } : {}),
     })),
     receiptProgress: receiptProgress.map(({ productId, receivedQty }) => ({ productId, receivedQty: numberOf(receivedQty) })),
   };

@@ -132,12 +132,16 @@ describe('What the phone app reads and sends (e2e)', () => {
     await phone.get('/storage-locations');
 
     // Buying: an order, a part of it received and billed, and a bill without goods.
-    const order = await phone.post('/purchase-orders', { body: { shopId, poDate: today, supplier: 'E2E Supplier', supplierId, items: [{ productId, orderQty: 40, rate: 10 }] } });
+    const order = await phone.post('/purchase-orders', { body: { shopId, poDate: today, supplier: 'E2E Supplier', supplierId, items: [{ productId, orderQty: 50, rate: 10 }] } });
     ok(await website.post(`/api/v1/purchase-orders/${order.id}/confirm`));
     const goods = await phone.post('/goods-receipts', {
       body: { grDate: today, shopId, receiptType: 'PARTIAL', receiptSource: 'PURCHASE_ORDER', purchaseOrderId: order.id, supplierName: 'E2E Supplier', items: [grLineItem({ productId, storageLocationId, quantity: 30, purchaseRate: 10 })] },
     });
     ok(await website.post(`/api/v1/goods-receipts/${goods.id}/post`));
+    // A draft of the rest, in boxes: it can still be changed, so its lines are read whole.
+    const boxes = await phone.post('/goods-receipts', {
+      body: { grDate: today, shopId, receiptType: 'PARTIAL', receiptSource: 'PURCHASE_ORDER', purchaseOrderId: order.id, supplierName: 'E2E Supplier', items: [{ ...grLineItem({ productId, storageLocationId, quantity: 1, uom: 'BOX', purchaseRate: 100 }), batchNumber: 'B-2', serialNumbers: ['S-1'] }] },
+    });
     const goodsBill = await phone.post('/supplier-bills/from-gr/:id', { id: goods.id, body: { supplierId, supplierInvoiceNumber: uniqueCode('GR') } });
     const line = { description: 'Civil work', accountId: accounts.repairs_maintenance, quantity: 1, unitCost: 200_000, gstRate: 18 };
     const { sections } = ok<{ sections: { id: string; code: string }[] }>(await website.get('/api/v1/accounting/tds'));
@@ -197,7 +201,7 @@ describe('What the phone app reads and sends (e2e)', () => {
 
     // Everything by itself, and in its list.
     const records: [string, string[]][] = [
-      ['/approvals/:id', [waiting.id]], ['/purchase-orders/:id', [order.id]], ['/goods-receipts/:id', [goods.id]], ['/supplier-bills/:id', [goodsBill.id, expense.id]], ['/supplier-payments/:id', [spent.id]],
+      ['/approvals/:id', [waiting.id]], ['/purchase-orders/:id', [order.id]], ['/goods-receipts/:id', [goods.id, boxes.id]], ['/supplier-bills/:id', [goodsBill.id, expense.id]], ['/supplier-payments/:id', [spent.id]],
       ['/sales-quotations/:id', [quote.id]], ['/sales-orders/:id', [sold.id]], ['/invoices/:id', [bill.id, counter.id]], ['/payments/:id', [receipt.id]], ['/goods-issues/:id', [issue.id]],
       ['/products/:id', [productId]], ['/customers/:id', [customerId]], ['/suppliers/:id', [supplierId]],
     ];

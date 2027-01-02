@@ -8,7 +8,7 @@ import { DAMAGE_REPORT_ACTIONS } from './actions/damage-report';
 import { DELIVERY_NOTE_ACTIONS } from './actions/delivery-note';
 import { cancelledAs, EWAY_BILL_ACTIONS, ewayHint, movedTo, recordedAs, type EwayBillFacts } from './actions/eway-bill';
 import { GOODS_ISSUE_ACTIONS } from './actions/goods-issue';
-import { GOODS_RECEIPT_ACTIONS } from './actions/goods-receipt';
+import { GOODS_RECEIPT_ACTIONS, receiptIsOver } from './actions/goods-receipt';
 import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
 import { INVITATION_ACTIONS, type InvitationFacts } from './actions/invitation';
 import { MATERIAL_REQUEST_ACTIONS, newOrderOf, orderedFrom, requestHint, sentTo } from './actions/material-request';
@@ -276,6 +276,19 @@ describe('stock', () => {
     expect(offer(GOODS_RECEIPT_ACTIONS, receipt)).toEqual(['make-bill', ['return-to-supplier']]);
     expect(offer(GOODS_RECEIPT_ACTIONS, { ...receipt, supplierBills: [{}] })).toEqual([null, ['return-to-supplier']]);
     expect(GOODS_RECEIPT_ACTIONS[0].step?.ask?.({ ...receipt, status: 'DRAFT' })).toMatchObject({ title: 'Post receipt GR-118?', message: 'Stock goes up.' });
+  });
+
+  it('is changed or deleted as a draft by whoever receives goods, and not once it is posted or billed', () => {
+    const draft = { id: 'g1', grNumber: 'GR-118', status: 'DRAFT' };
+    expect(offer(GOODS_RECEIPT_ACTIONS, draft)).toEqual(['post', ['change', 'delete']]);
+    expect(offer(GOODS_RECEIPT_ACTIONS, draft, withRights('goods_receipt:create'))).toEqual(['post', ['change', 'delete']]);
+    expect(offer(GOODS_RECEIPT_ACTIONS, draft, withRights('goods_receipt:read', 'shop:write'))).toEqual([null, []]);
+    expect(offer(GOODS_RECEIPT_ACTIONS, draft, person({ isReadOnly: true }))).toEqual([null, []]);
+    expect(offer(GOODS_RECEIPT_ACTIONS, { ...draft, supplierBills: [{}] })).toEqual(['post', []]);
+    for (const id of ['change', 'delete'] as const) expect(appliesTo(GOODS_RECEIPT_ACTIONS, id, { ...draft, status: 'POSTED' })).toBe(false);
+    const gone = GOODS_RECEIPT_ACTIONS.find(({ id }) => id === 'delete')?.step;
+    expect([gone?.stands?.(null), gone?.stands?.(draft), gone?.isLast]).toEqual(['done', 'open', true]);
+    expect([receiptIsOver(draft), receiptIsOver({ ...draft, status: 'POSTED' })]).toEqual([null, 'GR-118 is posted, so it can’t be changed. Send goods back with a supplier return.']);
   });
 
   it('is counted by one and approved by another', () => {

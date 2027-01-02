@@ -33,6 +33,11 @@ export function marksOf(refused: FieldErrors, rules: MarkRules): { marks: FieldE
   return { marks: Object.fromEntries(own.map(({ name, message }) => [name, message])), marked: own.map(({ path }) => path) };
 }
 
+const ITEM = /^items\.(\d+)(?=\.)/;
+/** A refusal of a form that does not send each of its lines: `placeOf` says where line N of the request stands in it. */
+export const atTheirPlaces = (refused: FieldErrors, placeOf: (index: number) => number): FieldErrors =>
+  Object.fromEntries(Object.entries(refused).map(([path, message]) => [path.replace(ITEM, (_all, index: string) => `items.${placeOf(Number(index))}`), message]));
+
 /** What is wrong in one line of a list, by the server's names: { quantity: '…' }. */
 export const lineMarks = (marks: FieldErrors, list: string, index: number): FieldErrors => fieldsUnder(marks, `${list}.${index}`);
 

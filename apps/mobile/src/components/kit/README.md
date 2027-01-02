@@ -86,6 +86,7 @@ A change is sent without a key, as sending it twice changes nothing more:
 - `same` also counts at each letter, so it must not take "50." for "50". What is only written otherwise once it is saved, such as lines with new ids or a price that
   was left to the server, goes into `stands`.
 - `sendOver` sends over the version the form was opened with, and once more when the record has a new version although nothing in the form is another thing.
+- `placeOf` says where line N of the request stands in the form, where not every line is sent (`goods-receipts/edit`): a refusal then marks the right one.
 - With more than one request throw `SavedInPart` for a later one that fails: what is saved no longer counts as typed.
 - Something that comes after the save, such as sending a quote at its new price, goes into `onSaved` and not into `send`: after a lost answer `send` is not run again when
   the change is found in the record.
@@ -233,7 +234,8 @@ sign-out, change of company and change of their rights. `lib/work-copy` has its 
 | For | Use |
 |---|---|
 | A page that goes on without an answer | `useWorkCopy` and `useNoAnswer` (`hooks/use-work-copy`). What comes from the copy stands beside the answer of a query, and never in it, or it would pass for new. Say how old it is: `asOf(readAt)` |
-| A scan onto a receipt, an issue or a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
+| A scan onto the lines of a document | `useScanLines` (`hooks/use-scan-lines`): the button, the scanner, the window for a code that no product has, and what went wrong. `onAdd` puts a product on its line and answers what is said. `onUnknown` for a document that takes only certain goods, `panel` for the line that was scanned last, over the camera (`ScannedLine`) |
+| A scan by hand, such as in a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
 | Something in it was changed on this phone | `workCopy.change(part, …)` where the new row is known, else `workCopy.markOld(part)`, also after a lost answer. Orders are then read anew at once, the others the next time that the app comes to the front |
 | Products | Nothing: `savedProducts` (`lib/saved-products`) has those of the copy too |
 

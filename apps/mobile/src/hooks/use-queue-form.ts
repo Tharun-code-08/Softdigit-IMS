@@ -13,7 +13,7 @@ import { draftKey } from '@/lib/form-draft';
 import { hasChanges, withTyped, type SameRules } from '@/lib/kit/form-values';
 import { DISCARD_DRAFT } from '@/lib/kit/kept-form';
 import { leaveQuestion } from '@/lib/kit/leave-rules';
-import { marksOf, type MarkRules } from '@/lib/kit/marks';
+import { atTheirPlaces, marksOf, type MarkRules } from '@/lib/kit/marks';
 import type { OfflineOperation, QueuePath } from '@/lib/offline-queue';
 import { savedWords, type SaveMode } from '@/lib/queued-form';
 import { newSaveKey } from '@/lib/save-key';
@@ -65,7 +65,6 @@ export type QueueFormOptions<T extends Values> = {
   onStartOver?: () => unknown;
 };
 
-const LINE = /^items\.(\d+)(?=\.)/;
 type Said = { refusal: Refusal; marked: readonly string[] } | null;
 
 /**
@@ -124,7 +123,7 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
   function showRefusal(refusal: Refusal, of: T | null): void {
     const { company, marks: rules, placeOf } = latest.current;
     const { fields, ...rest } = refusalFor(refusal, company);
-    const placed = of && placeOf ? Object.fromEntries(Object.entries(fields).map(([name, text]) => [name.replace(LINE, (_all, index: string) => `items.${placeOf(of, Number(index))}`), text])) : fields;
+    const placed = of && placeOf ? atTheirPlaces(fields, (index) => placeOf(of, index)) : fields;
     const found = of ? marksOf(placed, { ...rules, groups: ['own'] }) : { marks: {}, marked: [] };
     setSaid({ refusal: { ...rest, fields: placed }, marked: found.marked });
     mark(found.marks);
@@ -256,6 +255,8 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
     isFresh: isReady && !queued && !isBack && !typed.isChanged,
     locked,
     looks: typed.looks,
+    /** Takes the marks away, for a page that shows one of its lines itself (`looks`): the form would go to what is marked. Saving marks again. */
+    unmark: () => mark({}),
     /** A draft was brought back. `discard` asks first. */
     broughtBack: isBack && !queued && savedAt !== null
       ? {

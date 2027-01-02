@@ -5,8 +5,10 @@ import { receiptDocument, receiptDocumentList, type ReceiptDocumentAnswer } from
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { answerOf } from '@/lib/answer-check';
+import type { ReceiptPatch } from '@/lib/documents/receipt-edit';
 import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys, reportKeys } from '@/lib/query-keys';
 import { QUERY_STALE_TIME } from '@/lib/constants';
+import type { Entered, ExpiryRule } from '@/lib/receipt-form';
 import { workCopy } from '@/lib/work-copy-store';
 
 export type GoodsReceiptItem = {
@@ -19,8 +21,11 @@ export type GoodsReceiptItem = {
   batchNumber?: string | null;
   serialNumber?: string | null;
   expiryDate?: string | null;
-  product: { id: string; productCode: string; description: string };
-};
+  product: { id: string; productCode: string; description: string; uom?: string; expiryTracking?: ExpiryRule; isSerialised?: boolean };
+  /** From here on only on a receipt that was read by itself. */
+  storageLocationId?: string | null;
+  serialNumbers?: string[];
+} & Entered;
 
 export type GoodsReceipt = {
   id: string;
@@ -95,8 +100,9 @@ export async function readGoodsReceipt(id: string): Promise<GoodsReceipt> {
   return { ...normalizeGR(raw), customFields: raw.customFields ?? null };
 }
 
-export function useGoodsReceipt(id: string) {
-  return useQuery({ queryKey: grKeys.detail(id), queryFn: () => readGoodsReceipt(id), enabled: !!id, subscribed: useInFront(grKeys.detail(id)) });
+/** `isAnew`: read from the server when the page opens, whatever the phone has of it: for a form that changes it. */
+export function useGoodsReceipt(id: string, { isAnew = false }: { isAnew?: boolean } = {}) {
+  return useQuery({ queryKey: grKeys.detail(id), queryFn: () => readGoodsReceipt(id), enabled: !!id, subscribed: useInFront(grKeys.detail(id)) || isAnew, ...(isAnew ? { refetchOnMount: 'always' as const } : {}) });
 }
 
 /** Sum of quantity x rate over the lines; used when the header total is missing or zero. */
@@ -118,6 +124,10 @@ export async function postGoodsReceipt(id: string, headers: Record<string, strin
     void workCopy.markOld('orders');
   }
 }
+
+/** Changes a draft. The server compares no version, so the form reads it first. */
+export const patchGoodsReceipt = (id: string, body: ReceiptPatch & { customFields?: Record<string, unknown> }) => api.patch(`/goods-receipts/${id}`, body);
+export const deleteGoodsReceipt = (id: string, headers: Record<string, string>) => api.delete(`/goods-receipts/${id}`, { headers });
 
 /** After a receipt was made or posted: the lists, the stock, what the orders still wait for, and the figures of Home. The page of the receipt reads itself. */
 export function useRefreshGoodsReceipts(): () => void {

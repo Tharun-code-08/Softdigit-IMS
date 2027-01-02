@@ -79,6 +79,12 @@ describe('what is kept', () => {
     expect(keptOrder(raw)).toEqual(order('1', { remarks: 'Prices include GST', items: [{ productId: 'p1', orderQty: 24, rate: 10.5, lineDescription: 'Rice', product: { productCode: 'RICE', description: 'Rice', uom: 'KG' } }], receiptProgress: [{ productId: 'p1', receivedQty: 4 }] }));
   });
 
+  it('of a line that was ordered in boxes has the boxes, and of any other says nothing of them', () => {
+    const line = { productId: 'p1', orderQty: 24, rate: 8.33, lineDescription: null };
+    const { items } = keptOrder({ ...order('1'), items: [{ ...line, entryUom: 'BOX', entryQuantity: '2', entryRate: '100' }, { ...line, entryUom: null, entryQuantity: null, entryRate: null }] });
+    expect(items).toEqual([{ ...line, entryUom: 'BOX', entryQuantity: 2, entryRate: 100 }, line]);
+  });
+
   it('of a supplier has no bank details', () => {
     expect(keptSupplier({ id: 's1', supplierName: 'Sri', supplierCode: 'S1', taxId: '33AAAAA0000A1Z5', bankAccountNumber: '1234567890', iban: 'X' })).toEqual({ id: 's1', supplierName: 'Sri', supplierCode: 'S1', taxId: '33AAAAA0000A1Z5' });
   });
