@@ -28,6 +28,7 @@ describe('how Approve is pressed', () => {
 
   it('names a draft, whatever its type', () => {
     expect(draftName('reading.gi_return')).toBe('Unused stock return');
+    expect(draftName('purchase.confirm_po')).toBe('Confirm a purchase order');
     expect(draftName('something.new')).toBe('Draft');
     expect(draftName('constructor')).toBe('Draft');
   });

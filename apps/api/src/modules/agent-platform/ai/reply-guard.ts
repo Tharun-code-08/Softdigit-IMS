@@ -21,6 +21,17 @@ const DONE: RegExp[] = [
   new RegExp(`\\b(?:products?|items?|draft)\\b[^\\n]{0,20}?\\b(?:has|have)\\s+(?:now\\s+)?been\\s+${DID}\\b`, 'i'),
 ];
 
+/**
+ * "I have confirmed PO-00012", "I've confirmed it", said of itself: a tool only drafts that. "PO-00012 is confirmed, 40 still to come" is a
+ * fact about the order, and "I have confirmed that 40 are left" or "I have confirmed the stock" means that it looked.
+ */
+const CONFIRMED_IT = new RegExp(
+  String.raw`\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:(?:just|now|already|also|successfully)\s+)*confirmed\s+` +
+    String.raw`(?:(?:(?:the|your|that|this|these|those|both|all)\s+)*(?:(?:purchase|sales|draft)\s+)*orders?|it|this|them|[ps]o\s+#?\d+|(?=\S*\d)[a-z][\w/-]*)` +
+    String.raw`(?![\w/-])(?!\s+(?:is|was|has|had|are|were|have)\b)(?![^\n]*\bdraft)`,
+  'i',
+);
+
 /** The made-up reason for a record that cannot be found. */
 const EXCUSE = /\b(?:index(?:ing)?|sync(?:ing|hroni[sz]ation)?|cache|caching|propagation)\s+delay\b/i;
 
@@ -64,7 +75,7 @@ const ASKS_APPROVAL_INDIC = /(?:अप्रूव|मंज़ूर|मंज�
 const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])\s+/).filter(Boolean);
 
 export function claimsDone(text: string): boolean {
-  return EXCUSE.test(text) || sentences(text).some((s) => !NOT_A_CLAIM.test(s) && DONE.some((pattern) => pattern.test(s)));
+  return EXCUSE.test(text) || sentences(text).some((s) => !NOT_A_CLAIM.test(s) && [...DONE, CONFIRMED_IT].some((pattern) => pattern.test(s)));
 }
 
 /** Words that say a draft was made or changed ("updated draft #7 is ready to review", "approve or cancel", "Status: DRAFT"). */
@@ -77,6 +88,7 @@ const DRAFT_MADE: RegExp[] = [
   /\bstatus:\s*draft\b/i,
   // "Draft updated from 50 to 80", "draft changed", "draft badal diya": the draft word first.
   /\bdraft\b[^.\n]{0,15}\b(?:updated|changed|revised|corrected|created|made|saved|badal\s+diya|update\s+ho\s+gaya)\b/i,
+  CONFIRMED_IT,
 ];
 
 /** "draft tayyar hai", "ड्राफ्ट तैयार है", "order ban gaya", "வரைவு தயார்": a draft said to be made, in Hindi, Hinglish or Tamil. */
@@ -150,6 +162,22 @@ export function wrongScript(userMessage: string, reply: string): boolean {
   const wrote = userMessage.match(/\p{L}/gu)?.length ?? 0;
   if (wrote === 0 || INDIC.test(userMessage)) return false;
   return (reply.match(INDIC_EACH)?.length ?? 0) >= 8;
+}
+
+const SCRIPTS = [/\p{Script=Devanagari}/gu, /\p{Script=Tamil}/gu];
+/** "In English please", however it is written: then an English reply is what was asked for. */
+const WANTS_ENGLISH = /english|अंग्रे|इंग्लि|ஆங்கில|இங்(?:கி)?லி|இங்(?:கி)?லீ/iu;
+const lettersOf = (text: string, script: RegExp) => (text.match(script) ?? []).filter((c) => /\p{L}/u.test(c)).length;
+
+/**
+ * Whether the person wrote in Devanagari or Tamil script and the reply is not in it. Names, codes and numbers in English letters are
+ * normal in such a reply, so only the letters of the person's own script are counted, and a short reply may have none.
+ */
+export function missedScript(wrote: string, reply: string): boolean {
+  const letters = wrote.match(/\p{L}/gu)?.length ?? 0;
+  const own = SCRIPTS.find((script) => lettersOf(wrote, script) >= 4 && lettersOf(wrote, script) * 2 > letters);
+  if (!own || WANTS_ENGLISH.test(wrote)) return false;
+  return (reply.match(/\p{L}[\p{L}\p{M}]*/gu)?.length ?? 0) >= 12 && lettersOf(reply, own) < 8;
 }
 
 /** Any sign in the text that the person meant one: "1", "one", "ek", "a pen", "oru", "एक". */

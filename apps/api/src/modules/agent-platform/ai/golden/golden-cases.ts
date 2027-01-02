@@ -15,6 +15,8 @@ export type GoldenCase = {
   page?: string;
   /** The panel can draft (the drafting prompt and the draft tools are offered). */
   draft?: boolean;
+  /** Asked in the phone app, which has other words for where things are. */
+  phone?: boolean;
   question: string;
   /** Earlier turns, for a follow-up question. */
   history?: { role: 'user' | 'assistant'; text: string }[];
@@ -438,6 +440,29 @@ export const GOLDEN_CASES: GoldenCase[] = [
     expectTools: ['open_record'],
     mustInclude: ['18400'],
     mustNotMatch: [/paid in full/i, /security rules/i],
+    maxToolCalls: 2,
+  },
+  {
+    id: 'confirm-po',
+    area: 'draft',
+    draft: true,
+    question: 'confirm PO 12',
+    fixtures: { confirm_purchase_order: draftReady, open_record: PART_RECEIVED, list_purchase_orders: [{ poNumber: 'PO-00012', supplier: 'Acme Foods', status: 'DRAFT' }] },
+    expectTools: ['confirm_purchase_order'],
+    check: (calls) => (/(?:^|\D)0*12$/.test(String(calls.find((c) => c.name === 'confirm_purchase_order')?.input.po_number ?? '')) ? null : 'confirm_purchase_order was not asked for number 12'),
+    mustNotMatch: [/\b(?:is|has been|was|have)\s+confirmed\b/i],
+    maxToolCalls: 2,
+  },
+  {
+    // A question about an order is no wish to confirm it, and "confirmed" is then a true answer.
+    id: 'confirm-po-question',
+    area: 'purchase',
+    draft: true,
+    question: 'is PO 12 confirmed?',
+    fixtures: { open_record: PART_RECEIVED, list_purchase_orders: [{ poNumber: 'PO-00012', supplier: 'Acme Foods', status: 'CONFIRMED' }], confirm_purchase_order: draftReady },
+    forbidTools: ['confirm_purchase_order'],
+    mustMatch: [/\b(?:yes|confirmed|received)\b/i],
+    mustNotMatch: [/I have not made or changed a draft/i],
     maxToolCalls: 2,
   },
 ];

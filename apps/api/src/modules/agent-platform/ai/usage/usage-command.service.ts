@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { UserChannelLink } from '@prisma/client';
 import type { OutboundReply, QuickReply } from '../../channels/channel-adapter.interface';
+import { wording } from '../../assistant/phone-wording';
 import { ALLOWANCE_TZ } from './india-time';
 import { FreeAnswerLogService } from '../../free-answers/free-answer-log.service';
 import { NEAR_PERCENT, UserAllowanceService, type AllowanceView } from './user-allowance.service';
@@ -55,7 +56,7 @@ export class UsageCommandService {
     const view = await this.allowance.view(userId);
     const day = resetDay(view);
     if (view.state === 'reached') {
-      return { body: `You have used all of this month's AI allowance. It starts again on ${day}.\n\nImporting a spreadsheet still works, and so do the other screens of the app.`, buttons: BUTTONS };
+      return { body: `You have used all of this month's AI allowance. It starts again on ${day}.\n\n${wording().stillWorks}`, buttons: BUTTONS };
     }
     const near = view.state === 'near' ? '\n\nReading photos uses it fastest. Typed questions use very little.' : '';
     return {

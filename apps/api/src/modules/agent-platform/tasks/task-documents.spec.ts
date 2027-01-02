@@ -2,7 +2,7 @@ import { documentOfTask, followUpOfTask } from './task-documents';
 
 describe('documentOfTask', () => {
   it('a purchase order made either way is its PDF, named by its number', () => {
-    for (const type of ['reading.po', 'purchase.create_po']) {
+    for (const type of ['reading.po', 'purchase.create_po', 'purchase.confirm_po']) {
       expect(documentOfTask(type, { id: 'po-1', poNumber: 'PO-00042', totalValue: 5000 })).toEqual({ kind: 'purchase-order', id: 'po-1', filename: 'Purchase order PO-00042.pdf', caption: 'Purchase order PO-00042' });
     }
   });

@@ -23,8 +23,8 @@ describe('route rules', () => {
 
   it('cover every switch that names a page', () => {
     const covered = Object.values(ROUTE_RULES).flatMap((rule) => (rule.phoneSwitch ? [rule.phoneSwitch] : []));
-    // The others are parts of a page: money approvals, the chat's list and photo drafts, sign-up.
-    const parts = ['money-approvals', 'assistant-lists', 'assistant-photos', 'sign-up'];
+    // The others are parts of a page: money approvals, the chat's list and photo drafts and its microphone, sign-up.
+    const parts = ['money-approvals', 'assistant-lists', 'assistant-photos', 'assistant-voice', 'sign-up'];
     expect([...covered].sort()).toEqual(PHONE_SWITCHES.filter((key) => !parts.includes(key)).sort());
   });
 });

@@ -32,6 +32,7 @@ export function canRetry(draft: { type: string; status: string; list?: unknown; 
 
 const DRAFT_NAMES: Record<string, string> = {
   'purchase.create_po': 'Purchase order',
+  'purchase.confirm_po': 'Confirm a purchase order',
   'purchase.create_gr': 'Goods receipt',
   'purchase.receive_po': 'Goods receipt',
   'purchase.post_gr': 'Add received goods to stock',

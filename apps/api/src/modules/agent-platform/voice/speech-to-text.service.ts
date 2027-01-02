@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TranscribeStreamingClient } from '@aws-sdk/client-transcribe-streaming';
 import { oggOpusToPcm, oggSeconds, transcribePcm } from './transcribe-speech';
+import type { WavSound } from './wav';
 
 /** `unheard`: not sent to the service (too long, or `unsupported`), so nothing is charged for it. */
 export type Transcript = { text: string; seconds: number; unheard?: boolean; unsupported?: boolean };
@@ -11,7 +12,9 @@ const DEFAULT_MICROS_PER_MINUTE = 6_000;
 /** Amazon Transcribe streaming in Mumbai: $0.01 a minute ($0.0001667 a second), at least 15 seconds a request. */
 const TRANSCRIBE_MICROS_PER_MINUTE = 10_000;
 const TRANSCRIBE_MIN_SECONDS = 15;
-const TRANSCRIBE_LANGUAGES = 'en-IN,hi-IN,ta-IN';
+/** The languages that are heard. */
+export const SPOKEN_LANGUAGES = ['en-IN', 'hi-IN', 'ta-IN'] as const;
+export type SpokenLanguage = (typeof SPOKEN_LANGUAGES)[number];
 
 /**
  * Turns a voice note into text, with Amazon Transcribe in the server's own AWS account
@@ -66,26 +69,42 @@ export class SpeechToTextService {
     return this.client;
   }
 
+  private languages(): string[] {
+    return (this.get('SPEECH_TO_TEXT_LANGUAGES') || SPOKEN_LANGUAGES.join(',')).split(',').map((l) => l.trim()).filter(Boolean);
+  }
+
   private async transcribeWithAmazon(audio: Buffer, signal?: AbortSignal): Promise<Transcript> {
     // WhatsApp voice notes are Ogg Opus; an attached mp3 or m4a file is not heard.
     const length = oggSeconds(audio);
     if (length === null) return { text: '', seconds: 0, unheard: true, unsupported: true };
     if (length > this.maxSeconds() + 5) return { text: '', seconds: length, unheard: true };
-    const languages = (this.get('SPEECH_TO_TEXT_LANGUAGES') || TRANSCRIBE_LANGUAGES).split(',').map((l) => l.trim()).filter(Boolean);
     const pcm = await oggOpusToPcm(audio);
     // Transcribe answers in about the time the note takes to play.
-    return { text: await transcribePcm(this.transcribeClient(), pcm, languages, signal ?? AbortSignal.timeout(Math.ceil(length + 60) * 1000)), seconds: length };
+    return { text: await transcribePcm(this.transcribeClient(), pcm, this.languages(), signal ?? AbortSignal.timeout(Math.ceil(length + 60) * 1000)), seconds: length };
   }
 
   async transcribe(audio: Buffer, mimeType: string, signal?: AbortSignal): Promise<Transcript> {
-    if (this.amazon()) return this.transcribeWithAmazon(audio, signal);
+    return this.amazon() ? this.transcribeWithAmazon(audio, signal) : this.transcribeWithService(audio, mimeType, signal);
+  }
+
+  /**
+   * The words of a question spoken into the app: a WAV file (`audio`) and the sound in it. `language`: what the person speaks, when
+   * they said so; else it is picked as for a voice note.
+   */
+  async transcribeWav(audio: Buffer, sound: WavSound, signal: AbortSignal, language?: SpokenLanguage): Promise<string> {
+    if (!this.amazon()) return (await this.transcribeWithService(audio, 'audio/wav', signal, language)).text;
+    return transcribePcm(this.transcribeClient(), sound.pcm, language ? [language] : this.languages(), signal, sound.sampleRate);
+  }
+
+  private async transcribeWithService(audio: Buffer, mimeType: string, signal?: AbortSignal, language?: SpokenLanguage): Promise<Transcript> {
     const base = (this.get('SPEECH_TO_TEXT_BASE_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const type = mimeType.split(';')[0]!.trim() || 'audio/ogg';
-    const ext = type.includes('mpeg') || type.includes('mp3') ? 'mp3' : type.includes('mp4') || type.includes('m4a') || type.includes('aac') ? 'm4a' : type.includes('amr') ? 'amr' : 'ogg';
+    const ext = type.includes('mpeg') || type.includes('mp3') ? 'mp3' : type.includes('mp4') || type.includes('m4a') || type.includes('aac') ? 'm4a' : type.includes('amr') ? 'amr' : type.includes('wav') ? 'wav' : 'ogg';
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(audio)], { type }), `voice.${ext}`);
     form.append('model', this.model());
     form.append('response_format', 'verbose_json');
+    if (language) form.append('language', language.slice(0, 2));
     // Shop words help the service spell them: product names, units, rupees.
     form.append('prompt', 'A shop owner speaking about stock, orders, bills and payments, in English, Tamil or Hindi. Quantities, rupees, kg, pcs, box.');
     const res = await fetch(`${base}/audio/transcriptions`, {

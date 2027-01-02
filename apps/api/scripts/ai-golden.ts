@@ -29,6 +29,8 @@ import { GOLDEN_CASES } from '../src/modules/agent-platform/ai/golden/golden-cas
 import { CONTEXT_CASES } from '../src/modules/agent-platform/ai/golden/context-cases';
 import { WHATSAPP_CASES } from '../src/modules/agent-platform/ai/golden/whatsapp-cases';
 import { CUSTOMER_CASES } from '../src/modules/agent-platform/ai/golden/customer-cases';
+import { LANGUAGE_CASES } from '../src/modules/agent-platform/ai/golden/language-cases';
+import { PHONE_CASES } from '../src/modules/agent-platform/ai/golden/phone-cases';
 import { runGoldenCase, scoreGolden } from '../src/modules/agent-platform/ai/golden/golden-runner';
 
 async function main() {
@@ -42,8 +44,10 @@ async function main() {
   const wanted = only ? only.split(',') : null;
   // --channel whatsapp: the web questions that make sense without a page, then the WhatsApp ones, under the WhatsApp prompt.
   const channel = flag('--channel') === 'whatsapp' ? 'whatsapp' : 'web';
-  // --set customer: only the questions written the way shopkeepers type (customer-cases.ts).
-  const pool = flag('--set') === 'customer' ? CUSTOMER_CASES : channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page), ...CONTEXT_CASES, ...WHATSAPP_CASES] : [...GOLDEN_CASES, ...CONTEXT_CASES];
+  // --set customer: only the questions written the way shopkeepers type (customer-cases.ts). --set language: Tamil and Hindi, on
+  // either channel (language-cases.ts). --set phone: where things are in the phone app (phone-cases.ts).
+  const sets: Record<string, typeof GOLDEN_CASES> = { customer: CUSTOMER_CASES, language: LANGUAGE_CASES, phone: PHONE_CASES };
+  const pool = sets[flag('--set') ?? ''] ?? (channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page), ...CONTEXT_CASES, ...WHATSAPP_CASES] : [...GOLDEN_CASES, ...CONTEXT_CASES, ...PHONE_CASES]);
   const cases = pool.filter((c) => !wanted || wanted.includes(c.id));
   if (!cases.length) throw new Error(`No case "${only}". Cases: ${pool.map((c) => c.id).join(', ')}`);
   if (dryRun) {
@@ -67,6 +71,7 @@ async function main() {
   let passed = 0;
   let total = 0;
   const byArea: Record<string, [number, number]> = {};
+  const askedAgain: Record<string, number> = {};
   for (const c of cases) {
     for (let i = 0; i < runs; i++) {
       let score;
@@ -77,6 +82,7 @@ async function main() {
         inTok += ran.usage.inputTokens;
         outTok += ran.usage.outputTokens;
         ms += ran.ms;
+        for (const why of ran.askedAgain ?? []) askedAgain[why] = (askedAgain[why] ?? 0) + 1;
       } catch (err) {
         score = { id: c.id, pass: false, failures: [`the call failed: ${err instanceof Error ? err.message : String(err)}`] };
       }
@@ -97,6 +103,7 @@ async function main() {
   console.log(`\n${passed}/${total} passed (${Math.round((passed / total) * 100)}%)`);
   console.log(`  tokens in/out ${inTok}/${outTok}, ${(ms / total / 1000).toFixed(1)}s per question`);
   for (const [area, [ok, all]] of Object.entries(byArea)) console.log(`  ${area.padEnd(10)} ${ok}/${all}`);
+  for (const [why, times] of Object.entries(askedAgain)) console.log(`  asked once more (${why}) ${times} of ${total}`);
   if (passed < total) process.exitCode = 1;
 }
 

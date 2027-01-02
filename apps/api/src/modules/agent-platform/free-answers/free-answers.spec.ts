@@ -1,3 +1,5 @@
+import { MOBILE_APP_CLIENT } from '@/common/auth/app-session';
+import { RequestContextStore } from '@/common/context/request-context';
 import type { RequestUser } from '@/common/types/request-user';
 import { ToolRegistry } from '../ai/tools/tool-registry';
 import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
@@ -184,6 +186,34 @@ describe('FreeAnswerService', () => {
       settings: { featureFlags: {} },
     });
     expect(cache.lookup).toHaveBeenCalledWith('c1', 'what does goods receipt mean', 'v1', 'b'.repeat(64));
+  });
+});
+
+describe('FreeAnswerService in the phone app', () => {
+  const onPhone = <T>(run: () => Promise<T>) => RequestContextStore.run({ requestId: 'r1', client: MOBILE_APP_CLIENT }, run);
+  const asked = async (text: string, h = harness(), input: Partial<FreeAnswerInput> = { channel: 'ASSISTANT' }) => ({
+    phone: (await onPhone(() => h.ask(text, input)))?.body,
+    website: (await h.ask(text, input))?.body,
+  });
+
+  it('says where things are in its own words', async () => {
+    const po = await asked('how to create po');
+    expect(po.phone).toContain('tap the plus at the top');
+    expect(po.website).toContain('**Buying → Purchase orders**');
+    const help = await asked('help');
+    expect([help.phone, help.website].map((text) => /spreadsheet/.test(text!))).toEqual([false, true]);
+  });
+
+  it('sends to the page that has the rest of a list', async () => {
+    const rows = Array.from({ length: 14 }, (_, i) => ({ description: `Item ${i}`, current_stock: 0, min_stock_level: 5 }));
+    const low = await asked('low_stock', harness({ rows }));
+    expect(low.phone).toContain('+4 more under Low stock.');
+    expect(low.website).toContain('+4 more in the Stock overview.');
+  });
+
+  it('leaves WhatsApp as it is', async () => {
+    const { phone, website } = await asked('how to create po', harness(), {});
+    expect(phone).toBe(website);
   });
 });
 

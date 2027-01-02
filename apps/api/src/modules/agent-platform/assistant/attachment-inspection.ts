@@ -67,6 +67,15 @@ export const assistantPhotosMulterOptions: MulterOptions = {
   },
 };
 
+/** Half a minute of two channels at the highest rate that a phone records at. */
+const MAX_VOICE_BYTES = 6 * 1024 * 1024;
+
+/** A spoken question. In memory only: the sound is never stored. What it is, its bytes say (voice/wav.ts). */
+export const assistantVoiceMulterOptions: MulterOptions = {
+  storage: memoryStorage(),
+  limits: { fileSize: MAX_VOICE_BYTES, files: 1, fields: 4, fieldSize: 256, parts: 6 },
+};
+
 /** The type the file's first bytes show, whatever its name says. */
 function sniff(buffer: Buffer): AiAttachment['mediaType'] | null {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'image/jpeg';

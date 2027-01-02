@@ -1,4 +1,4 @@
-import { isIndic, soundKey, soundsAlike } from './sound';
+import { isCommonWord, isIndic, mayName, soundKey, soundsAlike } from './sound';
 
 /** Matching: at or above this a line is taken as that product; below it a person picks. */
 export const AUTO_MATCH = 0.9;
@@ -369,7 +369,7 @@ export function productsSounded(text: string, products: readonly ProductCandidat
         span.push(word);
         const sounds = span.map(soundKey);
         // Three sounds at least: with fewer, too many words are alike.
-        if (sounds.join('').length < 3 || span.every((w) => ASKING.has(w))) continue;
+        if (sounds.join('').length < 3 || span.every((w) => ASKING.has(w) || isCommonWord(w, 'goods'))) continue;
         const alike = (index.bySound.get(sounds.join(' ')) ?? []).filter((e) => e.words.join(' ') !== span.join(' ') && e.words.every((w, i) => w === span[i] || soundsAlike(w, span[i]!)));
         if (alike.length === 1) found.set(alike[0]!.product.id, { said: span.join(' '), product: alike[0]!.product });
       }
@@ -392,7 +392,7 @@ export function productsHinted(text: string, products: readonly ProductCandidate
   for (const word of new Set(nameWords(text.slice(0, 2000)).slice(0, 60))) {
     if (isFigure(word) || UNITS.has(word) || ASKING.has(word)) continue;
     const key = soundKey(word);
-    const inOtherLetters = key.length >= 2 ? (index.wordsBySound.get(key) ?? []).filter((w) => !ASKING.has(w) && soundsAlike(w, word)) : [];
+    const inOtherLetters = key.length >= 2 ? (index.wordsBySound.get(key) ?? []).filter((w) => !ASKING.has(w) && mayName(word, w, 'goods')) : [];
     const entries = [...(word.length >= 3 ? [word] : []), ...inOtherLetters].flatMap((w) => index.byWord.get(w) ?? []);
     if (entries.length <= MAX_SUGGESTIONS) for (const e of entries) if (!named.has(e.product.id)) found.set(e.product.id, e.product);
   }
@@ -479,11 +479,11 @@ export function namedBySound(text: string, name: string): boolean {
   return partyWords(name).some((w) => !TRADE_WORDS.has(w) && !said.has(w));
 }
 
-/** The parties a whole message names: every word of the name that tells it apart stands in the message, in any letters. */
+/** The parties a whole message names: every word of the name that tells it apart stands in the message, in any letters. A word that only asks or counts names nobody by its sound. */
 export function partiesNamed(text: string, candidates: readonly PartyCandidate[]): PartyCandidate[] {
   const said = new Set(normalizeName(text.slice(0, 4000)).split(' '));
-  const sounds = [...said].map((w) => ({ w, indic: isIndic(w), key: soundKey(w) })).filter((s) => s.key.length >= 2);
-  const inOtherLetters = (word: string) => sounds.some((s) => s.indic !== isIndic(word) && soundsAlike(s.w, word));
+  const sounds = [...said].map((w) => ({ w, indic: isIndic(w), key: soundKey(w) })).filter((s) => s.key.length >= 2 && !isCommonWord(s.w));
+  const inOtherLetters = (word: string) => sounds.some((s) => s.indic !== isIndic(word) && mayName(s.w, word));
   const named = candidates.filter((c) => {
     const words = partyWords(c.name);
     const own = words.filter((w) => !TRADE_WORDS.has(w));

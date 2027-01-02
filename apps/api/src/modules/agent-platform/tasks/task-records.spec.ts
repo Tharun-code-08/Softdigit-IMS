@@ -3,6 +3,7 @@ import { recordKindOf, recordOfTask, savedRecord } from './task-records';
 /** Every type of draft the assistant can make, with what its completed steps hold. */
 const DRAFTS: Array<[string, Record<string, unknown>, Record<string, unknown>]> = [
   ['purchase.create_po', {}, { 'purchase.create_po': { id: 'po', poNumber: 'PO-1' } }],
+  ['purchase.confirm_po', {}, { 'purchase.confirm_po': { id: 'po', poNumber: 'PO-1', status: 'CONFIRMED' } }],
   ['sales.create_so', {}, { 'sales.create_so': { id: 'so', soNumber: 'SO-1', status: 'DRAFT' } }],
   ['sales.confirm_so', {}, { 'sales.confirm_so': { id: 'so', soNumber: 'SO-1', status: 'CONFIRMED' } }],
   ['purchase.create_gr', {}, { 'purchase.create_gr': { id: 'gr', grNumber: 'GR-1', status: 'DRAFT' } }],
@@ -71,6 +72,10 @@ describe('the record a finished draft opens', () => {
   it('names the next step while the record is still ready for it', () => {
     const step = (type: string, result: Record<string, unknown>) => recordOfTask(type, {}, { [type]: result })?.nextStep;
     expect(step('sales.create_so', { id: 'so', status: 'DRAFT' })).toBe('CONFIRM_ORDER');
+    expect(step('purchase.create_po', { id: 'po', status: 'DRAFT' })).toBe('CONFIRM_ORDER');
+    expect(step('purchase.create_po', { id: 'po', status: 'CONFIRMED' })).toBeNull();
+    expect(step('purchase.confirm_po', { id: 'po', status: 'CONFIRMED' })).toBeNull();
+    expect(recordOfTask('reading.po', {}, { 'reading.create_po': { id: 'po', poNumber: 'PO-1' } })?.nextStep).toBe('CONFIRM_ORDER');
     expect(step('sales.create_so', { id: 'so', status: 'CONFIRMED' })).toBeNull();
     expect(step('sales.confirm_so', { id: 'so', status: 'CONFIRMED' })).toBe('INVOICE_ORDER');
     expect(step('sales.confirm_so', { id: 'so' })).toBeNull();

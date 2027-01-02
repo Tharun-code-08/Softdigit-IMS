@@ -39,6 +39,8 @@ describe('VoiceNoteService', () => {
     expect(h.conversations.handleInboundText).toHaveBeenCalledWith({ waMessageId: 'wamid.1', from: NOTE.from, text: 'quotation for Ravi, 10 Parle-G at 9 rupees' });
     expect(h.conversations.queueOutbound).toHaveBeenCalledWith({ id: 'conv1' }, NOTE.from, '🎤 I heard: “quotation for Ravi, 10 Parle-G at 9 rupees”');
     expect(h.usage.record).toHaveBeenCalledWith(expect.objectContaining({ companyId: 'c1', userId: 'u1', model: 'whisper-1', purpose: 'WHATSAPP', costMicros: 600 }));
+    // It counts as before: only a question in the app is a turn of its own beside its sound.
+    expect((h.usage.record.mock.calls as unknown[][])[0]![0]).not.toHaveProperty('round');
   });
 
   it('keeps today’s "please type" reply when no speech service is set up', async () => {

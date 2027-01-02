@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AssistantFeedbackValue, type AiAnswerCache, type Prisma } from '@prisma/client';
+import { isPhoneAppRequest } from '@/common/context/phone-app-request';
 import { TenantContext } from '@/common/tenant/tenant-context';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -114,12 +115,13 @@ export class AnswerCacheService {
   /**
    * One canonical, domain-separated hash for every cache path. Company/RLS supplies tenant isolation, so shop identity
    * is excluded. Sensitive values exist only here; rows persist just SHA-256, never permissions, roles or prompt text.
+   * The phone app is a surface of its own: an answer that names the website's sidebar is of no use there, and the other way round.
    */
   contextHash(input: CacheContextInput): string {
     const { user, settings } = input;
     const context = {
       version: 2,
-      surface: input.channel,
+      surface: input.channel === 'ASSISTANT' && isPhoneAppRequest() ? 'ASSISTANT_PHONE' : input.channel,
       promptMode: input.drafting ? 'drafting' : 'read_only',
       permissions: sortedStrings(user.permissions),
       role: user.role,

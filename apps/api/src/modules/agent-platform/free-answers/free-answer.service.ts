@@ -1,8 +1,10 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isPhoneAppRequest } from '@/common/context/phone-app-request';
 import type { RequestUser } from '@/common/types/request-user';
 import type { OutboundReply } from '../channels/channel-adapter.interface';
 import { UsageCommandService } from '../ai/usage/usage-command.service';
+import { wording } from '../assistant/phone-wording';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { AnswerCacheService } from './answer-cache.service';
 import { DataShortcutsService, matchShortcut } from './data-shortcuts.service';
@@ -10,7 +12,7 @@ import { FreeAnswerControlsService } from './free-answer-controls.service';
 import { FreeAnswerLogService, type FreeAnswerChannel, type FreeAnswerTier } from './free-answer-log.service';
 import { matchHowTo } from './howto';
 import { parseTextShortcut } from './text-shortcuts';
-import { IN_APP_CAPABILITIES_TEXT, isGreeting, matchRule } from './rules';
+import { isGreeting, matchRule } from './rules';
 
 export type FreeAnswer = OutboundReply & {
   /** Filled from live data: WhatsApp gives it the buttons its topic gets when the AI answers. */
@@ -95,7 +97,7 @@ export class FreeAnswerService {
     if (rule && !(rule.name === 'thanks' && asksSomething(input.lastReply))) {
       const reply = !inApp
         ? rule.reply
-        : { body: rule.name === 'help' ? IN_APP_CAPABILITIES_TEXT : rule.reply.body };
+        : { body: rule.name === 'help' ? wording().capabilities : rule.reply.body };
       return { tier: 'rule', key: rule.name, reply };
     }
     if (!enabled) return null;
@@ -125,7 +127,7 @@ export class FreeAnswerService {
 
     // Matched twice: the person is loaded only when the question is a known one.
     const user = matchHowTo(text, 'any') ? await input.loadUser() : null;
-    const howTo = user ? matchHowTo(text, user.permissions) : null;
+    const howTo = user ? matchHowTo(text, user.permissions, inApp && isPhoneAppRequest()) : null;
     if (howTo) return { tier: 'howto', key: howTo.id, reply: { body: inApp ? howTo.body : whatsApp(howTo.body) } };
 
     // Last: an answer the model already gave. Not when the person is answering the assistant's question.

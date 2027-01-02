@@ -176,10 +176,10 @@ export class InAppDraftsService {
   async approve(user: RequestUser, taskId: string, headers?: Record<string, unknown>, fieldValues?: FieldValues): Promise<DraftDecision> {
     const task = await this.ownTask(user, taskId);
     // An approve sent again (its answer was lost) still says what was made.
-    if (task.status !== AgentTaskStatus.WAITING_APPROVAL) return this.decided(task, TASK_REPLIES.alreadyDecided(task.taskNumber));
+    if (task.status !== AgentTaskStatus.WAITING_APPROVAL) return this.decided(user, task, TASK_REPLIES.alreadyDecided(task.taskNumber));
     if (this.needsStepUp(user, task)) assertStepUp(this.config, headers, user);
     const rules = this.fieldRules;
-    if (!rules || !isPhoneAppRequest()) return this.decision(task, await this.flow.approveAs(user, task));
+    if (!rules || !isPhoneAppRequest()) return this.decision(user, task, await this.flow.approveAs(user, task));
     let missing: MissingField[] | undefined;
     const outcome = await this.flow.approveAs(user, task, async (current) => {
       const checked = await rules.check(user, current, fieldValues);
@@ -187,30 +187,33 @@ export class InAppDraftsService {
       missing = checked.missing;
       return { refused: missingFieldsReply(current.taskNumber, checked.missing) };
     });
-    return missing ? { status: 'WAITING_APPROVAL', reply: outcome.reply, missingFields: missing } : this.decision(task, outcome);
+    return missing ? { status: 'WAITING_APPROVAL', reply: outcome.reply, missingFields: missing } : this.decision(user, task, outcome);
   }
 
   /** What became of a draft after it ran (or was refused), read again: its steps now hold what they made. */
-  private async decision(task: AgentTaskWithSteps, outcome: { ok: boolean; reply: string; result?: unknown }): Promise<DraftDecision> {
+  private async decision(user: RequestUser, task: AgentTaskWithSteps, outcome: { ok: boolean; reply: string; result?: unknown }): Promise<DraftDecision> {
     const after = await this.prisma.agentTask.findUnique({ where: { id: task.id }, include: { steps: { orderBy: { order: 'asc' } } } });
     const status = (after?.status ?? (outcome.ok ? 'COMPLETED' : 'FAILED')) as DraftCard['status'];
-    const record = await this.recordFor(task, status, after?.steps);
+    const record = await this.recordFor(user, task, status, after?.steps);
     return { status, reply: outcome.reply, ...(outcome.ok ? { result: outcome.result } : {}), ...(record ? { record } : {}) };
   }
 
   /** The answer for a draft that is no longer waiting. */
-  private async decided(task: AgentTaskWithSteps, reply: string): Promise<DraftDecision> {
+  private async decided(user: RequestUser, task: AgentTaskWithSteps, reply: string): Promise<DraftDecision> {
     const status = task.status as DraftCard['status'];
-    const record = await this.recordFor(task, status, task.steps);
+    const record = await this.recordFor(user, task, status, task.steps);
     return { status, reply, ...(record ? { record } : {}) };
   }
 
   /** The record of a completed draft. Not knowing it never fails the decision: the reply still says what happened. */
-  private async recordFor(task: AgentTaskWithSteps, status: DraftCard['status'], steps: AgentTaskWithSteps['steps'] | undefined): Promise<TaskRecord | null> {
+  private async recordFor(user: RequestUser, task: AgentTaskWithSteps, status: DraftCard['status'], steps: AgentTaskWithSteps['steps'] | undefined): Promise<TaskRecord | null> {
     if (status !== 'COMPLETED' || !steps) return null;
     try {
       const results = Object.fromEntries(steps.map((step) => [step.name, step.result]));
-      return recordOfTask(task.type, task.payload, results, await this.returnedIssues(results['reading.create_gi_return']));
+      const record = recordOfTask(task.type, task.payload, results, await this.returnedIssues(results['reading.create_gi_return']));
+      // Ordering and confirming are two rights: who may not confirm is not sent to do it.
+      const confirmsOrder = record?.kind === 'purchase-order' && record.nextStep === 'CONFIRM_ORDER';
+      return record && confirmsOrder && ToolRegistry.missingPermission(user, { requiredPermission: 'purchase_order:approve' }) ? { ...record, nextStep: null } : record;
     } catch {
       return null;
     }
@@ -246,10 +249,10 @@ export class InAppDraftsService {
   /** A draft that stopped partway carries on from where it stopped (the steps already done are kept). */
   async retry(user: RequestUser, taskId: string, headers?: Record<string, unknown>): Promise<DraftDecision> {
     const task = await this.ownTask(user, taskId);
-    if (task.status !== AgentTaskStatus.FAILED) return this.decided(task, TASK_REPLIES.notFailed(task.taskNumber));
+    if (task.status !== AgentTaskStatus.FAILED) return this.decided(user, task, TASK_REPLIES.notFailed(task.taskNumber));
     if (this.registry.get(task.type)?.stepUp) throw new ForbiddenException('That action can only be repeated by asking again.');
     if (this.needsStepUp(user, task)) assertStepUp(this.config, headers, user);
-    return this.decision(task, await this.flow.retryAs(user, task));
+    return this.decision(user, task, await this.flow.retryAs(user, task));
   }
 
   async cancel(user: RequestUser, taskId: string): Promise<DraftDecision> {

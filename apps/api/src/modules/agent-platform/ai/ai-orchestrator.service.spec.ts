@@ -1,6 +1,8 @@
 import type { Conversation, UserChannelLink } from '@prisma/client';
 import type { RequestUser } from '@/common/types/request-user';
-import { AiOrchestratorService, REPLIES, allowanceReachedReply, toolStatus, whatsAppSystemPrompt } from './ai-orchestrator.service';
+import { AiOrchestratorService, IN_APP_PROMPT_VERSION, PHONE_USAGE_MARK, REPLIES, allowanceReachedReply, toolStatus, whatsAppSystemPrompt } from './ai-orchestrator.service';
+import { MOBILE_APP_CLIENT } from '@/common/auth/app-session';
+import { RequestContextStore } from '@/common/context/request-context';
 import { TurnBudgetExceeded, turnAborted, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import { ToolRegistry, type AgentToolContext } from './tools/tool-registry';
 import { allowanceMock, reportUsage } from './usage/allowance.mock-spec';
@@ -796,6 +798,36 @@ describe('AiOrchestratorService.respondInApp with a photo or PDF (AI-3)', () => 
     expect((await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [attachment])).status).toBe('failure');
     expect(h.health.acquire).not.toHaveBeenCalled();
     expect(inner.health.recordFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiOrchestratorService: a question from the phone app', () => {
+  const onPhone = <T>(run: () => Promise<T>) => RequestContextStore.run({ requestId: 'r1', client: MOBILE_APP_CLIENT }, run);
+  const sent = (h: ReturnType<typeof buildHarness>, at = 0) => h.provider.runConversation.mock.calls[at]![0].system;
+
+  it('is answered with the words of the phone, and its usage is told apart by the prompt version', async () => {
+    const h = buildHarness();
+    await onPhone(() => h.service.respondInApp(requestUser, [], 'where do I receive goods?', 'conv-app-1'));
+    await h.service.respondInApp(requestUser, [], 'where do I receive goods?', 'conv-app-1');
+    expect(sent(h)).toContain('Home of Inventory has the buttons New sale, Receive goods');
+    expect(sent(h)).not.toMatch(/Ctrl\+K|paperclip/);
+    expect(sent(h, 1)).toMatch(/Ctrl\+K[\s\S]*paperclip/);
+    const versions = h.usage.record.mock.calls.map(([row]: [{ promptVersion: string }]) => row.promptVersion);
+    expect(versions).toEqual([`${IN_APP_PROMPT_VERSION}${PHONE_USAGE_MARK}`, IN_APP_PROMPT_VERSION]);
+    // The column holds 16 letters.
+    expect(versions[0]!.length).toBeLessThanOrEqual(16);
+  });
+
+  it('is not told to attach a spreadsheet when the allowance is used up or photos are not read', async () => {
+    const h = buildHarness();
+    const photo = { kind: 'image', mediaType: 'image/jpeg', data: 'aGk=', name: 'note.jpg' } as const;
+    const unread = await onPhone(() => h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [photo]));
+    expect(unread).toEqual({ status: 'not_configured', reply: 'Reading photos and PDFs isn’t set up yet. Type what the document says instead.' });
+    expect((await h.service.respondInApp(requestUser, [], 'Read this', 'conv-app-1', [photo])).reply).toBe(REPLIES.visionNotConfigured);
+
+    h.allowance.reserve.mockResolvedValue({ allowed: false, reason: 'quota_reached', view: { percentUsed: 100, state: 'reached', resetsAt: '2027-01-31T18:30:00.000Z' } });
+    const used = await onPhone(() => h.service.respondInApp(requestUser, [], 'low stock?'));
+    expect(used.reply).toBe("You have used this month's AI allowance. It starts again on 1 February.");
   });
 });
 

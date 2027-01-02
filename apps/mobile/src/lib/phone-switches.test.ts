@@ -11,6 +11,7 @@ describe('phone switches', () => {
   it('takes the list and photo drafts with Ask AI', () => {
     expect(isSwitchedOff(['assistant'], 'assistant-lists')).toBe(true);
     expect(isSwitchedOff(['assistant'], 'assistant-photos')).toBe(true);
+    expect(isSwitchedOff(['assistant'], 'assistant-voice')).toBe(true);
     expect(isSwitchedOff(['assistant-photos'], 'assistant')).toBe(false);
     expect(isSwitchedOff(['pos'], 'quotations')).toBe(false);
   });

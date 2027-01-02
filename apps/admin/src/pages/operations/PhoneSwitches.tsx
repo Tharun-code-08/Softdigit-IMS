@@ -15,6 +15,7 @@ const SECTIONS = [
   { key: 'assistant', label: 'Assistant' },
   { key: 'assistant-lists', label: 'Assistant lists' },
   { key: 'assistant-photos', label: 'Assistant photos' },
+  { key: 'assistant-voice', label: 'Assistant voice' },
   { key: 'sign-up', label: 'Sign-up' },
   { key: 'hr', label: 'HR' },
 ];
