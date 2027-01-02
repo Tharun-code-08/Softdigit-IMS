@@ -460,7 +460,7 @@ export function goodsIssueView(issue: GoodsIssueRecord, context: RecordContext):
   };
 }
 
-export function stockTransferView(transfer: StockTransferRecord, context: RecordContext): RecordView {
+export function stockTransferView(transfer: StockTransferRecord): RecordView {
   return {
     kind: 'stock-transfer',
     id: transfer.id,

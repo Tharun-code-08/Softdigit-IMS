@@ -123,7 +123,7 @@ export class RecordSourcesService {
       case 'stock-transfer': {
         // It has two shops, and names both.
         const transfer = await this.stockTransfers.get(reader, id);
-        return seenAs({}, (context) => stockTransferView(transfer, context));
+        return seenAs({}, () => stockTransferView(transfer));
       }
       case 'customer': {
         const customer = shown(await this.customers.get(reader, id));
