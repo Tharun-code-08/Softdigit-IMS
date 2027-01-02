@@ -1,8 +1,8 @@
 import { SerialPicker } from '@/components/serials/SerialPicker';
 import { useModuleUsable } from '@/hooks/use-module-config';
-import { useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { ArrowLeftRight, Eye, Plus, Send, Trash2 } from '@/components/ui/icons';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeftRight, Eye, Pencil, Plus, Send, Trash2 } from '@/components/ui/icons';
 import { toast } from 'sonner';
 import { formatRegionalDate } from '@/lib/format-money';
 import { AppLayout } from '@/components/AppLayout';
@@ -29,8 +29,10 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   useCreateStockTransfer,
+  useDeleteStockTransfer,
   usePostStockTransfer,
   useStockTransfers,
+  useUpdateStockTransfer,
   type StockTransfer,
   type StockTransferLine,
 } from '@/hooks/use-stock-transfers';
@@ -46,6 +48,7 @@ import { localDateString } from '@/lib/local-date';
 import { useAuthStore } from '@/store/authStore';
 import { GUEST_HOUSE_TEMPLATE, useBusinessTemplate } from '@/hooks/use-business-template';
 import { combineSplitQty, splitForInput, splitQtyUnit } from '@/lib/split-qty';
+import { useConfirm } from '@/hooks/use-confirm';
 
 function todayISO() {
   return localDateString();
@@ -63,13 +66,22 @@ function extractProducts(raw: unknown): Product[] {
   return [];
 }
 
-export function StockTransfersPage({ createOnly = false }: { createOnly?: boolean }) {
+/** The transfer list, the new-transfer form (`createOnly`), or that form filled with a draft to change (`edit`, at /stock-transfers/:id/edit). */
+export function StockTransfersPage({ createOnly = false, edit = false }: { createOnly?: boolean; edit?: boolean }) {
   const navigate = useNavigate();
+  const params = useParams();
+  /** The draft being changed; a posted transfer has moved stock and cannot be. */
+  const editingId = createOnly && edit ? (params.id ?? null) : null;
   const { data: transfers = [], refetch } = useStockTransfers();
   const [viewing, setViewing] = useState<StockTransfer | null>(null);
-  const comment = useCommentOnCreate('stock-transfers', createOnly, true);
+  const comment = useCommentOnCreate('stock-transfers', createOnly && !editingId, true);
   const createTransfer = useCreateStockTransfer();
+  const updateTransfer = useUpdateStockTransfer();
+  const deleteTransfer = useDeleteStockTransfer();
   const postTransfer = usePostStockTransfer();
+  const { confirm, confirmDialog } = useConfirm();
+  /** Set once the draft being edited has filled the form: its number, for the title. */
+  const [editingNumber, setEditingNumber] = useState<string | null>(null);
   const { data: shops = [] } = useShops();
 
   // The signed-in person's plant is where a transfer starts from by default.
@@ -93,7 +105,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   // A new transfer keeps what has been typed as a draft on this device, so leaving for another
   // section and coming back brings it back. Cleared once the transfer is created.
   const draft = useFormDraft(
-    createOnly ? 'stock-transfer' : null,
+    createOnly && !editingId ? 'stock-transfer' : null,
     { fromShopId, toShopId, fromStorageLocationId, toStorageLocationId, transferDate, notes, lines },
     (saved) => {
       setFromShopId(saved.fromShopId ?? user?.shopId ?? '');
@@ -109,6 +121,55 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
   // instead of creating a second transfer or failing with "already posted".
   const createKeyRef = useRef<RequestKey | null>(null);
   const postKeysRef = useRef(new Map<string, string>());
+
+  // Editing: the draft fills the form. One posted in the meantime goes back to the list.
+  useEffect(() => {
+    if (!editingId) return;
+    let cancelled = false;
+    setEditingNumber(null);
+    api
+      .get(`/stock-transfers/${editingId}`)
+      .then((res) => {
+        if (cancelled) return;
+        const detail = apiData<{
+          transferNumber: string;
+          status: string;
+          fromShopId: string;
+          toShopId: string;
+          fromStorageLocationId?: string | null;
+          toStorageLocationId?: string | null;
+          transferDate: string;
+          notes?: string | null;
+          items: { productId: string; quantity: number | string; uom: string; serialNumbers?: string[] }[];
+        }>(res);
+        if (detail.status !== 'DRAFT') {
+          toast.error(`${detail.transferNumber} is posted, so it can no longer be edited`);
+          navigate('/stock-transfers');
+          return;
+        }
+        setFromShopId(detail.fromShopId);
+        setToShopId(detail.toShopId);
+        setFromStorageLocationId(detail.fromStorageLocationId ?? '');
+        setToStorageLocationId(detail.toStorageLocationId ?? '');
+        setTransferDate(String(detail.transferDate).slice(0, 10));
+        setNotes(detail.notes ?? '');
+        setSplitQty({});
+        setLines(
+          detail.items.length
+            ? detail.items.map((item) => ({ productId: item.productId, quantity: Number(item.quantity), uom: item.uom, ...(item.serialNumbers?.length ? { serialNumbers: item.serialNumbers } : {}) }))
+            : [{ productId: '', quantity: 1, uom: '' }],
+        );
+        setEditingNumber(detail.transferNumber);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        toast.error(getApiErrorMessage(error, 'Could not load the transfer'));
+        navigate('/stock-transfers');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [editingId, navigate]);
 
   const { data: fromLocations = [] } = useStorageLocations(fromShopId || undefined);
   const { data: toLocations = [] } = useStorageLocations(toShopId || undefined);
@@ -182,6 +243,26 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
       toast.error('Transfer date cannot be in the future');
       return;
     }
+    if (editingId) {
+      try {
+        // Cleared fields are sent empty, so the draft loses them too.
+        await updateTransfer.mutateAsync({
+          id: editingId,
+          fromShopId,
+          toShopId,
+          fromStorageLocationId: fromStorageLocationId || null,
+          toStorageLocationId: toStorageLocationId || null,
+          transferDate,
+          notes,
+          items: validLines,
+        });
+        toast.success(`${editingNumber ?? 'Stock transfer'} updated`);
+        navigate('/stock-transfers');
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, 'Failed to update transfer'));
+      }
+      return;
+    }
     const payload = {
       fromShopId,
       toShopId,
@@ -252,13 +333,31 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
     }
   };
 
+  const onDelete = async (transfer: StockTransfer) => {
+    const ok = await confirm({
+      title: `Delete ${transfer.transferNumber}?`,
+      description: 'This draft has not moved any stock. Deleting it removes it for good.',
+      confirmLabel: 'Delete transfer',
+      variant: 'destructive',
+    });
+    if (!ok) return;
+    try {
+      await deleteTransfer.mutateAsync(transfer.id);
+      if (viewing?.id === transfer.id) setViewing(null);
+      toast.success(`${transfer.transferNumber} deleted`);
+      refetch();
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, 'Failed to delete transfer'));
+    }
+  };
+
   if (createOnly) {
     return (
       <AppLayout active="Stock Transfers">
         <div className="create-page-shell space-y-6 p-4 max-md:space-y-4 max-md:p-0 sm:p-6" {...draft.bind}>
           <PageHeader
-            title="New stock transfer"
-            description="Move stock between plants and storage locations."
+            title={editingId ? `Edit ${editingNumber ?? 'stock transfer'}` : 'New stock transfer'}
+            description={editingId ? 'Change this draft before it is posted. Nothing has moved yet.' : 'Move stock between plants and storage locations.'}
             className="m-head-inline"
           >
             <Button variant="outline" onClick={() => navigate('/stock-transfers')}>
@@ -266,7 +365,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
             </Button>
           </PageHeader>
           {/* What is entered after this is another transfer. After Back it is still the same one. */}
-          <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); comment.clear(); }} />
+          {editingId ? null : <DraftNotice draft={draft} onDiscard={() => { createKeyRef.current = null; draft.discard(); comment.clear(); }} />}
 
           <Card>
             <CardHeader>
@@ -517,11 +616,14 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                 )}
               </div>
 
-              <CommentOnCreate comment={comment} />
+              {editingId ? null : <CommentOnCreate comment={comment} />}
 
               <div className="m-sticky-actions">
-                <Button onClick={onCreate} disabled={createTransfer.isPending || comment.sending}>
-                  Save draft transfer
+                <Button
+                  onClick={onCreate}
+                  disabled={editingId ? updateTransfer.isPending || !editingNumber : createTransfer.isPending || comment.sending}
+                >
+                  {editingId ? 'Save changes' : 'Save draft transfer'}
                 </Button>
               </div>
             </CardContent>
@@ -623,15 +725,37 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                           <Eye className="h-3.5 w-3.5" />
                         </Button>
                         {transfer.status === 'DRAFT' ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => void onPost(transfer.id)}
-                            disabled={postTransfer.isPending}
-                          >
-                            <Send className="mr-1 h-3.5 w-3.5" />
-                            Post
-                          </Button>
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              aria-label={`Edit ${transfer.transferNumber}`}
+                              title="Edit this draft"
+                              onClick={() => navigate(`/stock-transfers/${transfer.id}/edit`)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="text-destructive"
+                              aria-label={`Delete ${transfer.transferNumber}`}
+                              title="Delete this draft"
+                              onClick={() => void onDelete(transfer)}
+                              disabled={deleteTransfer.isPending}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void onPost(transfer.id)}
+                              disabled={postTransfer.isPending}
+                            >
+                              <Send className="mr-1 h-3.5 w-3.5" />
+                              Post
+                            </Button>
+                          </>
                         ) : null}
                       </TableCell>
                     </TableRow>
@@ -655,7 +779,21 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
                 </DialogDescription>
               </DialogHeader>
               <div className="min-w-0 space-y-4">
-                <StatusBadge status={viewing.status} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={viewing.status} />
+                  {viewing.status === 'DRAFT' ? (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => navigate(`/stock-transfers/${viewing.id}/edit`)}>
+                        <Pencil className="mr-1 h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                      <Button size="sm" variant="outline" className="text-destructive" onClick={() => void onDelete(viewing)} disabled={deleteTransfer.isPending}>
+                        <Trash2 className="mr-1 h-3.5 w-3.5" />
+                        Delete
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
                 {viewing.notes ? <p className="whitespace-pre-wrap text-sm text-foreground">{viewing.notes}</p> : null}
                 <CommentsPanel kind="stock-transfers" recordId={viewing.id} />
               </div>
@@ -663,6 +801,7 @@ export function StockTransfersPage({ createOnly = false }: { createOnly?: boolea
           ) : null}
         </DialogContent>
       </Dialog>
+      {confirmDialog}
     </AppLayout>
   );
 }

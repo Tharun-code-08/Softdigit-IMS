@@ -520,3 +520,113 @@ describe('StockTransfersService remove', () => {
     expect(tx.stockTransferHeader.deleteMany).not.toHaveBeenCalled();
   });
 });
+
+describe('StockTransfersService update', () => {
+  const productA = '11111111-1111-4111-8111-111111111111';
+  const productB = '22222222-2222-4222-8222-222222222222';
+  function draft(more: Record<string, unknown> = {}) {
+    const transfer = {
+      id: 'st-1',
+      transferNumber: 'ST-1',
+      status: DocumentStatus.DRAFT,
+      fromShopId: 'shop-1',
+      toShopId: 'shop-2',
+      fromStorageLocationId: 'loc-1',
+      toStorageLocationId: 'loc-2',
+      transferDate: new Date('2026-12-26'),
+      materialRequestId: null,
+      items: [{ id: 'item-1', productId: productA, quantity: new Prisma.Decimal(2), uom: 'kg' }],
+      ...more,
+    };
+    const tx = {
+      stockTransferHeader: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        update: jest.fn(async ({ data }: { data: Record<string, unknown> }) => ({ ...transfer, ...data, items: [{}, {}] })),
+      },
+      stockTransferItem: { deleteMany: jest.fn(), createMany: jest.fn() },
+      shop: { findMany: jest.fn().mockResolvedValue([{ id: 'shop-1', companyId: 'co-1' }, { id: 'shop-2', companyId: 'co-1' }]), findUnique: jest.fn().mockResolvedValue({ companyId: 'co-1' }) },
+      product: { findMany: jest.fn(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id }))) },
+      storageLocation: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ id: where.id, shopId: where.id === 'loc-1' ? 'shop-1' : 'shop-2', isActive: true })) },
+    };
+    const prisma = { stockTransferHeader: { findUnique: jest.fn().mockResolvedValue(transfer) }, $transaction: jest.fn(async (work: (client: typeof tx) => Promise<unknown>) => work(tx)) };
+    const requests = { resolve: jest.fn(), refresh: jest.fn() };
+    const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() };
+    const service = new StockTransfersService(prisma as never, {} as never, {} as never, audit as never, {} as never, ledgerPortStub() as never, requests as never);
+    return { service, tx, requests, audit };
+  }
+
+  it('replaces the lines of a draft and keeps the details it was not given', async () => {
+    const { service, tx, audit } = draft();
+    await service.update(orgAdmin, 'st-1', {
+      items: [
+        { productId: productA, quantity: 5, uom: 'kg' },
+        { productId: productB, quantity: 1.5, uom: 'l' },
+      ],
+    });
+    expect(tx.stockTransferHeader.updateMany).toHaveBeenCalledWith({ where: { id: 'st-1', status: DocumentStatus.DRAFT }, data: { updatedById: 'user-admin' } });
+    expect(tx.stockTransferItem.deleteMany).toHaveBeenCalledWith({ where: { transferId: 'st-1' } });
+    const created = tx.stockTransferItem.createMany.mock.calls[0][0].data;
+    expect(created.map((line: { productId: string; quantity: Prisma.Decimal }) => [line.productId, line.quantity.toString()])).toEqual([
+      [productA, '5'],
+      [productB, '1.5'],
+    ]);
+    expect(tx.stockTransferHeader.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ fromShopId: 'shop-1', toShopId: 'shop-2', fromStorageLocationId: 'loc-1', toStorageLocationId: 'loc-2', transferDate: new Date('2026-12-26') }),
+      }),
+    );
+    expect(audit.logTenant).toHaveBeenCalledWith(orgAdmin, expect.objectContaining({ action: 'UPDATE', entityType: 'STOCK_TRANSFER', entityId: 'st-1' }), tx);
+  });
+
+  it('changes the date and notes without touching the lines', async () => {
+    const { service, tx } = draft();
+    await service.update(orgAdmin, 'st-1', { transferDate: '2026-12-28', notes: '  Moved to the 28th  ' });
+    expect(tx.stockTransferItem.deleteMany).not.toHaveBeenCalled();
+    expect(tx.stockTransferHeader.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ transferDate: new Date('2026-12-28'), notes: 'Moved to the 28th' }) }),
+    );
+  });
+
+  it('a new destination drops the old destination storage location', async () => {
+    const { service, tx } = draft({ toShopId: 'shop-1', fromShopId: 'shop-2', fromStorageLocationId: null, toStorageLocationId: 'loc-1' });
+    await service.update(orgAdmin, 'st-1', { fromShopId: 'shop-1', toShopId: 'shop-2' });
+    expect(tx.stockTransferHeader.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ fromShopId: 'shop-1', toShopId: 'shop-2', toStorageLocationId: null }) }),
+    );
+  });
+
+  it('refuses a posted transfer, and one posted in the meantime', async () => {
+    const posted = draft({ status: DocumentStatus.POSTED });
+    await expect(posted.service.update(orgAdmin, 'st-1', { notes: 'x' })).rejects.toThrow('Only DRAFT can be edited');
+    expect(posted.tx.stockTransferHeader.updateMany).not.toHaveBeenCalled();
+
+    const raced = draft();
+    raced.tx.stockTransferHeader.updateMany.mockResolvedValue({ count: 0 });
+    await expect(raced.service.update(orgAdmin, 'st-1', { items: [{ productId: productA, quantity: 1, uom: 'kg' }] })).rejects.toThrow('Only DRAFT can be edited');
+    expect(raced.tx.stockTransferItem.deleteMany).not.toHaveBeenCalled();
+    expect(raced.audit.logTenant).not.toHaveBeenCalled();
+  });
+
+  it('refuses the same plant on both sides, a future date and a zero quantity', async () => {
+    const { service, tx } = draft();
+    await expect(service.update(orgAdmin, 'st-1', { toShopId: 'shop-1' })).rejects.toThrow('Source and destination shops must differ');
+    await expect(service.update(orgAdmin, 'st-1', { transferDate: '2999-01-01' })).rejects.toThrow();
+    await expect(service.update(orgAdmin, 'st-1', { items: [{ productId: productA, quantity: 0, uom: 'kg' }] })).rejects.toThrow('Line quantities must be > 0');
+    expect(tx.stockTransferHeader.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('a transfer made from a material request keeps its destination, and the request is counted again', async () => {
+    const { service, tx, requests } = draft({ materialRequestId: 'mr-1' });
+    await expect(service.update(orgAdmin, 'st-1', { fromShopId: 'shop-2', toShopId: 'shop-1' })).rejects.toThrow('material request');
+    expect(tx.stockTransferHeader.updateMany).not.toHaveBeenCalled();
+    await service.update(orgAdmin, 'st-1', { items: [{ productId: productA, quantity: 3, uom: 'kg' }] });
+    expect(requests.refresh).toHaveBeenCalledWith(tx, 'mr-1');
+  });
+
+  it('asks for both shops: somebody of one of them may read the transfer, and not edit it', async () => {
+    const { service, tx } = draft();
+    const keeper: RequestUser = { ...orgAdmin, role: RoleName.WAREHOUSE_STAFF, shopId: 'shop-1', accessibleShopIds: ['shop-1'] };
+    await expect(service.update(keeper, 'st-1', { notes: 'x' })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.stockTransferHeader.updateMany).not.toHaveBeenCalled();
+  });
+});

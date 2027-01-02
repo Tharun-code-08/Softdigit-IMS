@@ -21,6 +21,7 @@ import type { CreateStockTransferDto } from './dto/create-stock-transfer.dto';
 import { LEDGER_PORT, type LedgerPort } from '../../common/ledger-port/ledger-port';
 import { stockValuesByCategory } from '../../common/ledger-port/stock-category';
 import type { ListStockTransfersDto } from './dto/list-stock-transfers.dto';
+import type { UpdateStockTransferDto } from './dto/update-stock-transfer.dto';
 import {
   assertProductsInShopCompany,
   isReplayedPost,
@@ -318,6 +319,106 @@ export class StockTransfersService {
     if (!transfer) throw new NotFoundException('Stock transfer not found');
     this.assertTransferReadable(user, transfer.fromShopId, transfer.toShopId);
     return transfer;
+  }
+
+  /**
+   * Edits a draft. Nothing has moved yet, so its plants, storage locations, date, notes and lines can all change; lines
+   * sent replace the old ones whole. Like making, posting and deleting one, it needs both shops, the old and the new.
+   * A posted transfer stays as it is. One made from a material request keeps the shop the request asked for.
+   */
+  async update(user: RequestUser, id: string, dto: UpdateStockTransferDto) {
+    const existing = await this.get(user, id);
+    assertShopScope(user, existing.fromShopId);
+    assertShopScope(user, existing.toShopId);
+    if (existing.status !== DocumentStatus.DRAFT) throw new BadRequestException('Only DRAFT can be edited');
+
+    const fromShopId = dto.fromShopId ?? existing.fromShopId;
+    const toShopId = dto.toShopId ?? existing.toShopId;
+    assertShopScope(user, fromShopId);
+    assertShopScope(user, toShopId);
+    if (fromShopId === toShopId) throw new BadRequestException('Source and destination shops must differ');
+    if (existing.materialRequestId && toShopId !== existing.toShopId) {
+      throw new BadRequestException('This transfer fills a material request, so it keeps going to the shop that asked for it');
+    }
+    // A plant that changes takes its storage location with it, unless a new one is given.
+    const fromStorageLocationId =
+      dto.fromStorageLocationId !== undefined ? dto.fromStorageLocationId || null : fromShopId === existing.fromShopId ? existing.fromStorageLocationId : null;
+    const toStorageLocationId =
+      dto.toStorageLocationId !== undefined ? dto.toStorageLocationId || null : toShopId === existing.toShopId ? existing.toStorageLocationId : null;
+    const transferDate = dto.transferDate ? new Date(dto.transferDate) : existing.transferDate;
+    assertNotFuture(transferDate);
+    for (const line of dto.items ?? []) {
+      if (line.quantity <= 0) throw new BadRequestException('Line quantities must be > 0');
+    }
+
+    return runSerializableTxWithRetry(this.prisma, async (tx) => {
+      // Conditional on the status, so a post that commits in between keeps the lines it moved.
+      const stillDraft = await tx.stockTransferHeader.updateMany({ where: { id, status: DocumentStatus.DRAFT }, data: { updatedById: user.id } });
+      if (stillDraft.count === 0) throw new BadRequestException('Only DRAFT can be edited');
+
+      await this.assertSameCompanyShops(tx, fromShopId, toShopId);
+      await this.assertStorageLocation(tx, fromStorageLocationId ?? undefined, fromShopId, 'from');
+      await this.assertStorageLocation(tx, toStorageLocationId ?? undefined, toShopId, 'to');
+      const productIds = (dto.items ?? existing.items).map((line) => line.productId);
+      await assertProductsInShopCompany(tx, fromShopId, productIds);
+
+      if (dto.items) {
+        await tx.stockTransferItem.deleteMany({ where: { transferId: id } });
+        await tx.stockTransferItem.createMany({
+          data: dto.items.map((line) => ({
+            transferId: id,
+            productId: line.productId,
+            quantity: new Prisma.Decimal(line.quantity),
+            uom: line.uom,
+            serialNumbers: cleanSerials(line.serialNumbers),
+          })),
+        });
+      }
+
+      const updated = await tx.stockTransferHeader.update({
+        where: { id },
+        data: {
+          fromShopId,
+          toShopId,
+          fromStorageLocationId,
+          toStorageLocationId,
+          transferDate,
+          ...(dto.notes !== undefined ? { notes: dto.notes.trim() || null } : {}),
+          updatedById: user.id,
+        },
+        include: {
+          items: { include: { product: true } },
+          fromShop: true,
+          toShop: true,
+          fromStorageLocation: true,
+          toStorageLocation: true,
+        },
+      });
+
+      if (existing.materialRequestId) await this.materialRequests.refresh(tx, existing.materialRequestId);
+      await this.audit.logTenant(
+        user,
+        {
+          action: AuditAction.UPDATE,
+          entityType: 'STOCK_TRANSFER',
+          entityId: id,
+          oldValues: {
+            fromShopId: existing.fromShopId,
+            toShopId: existing.toShopId,
+            transferDate: existing.transferDate.toISOString().slice(0, 10),
+            itemCount: existing.items.length,
+          },
+          newValues: {
+            fromShopId: updated.fromShopId,
+            toShopId: updated.toShopId,
+            transferDate: updated.transferDate.toISOString().slice(0, 10),
+            itemCount: updated.items.length,
+          },
+        },
+        tx,
+      );
+      return updated;
+    });
   }
 
   async post(user: RequestUser, id: string, idempotencyKey?: string, serialLines: { itemId: string; serialNumbers: string[] }[] = []) {
