@@ -79,7 +79,11 @@ export const issueOne = one(
   'goodsIssue.one',
   'GET',
   '/goods-issues/:id',
-  z.extend(issueRow, { customFields: ownFields, items: z.array(z.object({ id: text, productId: text, quantity: amount, uom: text, product: goods })) }),
+  z.extend(issueRow, {
+    customFields: ownFields,
+    /** What a draft needs to be changed: each of its lines is sent back whole. */
+    items: z.array(z.object({ id: text, productId: text, quantity: amount, uom: text, serialNumbers: z.array(text), product: z.extend(goods, { isSerialised: z.boolean() }) })),
+  }),
 );
 export const issueCreate = one('goodsIssue.create', 'POST', '/goods-issues', queued);
 

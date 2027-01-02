@@ -6,6 +6,7 @@
 import { ownBody, type CompanyField, type OwnAnswers } from '@/lib/company-fields';
 import type { FieldErrors } from '@/lib/errors';
 import { clockOf } from '@/lib/kit/clock';
+import { inStockUnit, inTypedUnit } from '@/lib/line-units';
 import { parseQuantity } from '@/lib/quantity';
 import { answersSent, keptAnswers, lineName, UNNAMED, type Facts } from '@/lib/queued-form';
 import { addQuantity } from '@/lib/scan-add';
@@ -15,7 +16,7 @@ export const ISSUE_TYPES = ['Usage', 'Sales Order', 'Production', 'Maintenance',
 export type IssueType = (typeof ISSUE_TYPES)[number];
 
 /** Types that carry a written reason. */
-export const needsReason = (type: IssueType): boolean => type === 'Others' || type === 'Usage';
+export const needsReason = (type: string): boolean => type === 'Others' || type === 'Usage';
 
 /** The reason the website fills in for Usage: what was issued, and when it was entered, by the clocks of the company. */
 export function buildUsageReason(at: Date = new Date()): string {
@@ -33,7 +34,10 @@ export type GiLineDraft = {
   soQty: number;
   batch: string;
   issueQty: string;
+  /** What the product is kept in, and what is sent. */
   uom: string;
+  /** What the quantity is typed in, where that is another one: grams of what is kept in kilograms (lib/line-units). Left out by earlier builds. */
+  unit?: string;
   serialised?: boolean;
   serials?: string[];
 };
@@ -82,15 +86,17 @@ export function restoredIssue(kept: unknown, start: GiFormValues): GiFormValues 
 export const isEmptyIssue = ({ lines, notes, issueType, otherReason, own }: GiFormValues, { isCorrection = false } = {}): boolean =>
   lines.length === 0 && (isCorrection || (!notes.trim() && (issueType === 'Usage' || !otherReason.trim()) && Object.keys(own).length === 0));
 
-const typedIn = ({ productId, issueQty, batch, serials = [] }: GiLineDraft) => [productId, issueQty, batch, serials];
+const typedIn = ({ productId, issueQty, unit, batch, serials = [] }: GiLineDraft) => [productId, issueQty, unit, batch, serials];
 /** Whether two lists of lines say the same of what a person types. What is read about a product is none of that. */
 export const sameIssueLines = (one: readonly GiLineDraft[], other: readonly GiLineDraft[]): boolean => JSON.stringify(one.map(typedIn)) === JSON.stringify(other.map(typedIn));
 
-/** Only an issue for a sales order names one, and Usage comes with its reason. */
+/** The reason that goes along with another kind of issue: Usage comes with its own, and some have none. */
+export const reasonFor = (issueType: string, otherReason: string): string => (!needsReason(issueType) ? '' : issueType === 'Usage' && !otherReason.trim() ? buildUsageReason() : otherReason);
+/** Only an issue for a sales order names one. */
 export const withIssueType = ({ salesOrder, otherReason }: GiFormValues, issueType: IssueType): Partial<GiFormValues> => ({
   issueType,
   salesOrder: issueType === 'Sales Order' ? salesOrder : null,
-  otherReason: !needsReason(issueType) ? '' : issueType === 'Usage' && !otherReason.trim() ? buildUsageReason() : otherReason,
+  otherReason: reasonFor(issueType, otherReason),
 });
 /** Filled in by a sales order, and not added by hand. */
 const isOfOrder = ({ soQty }: GiLineDraft): boolean => soQty > 0;
@@ -165,25 +171,40 @@ export function manualLine(product: { id: string; productCode: string; descripti
   return { productId: product.id, label: lineName(product), soQty: 0, batch: '', issueQty: '1', uom: product.uom, serialised: serialsOn && Boolean(product.isSerialised), serials: [] };
 }
 
+/** How much leaves the stock, in the unit of the product: a line in grams of what is kept in kilograms is worked out. NaN while there is no number. */
+export const issuedQuantity = ({ issueQty, unit, uom }: Pick<GiLineDraft, 'issueQty' | 'unit' | 'uom'>): number => inStockUnit(parseQuantity(issueQty), unit, uom);
+
+/**
+ * A product that was picked or scanned: a line for it, or more on the one that it has. `quantity` is in the unit of the product, whatever the line is
+ * typed in.
+ */
+export function withIssued(lines: readonly GiLineDraft[], product: Parameters<typeof manualLine>[0], quantity: number, serialsOn: boolean): GiLineDraft[] {
+  if (!lines.some(({ productId }) => productId === product.id)) return [...lines, { ...manualLine(product, serialsOn), issueQty: String(quantity) }];
+  return lines.map((line) => (line.productId === product.id ? { ...line, issueQty: String(addQuantity(parseQuantity(line.issueQty) || 0, inTypedUnit(quantity, line.unit, line.uom))) } : line));
+}
+
 /** The lines that will be issued: a product with a quantity above 0 (the web drops the rest). */
 export function issuedLines(lines: GiLineDraft[]): GiLineDraft[] {
   return lines.filter((line) => line.productId && parseQuantity(line.issueQty) > 0);
 }
 
-function lineProblems({ issueQty, serialised, label, serials = [] }: GiLineDraft): FieldErrors {
+function lineProblems({ issueQty, unit, uom, serialised, label, serials = [] }: GiLineDraft): FieldErrors {
   // Nothing typed, and 0, mean that the line is not issued.
   if (!issueQty.trim()) return {};
   const quantity = parseQuantity(issueQty);
   if (!(quantity >= 0)) return { quantity: 'Enter a quantity, or 0 to leave it out' };
-  const serial = serialised && quantity > 0 ? serialProblem(label, issueQty, serials) : null;
+  const leaves = issuedQuantity({ issueQty, unit, uom });
+  if (Number.isNaN(leaves)) return { quantity: `Enter the quantity in ${uom}` };
+  if (quantity > 0 && leaves === 0) return { quantity: `That is too little: the stock is counted in ${uom}, with four decimals` };
+  const serial = serialised && quantity > 0 ? serialProblem(label, leaves, serials) : null;
   return serial ? { serialNumbers: serial } : {};
 }
 
 /** What is missing or wrong, by the fields of the form, in the web's words. */
-export function goodsIssueProblems({ shopId, giDate, issueType, otherReason, lines }: GiFormValues, today: string): FieldErrors {
+export function goodsIssueProblems({ shopId, giDate, issueType, otherReason, lines }: Pick<GiFormValues, 'shopId' | 'giDate' | 'otherReason' | 'lines'> & { issueType: string }, today: string): FieldErrors {
   const marked = Object.fromEntries(lines.flatMap((line, index) => Object.entries(lineProblems(line)).map(([name, said]) => [`lines.${index}.${name}`, said])));
   return {
-    ...(shopId ? {} : { shopId: 'Select a plant before saving' }),
+    ...(shopId ? {} : { shopId: 'Choose the shop that the goods leave' }),
     ...(giDate && giDate <= today ? {} : { giDate: giDate ? 'Issue date cannot be in the future' : 'Choose a date' }),
     ...(needsReason(issueType) && !otherReason.trim() ? { otherReason: issueType === 'Usage' ? 'Enter the usage reason for this issue' : 'Enter the other reason for this issue' } : {}),
     ...(issuedLines(lines).length > 0 || Object.keys(marked).length > 0 ? {} : { lines: 'Add at least one line with an issue quantity greater than zero' }),
@@ -192,13 +213,13 @@ export function goodsIssueProblems({ shopId, giDate, issueType, otherReason, lin
 }
 
 /**
- * A warning, not a refusal: the phone's stock figure may be old, so the server decides. `stock` is what the plant
+ * A warning, not a refusal: the phone's stock figure may be old, so the server decides. `stock` is what the shop
  * holds of each product that is known here.
  */
-export function stockWarning(values: GiFormValues, stock: ReadonlyMap<string, number>): string | null {
+export function stockWarning(values: Pick<GiFormValues, 'lines'>, stock: ReadonlyMap<string, number>): string | null {
   const over = issuedLines(values.lines).filter((line) => {
     const available = stock.get(line.productId);
-    return available !== undefined && parseQuantity(line.issueQty) > available;
+    return available !== undefined && issuedQuantity(line) > available;
   });
   if (!over.length) return null;
   const first = over[0]!;
@@ -263,7 +284,7 @@ export function goodsIssueBody(values: GiFormValues, own: readonly CompanyField[
     issueType: values.issueType,
     ...(needsReason(values.issueType) ? { otherReason: values.otherReason.trim() } : {}),
     ...(remarks ? { remarks } : {}),
-    items: lines.map((line) => ({ productId: line.productId, quantity: parseQuantity(line.issueQty), uom: line.uom, ...(line.serialised ? { serialNumbers: line.serials ?? [] } : {}) })),
+    items: lines.map((line) => ({ productId: line.productId, quantity: issuedQuantity(line), uom: line.uom, ...(line.serialised ? { serialNumbers: line.serials ?? [] } : {}) })),
     ...ownBody(own, values.own),
   };
 }

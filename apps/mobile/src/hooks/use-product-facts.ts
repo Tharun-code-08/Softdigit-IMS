@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { fetchProduct, productKeys, type Product } from '@/hooks/use-products';
 import { queryClient } from '@/lib/query-client';
 import type { Facts } from '@/lib/queued-form';
@@ -53,4 +53,25 @@ export function useMissingFacts(ids: readonly string[], keep: Dispatch<SetStateA
       isThere = false;
     };
   }, [missing, keep]);
+}
+
+const NONE: ReadonlyMap<string, Product> = new Map();
+/**
+ * All that there is to know of these products, such as their stock in each shop, by their ids: for lines that were scanned, as the answer to a code says
+ * nothing of the stock. Each is asked for once while the form is open, and is left out without an answer.
+ */
+export function useProductsOf(ids: readonly string[]): ReadonlyMap<string, Product> {
+  const [known, setKnown] = useState(NONE);
+  const missing = [...new Set(ids)].filter((id) => !known.has(id)).sort().join(',');
+  useEffect(() => {
+    if (!missing) return;
+    let isThere = true;
+    void fetchProductFacts(missing.split(',')).then((read) => {
+      if (isThere && read.size > 0) setKnown((now) => new Map([...now, ...read]));
+    });
+    return () => {
+      isThere = false;
+    };
+  }, [missing]);
+  return known;
 }

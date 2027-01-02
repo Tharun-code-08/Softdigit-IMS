@@ -180,7 +180,7 @@ describe('What the phone app reads and sends (e2e)', () => {
     ok(await website.post('/api/v1/credit-notes').send({ customerId, invoiceId: bill.id, creditDate: today, reason: 'Price agreed lower', items: [{ description: 'Price adjustment', quantity: 1, unitPrice: 20, gstRate: 18 }] }));
 
     // Goods that go out.
-    const issue = await phone.post('/goods-issues', { body: { giDate: today, shopId, issueType: 'Others', otherReason: 'Sample', items: [{ productId, quantity: 1, uom: 'PCS' }] } });
+    const issue = await phone.post('/goods-issues', { body: { giDate: today, shopId, issueType: 'Others', otherReason: 'Sample', items: [{ productId, quantity: 1, uom: 'PCS', serialNumbers: ['S-1'] }] } });
 
     // The till: a sale in the shift of a till, and one that is more than there is.
     const till = ok<Row>(await website.post('/api/v1/pos/profiles').send({ name: 'Counter 1', shopId, paymentMethods: ['CASH', 'UPI'], requiresShift: true, defaultCustomerId: customerId }));

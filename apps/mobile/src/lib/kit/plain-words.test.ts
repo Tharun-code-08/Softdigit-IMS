@@ -14,6 +14,7 @@ const UNSAID: Record<string, readonly string[]> = {
   // Values that are sent, and drafts on the phones hold them too: what is drawn for them can change, and they cannot.
   'src/lib/goods-issue-form.ts': ['Sales Order'],
   'app/(app)/goods-issues/new.tsx': ['Sales Order'],
+  'src/components/forms/IssueFields.tsx': ['Sales Order'],
   'src/lib/po-form.ts': [
     'Warehouse', 'One Time Supplier', 'Prepaid & Add — Seller pays, invoices buyer', 'FOB Origin — Buyer owns from seller dock', 'FOB Destination — Seller risk until delivery',
     'FOB Origin, Freight Prepaid', 'FOB Origin, Freight Collect', 'FOB Destination, Freight Prepaid', 'FOB Destination, Freight Collect',
@@ -46,7 +47,6 @@ const WORDS: Record<string, number> = {
   'app/returns': 1,
   'app/sales-orders': 5,
   'app/settings': 1,
-  'app/stock-transfers': 6,
   'app/supplier-returns': 2,
   'app/warehouses': 5,
   'components/ErrorBoundary': 1,
@@ -67,7 +67,6 @@ const WORDS: Record<string, number> = {
   'lib/documents/purchase-order-edit': 1,
   'lib/entry-view': 1,
   'lib/errors': 2,
-  'lib/goods-issue-form': 1,
   'lib/invoice-chase': 1,
   'lib/kit/actions/customer': 1,
   'lib/kit/actions/delivery-note': 1,
@@ -77,7 +76,6 @@ const WORDS: Record<string, number> = {
   'lib/po-form': 3,
   'lib/product-photo': 2,
   'lib/stock-count': 1,
-  'lib/stock-transfer-form': 3,
   'lib/warehouse-queue': 2,
   'lib/whatsapp-send': 1,
 };
