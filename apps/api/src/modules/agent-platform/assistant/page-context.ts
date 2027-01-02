@@ -1,3 +1,4 @@
+import { isPhoneAppRequest } from '@/common/context/phone-app-request';
 import type { ModuleKey } from '@/common/config/module-registry';
 import type { AgentFeatureFlag } from '../ai/tools/tool-registry';
 import type { TaskRecordKind } from '../tasks/task-records';
@@ -52,20 +53,21 @@ export const RECORD_KINDS = Object.keys(RECORD_PAGES) as RecordKind[];
 
 const RECORD_ROUTES = RECORD_KINDS.map((kind) => ({ kind, pattern: new RegExp(`^/${RECORD_PAGES[kind].at}/(${UUID})(?:/report)?$`, 'i') }));
 
-/** A page with a list or figures, by its route, named as the sidebar names it. */
-const PAGES: { pattern: RegExp; label: string }[] = [
-  { pattern: /^\/$/, label: 'the Home dashboard' },
+/** A page with a list or figures, by its route, named as the sidebar names it. `onPhone`: where the phone app calls it something else. */
+const PAGES: { pattern: RegExp; label: string; onPhone?: string }[] = [
+  { pattern: /^\/$/, label: 'the Home dashboard', onPhone: 'Home' },
   { pattern: /^\/products(\/new)?$/, label: 'the Products page' },
   { pattern: /^\/stock(\/[a-z-]+)?$/, label: 'the Stock overview' },
-  { pattern: /^\/goods-receipts(\/new)?$/, label: 'the Goods Receipt page' },
-  { pattern: /^\/goods-issues(\/new)?$/, label: 'the Goods Issues page' },
+  { pattern: /^\/goods-receipts(\/new)?$/, label: 'the Goods Receipt page', onPhone: 'the Goods receipts list' },
+  { pattern: /^\/goods-issues(\/new)?$/, label: 'the Goods Issues page', onPhone: 'the Goods issues list' },
   { pattern: /^\/stock-transfers(\/new)?$/, label: 'the Stock transfers page' },
   { pattern: /^\/stocktakes(\/new)?$/, label: 'the Stock counts page' },
   { pattern: /^\/purchase-orders(\/new)?$/, label: 'the Purchase orders page' },
   { pattern: /^\/suppliers(\/new)?$/, label: 'the Suppliers page' },
   { pattern: /^\/customers(\/new)?$/, label: 'the Customers page' },
   { pattern: /^\/sales(-orders)?(\/new)?$/, label: 'the Sales orders page' },
-  { pattern: /^\/invoices(\/new)?$/, label: 'the Invoices page' },
+  { pattern: /^\/invoices(\/new)?$/, label: 'the Invoices page', onPhone: 'the Customer bills list' },
+  { pattern: /^\/supplier-bills(\/new)?$/, label: 'the Supplier bills page' },
   { pattern: /^\/reports(\/[a-z-]+)?$/, label: 'the Reports page' },
 ];
 
@@ -87,14 +89,14 @@ export function recordOnPage(route: unknown): { kind: RecordKind; id: string } |
 }
 
 /** The line for the model, or null when the route is unknown or not a route at all. */
-export function pageNote(route: unknown): string | null {
+export function pageNote(route: unknown, isPhone = isPhoneAppRequest()): string | null {
   const record = recordOnPage(route);
   if (record) {
     return `The person is looking at one ${RECORD_PAGES[record.kind].name} (kind ${record.kind}, id ${record.id}). "This", "it" and "here" mean that record: open it with open_record before you answer about it. If they might mean something else, ask.`;
   }
   const path = pathOf(route);
   const page = path === null ? undefined : PAGES.find(({ pattern }) => pattern.test(path));
-  return page ? `The person is on ${page.label}. "Here", "this page" or "these" mean what is listed there: look it up with the tools. Ask only if the page does not settle what they mean.` : null;
+  return page ? `The person is on ${(isPhone && page.onPhone) || page.label}. "Here", "this page" or "these" mean what is listed there: look it up with the tools. Ask only if the page does not settle what they mean.` : null;
 }
 
 /** What is kept of a route with the question that was asked there: the path of a known page, and never its query. */

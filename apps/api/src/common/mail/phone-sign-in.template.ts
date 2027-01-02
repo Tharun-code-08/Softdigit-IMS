@@ -37,17 +37,29 @@ export function newPhoneCodeHtml(c: NewPhoneCodeEmail): string {
   });
 }
 
-/** Sent after a mobile number signs in on a phone the account did not remember. */
-export type NewPhoneSignInEmail = { userName: string; deviceName: string; when: string; via?: 'phone' | 'google' };
+/** How somebody came in on a phone: with their number, with Google, or the sign-in came back by itself on a new phone. */
+export type NewPhoneSignInVia = 'phone' | 'google' | 'restore';
+
+/** Sent after a sign-in on a phone the account did not remember. */
+export type NewPhoneSignInEmail = { userName: string; deviceName: string; when: string; via?: NewPhoneSignInVia };
 
 /** How the person signed in: their number (A5) or their Google account (A8). */
 const usedBy = (c: NewPhoneSignInEmail) => (c.via === 'google' ? 'Your Google account' : 'Your mobile number');
 
-export function newPhoneSignInSubject(): string {
-  return 'New sign-in to your SoftdigitIMS account';
+const CARRIED_OVER = {
+  title: 'Signed in on your new phone',
+  oldPhone: 'If you give the old phone away, open the app there and sign out first: it also sends what was not sent yet.',
+  notYou: 'Was this not you? Change your password and sign that phone out in Settings › Sessions on the website.',
+};
+
+export function newPhoneSignInSubject(c?: Pick<NewPhoneSignInEmail, 'via'>): string {
+  return c?.via === 'restore' ? 'Your SoftdigitIMS sign-in was carried over to a new phone' : 'New sign-in to your SoftdigitIMS account';
 }
 
 export function newPhoneSignInText(c: NewPhoneSignInEmail): string {
+  if (c.via === 'restore') {
+    return [`Hello ${c.userName},`, '', `Your sign-in was carried over to ${c.deviceName} (${c.when}).`, '', CARRIED_OVER.oldPhone, CARRIED_OVER.notYou].join('\n');
+  }
   return [
     `Hello ${c.userName},`,
     '',
@@ -59,6 +71,18 @@ export function newPhoneSignInText(c: NewPhoneSignInEmail): string {
 }
 
 export function newPhoneSignInHtml(c: NewPhoneSignInEmail): string {
+  if (c.via === 'restore') {
+    return wrapBusinessEmailHtml({
+      kind: 'security',
+      title: CARRIED_OVER.title,
+      subtitle: c.deviceName,
+      bodyHtml: `
+      <p style="margin:0 0 12px;">Hello ${escapeHtml(c.userName)},</p>
+      <p style="margin:0 0 12px;">Your sign-in was carried over to <strong>${escapeHtml(c.deviceName)}</strong> (${escapeHtml(c.when)}).</p>
+      <p style="margin:0 0 12px;">${CARRIED_OVER.oldPhone}</p>
+      <p style="margin:0;color:#64748b;">${CARRIED_OVER.notYou}</p>`,
+    });
+  }
   return wrapBusinessEmailHtml({
     kind: 'security',
     title: 'New sign-in',

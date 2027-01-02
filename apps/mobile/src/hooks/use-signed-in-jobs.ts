@@ -4,6 +4,7 @@ import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useKeptShop } from '@/hooks/use-kept-shop';
 import { useNotificationListener, useNotificationSetup } from '@/hooks/use-notifications';
 import { useRefusalNews, useSendWaiting } from '@/hooks/use-waiting-work';
+import { useKeepWorkCopy } from '@/hooks/use-work-copy';
 import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
 
@@ -17,6 +18,7 @@ export function useSignedInJobs(): void {
   useKeptShop();
   useSendWaiting();
   useRefusalNews();
+  useKeepWorkCopy();
 }
 
 /** The same for somebody who works only for HR: no stock, nothing to send later, and no number to sign in with. */

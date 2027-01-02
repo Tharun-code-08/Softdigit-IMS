@@ -4,21 +4,26 @@ import { ProductImage } from '@/components/ProductImage';
 import { EmptyState, Input, Muted } from '@/components/ui';
 import { useProducts, type Product } from '@/hooks/use-products';
 import { useDebounce } from '@/hooks/use-debounce';
+import { withoutStock } from '@/lib/saved-products';
 import { colors, spacing, typography } from '@/theme';
 
 /**
  * Search box plus a short result list for choosing a product in a form.
  * Results appear once something is typed, so a long catalogue does not push
  * the rest of the form off the screen.
+ *
+ * `withOldStock` false, for a form that warns by the stock: a product out of the phone comes without a figure.
  */
 export function ProductPicker({
   shopId,
   onPick,
   placeholder = 'Search products by code or name',
+  withOldStock = true,
 }: {
   shopId?: string;
   onPick: (product: Product) => void;
   placeholder?: string;
+  withOldStock?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const term = useDebounce(search, 350).trim();
@@ -29,7 +34,7 @@ export function ProductPicker({
 
   return (
     <View>
-      <Input placeholder={placeholder} value={search} onChangeText={setSearch} autoCorrect={false} />
+      <Input placeholder={placeholder} accessibilityLabel="Search products" value={search} onChangeText={setSearch} autoCorrect={false} />
       {!shopId ? (
         <Muted>Select a shop first.</Muted>
       ) : !term ? null : query.isError ? (
@@ -44,7 +49,7 @@ export function ProductPicker({
               key={item.id}
               style={styles.row}
               onPress={() => {
-                onPick(item);
+                onPick(isSaved && !withOldStock ? withoutStock(item) : item);
                 setSearch('');
               }}
               accessibilityRole="button"

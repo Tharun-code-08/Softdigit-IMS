@@ -58,6 +58,7 @@ export default function SupplierBillScreen() {
       <RecordPage
         query={query}
         about="this supplier bill"
+        record={{ kind: 'supplier-bill', id }}
         head={(one) => ({ title: one.billNumber, statuses: [documentStatus('supplier-bill', one.status)], who: billSupplierName(one), amount: formatMoney(one.totalValue, one.currency) })}
         actions={can}
         onAction={onAction}

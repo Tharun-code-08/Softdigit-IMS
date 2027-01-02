@@ -11,18 +11,6 @@ export const CAPABILITIES_TEXT = [
   'Just type it the way you’d say it.',
 ].join('\n');
 
-/** The same list for the panel in the web app, which has no notification commands. */
-export const IN_APP_CAPABILITIES_TEXT = [
-  'Here’s what I can do:',
-  '',
-  '- **Ask**: stock of an item, sales, what’s low, who owes you',
-  '- **How to**: where to do something in the app',
-  '- **Draft**: purchase orders, sales orders, invoices, new products. Nothing is saved until you approve',
-  '- **Attach**: a spreadsheet, or a photo of a bill or list',
-  '',
-  'Just type it the way you’d say it.',
-].join('\n');
-
 const GREETINGS = [
   '👋 Hi! What shall we check today: stock, sales, or money due?',
   'Hello 😊 Ask me about your stock or sales, or tell me what to draft.',

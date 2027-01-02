@@ -101,6 +101,12 @@ export function PrivacyPolicyPage() {
                 never receive them.
               </li>
               <li>
+                <strong>Moving to a new phone:</strong> newer versions of the app keep you signed in
+                when you move to a new Android phone. A key for this lies with Google Play services,
+                and encrypted in your Google backup if you use one. It carries your account ID, not
+                your name or email address. Signing out ends it.
+              </li>
+              <li>
                 <strong>Parts made by Google and Expo:</strong> the app's barcode scanner and
                 notifications use Google's components, and its updates use Expo's. These send their
                 makers an ID for your installation of the app. Google also receives details such as

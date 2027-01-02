@@ -55,6 +55,7 @@ export default function DeliveryNoteScreen() {
       <RecordPage
         query={query}
         about="this delivery note"
+        record={{ kind: 'delivery-note', id }}
         head={({ dnNumber, status, customer }) => ({ title: dnNumber, statuses: [documentStatus('delivery-note', status)], who: customer?.customerName })}
         // While it is not known whether the bill was made, that is asked about in place of the button.
         actions={invoice.save.unknown ? withoutAction(can, 'invoice') : can}

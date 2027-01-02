@@ -24,7 +24,8 @@ import { queryClient } from '@/lib/query-client';
 import { waitingKeys } from '@/lib/query-keys';
 import { onRefusal } from '@/lib/waiting-news';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
-import { AlreadyQueuedError, createWarehouseIntent, DocumentRefusedError, QueuedOfflineError, syncWarehouseQueue, warehouseQueue } from './warehouse-queue';
+import { workCopy } from '@/lib/work-copy-store';
+import { AlreadyQueuedError, createWarehouseIntent, DocumentRefusedError, onDocumentsSent, QueuedOfflineError, syncWarehouseQueue, warehouseQueue } from './warehouse-queue';
 
 const user: AuthUser = { id: 'me', email: null, name: 'Me', role: 'OWNER', shopId: 'main', homeShopId: 'main', companyId: 'c1', permissions: [] };
 const on = (usable: boolean) => ({ usable, label: '', config: {} });
@@ -114,6 +115,37 @@ describe('the queue of the phone and the server', () => {
     await expect(createWarehouseIntent('/goods-receipts', { ...receipt('main'), supplierName: 'Another' }, 'key-a')).rejects.toBeInstanceOf(AlreadyQueuedError);
     await syncWarehouseQueue();
     expect(creates().map(({ headers }) => headers['X-Idempotency-Key'])).toEqual(['key-a']);
+  });
+
+  describe('a receipt against an order that is on the phone', () => {
+    const against = { ...receipt('main'), purchaseOrderId: 'o1' };
+    const came = () => workCopy.get('orders')?.rows[0].receiptProgress;
+    beforeEach(async () => {
+      queryClient.setQueryData(['mobile-config', 'me', 'main', 'c1'], settingsOf('main'));
+      await workCopy.open();
+      const order = { id: 'o1', poNumber: 'PO-1', poDate: '2027-01-01', shopId: 'main', supplier: 'Sri', status: 'CONFIRMED', lifecycleStatus: 'CONFIRMED', remarks: null, items: [{ productId: 'p1', orderQty: 5, rate: 1, lineDescription: null }], receiptProgress: [] };
+      await workCopy.put('orders', [order], workCopy.begin());
+    });
+
+    it('is taken off it once it is posted, and the orders are old as soon as anybody hears of it', async () => {
+      const heard: boolean[] = [];
+      const stop = onDocumentsSent(() => void heard.push(workCopy.isNew('orders')));
+      await createWarehouseIntent('/goods-receipts', against, 'key-a', { post: true });
+      expect([came(), heard]).toEqual([[{ productId: 'p1', receivedQty: 2 }], [false]]);
+      stop();
+    });
+
+    it('is taken off also when only the answer to its posting was lost, and not for a draft', async () => {
+      await createWarehouseIntent('/goods-receipts', against, 'draft');
+      expect(came()).toEqual([]);
+      mocks.post.mockImplementation(async (path) => {
+        if (path.endsWith('/post')) throw Object.assign(new Error('no'), { response: { status: 409, data: { error: { message: 'It is posted already' } } } });
+        return { data: { data: { id: 'doc-2', grNumber: 'GR-2' } } };
+      });
+      mocks.get.mockImplementation(async (path) => ({ data: { data: path === '/me/config' ? settingsOf('main') : { status: 'POSTED' } } }));
+      expect(await createWarehouseIntent('/goods-receipts', against, 'key-b', { post: true })).toMatchObject({ posted: true });
+      expect(came()).toEqual([{ productId: 'p1', receivedQty: 2 }]);
+    });
   });
 
   it('goes by no settings of another company', async () => {

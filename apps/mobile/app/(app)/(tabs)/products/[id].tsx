@@ -1,4 +1,4 @@
-import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { CompanyFieldValues } from '@/components/CompanyFieldValues';
 import { DetailField } from '@/components/DetailField';
@@ -34,10 +34,11 @@ export default function ProductScreen() {
 
   return (
     <PermissionGate permission="product:read">
-      <Stack.Screen options={{ headerRight: canChange && query.data ? () => <TopButton label="Edit" icon="create-outline" onPress={() => router.push(`/products/edit?id=${id}` as Href)} /> : undefined }} />
       <RecordPage
         query={query}
         about="this product"
+        record={{ kind: 'product', id }}
+        top={canChange ? <TopButton label="Edit" icon="create-outline" onPress={() => router.push(`/products/edit?id=${id}` as Href)} /> : null}
         head={(product) => ({ title: product.description, statuses: productStatuses(product, listShopId || undefined), who: product.productCode, amount: formatCurrency(product.sellingPrice) })}
         onPull={() => Promise.all([refreshBarcodes(), queryClient.invalidateQueries({ queryKey: ['reports', 'stock-ledger'] })])}
       >

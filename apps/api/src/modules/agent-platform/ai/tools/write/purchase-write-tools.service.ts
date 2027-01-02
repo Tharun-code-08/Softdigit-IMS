@@ -1,10 +1,12 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { ConflictException, Injectable, OnModuleInit } from '@nestjs/common';
+import { PurchaseOrderStatus } from '@prisma/client';
 import { leftToOrder } from '@/common/purchasing/on-the-way';
+import { RECORD_CHANGED } from '@/common/utils/record-version';
 import type { RequestUser } from '@/common/types/request-user';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { AgentTaskService } from '../../../tasks/agent-task.service';
-import { TaskExecutorService } from '../../../tasks/task-executor.service';
+import { PreCommitTaskStepError, TaskExecutorService } from '../../../tasks/task-executor.service';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
@@ -12,11 +14,18 @@ import { ReportsService } from '@/modules/reports/reports.service';
 import { ToolRefusal } from '../tool-refusal';
 import { isNotFound, ProductFinderService } from '../product-finder.service';
 import { PartyFinderService, nameAndSaid } from '../party-finder.service';
+import { looksLikeShopId } from '../shop-ref';
 import { allFound, notUsable, readLines, settleLines, toTyped, type SettledLine } from '../order-lines';
 import { TypedReadingService } from '../../../reading/typed-reading.service';
 import { documentDate } from '../said-values';
+import { DocumentFinderService, type FoundDocument } from '../../../menu/document-finder.service';
+import { numberRank } from '../../../menu/document-request';
+import { numberIn } from '../read/record-finder.service';
 
 const CREATE_PO = 'purchase.create_po';
+const CONFIRM_PO = 'purchase.confirm_po';
+/** Orders with the same number that are asked about by name. */
+const MOST_ASKED = 5;
 /** What a model writes when it has no supplier: "To be specified", "TBD", "unknown", "?". */
 const PLACEHOLDER_SUPPLIER = /^(?:to be (?:specified|decided|confirmed|determined|announced|provided|selected)\b.*|(?:please|kindly) (?:specify|provide|tell|confirm|choose)\b.*|tbd|tba|unknown|unspecified|not (?:specified|given|known|provided|decided|yet)\b.*|n\/?a|none|nil|any|any supplier|the supplier|supplier|[?\-–—.…]+)$/i;
 /** A purchase order drafted from low stock has at most this many lines (the most urgent first). */
@@ -33,10 +42,16 @@ type DraftLineInput = {
 
 type PoResult = { id?: string; poNumber?: string; totalValue?: unknown };
 
+/** What a draft of a confirmation holds: the order, and as of when it was shown. */
+type ConfirmPayload = { purchaseOrderId: string; poNumber: string; shopId: string; seenAt: string; requires: string[] };
+
 function money(value: unknown): string {
   const num = Number(value ?? 0);
   return `₹${Number.isFinite(num) ? num.toLocaleString('en-IN') : String(value)}`;
 }
+
+/** An order's total in its own currency. */
+const totalOf = (value: unknown, currency: string | null | undefined): string => (!currency || currency === 'INR' ? money(value) : money(value).replace('₹', `${currency} `));
 
 /**
  * Phase 3 write tools for the purchase domain. The tool NEVER creates the PO:
@@ -58,6 +73,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     private readonly finder: ProductFinderService,
     private readonly typed: TypedReadingService,
     private readonly parties: PartyFinderService,
+    private readonly documents: DocumentFinderService,
   ) {}
 
   onModuleInit(): void {
@@ -106,6 +122,33 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       handler: (ctx, input) => this.draftPurchaseOrder(ctx, input),
     });
 
+    this.registry.register({
+      name: 'confirm_purchase_order',
+      id: CONFIRM_PO,
+      description:
+        'Draft the confirmation of a purchase order that is still a DRAFT, for the user to approve. This does NOT confirm it: the user must approve. ' +
+        'Confirming makes the order firm, and goods can then be received against it; nothing is sent to the supplier. ' +
+        'Only when the person asks to confirm an order, never for a question about one (open_record). Give po_number as the person wrote it; never look the order up first. One order at a time. ' +
+        'The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          po_number: { type: 'string', description: 'The number of the purchase order as the person wrote it, e.g. "12" or PO-00012' },
+          po_id: { type: 'string', description: 'Purchase order id, if known' },
+        },
+        required: [],
+      },
+      requiredPermission: 'purchase_order:approve',
+      featureFlag: 'purchase',
+      requiredModule: 'purchase-orders',
+      version: 1,
+      confirmationRequired: true,
+      phoneConfirm: true,
+      costLevel: 'low',
+      auditRequired: true,
+      handler: (ctx, input) => this.draftConfirmation(ctx, input),
+    });
+
     this.executor.registerRunner({
       name: CREATE_PO,
       run: async (user, payload, task, step) => {
@@ -128,6 +171,89 @@ export class PurchaseWriteToolsService implements OnModuleInit {
         return `✅ Purchase order *${po.poNumber}* created (total ${money(po.totalValue)}).`;
       },
     });
+
+    this.executor.registerRunner({
+      name: CONFIRM_PO,
+      run: async (user, payload, task, step) => {
+        const { purchaseOrderId, seenAt } = payload as ConfirmPayload;
+        try {
+          return await this.purchaseOrders.confirm(user, purchaseOrderId, `agent-task:${task.id}:${step.order}`, new Date(seenAt));
+        } catch (err) {
+          // Refused before anything was written. Any other conflict says itself what is wrong.
+          if (err instanceof ConflictException && (err.getResponse() as { code?: string }).code === RECORD_CHANGED) throw new PreCommitTaskStepError('This order was changed after I drafted this. Ask again.');
+          throw err;
+        }
+      },
+      verify: (result) => {
+        const po = result as { id?: string; status?: string };
+        if (!po?.id || po.status !== PurchaseOrderStatus.CONFIRMED) throw new Error('Confirming the purchase order returned an unexpected result');
+      },
+      describe: (result) => `✅ Purchase order *${(result as PoResult).poNumber}* confirmed. Goods can be received against it now.`,
+    });
+  }
+
+  /**
+   * The draft of confirming a purchase order that was saved as a draft. It keeps the version of the order that the person is shown:
+   * the approval confirms that one, or nothing.
+   */
+  private async draftConfirmation(ctx: AgentToolContext, input: Record<string, unknown>): Promise<unknown> {
+    if (!ctx.conversationId || !ctx.companyId) throw new Error('Confirming a purchase order is only available in a chat conversation');
+    // As the button on the order's page, which wants both rights.
+    const missing = ToolRegistry.missingPermission(ctx.user, { requiredPermission: 'purchase_order:create' });
+    if (missing) throw new ToolRefusal(`Confirming a purchase order also needs the ${missing} permission, which this person does not have.`);
+    const found = await this.orderMeant(ctx.user, input);
+    if ('clarify' in found) return found;
+
+    const po = await this.purchaseOrders.get(ctx.user, found.id);
+    if (po.status !== PurchaseOrderStatus.DRAFT) {
+      return { clarify: `${po.poNumber} is ${po.status === PurchaseOrderStatus.CONFIRMED ? 'confirmed already' : po.status.toLowerCase()}: only a draft can be confirmed. Tell the person that.` };
+    }
+    if (po.items.length === 0) return { clarify: `${po.poNumber} has no lines to confirm. Tell the person that.` };
+
+    const shopName = po.shop?.shopName ?? (await this.shopName(ctx.user, po.shopId));
+    const payload: ConfirmPayload = { purchaseOrderId: po.id, poNumber: po.poNumber, shopId: po.shopId, seenAt: String(po.updatedAt), requires: ['purchase_order:create'] };
+    const task = await this.tasks.createDraft({
+      companyId: ctx.companyId,
+      conversationId: ctx.conversationId,
+      requestedById: ctx.user.id,
+      originTurnId: ctx.turnId,
+      type: CONFIRM_PO,
+      payload,
+      summary: [
+        `✔️ *Confirm purchase order ${po.poNumber}*`,
+        `Supplier: ${po.oneTimeSupplierName ?? po.supplier}`,
+        `Date: ${String(po.poDate).slice(0, 10)}`,
+        `Shop: ${shopName}`,
+        `Lines: ${po.items.length}`,
+        `Total: ${totalOf(po.totalValue, po.currency)}`,
+        '',
+        'Confirming makes it firm, and goods can be received against it. Nothing is sent to the supplier.',
+        'Reply *approve* to confirm it, or *cancel* to leave it as a draft.',
+      ].join('\n'),
+      steps: [CONFIRM_PO],
+    });
+    return { task_number: task.taskNumber, status: task.status, summary: task.summary, note: 'Draft created. The user must approve it to confirm the order, or cancel it.' };
+  }
+
+  /** The order a person names, in the shops they may act in. */
+  private async orderMeant(user: RequestUser, input: Record<string, unknown>): Promise<{ id: string } | { clarify: string; candidates?: Array<{ po_id: string; number: string }> }> {
+    const id = typeof input.po_id === 'string' ? input.po_id.trim() : '';
+    if (looksLikeShopId(id)) return (await this.documents.byId(user, 'purchase-order', id)) ?? { clarify: 'I cannot open that purchase order. Ask the person for its number.' };
+    const asked = numberIn(String(input.po_number ?? '').trim() || id);
+    if (!asked) throw new ToolRefusal('po_number is required: ask the person which purchase order to confirm');
+    const { items } = await this.documents.find(user, { kind: 'purchase-order', number: asked, latest: false, outstanding: false });
+    const fitting = items.filter((order) => numberRank(order.number, asked) < 2);
+    // Two shops can have the same number: then the one that can be confirmed is meant.
+    const drafts = fitting.filter((order) => order.status === PurchaseOrderStatus.DRAFT);
+    const [only] = drafts.length === 1 ? drafts : fitting.length === 1 ? fitting : [];
+    if (only) return { id: only.id };
+    const near = drafts.length ? drafts : fitting.length ? fitting : items;
+    if (!near.length) return { clarify: `No purchase order has the number "${asked}". Ask the person for the exact number.` };
+    const named = ({ number, party, shop, date }: FoundDocument) => `${number}${party ? ` of ${party}` : ''} (${[shop, date?.toISOString().slice(0, 10)].filter(Boolean).join(', ')})`;
+    return {
+      clarify: `${fitting.length ? 'Several purchase orders have that number' : `No purchase order has the number "${asked}". Close to it`}: ${near.slice(0, MOST_ASKED).map(named).join(' or ')}. Ask the person which one they mean, showing these, and then give its po_id.`,
+      candidates: near.slice(0, MOST_ASKED).map((order) => ({ po_id: order.id, number: order.number })),
+    };
   }
 
   private async draftPurchaseOrder(

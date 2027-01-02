@@ -7,6 +7,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     getItem: async (key: string) => h.stored.get(key) ?? null,
     setItem: async (key: string, value: string) => void h.stored.set(key, value),
     removeItem: async (key: string) => void h.stored.delete(key),
+    getAllKeys: async () => [...h.stored.keys()],
   },
 }));
 
@@ -15,7 +16,10 @@ import { hrKeys } from '@/lib/hr/hr-keys';
 import { filesIn, read } from '@/lib/kit/source-files';
 import { isKeptOnPhone } from '@/lib/persisted-keys';
 import { barcodeKeys, closingKeys, customerKeys, invoiceKeys, poKeys, posKeys, productKeys, supplierKeys } from '@/lib/query-keys';
-import { asyncStoragePersister, OFFLINE_KEPT_MS, queryClient, RECORD_KINDS } from './query-client';
+import { savedProducts } from '@/lib/saved-products';
+import { workCopy } from '@/lib/work-copy-store';
+import { useAuthStore } from '@/store/authStore';
+import { asyncStoragePersister, clearQueryCache, OFFLINE_KEPT_MS, queryClient, RECORD_KINDS } from './query-client';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -72,6 +76,19 @@ describe('how long an answer stays in the memory', () => {
     const written = h.stored.get('ims-query-cache');
     expect(written).toContain('RICE-25');
     expect(written).not.toContain('"search"');
+  });
+
+  it('has the products of the work copy among the lists, and nothing of them once everything is dropped', async () => {
+    useAuthStore.getState().setSession('a', 'r', { id: 'u1', email: null, name: 'Ravi', role: 'OWNER', shopId: 'main', companyId: 'A', permissions: [] });
+    await workCopy.open();
+    const rice = { id: 'p9', productCode: 'RICE-9', description: 'Rice', uom: 'KG', category: 'Rice', purchasePrice: 1, sellingPrice: 2, shops: { main: [7, 1] as const } };
+    await workCopy.put('products', [rice], workCopy.begin());
+    expect(savedProducts(queryClient, 'main').map(({ productCode, stockByShop }) => [productCode, stockByShop])).toEqual([['RICE-9', { main: 7 }]]);
+    const inCopy = () => [...h.stored.keys()].filter((key) => key.startsWith('work-copy:'));
+    expect(inCopy()).toHaveLength(1);
+    await clearQueryCache();
+    expect([savedProducts(queryClient), inCopy()]).toEqual([[], []]);
+    useAuthStore.getState().clear();
   });
 
   it('is minutes for HR, and one for pay', () => {

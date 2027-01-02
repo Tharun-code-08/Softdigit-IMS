@@ -57,6 +57,8 @@ describe('Ask AI: the page a question is asked from', () => {
     expect(websitePage(['/stock-count/abc-1/review'])).toBe('/stocktakes/abc-1');
     expect(websitePage('/purchase-orders/?tab=open')).toBe('/purchase-orders');
     expect(websitePage('/')).toBe('/');
+    expect(websitePage('/accounting/bills')).toBe('/invoices');
+    expect(websitePage('/accounting/bills?side=supplier')).toBe('/supplier-bills');
   });
 
   it('sends nothing for anything that is not a plain path', () => {

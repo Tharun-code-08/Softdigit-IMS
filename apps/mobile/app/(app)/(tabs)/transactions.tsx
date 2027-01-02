@@ -5,6 +5,7 @@ import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
 import { Badge, Button, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { recentActivity } from '@/lib/activity';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
@@ -19,6 +20,7 @@ export default function TransactionsScreen() {
   const readOnly = useReadOnlyPlan();
   const items = useSectionLinks('inventory', 'transactions');
   const dashboard = useDashboard();
+  const room = useAskAiRoom();
   // The bar on top says "All shops" then, and these are of one.
   const { across } = useShopScope();
   const activity = useMemo(() => recentActivity(dashboard.data, 6), [dashboard.data]);
@@ -27,7 +29,7 @@ export default function TransactionsScreen() {
     <Screen style={styles.screen}>
       <AppBar title="Transactions" />
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]}
         refreshControl={<RefreshControl refreshing={dashboard.isRefetching} onRefresh={() => void dashboard.refetch()} />}
       >
         <ListGroup>
@@ -78,6 +80,6 @@ export default function TransactionsScreen() {
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
+  content: { padding: spacing.base },
   empty: { textAlign: 'center', marginTop: spacing.base },
 });

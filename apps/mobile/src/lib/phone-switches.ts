@@ -13,6 +13,7 @@ export const PHONE_SWITCHES = [
   'assistant',
   'assistant-lists',
   'assistant-photos',
+  'assistant-voice',
   'sign-up',
   'hr',
 ] as const;

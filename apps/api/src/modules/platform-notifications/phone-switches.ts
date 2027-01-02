@@ -12,6 +12,7 @@ export const PHONE_SECTIONS = [
   'assistant',
   'assistant-lists',
   'assistant-photos',
+  'assistant-voice',
   'sign-up',
   'hr',
 ] as const;

@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AlertType, NotificationModule, NotificationPriority, PlatformNotificationCategory, PlatformNotificationSeverity, SupportPriority } from '@prisma/client';
 import { TenantContext } from '@/common/tenant/tenant-context';
@@ -11,13 +11,17 @@ type ConversationRef = { id: string; companyId: string; priority: SupportPriorit
 
 export const SUPPORT_REPLY_TITLE = 'SoftDigit support replied';
 
+/** The assistant mostly answers while the person still looks at the chat: only who has gone by then is told. */
+export const ASSISTANT_NOTICE_AFTER_MS = 60_000;
+
 /**
  * Tells the platform admins a chat needs a person: an in-app notification (the Control Center bell) and an email
  * that holds a link only, never what the customer wrote. At most one per conversation every 15 minutes.
  */
 @Injectable()
-export class SupportNotifierService {
+export class SupportNotifierService implements OnModuleDestroy {
   private readonly logger = new Logger(SupportNotifierService.name);
+  private readonly waiting = new Set<NodeJS.Timeout>();
 
   constructor(
     private readonly notifications: PlatformNotificationService,
@@ -25,6 +29,33 @@ export class SupportNotifierService {
     private readonly config: ConfigService,
     @Optional() private readonly push?: PushService,
   ) {}
+
+  onModuleDestroy(): void {
+    for (const timer of this.waiting) clearTimeout(timer);
+  }
+
+  /**
+   * Tells the customer that the assistant answered (`at`), with the same notification as for a person's reply, when they have not
+   * seen it a minute later. A restart in that minute means no notification: the answer is in the chat all the same.
+   */
+  assistantReplied(conv: { id: string; companyId: string; userId: string }, at: Date): void {
+    const timer = setTimeout(() => {
+      this.waiting.delete(timer);
+      void this.tellUnlessSeen(conv, at);
+    }, ASSISTANT_NOTICE_AFTER_MS);
+    // It does not keep a server alive that is told to stop.
+    timer.unref();
+    this.waiting.add(timer);
+  }
+
+  private async tellUnlessSeen(conv: { id: string; companyId: string; userId: string }, at: Date): Promise<void> {
+    try {
+      const now = await TenantContext.runWithSystemAccess(async () => this.prisma.supportConversation.findUnique({ where: { id: conv.id }, select: { customerReadAt: true } }));
+      if (now && (now.customerReadAt === null || now.customerReadAt < at)) await this.customerReplied(conv);
+    } catch (error) {
+      this.logger.warn(`Could not look whether a support chat was read: ${(error as Error).message}`);
+    }
+  }
 
   /**
    * Tells the customer a person replied: one notification in their workspace (the bell on the web, the inbox and a

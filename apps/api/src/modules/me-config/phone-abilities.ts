@@ -60,3 +60,10 @@ export const PHONE_ABILITIES: readonly string[] = [
   // `unpaid=true` on GET /invoices and GET /supplier-bills: issued, or paid in part.
   'unpaid-bills',
 ];
+
+/**
+ * Named beside them only while MOBILE_APP_CERTS is set: the sign-in comes back by itself on a new phone. POST
+ * /auth/mobile/restore-key/options and /restore-key make a key, /restore/start and /restore sign in with it, and GET
+ * /auth/sessions says `restored`.
+ */
+export const RESTORE_SIGN_IN = 'restore-sign-in';

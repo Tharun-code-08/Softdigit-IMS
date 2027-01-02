@@ -89,6 +89,7 @@ export default function SalesOrderScreen() {
       <RecordPage
         query={query}
         about="this sales order"
+        record={{ kind: 'sales-order', id }}
         head={({ soNumber, status, customer, totalValue }) => ({ title: soNumber, statuses: [documentStatus('sales-order', status)], who: customer?.customerName, amount: formatCurrency(totalValue) })}
         // While it is not known whether the bill was made, that is asked about in place of the button.
         actions={invoice.save.unknown ? withoutAction(can, 'invoice') : can}

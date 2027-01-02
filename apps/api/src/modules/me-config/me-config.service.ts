@@ -27,11 +27,12 @@ import type { PhoneSection } from '../platform-notifications/phone-switches';
 import { cachedReference } from '../../common/cache/reference-cache';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ExtensionRuntimeService } from '../extensions/extension-runtime.service';
+import { appOrigins } from '../../common/auth/app-certificates';
 import { HrDoor } from '../../common/auth/hr-door.service';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { BillingQuoteService } from '../billing/billing-quote.service';
 import { SubscriptionService } from '../billing/subscription.service';
-import { PHONE_ABILITIES } from './phone-abilities';
+import { PHONE_ABILITIES, RESTORE_SIGN_IN } from './phone-abilities';
 
 export type MeSidebarLink = {
   /** A module key, or `ext:<extension>:<menu>` for a tenant extension's entry (#196). */
@@ -265,7 +266,7 @@ export class MeConfigService {
       ...(phoneOff ? { phoneOff } : {}),
       ...(plan ? { plan } : {}),
       // Only the phone app is given `phoneOff`; its plan may be unknown.
-      ...(phoneOff ? { serverCan: [...PHONE_ABILITIES] } : {}),
+      ...(phoneOff ? { serverCan: [...PHONE_ABILITIES, ...(appOrigins().length ? [RESTORE_SIGN_IN] : [])] } : {}),
       ...(mayChangeLogins === undefined ? {} : { mayChangeLogins }),
       // The portal belongs to GST & TDS. That somebody may not open its pages does not close the look-up to them; the end of
       // the plan does, as it does to everything that is sent.

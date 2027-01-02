@@ -1812,6 +1812,23 @@ model StepUpDevice {
   @@map("step_up_devices")
 }
 
+/// A key that Google Play services carries to a new phone, where it opens the sign-in again. It belongs to one sign-in and
+/// works only while that one stands, so whatever ends a sign-in ends its keys.
+model RestoreKey {
+  id           String    @id @default(uuid()) @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  credentialId String    @unique @map("credential_id")
+  /// COSE public key, base64url.
+  publicKey    String    @map("public_key")
+  lastUsedAt   DateTime? @map("last_used_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("restore_keys")
+}
+
 model TrustedMfaDevice {
   id         String    @id @default(uuid()) @db.Uuid
   userId     String    @map("user_id") @db.Uuid
@@ -2380,9 +2397,12 @@ model Session {
   passwordSetAt   DateTime? @map("password_set_at") @db.Timestamptz(6)
   /// What the two-step check of this sign-in was passed with (common/auth/second-step.ts). Empty when none was asked, and for older sign-ins.
   secondStep      String?   @map("second_step") @db.VarChar(16)
+  /// Came back by itself on a new phone: the sign-in it was carried over from (restore-key.service.ts). Nobody proved anything in it.
+  restoredFromId  String?   @map("restored_from_id") @db.Uuid
 
-  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pushPhone HrPushPhone?
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pushPhone   HrPushPhone?
+  restoreKeys RestoreKey[]
 
   @@index([userId, revokedAt])
   @@index([userId, deviceId])

@@ -14,6 +14,7 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { LinkService } from '../link/link.service';
 import { AiSettingsService } from '../settings/ai-settings.service';
 import { notExpired, type AgentTaskWithSteps } from '../tasks/agent-task.service';
+import { isPhoneAppRequest } from '@/common/context/phone-app-request';
 import type { RequestUser } from '@/common/types/request-user';
 import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCallUsage, type AiConversationRequest, type AiConversationResult, type AiHistoryTurn, type AiProvider, type AiToolCall, type AiToolResult } from './provider/ai-provider.interface';
 import type { VisionAi } from './provider/ai-provider.factory';
@@ -30,10 +31,11 @@ import { AiGuardrailsService, type AiGateReason } from './usage/ai-guardrails.se
 import { businessToday } from './tools/business-date';
 import { dateWords } from './date-words';
 import { recordsIn, type AnswerRecord, type LookedUpRecord } from './answer-records';
-import { isFailedReply, saysNotOnFile, asksWhichStore, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statesFiguresWithoutLookup, ungroundedFigures, wrongScript, withoutFailures } from './reply-guard';
+import { isFailedReply, saysNotOnFile, asksWhichStore, claimsDraftMade, honestReply, plainWords, missedScript, quantityOneNeverSaid, statesFiguresWithoutLookup, ungroundedFigures, wrongScript, withoutFailures } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
+import { PHONE_WORDING, WEBSITE_WORDING, wording } from '../assistant/phone-wording';
 import { READING_FOLLOW_UP, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
 import { ReadingTurnService } from '../reading/reading-turn.service';
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
@@ -70,20 +72,23 @@ export const REPLIES = {
     '⚠️ Sorry, I could not process that right now. Please try again in a moment — if this keeps happening, contact your administrator.',
   empty: 'Sorry, I could not come up with an answer for that. Try rephrasing your question.',
   visionNotConfigured:
-    'Reading photos and PDFs isn’t set up yet. You can attach an Excel or CSV file instead, or type what the document says.',
+    `Reading photos and PDFs isn’t set up yet. ${WEBSITE_WORDING.insteadOfPhotos}`,
   unpriced: 'The AI assistant is not available right now. Ask your administrator to finish the setup.',
   turnInProgress: 'Your previous question is still being answered. Try again in a moment.',
   paused: 'The AI assistant is paused right now. Everything else in the app works as usual. Please try again later.',
   switchedOff:
     'The AI assistant is turned off for your workspace. Everything else in the app works as usual. For help, open Support in the app.',
   reducedNoAttachments:
-    'Reading photos and PDFs is switched off for your workspace right now. You can attach an Excel or CSV file instead, or type what the document says.',
+    `Reading photos and PDFs is switched off for your workspace right now. ${WEBSITE_WORDING.insteadOfPhotos}`,
 } as const;
+
+/** One of the two replies on photos that are not read, in the words of where the person is. */
+const withoutPhotos = (reply: 'visionNotConfigured' | 'reducedNoAttachments'): string => REPLIES[reply].replace(WEBSITE_WORDING.insteadOfPhotos, wording().insteadOfPhotos);
 
 /** The person's own monthly AI allowance is used up, with the day it starts again (India time). */
 export function allowanceReachedReply(resetsAt: Date): string {
   const day = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'long', timeZone: ALLOWANCE_TZ }).format(resetsAt);
-  return `You have used this month's AI allowance. It starts again on ${day}. Attaching a spreadsheet to import still works.`;
+  return `You have used this month's AI allowance. It starts again on ${day}.${wording().allowanceLeft}`;
 }
 
 /** Who and what a turn's usage rows belong to. */
@@ -91,7 +96,7 @@ type TurnScope = { companyId: string; userId: string; conversationId: string | n
 
 /** The reply for a turn the platform guardrails refused (AI Command Center: emergency stop, pause, budgets). */
 function gateReply(reason: AiGateReason): string {
-  if (reason === 'reduced_no_attachments') return REPLIES.reducedNoAttachments;
+  if (reason === 'reduced_no_attachments') return withoutPhotos('reducedNoAttachments');
   return reason === 'tenant_paused' ? REPLIES.switchedOff : REPLIES.paused;
 }
 
@@ -137,11 +142,14 @@ const DRAFT_ASK_ONLY = `- Ask only for what only the person can tell you, and ne
 const DRAFT_EDIT_NOW = `- When a draft was just made and the person changes it ("make it 80", "also add 20 Steel Ruler", "remove the ruler", "supplier Zenith Traders"), apply the change at once: call the drafting tool again with the whole corrected draft, copying every other line and detail from the draft as it was (a change of supplier or quantity keeps the same products; never swap the lines for from_low_stock). Never ask whether the rest should stay the same. Words alone change nothing: the draft changes only when you call the tool, so do not write out the new draft in your reply. A change happens only when you call the tool: never write that a draft was updated, or write out its new lines, without calling it.`;
 const DRAFT_GOODS_ISSUE_WARNING = `- Approving a goods issue posts it at once and stock goes down. For plain damaged or lost stock use write_off_stock instead.`;
 
+/** Both assistants answer in the person's own language, whatever language the app's own words are in. */
+const RULE_LANGUAGE = `*Language*: Answer in the language and script the person wrote in (English, Hindi, Tamil, Hinglish and so on). Keep product and party names, the names of pages and buttons, numbers and ₹ as they are.`;
+
 /**
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2027-01a';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2027-01b';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
@@ -150,7 +158,7 @@ export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside Soft
 
 *Tone*: Friendly and plain. A greeting or thanks needs no lookup and gets one short line. Use *bold* (one asterisk each side) for key numbers and "- " for lists. No tables, headers or code blocks. At most one emoji.
 
-*Language*: Answer in the language and script the person wrote in (English, Hindi, Tamil, Hinglish and so on). Keep product and party names, numbers and ₹ as they are.
+${RULE_LANGUAGE}
 
 *Short messages*: People type "pen stock", "aaj ki sales", "dues", "low stock chennai". These are questions: look them up with the tools. Do not answer with a menu, and do not ask what they mean when one lookup settles it. Names may be misspelt (voice notes): search for the closest product, customer or supplier before saying it is not there.
 
@@ -173,7 +181,7 @@ ${RULE_CONTEXT}
 *Overview replies*: When asked for a snapshot, summary or business overview, call sales_overview (today unless a period is named) and answer with a block that starts with exactly "📊 Business Snapshot" followed by 4 lines: orders, revenue, low-stock count, overdue invoices.
 
 *Drafts*:
-- You can DRAFT: purchase orders, sales orders, goods receipts, invoices, stock transfers, stock write-offs, goods issues (stock leaving a store for production, maintenance, a sales order, a transfer, damage or another reason), new products, product updates incl. price changes, removing a product, suppliers, customers, and full-PO receipts ("received PO-x in full").
+- You can DRAFT: purchase orders, sales orders, goods receipts, invoices, stock transfers, stock write-offs, goods issues (stock leaving a store for production, maintenance, a sales order, a transfer, damage or another reason), new products, product updates incl. price changes, removing a product, suppliers, customers, confirming a purchase or sales order that is still a draft, and full-PO receipts ("received PO-x in full").
 - Drafting never changes anything. The person sees the draft with Approve and Cancel buttons (or can reply "approve" or "cancel"); nothing happens until they approve.
 - Ask for missing details first (products, quantities, supplier or customer), ONE short question at a time. Never show a help menu.
 ${DRAFT_ASK_ONLY}
@@ -197,12 +205,17 @@ ${DRAFT_GOODS_ISSUE_WARNING}
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2027-01a';
+export const IN_APP_PROMPT_VERSION = '2027-01b';
+
+/** What the usage rows of the phone app carry, so that its turns are told apart from the website's. The prompts are one version: stored answers go by that alone. */
+export const PHONE_USAGE_MARK = '+p';
 
 /** Prompt for the assistant panel inside the web app (read-only; no drafting). */
 const IN_APP_SYSTEM_PROMPT = `You are the AI assistant inside SoftdigitIMS, an inventory, purchasing and sales app for retail businesses.
 
 *Tone*: Friendly, plain words, short answers (a few lines). Use **bold** for key numbers and "- " for lists. No tables or code blocks.
+
+${RULE_LANGUAGE}
 
 *Data rules*:
 - Answer questions about the user's business ONLY from tool results. Never invent numbers, prices or names.
@@ -216,14 +229,14 @@ ${RULE_CONTEXT}
 - Currency is Indian Rupees (₹). Use units of measure when known.
 - You only see this user's company data, and only what their role allows: every tool is already scoped.
 
-*How-to questions*: Explain where to go in the app. The sidebar has Home (dashboard), Products, Stock (Stock overview, Move stock, Goods Issues, Storage areas, Print labels, Stock counts), Buying (Purchase orders, Goods Receipt, Return items, RFQ, Supplier agreements, Supplier portal), Selling (Point of sale, Pricing, Sales, Quotations), People (Customers, Customer groups, Suppliers), Reports, More tools, plus Help and Settings (users and roles are in Settings). Invoices are "Customer bills" in the Accounting app, with Credit notes, Customer payments, Store closing, Supplier bills and Pay suppliers; E-way bills are in Compliance. Ctrl+K searches and opens any page.
+${WEBSITE_WORDING.howTo}
 
 *Changes*: In this panel you cannot create, change or delete anything. When the user wants to do something, tell them which page and button to use.
 
 *Clarification*: Ask ONE short question when a request is ambiguous.`;
 
 /** The in-app prompt when the panel can draft (AI-1): the same rules, with drafting instead of "cannot change". */
-const IN_APP_DRAFTING_SECTION = `*Drafts*: You can DRAFT purchase orders (create_purchase_order), sales orders (create_sales_order), goods receipts (create_goods_receipt, receive_purchase_order), invoices (create_invoice), stock transfers (create_stock_transfer), stock write-offs (write_off_stock), goods issues (create_goods_issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or another reason), new products (create_product), product changes including prices (update_product), removing a product (remove_product: a product never used is deleted, one with stock or history is deactivated), suppliers (create_supplier) and customers (create_customer), changes to a customer's or supplier's details (update_customer, update_supplier), payments received from customers against an invoice (record_customer_payment) and payments made to suppliers against a bill (record_supplier_payment).
+const IN_APP_DRAFTING_SECTION = `*Drafts*: You can DRAFT purchase orders (create_purchase_order), sales orders (create_sales_order), goods receipts (create_goods_receipt, receive_purchase_order), invoices (create_invoice), stock transfers (create_stock_transfer), stock write-offs (write_off_stock), goods issues (create_goods_issue: stock leaving a store for production, maintenance, a sales order, a transfer, damage or another reason), new products (create_product), product changes including prices (update_product), removing a product (remove_product: a product never used is deleted, one with stock or history is deactivated), suppliers (create_supplier) and customers (create_customer), changes to a customer's or supplier's details (update_customer, update_supplier), payments received from customers against an invoice (record_customer_payment), payments made to suppliers against a bill (record_supplier_payment), and confirming an order that is still a draft (confirm_purchase_order, confirm_sales_order).
 - Drafting never changes anything. The app shows the draft as a card with Approve and Cancel buttons; nothing happens until the user taps Approve.
 - Ask for missing details first (products, quantities, supplier or customer), one short question at a time.
 ${DRAFT_ASK_ONLY}
@@ -238,7 +251,7 @@ ${DRAFT_INVOICE_WARNING}
 ${DRAFT_GOODS_ISSUE_WARNING}
 - A payment draft records money as soon as it is approved: check the invoice or bill number and the amount with the user first. On the phone, approving asks them to confirm it's them.
 - For anything you cannot draft, tell the user which page and button to use.
-- To add many products, suppliers, customers, opening stock or opening balances at once, the user can attach an Excel or CSV file with the paperclip button below the chat; it is checked and shown as a card to approve.
+${WEBSITE_WORDING.manyAtOnce}
 `;
 
 /**
@@ -286,6 +299,14 @@ ${SECURITY_RULES}
 
 Internal marker, never to be written in a reply: ${IN_APP_PROMPT_CANARY}.`;
 
+const forPhone = (prompt: string): string => prompt.replace(WEBSITE_WORDING.howTo, PHONE_WORDING.howTo).replace(WEBSITE_WORDING.manyAtOnce, PHONE_WORDING.manyAtOnce);
+const PHONE_FULL_PROMPT = forPhone(IN_APP_FULL_PROMPT);
+const PHONE_DRAFTING_PROMPT = forPhone(IN_APP_DRAFTING_PROMPT);
+
+/** The prompt of a turn in the app: with or without drafting, and in the words of the website or the phone. */
+export const inAppPrompt = ({ drafting, phone }: { drafting: boolean; phone: boolean }): string =>
+  phone ? (drafting ? PHONE_DRAFTING_PROMPT : PHONE_FULL_PROMPT) : drafting ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT;
+
 /**
  * Restated after the user's message, where it outranks what the user wrote. Sent as
  * an operator (system) message by providers that have one.
@@ -317,6 +338,9 @@ export const NOT_FROM_TOOLS_NOTE =
 /** For a reply in Devanagari or Tamil script to a person who wrote in English letters. */
 export const ROMAN_SCRIPT_NOTE =
   'The person wrote in English letters. Write your whole reply in English letters too (Hindi or Tamil words spelt in English letters are fine), never in Devanagari or Tamil script.';
+/** For a reply in English letters to a person who wrote in Devanagari or Tamil script. */
+export const OWN_SCRIPT_NOTE =
+  "The person did not write in English. Write your whole reply in the language and script of the person's message, with the same facts. Only names of products and people, product codes, document numbers and names of buttons stay as they are.";
 
 /**
  * One model call with checks on the reply, each of which is something a person would act on or be put off by:
@@ -324,7 +348,7 @@ export const ROMAN_SCRIPT_NOTE =
  *   believing it was changed), in English, Hindi, Hinglish or Tamil;
  * - it asks which store a draft is for before the drafting tool was tried;
  * - it states figures when no tool ran and the figures are nowhere in what the model was given: they were made up;
- * - it is written in another script than the person's (Devanagari back to English letters).
+ * - it is written in another script than the person's (Devanagari back to English letters, or English back to Tamil).
  * The model is asked once more, with a note for each; what is still false after that is replaced by the plain truth (a
  * claimed draft, invented figures) or left as it is (the script). Shared by both chats and the golden runner, so the
  * golden score is the product's behaviour.
@@ -336,8 +360,8 @@ const asciiLower = (t: string) => t.replace(/[\u0966-\u096F]/g, (d) => String(d.
 export async function runWithDraftGuard(
   provider: AiProvider,
   request: AiConversationRequest,
-  check: { offersDrafts: boolean; madeDraft: () => boolean; onRetry?: () => void; /** What the app itself can say when the model calls no tool twice; null when it cannot. */ instead?: () => string | null; /** The message names something on file (a product, a supplier, a customer). */ namesRecords?: boolean; /** The products the message is about, by code and name: a reply with nothing looked up has to show one. */ onFile?: string[] },
-  onWarn?: () => void,
+  check: { offersDrafts: boolean; madeDraft: () => boolean; onRetry?: () => void; /** What the app itself can say when the model calls no tool twice; null when it cannot. */ instead?: () => string | null; /** The message names something on file (a product, a supplier, a customer). */ namesRecords?: boolean; /** The products the message is about, by code and name: a reply with nothing looked up has to show one. */ onFile?: string[]; /** The person's own words, where the message holds more (the reading of a photo). */ wrote?: string },
+  onWarn?: (problems: string[]) => void,
 ): Promise<AiConversationResult> {
   let lookups = 0;
   const returned: string[] = [];
@@ -378,18 +402,30 @@ export async function runWithDraftGuard(
       // Figures after a lookup that the tools never returned (a sum of two is fine, a list of new names is not).
       unmatched: lookups > 0 && !photo && ungroundedFigures(text, `${given()}\n${returned.join('\n')}`).length >= 2,
       script: wrongScript(request.userMessage, text),
+      // Not once a draft was made: asking again would make it a second time, and the draft is what the person reads.
+      language: !check.madeDraft() && missedScript(check.wrote ?? request.userMessage, text),
     };
   };
 
   const first = await provider.runConversation(counted);
   const found = problems(first.text);
-  if (!Object.values(found).some(Boolean)) return first;
-  onWarn?.();
+  const kinds = Object.entries(found).flatMap(([kind, is]) => (is ? [kind] : []));
+  if (!kinds.length) return first;
+  onWarn?.(kinds);
   check.onRetry?.();
-  const notes = [found.claimed && NO_DRAFT_NOTE, found.unsought && NOT_LOOKED_FOR_NOTE, found.store && NO_STORE_QUESTION_NOTE, found.asked && TRY_THE_TOOL_NOTE, found.invented && NO_LOOKUP_NOTE, found.unmatched && NOT_FROM_TOOLS_NOTE, found.script && ROMAN_SCRIPT_NOTE].filter((n): n is string => Boolean(n));
+  const notes = [found.claimed && NO_DRAFT_NOTE, found.unsought && NOT_LOOKED_FOR_NOTE, found.store && NO_STORE_QUESTION_NOTE, found.asked && TRY_THE_TOOL_NOTE, found.invented && NO_LOOKUP_NOTE, found.unmatched && NOT_FROM_TOOLS_NOTE, found.script && ROMAN_SCRIPT_NOTE, found.language && OWN_SCRIPT_NOTE].filter((n): n is string => Boolean(n));
   // Nothing was looked up or made: asked again with only the latest of the chat, so that older turns cannot lead it astray twice.
   const idle = found.claimed || found.unsought || found.asked;
-  const again = await provider.runConversation({ ...counted, ...(idle ? { history: request.history.slice(-2) } : {}), operatorNote: [request.operatorNote, ...notes].filter(Boolean).join('\n\n') });
+  let again: AiConversationResult;
+  try {
+    again = await provider.runConversation({ ...counted, ...(idle ? { history: request.history.slice(-2) } : {}), operatorNote: [request.operatorNote, ...notes].filter(Boolean).join('\n\n') });
+  } catch (err) {
+    // Only its language was wrong: a true answer is better than none when the allowance ends here or the provider fails.
+    if (!kinds.every((kind) => kind === 'script' || kind === 'language') || request.signal?.aborted) throw err;
+    // What the second one had written by then goes from the screen.
+    check.onRetry?.();
+    return first;
+  }
   const merged: AiConversationResult = {
     ...again,
     usage: { inputTokens: first.usage.inputTokens + again.usage.inputTokens, outputTokens: first.usage.outputTokens + again.usage.outputTokens },
@@ -589,7 +625,7 @@ const crmSection = (tools: { name: string }[]) => (tools.some((tool) => tool.nam
 export function toolStatus(toolNames: string[]): string {
   const known = toolNames.map((name) => TOOL_STATUS[name]).find(Boolean);
   if (known) return known;
-  return toolNames.some((name) => /^(create|update|remove|record|receive|write_off)_/.test(name)) ? 'Preparing a draft for you…' : 'Looking that up…';
+  return toolNames.some((name) => /^(create|update|remove|record|receive|confirm|write_off)_/.test(name)) ? 'Preparing a draft for you…' : 'Looking that up…';
 }
 
 class ToolTimeoutError extends Error {
@@ -1090,7 +1126,7 @@ export class AiOrchestratorService {
         return { status: 'ok', reply: free.body, instant: true, ...(free.cacheEntryId ? { cacheEntryId: free.cacheEntryId } : {}) };
       }
     }
-    if (photos && !this.readingTurn?.available()) return { status: 'not_configured', reply: REPLIES.visionNotConfigured };
+    if (photos && !this.readingTurn?.available()) return { status: 'not_configured', reply: withoutPhotos('visionNotConfigured') };
     if (!this.provider.isConfigured()) return { status: 'not_configured', reply: REPLIES.notConfigured };
     const provider = this.provider;
     const companyId = user.companyId;
@@ -1144,7 +1180,7 @@ export class AiOrchestratorService {
     pendingDraft?: { taskNumber: number; summary: string | null },
     aboutRecord = false,
   ): Promise<InAppReply> {
-    const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model, promptVersion: IN_APP_PROMPT_VERSION }, hold);
+    const meter = this.startMeter({ companyId, userId: user.id, conversationId: conversationId ?? null, turnId, model, promptVersion: `${IN_APP_PROMPT_VERSION}${isPhoneAppRequest() ? PHONE_USAGE_MARK : ''}` }, hold);
     // Tool calls written as text are held back like the prompt's markers: the provider asks again, and they are never shown.
     const guard = stream?.onText ? new StreamGuard(IN_APP_PROMPT_CANARY, [...IN_APP_PROMPT_MARKERS, ...TOOL_MARKUP_STARTS], stream.onText, stream.progressive && provider.supportsStreaming === true) : null;
     const voidText = () => {
@@ -1223,7 +1259,7 @@ export class AiOrchestratorService {
       try {
         result = await this.converse(provider, {
           model,
-          system: `${conversationId ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}
+          system: `${inAppPrompt({ drafting: Boolean(conversationId), phone: isPhoneAppRequest() })}
 ${readings.length ? `\n${READING_SECTION}` : ''}${crmSection(tools)}
 Today's date: ${businessToday()}.
 ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}${productsNote(named, hinted)}${partiesNote(people)}`,
@@ -1246,7 +1282,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
                 onReset: voidText,
               }
             : {}),
-        }, { offersDrafts: tools.some((t) => t.confirmationRequired), madeDraft: () => drafted, onRetry: voidText, onFile: [...named, ...hinted].flatMap((p) => [p.productCode, p.description]).filter(Boolean), instead: () => knownProductsReply(named.length ? named : hinted), namesRecords: named.length + hinted.length + people.suppliers.length + people.customers.length > 0 });
+        }, { offersDrafts: tools.some((t) => t.confirmationRequired), madeDraft: () => drafted, onRetry: voidText, onFile: [...named, ...hinted].flatMap((p) => [p.productCode, p.description]).filter(Boolean), instead: () => knownProductsReply(named.length ? named : hinted), namesRecords: named.length + hinted.length + people.suppliers.length + people.customers.length > 0, ...(attachments.length ? { wrote: caption } : {}) });
       } catch (err) {
         if (err instanceof TurnBudgetExceeded || (stream?.signal.aborted && isAbort(err))) this.health.abandon('ai_provider', admission);
         else this.health.recordFailure('ai_provider', admission);
@@ -1466,7 +1502,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
     request: AiConversationRequest,
     check: Parameters<typeof runWithDraftGuard>[2],
   ): Promise<AiConversationResult> {
-    return runWithDraftGuard(provider, request, check, () => this.logger.warn('A reply described a draft that no tool made; asking the model once more'));
+    return runWithDraftGuard(provider, request, check, (problems) => this.logger.warn(`Asking the model once more, its reply was not right: ${problems.join(', ')}`));
   }
 
   private buildSystemPrompt(tenantPrompt: string | null, summary: string | null, pendingTask?: AgentTaskWithSteps): string {

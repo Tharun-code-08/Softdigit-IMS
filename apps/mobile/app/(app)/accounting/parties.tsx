@@ -4,6 +4,7 @@ import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
 import { EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { spacing } from '@/theme';
 
 /** Accounting › Parties: who owes you and whom you owe. */
@@ -11,10 +12,11 @@ export default function PartiesTab() {
   const customers = useSectionLinks('accounting', 'receivables').filter((l) => l.id === 'acc-customers');
   const suppliers = useSectionLinks('accounting', 'payables').filter((l) => l.id === 'acc-suppliers');
   const links = [...customers, ...suppliers];
+  const room = useAskAiRoom();
   return (
     <Screen style={styles.screen}>
       <AppBar title="Parties" app="accounting" />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing.base + room }]}>
         {links.length ? (
           <ListGroup>
             {links.map((link) => (

@@ -64,6 +64,7 @@ export function PaymentPage({ side }: { side: PaymentSide }) {
       <RecordPage
         query={query}
         about="this payment"
+        record={{ kind, id }}
         head={({ number, reversedAt, party, amount, currency }) => ({ title: number, statuses: reversedAt ? [documentStatus(kind, 'REVERSED')] : [], who: party?.name, amount: formatMoney(amount, currency) })}
         actions={can}
         onAction={onAction}

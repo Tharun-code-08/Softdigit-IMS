@@ -75,6 +75,7 @@ import { SpeechToTextService } from './voice/speech-to-text.service';
 import { VoiceNoteService } from './voice/voice-note.service';
 import { TextToSpeechService } from './voice/text-to-speech.service';
 import { VoiceReplyService } from './voice/voice-reply.service';
+import { VoiceQuestionService } from './voice/voice-question.service';
 import { WhatsAppWebMessageService } from './assistant/whatsapp-web-message.service';
 import { ListDraftChatService } from './reading/list-draft-chat.service';
 import { DraftChoiceService } from './choices/draft-choice.service';
@@ -325,6 +326,7 @@ import { LearnedNamesService } from './reading/learned-names.service';
     VoiceNoteService,
     TextToSpeechService,
     VoiceReplyService,
+    VoiceQuestionService,
     WhatsAppWebMessageService,
     ReadingProgressService,
     NoteDocumentsService,

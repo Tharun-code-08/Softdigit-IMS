@@ -4,7 +4,7 @@ import { createHash, randomBytes, randomInt } from 'crypto';
 import { MailService } from '../../common/mail/mail.service';
 import {
   newPhoneCodeHtml, newPhoneCodeSubject, newPhoneCodeText,
-  newPhoneSignInHtml, newPhoneSignInSubject, newPhoneSignInText,
+  newPhoneSignInHtml, newPhoneSignInSubject, newPhoneSignInText, type NewPhoneSignInVia,
 } from '../../common/mail/phone-sign-in.template';
 import { HR_APP_CLIENT } from '../../common/auth/app-session';
 import { hasRealEmail } from '../../common/auth/no-email';
@@ -182,15 +182,15 @@ export class PhoneSignInService {
     return { emailCodeRequired: true as const, ticket, emailMasked: maskEmail(user.email), expiresAt: expiresAt.toISOString(), testMode: Boolean(testCode) };
   }
 
-  /** A Google sign-in on a phone the account does not remember is reported to its email too (mobile A8). */
-  async noticeIfNewPhone(userId: string, ctx: LoginContext, deviceToken: string | null, via: 'phone' | 'google') {
+  /** A Google sign-in on a phone the account does not remember is reported to its email too (mobile A8), and so is one that came back by itself. */
+  async noticeIfNewPhone(userId: string, ctx: LoginContext, deviceToken: string | null, via: NewPhoneSignInVia) {
     if (await this.devices.isTrusted(userId, ctx.deviceId, deviceToken)) return;
     const user = await TenantContext.runWithSystemAccess(() => this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, name: true, mfaEnabled: true } }));
     if (user) await this.notifyNewPhone(user, ctx, via);
   }
 
   /** Best effort: a failed notice never blocks the sign-in. */
-  private async notifyNewPhone(user: SignInUser, ctx: LoginContext, via: 'phone' | 'google' = 'phone') {
+  private async notifyNewPhone(user: SignInUser, ctx: LoginContext, via: NewPhoneSignInVia = 'phone') {
     if (!this.mail.isConfigured() || !hasRealEmail(user.email)) return;
     const content = {
       userName: user.name,
@@ -198,7 +198,7 @@ export class PhoneSignInService {
       when: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }),
       via,
     };
-    await this.mail.sendPlatformMail({ template: 'phone_sign_in_notice', sensitive: true, to: user.email, subject: newPhoneSignInSubject(), text: newPhoneSignInText(content), html: newPhoneSignInHtml(content) })
+    await this.mail.sendPlatformMail({ template: 'phone_sign_in_notice', sensitive: true, to: user.email, subject: newPhoneSignInSubject(content), text: newPhoneSignInText(content), html: newPhoneSignInHtml(content) })
       .catch(() => this.logger.warn('The new sign-in notice could not be sent.'));
   }
 }

@@ -32,6 +32,7 @@ export function canRetry(draft: { type: string; status: string; list?: unknown; 
 
 const DRAFT_NAMES: Record<string, string> = {
   'purchase.create_po': 'Purchase order',
+  'purchase.confirm_po': 'Confirm a purchase order',
   'purchase.create_gr': 'Goods receipt',
   'purchase.receive_po': 'Goods receipt',
   'purchase.post_gr': 'Add received goods to stock',
@@ -94,7 +95,7 @@ const RECORD_NAMES: Record<string, string> = {
 };
 
 /** "Purchase order PO-0012", or just the kind when there is no number. */
-export function recordTitle(record: TaskRecord): string {
+export function recordTitle(record: Pick<TaskRecord, 'kind' | 'number'>): string {
   return [named(RECORD_NAMES, record.kind) ?? 'Record', record.number].filter(Boolean).join(' ');
 }
 
@@ -102,7 +103,7 @@ export function recordTitle(record: TaskRecord): string {
 const LISTS: Record<string, string> = { 'product-list': '/products', 'goods-issue': '/goods-issues' };
 
 /** The phone's page for a record, or null when the phone has none. */
-export function recordRoute(record: TaskRecord): string | null {
+export function recordRoute(record: Pick<TaskRecord, 'kind' | 'id'>): string | null {
   if (!record.id) return named(LISTS, record.kind) ?? null;
   // The server calls a write-off by its stock name.
   return savedRoute(record.kind === 'damaged-stock' ? 'damage-report' : record.kind, record.id);

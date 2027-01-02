@@ -1,6 +1,6 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { dateWords } from '../date-words';
-import { IN_APP_DRAFTING_PROMPT, IN_APP_FULL_PROMPT, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
+import { inAppPrompt, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
 import { RecordReadToolsService } from '../tools/read/record-read-tools.service';
@@ -19,7 +19,7 @@ import type { GoldenCase } from './golden-cases';
 export const GOLDEN_USER = {
   id: 'golden-user',
   companyId: 'golden-company',
-  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read', 'purchase_order:create', 'goods_issue:create', 'goods_receipt:create', 'stock_transfer:create', 'damage:create'],
+  permissions: ['product:read', 'report:view', 'shop:read', 'supplier:read', 'purchase_order:read', 'purchase_order:create', 'purchase_order:approve', 'goods_issue:create', 'goods_receipt:create', 'stock_transfer:create', 'damage:create'],
 } as unknown as RequestUser;
 
 /**
@@ -34,7 +34,7 @@ export function goldenToolDefs(draft = false) {
   new ReportReadToolsService(registry, none, none, none).onModuleInit();
   if (draft) {
     const executor = { registerRunner: () => undefined } as never;
-    new PurchaseWriteToolsService(registry, executor, none, none, none, none, none, none, none, none).onModuleInit();
+    new PurchaseWriteToolsService(registry, executor, none, none, none, none, none, none, none, none, none).onModuleInit();
     new GoodsIssueWriteToolsService(registry, executor, none, none, none, none, none, none, none).onModuleInit();
     new GoodsReceiptWriteToolsService(registry, executor, none, none, none, none, none, none, none, none, none).onModuleInit();
     new StockTransferWriteToolsService(registry, executor, none, none, none, none).onModuleInit();
@@ -49,7 +49,7 @@ export function goldenDraftToolNames(): Set<string> {
 }
 
 export type GoldenCall = { name: string; input: Record<string, unknown>; isError: boolean };
-export type GoldenRun = { text: string; calls: GoldenCall[]; usage: { inputTokens: number; outputTokens: number }; ms: number };
+export type GoldenRun = { text: string; calls: GoldenCall[]; usage: { inputTokens: number; outputTokens: number }; ms: number; /** Why the model was asked once more, by the check of the app; empty when its first reply stood. */ askedAgain?: string[] };
 
 /** Asks the provider the case's question, answering each tool call from the case's fixtures. */
 export async function runGoldenCase(provider: AiProvider, model: string, c: GoldenCase, today = '2026-12-19', channel: 'web' | 'whatsapp' = 'web'): Promise<GoldenRun> {
@@ -85,6 +85,7 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
     return { content, isError };
   };
   const started = Date.now();
+  const askedAgain: string[] = [];
   const draftNames = goldenDraftToolNames();
   const offersDrafts = Boolean(c.draft) || channel === 'whatsapp';
   // The same check the app runs on every reply, so the score is what a person would get.
@@ -94,15 +95,15 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
     system:
       channel === 'whatsapp'
         ? whatsAppSystemPrompt({ pendingTask: c.pending, today })
-        : `${c.draft ? IN_APP_DRAFTING_PROMPT : IN_APP_FULL_PROMPT}\n\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
+        : `${inAppPrompt({ drafting: Boolean(c.draft), phone: Boolean(c.phone) })}\n\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page, Boolean(c.phone)) ? `\n${pageNote(c.page, Boolean(c.phone))}` : ''}`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.question,
     tools: goldenToolDefs(c.draft || channel === 'whatsapp'),
     executeTool,
     maxToolRounds: 6,
-  }, { offersDrafts, madeDraft: () => calls.some((x) => !x.isError && draftNames.has(x.name)) });
-  return { text: result.text, calls, usage: result.usage, ms: Date.now() - started };
+  }, { offersDrafts, madeDraft: () => calls.some((x) => !x.isError && draftNames.has(x.name)) }, (problems) => askedAgain.push(...problems));
+  return { text: result.text, calls, usage: result.usage, ms: Date.now() - started, askedAgain };
 }
 
 /** Digits compared without commas, ₹, and spaces inside numbers: "₹1,48,250" matches "148250". */

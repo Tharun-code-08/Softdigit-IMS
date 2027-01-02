@@ -124,6 +124,8 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
       // Letting somebody into the company.
       await http().post('/api/v1/users/invite').set(phone.auth()).send({}),
       await http().post('/api/v1/users').set(phone.auth()).send({}),
+      // An API key, which goes on working after this sign-in has ended.
+      await http().post('/api/v1/api-access/keys').set(phone.auth()).send({}),
       // Giving an account its first mobile number, here or through two-step.
       await http().post('/api/v1/me/phone/start').set(phone.auth()).send({ phone: '9876543210' }),
       await http().post('/api/v1/auth/mfa/settings/phone/start').set(phone.auth()).send({ phone: '9876543210' }),

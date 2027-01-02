@@ -36,6 +36,7 @@ export default function SupplierScreen() {
       <RecordPage
         query={query}
         about="this supplier"
+        record={{ kind: 'supplier', id }}
         head={({ supplierName, supplierCode, isActive }) => ({ title: supplierName, statuses: isActive ? [] : [NOT_IN_USE], who: supplierCode })}
         actions={can}
         onAction={onAction}

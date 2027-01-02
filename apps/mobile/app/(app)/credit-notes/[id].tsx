@@ -24,6 +24,7 @@ export default function CreditNoteScreen() {
       <RecordPage
         query={query}
         about="this credit note"
+        record={{ kind: 'credit-note', id }}
         head={({ creditNumber, status, customer, amount }) => ({ title: creditNumber, statuses: [documentStatus('credit-note', status)], who: customer?.customerName, amount: formatMoney(amount) })}
         handOver={({ id: documentId, creditNumber: number, status, updatedAt }) => ({ paper: paperOf('credit-note', { id: documentId, number, status, version: updatedAt ?? status }, now.can) })}
       >

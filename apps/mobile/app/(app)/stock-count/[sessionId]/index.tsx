@@ -8,6 +8,7 @@ import { CountLineCard } from '@/components/CountLineCard';
 import { BroughtBack } from '@/components/kit/BroughtBack';
 import { ListPage } from '@/components/kit/ListPage';
 import { Section, Statuses, Words } from '@/components/kit/Parts';
+import { RecordTop } from '@/components/kit/RecordTop';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { showToast } from '@/components/Toast';
@@ -210,11 +211,11 @@ export default function StockCountScreen() {
   /** Each scan adds one to that product's count, or the pieces in a scanned pack. */
   async function onScanned(code: string): Promise<boolean> {
     try {
-      const result = await scanForDocument(code, count?.shopId);
+      const result = await scanForDocument(code, count?.shopId, { phoneFirst: true });
       if (result.kind === 'unknown') {
         setScanning(false);
         unknown.offer(result.barcode, result.policy);
-      } else if (result.kind === 'refused') say(result.message, 'error');
+      } else if (result.kind === 'refused' || result.kind === 'not-here') say(result.message, 'error');
       else if (result.kind === 'add') {
         const { next, problem } = await countOn(result.product, result.quantity);
         say(problem ?? `✓ ${result.product.productCode}: ${next}${result.pack ? ` (${result.pack})` : ''}`, problem ? 'error' : 'success');
@@ -260,6 +261,7 @@ export default function StockCountScreen() {
   const isBusy = isStarting || !drafts.ready;
   return (
     <PermissionGate permission={['shop:read', 'stock:read']}>
+      <RecordTop record={count ? { kind: 'stock-count', id, title: count.sessionNumber, what: 'this stock count' } : null} />
       <Screen
         resetKey={isScanning || unknown.isOpen}
         footer={

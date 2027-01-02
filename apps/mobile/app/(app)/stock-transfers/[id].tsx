@@ -36,6 +36,7 @@ export default function StockTransferScreen() {
       <RecordPage
         query={query}
         about="this transfer"
+        record={{ kind: 'stock-transfer', id }}
         head={({ transferNumber, status, fromShop, toShop }) => ({ title: transferNumber, statuses: [documentStatus('stock-transfer', status)], who: fromShop && toShop ? `${fromShop.shopName} → ${toShop.shopName}` : null })}
         actions={isOfBoth ? can : withoutAction(can, 'post')}
         onAction={({ id: action, step: rules }, now) => {

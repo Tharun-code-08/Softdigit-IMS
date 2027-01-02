@@ -79,15 +79,17 @@ describe('the pages of a list', () => {
     // These stand beside their rows, inside the envelope.
     expect(differences(list('a.list', '/a', row, 'more'), { success: true, data: { data: rows, page: 1, total: 60, hasMore: true }, meta: { ts: 'x' } })).toEqual([]);
     expect(differences(list('a.list', '/a', row, 'whole'), { data: rows })).toEqual([]);
+    expect(differences(list('a.list', '/a', row, 'counted'), { success: true, data: { items: rows, page: 1, limit: 500, total: 2 } })).toEqual([]);
   });
 
   it('are missed when what says so has another name', () => {
     expect(differences(list('a.list', '/a', row), { data: rows, meta: { hasMore: true, cursor: 'b' } })).toEqual([{ field: 'paging.nextCursor', expected: 'text', got: 'missing' }]);
     expect(differences(list('a.list', '/a', row), { data: { rows } })).toEqual([{ field: 'rows', expected: 'list', got: 'object' }]);
+    expect(differences(list('a.list', '/a', row, 'counted'), { data: { items: rows, page: 1, size: 500, total: 2 } })).toEqual([{ field: 'paging.limit', expected: 'number', got: 'missing' }]);
   });
 
   it('are found in every envelope', () => {
-    expect([listIn({ data: rows }).rows, listIn({ data: { data: rows } }).rows, listIn(rows).rows, answerIn({ data: { id: 'a' } }), answerIn({ id: 'a' })]).toEqual([rows, rows, rows, { id: 'a' }, { id: 'a' }]);
+    expect([listIn({ data: rows }).rows, listIn({ data: { data: rows } }).rows, listIn({ data: { items: rows } }).rows, listIn(rows).rows, answerIn({ data: { id: 'a' } }), answerIn({ id: 'a' })]).toEqual([rows, rows, rows, rows, { id: 'a' }, { id: 'a' }]);
   });
 });
 

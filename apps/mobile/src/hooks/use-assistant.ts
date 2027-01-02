@@ -38,6 +38,8 @@ import {
 } from '@/lib/assistant-turn';
 import { assistantGeneration, useAssistantStore } from '@/store/assistantStore';
 import { useAuthStore } from '@/store/authStore';
+import { COPY_PARTS } from '@/lib/work-copy';
+import { workCopy } from '@/lib/work-copy-store';
 
 /**
  * Ask AI on the phone uses the same saved chats as the website. Chat text stays in memory: none of these query keys is
@@ -62,14 +64,23 @@ const fetchChats = async () => unwrapData<ChatPage>((await api.get('/assistant/c
 export const fetchOlderMessages = async (chatId: string, before: string) =>
   unwrapData<ChatDetail>((await api.get(`/assistant/chats/${chatId}`, { params: { before } })).data);
 
-/** Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes, while a page that shows it is in front. */
-export function useAssistantStatus() {
+/** An answer about whether Ask AI is there counts this long. */
+const STATUS_MS = 5 * 60_000;
+
+/**
+ * Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes, while a page that shows it is in front.
+ * `passive`: without that timer, for the button that stands on every page. An old answer is then asked for anew when the app or another page comes
+ * to the front (lib/query-lifecycle).
+ */
+export function useAssistantStatus({ passive = false, enabled = true }: { passive?: boolean; enabled?: boolean } = {}) {
   const companyId = useCompanyId();
+  const key = assistantKeys.status(companyId);
   return useQuery({
-    queryKey: assistantKeys.status(companyId),
-    subscribed: useInFront(),
-    staleTime: 5 * 60_000,
-    refetchInterval: 5 * 60_000,
+    queryKey: key,
+    enabled,
+    subscribed: useInFront(key),
+    staleTime: STATUS_MS,
+    refetchInterval: passive ? false : STATUS_MS,
     retry: false,
     queryFn: async () => unwrapData<{ available: boolean; switchedOff?: boolean; readsDocuments?: boolean }>((await api.get('/assistant/status')).data),
   });
@@ -168,12 +179,13 @@ export function useAssistantChat(chatId: string | null, enabled: boolean) {
 }
 
 /** The pages of one paper. The same key read again is the same reading, so nothing is read or charged twice. */
-async function postPhotos({ clientKey, chatId, photos, note }: { clientKey: string; chatId: string | null; photos: LocalPhoto[]; note?: string }): Promise<ChatTurnReply> {
+async function postPhotos({ clientKey, chatId, photos, note, page }: { clientKey: string; chatId: string | null; photos: LocalPhoto[]; note?: string; page?: string }): Promise<ChatTurnReply> {
   const form = new FormData();
   photos.forEach((photo, i) => form.append('files', { uri: photo.uri, name: pageName(photo, i, photos.length), type: photo.type } as unknown as Blob));
   form.append('clientKey', clientKey);
   if (note) form.append('message', note);
   if (chatId) form.append('chatId', chatId);
+  if (page) form.append('page', page);
   const res = await api.post('/assistant/photos', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: PHOTO_TIMEOUT_MS });
   return unwrapData<ChatTurnReply>(res.data);
 }
@@ -189,7 +201,7 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
   const end = await runTurn(
     {
       post: async ({ text, clientKey, chatId, page, photos, note }) => {
-        if (photos) return postPhotos({ clientKey, chatId, photos, note });
+        if (photos) return postPhotos({ clientKey, chatId, photos, note, page });
         const body = { message: text, clientKey, ...(chatId ? { chatId } : {}), ...(page ? { page } : {}) };
         return unwrapData<ChatTurnReply>((await api.post('/assistant/chats/messages', body, { timeout: SEND_TIMEOUT_MS })).data);
       },
@@ -233,7 +245,8 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
   if (turn.photos) void qc.invalidateQueries({ queryKey: key });
 
   const store = useAssistantStore.getState();
-  if (turnId) store.rememberKey(turnId, turn.clientKey);
+  store.answered();
+  if (turnId) store.rememberKey(turnId, turn.clientKey, turn.page);
   if (turnId && turn.photos) store.rememberPhotos(turnId, turn.photos);
   // A new chat becomes the open one, unless the person has opened another meanwhile.
   if (store.activeId === turn.chatId) store.openChat(chatId);
@@ -243,6 +256,7 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
 
 export type Question = {
   text: string;
+  /** The page it is asked on (`questionPage` in lib/ask-ai). */
   page?: string;
   /** Try again on a saved turn: the same key, so it is not charged twice. */
   retry?: { turnId: string; clientKey: string };
@@ -282,13 +296,13 @@ export function useSendQuestion() {
     },
     [qc, newTurn],
   );
-  /** Sends the pages of a paper to be read. False when it could not start. */
+  /** Sends the pages of a paper to be read. False when it could not start. `page`: only where the server takes it (`ask-about-records`). */
   const sendPhotos = useCallback(
-    ({ photos, note, retry }: { photos: LocalPhoto[]; note: string; retry?: Question['retry'] }) => {
+    ({ photos, note, page, retry }: { photos: LocalPhoto[]; note: string } & Pick<Question, 'page' | 'retry'>) => {
       const typed = note.trim();
       const turn = newTurn(photoTurnText(typed, photos), retry);
       if (!turn) return false;
-      void follow(qc, { ...turn, photos, ...(typed ? { note: typed } : {}) });
+      void follow(qc, { ...turn, photos, ...(typed ? { note: typed } : {}), ...(page ? { page } : {}) });
       return true;
     },
     [qc, newTurn],
@@ -343,6 +357,12 @@ export function useReadingPhoto(reading: number, index: number) {
   });
 }
 
+/** A draft can make or change anything: every screen but the chat is read again, and so is what the phone keeps for work with no signal. */
+function readAllAgain(qc: QueryClient): void {
+  void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
+  for (const part of COPY_PARTS) void workCopy.markOld(part);
+}
+
 export type DecisionInput = { chatId: string; draftId: string; how: 'approve' | 'cancel' | 'retry' };
 export type DecisionResult = { kind: 'replied'; decision: AssistantDecision } | { kind: 'lost'; lost: LostDecision };
 
@@ -384,15 +404,20 @@ export function useDecideDraft() {
         return { kind: 'lost', lost };
       }
     },
-    onMutate: ({ draftId }) => useAssistantStore.getState().setNote(draftId, null),
-    onSuccess: (result, { chatId, draftId, how }) => {
+    onMutate: ({ draftId }) => {
+      useAssistantStore.getState().setNote(draftId, null);
+      return { generation: assistantGeneration() };
+    },
+    onSuccess: (result, { chatId, draftId, how }, { generation }) => {
+      // An answer that comes after a change of company says nothing about what is kept for the new one.
+      const isStill = generation === assistantGeneration();
       const store = useAssistantStore.getState();
       if (result.kind === 'lost') {
         const note =
           how === 'retry' ? (result.lost === 'decided' ? null : CARD_WORDS.retryNotKnown) : result.lost === 'waiting' ? CARD_WORDS.notConfirmed : result.lost === 'decided' ? null : CARD_WORDS.notKnown;
         store.setNote(draftId, note);
         // It may have gone through: the screens that list what a draft makes are fetched afresh.
-        void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
+        if (isStill) readAllAgain(qc);
         return;
       }
       const { decision } = result;
@@ -417,7 +442,7 @@ export function useDecideDraft() {
       });
       if ((over && !decision.message) || untold) store.setFinished(chatId, { reply: decision.reply, record: decision.record ?? null });
       // What the draft made is fetched afresh by the screens that list it.
-      if (decision.status === 'COMPLETED') void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
+      if (decision.status === 'COMPLETED' && isStill) readAllAgain(qc);
     },
     // The server's state decides what stays on screen, here and in every other chat's "Draft waiting".
     onSettled: () => {

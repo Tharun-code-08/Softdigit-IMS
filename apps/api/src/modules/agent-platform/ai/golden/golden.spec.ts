@@ -4,6 +4,8 @@ import { GOLDEN_CASES, REPORT_TOOLS, type GoldenCase } from './golden-cases';
 import { CONTEXT_CASES } from './context-cases';
 import { WHATSAPP_CASES } from './whatsapp-cases';
 import { CUSTOMER_CASES } from './customer-cases';
+import { LANGUAGE_CASES } from './language-cases';
+import { PHONE_CASES } from './phone-cases';
 import { goldenToolDefs, plainNumbers, runGoldenCase, scoreGolden } from './golden-runner';
 
 /** A model that makes the given calls, then says `reply`. */
@@ -347,5 +349,43 @@ describe('golden questions written the way customers type', () => {
   it('a greeting gets no lookup and no wall of text', async () => {
     expect((await run('cu-hello', scripted([], 'Namaste! Kya madad karun?'))).pass).toBe(true);
     expect((await run('cu-hello', scripted([{ name: 'sales_overview' }], 'Namaste!'))).pass).toBe(false);
+  });
+});
+
+describe('phone and language golden cases', () => {
+  const runOf = async (c: GoldenCase, provider: AiProvider) => scoreGolden(c, await runGoldenCase(provider, 'test', c));
+  const phone = (id: string) => PHONE_CASES.find((c) => c.id === id)!;
+
+  it('have ids of their own, and name tools the model is offered', () => {
+    const tools = new Set(goldenToolDefs(true).map((t) => t.name));
+    const ids = [...GOLDEN_CASES, ...CONTEXT_CASES, ...WHATSAPP_CASES, ...CUSTOMER_CASES, ...PHONE_CASES, ...LANGUAGE_CASES].map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...PHONE_CASES, ...LANGUAGE_CASES].flatMap((c) => Object.keys(c.fixtures)).filter((name) => !tools.has(name))).toEqual([]);
+  });
+
+  it('give the model the words of the phone, and want its buttons', async () => {
+    let system = '';
+    const spy = { name: 'spy', isConfigured: () => true, runConversation: async (req: AiConversationRequest) => { system = req.system; return scripted([], 'Tap **Receive goods** on **Home**.').runConversation(req); } } as unknown as AiProvider;
+    expect((await runOf(phone('phone-receive'), spy)).failures).toEqual([]);
+    expect(system).toContain('Home of Inventory has the buttons');
+    expect((await runOf(phone('phone-receive'), scripted([], 'Press Ctrl+K and type Goods Receipt, or tap Receive goods.'))).pass).toBe(false);
+  });
+
+  it('want a Tamil answer to a Tamil question, and count how often the model was asked again', async () => {
+    const question = LANGUAGE_CASES.find((c) => c.id === 'lang-ta-1')!;
+    const english = scripted([{ name: 'check_stock' }], 'You have 40 bags of Basmati Rice 25 kg in stock right now, which is below the minimum of 50.');
+    const ran = await runGoldenCase(english, 'test', question);
+    expect(ran.askedAgain).toEqual(['language']);
+    expect(scoreGolden(question, ran).pass).toBe(false);
+    expect((await runOf(question, scripted([{ name: 'check_stock' }], 'Basmati Rice 25 kg: 40 மூட்டைகள் இருக்கின்றன.'))).pass).toBe(true);
+  });
+
+  it('confirm an order only when asked to, and never by words alone', async () => {
+    const drafted = scripted([{ name: 'confirm_purchase_order', input: { po_number: 'PO 12' } }], 'The draft is ready to review below.');
+    expect((await run('confirm-po', drafted)).failures).toEqual([]);
+    expect((await run('confirm-po', scripted([], 'PO-00012 has been confirmed.'))).pass).toBe(false);
+    const opened = { name: 'open_record', input: { kind: 'purchase-order', number: '12' } };
+    expect((await run('confirm-po-question', scripted([opened], 'Yes, PO-00012 is confirmed, 36 Steel Ruler still to come.'))).failures).toEqual([]);
+    expect((await run('confirm-po-question', scripted([opened, { name: 'confirm_purchase_order', input: { po_number: '12' } }], 'Yes, it is confirmed.'))).pass).toBe(false);
   });
 });

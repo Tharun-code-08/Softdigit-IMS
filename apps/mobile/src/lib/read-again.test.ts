@@ -99,7 +99,7 @@ describe('what is read again after a change', () => {
 describe('what a page reads', () => {
   it('rests while another page lies over it', () => {
     /** So many without their key: the search, which is called off behind, and what asks again every few seconds or minutes. Any other one could miss a save on the page that lies over it. */
-    const withoutKey = { 'use-assistant': 3, 'use-finance-overview': 0, 'use-finance-reports': 0, 'use-global-search': 1, 'use-party-money': 0, 'use-pos': 0, 'use-reports': 0, 'use-store-closing': 0 };
+    const withoutKey = { 'use-assistant': 2, 'use-finance-overview': 0, 'use-finance-reports': 0, 'use-global-search': 1, 'use-party-money': 0, 'use-pos': 0, 'use-reports': 0, 'use-store-closing': 0 };
     for (const [file, most] of Object.entries(withoutKey)) {
       const source = read(`src/hooks/${file}.ts`);
       const count = (pattern: RegExp) => [...source.matchAll(pattern)].length;

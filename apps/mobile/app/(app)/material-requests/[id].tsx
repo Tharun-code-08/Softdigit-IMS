@@ -75,6 +75,7 @@ export default function MaterialRequestScreen() {
       <RecordPage
         query={query}
         about="this material request"
+        record={{ kind: 'material-request', id }}
         head={({ requestNumber, status, shop }) => ({ title: requestNumber, statuses: [documentStatus('material-request', status)], who: shop?.shopName })}
         actions={can}
         onAction={onAction}

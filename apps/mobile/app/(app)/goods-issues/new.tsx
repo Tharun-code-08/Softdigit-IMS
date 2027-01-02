@@ -26,7 +26,7 @@ import { useQueueForm } from '@/hooks/use-queue-form';
 import { useSalesOrder, useSalesOrders } from '@/hooks/use-sales-orders';
 import { useSerialsOn } from '@/hooks/use-serials';
 import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
-import { useStorageLocations } from '@/hooks/use-storage-locations';
+import { useAreasOfShop } from '@/hooks/use-storage-locations';
 import { useUndo } from '@/hooks/use-undo';
 import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { companyProblems } from '@/lib/company-fields';
@@ -99,7 +99,7 @@ export default function NewGoodsIssueScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isFresh, issueType, usual, fill]);
 
-  const places = useStorageLocations(shopId || undefined).data ?? [];
+  const { areas: places } = useAreasOfShop(shopId);
   const isForOrder = issueType === 'Sales Order';
   const ordersQuery = useSalesOrders({ shopId: shopId || undefined, status: 'CONFIRMED' }, seesSales);
   const orders = (ordersQuery.data ?? []).filter((one) => !shopId || one.shopId === shopId);
@@ -172,12 +172,16 @@ export default function NewGoodsIssueScreen() {
   const unknown = useUnknownCode({ shopId, where: 'issue', onResolved: (product) => add(product) });
   async function onScanned(code: string): Promise<boolean> {
     try {
-      const result = await scanForDocument(code, shopId || undefined);
+      const result = await scanForDocument(code, shopId || undefined, { phoneFirst: true });
       if (result.kind === 'add') {
         add(result.product, result.quantity);
         say(`✓ ${result.message}`, 'success');
       } else if (result.kind === 'refused') say(result.message, 'error');
-      else if (result.kind === 'unknown') {
+      else if (result.kind === 'not-here') {
+        // It stands in the form too, where it can be read for longer.
+        setScanProblem(result.message);
+        say(result.message, 'error');
+      } else if (result.kind === 'unknown') {
         setScanning(false);
         unknown.offer(result.barcode, result.policy);
       }
@@ -208,12 +212,12 @@ export default function NewGoodsIssueScreen() {
     if (isReadingOrder) return 'Loading the items…';
     if (lacksItems) return 'None of its items are on this issue. Choose it again to fill them in.';
     if (ordersQuery.isError && orders.length === 0) return `Could not load the sales orders. ${describeError(ordersQuery.error).message}`;
-    return ordersQuery.isSuccess && orders.length === 0 ? 'No confirmed sales orders for this plant.' : undefined;
+    return ordersQuery.isSuccess && orders.length === 0 ? 'No confirmed sales orders for this shop.' : undefined;
   }
 
   return (
     <PermissionGate permission="goods_issue:create">
-      <FormPage form={form} hidesKeyboard foot={<QueueFoot foot={form.foot} draftLabel="Save as draft" postLabel="Create and post" reason={isReadOnly ? READ_ONLY_MESSAGE : isFilling ? 'Loading the items of the sales order…' : null} warning={stockWarning(values, stock)} onSave={save} />}>
+      <FormPage form={form} hidesKeyboard foot={<QueueFoot foot={form.foot} draftLabel="Save draft" postLabel="Create and post" reason={isReadOnly ? READ_ONLY_MESSAGE : isFilling ? 'Loading the items of the sales order…' : null} warning={stockWarning(values, stock)} onSave={save} />}>
         {correction ? (
           <Card>
             {correction.reason && !correction.isGone ? <Words tone="strong">{correction.reason}</Words> : null}
@@ -221,7 +225,7 @@ export default function NewGoodsIssueScreen() {
           </Card>
         ) : null}
 
-        <FormSection title="Issue Details">
+        <FormSection title="Goods issue">
           <SelectField label="Issue type" {...form.field('issueType')} options={ISSUE_TYPES.filter((type) => seesSales || type !== 'Sales Order').map((type) => ({ value: type, label: type }))} onChange={(type) => set((now) => withIssueType(now, type as IssueType))} />
           {needsReason(issueType) ? <TextField label={issueType === 'Usage' ? 'Usage reason *' : 'Other reason *'} placeholder="Describe why this issue is being raised" {...form.field('otherReason')} /> : null}
           {isForOrder ? <SelectField label="Sales order" placeholder="Select sales order" value={salesOrder?.id ?? ''} options={orders.map(({ id, soNumber, customer }) => ({ value: id, label: soNumber, description: customer?.customerName }))} onChange={chooseOrder} hint={orderHint()} disabled={locked} /> : null}
@@ -229,13 +233,13 @@ export default function NewGoodsIssueScreen() {
           <TextField label="Notes" placeholder="Optional notes for this issue" multiline {...form.field('notes')} />
         </FormSection>
 
-        <FormSection title="Issue Location">
+        <FormSection title="From">
           {scope.shops.length > 1 || form.field('shopId').error ? (
-            <SelectField label="Plant (Issue From)" required placeholder="Select plant" {...form.field('shopId')} options={scope.shops.map(({ id, shopName }) => ({ value: id, label: shopName }))} onChange={chooseShop} />
+            <SelectField label="Shop" required placeholder="Choose the shop" {...form.field('shopId')} options={scope.shops.map(({ id, shopName }) => ({ value: id, label: shopName }))} onChange={chooseShop} />
           ) : null}
           <SelectField
-            label="Storage location"
-            placeholder={shopId ? 'Select location (optional)' : 'Select a plant first'}
+            label="Storage area"
+            placeholder={shopId ? 'Choose the storage area (optional)' : 'Choose a shop first'}
             value={values.storageLocation?.id ?? ''}
             options={[{ value: '', label: 'None' }, ...places.map(({ id, code, name }) => ({ value: id, label: `${code} — ${name}` }))]}
             onChange={(id) => {
@@ -264,7 +268,7 @@ export default function NewGoodsIssueScreen() {
                       value={issueQty}
                       onChange={(text) => changeLine(productId, { issueQty: text })}
                       error={errors.quantity}
-                      hint={isShort ? `This phone shows ${held} at this plant.` : undefined}
+                      hint={isShort ? `This phone shows ${held} in this shop.` : undefined}
                       disabled={locked}
                       accessibilityLabel={`Issue quantity of ${label}`}
                     />
@@ -278,12 +282,12 @@ export default function NewGoodsIssueScreen() {
                 </Card>
               );
             })}
-            {locked ? null : !shopId ? <Muted>Select a plant first.</Muted> : (
+            {locked ? null : !shopId ? <Muted>Choose a shop first.</Muted> : (
               <>
                 <View style={styles.scan}>
                   <Button label="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => { setScanProblem(null); setSaid(null); setScanning(true); }} />
                 </View>
-                <ProductPicker shopId={shopId} placeholder="Type to add a product…" onPick={add} />
+                <ProductPicker shopId={shopId} placeholder="Type to add a product…" withOldStock={false} onPick={add} />
               </>
             )}
           </FormSection>

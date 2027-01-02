@@ -7,16 +7,19 @@ import {
   keepsEnteredLines,
   leftOnOrder,
   linesAsKnown,
+  minusWaiting,
   orderLaidOver,
   rateOf,
   receiptBody,
   receiptFormFromPayload,
   receiptProblems,
+  receivedIn,
   restoredReceipt,
   sameReceiptLines,
   splitLine,
   typeFromLines,
   unknownProducts,
+  waitingOnPhone,
   withLineIds,
   withReceivingShop,
   type OrderToReceive,
@@ -94,7 +97,7 @@ describe('what must be fixed before saving', () => {
   });
 
   it('needs a storage place on each line, as far as the shop has none to start with', () => {
-    expect(problems({}, { hasPlace: false })).toEqual({ 'lines.0.storageLocationId': 'Choose the storage location' });
+    expect(problems({}, { hasPlace: false })).toEqual({ 'lines.0.storageLocationId': 'Choose the storage area' });
     expect(problems({ lines: [line({ storageLocationId: 'rack' })] }, { hasPlace: false })).toEqual({});
   });
 });
@@ -191,6 +194,30 @@ describe('an order laid over the form', () => {
     expect(orderLaidOver(came(3)).lines.map(({ productId, quantity }) => [productId, quantity])).toEqual([['p1', '12'], ['p2', '4']]);
     // Nothing has come of an order without rows.
     expect([...leftOnOrder({ ...order, receiptProgress: [] })]).toEqual([['p1', 15], ['p2', 4]]);
+  });
+
+  describe('while other receipts for it wait on the phone', () => {
+    const row = (id: string, quantity: number, more: object = {}) => ({ id, path: '/goods-receipts', state: 'pending', payload: { purchaseOrderId: 'po1', items: [{ productId: 'p1', quantity }, { productId: 'p2', quantity: 0.5 }] }, ...more });
+    const leftBeside = (rows: ReturnType<typeof row>[], self: string[] = []) => minusWaiting(new Map([['p1', 15], ['p2', 4]]), waitingOnPhone(rows, 'po1', self));
+
+    it('offers only what those do not hold, also of refused ones', () => {
+      const rows = [row('a', 6), row('b', 2, { state: 'conflict' })];
+      expect([...leftBeside(rows)]).toEqual([['p1', 7], ['p2', 3]]);
+      expect(orderLaidOver({ ...order, receiptProgress: [] }, leftBeside(rows)).lines.map(({ productId, quantity, remainingQty }) => [productId, quantity, remainingQty])).toEqual([['p1', '7', 7], ['p2', '3', 3]]);
+      // All of it waits.
+      expect(orderLaidOver({ ...order, receiptProgress: [] }, leftBeside([row('a', 20)])).lines.map(({ productId }) => productId)).toEqual(['p2']);
+    });
+
+    it('takes nothing off for the document on the form itself', () => {
+      const rows = [row('refused', 15, { state: 'conflict' }), row('other', 1)];
+      expect([leftBeside(rows, ['key', 'refused']).get('p1'), leftBeside(rows, ['key']).get('p1')]).toEqual([14, 0]);
+    });
+
+    it('leaves out what has been sent, issues, other orders and receipts without one', () => {
+      const others = [row('sent', 5, { state: 'done', payload: {} }), row('issue', 5, { path: '/goods-issues' }), row('other', 5, { payload: { purchaseOrderId: 'po2', items: [{ productId: 'p1', quantity: 5 }] } }), row('none', 5, { payload: { items: [{ productId: 'p1', quantity: 5 }] } })];
+      expect([...leftBeside(others)]).toEqual([['p1', 15], ['p2', 4]]);
+      expect(others.map(receivedIn)).toEqual([null, null, { orderId: 'po2', items: [{ productId: 'p1', quantity: 5 }] }, null]);
+    });
   });
 
   it('fills in a quantity with four decimals as it is: one rounded up would be refused, and one rounded down leaves the order open', () => {

@@ -5,6 +5,7 @@ import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { HandOver, type HandOverTo } from '@/components/kit/HandOver';
 import { NotUpToDate, Statuses } from '@/components/kit/Parts';
+import { RecordTop } from '@/components/kit/RecordTop';
 import { Sheet } from '@/components/kit/Sheet';
 import { StepNotes } from '@/components/kit/StepNotes';
 import { Button, Muted, Screen } from '@/components/ui';
@@ -13,6 +14,7 @@ import { usePulled } from '@/hooks/use-pulled';
 import type { StepHandle } from '@/hooks/use-step';
 import { describeError } from '@/lib/errors';
 import type { Offered, OfferedAction } from '@/lib/kit/actions';
+import type { RecordRef } from '@/lib/kit/record-kind';
 import type { Status } from '@/lib/kit/status';
 import { colors, spacing, typography } from '@/theme';
 
@@ -27,6 +29,10 @@ type Props<T extends object, Id extends string> = {
   query: Reading<T>;
   /** The record inside a sentence: "this sales order". */
   about: string;
+  /** Which record it is (lib/kit/record-kind). The bar on top then has Ask AI about it. */
+  record?: RecordRef;
+  /** A button of the page itself in the bar on top, once the record is there: a `TopButton`. */
+  top?: ReactNode;
   /** The top of the page: its number, how it stands, and below that who it is for and how much it is. */
   head: (record: T) => { title: string; statuses?: readonly Status[]; who?: string | null; amount?: string | null };
   /** From `useActions`. The main one stands at the thumb, the rest under "More actions". */
@@ -51,7 +57,7 @@ type Props<T extends object, Id extends string> = {
  * The page of a document: who and how much on top, then the cards of the page, and at the thumb the one thing that is to be
  * done next. The rules of the buttons stand in lib/kit/actions, and the words for its state in lib/kit/document-status.
  */
-export function RecordPage<T extends object, Id extends string = never>({ query, about, head, actions, onAction, step, busyAction = null, handOver, notes, instead, onPull, children }: Props<T, Id>) {
+export function RecordPage<T extends object, Id extends string = never>({ query, about, record: which, top, head, actions, onAction, step, busyAction = null, handOver, notes, instead, onPull, children }: Props<T, Id>) {
   const insets = useSafeAreaInsets();
   const isLarge = useWindowDimensions().fontScale > LARGE_TEXT;
   const [open, setOpen] = useState<'more' | 'hand-over' | null>(null);
@@ -64,6 +70,7 @@ export function RecordPage<T extends object, Id extends string = never>({ query,
     const isGone = describeError(query.error).status === 404;
     return (
       <Screen footer={null}>
+        <RecordTop />
         {query.isError ? (
           <ErrorState message={isGone ? `Could not find ${about}. It may have been deleted.` : `Could not load ${about}. ${describeError(query.error).message}`} onRetry={isGone ? undefined : () => void query.refetch()} />
         ) : <DetailSkeleton />}
@@ -110,6 +117,7 @@ export function RecordPage<T extends object, Id extends string = never>({ query,
         ) : null
       }
     >
+      <RecordTop record={which ? { ...which, title, what: about } : null}>{top}</RecordTop>
       <ScrollView
         contentContainerStyle={{ gap: spacing.md, paddingBottom: (hasFoot ? 0 : insets.bottom) + spacing.xl }}
         keyboardShouldPersistTaps="handled"

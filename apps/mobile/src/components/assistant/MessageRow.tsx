@@ -2,6 +2,7 @@ import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { DraftDone } from './DraftDone';
 import { PageThumbs } from './ReadingPhotos';
+import { RecordChips } from './RecordChips';
 import { ReplyText } from './ReplyText';
 import { canRate, phoneText, plainText, replyLabel, type ChatMessage } from '@/lib/assistant';
 import { PHOTO_WORDS } from '@/lib/assistant-words';
@@ -82,6 +83,7 @@ export function MessageRow({ message, onRate, onReport, onOpenPhotos, readOnly }
     <View style={styles.answer}>
       {label ? <Text style={styles.label}>{label}</Text> : null}
       <ReplyText text={text} />
+      {message.records?.length ? <RecordChips records={message.records} /> : null}
       {thumbs}
       {message.delivery === 'failed' ? <Text style={styles.failed}>{PHOTO_WORDS.notDelivered}</Text> : null}
       <View style={styles.actions}>

@@ -22,7 +22,7 @@ const MOST_ASKED = 5;
 const SHOP = { select: { shopName: true } } as const;
 
 /** "Supplier bill no. 12": the kind is known already, and is no part of the number. */
-const numberIn = (said: string) => said.replace(/^[\p{L}\s]*\b(?:order|invoice|bill|receipt|issue|transfer|count|quotation|quote|note)\b[\s#:.]*(?:(?:no|number)\b[\s#:.]*)?/iu, '') || said;
+export const numberIn = (said: string) => said.replace(/^[\p{L}\s]*\b(?:order|invoice|bill|receipt|issue|transfer|count|quotation|quote|note)\b[\s#:.]*(?:(?:no|number)\b[\s#:.]*)?/iu, '') || said;
 
 /** The record a person names by its number or name, in the shops of `user`, who is the reader of that kind's page. */
 @Injectable()

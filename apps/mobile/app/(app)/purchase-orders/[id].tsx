@@ -70,6 +70,7 @@ export default function PurchaseOrderScreen() {
       <RecordPage
         query={query}
         about="this purchase order"
+        record={{ kind: 'purchase-order', id }}
         head={(po) => ({
           title: po.poNumber,
           statuses: [documentStatus('purchase-order', po.lifecycleStatus)],

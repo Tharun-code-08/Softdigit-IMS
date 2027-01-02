@@ -1,4 +1,4 @@
-/** A product, in a list, by itself and out of a scan (lib/product-record, hooks/use-barcodes). */
+/** A product, in a list, by itself and out of a scan (lib/product-record, hooks/use-barcodes), and what the phone keeps beside the products for work without a signal (lib/work-copy). */
 import { amount, amounts, list, moment, one, ownFields, text, z, type Answer } from './shape';
 
 const row = z.object({
@@ -67,5 +67,9 @@ export const barcodeLookup = one(
     policy: z.optional(text),
   }),
 );
+
+/** Every code of the company. `unit`: the pack that it stands on, as a scan says it. */
+export const barcodeList = list('barcode.list', '/barcodes', z.object({ barcode: text, productId: text, unit: z.nullable(z.object({ code: text, factor: z.number() })) }), 'counted');
+export const storageLocationList = list('storageLocation.list', '/storage-locations', z.object({ id: text, shopId: text, code: text, name: text, isActive: z.boolean() }), 'whole');
 
 export type ProductAnswer = Answer<typeof productOne>;

@@ -38,14 +38,16 @@ const PAGES = {
   cursor: z.object({ hasMore: z.boolean(), nextCursor: z.nullable(z.string()) }),
   numbers: z.object({ page: z.number(), totalPages: z.number(), total: z.number() }),
   more: z.object({ page: z.number(), hasMore: z.boolean(), total: z.number() }),
+  counted: z.object({ page: z.number(), limit: z.number(), total: z.number() }),
 } as const;
 
 /** The answer out of the envelope that the server puts around each one, as lib/envelope reads it. */
 export const answerIn = (body: unknown): unknown => (isObject(body) && body.data !== undefined ? body.data : body);
-/** The rows of a list, and what says how to read on: most routes put that into `meta`, and some beside their rows. */
+/** The rows of a list, and what says how to read on: most routes put that into `meta`, and some beside their rows, which then can stand under `items`. */
 export function listIn(body: unknown): { rows: unknown; paging: unknown } {
   const found = answerIn(body);
-  return isObject(found) && Array.isArray(found.data) ? { rows: found.data, paging: found } : { rows: found, paging: isObject(body) ? body.meta : undefined };
+  if (isObject(found)) for (const rows of [found.data, found.items]) if (Array.isArray(rows)) return { rows, paging: found };
+  return { rows: found, paging: isObject(body) ? body.meta : undefined };
 }
 
 /** `onlyFirst`: of a list only its first row is looked at. */

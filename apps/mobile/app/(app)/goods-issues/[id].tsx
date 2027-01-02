@@ -35,6 +35,7 @@ export default function GoodsIssueScreen() {
       <RecordPage
         query={query}
         about="this goods issue"
+        record={{ kind: 'goods-issue', id }}
         head={({ giNumber, status, issueReason }) => ({ title: giNumber, statuses: [documentStatus('goods-issue', status)], who: issueReason })}
         actions={actions}
         onAction={({ id: action, step: rules }, issue) => {

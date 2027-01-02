@@ -97,6 +97,8 @@ A change is sent without a key, as sending it twice changes nothing more:
 | For | Use |
 |---|---|
 | The page | `RecordPage`: number, state, who and how much on top, the cards of the page as its child, and at the thumb one main action. The rest stands under "More actions", and "Send or print" beside it. What is on the page stays when a new reading fails |
+| Which record it is | `record={{ kind, id }}`, one line in every page. `RECORD_KINDS` (`lib/kit/record-kind`) says what each kind has besides: whether Ask AI can open it, and where its comments stand. A page that is no `RecordPage`, such as a count, draws `RecordTop` itself |
+| A button of its own in the bar on top | `top`, with a `TopButton`. Never a `Stack.Screen` with a `headerRight` beside it: one of the two would be gone |
 | What can be done | `useActions(SALES_ORDER_ACTIONS, order)` (`hooks/use-actions`). The rules stand in `lib/kit/actions`, one file for each kind: when, by whom, what is asked, and how one sees that it is done. The first that applies is the main one, but never one with `tone: 'danger'` or `isAside` |
 | How it stands | `documentStatus(kind, code)` (`lib/kit/document-status`): one line for each kind, in the words of the website. `statusChips` has the same words for the chips of a list |
 | A step: confirm, post, cancel | `useStep` (`hooks/use-step`), one for the whole page. `step.take(record, { id, rules, send })` with the `step` of the action as its rules |
@@ -127,6 +129,15 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 - Something that makes another record, such as the bill of an order, is a save and no step: `useSaveOnce` with a name of its own, and `UnknownSavePanel` in `notes`
   (`useMakeInvoice` in `hooks/use-invoice-from`).
 - A page gets its PDF once and uses the file again until the record is another one (`version`, its `updatedAt`).
+
+## Ask AI on a page
+
+| For | Use |
+|---|---|
+| Where its button stands | `PLACES` in `lib/ask-ai`, one line for each section: `round` over the tabs and the lists, `top` on the page of a record, `none` for forms, the till, HR and the CRM. A new page without a line fails `ask-ai.test.ts` |
+| Room for the round button | `ListPage` and `HeadedList` leave it. A page that scrolls in another way adds `useAskAiRoom()` (`hooks/use-ask-ai`) to its `paddingBottom`. Nothing else stands at the bottom of such a page |
+| Opening the chat | `openAskAi({ about })` with the record, or `{ from }` with the page (`lib/open-ask-ai`). Never `router.push('/assistant')`: there is one page for the chat, and with a record over it that is gone back to. What a notification leads to goes through `openNoticed` |
+| The page of a record that somebody may open, or null | `useRecordRoute` (`hooks/use-record-route`) |
 
 ## A window, and a part of a page
 
@@ -214,10 +225,22 @@ Work that is done without a signal stands on the phone until the server has it. 
 
 One entry of the phone's store must stay below 2 MB, or Android cannot read it back. So a finished row keeps only what the list shows of it, and a list that grows has a limit in bytes (`textBytes`, `lib/text-mark`).
 
+## What the phone has without a signal
+
+Beside the last lists, the phone keeps a short copy of the products, their codes, the storage areas, the open purchase orders and the suppliers: the work copy. It belongs to one person in one company, and goes at every
+sign-out, change of company and change of their rights. `lib/work-copy` has its shapes and rules, `lib/work-copy-store` keeps it, and `lib/work-copy-read` asks for what is old.
+
+| For | Use |
+|---|---|
+| A page that goes on without an answer | `useWorkCopy` and `useNoAnswer` (`hooks/use-work-copy`). What comes from the copy stands beside the answer of a query, and never in it, or it would pass for new. Say how old it is: `asOf(readAt)` |
+| A scan onto a receipt, an issue or a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
+| Something in it was changed on this phone | `workCopy.change(part, …)` where the new row is known, else `workCopy.markOld(part)`, also after a lost answer. Orders are then read anew at once, the others the next time that the app comes to the front |
+| Products | Nothing: `savedProducts` (`lib/saved-products`) has those of the copy too |
+
 ## Customers and suppliers
 
 `CustomerPicker` and `SupplierPicker` with `adds={{ shopId }}` also offer the last five that were picked, and "Add new" in a window (`components/QuickParty`). Without it they are only the
-search, as at the till.
+search, as at the till. `offline` of `SupplierPicker` searches the suppliers of the phone when no answer comes.
 
 ## Moving a page onto the kit
 
@@ -244,4 +267,5 @@ search, as at the till.
 | `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key |
 | `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
 | `approvals` | `approval` | Deciding from the list and on the page is one hook (`hooks/use-decisions`). `decidedBy` compares who decided, and the reason. An entry of the books is not approved before every line of it is shown |
+| `people` | `person`, `invitation` | What may be done with somebody is worked out in `lib/people` from the role of whoever looks, the rights of each role and `mayChangeLogins` of the settings. The other shops are replaced as a whole. Switching off and cancelling go on working once the plan has ended |
 | `reports`, `finance-reports`, `settings`, `alerts`, `notifications`, `sync-status`, the chats | none | Lists, questions and figures. The password page and the number page keep nothing that is typed: no `useCreateForm` there, as it writes an unfinished save to the phone. A pull on "Not sent yet" (`sync-status`) sends what waits |

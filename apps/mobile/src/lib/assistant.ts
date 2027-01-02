@@ -19,6 +19,9 @@ export type ChatOutcome = 'pending' | 'complete' | 'blocked' | 'failed' | 'stopp
 export type ReportReason = 'harmful' | 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other';
 export type ReplyFeedback = { value: 'up' | 'down'; reason: ReportReason | null };
 
+/** A record that an answer names. `number`: its number, or the name of a customer, a supplier or a product. */
+export type AnswerRecord = { kind: string; id: string; number: string };
+
 export type ChatMessage = {
   id: string;
   role: 'user' | 'assistant';
@@ -38,6 +41,8 @@ export type ChatMessage = {
   attachment?: 'image' | 'document';
   /** On a decision: the record the approved draft made. */
   record?: TaskRecord | null;
+  /** The records an answer names. Not from an older server. */
+  records?: AnswerRecord[];
   delivery?: 'failed';
   fromWeb?: boolean;
 };
@@ -186,6 +191,8 @@ export function websitePage(from: string | string[] | undefined): string | undef
   const raw = Array.isArray(from) ? from[0] : from;
   if (!raw) return undefined;
   const path = raw.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+  // Both lists of bills are one page of the phone, and the side stands in its address.
+  if (path === '/accounting/bills') return /[?&]side=supplier(&|$)/.test(raw) ? '/supplier-bills' : '/invoices';
   if (path.length > 200 || !/^\/[A-Za-z0-9/_-]*$/.test(path)) return undefined;
   // The phone calls stock counts "stock-count"; the website calls them "stocktakes" and has no review page of its own.
   return path.replace(/^\/stock-count(?=\/|$)/, '/stocktakes').replace(/^(\/stocktakes\/[^/]+)\/review$/, '$1');

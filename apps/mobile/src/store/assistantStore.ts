@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { AskedAbout } from '@/lib/ask-ai';
 import type { TaskRecord } from '@/lib/assistant-draft';
 import type { HeldField } from '@/lib/assistant-fields';
 import type { Outgoing } from '@/lib/assistant-turn';
@@ -19,6 +20,8 @@ type AssistantState = {
   outgoing: Outgoing | null;
   /** The key each turn sent from this phone went with, for Try again. */
   keys: Record<string, string>;
+  /** The page each turn sent from this phone was asked on, for Try again: another one can be open by then. */
+  pages: Record<string, string>;
   /** The pages each photo turn sent from this phone went with, for Try again. */
   photos: Record<string, LocalPhoto[]>;
   /** Answers to the company's required fields, by draft. Nothing is kept on the server until all are there. */
@@ -27,6 +30,19 @@ type AssistantState = {
   notes: Record<string, string>;
   /** What became of a draft decided in a chat that gets no line for it (a WhatsApp chat), by chat. */
   finished: Record<string, { reply: string; record: TaskRecord | null }>;
+  /** The record that the next questions are about, which the chat was opened from. Kept here and not in the address, which can end up in a report of a crash. */
+  about: AskedAbout | null;
+  /** The page the chat was opened from, when it is no record. */
+  from: string | null;
+  /** Where the page of the chat is: in front, below another page, or not there. */
+  chatPage: 'front' | 'below' | 'closed';
+  /** An answer came while the chat was not in front. */
+  hasNews: boolean;
+  askFrom: (about: AskedAbout | null, from: string | null) => void;
+  /** `closed` forgets what was asked about: the chat can be opened from another page next. */
+  setChatPage: (now: 'front' | 'below' | 'closed') => void;
+  /** An answer has come. */
+  answered: () => void;
   setFinished: (chatId: string, done: { reply: string; record: TaskRecord | null }) => void;
   rememberPhotos: (turnId: string, photos: LocalPhoto[]) => void;
   setFields: (draftId: string, update: (held: HeldField[]) => HeldField[]) => void;
@@ -36,7 +52,7 @@ type AssistantState = {
   setOutgoing: (outgoing: Outgoing | null) => void;
   /** Changes the question on its way, if it is still the one with this key. */
   patchOutgoing: (clientKey: string, change: Partial<Outgoing>) => void;
-  rememberKey: (turnId: string, clientKey: string) => void;
+  rememberKey: (turnId: string, clientKey: string, page?: string) => void;
   /** Forgets everything: sign-out and workspace switch. */
   clear: () => void;
 };
@@ -51,10 +67,24 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   draftText: '',
   outgoing: null,
   keys: {},
+  pages: {},
   photos: {},
   fields: {},
   notes: {},
   finished: {},
+  about: null,
+  from: null,
+  chatPage: 'closed',
+  hasNews: false,
+  askFrom: (about, from) => set({ about, from }),
+  setChatPage: (chatPage) =>
+    set((s) => {
+      if (chatPage === 'front') return { chatPage, hasNews: false };
+      if (chatPage === 'closed') return { chatPage, about: null, from: null };
+      // It can be gone by the time it hears that another page is in front.
+      return s.chatPage === 'front' ? { chatPage } : {};
+    }),
+  answered: () => set((s) => ({ hasNews: s.chatPage !== 'front' })),
   setFinished: (chatId, done) => set((s) => ({ finished: { ...s.finished, [chatId]: done } })),
   rememberPhotos: (turnId, photos) => set((s) => ({ photos: { ...s.photos, [turnId]: photos } })),
   setFields: (draftId, update) => set((s) => ({ fields: { ...s.fields, [draftId]: update(s.fields[draftId] ?? []) } })),
@@ -67,11 +97,12 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   openChat: (activeId) => set({ activeId, resumed: true }),
   setOutgoing: (outgoing) => set({ outgoing }),
   patchOutgoing: (clientKey, change) => set((s) => (s.outgoing?.clientKey === clientKey ? { outgoing: { ...s.outgoing, ...change } } : {})),
-  rememberKey: (turnId, clientKey) => set((s) => ({ keys: { ...s.keys, [turnId]: clientKey } })),
+  rememberKey: (turnId, clientKey, page) =>
+    set((s) => ({ keys: { ...s.keys, [turnId]: clientKey }, pages: page ? { ...s.pages, [turnId]: page } : s.pages })),
   clear: () => {
     generation += 1;
-    // Another workspace or person starts with an empty chat.
-    set({ activeId: null, resumed: true, draftText: '', outgoing: null, keys: {}, photos: {}, fields: {}, notes: {}, finished: {} });
+    // Another workspace or person starts with an empty chat, and every page of the one before goes.
+    set({ activeId: null, resumed: true, draftText: '', outgoing: null, keys: {}, pages: {}, photos: {}, fields: {}, notes: {}, finished: {}, about: null, from: null, chatPage: 'closed', hasNews: false });
   },
 }));
 

@@ -99,6 +99,7 @@ export default function InvoiceScreen() {
       <RecordPage
         query={query}
         about="this invoice"
+        record={{ kind: 'invoice', id }}
         head={(one) => ({ title: one.invoiceNumber, statuses: invoiceStatuses(one), who: buyerOf(one), amount: formatMoney(one.totalValue, one.currency) })}
         actions={can}
         onAction={onAction}

@@ -42,6 +42,18 @@ export const CHAT_WORDS = {
   waitingElsewhere: 'It is not in one of your saved chats.',
 };
 
+/** Ask AI on the other pages, and what the chat says about the page it was opened from. `what`: "this sales order". */
+export const ASK_WORDS = {
+  label: 'Ask AI',
+  about: (what: string) => `Ask AI about ${what}`,
+  hasNews: 'a new answer has come',
+  on: (name: string) => `On: ${name}`,
+  off: (name: string) => `Stop asking about ${name}`,
+  placeholder: (what: string) => `Ask about ${what}…`,
+  open: (name: string) => `Open ${name}`,
+  close: 'Close the chat',
+};
+
 export const CHAT_LIST_WORDS = {
   title: 'Your chats',
   search: 'Search your chats',

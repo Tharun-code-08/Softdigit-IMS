@@ -57,6 +57,25 @@ const LIST_SCREENS: Record<string, string> = {
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
 
+/** The list of what is low. */
+const LOW_STOCK_PAGE = '/products?show=low_stock';
+const CHAT_PAGE = '/assistant?chat=';
+
+/**
+ * Two links say in their query what they are about: a chat with Ask AI (`/?assistant=<id>`), and what is low in a shop
+ * (`/reports?tab=low-stock&shopId=<id>`), which is a tab of the reports on the website.
+ */
+function askedRouteFor(deepLink: string): string | null {
+  const [path, query = ''] = deepLink.trim().split('#')[0].split('?');
+  const asked = (name: string) => query.split('&').find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
+  const chatId = asked('assistant');
+  if (path === '/' && ID.test(chatId)) return `${CHAT_PAGE}${chatId}`;
+  return path === '/reports' && asked('tab') === 'low-stock' ? LOW_STOCK_PAGE : null;
+}
+
+/** The chat that a route of this file opens, or null. It opens in the one page that the chat has: `openNoticed` (lib/open-ask-ai). */
+export const linkedChat = (route: string): string | null => (route.startsWith(CHAT_PAGE) ? route.slice(CHAT_PAGE.length) : null);
+
 /**
  * The phone screen for a notification's server path (`/goods-receipts/<id>`, `/approvals/<id>`,
  * `/invoices`, …). Null when the phone has no such screen: the inbox then stays where it is.
@@ -67,6 +86,8 @@ export function phoneRouteFor(deepLink: string | null | undefined): string | nul
   if (!deepLink || typeof deepLink !== 'string') return null;
   if (isHrLink(deepLink)) return hrRouteFor(deepLink);
   if (isCrmLink(deepLink)) return crmRouteFor(deepLink);
+  const asked = askedRouteFor(deepLink);
+  if (asked) return asked;
   const path = deepLink.split(/[?#]/)[0].trim();
   if (!path.startsWith('/')) return null;
   const parts = path.split('/').filter(Boolean);
@@ -107,11 +128,12 @@ export function recordRoute(referenceType: unknown, referenceId: unknown): strin
 /**
  * Where a notification leads, in the inbox and from a tapped push: the record its link names, else
  * the record it is about, else the list its link names. The link comes first because an escalated
- * approval names the document's kind beside the approval's id, while its link names the approval.
+ * approval names the document's kind beside the approval's id, while its link names the approval. A link whose query says what it
+ * is about comes first too: several products that are low are told in one notice, which names the first of them.
  */
 export function notificationRoute(notice: { deepLink?: unknown; referenceType?: unknown; referenceId?: unknown } | null | undefined): string | null {
   const link = typeof notice?.deepLink === 'string' ? phoneRouteFor(notice.deepLink) : null;
-  if (link && link.split('/').filter(Boolean).length > 1) return link;
+  if (link && (link.includes('?') || link.split('/').filter(Boolean).length > 1)) return link;
   return recordRoute(notice?.referenceType, notice?.referenceId) ?? link;
 }
 

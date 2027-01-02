@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, plainWords, quantityOneNeverSaid, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, withoutFailures, wrongScript } from './reply-guard';
+import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, missedScript, plainWords, quantityOneNeverSaid, statedFigures, statesFiguresWithoutLookup, ungroundedFigures, ungroundedNumbers, withoutFailures, wrongScript } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -9,6 +9,12 @@ describe('reply guard', () => {
     '✅ Added 57 new products.',
     'I have added all the items to your catalogue.',
     "I've successfully created the purchase order.",
+    'I have confirmed PO-00012 for you.',
+    'We’ve now confirmed the order with Ravi Traders.',
+    'I have confirmed that order for you.',
+    'I’ve confirmed it.',
+    'I have confirmed your purchase order.',
+    'I have now confirmed PO 12.',
     'Your products have been added.',
     'They may not show yet because of a search indexing delay.',
   ])('knows "%s" for a claim', (text) => expect(claimsDone(text)).toBe(true));
@@ -23,6 +29,13 @@ describe('reply guard', () => {
     'I can draft it, but I have not saved anything.',
     'Yes, the goods receipt GR-5 has been posted.',
     '✅ PO-12 approved on 3 December.',
+    'PO-00012 is confirmed, 40 still to come.',
+    'PO-00012 was confirmed on 3 December.',
+    'I have not confirmed it yet.',
+    'I’ve confirmed that 40 bags are in the main store.',
+    'I have confirmed with the records: 3 orders are open.',
+    'I confirmed the stock: 40 bags.',
+    'I have confirmed PO-00012 is still open.',
   ])('lets "%s" through', (text) => expect(claimsDone(text)).toBe(false));
 
   it('replaces the false success with the true state', () => {
@@ -84,6 +97,7 @@ describe('claimsDraftMade', () => {
     'Updated: the draft is ready to review.',
     'Purchase Order #PO-00013\nSupplier: Zenith Traders\nStatus: DRAFT',
     'Done. Approve or cancel.',
+    'I have confirmed PO-00012.',
   ])('knows %j says a draft was made or changed', (text) => expect(claimsDraftMade(text)).toBe(true));
 
   it.each([
@@ -92,6 +106,7 @@ describe('claimsDraftMade', () => {
     'Once you approve or cancel the draft, I can start another.',
     'I have not made a draft yet.',
     'Draft #7 is still waiting for your approval.',
+    'PO-00012 is confirmed, 40 still to come.',
     '',
   ])('does not take %j for one', (text) => expect(claimsDraftMade(text)).toBe(false));
 });
@@ -154,6 +169,31 @@ describe('the wrong script', () => {
     expect(wrongScript('kal kitna maal bika', 'Kal ₹36,000 ka maal bika, 12 orders.')).toBe(false);
     expect(wrongScript('👍', 'ठीक है, धन्यवाद आपका')).toBe(false);
   });
+});
+
+describe('the own script missed', () => {
+  const ENGLISH = 'You have 40 bags of rice in the main store, and 12 more are on their way from Acme Foods.';
+
+  it.each([
+    ['அரிசி எவ்வளவு இருக்கு?', ENGLISH],
+    ['चावल कितना बचा है?', ENGLISH],
+    ['2 kg அரிசி stock இருக்கா சொல்லுங்க', ENGLISH],
+    // The language, in English letters: they typed in their own, so they read it better in that.
+    ['चावल कितना बचा है?', 'Aapke paas main store mein 40 bag chawal bache hain, aur 12 bag Acme Foods se aa rahe hain.'],
+    // Hindi back to Tamil.
+    ['அரிசி எவ்வளவு இருக்கு?', 'आपके मुख्य स्टोर में चावल के 40 बैग हैं और 12 बैग एक्मे फूड्स से आ रहे हैं'],
+  ])('sees it: %s', (wrote, reply) => expect(missedScript(wrote, reply)).toBe(true));
+
+  it.each([
+    ['Tamil with names in English', 'அரிசி எவ்வளவு இருக்கு?', 'Main Store-ல் 40 bag Basmati Rice Premium 25 kg (RICE-025) இருக்கிறது, Acme Foods Private Limited-இடம் இருந்து 12 வருகிறது'],
+    ['a short reply', 'அரிசி எவ்வளவு இருக்கு?', 'Basmati Rice: 40 bag'],
+    ['one word in a question that is English', 'stock of அரிசி?', ENGLISH],
+    ['a question in English', 'how much rice is left', ENGLISH],
+    ['a product code alone', 'RICE-025', ENGLISH],
+    ['a reply in English that was asked for', 'அரிசி எவ்வளவு இருக்கு? ஆங்கிலத்தில் சொல்லுங்க', ENGLISH],
+    ['the same in Hindi', 'चावल कितना है, अंग्रेज़ी में बताओ', ENGLISH],
+    ['too few letters to tell', 'ஆம்', ENGLISH],
+  ])('leaves alone %s', (_what, wrote, reply) => expect(missedScript(wrote, reply)).toBe(false));
 });
 
 describe('more ways a draft is claimed and a store is asked about', () => {

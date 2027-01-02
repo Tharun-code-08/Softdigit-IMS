@@ -1,4 +1,7 @@
+import { ConflictException } from '@nestjs/common';
 import type { RequestUser } from '@/common/types/request-user';
+import { recordChanged } from '@/common/utils/record-version';
+import { PreCommitTaskStepError } from '../../../tasks/task-executor.service';
 import { claimsDraftMade } from '../../reply-guard';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { PurchaseWriteToolsService } from './purchase-write-tools.service';
@@ -41,7 +44,8 @@ function buildHarness() {
     list: jest.fn().mockResolvedValue({ data: [pen] }),
   };
   const shops = { list: jest.fn().mockResolvedValue({ data: [{ id: 'shop-1', shopName: 'Main' }] }) };
-  const purchaseOrders = { create: jest.fn().mockResolvedValue({ id: 'po1', poNumber: 'PO-1', totalValue: 200 }) };
+  const purchaseOrders = { create: jest.fn().mockResolvedValue({ id: 'po1', poNumber: 'PO-1', totalValue: 200 }), get: jest.fn(), confirm: jest.fn() };
+  const documents = { find: jest.fn(), byId: jest.fn() };
   // Two products below their minimum, one that is not, one that sells fast but is above its minimum.
   const reports = {
     reorderIntelligence: jest.fn().mockResolvedValue({
@@ -65,10 +69,11 @@ function buildHarness() {
     finderOver(products),
     { draftOpen: jest.fn().mockResolvedValue({ task_number: 1, summary: 'open lines' }) } as never,
     partiesOver({}),
+    documents as never,
   );
   service.onModuleInit();
   const tool = registry.get('purchase.create_po')!;
-  return { registry, executor, tasks, products, shops, purchaseOrders, reports, tool };
+  return { registry, executor, tasks, products, shops, purchaseOrders, reports, documents, tool };
 }
 
 describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
@@ -321,5 +326,119 @@ describe('PurchaseWriteToolsService — a supplier nobody gave', () => {
     const h = buildHarness();
     const out = (await h.tool.handler(ctx, { supplier: 'Unknown Pleasures Traders', items: [{ product_id: 'p1', quantity: 5 }] })) as { task_number: number };
     expect(out.task_number).toBe(421);
+  });
+});
+
+describe('PurchaseWriteToolsService: confirm_purchase_order', () => {
+  const SEEN = '2027-01-02T04:05:06.789Z';
+  const approver = { ...user, permissions: ['purchase_order:create', 'purchase_order:approve'] } as unknown as RequestUser;
+  const order = (over: Record<string, unknown> = {}) => ({
+    id: 'po-12', poNumber: 'PO-00012', poDate: '2026-12-30T00:00:00.000Z', shopId: 'shop-1', supplier: 'Acme Foods', oneTimeSupplierName: null, status: 'DRAFT', currency: 'INR',
+    totalValue: 3300, updatedAt: SEEN, shop: { id: 'shop-1', shopName: 'Main' }, items: [{ id: 'l1' }, { id: 'l2' }], ...over,
+  });
+  const found = (over: Record<string, unknown> = {}) => ({ kind: 'purchase-order', id: 'po-12', number: 'PO-00012', party: 'Acme Foods', shop: 'Main', total: 3300, due: null, date: new Date('2026-12-30'), status: 'DRAFT', ...over });
+  type Answer = { clarify?: string; summary?: string; candidates?: Array<{ po_id: string }> };
+
+  function asked(input: Record<string, unknown>, items: unknown[] = [found()], po = order(), as = approver) {
+    const h = buildHarness();
+    h.documents.find.mockResolvedValue({ items, total: items.length });
+    h.documents.byId.mockResolvedValue(found());
+    h.purchaseOrders.get.mockResolvedValue(po);
+    return { h, answer: h.registry.get('confirm_purchase_order')!.handler({ ...ctx, user: as }, input) as Promise<Answer> };
+  }
+  const runner = (h: ReturnType<typeof buildHarness>) =>
+    h.executor.registerRunner.mock.calls.map(([one]) => one).find((one) => one.name === 'purchase.confirm_po') as { run: (...args: unknown[]) => Promise<unknown>; verify: (result: unknown) => void; describe: (result: unknown) => string };
+
+  it('wants the right of the page, and the confirmation of the phone', () => {
+    const tool = buildHarness().registry.get('confirm_purchase_order')!;
+    expect(tool).toMatchObject({ id: 'purchase.confirm_po', requiredPermission: 'purchase_order:approve', requiredModule: 'purchase-orders', featureFlag: 'purchase', confirmationRequired: true, phoneConfirm: true });
+    // With `stepUp` it would not be offered on WhatsApp.
+    expect(tool.stepUp).toBeUndefined();
+  });
+
+  it('drafts it with what is confirmed, and confirms nothing', async () => {
+    const { h, answer } = asked({ po_number: 'purchase order 12' });
+    const { summary } = await answer;
+    for (const words of ['PO-00012', 'Supplier: Acme Foods', 'Date: 2026-12-30', 'Shop: Main', 'Lines: 2', 'Total: ₹3,300', 'Nothing is sent to the supplier.']) expect(summary).toContain(words);
+    expect(h.documents.find).toHaveBeenCalledWith(approver, { kind: 'purchase-order', number: '12', latest: false, outstanding: false });
+    expect(h.tasks.createDraft).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'purchase.confirm_po', steps: ['purchase.confirm_po'],
+      payload: { purchaseOrderId: 'po-12', poNumber: 'PO-00012', shopId: 'shop-1', seenAt: SEEN, requires: ['purchase_order:create'] },
+    }));
+    expect(h.purchaseOrders.confirm).not.toHaveBeenCalled();
+  });
+
+  it('gives the total in the currency of the order', async () => {
+    expect((await asked({ po_number: '12' }, [found()], order({ currency: 'USD', totalValue: 1250 })).answer).summary).toContain('Total: USD 1,250');
+  });
+
+  it.each([
+    ['one that is confirmed', [found({ status: 'CONFIRMED' })], order({ status: 'CONFIRMED' }), /PO-00012 is confirmed already/],
+    ['one that was cancelled', [found({ status: 'CANCELLED' })], order({ status: 'CANCELLED' }), /PO-00012 is cancelled/],
+    ['one without lines', [found()], order({ items: [] }), /no lines/],
+    ['one that is not there', [], order(), /No purchase order has the number "12"/],
+  ])('makes no draft for %s', async (_what, items, po, words) => {
+    const { h, answer } = asked({ po_number: '12' }, items, po);
+    expect((await answer).clarify).toMatch(words);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('asks which one when two shops have drafts with that number, and takes the only draft when the other is confirmed', async () => {
+    const other = found({ id: 'po-77', shop: 'Chennai', party: 'Zenith Traders' });
+    const both = asked({ po_number: '12' }, [found(), other]);
+    const question = await both.answer;
+    expect(question.clarify).toMatch(/Acme Foods \(Main.*Zenith Traders \(Chennai/);
+    expect(question.candidates?.map((c) => c.po_id)).toEqual(['po-12', 'po-77']);
+    expect(both.h.tasks.createDraft).not.toHaveBeenCalled();
+
+    const one = asked({ po_number: '12' }, [found(), { ...other, status: 'CONFIRMED' }]);
+    await one.answer;
+    expect(one.h.purchaseOrders.get).toHaveBeenCalledWith(approver, 'po-12');
+  });
+
+  it('takes the id it was given after asking, and only of an order the person may open', async () => {
+    const id = '3f6c1a52-8d4e-4b7a-9c05-1e2d7f8a6b90';
+    const given = asked({ po_id: id });
+    expect((await given.answer).summary).toContain('PO-00012');
+    expect(given.h.documents.byId).toHaveBeenCalledWith(approver, 'purchase-order', id);
+    expect(given.h.documents.find).not.toHaveBeenCalled();
+    const h = buildHarness();
+    h.documents.byId.mockResolvedValue(null);
+    expect(await h.registry.get('confirm_purchase_order')!.handler({ ...ctx, user: approver }, { po_id: id })).toEqual({ clarify: expect.stringContaining('cannot open') });
+    expect(h.purchaseOrders.get).not.toHaveBeenCalled();
+  });
+
+  it('asks when a number only contains what was typed', async () => {
+    const { h, answer } = asked({ po_number: '12' }, [found({ number: 'PO-00123' })]);
+    expect((await answer).clarify).toMatch(/Close to it: PO-00123/);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('refuses somebody who may approve orders and not make them, as the page does', async () => {
+    const { h, answer } = asked({ po_number: '12' }, [found()], order(), { ...user, permissions: ['purchase_order:approve'] } as unknown as RequestUser);
+    await expect(answer).rejects.toThrow('purchase_order:create');
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('confirms the order as it was shown, under the key of the draft', async () => {
+    const h = buildHarness();
+    h.purchaseOrders.confirm.mockResolvedValue({ id: 'po-12', poNumber: 'PO-00012', status: 'CONFIRMED' });
+    const made = await runner(h).run(approver, { purchaseOrderId: 'po-12', seenAt: SEEN }, { id: 'task-1' }, { order: 1 });
+    expect(h.purchaseOrders.confirm).toHaveBeenCalledWith(approver, 'po-12', 'agent-task:task-1:1', new Date(SEEN));
+    expect(() => runner(h).verify(made)).not.toThrow();
+    expect(() => runner(h).verify({ id: 'po-12', status: 'DRAFT' })).toThrow();
+    expect(runner(h).describe(made)).toContain('*PO-00012* confirmed');
+  });
+
+  it('says that the order was changed meanwhile, and leaves every other refusal as it is', async () => {
+    const h = buildHarness();
+    const run = () => runner(h).run(approver, { purchaseOrderId: 'po-12', seenAt: SEEN }, { id: 'task-1' }, { order: 1 });
+    h.purchaseOrders.confirm.mockRejectedValueOnce(recordChanged('changed'));
+    const refusal = await run().catch((err: unknown) => err);
+    expect(refusal).toBeInstanceOf(PreCommitTaskStepError);
+    expect((refusal as Error).message).toBe('This order was changed after I drafted this. Ask again.');
+    const other = new ConflictException('the books of that month are closed');
+    h.purchaseOrders.confirm.mockRejectedValueOnce(other);
+    await expect(run()).rejects.toBe(other);
   });
 });

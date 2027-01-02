@@ -5,6 +5,7 @@ import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import request = require('supertest');
 import { signStepUpPass } from '../src/common/auth/step-up';
+import { MailService } from '../src/common/mail/mail.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { answerIn, differences, listIn } from '../../mobile/src/contracts/check';
@@ -57,6 +58,8 @@ describe('What the phone app reads and sends (e2e)', () => {
     if (!E2E_DB_ENABLED) return;
     app = await createE2eApp();
     prisma = app.get(PrismaService);
+    // An invitation counts as sent once its mail has gone.
+    jest.spyOn(app.get(MailService), 'sendTenantMailOrPlatform').mockResolvedValue(undefined as never);
   });
   afterAll(async () => {
     if (app) await app.close();
@@ -124,6 +127,9 @@ describe('What the phone app reads and sends (e2e)', () => {
     ok(await website.post(`/api/v1/barcodes/products/${productId}`).send({ barcodeValue: boxCode, uomId: box.id }));
     await phone.get('/barcodes/lookup', { query: { code: boxCode, source: 'CAMERA', shopId } });
     await phone.get('/barcodes/lookup', { query: { code: uniqueCode('NOBODY'), source: 'CAMERA', shopId } });
+    // What the phone keeps for work without a signal, beside the lists below.
+    await phone.get('/barcodes', { query: { limit: 500 } });
+    await phone.get('/storage-locations');
 
     // Buying: an order, a part of it received and billed, and a bill without goods.
     const order = await phone.post('/purchase-orders', { body: { shopId, poDate: today, supplier: 'E2E Supplier', supplierId, items: [{ productId, orderQty: 40, rate: 10 }] } });
@@ -202,6 +208,15 @@ describe('What the phone app reads and sends (e2e)', () => {
     for (const route of ['/products', '/purchase-orders']) await phone.get(route, { query: { limit: 25 } });
     await phone.get('/dashboard/summary', { query: { shop_id: shopId } });
     await phone.get('/finance/overview');
+
+    // The people: one with another shop beside the home shop, and one who was invited. Last, as a second shop makes other lists.
+    const mail = (name: string) => `${name}-${randomUUID().slice(0, 8)}@e2e.local`;
+    const second = await asSystem(() => prisma.shop.create({ data: { companyId, shopNumber: uniqueCode('S2'), shopName: 'Second shop', address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: mail('shop') }, select: { id: true } }));
+    const person = ok<Row>(await website.post('/api/v1/users').send({ name: 'Ravi', email: mail('ravi'), password: WORKFLOW_OWNER_PASSWORD, roleId: 'SALES', shopId }));
+    ok(await website.put(`/api/v1/users/${person.id}/shop-access`).send({ grants: [{ shopId: second.id, role: 'VIEWER' }] }));
+    await phone.post('/users/invite', { body: { email: mail('anil'), name: 'Anil', roleId: 'SALES', shopId } });
+    for (const route of ['/users', '/users/roles/list', '/users/invitations']) await phone.get(route);
+    for (const route of ['/users/:id', '/users/:id/shop-access']) await phone.get(route, { id: person.id });
     return phone.answers;
   }
 
@@ -260,7 +275,7 @@ describe('What the phone app reads and sends (e2e)', () => {
       };
       const refused: string[] = [];
       for (const [index, { name, path, body }] of requests.entries()) {
-        const own: Record<string, string> = { ...known, key: randomUUID(), CODE: `${uniqueCode('SENT')}-${index}`, name: `Somebody ${uniqueCode('N')}-${index}` };
+        const own: Record<string, string> = { ...known, key: randomUUID(), CODE: `${uniqueCode('SENT')}-${index}`, email: `sent-${randomUUID().slice(0, 8)}@e2e.local`, name: `Somebody ${uniqueCode('N')}-${index}` };
         const filled = (text: string) =>
           text.replace(/\{(\w+)\}/g, (_whole, word: string) => {
             if (!(word in own)) throw new Error(`${name}: this test does not know what {${word}} stands for`);

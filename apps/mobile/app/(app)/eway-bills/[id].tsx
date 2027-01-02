@@ -55,6 +55,7 @@ export default function EwayBillScreen() {
       <RecordPage
         query={query}
         about="this e-way bill"
+        record={{ kind: 'eway-bill', id }}
         head={(one) => ({ title: ewayTitle(one), statuses: [documentStatus('eway-bill', one.status)], who: ewayParty(one), amount: formatCurrency(one.totalValue) })}
         actions={can}
         onAction={onAction}

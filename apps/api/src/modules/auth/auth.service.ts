@@ -13,7 +13,7 @@ import { SecurityAlertsService, type SecurityAlertExtra, type SecurityAlertKind 
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
-import { AuditAction, MembershipStatus, OnboardingStage, RoleName, StaffPhoneState, type Session } from '@prisma/client';
+import { AuditAction, MembershipStatus, OnboardingStage, RoleName, StaffPhoneState, type Prisma, type Session } from '@prisma/client';
 import { lastUsedCompanyId, markLastUsed, memberOf, roleInCompany } from '../../common/auth/company-members';
 import { assertCompanyOpen, lastUsableCompanyId } from '../../common/auth/company-suspension';
 import { assertAppCanGoOn, mfaRecommendedFor, mfaRequiredFor, securityStageUpdateFor, storedSignInMethod, type SignInMethod } from '../../common/auth/onboarding-stage';
@@ -114,6 +114,11 @@ export type LoginContext = {
   secondStep?: SecondStep;
   /** The sign-in the request belongs to. */
   sessionId?: string;
+  /**
+   * This sign-in comes back by itself on a new phone: the one it is carried over from, and when that one began
+   * (RestoreKeyService). Nobody typed anything, so it says nothing of a password or a second step.
+   */
+  restoredFrom?: { id: string; createdAt: Date };
 };
 
 
@@ -123,6 +128,9 @@ const SECURITY_EVENT_FOR_ALERT: Partial<Record<SecurityAlertKind, SecurityEventK
   sessions_revoked: 'sessions_revoked',
   token_reuse: 'refresh_token_reuse',
 };
+
+/** A sign-in as the lists show it: `restored` when it came back by itself on a new phone. */
+const sessionShown = <T extends { restoredFromId: string | null }>({ restoredFromId, ...session }: T) => ({ ...session, restored: Boolean(restoredFromId) });
 
 /** The request comes from the phone app this sign-in belongs to, on its own phone. */
 const isOnItsPhone = (session: Session, ctx: LoginContext) =>
@@ -405,7 +413,9 @@ export class AuthService {
     const now = new Date();
     // The new phone app (always with a device id): sliding lifetime, one session per device.
     const app = isPhoneApp(ctx.client) && ctx.deviceId ? { client: ctx.client, deviceId: ctx.deviceId } : null;
-    const expiresAt = app ? this.phoneSessionEnd(app.client, activeCompanyId ? roleName : null, now, now) : new Date(now.getTime() + this.refreshTtlMs());
+    // A sign-in that came back is as old as the one it was carried over from, and ends when that one would.
+    const createdAt = ctx.restoredFrom?.createdAt ?? now;
+    const expiresAt = app ? this.phoneSessionEnd(app.client, activeCompanyId ? roleName : null, createdAt, now) : new Date(now.getTime() + this.refreshTtlMs());
     if (app) {
       // Signing in again on the same phone ends that phone's previous session in the same app.
       await this.prisma.session.updateMany({
@@ -421,7 +431,7 @@ export class AuthService {
         ip: ctx.ip ?? null,
         userAgent: ctx.userAgent?.slice(0, 512) ?? null,
         deviceName: ctx.deviceName ?? null,
-        createdAt: now,
+        createdAt,
         lastSeenAt: now,
         expiresAt,
         authMethod: ctx.method ?? 'password',
@@ -430,6 +440,7 @@ export class AuthService {
         deviceId: app?.deviceId ?? null,
         ...(ctx.passwordSetAt ? { passwordSetAt: ctx.passwordSetAt } : {}),
         ...(ctx.secondStep ? { secondStep: ctx.secondStep } : {}),
+        ...(ctx.restoredFrom ? { restoredFromId: ctx.restoredFrom.id } : {}),
       },
     });
     await this.enforceSessionLimit(userId, session.id, activeCompanyId);
@@ -890,9 +901,10 @@ export class AuthService {
         createdAt: true,
         lastSeenAt: true,
         expiresAt: true,
+        restoredFromId: true,
       },
     });
-    return rows;
+    return rows.map(sessionShown);
   }
 
   /**
@@ -1110,7 +1122,7 @@ export class AuthService {
         sessions: {
           where: { revokedAt: null, AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, { OR: [{ activeCompanyId: companyId }, { activeCompanyId: null }] }] },
           orderBy: { lastSeenAt: 'desc' },
-          select: { id: true, ip: true, userAgent: true, createdAt: true, lastSeenAt: true, expiresAt: true },
+          select: { id: true, ip: true, userAgent: true, createdAt: true, lastSeenAt: true, expiresAt: true, restoredFromId: true },
         },
       },
     });
@@ -1126,7 +1138,7 @@ export class AuthService {
         mfaEnabled: u.mfaEnabled,
         mfaRequired: mfaRequiredFor(roleInCompany(u).name),
         lastLoginAt: u.lastLoginAt,
-        sessions: u.sessions,
+        sessions: u.sessions.map(sessionShown),
       })),
     };
   }
@@ -1270,7 +1282,17 @@ export class AuthService {
     };
   }
 
-  /** Issue tokens for a person who has proven who they are (password, Google, invite, MFA). */
+  /**
+   * Before a sign-in comes back on a new phone: the one it is carried over from must still stand. The person's row comes
+   * first, as a change of the password begins with it too: whichever is later sees what the other one did.
+   */
+  private async holdForRestore(tx: Prisma.TransactionClient, userId: string, oldSessionId: string): Promise<void> {
+    await tx.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
+    const old = await tx.session.findFirst({ where: { id: oldSessionId, userId, revokedAt: null }, select: { id: true } });
+    if (!old) throw signInEnded('SIGNED_OUT');
+  }
+
+  /** Issue tokens for a person who has proven who they are (password, Google, invite, MFA), or whose sign-in comes back. */
   /** `onlyCompanyId`: open this company and no other (a code HR showed). */
   async issueSessionForUser(userId: string, ctx: LoginContext = {}, onlyCompanyId?: string) {
     const user = await this.prisma.user.findUnique({
@@ -1307,6 +1329,8 @@ export class AuthService {
       });
     }
     await this.applySecurityPolicy({ ...user, role: await this.roleForPolicy(user, companyId) }, ctx.method, user);
+    // A sign-in that came back may not set up two-step (HrDoor.assertMayAddWayIn), so it does not open at that step in any app.
+    if (ctx.restoredFrom) assertAppCanGoOn(user.onboardingStage, undefined);
 
     const sessionUser = await this.toSessionUser(user as SessionUserRecord, companyId);
     const sessionId = randomUUID();
@@ -1320,19 +1344,23 @@ export class AuthService {
       deviceId: isPhoneApp(ctx.client) ? ctx.deviceId : null,
     });
 
-    // Phone-number and Google sign-ins on the phone app have their own new-phone notice.
-    const checkDevice = !isPhoneApp(ctx.client) || (ctx.method ?? 'password') === 'password';
+    // Phone-number and Google sign-ins on the phone app, and the ones that come back, have their own new-phone notice.
+    const checkDevice = !ctx.restoredFrom && (!isPhoneApp(ctx.client) || (ctx.method ?? 'password') === 'password');
     const familiar = checkDevice && this.securityAlerts ? await this.isFamiliarDevice(user.id, ctx).catch(() => true) : true;
 
     // Create session and log LOGIN in same transaction
 
     const result = await this.prisma.$transaction(async (tx) => {
+      if (ctx.restoredFrom) await this.holdForRestore(tx, user.id, ctx.restoredFrom.id);
       const session = await this.issueSession(sessionId, user.id, ctx, companyId, sessionUser.role);
 
-      await tx.user.update({
-        where: { id: user.id },
-        data: { lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null },
-      });
+      // No password or code was right when a sign-in comes back, so a lock after wrong ones stays.
+      if (!ctx.restoredFrom) {
+        await tx.user.update({
+          where: { id: user.id },
+          data: { lastLoginAt: new Date(), failedLoginCount: 0, lockedUntil: null },
+        });
+      }
 
       // Log successful login in same transaction
       await this.audit.log(
@@ -1345,6 +1373,7 @@ export class AuthService {
           deviceId: ctx.deviceId ?? null,
           metadata: {
             attemptSource: AttemptSource.MOBILE,
+            ...(ctx.restoredFrom ? { restored: true } : {}),
           },
           requestId: ctx.requestId,
         },
@@ -1372,7 +1401,7 @@ export class AuthService {
         auditAction: AuditAction.LOGIN,
         entityType: 'User',
         entityId: user.id,
-        extra: { method: ctx.method ?? 'password', mfa: Boolean(user.mfaEnabled) },
+        extra: { method: ctx.method ?? 'password', mfa: Boolean(user.mfaEnabled) && !ctx.restoredFrom, ...(ctx.restoredFrom ? { restored: true } : {}) },
       });
     }
 

@@ -8,6 +8,7 @@ import { ListSkeleton } from '@/components/ListSkeleton';
 import { StaleNotice } from '@/components/StaleNotice';
 import { Button, EmptyState, Muted } from '@/components/ui';
 import type { PagedList } from '@/hooks/use-paged-list';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { usePulled } from '@/hooks/use-pulled';
 import { colors, spacing } from '@/theme';
 
@@ -31,6 +32,7 @@ export function HeadedList<T>({ list, about, head, readAgain, onPull, renderItem
   foot?: ReactElement | null;
 }) {
   const insets = useSafeAreaInsets();
+  const room = useAskAiRoom();
   const queryClient = useQueryClient();
   const { pulled, pull } = usePulled(() => Promise.all([queryClient.invalidateQueries({ queryKey: readAgain }), onPull?.()]));
   const refresh = () => void pull();
@@ -62,7 +64,7 @@ export function HeadedList<T>({ list, about, head, readAgain, onPull, renderItem
         </View>
       }
       // The last row stays clear of the navigation bar of the phone.
-      contentContainerStyle={[styles.rows, { paddingBottom: insets.bottom + spacing.xl }]}
+      contentContainerStyle={[styles.rows, { paddingBottom: insets.bottom + spacing.xl + room }]}
       keyboardShouldPersistTaps="handled"
     />
   );

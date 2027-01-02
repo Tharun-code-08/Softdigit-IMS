@@ -27,6 +27,7 @@ export default function DamagedStockReportScreen() {
       <RecordPage
         query={query}
         about="this damage report"
+        record={{ kind: 'damage-report', id }}
         head={({ damageNumber, status, product, damagedQuantity }) => ({ title: damageNumber, statuses: [documentStatus('damage-report', status)], who: product?.description, amount: `${damagedQuantity} ${product?.uom ?? ''}`.trim() })}
         actions={actions}
         onAction={({ id: action, step: rules }, report) => {

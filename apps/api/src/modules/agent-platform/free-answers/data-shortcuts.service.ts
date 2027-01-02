@@ -5,6 +5,7 @@ import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ReportsService } from '@/modules/reports/reports.service';
 import { ToolRegistry } from '../ai/tools/tool-registry';
+import { wording } from '../assistant/phone-wording';
 import { normalizeQuestion } from './normalize';
 import type { SalesPeriod, TextShortcut } from './text-shortcuts';
 
@@ -103,7 +104,7 @@ export class DataShortcutsService {
     if (!Array.isArray(rows)) return null;
     if (rows.length === 0) return '✅ Nothing is at or below its minimum stock level.';
     const lines = rows.slice(0, LIST_LIMIT).map((r) => `- ${String(r.description ?? r.product_code)}: ${count(r.current_stock)} left (minimum ${count(r.min_stock_level)})`);
-    const more = rows.length > LIST_LIMIT ? `\n+${count(rows.length - LIST_LIMIT)} more in the Stock overview.` : '';
+    const more = rows.length > LIST_LIMIT ? `\n+${count(rows.length - LIST_LIMIT)} more ${wording().moreLowStock}.` : '';
     return `📦 ${b(`${plural(rows.length, 'item')} low on stock`)}\n${lines.join('\n')}${more}`;
   }
 
@@ -189,7 +190,7 @@ export class DataShortcutsService {
     const head = overdueOnly
       ? `⏰ ${b(`${rupees(total)} overdue`)} from ${plural(customers, 'customer')} (${plural(s.overdueInvoiceCount, 'invoice')})`
       : `🧾 ${b(`${rupees(total)} unpaid`)} from ${plural(customers, 'customer')}, of which ${rupees(s.totalOverdue)} is overdue`;
-    const more = customers > lines.length ? `\n+${count(customers - lines.length)} more in the Aging report.` : '';
+    const more = customers > lines.length ? `\n+${count(customers - lines.length)} more ${wording().moreDues}.` : '';
     return `${head}\n${lines.join('\n')}${more}`;
   }
 }

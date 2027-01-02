@@ -2,6 +2,7 @@ import { mailFromProblem, mailTransportProblem } from '../common/mail/platform-s
 import { webLinkProblem } from '../common/mail/web-link-config';
 import { readAwsSmsConfig } from '../common/otp/aws-sms-config';
 import * as Joi from 'joi';
+import { APP_CERTIFICATES } from '../common/auth/app-certificates';
 import { isGstStateCode } from '../common/utils/gst-states';
 import { isValidGstin } from '../common/utils/gstin';
 import { parseModelPrices } from '../modules/agent-platform/ai/usage/model-cost';
@@ -22,6 +23,9 @@ export const envValidationSchema = Joi.object({
   // Phone-app sessions (common/auth/app-session.ts): sliding lifetime and its hard cap.
   MOBILE_REFRESH_EXPIRES: Joi.string().pattern(/^\d+[mhd]$/).default('60d'),
   MOBILE_SESSION_MAX_AGE: Joi.string().pattern(/^\d+[mhd]$/).default('180d'),
+  // The certificates the phone app is signed with, as Play Console shows them (SHA-256), for the sign-in that comes back on a new phone
+  // (common/auth/app-certificates.ts). Empty: that is off.
+  MOBILE_APP_CERTS: Joi.string().trim().pattern(APP_CERTIFICATES, 'SHA-256 fingerprints').empty('').optional(),
   // The oldest HR app that is still served (common/guards/app-version.guard.ts). Empty: every version is.
   HR_APP_MIN_VERSION: Joi.string().trim().pattern(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/).empty('').optional(),
   // Until the day before this one a bank account of staff is saved only after their yes (modules/hr-notice/bank-yes.service.ts).
@@ -325,6 +329,12 @@ export const envValidationSchema = Joi.object({
   SPEECH_TO_TEXT_MAX_SECONDS: Joi.number().integer().min(5).max(900).empty('').optional(),
   /** What a minute of audio costs, in millionths of a dollar, for the AI allowance (default 6000, or 10000 with transcribe). */
   SPEECH_TO_TEXT_MICROS_PER_MINUTE: Joi.number().integer().min(0).empty('').optional(),
+  /**
+   * Questions spoken into the phone app, heard by the same service. Off unless "true": the app then shows no microphone. At most
+   * SPEECH_APP_MAX_SECONDS each (default 30), as the person waits about as long as they spoke.
+   */
+  SPEECH_APP_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
+  SPEECH_APP_MAX_SECONDS: Joi.number().integer().min(5).max(120).empty('').optional(),
   /**
    * Voice replies to voice notes: Amazon Polly in the server's AWS account (the instance role needs polly:SynthesizeSpeech).
    * Off unless TTS_ENABLED=true. Kajal is the Indian English female neural voice.

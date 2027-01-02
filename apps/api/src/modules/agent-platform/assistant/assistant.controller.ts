@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UploadedFiles, UseInterceptors, Optional } from '@nestjs/common';
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UploadedFiles, UseInterceptors, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ReadingProgressService, type ReadingStage } from '../reading/reading-progress.service';
 import { ReadingTurnService, type PhotoLimits } from '../reading/reading-turn.service';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
@@ -19,7 +19,7 @@ import {
   normalizeUserText,
 } from './assistant-guard';
 import { AssistantFilesService, type FileReply } from './assistant-files.service';
-import { MAX_UPLOAD_PHOTOS, READ_DOCUMENT, assistantAttachmentMulterOptions, assistantPhotosMulterOptions, inspectDocument, inspectPhotos, isSpreadsheet } from './attachment-inspection';
+import { MAX_UPLOAD_PHOTOS, READ_DOCUMENT, assistantAttachmentMulterOptions, assistantPhotosMulterOptions, assistantVoiceMulterOptions, inspectDocument, inspectPhotos, isSpreadsheet } from './attachment-inspection';
 import { InAppDraftsService, type DraftCard, type DraftDecision, type ReplacedDraft, type WaitingDraftRef } from './in-app-drafts.service';
 import { DocumentAnswersService, documentUpload, type DocumentAnswer } from './document-answers.service';
 import { AssistantChatsService, type ChatMessageView, type TurnPlace } from './assistant-chats.service';
@@ -27,6 +27,8 @@ import { UserAllowanceService, type AllowanceView } from '../ai/usage/user-allow
 import { AssistantTurnService, savedReply, type ChatTurnReply } from './assistant-turn.service';
 import { PaperReadingService } from './paper-reading.service';
 import { ClamavScannerService } from '@/common/scanning/clamav-scanner.service';
+import { SPOKEN_LANGUAGES, type SpokenLanguage } from '../voice/speech-to-text.service';
+import { VoiceQuestionService, type VoiceAnswer } from '../voice/voice-question.service';
 
 export class AssistantTurnDto {
   @ApiProperty({ enum: ['user', 'assistant'] })
@@ -113,6 +115,18 @@ export class AssistantPhotosDto extends AssistantFileDto {
   background?: string;
 }
 
+export class VoiceQuestionDto {
+  @ApiPropertyOptional({ description: 'The app\'s id for this recording (a UUID): sent again with it, the same words come back and nothing is charged' })
+  @IsOptional()
+  @IsUUID()
+  clientKey?: string;
+
+  @ApiPropertyOptional({ enum: [...SPOKEN_LANGUAGES], description: 'What the person speaks, when they said so; else it is picked out of the three' })
+  @IsOptional()
+  @IsIn(SPOKEN_LANGUAGES)
+  language?: SpokenLanguage;
+}
+
 export class FileProgressQueryDto {
   @ApiPropertyOptional({ description: 'The saved chat the file was attached in: its reply is brought up to date' })
   @IsOptional()
@@ -173,18 +187,24 @@ export class AssistantController {
     @Optional() private readonly answers?: DocumentAnswersService,
     @Optional() private readonly reading?: ReadingTurnService,
     @Optional() private readonly papers?: PaperReadingService,
+    @Optional() private readonly voice?: VoiceQuestionService,
   ) {}
 
   @Get('status')
-  @ApiOperation({ summary: 'Whether the AI assistant is set up and answering, whether it can read photos and PDFs, and how many pages of a paper it takes, how large and whether as a PDF' })
-  async status(@CurrentUser() user: RequestUser): Promise<{ available: boolean; readsDocuments: boolean; switchedOff: boolean; photos?: PhotoLimits }> {
+  @ApiOperation({ summary: 'Whether the AI assistant is set up and answering, whether it can read photos and PDFs, and how many pages of a paper it takes, how large and whether as a PDF, and whether a question can be spoken' })
+  async status(
+    @CurrentUser() user: RequestUser,
+    @Headers() headers: Record<string, string | string[] | undefined> = {},
+  ): Promise<{ available: boolean; readsDocuments: boolean; switchedOff: boolean; photos?: PhotoLimits; hearsVoice?: boolean }> {
     const switchedOff = user.companyId ? await this.orchestrator.switchedOff(user.companyId) : false;
     const photos = this.reading?.photoLimits();
+    const available = !switchedOff && this.orchestrator.inAppAvailable();
     return {
-      available: !switchedOff && this.orchestrator.inAppAvailable(),
+      available,
       readsDocuments: !switchedOff && this.orchestrator.visionAvailable(),
       switchedOff,
       ...(photos ? { photos } : {}),
+      ...(this.voice ? { hearsVoice: available && (await this.voice.open(headers)) } : {}),
     };
   }
 
@@ -361,6 +381,28 @@ export class AssistantController {
     const sent = await this.papers.send(user, paper);
     if (!sent.pending) return paperReply(sent.reply);
     return { kind: 'document', status: 'pending', reply: '', chat: sent.chat, turnId: sent.turnId, userMessage: sent.userMessage, message: null, draft: null };
+  }
+
+  @Post('voice')
+  @HttpCode(200)
+  @Throttle({ global: { ttl: 60_000, limit: 20 } })
+  @UseInterceptors(FileInterceptor('audio', assistantVoiceMulterOptions))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'A short question as sound (a WAV file with 16-bit PCM), answered with its words for the person to check and send. Nothing is asked ' +
+      'or approved with them here. Charged to your own AI allowance. 503 while speaking is switched off',
+  })
+  async hear(
+    @CurrentUser() user: RequestUser,
+    @UploadedFile() audio: Express.Multer.File | undefined,
+    @Body() dto: VoiceQuestionDto,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ): Promise<VoiceAnswer> {
+    const { companyId } = user;
+    if (!companyId) throw new ForbiddenException('Join or create a company to use the assistant.');
+    if (!this.voice) throw new ServiceUnavailableException({ code: 'VOICE_UNAVAILABLE', message: 'Speaking is not available right now. Type your question.' });
+    return this.voice.hear({ ...user, companyId }, { audio: audio?.buffer, clientKey: dto.clientKey, language: dto.language }, headers);
   }
 
   /** A photo or PDF (AI-3): checked, screened like a chat message, then read by the provider that reads documents. */

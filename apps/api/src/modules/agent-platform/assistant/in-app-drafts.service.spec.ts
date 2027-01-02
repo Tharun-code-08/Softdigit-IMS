@@ -167,6 +167,17 @@ describe('InAppDraftsService: what an approval made', () => {
     expect(again.flow.approveAs).not.toHaveBeenCalled();
   });
 
+  it('sends nobody to confirm a purchase order who may not', async () => {
+    const steps = [{ name: 'purchase.create_po', result: { id: 'po-1', poNumber: 'PO-1', status: 'DRAFT' } }];
+    const nextFor = async (permissions: string[]) => {
+      const { service } = built(task({ type: 'purchase.create_po' }), { status: 'COMPLETED', steps });
+      return (await service.approve({ ...user, permissions } as RequestUser, 't1')).record;
+    };
+    const record = { kind: 'purchase-order', id: 'po-1', number: 'PO-1' };
+    expect(await nextFor(['purchase_order:create', 'purchase_order:approve'])).toEqual({ ...record, nextStep: 'CONFIRM_ORDER' });
+    expect(await nextFor(['purchase_order:create'])).toEqual({ ...record, nextStep: null });
+  });
+
   it('reads which goods issue an unused stock return came back from', async () => {
     const steps = [{ name: 'reading.create_gi_return', result: { id: 'ret-1' } }];
     const line = (id: string) => ({ giItem: { header: { id, giNumber: `GI-${id}` } } });
