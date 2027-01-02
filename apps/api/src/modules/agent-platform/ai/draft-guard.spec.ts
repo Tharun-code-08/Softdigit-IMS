@@ -305,7 +305,9 @@ describe('a request that was talked about instead of done', () => {
       const out = await runWithDraftGuard(provider, { ...request, userMessage: 'மேகி எவ்வளவு இருக்கு' }, maggi);
       return [seen.length, out.text];
     };
-    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'Maggi Noodles 70g (MAG70): 0.')).toEqual([2, 'Maggi Noodles 70g (MAG70): 0.']);
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'The code is MAG70.')).toEqual([2, 'The code is MAG70.']);
+    // A stock figure that nobody looked up is no answer, and 0 is one.
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'Maggi Noodles 70g (MAG70): 0.')).toEqual([2, expect.stringContaining('I could not look that up')]);
     expect(await run('அது பட்டியலில் கிடைக்கவில்லை.')).toEqual([2, 'Maggi is there.']);
     // A fair question, asked twice, stays the model's.
     expect(await run('எந்த கடையில்?')).toEqual([2, 'எந்த கடையில்?']);
