@@ -38,6 +38,8 @@ import {
 } from '@/lib/assistant-turn';
 import { assistantGeneration, useAssistantStore } from '@/store/assistantStore';
 import { useAuthStore } from '@/store/authStore';
+import { COPY_PARTS } from '@/lib/work-copy';
+import { workCopy } from '@/lib/work-copy-store';
 
 /**
  * Ask AI on the phone uses the same saved chats as the website. Chat text stays in memory: none of these query keys is
@@ -355,6 +357,12 @@ export function useReadingPhoto(reading: number, index: number) {
   });
 }
 
+/** A draft can make or change anything: every screen but the chat is read again, and so is what the phone keeps for work with no signal. */
+function readAllAgain(qc: QueryClient): void {
+  void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
+  for (const part of COPY_PARTS) void workCopy.markOld(part);
+}
+
 export type DecisionInput = { chatId: string; draftId: string; how: 'approve' | 'cancel' | 'retry' };
 export type DecisionResult = { kind: 'replied'; decision: AssistantDecision } | { kind: 'lost'; lost: LostDecision };
 
@@ -404,7 +412,7 @@ export function useDecideDraft() {
           how === 'retry' ? (result.lost === 'decided' ? null : CARD_WORDS.retryNotKnown) : result.lost === 'waiting' ? CARD_WORDS.notConfirmed : result.lost === 'decided' ? null : CARD_WORDS.notKnown;
         store.setNote(draftId, note);
         // It may have gone through: the screens that list what a draft makes are fetched afresh.
-        void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
+        readAllAgain(qc);
         return;
       }
       const { decision } = result;
@@ -429,7 +437,7 @@ export function useDecideDraft() {
       });
       if ((over && !decision.message) || untold) store.setFinished(chatId, { reply: decision.reply, record: decision.record ?? null });
       // What the draft made is fetched afresh by the screens that list it.
-      if (decision.status === 'COMPLETED') void qc.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'assistant' });
+      if (decision.status === 'COMPLETED') readAllAgain(qc);
     },
     // The server's state decides what stays on screen, here and in every other chat's "Draft waiting".
     onSettled: () => {

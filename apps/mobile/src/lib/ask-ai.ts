@@ -63,6 +63,7 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   hr: 'none',
   'journal-entries': 'none',
   'payment-entries': 'none',
+  people: 'none',
   pos: 'none',
   'record-payment': 'none',
   search: 'none',

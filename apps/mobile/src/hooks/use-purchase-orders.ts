@@ -12,6 +12,7 @@ import { unwrapData } from '@/lib/envelope';
 import type { PurchaseOrderCreateBody } from '@/lib/po-form';
 import { alertKeys, dashboardKeys, poKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
+import { workCopy } from '@/lib/work-copy-store';
 
 export type PurchaseOrderItem = SavedOrderLine & { lineValue: number };
 
@@ -126,5 +127,7 @@ export function useRefreshPurchaseOrders(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
     for (const queryKey of [poKeys.lists(), dashboardKeys.all, alertKeys.all, mrKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    // What the phone receives against with no signal.
+    void workCopy.markOld('orders');
   }, [queryClient]);
 }

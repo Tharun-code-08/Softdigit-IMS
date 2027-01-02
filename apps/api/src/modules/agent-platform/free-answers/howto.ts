@@ -171,7 +171,7 @@ export const HOW_TOS: HowTo[] = [
   {
     id: 'create-user', keys: ['create user', 'invite user', 'create employee'], permission: 'settings:read',
     en: 'Open **Settings** and go to users and roles. Invite the person and choose what their role can do.', hi: '**Settings** kholein, users and roles mein jayein. Vyakti ko invite karein aur uska role chunein.',
-    phone: { onWebsite: true, en: 'That is done on the website: open **Settings** and go to users and roles. Invite the person and choose what their role can do.', hi: 'Ye website par hota hai: **Settings** kholein, users and roles mein jayein. Vyakti ko invite karein aur uska role chunein.' },
+    phone: { onWebsite: true, en: 'That is done on the website: open **Settings** and go to users and roles. Invite the person and choose what their role can do. If your app has People in Settings, you can do it there too.', hi: 'Ye website par hota hai: **Settings** kholein, users and roles mein jayein. Vyakti ko invite karein aur uska role chunein. Agar aapke app ki Settings mein People hai, to wahan bhi kar sakte hain.' },
   },
   {
     id: 'storage-area', keys: ['create storage area', 'create rack', 'create storage location'], permission: 'storage_location:read',

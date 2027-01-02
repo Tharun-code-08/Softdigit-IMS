@@ -28,5 +28,5 @@ export const PHONE_CASES: GoldenCase[] = [
   howTo('transfer-hinglish', 'ek dukaan se dusri dukaan maal bhejna ho to app mein kahan jana hai', [/Move stock/i]),
   howTo('count', 'I want to check the shelves against what the app says. Which button?', [/Stock count/i]),
   howTo('import', 'how can I bring my 500 products from Excel into the app on this phone?', [/website/i]),
-  howTo('users', 'my new cashier needs his own login, where do I add him', [/website/i]),
+  howTo('users', 'my new cashier needs his own login, where do I add him', [/website|People/i]),
 ];
