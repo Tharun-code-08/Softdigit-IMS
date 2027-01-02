@@ -11,6 +11,7 @@ import { useListAddress } from '@/hooks/use-list-address';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
+import { ID } from '@/lib/kit/address';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
 
 const TABS = ['DRAFT', 'POSTED'] as const;
@@ -20,8 +21,9 @@ const CHIPS = statusChips('goods-receipt', TABS);
 export default function GoodsReceiptsScreen() {
   const canCreate = useCanMake('goods-receipts');
   const canSearch = useServerCan('document-search');
-  const shop = useListShop();
-  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
+  // Home names the shop that its number is of.
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS, shop: ID });
+  const shop = useListShop(true, asked.shop);
   const list = useGoodsReceiptList({ shopId: shop.shopId, status: asked.status, search: canSearch ? asked.search : undefined });
 
   return (

@@ -178,6 +178,9 @@ export const reportKeys = {
   deadStock: (filters?: Record<string, unknown>) => [...reportKeys.all, 'dead-stock', filters] as const,
   reorder: (filters?: Record<string, unknown>) => [...reportKeys.all, 'reorder', filters] as const,
   profitability: (filters?: Record<string, unknown>) => [...reportKeys.all, 'profitability', filters] as const,
+  sales: (filters: Record<string, unknown>) => [...reportKeys.all, 'sales', filters] as const,
+  shopSales: (filters: Record<string, unknown>) => [...reportKeys.all, 'shop-sales', filters] as const,
+  ageing: (filters: Record<string, unknown>) => [...reportKeys.all, 'ageing', filters] as const,
   shopSummary: (filters?: Record<string, unknown>) => [...reportKeys.all, 'shop-summary', filters] as const,
   overview: (filters?: Record<string, unknown>) => [...reportKeys.all, 'overview', filters] as const,
 };
@@ -202,6 +205,12 @@ export const waitingKeys = {
   steps: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'crm', userId, companyId] as const,
   papers: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'papers', userId, companyId] as const,
   counts: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'counts', userId, companyId] as const,
+};
+
+/** Half-typed forms, which are read from the phone too (lib/home/left-off). */
+export const leftOffKeys = {
+  all: ['left-off'] as const,
+  of: (userId: string | undefined, companyId: string | null | undefined) => [...leftOffKeys.all, userId, companyId] as const,
 };
 
 export const shopKeys = {

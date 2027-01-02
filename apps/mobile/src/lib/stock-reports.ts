@@ -5,7 +5,7 @@ import { fieldsOf, figure, words, type Fields } from '@/lib/report-page';
 
 /** The four reports on stock and sales: their answers, and the words of the website for what they advise. Pure, tested in stock-reports.test.ts. */
 
-/** The days that the reports on sales look back. */
+/** The days that the movements of a product look back. */
 export const REPORT_DAYS = 90;
 /** Which shops the figures are of, for somebody who has several. */
 export function shopsShown(shops: readonly { id: string; shopName: string }[], listShopId: string): string | undefined {
@@ -15,6 +15,14 @@ export function shopsShown(shops: readonly { id: string; shopName: string }[], l
 
 /** From so many days ago to today, as YYYY-MM-DD. */
 export const lastDays = (today: string, days = REPORT_DAYS) => ({ from: addDays(today, -days), to: today });
+
+/** How the last of some months stands to the one before it. */
+export function monthTrend(months: readonly number[]): string {
+  const [before = 0, now = 0] = months.length > 1 ? months.slice(-2) : [0, ...months];
+  if (before === 0) return now > 0 ? 'New this month' : 'None this month';
+  const change = Math.round(((now - before) / before) * 100);
+  return `${change >= 0 ? '+' : ''}${change}% vs last month`;
+}
 
 type Product = {
   productId: string;
@@ -80,8 +88,8 @@ const PROFIT_ADVICE = { STOP_SELLING: is('Stop selling', 'danger'), REDUCE_DISCO
 export const profitAdvice = (code: string): Status => word(PROFIT_ADVICE, code);
 
 // ---- What moves fast. It comes all at once, up to `limit` rows.
-export type MovementRow = { productCode: string; name: string; issued: number; perDay: number; isFast: boolean };
+export type MovementRow = { /** '' from an older server. */ productId: string; productCode: string; name: string; issued: number; perDay: number; isFast: boolean };
 export function toMovementRow(raw: unknown): MovementRow {
   const row = fieldsOf(raw);
-  return { productCode: words(row.product_code), name: words(row.description), issued: figure(row.total_issued_qty), perDay: figure(row.velocity), isFast: row.is_top_velocity_decile === true };
+  return { productId: words(row.product_id), productCode: words(row.product_code), name: words(row.description), issued: figure(row.total_issued_qty), perDay: figure(row.velocity), isFast: row.is_top_velocity_decile === true };
 }

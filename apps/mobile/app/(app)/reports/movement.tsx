@@ -1,16 +1,24 @@
 import { StyleSheet } from 'react-native';
-import { ListPage } from '@/components/kit/ListPage';
-import { Section, Statuses, Words } from '@/components/kit/Parts';
+import { FoldedRow, ListPage } from '@/components/kit/ListPage';
 import { PermissionGate } from '@/components/PermissionGate';
+import { DaysChips } from '@/components/reports/DaysChips';
 import { Screen } from '@/components/ui';
+import { useOpenProduct } from '@/hooks/use-open-product';
+import { useReportDays } from '@/hooks/use-report-days';
 import { useFastMovingReport } from '@/hooks/use-reports';
 import { useShopScope } from '@/hooks/use-shop-scope';
+import { inThoseDays, type DaysKind } from '@/lib/report-days';
 import { shopsShown } from '@/lib/stock-reports';
 
-/** Reports › Stock movement: what left the shelf most in the last 90 days. */
+const KINDS: readonly DaysKind[] = ['last-90-days', 'last-30-days', 'this-month', 'last-month'];
+
+/** Reports › Stock movement: what left the shelf most. */
 export default function StockMovementReportScreen() {
   const { shops, listShopId } = useShopScope();
-  const list = useFastMovingReport(listShopId);
+  const openProduct = useOpenProduct();
+  const asked = useReportDays('last-90-days');
+  const { from, to } = asked.days;
+  const list = useFastMovingReport(listShopId, asked.days);
 
   return (
     <PermissionGate permission="report:view">
@@ -18,18 +26,21 @@ export default function StockMovementReportScreen() {
         <ListPage
           list={list}
           about="the stock movement report"
-          part={listShopId}
+          part={`${listShopId}${from}${to}`}
           shown={shopsShown(shops, listShopId)}
-          empty={{ icon: 'swap-horizontal-outline', title: 'No movement yet', message: 'Nothing was issued in the last 90 days.' }}
-          renderItem={({ productCode, name, issued, perDay, isFast }) => (
-            <Section>
-              <Words tone="strong">{name || productCode}</Words>
-              <Words tone="muted">{productCode}</Words>
-              <Words>{`${issued} issued in the last 90 days, ${perDay.toFixed(2)} a day`}</Words>
-              <Statuses statuses={isFast ? [{ label: 'Fast', tone: 'success' }] : []} />
-            </Section>
+          empty={{ icon: 'swap-horizontal-outline', title: 'No movement yet', message: `Nothing was issued ${inThoseDays(asked.days)}.` }}
+          renderItem={({ productId, productCode, name, issued, perDay, isFast }) => (
+            <FoldedRow
+              title={name || productCode}
+              text={`${issued} issued, ${perDay.toFixed(2)} a day`}
+              statuses={isFast ? [{ label: 'Fast', tone: 'success' }] : []}
+              facts={[{ label: 'Code', value: productCode }]}
+              open={openProduct(productId)}
+            />
           )}
-        />
+        >
+          <DaysChips kinds={KINDS} of={asked} />
+        </ListPage>
       </Screen>
     </PermissionGate>
   );

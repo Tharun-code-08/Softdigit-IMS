@@ -7,12 +7,14 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { answerOf, checked } from '@/lib/answer-check';
 import { unwrapData } from '@/lib/envelope';
 import { rereadRecord } from '@/lib/kit/reread';
+import { listQuery, readPage } from '@/lib/paged';
 import type { CountBody } from '@/lib/pos/cash-count';
 import { closingKeys, dashboardKeys, invoiceKeys, MONEY_FIGURES, paymentKeys, posKeys, productKeys, reportKeys, searchKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import type { TillDraft, TillLine, TillPayment } from '@/lib/pos/till';
 import { tillSalesQuery, toTillSale, type TillSale, type TillSalesAsked } from '@/lib/pos/till-sales';
+import { useAuthStore } from '@/store/authStore';
 
 export { posKeys };
 
@@ -74,8 +76,24 @@ async function readShifts(shopId: string, status?: 'OPEN' | 'CLOSED'): Promise<S
   return Array.isArray(rows) ? rows : [];
 }
 
-export function useShifts(shopId: string, status?: 'OPEN' | 'CLOSED') {
-  return useQuery({ queryKey: posKeys.shifts(shopId, status), queryFn: () => readShifts(shopId, status), enabled: !!shopId, subscribed: useInFront(posKeys.shifts(shopId, status)), retry: false });
+export function useShifts(shopId: string, status?: 'OPEN' | 'CLOSED', { staleTime }: { staleTime?: number } = {}) {
+  return useQuery({
+    queryKey: posKeys.shifts(shopId, status),
+    queryFn: () => readShifts(shopId, status),
+    enabled: !!shopId,
+    subscribed: useInFront(posKeys.shifts(shopId, status)),
+    retry: false,
+    ...(staleTime === undefined ? {} : { staleTime }),
+  });
+}
+
+/** Coming back to a Home asks for nothing that is newer. What was sold on this phone is asked for at once (`useRefreshAfterSale`). */
+const HOME_FRESH_MS = 60_000;
+/** The open shift that this person has opened in a shop: whoever did stands at its till. `shopId` '': nothing is asked for. */
+export function useMyShift(shopId: string): Shift | null {
+  const me = useAuthStore((state) => state.user?.id);
+  const open = useShifts(shopId, 'OPEN', { staleTime: HOME_FRESH_MS }).data;
+  return open?.find(({ openedById }) => openedById === me) ?? null;
 }
 
 /** The shift of one till among the open ones. `tillId` null: the shop sells without tills of its own. */
@@ -104,6 +122,23 @@ export const closeShift = async (id: string, count: CountBody, headers: Headers)
 export function useTillSales(asked: TillSalesAsked, enabled: boolean) {
   const params = tillSalesQuery(asked);
   return usePagedList<TillSale>({ queryKey: [...posKeys.sales(params), 'pages'], path: '/pos/sales', params, sizeParam: 'take', map: toTillSale, contract: tillSales, rowId: ({ id }) => id, enabled: enabled && !!asked.shopId });
+}
+
+/** The last bills of a day, for the Home. Not under the key of their list, which begins with a longer page. */
+export function useLastTillSales(asked: TillSalesAsked, { most, enabled }: { most: number; enabled: boolean }): TillSale[] {
+  const queryKey = [...posKeys.sales(tillSalesQuery(asked)), 'last', most];
+  const { data } = useQuery({
+    queryKey,
+    queryFn: async () => {
+      const { data: body } = await api.get('/pos/sales', { params: listQuery({ params: tillSalesQuery(asked), sizeParam: 'take', pageSize: most }, null) });
+      checked(tillSales, body);
+      return readPage(body, toTillSale, null).items;
+    },
+    enabled: enabled && !!asked.shopId,
+    subscribed: useInFront(queryKey),
+    staleTime: HOME_FRESH_MS,
+  });
+  return data ?? [];
 }
 
 /** `walkIn`: to the shop's walk-in customer even on a till with another default; a sale names the buyer. */

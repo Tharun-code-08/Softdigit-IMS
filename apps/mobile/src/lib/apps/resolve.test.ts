@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { linkOf, PHONE_APPS, phoneApp, type PhoneLink } from './manifest';
-import { isClosedToAll, linkVisible, mayCreate, otherApps, redirectFrom, startApp, usableApps, type LinkContext } from './resolve';
+import { isClosedToAll, linkVisible, mayCreate, mayOpen, otherApps, redirectFrom, startApp, usableApps, type LinkContext } from './resolve';
 
 const link = (extra: Partial<PhoneLink> = {}): PhoneLink => ({ id: 'x', label: 'X', icon: 'cube-outline', route: '/x' as never, ...extra });
 const ctx = (extra: Partial<Parameters<typeof linkVisible>[1]> = {}) => ({ config: null, can: () => true, ...extra });
@@ -27,6 +27,12 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect(linkVisible(ageing, ctx({ config: trial }))).toBe(true);
     expect(linkVisible(ageing, ctx({ config: trial, can: (p) => p !== 'report:view' }))).toBe(false);
     expect(linkVisible(ageing, ctx({ config: { modules: { accounting: { usable: false }, reports: { usable: false } } } }))).toBe(false);
+  });
+
+  it('opens a page of a link with any one of its rights, and not where its module or its switch is off', () => {
+    const count = link({ module: 'warehouse', permission: 'shop:read', phoneSwitch: 'pos' });
+    const may = (can: string[], extra: Partial<LinkContext> = {}) => mayOpen(count, ['shop:write', 'stock_count:write'], ctx({ can: (p) => can.includes(p), ...extra }));
+    expect([may(['stock_count:write']), may(['shop:read']), may(['shop:write'], { config: { modules: { warehouse: { usable: false } } } }), may(['shop:write'], { phoneOff: ['pos'] })]).toEqual([true, false, false, false]);
   });
 
   it('has no till for a guest house, which sells from its canteen menu', () => {

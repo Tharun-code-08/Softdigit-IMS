@@ -11,7 +11,7 @@ import { spacing } from '@/theme';
 const SIDES = [{ value: 'customer', label: 'Customer bills' }, { value: 'supplier', label: 'Supplier bills' }] as const;
 type Side = (typeof SIDES)[number]['value'];
 /** What both lists read from the address. The search for a customer finds no supplier, so none of it goes along to the other side. */
-const OF_ONE_SIDE = { search: undefined, status: undefined, from: undefined, to: undefined };
+const OF_ONE_SIDE = { search: undefined, status: undefined, from: undefined, to: undefined, shop: undefined };
 
 /**
  * Accounting › Bills: customer bills (invoices) and, with supplier bills on, the bills suppliers sent, switched with the chips at the top.

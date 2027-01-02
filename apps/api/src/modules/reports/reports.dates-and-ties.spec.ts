@@ -92,4 +92,10 @@ describe('ReportsService.reorderIntelligence', () => {
     const rows = sqlOf(prisma.$queryRaw.mock.calls[1]).text;
     expect(rows).toMatch(/ORDER BY[\s\S]*product_code ASC, product_id ASC\s+OFFSET/);
   });
+
+  it.each([['2027-01-02', '2027-01-02', 1], ['2027-01-01', '2027-01-02', 2], ['2026-12-04', '2027-01-02', 30]] as const)('divides what was sold from %s to %s by %i days, as the first and the last one both count', async (date_from, date_to, days) => {
+    const { service, prisma } = makeService();
+    await service.reorderIntelligence(owner as never, { shop_id: 'hq', date_from, date_to });
+    expect(sqlOf(prisma.$queryRaw.mock.calls[1]).values).toContain(days);
+  });
 });

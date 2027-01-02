@@ -241,7 +241,7 @@ describe('What the phone app reads and sends (e2e)', () => {
       const { rows } = listIn(phone.answers.get(`GET ${route}`)?.slice(-1)[0]);
       expect([route, Array.isArray(rows) && rows.length > 0]).toEqual([route, true]);
     }
-    await phone.get('/dashboard/summary', { query: { shop_id: shopId } });
+    await phone.get('/dashboard/summary', { query: { shop_id: shopId, date_from: today, date_to: today } });
     await phone.get('/finance/overview');
 
     // Cash and bank from the books, and a cash expense, which an approver could be asked for.

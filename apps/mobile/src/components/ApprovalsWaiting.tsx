@@ -8,16 +8,20 @@ import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { waitingLabel, waitingLabelWithoutMoney } from '@/lib/approval-rules';
 import { approvalKeys } from '@/lib/query-keys';
 
-/** What waits on this person, in words, and how many where that is known. Null when nothing does, and where the module is off. */
-export function useApprovalsWaiting(): { label: string; count: number | null } | null {
-  const module = useMobileConfig().data?.modules.approvals;
-  const usable = !!module?.usable;
+type ApprovalsToAnswer = { label: string; count: number | null };
+/** What waits on this person, in words, and how many where that is known. `isKnown`: whether that is so now, also when it is nothing. */
+export function useApprovalsLook(): { waiting: ApprovalsToAnswer | null; isKnown: boolean } {
+  const config = useMobileConfig().data;
+  const usable = !!config?.modules.approvals?.usable;
   const moneyOff = usePhoneSwitchedOff('money-approvals');
   const count = useApprovalCount(usable && !moneyOff);
   const list = useApprovalList('waiting', 'APPROVED', usable && moneyOff);
   const label = !usable ? null : moneyOff ? waitingLabelWithoutMoney(list.rows.map((a) => a.approvalType), list.total) : waitingLabel(count.data);
-  return label ? { label, count: moneyOff ? null : (count.data ?? null) } : null;
+  const isRead = moneyOff ? list.total !== null && list.error === null : count.data !== undefined && !count.isError;
+  return { waiting: label ? { label, count: moneyOff ? null : (count.data ?? null) } : null, isKnown: config !== undefined && (!usable || isRead) };
 }
+/** The same. Null when nothing waits, where it is not known, and where the module is off. */
+export const useApprovalsWaiting = (): ApprovalsToAnswer | null => useApprovalsLook().waiting;
 
 /** "3 approvals waiting" on a Home, only when something waits on this person. */
 export function ApprovalsWaiting() {
