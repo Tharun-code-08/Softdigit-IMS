@@ -63,7 +63,7 @@ export const PHONE_WORDING: Wording = {
     `Further lists in Inventory: ${PHONE_LISTS.inventory.join(', ')}, and also deliveries, damaged stock, warehouses and low stock. Further lists in Accounting: ${PHONE_LISTS.accounting.join(', ')}. Name the app and the list, and never say under which tab a list stands. A list has a plus at the top for a new record. ` +
     'A payment, a credit note and an e-way bill are made from the page of the bill they belong to. ' +
     'Only on the website: import of a file, price lists and discounts, storage areas, the print layout, RFQ and supplier agreements. For those, say that it is done on the website. ' +
-    'Users, their roles and invitations are under People in Settings. If the person has no People there, their app is older: it is done on the website.',
+    'Users, their roles and invitations are under People in Settings. Somebody who has no People there may not look after users, which the Owner or an Admin does, or has an older app: then it is done on the website.',
   manyAtOnce: '- To add many products at once, the user can photograph the list here; it is read and shown as a card to approve. An Excel or CSV file is imported on the website.',
   capabilities: capabilities('**Photograph**: a bill or a list, and I’ll read it'),
   // The lists that hold them: "Low stock…" and "Ageing" in the app.

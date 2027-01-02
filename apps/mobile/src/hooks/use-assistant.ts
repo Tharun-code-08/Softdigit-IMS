@@ -404,15 +404,20 @@ export function useDecideDraft() {
         return { kind: 'lost', lost };
       }
     },
-    onMutate: ({ draftId }) => useAssistantStore.getState().setNote(draftId, null),
-    onSuccess: (result, { chatId, draftId, how }) => {
+    onMutate: ({ draftId }) => {
+      useAssistantStore.getState().setNote(draftId, null);
+      return { generation: assistantGeneration() };
+    },
+    onSuccess: (result, { chatId, draftId, how }, { generation }) => {
+      // An answer that comes after a change of company says nothing about what is kept for the new one.
+      const isStill = generation === assistantGeneration();
       const store = useAssistantStore.getState();
       if (result.kind === 'lost') {
         const note =
           how === 'retry' ? (result.lost === 'decided' ? null : CARD_WORDS.retryNotKnown) : result.lost === 'waiting' ? CARD_WORDS.notConfirmed : result.lost === 'decided' ? null : CARD_WORDS.notKnown;
         store.setNote(draftId, note);
         // It may have gone through: the screens that list what a draft makes are fetched afresh.
-        readAllAgain(qc);
+        if (isStill) readAllAgain(qc);
         return;
       }
       const { decision } = result;
@@ -437,7 +442,7 @@ export function useDecideDraft() {
       });
       if ((over && !decision.message) || untold) store.setFinished(chatId, { reply: decision.reply, record: decision.record ?? null });
       // What the draft made is fetched afresh by the screens that list it.
-      if (decision.status === 'COMPLETED') readAllAgain(qc);
+      if (decision.status === 'COMPLETED' && isStill) readAllAgain(qc);
     },
     // The server's state decides what stays on screen, here and in every other chat's "Draft waiting".
     onSettled: () => {

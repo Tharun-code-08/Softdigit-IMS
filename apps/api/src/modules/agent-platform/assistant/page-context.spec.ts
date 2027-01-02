@@ -10,6 +10,13 @@ describe('pageNote', () => {
     expect(pageNote('/invoices/')).toContain('Invoices page');
   });
 
+  it('names a page on the phone as the phone app does', () => {
+    expect(pageNote('/invoices', true)).toContain('the Customer bills list');
+    expect(pageNote('/goods-receipts', true)).toContain('the Goods receipts list');
+    expect(pageNote('/suppliers', true)).toContain('the Suppliers page');
+    expect(pageNote('/supplier-bills')).toContain('the Supplier bills page');
+  });
+
   it('knows the sales orders by both of their addresses', () => {
     for (const route of ['/sales', '/sales/new', '/sales-orders']) expect([route, pageNote(route)]).toEqual([route, expect.stringContaining('Sales orders page')]);
   });

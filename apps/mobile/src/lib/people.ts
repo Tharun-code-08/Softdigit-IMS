@@ -214,8 +214,8 @@ export const needsOtherSignIn = ({ mayManage, isActive }: Pick<PersonFacts, 'may
 
 export const OTHER_SIGN_IN = {
   title: 'Sign in another way first',
-  /** The server says which of the two it is only once it refuses. */
-  text: 'You signed in with your mobile number, or a long time ago. To invite somebody, to give a role or to switch somebody on, sign in with your email and password or with Google. No password yet? Use “Forgot password” on the sign-in page.',
+  /** The server says which of these it is only once it refuses. */
+  text: 'You signed in with your mobile number, or a long time ago, or your sign-in came over from another phone. To invite somebody, to give a role or to switch somebody on, sign in with your email and password or with Google. No password yet? Use “Forgot password” on the sign-in page.',
 } as const;
 const SIGN_IN_CODES: ReadonlySet<string | undefined> = new Set(['SIGN_IN_OTHER_WAY', 'SIGN_IN_AGAIN']);
 /** The words of the server where it refused for that, or null. */

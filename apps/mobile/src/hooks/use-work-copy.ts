@@ -6,7 +6,7 @@ import { describeError } from '@/lib/errors';
 import { isOnline, onReconnect } from '@/lib/network';
 import { isClearNo, isNetworkError } from '@/lib/saved-products';
 import { onDocumentsSent } from '@/lib/warehouse-queue';
-import type { CopyPart } from '@/lib/work-copy';
+import { COPY_PARTS, type CopyPart } from '@/lib/work-copy';
 import { partsOf, updateWorkCopy } from '@/lib/work-copy-read';
 import { workCopy } from '@/lib/work-copy-store';
 import { useAuthStore } from '@/store/authStore';
@@ -49,6 +49,7 @@ export function useKeepWorkCopy(): void {
   const hasSettings = settings !== undefined;
   useEffect(() => {
     let waiting: ReturnType<typeof setTimeout> | undefined;
+    let known: readonly CopyPart[] = [];
     const update = (parts?: readonly CopyPart[]) => {
       const { user: who, settings: rules } = latest.current;
       // Nobody has asked for it, so nobody is told when it fails.
@@ -66,7 +67,13 @@ export function useKeepWorkCopy(): void {
       onReconnect(soon),
       onDocumentsSent(() => update(['orders'])),
       // Something has come in or was ordered on this phone. Nothing is told when a reading fails, so this ends.
-      workCopy.subscribe(() => (workCopy.isMarkedOld('orders') ? update(['orders']) : undefined)),
+      workCopy.subscribe(() => {
+        if (workCopy.isMarkedOld('orders')) update(['orders']);
+        // The rest can wait a little, and is asked for once: a part that cannot be read stays old.
+        const old = COPY_PARTS.filter((part) => part !== 'orders' && workCopy.isMarkedOld(part));
+        if (old.some((part) => !known.includes(part))) soon();
+        known = old;
+      }),
     ];
     return () => {
       clearTimeout(opening);

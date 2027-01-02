@@ -95,7 +95,7 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
     system:
       channel === 'whatsapp'
         ? whatsAppSystemPrompt({ pendingTask: c.pending, today })
-        : `${inAppPrompt({ drafting: Boolean(c.draft), phone: Boolean(c.phone) })}\n\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page) ? `\n${pageNote(c.page)}` : ''}`,
+        : `${inAppPrompt({ drafting: Boolean(c.draft), phone: Boolean(c.phone) })}\n\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page, Boolean(c.phone)) ? `\n${pageNote(c.page, Boolean(c.phone))}` : ''}`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.question,
