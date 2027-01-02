@@ -158,14 +158,15 @@ export function readHeard(text: string): Heard {
   };
   for (let at = 0; at < all.length; at += 1) {
     const piece = all[at]!;
-    const now: Sum | null = sum;
+    // `end` empties it too, which the type check cannot see.
+    const now = sum as Sum | null;
     const next = valueOf(all[at + 1]);
     const value = valueOf(piece);
     const times = MULTIPLIERS.get(piece);
     if (times) {
-      const before = now ?? { total: 0, part: 0, unit: 0, room: 0, unsure: false };
+      const before: Sum = now ?? { total: 0, part: 0, unit: 0, room: 0, unsure: false };
       // "one hundred fifty thousand" multiplies all of it, "one lakh sixteen thousand" only the sixteen.
-      const total = before.unit && times > before.unit ? (before.total + before.part) * times : before.total + (before.part || 1) * times;
+      const total: number = before.unit && times > before.unit ? (before.total + before.part) * times : before.total + (before.part || 1) * times;
       sum = { total, part: 0, unit: times, room: times, unsure: false };
     } else if (value) {
       sum = add(now, { value: value.value + more, room: value.room }, UNSURE.has(piece));
