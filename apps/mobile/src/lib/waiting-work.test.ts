@@ -15,6 +15,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     getItem: async (key: string) => mocks.stored.get(key) ?? null,
     setItem: async (key: string, value: string) => void mocks.stored.set(key, value),
     removeItem: async (key: string) => void mocks.stored.delete(key),
+    getAllKeys: async () => [...mocks.stored.keys()],
   },
 }));
 vi.mock('expo-file-system', () => {

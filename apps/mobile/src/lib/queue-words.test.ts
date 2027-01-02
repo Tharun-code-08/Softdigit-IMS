@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { CountEntry } from './count-sheet';
 import type { Step } from './crm/steps';
 import type { OfflineOperation } from './offline-queue';
 import { correctionRoute, inOrder, notSentLines, queuedAbout, queuedAs, queuedProblems, queuedTitle, refusedWords } from './queue-words';
@@ -58,6 +59,11 @@ describe('the page "Not sent yet"', () => {
   it('has all that is unfinished on top, and what has been sent below it', () => {
     const documents = [row({ id: 'sent', state: 'done' }), row({ id: 'draft', state: 'done', postError: 'No stock' }), row({ id: 'gone', state: 'done', discardedAt: 1 }), row({ id: 'waits' })];
     expect(ids(documents, [step])).toEqual(['waits', 'draft', 'From the CRM', 's1', 'Finished', 'sent', 'gone']);
+  });
+
+  it('has the stock counts whose numbers wait, one line for each', () => {
+    const entry: CountEntry = { companyId: 'A', userId: 'u', countId: 'c1', shopId: 's1', number: 'SC-0012', title: 'Full count', turn: 1, numbers: [], told: [] };
+    expect(notSentLines([row()], [step], [entry]).map(({ kind, id }) => [kind, id])).toEqual([['document', 'k1'], ['title', 'Stock counts'], ['count', 'c1'], ['title', 'From the CRM'], ['step', 's1']]);
   });
 
   it('has no heading over nothing', () => {

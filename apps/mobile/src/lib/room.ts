@@ -1,10 +1,11 @@
 /**
  * Room on the phone for what the server does not have yet: documents and steps that wait, drafts, and saves without an answer. All that
  * the app keeps shares one store of a fixed size. So when such work cannot be written, the copies of what was read from the server go (the lists,
- * and the work copy), and it is written once more. They come back by themselves as something is read again.
+ * the work copy, and the sheets of stock counts), and it is written once more. They come back by themselves as something is read again.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { DraftStorage } from '@/lib/form-draft';
+import { countSheets } from '@/lib/count-store';
 import { asyncStoragePersister } from '@/lib/query-client';
 import { workCopy } from '@/lib/work-copy-store';
 
@@ -17,7 +18,7 @@ async function makeRoom(): Promise<void> {
   } catch {
     // The second try says whether there is room.
   }
-  await workCopy.freeRoom();
+  await Promise.all([workCopy.freeRoom(), countSheets.freeRoom()]);
 }
 
 export async function keepWork<T>(write: () => Promise<T>): Promise<T> {

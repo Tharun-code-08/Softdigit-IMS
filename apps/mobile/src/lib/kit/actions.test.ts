@@ -18,8 +18,9 @@ import { closedAs, openedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
 import { changeHint, isCommitted, PURCHASE_ORDER_ACTIONS } from './actions/purchase-order';
 import { cancelHint, fulfilledWith, leftToShip, SALES_ORDER_ACTIONS, type OrderFacts } from './actions/sales-order';
 import { isUnreachable, QUOTATION_ACTIONS } from './actions/sales-quotation';
-import { STOCK_COUNT_ACTIONS } from './actions/stock-count';
+import { startStep, STOCK_COUNT_ACTIONS, takeOverStep } from './actions/stock-count';
 import { STOCK_TRANSFER_ACTIONS } from './actions/stock-transfer';
+import { toStocktake } from '@/lib/stock-count';
 import { startedAs, STORE_DAY_ACTIONS, submittedAs, type StoreDayFacts } from './actions/store-day';
 import { SUPPLIER_ACTIONS } from './actions/supplier';
 import { SUPPLIER_BILL_ACTIONS, voidHint as supplierBillHint } from './actions/supplier-bill';
@@ -295,11 +296,21 @@ describe('stock', () => {
     const count = (status: string, approvalAssigneeId: string, startedById = 'ravi') => ({ id: 's1', sessionNumber: 'SC-1', status, approvalAssigneeId, startedById, assignedCounterIds: [startedById] });
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha'))).toEqual(['submit', ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'me'))).toEqual([null, ['cancel']]);
+    // Nobody has started it: there is nothing in it but zeros.
+    expect(offer(STOCK_COUNT_ACTIONS, count('DRAFT', 'asha'))).toEqual([null, ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('PENDING_APPROVAL', 'me'))).toEqual(['approve', ['send-back', 'cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('PENDING_APPROVAL', 'asha'))).toEqual([null, ['cancel']]);
     // Only who is on the count, or a manager, can cancel it.
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha', 'me'), withRights('stock_count:write'))).toEqual(['submit', ['cancel']]);
     expect(offer(STOCK_COUNT_ACTIONS, count('COUNTING', 'asha'), withRights('stock_count:write'))).toEqual(['submit', []]);
+  });
+
+  it('is started once, without what another count holds, or with what was moved into it', () => {
+    const clash = { productId: 'p1', productCode: 'PEN-1', description: 'Pen', sessionId: 's0', sessionNumber: 'SC-9', counted: false };
+    const one = (more: object = {}) => ({ ...toStocktake({ id: 's1', sessionNumber: 'SC-1' }), ...more });
+    expect(['DRAFT', 'COUNTING', 'CANCELLED'].map((status) => startStep(0).stands?.(one({ status })))).toEqual(['open', 'done', 'open']);
+    expect([startStep(0).ask, startStep(2).ask?.(one()).title]).toEqual([undefined, 'Leave out 2 products?']);
+    expect([one({ clashes: [clash] }), one({ clashes: [{ ...clash, counted: true }] }), one()].map((count) => takeOverStep.stands?.(count))).toEqual(['open', 'done', 'done']);
   });
 });
 
