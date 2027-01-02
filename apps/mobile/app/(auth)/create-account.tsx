@@ -183,7 +183,7 @@ export default function CreateAccountScreen() {
                 <>
                   <GoogleButton purpose="signup" onError={setGoogleError} />
                   {googleError ? (
-                    <Text style={[styles.checkText, styles.center, { color: colors.dangerSolid, marginTop: spacing.sm }]} accessibilityRole="alert">
+                    <Text style={[styles.checkText, styles.center, { color: colors.danger, marginTop: spacing.sm }]} accessibilityRole="alert">
                       {googleError}
                     </Text>
                   ) : null}
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
   check: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginBottom: spacing.md, minHeight: 44 },
   checkText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20 },
   link: { color: colors.primaryText, fontWeight: '600' },
-  error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
   help: { marginTop: spacing.md, fontSize: 13, textAlign: 'center' },
   textButton: { marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
   linkButton: { textAlign: 'center', color: colors.primaryText, fontSize: 14, fontWeight: '600' },

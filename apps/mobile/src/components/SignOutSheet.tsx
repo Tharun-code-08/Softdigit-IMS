@@ -126,7 +126,7 @@ function SignOutSheet({ request }: { request: Request }) {
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => (busy ? undefined : close(false))}>
-      <Pressable style={styles.backdrop} onPress={() => (busy ? undefined : close(false))} accessibilityLabel="Cancel" />
+      <Pressable style={styles.backdrop} onPress={() => (busy ? undefined : close(false))} accessibilityRole="button" accessibilityLabel="Cancel" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]} accessibilityViewIsModal testID="sign-out-sheet">
         {!work ? (
           <>
@@ -188,5 +188,5 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: typography.size.xl, fontWeight: '700', color: colors.text, textAlign: 'center' },
   message: { fontSize: typography.size.base, lineHeight: 22, color: colors.muted, textAlign: 'center', marginBottom: spacing.sm },
-  note: { fontSize: typography.size.sm, color: colors.dangerSolid, textAlign: 'center' },
+  note: { fontSize: typography.size.sm, color: colors.danger, textAlign: 'center' },
 });

@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
   gap: { textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
   or: { textAlign: 'center', marginVertical: spacing.md },
   help: { fontSize: 13, marginBottom: spacing.md },
-  error: { color: colors.dangerSolid, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
   link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
   linkText: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
 });

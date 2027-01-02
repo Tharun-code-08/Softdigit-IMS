@@ -3,6 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, type Layo
 import { colors, radius, spacing, typography } from '@/theme';
 import { humanizeCode } from '@/lib/format';
 
+/** So far above and below a chip a tap still counts, which makes 48 of its 36. */
+const BESIDE = 6;
+
 /**
  * One row of filter chips (scrolls sideways when it does not fit), the same on
  * every list: All · Draft · Posted, product categories, and so on.
@@ -34,13 +37,13 @@ export function FilterChips({
             key={v || 'all'}
             onPress={() => onChange(v)}
             onLayout={keepsChosenInView && selected ? showChosen : undefined}
-            hitSlop={{ top: 4, bottom: 4 }}
+            hitSlop={{ top: BESIDE, bottom: BESIDE }}
             style={({ pressed }) => [styles.chip, selected && styles.chipSelected, pressed && !selected && styles.chipPressed]}
             accessibilityRole="button"
             accessibilityLabel={`Show ${label.toLowerCase()}`}
             accessibilityState={{ selected }}
           >
-            <Text style={[styles.text, selected && styles.textSelected]}>{label}</Text>
+            <Text style={[styles.text, selected && styles.textSelected]} maxFontSizeMultiplier={typography.most.chip}>{label}</Text>
           </Pressable>
         );
       })}
@@ -50,14 +53,15 @@ export function FilterChips({
 
 const styles = StyleSheet.create({
   // Never squeezed by a list below it in a column (seen on Notifications: the chips were cut in half).
-  scroll: { flexGrow: 0, flexShrink: 0 },
-  row: { gap: spacing.sm, paddingBottom: spacing.md },
+  // What scrolls does not hear a tap outside of itself, so the row begins above its chips. They stay where they were.
+  scroll: { flexGrow: 0, flexShrink: 0, marginTop: -BESIDE },
+  row: { gap: spacing.sm, paddingTop: BESIDE, paddingBottom: spacing.md },
   chip: {
-    height: 36,
+    minHeight: 36,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.fieldBorder,
     backgroundColor: colors.card,
     justifyContent: 'center',
   },

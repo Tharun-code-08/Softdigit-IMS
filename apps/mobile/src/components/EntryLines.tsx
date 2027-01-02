@@ -87,5 +87,5 @@ const styles = StyleSheet.create({
   small: { fontSize: typography.size.xs },
   amounts: { alignItems: 'flex-end' },
   amount: { color: colors.text, fontSize: typography.size.sm, fontWeight: '600' },
-  error: { color: colors.dangerSolid, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });

@@ -9,7 +9,7 @@ import { useActions } from '@/hooks/use-actions';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useStep } from '@/hooks/use-step';
 import { moveStockTransfer, readStockTransfer, transferKeys, useRefreshStockTransfers, useStockTransfer, type StockTransfer } from '@/hooks/use-stock-transfers';
-import { formatDate } from '@/lib/format';
+import { formatDate, instantText } from '@/lib/format';
 import { isOffered, withoutAction } from '@/lib/kit/actions';
 import { STOCK_TRANSFER_ACTIONS } from '@/lib/kit/actions/stock-transfer';
 import { documentStatus } from '@/lib/kit/document-status';
@@ -50,7 +50,7 @@ export default function StockTransferScreen() {
               <DetailField label="From" value={placeName(fromShop, fromStorageLocation) || '—'} />
               <DetailField label="To" value={placeName(toShop, toStorageLocation) || '—'} />
               <DetailField label="Date" value={formatDate(transferDate)} />
-              {postedAt ? <DetailField label="Posted" value={formatDate(postedAt)} /> : null}
+              {postedAt ? <DetailField label="Posted" value={instantText(postedAt)} /> : null}
               {notes ? <DetailField label="Notes" value={notes} /> : null}
             </Section>
             <Section title={`Lines (${items.length})`}>

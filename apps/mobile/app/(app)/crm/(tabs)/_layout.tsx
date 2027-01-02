@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { tabLabel } from '@/components/TabLabel';
 import { useCrmSetup } from '@/hooks/use-crm';
 import { iconColor } from '@/lib/icon-color';
 import { colors } from '@/theme';
@@ -20,7 +21,7 @@ export default function CrmTabs() {
         headerShown: false,
         tabBarActiveTintColor: colors.primaryText,
         tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarLabel: tabLabel,
         tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth, elevation: 0, shadowOpacity: 0 },
       }}
     >

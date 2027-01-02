@@ -2,8 +2,6 @@ import Svg, { G, Path } from 'react-native-svg';
 
 import { colors } from '@/theme';
 
-// Brand indigo.
-const BRAND_BLUE = '#2D2BB8';
 // Source artwork viewBox (SD monogram + SOFT DIGITS + IMS lockup).
 const VIEW_BOX = '400 170 900 530';
 const ASPECT = 900 / 530;
@@ -42,7 +40,7 @@ const IMS = [
 export function AppLogo({ height = 48 }: { height?: number }) {
   return (
     <Svg width={height * ASPECT} height={height} viewBox={VIEW_BOX}>
-      <G transform={T} fill={BRAND_BLUE}>
+      <G transform={T} fill={colors.brand}>
         {MONOGRAM.map((d, i) => (
           <Path key={`m${i}`} d={d} />
         ))}
@@ -52,7 +50,7 @@ export function AppLogo({ height = 48 }: { height?: number }) {
           <Path key={`w${i}`} d={d} />
         ))}
       </G>
-      <G transform={T} fill={BRAND_BLUE}>
+      <G transform={T} fill={colors.brand}>
         {IMS.map((d, i) => (
           <Path key={`i${i}`} d={d} />
         ))}

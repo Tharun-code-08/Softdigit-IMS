@@ -12,7 +12,7 @@ import { useActionContext, useActions } from '@/hooks/use-actions';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { postGoodsReceipt, readGoodsReceipt, useGoodsReceipt, useRefreshGoodsReceipts, type GoodsReceipt } from '@/hooks/use-goods-receipts';
 import { useStep } from '@/hooks/use-step';
-import { formatCurrency, formatDate, humanizeCode } from '@/lib/format';
+import { formatCurrency, formatDate, humanizeCode, instantText } from '@/lib/format';
 import type { OfferedAction } from '@/lib/kit/actions';
 import { GOODS_RECEIPT_ACTIONS, type GoodsReceiptAction } from '@/lib/kit/actions/goods-receipt';
 import { documentStatus } from '@/lib/kit/document-status';
@@ -66,7 +66,7 @@ export default function GoodsReceiptScreen() {
               {purchaseOrder ? <DetailField label="Purchase order" value={purchaseOrder.poNumber} /> : null}
               {supplierRef ? <DetailField label="Supplier’s reference" value={supplierRef} /> : null}
               {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
-              {postedAt ? <DetailField label="Posted" value={formatDate(postedAt)} /> : null}
+              {postedAt ? <DetailField label="Posted" value={instantText(postedAt)} /> : null}
             </Section>
 
             <Section title={`Lines (${items.length})`}>

@@ -58,7 +58,7 @@ const styles = StyleSheet.create({
   wrap: { position: 'relative', marginBottom: spacing.md },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
   box: {
-    flex: 1, aspectRatio: 0.85, maxWidth: 56, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border,
+    flex: 1, aspectRatio: 0.85, maxWidth: 56, borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder,
     backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center',
   },
   boxActive: { borderColor: colors.primary, borderWidth: 2 },

@@ -185,5 +185,5 @@ const styles = StyleSheet.create({
   google: { gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   flex: { flex: 1 },
-  error: { color: colors.dangerSolid, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });

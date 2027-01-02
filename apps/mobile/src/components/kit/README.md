@@ -4,7 +4,7 @@ One way to draw a list, a form and a window, for every page. Rules stand in `src
 together in a few hooks, and what is drawn here. HR stands on the same pieces under its own names (`components/hr/README.md`).
 
 Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing of HR, and HR writes nothing that is typed to the phone) and
-`lib/kit/old-style.test.ts` (what pages still do by hand may only become less: whoever moves a page lowers its line).
+`lib/kit/old-style.test.ts` (what pages still do by hand may only become less: whoever moves a page lowers its line). Six more hold the look and the words, below.
 
 ## A list
 
@@ -141,6 +141,30 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 | A button in the bar on top | `TopButton`: only its icon with large text |
 | A step that is confirmed each time | `obtainStepUpPass({ fresh: true })` (`lib/auth/step-up`), sent along as `X-Step-Up` |
 
+## The look and the words
+
+What is there already may only become less, and a new page has none of it. A test that fails names the line, how often it is there and how often it may be. Whoever brings a number down lowers the line in
+the test, and takes it out at 0. What is searched for stands in `lib/kit/source-rules.ts`.
+
+| Rule | Held by |
+|---|---|
+| Whatever can be tapped has a role, and a name when it shows only an icon. A field, a switch and a picture have a name, or the picture is left out. `SearchBar` takes its hint for a name. An `Input` without a `label` says its hint too, and still needs an `accessibilityLabel`: a hint can be an example | `read-aloud.test.ts` |
+| Nothing is smaller than 12, and sizes come from `typography.size`. `FilterChips`, `ShopChips` and badges stop growing at `typography.most.chip`, the names of the tabs (`components/TabLabel`) at `most.tab`, all else grows: `minHeight` and no `height` around a text, and no `numberOfLines={1}` | `sizes.test.ts` |
+| What can be tapped is 48 high with its `hitSlop`. What scrolls or cuts off what is drawn outside of it (`overflow: 'hidden'`) does not hear a tap outside of itself, so it has to be high enough too (`FilterChips`). Two things beside each other are as far apart as both take, or a tap counts for the wrong one | `sizes.test.ts` |
+| Colours come from the theme. `fieldBorder` is the edge of a field, a chip and a box to tick, `border` that of cards and lines. Text is `danger`, a filled button `dangerSolid`. A new colour stands out by 4.5 for text and by 3 for lines | `colours.test.ts` |
+| One word for one thing, such as "shop" and never "plant", and a capital only at the start of a label. A value that is sent, or that a draft holds, stays as it is | `plain-words.test.ts` |
+| A page has the name of the menu of the website | `lib/apps/menu-names.test.ts` |
+| A day of a document goes through `formatDate`, a moment such as `createdAt` through `instantText` (`lib/format`), or `stampText` with its time. Both come from the server in the same shape, so the field decides. Amounts: `formatMoney` and `formatCurrency` with the paise, `rupees` without where there are none, `shortRupees` on a narrow tile with the full amount as `spoken` of `KpiTile` | `one-formatter.test.ts` |
+
+## Files
+
+| For | Use |
+|---|---|
+| A PDF or a photo that somebody picks | `pickPdf`, `pickPhoto` (`lib/files/pick-file`) with the `rule` of the purpose, and `nextName` for its name beside others. With `into` a PDF is copied there and sent from there, which a large one needs. `dropPicked` once it was sent or given up |
+| Sending it | `await formWith(file, fields)`, with `UPLOAD_MS` |
+| A file of the server | `fetchFile` (`lib/files/fetch-file`). A picture is shown in a `PictureSheet` from the memory, anything else goes through `openFile` or `shareFile` (`lib/files/share-file`) |
+| A folder for it | One for each purpose and way, as opening a file empties its folder (`COMMENT_FOLDERS`). It has to stand in `PERSONAL_FOLDERS` (`lib/auth/sign-out-rules`), or a sign-out leaves business papers on the phone |
+
 ## The company's own fields
 
 A company can add fields to eight kinds of records, and ask for or hide some standard ones (`lib/company-fields`, `hooks/use-company-fields`).
@@ -207,7 +231,7 @@ search, as at the till.
    where the draft or the kept save had another shape. Take out `EarlierSavePanel`, and the day and the shop that are worked out by hand.
 5. **Page:** `RecordPage`, with the rules in the file of its kind. Look at each against the server before it is used: a button is there only when the server would take it. Nothing compares a status in the page.
 6. **Questions and refusals:** no `Alert.alert`. A question names the thing ("Post receipt GR-118? Stock goes up."), and a refusal stands over the button.
-7. **Guards:** lower the line of the folder in `lib/kit/old-style.test.ts`, also for the shop that is read by hand, and take it out at 0.
+7. **Guards:** lower the line of the folder in `lib/kit/old-style.test.ts`, also for the shop that is read by hand, and in the tests of the look and the words, and take it out at 0.
 8. **On a phone:** half typed and left, double tap, no signal, lost answer, without the right, with an ended plan, with an older server, and 360 dp wide with the largest text.
 
 ### What each area meets

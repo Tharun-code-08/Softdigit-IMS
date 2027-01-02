@@ -36,7 +36,7 @@ function Line({ line: { action, employee, at, by, changes, reason }, showPerson 
     <Card style={styles.line}>
       <HrText tone="strong">{actionText(action)}</HrText>
       {showPerson && employee ? (
-        <Pressable onPress={() => openHrAddress(employeePath(employee.id, 'history'))} style={({ pressed }) => [styles.person, pressed && styles.pressed]} accessibilityRole="button" accessibilityHint="Shows every change about this person">
+        <Pressable onPress={() => openHrAddress(employeePath(employee.id, 'history'))} hitSlop={spacing.xs} style={({ pressed }) => [styles.person, pressed && styles.pressed]} accessibilityRole="button" accessibilityHint="Shows every change about this person">
           <Text style={styles.name}>{employee.name}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.muted} />
         </Pressable>

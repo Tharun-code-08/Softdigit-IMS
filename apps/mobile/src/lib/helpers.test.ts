@@ -7,7 +7,8 @@ vi.mock('@/hooks/use-mobile-config', () => ({ useMobileConfig: () => ({ data: un
 
 import { unwrapData, extractApiError } from './envelope';
 import { parseQuantity } from './quantity';
-import { formatCurrency, formatDate, formatMoney, humanizeCode } from './format';
+import { dayText, formatCurrency, formatDate, formatMoney, humanizeCode, instantText } from './format';
+import { setCompanyZone } from './kit/clock';
 import { hasPermission } from './permissions';
 import { isValidDateString } from './local-date';
 import type { AuthUser } from '@/store/authStore';
@@ -66,6 +67,11 @@ describe('formatCurrency', () => {
     expect(formatCurrency(null)).toBe('₹0.00');
     expect(formatCurrency('not a number')).toBe('₹0.00');
   });
+  it('has the minus before the sign of the rupee, as everywhere', () => {
+    expect(formatCurrency('-4295')).toBe('-₹4,295.00');
+    // Rounded away: there is nothing below 0 to show.
+    expect(formatCurrency(-0.001)).toBe('₹0.00');
+  });
 });
 
 describe('formatMoney', () => {
@@ -79,13 +85,32 @@ describe('formatMoney', () => {
   });
 });
 
-describe('formatDate', () => {
-  it('formats ISO dates as day month year', () => {
-    expect(formatDate('2026-11-12T10:00:00Z')).toBe('12 Nov 2026');
+describe('the day on a document', () => {
+  it('is the same whatever the clock of the phone says', () => {
+    expect(['2027-01-02', '2027-01-02T00:00:00.000Z', '2026-09-05T00:00:00.000Z', '1999-12-31'].map(formatDate)).toEqual(['2 Jan 2027', '2 Jan 2027', '5 Sep 2026', '31 Dec 1999']);
   });
-  it('shows a dash for empty values and echoes unparseable ones', () => {
-    expect(formatDate(null)).toBe('—');
-    expect(formatDate('soon')).toBe('soon');
+  it('is a dash when there is none, and what is no date stays as it is', () => {
+    expect([formatDate(null), formatDate(undefined), formatDate('')]).toEqual(['—', '—', '—']);
+    expect([formatDate('soon'), formatDate('2026-02-30'), formatDate('12 Nov 2026')]).toEqual(['soon', '2026-02-30', '12 Nov 2026']);
+  });
+  it('is what a page gets from formatDate', () => expect(formatDate).toBe(dayText));
+});
+
+describe('a moment', () => {
+  it('is written as the day that it was in the company', () => {
+    // Half past five in the morning of the 2nd in India, and still the 1st in London.
+    expect(instantText('2027-01-01T23:59:00.000Z')).toBe('2 Jan 2027');
+    expect(instantText('2027-01-01T18:29:59.000Z')).toBe('1 Jan 2027');
+    setCompanyZone('Europe/London');
+    expect(instantText('2027-01-01T23:59:00.000Z')).toBe('1 Jan 2027');
+    setCompanyZone(null);
+  });
+  it('can be a number, which no day is', () => {
+    const saved = Date.parse('2027-01-01T20:00:00.000Z');
+    expect([instantText(saved), formatDate(saved)]).toEqual(['2 Jan 2027', '2 Jan 2027']);
+  });
+  it('is a dash when there is none, and what is no moment stays as it is', () => {
+    expect([instantText(null), instantText(undefined), instantText(''), instantText('soon')]).toEqual(['—', '—', '—', 'soon']);
   });
 });
 

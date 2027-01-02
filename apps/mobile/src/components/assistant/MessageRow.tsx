@@ -8,12 +8,15 @@ import { PHOTO_WORDS } from '@/lib/assistant-words';
 import { readingPages, whatsAppText, type ReadingPage } from '@/lib/chat-photos';
 import { colors, radius, spacing, typography } from '@/theme';
 
+/** So far above and below it a tap still counts, which makes 48 of its 32. */
+const BESIDE = 8;
+
 /** A small text button under an answer, or beside a question that needs another go. */
 export function Action({ label, onPress, selected, accessibilityLabel }: { label: string; onPress: () => void; selected?: boolean; accessibilityLabel?: string }) {
   return (
     <Pressable
       onPress={onPress}
-      hitSlop={6}
+      hitSlop={{ top: BESIDE, bottom: BESIDE, left: 2, right: 2 }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={selected === undefined ? undefined : { selected }}
@@ -110,7 +113,8 @@ const styles = StyleSheet.create({
   answer: { borderRadius: radius.xl, paddingVertical: spacing.sm, paddingHorizontal: spacing.md, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, gap: spacing.xs },
   decision: { flexDirection: 'row', gap: spacing.sm, backgroundColor: colors.cardAlt },
   label: { color: colors.muted, fontSize: typography.size.xs, fontWeight: typography.weight.semibold, textTransform: 'uppercase', letterSpacing: 0.5 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
+  // With large text they stand in two lines, which are so far apart that a tap never counts for the wrong one.
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: spacing.xs, rowGap: 2 * BESIDE },
   ask: { color: colors.muted, fontSize: typography.size.xs },
   action: { minHeight: 32, justifyContent: 'center', paddingHorizontal: spacing.sm, borderRadius: radius.md, borderWidth: 1, borderColor: 'transparent' },
   actionOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },

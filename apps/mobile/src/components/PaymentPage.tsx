@@ -11,11 +11,10 @@ import { useActionContext, useActions } from '@/hooks/use-actions';
 import { emailPayment, readPayment, reversePayment, usePayment } from '@/hooks/use-payments';
 import { useRefreshMoney } from '@/hooks/use-record-payment';
 import { useStep } from '@/hooks/use-step';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate, formatMoney, instantText } from '@/lib/format';
 import type { OfferedAction } from '@/lib/kit/actions';
 import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentAction } from '@/lib/kit/actions/payment';
 import { SUPPLIER_PAYMENT_ACTIONS, supplierPaymentHint } from '@/lib/kit/actions/supplier-payment';
-import { clockOf } from '@/lib/kit/clock';
 import { documentStatus } from '@/lib/kit/document-status';
 import { paperOf, whatsAppOf } from '@/lib/kit/hand-over';
 import { rereadRecord } from '@/lib/kit/reread';
@@ -92,7 +91,7 @@ export function PaymentPage({ side }: { side: PaymentSide }) {
 
             {reversedAt ? (
               <Section title="Reversed" warning>
-                <DetailField label="Reversed on" value={formatDate(clockOf(reversedAt).date)} />
+                <DetailField label="Reversed on" value={instantText(reversedAt)} />
                 {reversalReason ? <DetailField label="Reversal reason" value={reversalReason} /> : null}
               </Section>
             ) : null}

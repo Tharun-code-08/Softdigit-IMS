@@ -16,7 +16,7 @@ export function OrderToReceiveSheet({ visible, shopId, onPick, onClose }: { visi
   const list = useOpenOrders(shopId, search.trim(), visible);
   return (
     <AppModal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
         <Subtitle>Receive against an order</Subtitle>
         <SearchBar placeholder="Order number or supplier" onSearch={setSearch} />

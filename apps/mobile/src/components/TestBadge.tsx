@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { currentVariant } from '@/lib/app-info';
 import { showsTestLabel } from '@/lib/build-variant';
+import { typography } from '@/theme';
 
 /** "TEST" over every screen of a build that is not the store's. It takes no touches. */
 export function TestBadge() {
@@ -9,7 +10,7 @@ export function TestBadge() {
   if (!showsTestLabel(currentVariant())) return null;
   return (
     <View pointerEvents="none" style={[styles.wrap, { top: insets.top + 2 }]}>
-      <Text style={styles.label} accessibilityLabel="Test build">TEST</Text>
+      <Text style={styles.label} maxFontSizeMultiplier={typography.most.chip} accessibilityLabel="Test build">TEST</Text>
     </View>
   );
 }
@@ -19,7 +20,7 @@ const styles = StyleSheet.create({
   label: {
     color: '#fff',
     backgroundColor: '#b45309',
-    fontSize: 10,
+    fontSize: typography.size.xs,
     fontWeight: '700',
     letterSpacing: 1,
     paddingHorizontal: 8,

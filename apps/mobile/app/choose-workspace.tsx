@@ -127,5 +127,5 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   name: { fontSize: 16, fontWeight: '600', color: colors.text },
   role: { fontSize: 14, color: colors.muted, marginTop: 2 },
-  error: { color: colors.dangerSolid, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
 });

@@ -91,7 +91,7 @@ export function PartyAdds<T extends { id: string; isActive: boolean }>({ kind, t
 const styles = StyleSheet.create({
   recent: { gap: spacing.xs, marginBottom: spacing.md },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: { minHeight: 44, maxWidth: '100%', justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+  chip: { minHeight: 44, maxWidth: '100%', justifyContent: 'center', paddingHorizontal: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
   pressed: { backgroundColor: colors.pressed },
   reading: { opacity: 0.5 },
   name: { fontSize: typography.size.base, color: colors.text },

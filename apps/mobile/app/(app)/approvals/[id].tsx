@@ -17,7 +17,7 @@ import { useEntry } from '@/hooks/use-entries';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { approvalLabel, approvalStatuses, approvalTitle, approveHint, decisionFor, documentNote, documentRoute, isMoneyApproval, pendingFor, type ApprovalRequest } from '@/lib/approval-rules';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatCurrency, formatDate, instantText } from '@/lib/format';
 import { withoutAction, type OfferedAction } from '@/lib/kit/actions';
 import { APPROVAL_ACTIONS, type ApprovalAction } from '@/lib/kit/actions/approval';
 import { approvalKeys } from '@/lib/query-keys';
@@ -97,7 +97,7 @@ export default function ApprovalScreen() {
               <Section>
                 {requester?.name ? <DetailField label="Asked by" value={requester.name} /> : null}
                 {approver?.name && assignedTo !== userId ? <DetailField label="Asked of" value={approver.name} /> : null}
-                <DetailField label="Asked on" value={formatDate(createdAt)} />
+                <DetailField label="Asked on" value={instantText(createdAt)} />
                 {decisionFor(now, userId, false).kind !== 'decided' ? <DetailField label="Pending for" value={pendingFor(createdAt)} /> : null}
                 {requiredAt ? <DetailField label="Required by" value={formatDate(requiredAt)} /> : null}
                 {rejectionReason ? <DetailField label="Rejection reason" value={rejectionReason} /> : null}

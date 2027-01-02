@@ -17,13 +17,17 @@ export const colors = {
   pressed: '#F1F5F9',
   text: '#0F172A',
   textSecondary: '#334155',
-  muted: '#64748B',
+  muted: '#5B6B82',
+  /** Cards, and the lines between things. */
   border: '#E2E8F0',
+  /** The edge of a field, a chip or a box to tick, which is all that shows where it is. */
+  fieldBorder: '#7C8BA1',
   borderLight: '#F1F5F9',
-  danger: '#DC2626',
+  /** Text and icons. Never `dangerSolid` for those: on a red or a grey ground it is too light. */
+  danger: '#B91C1C',
   dangerSolid: '#DC2626',
   dangerLight: '#FDECEC',
-  success: '#15803D',
+  success: '#14702F',
   successLight: '#DCF5E5',
   warning: '#B45309',
   warningLight: '#FEF2D6',
@@ -31,6 +35,8 @@ export const colors = {
   infoLight: '#DFE9FD',
   overlay: 'rgba(15, 23, 42, 0.5)',
   shadow: '#0F172A',
+  /** The blue of the logo and of the icon on the phone. */
+  brand: '#2D2BB8',
   /** Deep brand surface for highlight cards. */
   hero: '#1E1B4B',
   /** Warm accent for highlighted figures and chart series. */
@@ -38,8 +44,8 @@ export const colors = {
   accentLight: '#FEF3DC',
   chart1: '#4338CA',
   chart2: '#8B89F5',
-  chart3: '#F5A524',
-  chart4: '#14B8A6',
+  chart3: '#C2700A',
+  chart4: '#0D9488',
   chart5: '#EC4899',
-  chart6: '#38BDF8',
+  chart6: '#0284C7',
 };

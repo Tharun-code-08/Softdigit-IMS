@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
   center: { textAlign: 'center' },
   gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
   test: { marginTop: -spacing.sm, marginBottom: spacing.md, fontSize: 12 },
-  error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
   textButton: { marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
   link: { textAlign: 'center', color: colors.primaryText, fontSize: 14, fontWeight: '600' },
   disabled: { color: colors.muted, fontWeight: '400' },

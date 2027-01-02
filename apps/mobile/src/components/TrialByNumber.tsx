@@ -151,5 +151,5 @@ export function TrialByNumber({
 const styles = StyleSheet.create({
   card: { gap: spacing.md },
   small: { fontSize: 12 },
-  error: { color: colors.dangerSolid, fontSize: 14, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
 });
