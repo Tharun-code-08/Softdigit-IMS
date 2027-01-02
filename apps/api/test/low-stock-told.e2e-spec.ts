@@ -7,7 +7,7 @@ import { OutboxService } from '../src/common/event-platform/outbox.service';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, grLineItem, login, todayDateString, unwrap } from './helpers/e2e-http';
+import { authed, login, todayDateString, unwrap } from './helpers/e2e-http';
 import { settleRelay } from './helpers/relay';
 import { receive } from './helpers/report-fixture';
 import { seedWorkflowMasterData, type WorkflowContext } from './helpers/workflow-fixture';
@@ -143,14 +143,11 @@ describe('Low stock is told when it happens (e2e)', () => {
     ok(await api.post(`/api/v1/returns/supplier/${ret.id}/acknowledge`));
 
     const batch = await product('Batch', 0, 5);
-    const ofBatch = ok<Row>(
-      await api.post('/api/v1/goods-receipts').send({
-        grDate: todayDateString(), shopId: ctx.shopId, supplierName: 'Report Supplier',
-        items: [{ ...grLineItem({ productId: batch, storageLocationId: ctx.storageLocationId, quantity: 6, purchaseRate: 10 }), batchNumber: 'B-1' }],
-      }),
+    await receive(app, ctx, batch, 6, 10);
+    // Receiving makes no batch yet, so one is put there.
+    const lot = await asSystem(() =>
+      prisma.inventoryLot.create({ data: { companyId: ctx.companyId, shopId: ctx.shopId, productId: batch, lotNumber: 'B-1', qtyReceived: 6, qtyOnHand: 6, unitCost: 10, storageLocationId: ctx.storageLocationId } }),
     );
-    ok(await api.post(`/api/v1/goods-receipts/${ofBatch.id}/post`));
-    const lot = await asSystem(() => prisma.inventoryLot.findFirstOrThrow({ where: { productId: batch } }));
     ok(await api.post(`/api/v1/inventory-lots/${lot.id}/scrap`).send({ reason: 'spoilt' }));
 
     const low = (name: string, document: string) => ({ product: name, stock: 4, critical: false, document });
