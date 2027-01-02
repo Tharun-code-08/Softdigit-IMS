@@ -38,6 +38,7 @@ import { buildStatusTransitionAudit } from '../../common/state-machines/document
 import { buildReceiveGoodsAudit } from '../../common/state-machines/inventory-audit';
 import { assertGrMutationAllowed } from '../../common/utils/procurement-downstream';
 import { OutboxService } from '../../common/event-platform/outbox.service';
+import { orderProgress, RETURN_HAS_LEFT } from '../../common/purchasing/order-progress';
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import {
@@ -128,7 +129,7 @@ export class GoodsReceiptsService {
 
     const po = await tx.purchaseOrderHeader.findUnique({
       where: { id: purchaseOrderId },
-      include: { items: true },
+      include: { items: { include: { product: { select: { productCode: true } } } } },
     });
     if (!po) {
       throw new BadRequestException('Purchase order not found');
@@ -152,23 +153,16 @@ export class GoodsReceiptsService {
       include: { items: true },
     });
 
-    const alreadyReceivedByProduct = new Map<string, Prisma.Decimal>();
-    for (const gr of postedReceipts) {
-      for (const line of gr.items) {
-        const current = alreadyReceivedByProduct.get(line.productId) ?? new Prisma.Decimal(0);
-        alreadyReceivedByProduct.set(line.productId, current.add(line.quantity));
-      }
-    }
+    // Goods that went back to the supplier are to come again, on this order.
+    const supplierReturns = await tx.supplierReturn.findMany({
+      where: { purchaseOrderId, status: { in: RETURN_HAS_LEFT } },
+      select: { status: true, items: { select: { productId: true, quantity: true } } },
+    });
 
     // Compare per product: a receipt may split a product across lines, and a
     // PO may order the same product on more than one line.
-    const orderedByProduct = new Map<string, Prisma.Decimal>();
-    for (const poLine of po.items) {
-      orderedByProduct.set(
-        poLine.productId,
-        (orderedByProduct.get(poLine.productId) ?? new Prisma.Decimal(0)).add(poLine.orderQty),
-      );
-    }
+    const progress = orderProgress({ items: po.items, goodsReceipts: postedReceipts, supplierReturns });
+    const codeOf = new Map(po.items.map((poLine) => [poLine.productId, poLine.product.productCode]));
     const receivingByProduct = new Map<string, Prisma.Decimal>();
     for (const line of items) {
       receivingByProduct.set(
@@ -178,14 +172,13 @@ export class GoodsReceiptsService {
     }
 
     for (const [productId, receiving] of receivingByProduct) {
-      const ordered = orderedByProduct.get(productId);
+      const ordered = progress.get(productId);
       if (!ordered) {
         throw new BadRequestException('Received product does not belong to selected purchase order');
       }
-      const already = alreadyReceivedByProduct.get(productId) ?? new Prisma.Decimal(0);
-      if (already.add(receiving).gt(ordered)) {
+      if (receiving.gt(ordered.stillToCome)) {
         throw new BadRequestException(
-          `Partial GR exceeds PO quantity for product ${productId}. Remaining qty: ${ordered.sub(already).toString()}`,
+          `Partial GR exceeds PO quantity for product ${codeOf.get(productId)}. Remaining qty: ${ordered.stillToCome.toString()}`,
         );
       }
     }

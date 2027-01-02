@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -49,5 +49,11 @@ export class StockTransfersController {
     @Body() dto: PostStockTransferDto = {},
   ) {
     return this.service.post(user, id, idempotencyKey, dto?.lines ?? []);
+  }
+
+  @RequirePermission('stock_transfer:create')
+  @Delete(':id')
+  remove(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.service.remove(user, id);
   }
 }

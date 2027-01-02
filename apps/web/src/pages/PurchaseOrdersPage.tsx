@@ -3000,12 +3000,13 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                                 isPoServiceLine(item) ? 'Service lines' : item.product?.productCode,
                               ]),
                             );
-                            return (detailPO as PurchaseOrder).receiptProgress!.map((row) => {
+                            return (detailPO as PurchaseOrder).receiptProgress!.map((row, index) => {
                               const productCode = codeByProductId.get(row.productId) === 'Service lines'
                                 ? 'Service lines'
                                 : row.productCode ?? codeByProductId.get(row.productId);
                               return (
-                                <TableRow key={row.productId}>
+                                // An order can name one product on two lines.
+                                <TableRow key={`${row.productId}-${index}`}>
                                   <TableCell className="font-mono text-xs">
                                     {productCode?.trim() || '—'}
                                   </TableCell>

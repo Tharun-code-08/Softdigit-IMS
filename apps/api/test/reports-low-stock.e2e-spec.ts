@@ -49,6 +49,14 @@ describe('Report: low stock (e2e)', () => {
     expect(rows.find((r) => r.product_id === main.productB.id)).toMatchObject({ description: main.productB.description, category: 'e2e' });
   });
 
+  it('names the shop and the unit on a page, and keeps the plain list as it was', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { rows } = unwrap<{ rows: (LowRow & { shop_id: string; shop_name: string; uom: string })[] }>((await main.api.get('/api/v1/reports/low-stock?page=1&limit=25').expect(200)).body);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row).toMatchObject({ shop_id: main.shopId, shop_name: expect.stringMatching(/^E2E Plant/), uom: 'PCS' });
+    for (const row of await lowStock(main)) expect(row).not.toHaveProperty('shop_name');
+  });
+
   it('narrows to a category, a shop and a search', async () => {
     if (!E2E_DB_ENABLED) return;
     expect(await lowStock(main, '?category=e2e')).toHaveLength(2);

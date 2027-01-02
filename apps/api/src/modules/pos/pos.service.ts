@@ -23,6 +23,7 @@ import { shopToday } from '../../common/utils/tenant-today';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { LowStockService } from '../stock/low-stock.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { BILLING_PORT, type BillingPort } from '../../common/ledger-port/billing-port';
@@ -61,6 +62,8 @@ export class PosService {
     @Optional() private readonly serials?: SerialNumbersService,
     /** The bill on WhatsApp after a sale; absent in hand-built unit tests. */
     @Optional() private readonly documentWhatsApp?: DocumentWhatsAppService,
+    /** Absent in hand-built unit tests. */
+    @Optional() private readonly lowStock?: LowStockService,
   ) {}
 
   /**
@@ -453,6 +456,7 @@ export class PosService {
       });
       await this.audit.logTenant(user, { action: AuditAction.POST, entityType: 'POS_SALE', entityId: invoice.id, newValues: { invoiceNumber, soNumber, total: total.toString(), paymentCount: payments.length } }, tx);
       await setIdempotentResult(tx, idemKey, { invoiceId: invoice.id, fingerprint }, user.id, idemScope);
+      await this.lowStock?.announce(tx, { shopId, userId: user.id, document: { type: 'POS_SALE', number: invoiceNumber }, left: [...demand].map(([productId, { qty }]) => ({ productId, quantity: qty })) });
       return { invoice: { ...invoice, salesOrder: order, customer, payments }, replayed: false };
     });
     // Who sold it, for the till's printed tax invoice (name, address, GSTIN and PAN).

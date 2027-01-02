@@ -3,7 +3,7 @@ import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { todayDateString, unwrap } from './helpers/e2e-http';
 import { EXPECTED, ok, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
-type FastRow = { product_code: string; description: string; total_issued_qty: string; velocity: string; is_top_velocity_decile: boolean };
+type FastRow = { product_id: string; product_code: string; description: string; total_issued_qty: string; velocity: string; is_top_velocity_decile: boolean };
 
 /**
  * Fast-moving products: what left the shops fastest in a period (30 days by default), from the goods
@@ -46,6 +46,8 @@ describe('Report: fast-moving (e2e)', () => {
     const [a, b] = figures(rows);
     expect(rows.map((r) => r.product_code)).toEqual([main.productA.code, main.productB.code]);
     expect(rows[0].description).toBe(main.productA.description);
+    // For opening the product from its row.
+    expect(rows.map((r) => r.product_id)).toEqual([main.productA.id, main.productB.id]);
     expect(a).toMatchObject({ qty: EXPECTED.widgetA.sold, top: true });
     expect(a.velocity).toBeCloseTo(EXPECTED.widgetA.sold / 30, 4);
     expect(b).toMatchObject({ qty: 1, top: false });

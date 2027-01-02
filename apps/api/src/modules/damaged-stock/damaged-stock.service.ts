@@ -10,6 +10,7 @@ import { buildMeta, clampTake } from '../../common/utils/pagination';
 import { searchTerm } from '../../common/utils/list-search';
 import { assertNotFuture } from '../../common/utils/date-guards';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { LowStockService } from '../stock/low-stock.service';
 import { StockService } from '../stock/stock.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
 import { DocumentAlreadyPostedException, InsufficientStockException } from '../../common/exceptions/domain.exceptions';
@@ -30,6 +31,8 @@ export class DamagedStockService {
     @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7c: absent in unit tests that build the service by hand. */
     @Optional() private readonly serials?: SerialNumbersService,
+    /** Absent in hand-built unit tests. */
+    @Optional() private readonly lowStock?: LowStockService,
   ) {}
 
   private async available(tx: Prisma.TransactionClient, shopId: string, productId: string) {
@@ -98,7 +101,9 @@ export class DamagedStockService {
 
     return this.prisma.$transaction(async (tx) => {
       const held = await holdSave(tx, slot);
-      if (held) return tx.damagedStock.findUniqueOrThrow({ where: { id: held }, include: { product: true, shop: true } });
+      const made = held ? await tx.damagedStock.findUnique({ where: { id: held }, include: { product: true, shop: true } }) : null;
+      // Gone when its draft was deleted since: then it is made anew, as a goods issue and a transfer are.
+      if (made) return made;
       const avail = await this.available(tx, dto.shopId, dto.productId);
       if (avail.lt(new Prisma.Decimal(dto.damagedQuantity))) {
         const product = await tx.product.findUnique({ where: { id: dto.productId } });
@@ -320,8 +325,25 @@ export class DamagedStockService {
         },
         tx,
       );
+      await this.lowStock?.announce(tx, { shopId: fresh.shopId, userId: user.id, document: { type: 'DAMAGED_STOCK', number: fresh.damageNumber }, left: [{ productId: fresh.productId, quantity: fresh.damagedQuantity }] });
       return posted;
     });
+  }
+
+  /** Takes a draft away. Nothing has left the stock yet. */
+  async remove(user: RequestUser, id: string) {
+    const existing = await this.get(user, id);
+    if (existing.status !== DocumentStatus.DRAFT) throw new BadRequestException('Only DRAFT can be deleted');
+    // Conditional on the status, so a post that commits in between is never deleted.
+    const deleted = await this.prisma.damagedStock.deleteMany({ where: { id, status: DocumentStatus.DRAFT } });
+    if (deleted.count === 0) throw new BadRequestException('Only DRAFT can be deleted');
+    await this.audit.logTenant(user, {
+      action: AuditAction.DELETE,
+      entityType: 'DAMAGED_STOCK',
+      entityId: id,
+      oldValues: { damageNumber: existing.damageNumber, shopId: existing.shopId, status: existing.status },
+    });
+    return { ok: true };
   }
 
   async print(user: RequestUser, id: string) {

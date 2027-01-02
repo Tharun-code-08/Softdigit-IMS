@@ -7,6 +7,7 @@ import { CostingService } from './costing.service';
 import { DocumentNumberService } from './document-number.service';
 import { InventoryLotService } from './inventory-lot.service';
 import { InventoryLotsController } from './inventory-lots.controller';
+import { LowStockService } from './low-stock.service';
 import { StockService } from './stock.service';
 import { StockReservationsService } from './stock-reservations.service';
 import { StockValuationService } from './stock-valuation.service';
@@ -37,6 +38,7 @@ import { StockRepostsController } from './stock-reposts.controller';
   providers: [
     StockService,
     StockValuationService,
+    LowStockService,
     StockReservationsService,
     StockRepostService,
     StockRepostScheduler,
@@ -57,6 +59,7 @@ import { StockRepostsController } from './stock-reposts.controller';
   exports: [
     StockService,
     StockValuationService,
+    LowStockService,
     StockReservationsService,
     CostingService,
     DocumentNumberService,

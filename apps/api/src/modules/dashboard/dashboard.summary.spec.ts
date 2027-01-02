@@ -88,7 +88,7 @@ describe('dashboard summary KPIs', () => {
       if (text.includes('purchases AS')) {
         return [{ sales_total: '1180.00', sales_count: 1, sales_returns: '118.00', purchases_total: '5000.255', purchases_count: 2 }];
       }
-      if (text.includes('open_pos')) return [{ pending: 4 }];
+      if (text.includes('AS pending')) return [{ pending: 4 }];
       return [];
     });
 
@@ -121,11 +121,13 @@ describe('dashboard summary KPIs', () => {
   it('counts a confirmed purchase order as pending only while a line is not fully received', async () => {
     const { service, queryRaw, prisma } = setup(() => []);
     await service.summary(admin, 'shop-1');
-    const pendingCall = queryRaw.mock.calls.find(([arg]) => sqlText(arg).includes('open_pos'));
+    const pendingCall = queryRaw.mock.calls.find(([arg]) => sqlText(arg).includes('AS pending'));
     const pendingSql = sqlText(pendingCall![0]);
+    expect(pendingSql).toContain("poh.status = 'CONFIRMED'");
     expect(pendingSql).toContain("grh.status = 'POSTED'");
-    expect(pendingSql).toContain("sr.status = 'POSTED'");
-    expect(pendingSql).toContain('HAVING NOT bool_and');
+    expect(pendingSql).toContain('WHERE still_to_come > 0');
+    // Only the shops of this person, and the goods of a finished supplier return are to come again.
+    expect(sqlValues(pendingCall![0])).toEqual(expect.arrayContaining([['shop-1'], 'DONE']));
     // The old status-only count is no longer used for the KPI.
     expect(prisma.purchaseOrderHeader.count).not.toHaveBeenCalled();
   });

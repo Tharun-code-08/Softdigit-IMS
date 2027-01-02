@@ -138,6 +138,25 @@ describe('WorkflowEngineConsumer', () => {
     expect(notifications.create.mock.calls[0][0].userId).toBe('approver-1');
   });
 
+  it('tells low stock to who looks after the shop, and one event of a document with many products for all of them', async () => {
+    const { consumer, prisma, notifications, decisionLog } = buildHarness();
+    const members = [{ userId: 'owner', defaultShopId: null, role: { name: 'OWNER' } }, { userId: 'elsewhere', defaultShopId: 'shop-2', role: { name: 'SUPERVISOR' } }];
+    Object.assign(prisma, { companyMembership: { findMany: jest.fn().mockResolvedValue(members) }, userShopAccess: { findMany: jest.fn().mockResolvedValue([]) } });
+    const low = (productId: string, together: number, isFirst: boolean) =>
+      buildEnvelope({ eventId: productId, eventType: 'stock.fell-below-minimum', payload: { productId, productName: productId, shopId: 'shop-1', shopName: 'Main shop', critical: false, currentStock: 2, minStock: 5, uom: 'KG', together, isFirst } });
+
+    await consumer.handle(low('rice', 2, true));
+    await consumer.handle(low('dal', 2, false));
+    expect(notifications.create.mock.calls.map(([notice]) => [notice.userId, notice.message])).toEqual([['owner', 'rice: 2 KG left in Main shop, minimum 5.'], ['owner', 'dal: 2 KG left in Main shop, minimum 5.']]);
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+
+    notifications.create.mockClear();
+    decisionLog.record.mockClear();
+    for (const [index, product] of ['a', 'b', 'c', 'd'].entries()) await consumer.handle(low(product, 4, index === 0));
+    expect(notifications.create.mock.calls.map(([notice]) => notice.message)).toEqual(['a and 3 more products are at or below their minimum in Main shop.']);
+    expect(decisionLog.record).toHaveBeenCalledTimes(1);
+  });
+
   it('is idempotent — an already-delivered (event, recipient) is a no-op', async () => {
     const { consumer, prisma, notifications, decisionLog, metrics } = buildHarness();
     prisma.user.findMany.mockResolvedValue([{ id: 'user-a' }]);

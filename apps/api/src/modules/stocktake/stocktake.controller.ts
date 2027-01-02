@@ -11,6 +11,7 @@ import {
   CreateStocktakeDto,
   RecountStocktakeDto,
   RejectStocktakeDto,
+  SaveCountedLinesDto,
   StartStocktakeDto,
   StocktakeSettingsDto,
   SubmitStocktakeDto,
@@ -54,6 +55,10 @@ export class StocktakeController {
   @RequireAnyPermission('shop:write', 'stock_count:write')
   approvers(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) { return this.service.approvers(user, shopId); }
 
+  @Get('counters')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
+  counters(@CurrentUser() user: RequestUser, @Query('shop_id') shopId?: string) { return this.service.counters(user, shopId); }
+
   @Get(':id')
   @RequireAnyPermission('shop:read', 'stock:read')
   async detail(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string) {
@@ -71,6 +76,14 @@ export class StocktakeController {
   async updateItem(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Param('itemId', ParseUUIDPipe) itemId: string, @Body() dto: UpdateStocktakeItemDto) {
     const { item, status } = await this.service.updateItem(user, id, itemId, dto);
     return COUNTABLE.includes(status) ? blindItem(item) : item;
+  }
+
+  /** Many lines at once, also numbers that were counted a while ago without a signal. Each line has its own answer. */
+  @Post(':id/lines')
+  @RequireAnyPermission('shop:write', 'stock_count:write')
+  async saveLines(@CurrentUser() user: RequestUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SaveCountedLinesDto) {
+    const { status, lines } = await this.service.saveLines(user, id, dto.lines);
+    return { status, lines: lines.map((line) => (line.item ? { ...line, item: blindItem(line.item) } : line)) };
   }
 
   @Post(':id/submit')

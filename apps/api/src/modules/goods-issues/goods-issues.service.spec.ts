@@ -58,13 +58,13 @@ function makeService(tx: ReturnType<typeof buildTx>) {
   const audit = { log: jest.fn(), logTenant: jest.fn(), logPlatform: jest.fn() } as any;
   const inventoryLots = { consumeFifo: jest.fn() } as any;
 
-  const notifications = { create: jest.fn() } as any;
+  const lowStock = { announce: jest.fn() } as any;
   const costing = {
     recordOutflow: jest.fn().mockResolvedValue({ totalCost: new Prisma.Decimal('24.6'), unitCost: new Prisma.Decimal('12.3') }),
   } as any;
   const valuation = fakeStockValuation(stock, costing, 'FIFO') as any;
-  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, notifications, valuation, ledgerPortStub() as never);
-  return { service, prisma, tx, stock, audit, inventoryLots, notifications, costing, valuation };
+  const service = new GoodsIssuesService(prisma, stock, numbers, audit, inventoryLots, lowStock, valuation, ledgerPortStub() as never);
+  return { service, prisma, tx, stock, audit, inventoryLots, lowStock, costing, valuation };
 }
 
 describe('GoodsIssuesService', () => {
@@ -379,7 +379,7 @@ function statefulGoodsIssue(options: { available?: number } = {}) {
     { nextConfiguredShopScopedNumber: jest.fn() } as any,
     audit,
     { consumeFifo: jest.fn() } as any,
-    { notifyRoles: jest.fn() } as any,
+    { announce: jest.fn() } as any,
     valuation,
     ledger as never,
   );

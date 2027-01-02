@@ -91,6 +91,12 @@ export interface ReorderItem {
   salesLast30Days: number;
   daysRemaining: number;
   suggestedOrderQty: number;
+  /** Ordered and still to come, on draft and confirmed purchase orders. Missing from older servers, as the next two. */
+  onOrder?: number;
+  /** How much of it stands on orders that are only a draft. */
+  onDraftOrder?: number;
+  /** Asked for on open material requests, and not ordered yet. */
+  requested?: number;
   leadTimeDays: number;
   lastRestockDate: string | null;
   urgency: 'HIGH' | 'MEDIUM' | 'LOW';

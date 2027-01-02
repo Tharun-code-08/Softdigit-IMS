@@ -16,7 +16,9 @@ export type RecipientSpec =
   /** Fan out to every user holding any of these roles in the company. */
   | { readonly kind: 'roles'; readonly roles: readonly RoleName[] }
   /** Target the single user id carried on the event payload at `field`. */
-  | { readonly kind: 'payloadUser'; readonly field: string };
+  | { readonly kind: 'payloadUser'; readonly field: string }
+  /** Whoever looks after the stock of the shop carried on the event payload at `field` (shop-team.ts). */
+  | { readonly kind: 'shopTeam'; readonly field: string };
 
 export interface RenderedNotification {
   readonly alertType: AlertType;
@@ -31,6 +33,8 @@ export interface RenderedNotification {
 export interface NotificationRuleDef {
   readonly module: NotificationModule;
   readonly recipient: RecipientSpec;
+  /** Events that make no notice of their own, because another event of the same document tells it. */
+  readonly skip?: (payload: Record<string, unknown>) => boolean;
   /** Derive the alert type, priority and rendered copy from the event payload. */
   readonly build: (payload: Record<string, unknown>) => RenderedNotification;
 }
@@ -52,6 +56,41 @@ const lotProduct = (p: Record<string, unknown>): Pick<RenderedNotification, 'ref
   const productId = uuid(p.productId);
   return productId ? { referenceType: 'product', referenceId: productId } : {};
 };
+
+/** A document that takes more products than this to their minimum tells it in one notice. */
+const TOLD_EACH = 3;
+const inOneNotice = (p: Record<string, unknown>): boolean => typeof p.together === 'number' && p.together > TOLD_EACH;
+const amount = (value: unknown): string => (typeof value === 'number' ? String(value) : '');
+
+function lowStockNotice(p: Record<string, unknown>): RenderedNotification {
+  const product = str(p.productName, 'A product');
+  const at = str(p.shopName) ? ` in ${str(p.shopName)}` : '';
+  const productId = uuid(p.productId);
+  const about = { referenceType: 'product', referenceId: productId };
+  if (inOneNotice(p)) {
+    const number = str((p.document as { number?: unknown } | undefined)?.number);
+    const shopId = uuid(p.shopId);
+    return {
+      alertType: AlertType.LOW_STOCK,
+      priority: NotificationPriority.HIGH,
+      title: 'Low stock',
+      message: `${product} and ${Number(p.together) - 1} more products are at or below their minimum${at}${number ? ` (${number})` : ''}.`,
+      // The list. An app that cannot open it opens the first product.
+      ...about,
+      deepLink: `/reports?tab=low-stock${shopId ? `&shopId=${shopId}` : ''}`,
+    };
+  }
+  const isOut = p.critical === true;
+  const left = [amount(p.currentStock) || '0', str(p.uom)].filter(Boolean).join(' ');
+  return {
+    alertType: isOut ? AlertType.CRITICAL_STOCK : AlertType.LOW_STOCK,
+    priority: isOut ? NotificationPriority.CRITICAL : NotificationPriority.HIGH,
+    title: isOut ? 'Out of stock' : 'Low stock',
+    message: isOut ? `${product} is out of stock${at}.` : `${product}: ${left} left${at}${amount(p.minStock) ? `, minimum ${amount(p.minStock)}` : ''}.`,
+    ...about,
+    deepLink: productId ? `/products/${productId}` : undefined,
+  };
+}
 
 export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> = {
   'crm.leads-assigned': {
@@ -241,18 +280,9 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRuleDef>> =
   },
   'stock.fell-below-minimum': {
     module: NotificationModule.INVENTORY,
-    recipient: { kind: 'roles', roles: [RoleName.OWNER, RoleName.INVENTORY_MANAGER] },
-    build: (p) => {
-      const critical = p.critical === true;
-      return {
-        alertType: critical ? AlertType.CRITICAL_STOCK : AlertType.LOW_STOCK,
-        priority: critical ? NotificationPriority.CRITICAL : NotificationPriority.HIGH,
-        title: critical ? 'Critical stock' : 'Low stock',
-        message: `${str(p.productName, 'A product')} is at ${str(p.currentStock, '0')} — at or below its minimum.`,
-        referenceType: 'product',
-        referenceId: uuid(p.productId),
-      };
-    },
+    recipient: { kind: 'shopTeam', field: 'shopId' },
+    skip: (p) => inOneNotice(p) && p.isFirst !== true,
+    build: lowStockNotice,
   },
   'quotation.received': {
     module: NotificationModule.RFQ,

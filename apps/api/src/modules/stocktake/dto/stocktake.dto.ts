@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { MOST_LINES } from '../count-lines';
 import { VARIANCE_REASONS, type VarianceReason } from '../stocktake-rules';
 
 export enum StocktakeMode { FULL = 'FULL', CYCLE = 'CYCLE', CATEGORY = 'CATEGORY', PRODUCT = 'PRODUCT', SPOT = 'SPOT' }
@@ -97,6 +98,57 @@ export class UpdateStocktakeItemDto {
   @IsString({ each: true })
   @MaxLength(100, { each: true })
   serialNumbers?: string[];
+}
+
+export class CountedLineDto {
+  @ApiProperty()
+  @IsUUID()
+  itemId!: string;
+
+  /** Left out to send only a note or serials. Decimals are checked for each line, so that one of them does not stop the others. */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(999_999_999)
+  countedQty?: number;
+
+  @ApiPropertyOptional({ description: 'How long ago it was counted. Left out: just now.' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  secondsAgo?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  notes?: string;
+
+  @ApiPropertyOptional({ type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  serialNumbers?: string[];
+
+  @ApiPropertyOptional({ type: [String], description: "The person's own posted goods receipts and issues that were made before this was counted" })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID('4', { each: true })
+  after?: string[];
+}
+
+export class SaveCountedLinesDto {
+  @ApiProperty({ type: [CountedLineDto] })
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(MOST_LINES)
+  @ValidateNested({ each: true })
+  @Type(() => CountedLineDto)
+  lines!: CountedLineDto[];
 }
 
 export class SubmitStocktakeDto {

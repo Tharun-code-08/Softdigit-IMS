@@ -265,8 +265,8 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
   {
     eventType: 'stock.fell-below-minimum',
     eventVersion: 1,
-    ownerModule: 'goods-issues',
-    producer: 'GoodsIssuesService.post',
+    ownerModule: 'stock',
+    producer: 'LowStockService.announce',
     consumers: ['notification-engine', 'tenant-webhooks'],
     classification: EventClassification.OPERATIONAL,
     payloadSchema: {
@@ -275,9 +275,17 @@ export const EVENT_REGISTRY: EventRegistryEntry[] = [
       shopId: UUID,
       critical: { type: 'boolean' },
       currentStock: { type: 'number' },
+      shopName: { type: 'string', optional: true },
+      minStock: { type: 'number', optional: true },
+      uom: { type: 'string', optional: true },
+      // The document that took the goods: its type and number.
+      document: { type: 'object', optional: true },
+      // How many products that document took to their minimum, and whether this event is the first of them.
+      together: { type: 'number', optional: true },
+      isFirst: { type: 'boolean', optional: true },
     },
     retention: 'standard',
-    description: 'A goods issue pushed a product at/below its plant minimum (crossing only).',
+    description: 'A sale, issue, transfer, return, damage report or count took a product to its minimum in a shop, or below it (crossing only).',
   },
   {
     eventType: 'quotation.received',

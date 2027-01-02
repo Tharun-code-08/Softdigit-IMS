@@ -314,6 +314,7 @@ export class ReportsController {
       sort_by: sortBy,
       page: page ? Number(page) : undefined,
       limit: limit ? Number(limit) : undefined,
+      with_orders: true,
     });
   }
 
@@ -475,7 +476,7 @@ export class ReportsController {
     @Query('q') q?: string,
     @Query('all_shops') allShops?: string,
   ) {
-    return this.reports.stockLedger(user, productId, dateFrom, dateTo, shopId, paging(page, limit, q), allShops === 'true');
+    return this.reports.stockLedger(user, productId, dateFrom, dateTo, shopId, paging(page, limit, q), allShops === 'true', true);
   }
 
   @RequirePermission('report:view')

@@ -132,7 +132,7 @@ describe('MaterialRequestsPage (B3.3a)', () => {
     opts.onSuccess({ requests: [{ id: 'mr-2', requestNumber: 'MR00002', shopId: 'shop-1', lines: 3 }], checked: 5, skippedOpen: 0 });
     expect(toastSuccess).toHaveBeenLastCalledWith('Raised MR00002 for products at their reorder level');
     opts.onSuccess({ requests: [], checked: 5, skippedOpen: 2 });
-    expect(toastSuccess).toHaveBeenLastCalledWith('Products at their reorder level are already on open requests');
+    expect(toastSuccess).toHaveBeenLastCalledWith('Products at their reorder level are already asked for or ordered');
     opts.onSuccess({ requests: [], checked: 5, skippedOpen: 0 });
     expect(toastSuccess).toHaveBeenLastCalledWith('No products are at their reorder level');
   });

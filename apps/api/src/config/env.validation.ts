@@ -146,6 +146,11 @@ export const envValidationSchema = Joi.object({
   SUPPORT_BOT_TIMEOUT_SECONDS: Joi.number().integer().min(5).max(300).optional(),
   SUPPORT_STUCK_SECONDS: Joi.number().integer().min(30).max(3_600).optional(),
   SUPPORT_SWEEP_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').optional(),
+  /**
+   * The daily alert checks at 07:30 in India: low stock, quote deadlines, contracts and late orders, with at most one email
+   * a day to staff for each kind and shop. Off unless "true". The button on the page of alerts works either way.
+   */
+  ALERT_CHECKS_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
   ADMIN_PUBLIC_URL: Joi.string().trim().uri({ scheme: ['http', 'https'] }).allow('').optional(),
 
   RATE_LIMIT_AUTH_TTL: Joi.number().integer().min(1).default(60),
