@@ -6,7 +6,8 @@ import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { unwrapData } from '@/lib/envelope';
 import type { RequestBody } from '@/lib/material-request';
-import { approvalKeys, poKeys } from '@/lib/query-keys';
+import type { ReorderRun } from '@/lib/reorder-check';
+import { approvalKeys, dashboardKeys, poKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 
 export type MaterialRequestStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'ORDERED' | 'CANCELLED';
@@ -20,12 +21,15 @@ export type MaterialRequest = {
   status: MaterialRequestStatus;
   notes: string | null;
   shopId: string;
-  requestedById: string;
+  /** Null: the nightly check has made it. */
+  requestedById: string | null;
+  updatedAt?: string;
   approvalAssigneeId?: string | null;
   rejectionReason?: string | null;
   shop?: { id: string; shopName: string } | null;
   items?: { id: string; quantity: string | number; orderedQuantity?: string | number; notes?: string | null; product: { id: string; productCode: string; description: string; uom: string } }[];
   purchaseOrders?: { id: string; poNumber: string; status: string; supplier: string }[];
+  transfers?: { id: string; transferNumber: string; status: string; fromShop?: { shopName: string } | null }[];
 };
 
 export const mrKeys = {
@@ -55,8 +59,9 @@ export function useMaterialRequestList({ shopId, status, search }: { shopId?: st
 /** One request as it is now. */
 export const readMaterialRequest = async (id: string): Promise<MaterialRequest> => unwrapData<MaterialRequest>((await api.get(`/material-requests/${id}`)).data);
 
-export function useMaterialRequest(id: string) {
-  return useQuery({ queryKey: mrKeys.detail(id), queryFn: () => readMaterialRequest(id), enabled: !!id, subscribed: useInFront(mrKeys.detail(id)) });
+/** `isAnew`: read again when the page opens, whatever the phone has of it, such as for a form that changes it. */
+export function useMaterialRequest(id: string, { isAnew = false }: { isAnew?: boolean } = {}) {
+  return useQuery({ queryKey: mrKeys.detail(id), queryFn: () => readMaterialRequest(id), enabled: !!id, subscribed: useInFront(mrKeys.detail(id)) || isAnew, ...(isAnew ? { refetchOnMount: 'always' as const } : {}) });
 }
 
 /** Who a request can be sent to: the company's other active members. */
@@ -70,9 +75,17 @@ export function useApprovers(enabled: boolean) {
 }
 
 /** Saves a draft request; the key makes a retry return the request it already made. */
-export const postMaterialRequest = async (body: RequestBody, key: string): Promise<MaterialRequest> => unwrapData<MaterialRequest>((await api.post('/material-requests', body, { headers: idempotencyHeaders(key) })).data);
+export const postMaterialRequest = async (body: RequestBody & { lowStockSeen?: { productId: string; quantity: number }[] }, key: string): Promise<MaterialRequest> => unwrapData<MaterialRequest>((await api.post('/material-requests', body, { headers: idempotencyHeaders(key) })).data);
+
+/** Changes a draft, or one that was sent back. It is replaced as a whole, and the server compares no version. */
+export const putMaterialRequest = (id: string, body: RequestBody) => api.put(`/material-requests/${id}`, body);
+
+/** Makes a draft request for each shop, of what has a reorder quantity and is low with what is on the way. Without a shop: for all that the person may see. */
+export const checkReorderLevels = async (shopId: string): Promise<ReorderRun> => unwrapData<ReorderRun>((await api.post('/material-requests/reorder-check', undefined, { params: shopId ? { shop_id: shopId } : {} })).data);
 
 type Headers = Record<string, string>;
+/** The lists of hooks/use-stock-transfers, which reads the requests again in its turn: so neither of the two needs the other. */
+const TRANSFER_LISTS = ['stock-transfers', 'list'] as const;
 /** The steps on a request, for hooks/use-step. */
 export const submitMaterialRequest = (id: string, approverId: string, headers: Headers) => api.post(`/material-requests/${id}/submit`, { approverId }, { headers });
 export const cancelMaterialRequest = (id: string, headers: Headers) => api.post(`/material-requests/${id}/cancel`, undefined, { headers });
@@ -80,10 +93,14 @@ export const cancelMaterialRequest = (id: string, headers: Headers) => api.post(
 export const orderMaterialRequest = async (id: string, supplier: string, headers: Headers): Promise<{ id: string; poNumber: string }> =>
   unwrapData<{ id: string; poNumber: string }>((await api.post(`/material-requests/${id}/purchase-order`, { supplier }, { headers })).data);
 
-/** After a request was made or has changed: the lists, the orders and what waits for approval. The page of the request reads itself. */
+/** Makes a draft stock transfer from this shop of what is still to move, and answers with it. */
+export const moveMaterialRequest = async (id: string, fromShopId: string, headers: Headers): Promise<{ id: string; transferNumber: string }> =>
+  unwrapData<{ id: string; transferNumber: string }>((await api.post(`/material-requests/${id}/transfer`, { fromShopId }, { headers })).data);
+
+/** After a request was made or has changed: the lists, what is made of it, what is asked for of what is low, and what waits for approval. The page of the request reads itself. */
 export function useRefreshMaterialRequests(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [mrKeys.lists(), poKeys.lists(), approvalKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [mrKeys.lists(), poKeys.lists(), TRANSFER_LISTS, approvalKeys.all, dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   }, [queryClient]);
 }

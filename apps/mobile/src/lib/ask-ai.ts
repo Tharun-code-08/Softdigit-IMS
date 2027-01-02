@@ -38,6 +38,8 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   'serial-numbers': { '': 'round', '[id]': 'none' },
   statement: 'round',
   'stock-movements': 'round',
+  // A quote request is no record that a question can be about.
+  'supplier-quotes': { '': 'round', '[id]': 'none' },
   warehouses: 'round',
   // Records.
   'credit-notes': RECORDS,

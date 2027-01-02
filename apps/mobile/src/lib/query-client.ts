@@ -37,7 +37,7 @@ export const queryClient = new QueryClient({
 /** The kinds whose single records stand under [kind, 'detail', …]. Checked against the keys of the app in query-client.test.ts. */
 export const RECORD_KINDS = [
   'approvals', 'credit-notes', 'customer-returns', 'customers', 'damaged-stock', 'delivery-notes', 'eway-bills', 'goods-issues', 'goods-receipts', 'invoices',
-  'material-requests', 'payments', 'products', 'purchase-orders', 'sales-orders', 'sales-quotations', 'stock-count', 'stock-transfers', 'supplier-bills', 'supplier-returns', 'suppliers',
+  'material-requests', 'payments', 'products', 'purchase-orders', 'quote-requests', 'sales-orders', 'sales-quotations', 'stock-count', 'stock-transfers', 'supplier-bills', 'supplier-returns', 'suppliers',
 ] as const;
 // Of two that fit the later one counts.
 for (const kind of RECORD_KINDS) queryClient.setQueryDefaults([kind, 'detail'], { gcTime: RECORD_KEPT_MS });

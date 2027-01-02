@@ -28,6 +28,8 @@ const row = z.object({
       productId: text,
       lineDescription: z.nullable(text),
       lineCategory: z.nullable(text),
+      /** The line of the quote request that it is for. */
+      rfqItemId: z.nullable(text),
       currentStock: amount,
       minStock: amount,
       orderQty: amount,

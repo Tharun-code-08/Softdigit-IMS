@@ -97,6 +97,16 @@ describe('what a change of a purchase order sends', () => {
     expect(parsePoRemarks(remarks).document).toMatchObject({ shippingAmount: 150, lineItemTaxes: [{ lineIndex: 0, lineDescription: 'Freight', taxPercent: 18 }] });
   });
 
+  it('says of an order from a quote which line of the request each is for, and sends its boxes each time', () => {
+    const quoted = order({ rfqId: 'rfq1', items: [{ ...rice, rfqItemId: 'r1' }, { ...rice, id: 'l3', rfqItemId: 'r2', entryQuantity: 1, orderQty: 12 }] });
+    expect(purchaseOrderEntry(quoted, {}).lines.map(({ rfqItemId }) => rfqItemId)).toEqual(['r1', 'r2']);
+    const { items } = change(quoted, ({ lines }) => ({ lines: lines.slice(1) }));
+    expect(items).toEqual([expect.objectContaining({ productId: 'p1', rfqItemId: 'r2', orderQty: 1, uom: 'BOX' })]);
+    // The server would compare the 24 pieces with the 2 boxes that were asked for.
+    expect(change(quoted, { poDate: '2026-12-17' }).items?.map(({ orderQty, rfqItemId }) => [orderQty, rfqItemId])).toEqual([[2, 'r1'], [1, 'r2']]);
+    expect(change(order({ rfqId: 'rfq1', items: [{ ...rice, entryUom: null, rfqItemId: 'r1' }] }), { poDate: '2026-12-17' })).toEqual({ poDate: '2026-12-17' });
+  });
+
   it('leaves a GST amount for the whole order alone until a line gets its own', () => {
     const old = order({}, { taxAmount: 90 });
     expect(parsePoRemarks(change(old, withLine(0, { rate: '700' })).remarks).document).toEqual({ taxAmount: 90 });

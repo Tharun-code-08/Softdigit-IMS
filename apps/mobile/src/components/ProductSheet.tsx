@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { DetailField } from '@/components/DetailField';
 import { NotUpToDate } from '@/components/kit/Parts';
 import { Sheet, SheetText } from '@/components/kit/Sheet';
+import { OrderThis } from '@/components/OrderThis';
 import { ProductStock } from '@/components/ProductStock';
 import { Button } from '@/components/ui';
 import { useJobs, useLinkFilter } from '@/hooks/use-apps';
@@ -61,6 +62,7 @@ export function ProductSheet({ product: { id, productCode, description, sellingP
       {product?.isTemplate ? <SheetText>It comes in sizes or colours. Open it to see them.</SheetText> : null}
       <View style={styles.jobs}>
         {jobs.map(({ label, route }) => <Button key={label} label={label} variant="secondary" size="sm" fullWidth={false} onPress={() => go(route)} />)}
+        {product ? <OrderThis product={product} onOpen={onClose} /> : null}
         {isVisible(PRINT) ? <Button label="Print label" icon="pricetag-outline" variant="secondary" size="sm" fullWidth={false} onPress={() => go(`/barcode-print?productId=${id}` as Href)} /> : null}
       </View>
     </Sheet>

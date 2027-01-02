@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { CompanyFields } from '@/components/CompanyFields';
+import { DetailField } from '@/components/DetailField';
 import { FormSection } from '@/components/FormSection';
 import type { FormPart } from '@/components/forms/form-part';
 import { PickedParty } from '@/components/forms/PickedParty';
@@ -12,7 +13,7 @@ import { Subtitle } from '@/components/ui';
 import type { Shop } from '@/hooks/use-shops';
 import type { CompanyRules, StoredFields } from '@/lib/company-fields';
 import { companyToday } from '@/lib/kit/clock';
-import { DEPARTMENT_OPTIONS, FOB_OPTIONS, PAYMENT_TERMS, PO_TYPES, SHIP_VIA_OPTIONS, SHIPPING_TERMS_OPTIONS, type OneTimeSupplier, type PoEntry, type PoType } from '@/lib/po-form';
+import { DEPARTMENT_OPTIONS, FOB_OPTIONS, PAYMENT_TERMS, PO_TYPES, SHIP_VIA_OPTIONS, SHIPPING_TERMS_OPTIONS, unseenLine, type OneTimeSupplier, type PoEntry, type PoType } from '@/lib/po-form';
 
 type Option = { value: string; label: string };
 const same = (items: readonly string[]): Option[] => items.map((value) => ({ value, label: value }));
@@ -32,7 +33,7 @@ const NUMBERS = [{ value: 'auto', label: 'Automatic' }, { value: 'manual', label
  * The fields of a purchase order, laid out as on the web: Order Details & Delivery, Shipping, Remarks, and the Line Items with the
  * order's Subtotal, GST and Gross Amount. A new order and a change of a draft have the same ones, but for its number.
  */
-export function PurchaseOrderFields({ form, shops, plants, company, pricesIncludeTax, shipping, stored, isChange = false }: {
+export function PurchaseOrderFields({ form, shops, plants, company, pricesIncludeTax, shipping, stored, isChange = false, isFromQuote = false }: {
   form: FormPart<PoEntry>;
   /** The plants that can be chosen, and all of the company with their addresses. */
   shops: readonly { id: string; shopName: string }[];
@@ -43,6 +44,8 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
   shipping?: number;
   stored?: StoredFields;
   isChange?: boolean;
+  /** Made from a supplier's quote: the supplier, the shop and what can be on it are settled. */
+  isFromQuote?: boolean;
 }) {
   const { values, field, set, locked } = form;
   const { poType, supplier, oneTime, shopId, useManualPoNumber, lines } = values;
@@ -57,7 +60,7 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
   return (
     <>
       <FormSection title="Order Details & Delivery">
-        <SelectField label="PO Type" {...field('poType')} options={TYPES} onChange={(type) => set({ poType: type as PoType, ...(type === 'ONE_TIME' ? { supplier: null } : {}) })} />
+        {isFromQuote ? null : <SelectField label="PO Type" {...field('poType')} options={TYPES} onChange={(type) => set({ poType: type as PoType, ...(type === 'ONE_TIME' ? { supplier: null } : {}) })} />}
 
         {poType === 'ONE_TIME' ? (
           <>
@@ -69,19 +72,20 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
           <MarkedGroup error={field('supplier').error}>
             <Subtitle>Supplier</Subtitle>
             {supplier ? (
-              <PickedParty name={supplier.supplierName} changeLabel="Change supplier" onChange={locked ? undefined : () => set({ supplier: null })} />
+              <PickedParty name={supplier.supplierName} changeLabel="Change supplier" onChange={locked || isFromQuote ? undefined : () => set({ supplier: null })} />
             ) : locked ? null : <SupplierPicker excludeOneTime adds={{ shopId }} onPick={({ id, supplierName }) => set({ supplier: { id, supplierName } })} />}
           </MarkedGroup>
         )}
 
-        {shops.length > 1 || shop.error ? (
+        {isFromQuote ? (shops.length > 1 ? <DetailField label="Shop" value={shops.find(({ id }) => id === shopId)?.shopName} /> : null) : shops.length > 1 || shop.error ? (
           <SelectField
             label="Delivery Plant"
             required
             placeholder="Select plant"
             {...shop}
             options={shops.map(({ id, shopName }) => ({ value: id, label: shopName }))}
-            onChange={(chosen) => set({ shopId: chosen, deliveryAddress: plants.find(({ id }) => id === chosen)?.address?.trim() ?? '' })}
+            // What was seen of a product that is low was seen in the shop before.
+            onChange={(chosen) => set((now) => ({ shopId: chosen, deliveryAddress: plants.find(({ id }) => id === chosen)?.address?.trim() ?? '', lines: now.lines.map(unseenLine) }))}
           />
         ) : null}
         <TextField label="Delivery address" {...field('deliveryAddress')} multiline />
@@ -124,6 +128,7 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
             hidden={company.hidden}
             asksCategory={isAsked('lineCategory')}
             shipping={shipping}
+            isFromQuote={isFromQuote}
           />
         </MarkedGroup>
       </FormSection>

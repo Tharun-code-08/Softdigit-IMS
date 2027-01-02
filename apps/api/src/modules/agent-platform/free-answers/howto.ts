@@ -166,7 +166,7 @@ export const HOW_TOS: HowTo[] = [
   {
     id: 'reports', keys: ['see report', 'see sales report', 'see stock report', 'report', 'sales report', 'stock report'], permission: 'report:view',
     en: 'Open **Reports → All reports**. Sales, stock and buying can be seen for any period and store.', hi: '**Reports → All reports** kholein. Sales, stock aur buying kisi bhi period aur store ke liye dekh sakte hain.',
-    phone: { en: 'In **Inventory**, open **Reports** for your stock, what to reorder and what makes money. For the sales of a day, a week or a month, ask me here.', hi: '**Inventory** mein **Reports** kholein: stock, kya mangwana hai aur kisme munafa hai. Din, hafte ya mahine ki sales yahan mujhse puchhein.' },
+    phone: { en: 'In **Inventory**, open **Reports** for your stock, what to reorder and what makes money. For the sales of a day, a week or a month, ask me here. Newer versions of the app also have them under **Reports**, as Sales.', hi: '**Inventory** mein **Reports** kholein: stock, kya mangwana hai aur kisme munafa hai. Din, hafte ya mahine ki sales yahan mujhse puchhein. App ke naye version mein ye **Reports** mein Sales ke naam se bhi hai.' },
   },
   {
     id: 'create-user', keys: ['create user', 'invite user', 'create employee'], permission: 'settings:read',

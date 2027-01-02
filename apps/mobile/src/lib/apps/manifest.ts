@@ -100,6 +100,7 @@ export const PHONE_APPS: PhoneApp[] = [
         links: [
           { id: 'purchase-orders', webId: 'purchase-orders', label: 'Purchase orders', description: 'What you order from suppliers', icon: 'document-text-outline', route: r('/purchase-orders'), module: 'purchase-orders', permission: 'purchase_order:read', create: { label: 'Purchase order', route: r('/purchase-orders/new'), rights: ['purchase_order:create'] } },
           { id: 'material-requests', webId: 'material-requests', label: 'Material requests', description: 'Ask for goods to buy or move, with approval', icon: 'clipboard-outline', route: r('/material-requests'), module: 'purchase-orders', permission: 'shop:read', fallback: { module: 'purchase-orders', permission: 'material_request:read' }, create: { label: 'Material request', route: r('/material-requests/new'), rights: ['shop:write', 'material_request:write'] } },
+          { id: 'supplier-quotes', webId: 'rfqs', label: 'Supplier quotes', description: 'What suppliers answered when asked for prices', icon: 'pricetags-outline', route: r('/supplier-quotes'), module: 'rfqs', permission: 'rfq:read' },
           { id: 'supplier-returns', webId: 'returns', label: 'Supplier returns', description: 'Send goods back to a supplier, with photos', icon: 'arrow-undo-outline', route: r('/supplier-returns'), module: 'returns', permission: 'shop:read', phoneSwitch: 'supplier-returns', create: { label: 'Return to supplier', route: r('/supplier-returns/new'), rights: ['shop:write'] } },
         ],
       },

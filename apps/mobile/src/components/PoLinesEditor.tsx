@@ -7,7 +7,7 @@ import { useUndo } from '@/hooks/use-undo';
 import type { FieldErrors } from '@/lib/errors';
 import { formatMoney } from '@/lib/format';
 import { putBack, withoutLine } from '@/lib/kit/lines';
-import { lineAmounts, lineFromProduct, orderTotals, serviceLine, type PoLineDraft } from '@/lib/po-form';
+import { lineAmounts, lineFromProduct, lineStockText, orderTotals, serviceLine, type PoLineDraft } from '@/lib/po-form';
 import { colors, spacing, typography } from '@/theme';
 
 /** A field keeps this much room, times the size of the text: with large text they stand below each other. */
@@ -29,6 +29,7 @@ export function PoLinesEditor({
   hidden = NONE,
   asksCategory = false,
   shipping = 0,
+  isFromQuote = false,
 }: {
   lines: PoLineDraft[];
   onChange: (lines: PoLineDraft[]) => void;
@@ -45,6 +46,8 @@ export function PoLinesEditor({
   asksCategory?: boolean;
   /** The shipping amount of a saved order. It is changed on the website. */
   shipping?: number;
+  /** Made from a supplier's quote: lines can be taken out, and none added, as each belongs to one of the quote request. */
+  isFromQuote?: boolean;
 }) {
   const basis = { flexBasis: FIELD_WIDTH * useWindowDimensions().fontScale };
   const offerUndo = useUndo(editable);
@@ -66,7 +69,7 @@ export function PoLinesEditor({
           <Card key={line.key}>
             <LineHeader
               title={`${index + 1}. ${line.label}`}
-              detail={line.productId ? `Stock ${line.currentStock}${line.minStock > 0 ? ` · minimum ${line.minStock}` : ''}` : null}
+              detail={[lineStockText(line), line.most === undefined ? null : `${line.most} ${line.uom} left to order`].filter(Boolean).join(' · ') || null}
               onRemove={editable ? () => remove(line, index) : undefined}
             />
             {wrong.productId ? <Muted style={styles.wrong}>{wrong.productId}</Muted> : null}
@@ -133,7 +136,7 @@ export function PoLinesEditor({
         );
       })}
 
-      {editable ? (
+      {editable && !isFromQuote ? (
         <>
           <Subtitle>Add Item</Subtitle>
           <ProductPicker

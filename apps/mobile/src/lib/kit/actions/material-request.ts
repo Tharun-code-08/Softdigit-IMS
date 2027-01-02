@@ -1,6 +1,7 @@
 import { needs, type RecordAction } from '@/lib/kit/actions';
+import { documentStatus } from '@/lib/kit/document-status';
 import { inState, type Standing } from '@/lib/kit/step-rules';
-import { canCancelRequest, leftToOrder } from '@/lib/material-request';
+import { canCancelRequest, canChangeRequest, leftToOrder } from '@/lib/material-request';
 
 export type MaterialRequestFacts = {
   id: string;
@@ -11,8 +12,10 @@ export type MaterialRequestFacts = {
   approvalAssigneeId?: string | null;
   /** The orders that were made of it. */
   purchaseOrders?: readonly { id: string; supplier: string }[];
+  /** And the transfers. */
+  transfers?: readonly { id: string; fromShop?: { shopName: string } | null }[];
 };
-export type MaterialRequestAction = 'submit' | 'order' | 'cancel';
+export type MaterialRequestAction = 'submit' | 'order' | 'move' | 'change' | 'cancel';
 
 const write = needs('shop:write', 'material_request:write');
 const SENT = ['PENDING_APPROVAL', 'APPROVED', 'ORDERED'];
@@ -30,11 +33,21 @@ export const orderedFrom = (supplier: string, before: readonly string[]) => (req
   return made.supplier.trim().toLowerCase() === supplier.trim().toLowerCase() ? 'done' : 'other';
 };
 
+export const newTransferOf = (request: MaterialRequestFacts | null | undefined, before: readonly string[]) => request?.transfers?.find(({ id }) => !before.includes(id));
+/** Moved from this shop. The server names a shop by its name here. */
+export const movedFrom = (shopName: string, before: readonly string[]) => (request: MaterialRequestFacts | null): Standing => {
+  const made = newTransferOf(request, before);
+  if (!made) return request?.status === 'ORDERED' ? 'other' : 'open';
+  return made.fromShop?.shopName === shopName ? 'done' : 'other';
+};
+
+/** Why it can no longer be changed, or null. */
+export const requestIsOver = ({ requestNumber, status }: MaterialRequestFacts): string | null =>
+  (canChangeRequest(status) ? null : `${requestNumber} can’t be changed any more: ${documentStatus('material-request', status).label.toLowerCase()}.`);
+
 /** In place of a button: what has to happen elsewhere. */
-export function requestHint({ status, purpose, items }: MaterialRequestFacts): string | null {
-  if (status === 'PENDING_APPROVAL') return 'Waiting for the approver to decide it in Approvals. To cancel it, ask the approver to reject it first.';
-  return status === 'APPROVED' && purpose === 'TRANSFER' && leftToOrder(items) ? 'The stock transfer for it is made on the website.' : null;
-}
+export const requestHint = ({ status }: MaterialRequestFacts): string | null =>
+  (status === 'PENDING_APPROVAL' ? 'Waiting for the approver to decide it in Approvals. To cancel it, ask the approver to reject it first.' : null);
 
 export const MATERIAL_REQUEST_ACTIONS: readonly RecordAction<MaterialRequestFacts, MaterialRequestAction>[] = [
   // A window asks who approves it, and the page looks it up by that (`sentTo`).
@@ -55,6 +68,16 @@ export const MATERIAL_REQUEST_ACTIONS: readonly RecordAction<MaterialRequestFact
     may: needs('purchase_order:create'),
     step: { done: () => 'Draft purchase order made', stands: inState('ORDERED') },
   },
+  // A window asks for the shop, and the page looks it up by that (`movedFrom`).
+  {
+    id: 'move',
+    label: 'Create transfer',
+    icon: 'swap-horizontal-outline',
+    when: ({ status, purpose, items }, { usable }) => status === 'APPROVED' && purpose === 'TRANSFER' && leftToOrder(items) && usable('stock-transfers'),
+    may: needs('stock_transfer:create'),
+    step: { done: () => 'Draft stock transfer made', stands: inState('ORDERED') },
+  },
+  { id: 'change', label: 'Change request', icon: 'create-outline', isAside: true, when: ({ status }) => canChangeRequest(status), may: write },
   {
     id: 'cancel',
     label: 'Cancel request',

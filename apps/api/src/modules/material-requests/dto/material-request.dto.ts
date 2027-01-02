@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsEnum, IsNumber, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { MaterialRequestPurpose, MaterialRequestStatus } from '@prisma/client';
 import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
+import { LowStockSeenDto } from '../../../common/purchasing/ordered-meanwhile';
 
 export class MaterialRequestLineDto {
   @ApiProperty()
@@ -54,6 +55,14 @@ export class CreateMaterialRequestDto {
   @ValidateNested({ each: true })
   @Type(() => MaterialRequestLineDto)
   items!: MaterialRequestLineDto[];
+
+  @ApiPropertyOptional({ type: [LowStockSeenDto], description: 'As on a purchase order: what the person was shown of products that are asked for because they are low. Only looked at when the request is made' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => LowStockSeenDto)
+  lowStockSeen?: LowStockSeenDto[];
 
   @ApiPropertyOptional({ description: 'Client-supplied idempotency key (or the X-Idempotency-Key header): a repeat with the same key returns the request it made' })
   @IsOptional()

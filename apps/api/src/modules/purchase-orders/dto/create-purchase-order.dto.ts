@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMinSize, IsArray, IsBoolean, IsDateString, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from 'class-validator';
 import { CustomFieldsProperty } from '../../../common/config/custom-field-values';
+import { LowStockSeenDto } from '../../../common/purchasing/ordered-meanwhile';
 
 class PoLine {
   @ApiPropertyOptional({ description: 'Optional when lineDescription is provided (service line)' })
@@ -116,6 +117,17 @@ export class CreatePurchaseOrderDto {
   @ValidateNested({ each: true })
   @Type(() => PoLine)
   items!: PoLine[];
+
+  @ApiPropertyOptional({
+    type: [LowStockSeenDto],
+    description: 'For products that are ordered because they are low: what the person was shown of each. When there is more of one by now, the order is refused (ORDERED_MEANWHILE). Only looked at when the order is made',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => LowStockSeenDto)
+  lowStockSeen?: LowStockSeenDto[];
 
   @ApiPropertyOptional()
   @IsOptional()

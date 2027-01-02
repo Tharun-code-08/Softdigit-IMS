@@ -162,6 +162,15 @@ describe('What the phone app reads and sends (e2e)', () => {
     const [{ name: way }] = await phone.get<{ name: string }[]>('/supplier-payments/modes-of-payment');
     const spent = await phone.post('/supplier-payments', { body: { supplierBillId: expense.id, paymentDate: today, amount: 10, method: way } });
 
+    // What suppliers are asked for prices of, and the answer of one.
+    const asked = ok<{ id: string; items: Row[] }>(await website.post('/api/v1/rfqs').send({ shopId, rfqDate: today, title: 'Prices for rice', suppliers: [supplierId], items: [{ productId, quantity: 10, uom: 'PCS' }] }));
+    ok(await website.post(`/api/v1/rfqs/${asked.id}/send`));
+    const offer = ok<Row>(await website.post('/api/v1/quotations').send({ rfqId: asked.id, supplierId, items: [{ rfqItemId: asked.items[0].id, productId, quantity: 10, uom: 'PCS', unitPrice: 9 }] }));
+    ok(await website.post(`/api/v1/quotations/${offer.id}/submit`));
+    await phone.get('/rfqs');
+    await phone.get('/rfqs/:id', { id: asked.id });
+    await phone.get('/quotations', { query: { rfq_id: asked.id } });
+
     // Selling: a quote, an order with its delivery and its bill, and a bill with everything that can hang on it.
     await phone.post('/sales-quotations/preview', { body: { customerId, quoteDate: today, items: [item] } });
     const quote = await phone.post('/sales-quotations', { body: { customerId, quoteDate: today, items: [item] } });
@@ -232,7 +241,7 @@ describe('What the phone app reads and sends (e2e)', () => {
       const { rows } = listIn(phone.answers.get(`GET ${route}`)?.slice(-1)[0]);
       expect([route, Array.isArray(rows) && rows.length > 0]).toEqual([route, true]);
     }
-    await phone.get('/dashboard/summary', { query: { shop_id: shopId } });
+    await phone.get('/dashboard/summary', { query: { shop_id: shopId, date_from: today, date_to: today } });
     await phone.get('/finance/overview');
 
     // Cash and bank from the books, and a cash expense, which an approver could be asked for.
@@ -323,6 +332,9 @@ describe('What the phone app reads and sends (e2e)', () => {
       const invoice = ok<Row>(await website.post('/api/v1/invoices').send({ shopId, customerId, totalValue: 500, invoiceDate: today }));
       const supplierBill = ok<Row>(await website.post('/api/v1/supplier-bills').send({ shopId, supplierId, billDate: today, supplierInvoiceNumber: uniqueCode('ANY'), items: [{ description: 'Rent', quantity: 1, unitCost: 500, gstRate: 0 }] }));
 
+      const rfq = ok<{ id: string; items: Row[] }>(await website.post('/api/v1/rfqs').send({ shopId, rfqDate: today, title: 'Prices for rice', suppliers: [supplierId], items: [{ productId, quantity: 10, uom: 'PCS' }] }));
+      ok(await website.post(`/api/v1/rfqs/${rfq.id}/send`));
+
       // A company that keeps its books, for what is written in them. The other one does not, as its bills name no account.
       const books = await seedWorkflowMasterData(app);
       const { accounts, booksStartDate } = await activateBooks(app, books);
@@ -331,7 +343,7 @@ describe('What the phone app reads and sends (e2e)', () => {
       const phone = await phoneOf(ctx);
       const known: Record<string, string> = {
         shopId, productId, customerId, supplierId, storageLocationId, receiptId, grItemId, today, later: dayFromToday(30),
-        orderId: order.id, invoiceId: invoice.id, supplierBillId: supplierBill.id, words: 'Words',
+        orderId: order.id, invoiceId: invoice.id, supplierBillId: supplierBill.id, rfqId: rfq.id, rfqItemId: rfq.items[0].id, words: 'Words',
       };
       const refused: string[] = [];
       for (const [index, { name, path, body }] of requests.entries()) {

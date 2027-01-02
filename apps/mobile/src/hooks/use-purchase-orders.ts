@@ -11,11 +11,13 @@ import type { PurchaseOrderPatch, SavedOrderLine } from '@/lib/documents/purchas
 import { unwrapData } from '@/lib/envelope';
 import type { PurchaseOrderCreateBody } from '@/lib/po-form';
 import type { OrderFilter } from '@/lib/purchase-order-list';
-import { alertKeys, dashboardKeys, poKeys } from '@/lib/query-keys';
+import { alertKeys, dashboardKeys, poKeys, quoteRequestKeys, reportKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import { workCopy } from '@/lib/work-copy-store';
 
 export type PurchaseOrderItem = SavedOrderLine & { lineValue: number };
+/** What somebody was shown of products that are ordered because they are low (lib/order-seed). */
+type LowStockSeen = { lowStockSeen?: { productId: string; quantity: number }[] };
 
 export type ReceiptProgress = {
   productId: string;
@@ -106,7 +108,7 @@ export function usePurchaseOrder(id: string, { isFresh = false }: { isFresh?: bo
 type OwnFields = { customFields?: Record<string, unknown> };
 
 /** Saves a draft purchase order; the key makes a retry return the order it already made. */
-export const postPurchaseOrder = async (body: PurchaseOrderCreateBody & OwnFields, key: string): Promise<PurchaseOrder> => normalizePO(answerOf(purchaseOrderCreate, (await api.post('/purchase-orders', body, { headers: idempotencyHeaders(key) })).data));
+export const postPurchaseOrder = async (body: PurchaseOrderCreateBody & OwnFields & LowStockSeen, key: string): Promise<PurchaseOrder> => normalizePO(answerOf(purchaseOrderCreate, (await api.post('/purchase-orders', body, { headers: idempotencyHeaders(key) })).data));
 
 type Headers = Record<string, string>;
 /** Changes a draft, when it is still the one of `headers` (`unmodifiedSince`, lib/kit/edit-rules). */
@@ -120,11 +122,11 @@ export const cancelPurchaseOrder = (id: string, reason: string, headers: Headers
 export const emailPurchaseOrder = async (id: string, headers: Headers): Promise<{ sent?: boolean; queued?: boolean; to?: string }> =>
   unwrapData<{ sent?: boolean; queued?: boolean; to?: string }>((await api.post(`/purchase-orders/${id}/send`, undefined, { headers })).data);
 
-/** After an order was made or has changed: the lists, the figures of Home, and the material request it can be from. The page of the order reads itself. */
+/** After an order was made or has changed: the lists, the figures of Home, what is on the way of what is low, and the requests it can be from. The page of the order reads itself. */
 export function useRefreshPurchaseOrders(): () => void {
   const queryClient = useQueryClient();
   return useCallback(() => {
-    for (const queryKey of [poKeys.lists(), dashboardKeys.all, alertKeys.all, mrKeys.all]) void queryClient.invalidateQueries({ queryKey });
+    for (const queryKey of [poKeys.lists(), dashboardKeys.all, alertKeys.all, mrKeys.all, reportKeys.all, quoteRequestKeys.all]) void queryClient.invalidateQueries({ queryKey });
     // What the phone receives against with no signal.
     void workCopy.markOld('orders');
   }, [queryClient]);

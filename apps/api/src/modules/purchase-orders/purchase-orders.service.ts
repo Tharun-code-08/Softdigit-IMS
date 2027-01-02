@@ -39,6 +39,7 @@ import type { ListPurchaseOrdersDto, PoLifecycle } from './dto/list-purchase-ord
 import { customFieldsInput } from '../../common/config/custom-field-values';
 import { withCustomFieldFilter } from '../../common/config/custom-field-values';
 import { baseCurrencyForShop } from '../../common/utils/base-currency';
+import { assertNotOrderedMeanwhile } from '../../common/purchasing/ordered-meanwhile';
 import { orderProgress, ordersInState, receiptState, stillToComeByLine, TO_RECEIVE, type OrderPapers } from '../../common/purchasing/order-progress';
 
 const RECEIPT_INCLUDE = {
@@ -669,6 +670,7 @@ export class PurchaseOrdersService {
         });
         if (prior) return this.serialize(this.withLifecycle(prior as any));
       }
+      await assertNotOrderedMeanwhile(tx, { shopId: dto.shopId, seen: dto.lowStockSeen, items: dto.items, field: 'orderQty' });
 
       if (dto.rfqId) {
         const missingRfqItem = dto.items.find((line) => !line.rfqItemId);

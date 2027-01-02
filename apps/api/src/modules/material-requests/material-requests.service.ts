@@ -5,6 +5,7 @@ import { ApprovalStatus, ApprovalType, AuditAction, MaterialRequestPurpose, Mate
 import type { RequestUser } from '../../common/types/request-user';
 import { assertShopScope, requireCompanyId, shopIdsForUser } from '../../common/utils/shop-scope';
 import { verifyShopInTenant } from '../../common/utils/shop-access';
+import { assertNotOrderedMeanwhile } from '../../common/purchasing/ordered-meanwhile';
 import { shopToday } from '../../common/utils/tenant-today';
 import { pageOrWhole } from '../../common/utils/pagination';
 import { searchTerm } from '../../common/utils/list-search';
@@ -179,6 +180,7 @@ export class MaterialRequestsService {
           return existing;
         }
       }
+      await assertNotOrderedMeanwhile(tx, { shopId, seen: dto.lowStockSeen, items: dto.items, field: 'quantity' });
       const requestNumber = await this.numbers.nextConfiguredNumber(tx, { shopId, docType: 'MR', date: new Date() });
       const created = await tx.materialRequest.create({
         data: {
@@ -208,6 +210,9 @@ export class MaterialRequestsService {
     if (dto.shopId && dto.shopId !== current.shopId) throw new BadRequestException("A request's shop cannot be changed");
     const items = await this.lines(companyId, dto.items);
     return this.prisma.$transaction(async (tx) => {
+      // Sent for approval, or cancelled, since it was read: then it stays as its approver sees it.
+      const { count } = await tx.materialRequest.updateMany({ where: { id, status: { in: EDITABLE } }, data: { updatedAt: new Date() } });
+      if (count === 0) throw new BadRequestException('Only a draft or rejected request can be changed');
       await tx.materialRequestItem.deleteMany({ where: { requestId: id } });
       const updated = await tx.materialRequest.update({
         where: { id },

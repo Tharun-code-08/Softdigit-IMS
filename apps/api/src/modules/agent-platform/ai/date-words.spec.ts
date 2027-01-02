@@ -1,4 +1,22 @@
-import { dateWords } from './date-words';
+import { dateWords, periodDates } from './date-words';
+
+describe('periodDates', () => {
+  it('gives the dates of a period by its name, over the turn of a year too', () => {
+    const on = (today: string) => (period: string) => periodDates(period, today);
+    expect(['this month', 'last month', 'last week', 'last quarter', 'november', 'january', 'february'].map(on('2027-01-05'))).toEqual([
+      '2027-01-01 to 2027-01-05',
+      '2026-12-01 to 2026-12-31',
+      '2026-12-28 to 2027-01-03',
+      '2026-10-01 to 2026-12-31',
+      '2026-11-01 to 2026-11-30',
+      '2027-01-01 to 2027-01-05',
+      '2026-02-01 to 2026-02-28',
+    ]);
+  });
+  it('gives none for what could mean two things, or is no period', () => {
+    expect(['last year', 'this year', 'yesterday', 'Pune', 'toString'].map((period) => periodDates(period, '2027-01-05'))).toEqual([null, null, null, null, null]);
+  });
+});
 
 describe('dateWords', () => {
   const words = dateWords('2026-12-19'); // a Saturday

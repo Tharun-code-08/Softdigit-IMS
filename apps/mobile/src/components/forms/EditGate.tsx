@@ -7,19 +7,24 @@ import { describeError } from '@/lib/errors';
 
 type Reading<T> = { data: T | undefined; error: unknown; isError: boolean; isFetchedAfterMount: boolean; fetchStatus: 'fetching' | 'paused' | 'idle'; refetch: () => Promise<unknown> };
 
-/** The record as it is now, and without a signal what the phone has of it. Once it is there the form stays, also while the record is read again. */
-function useRead<T>(query: Reading<T>): T | undefined {
+const isGone = ({ isError, error }: Pick<Reading<unknown>, 'isError' | 'error'>): boolean => isError && describeError(error).status === 404;
+
+/**
+ * The record as it is now, and without a signal what the phone has of it. Once it is there the form stays, also while the record is read again. `isOver`: what the phone has
+ * of it is no record any more, so no form begins with it.
+ */
+function useRead<T>(query: Reading<T>, isOver = false): T | undefined {
   const isRead = useRef(false);
-  if (query.isFetchedAfterMount || query.fetchStatus !== 'fetching') isRead.current = true;
+  if (!isOver && (query.isFetchedAfterMount || query.fetchStatus !== 'fetching')) isRead.current = true;
   return isRead.current ? query.data : undefined;
 }
 
 function NotRead({ query, about }: { query: Reading<unknown>; about: string }) {
-  const isGone = describeError(query.error).status === 404;
+  const cannotBeFound = isGone(query);
   return (
     <Screen>
       {query.isError ? (
-        <ErrorState message={isGone ? `Could not find ${about}. It may have been deleted.` : `Could not load ${about}. ${describeError(query.error).message}`} onRetry={isGone ? undefined : () => void query.refetch()} />
+        <ErrorState message={cannotBeFound ? `Could not find ${about}. It may have been deleted.` : `Could not load ${about}. ${describeError(query.error).message}`} onRetry={cannotBeFound ? undefined : () => void query.refetch()} />
       ) : <DetailSkeleton />}
     </Screen>
   );
@@ -41,7 +46,7 @@ export function ReadGate<T extends object>({ query, about, children }: {
 
 /**
  * In front of the form that changes a record (hooks/use-edit-form). The form begins with the record as it is now, and without a signal
- * with what the phone has of it. Where it can no longer be changed, the page says why and the draft of the change goes.
+ * with what the phone has of it. Where it can no longer be changed, the page says why and the draft of the change goes, as it does with a record that was deleted.
  */
 export function EditGate<T extends object>({ query, about, form, whyOver, isOffered, children }: {
   /** Read anew when the page opens (`isAnew`). */
@@ -56,9 +61,9 @@ export function EditGate<T extends object>({ query, about, form, whyOver, isOffe
   isOffered: boolean;
   children: (record: T) => ReactNode;
 }) {
-  const record = useRead(query);
+  const record = useRead(query, isGone(query));
   const over = record === undefined ? null : whyOver(record);
-  useDropDraft(form, over !== null);
+  useDropDraft(form, over !== null || (record === undefined && isGone(query)));
 
   if (record === undefined) return <NotRead query={query} about={about} />;
   if (over !== null || !isOffered) return <Screen><EmptyState icon="lock-closed-outline" message={over ?? `You can’t change ${about} here.`} /></Screen>;

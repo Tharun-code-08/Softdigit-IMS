@@ -79,9 +79,15 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(notificationRoute({ ...notice, deepLink: '/reports?tab=dead-stock' })).toBe(`/products/${ID}`);
   });
 
+  it('opens the quote request when a supplier has answered', () => {
+    const notice = { deepLink: `/rfqs/${ID}`, referenceType: 'rfq', referenceId: ID };
+    expect(notificationRoute(notice)).toBe(`/supplier-quotes/${ID}`);
+    expect(notificationRoute({ ...notice, deepLink: '/rfqs' })).toBe(`/supplier-quotes/${ID}`);
+    expect(phoneRouteFor('/rfqs')).toBe('/supplier-quotes');
+  });
+
   it('stays on the inbox for paths the phone does not have, or that look wrong', () => {
     expect(phoneRouteFor('/accounting/fiscal-years')).toBeNull();
-    expect(phoneRouteFor(`/rfqs/${ID}`)).toBeNull();
     expect(phoneRouteFor('/goods-receipts/../settings')).toBeNull();
     expect(phoneRouteFor('/goods-receipts/a b')).toBeNull();
     expect(phoneRouteFor('https://evil.example/goods-receipts/1')).toBeNull();
@@ -110,7 +116,8 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(recordRoute('goods_receipt', ID)).toBe(`/goods-receipts/${ID}`);
     expect(recordRoute('approval', ID)).toBe(`/approvals/${ID}`);
     expect(recordRoute('WhatsAppDevice', ID)).toBe('/settings/security');
-    expect(recordRoute('rfq', ID)).toBeNull();
+    expect(recordRoute('rfq', ID)).toBe(`/supplier-quotes/${ID}`);
+    expect(recordRoute('contract', ID)).toBeNull();
     expect(recordRoute('toString', ID)).toBeNull();
     expect(recordRoute('product', '../settings')).toBeNull();
     expect(recordRoute(undefined, ID)).toBeNull();
@@ -119,7 +126,7 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(notificationRoute({ deepLink: '/invoices', referenceType: 'invoice', referenceId: ID })).toBe(`/invoices/${ID}`);
     expect(notificationRoute({ deepLink: '/invoices' })).toBe('/invoices');
     expect(notificationRoute({ deepLink: `/approvals/${ID}`, referenceType: 'PURCHASE_ORDER', referenceId: ID })).toBe(`/approvals/${ID}`);
-    expect(notificationRoute({ deepLink: '/rfqs', referenceType: 'rfq', referenceId: ID })).toBeNull();
+    expect(notificationRoute({ deepLink: '/contracts', referenceType: 'contract', referenceId: ID })).toBeNull();
     expect(notificationRoute(null)).toBeNull();
   });
 

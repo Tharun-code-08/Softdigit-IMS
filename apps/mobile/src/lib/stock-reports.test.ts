@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { daysLeft, deadStockAdvice, deadStockSums, lastDays, profitAdvice, profitSums, reorderSums, severityOf, shopsShown, toDeadStockRow, toMovementRow, toProfitRow, toReorderRow, urgencyOf } from './stock-reports';
+import { daysLeft, deadStockAdvice, deadStockSums, lastDays, monthTrend, profitAdvice, profitSums, reorderSums, severityOf, shopsShown, toDeadStockRow, toMovementRow, toProfitRow, toReorderRow, urgencyOf } from './stock-reports';
 
 const product = { productId: 'p1', productCode: 'TV-1', name: 'Televisions', category: 'Electronics' };
 
@@ -38,7 +38,13 @@ describe('the reports on stock and sales', () => {
   });
 
   it('read what moves fast', () => {
-    expect(toMovementRow({ product_code: 'TV-1', description: 'Televisions', total_issued_qty: '30', velocity: '0.333', is_top_velocity_decile: true })).toEqual({ productCode: 'TV-1', name: 'Televisions', issued: 30, perDay: 0.333, isFast: true });
+    expect(toMovementRow({ product_code: 'TV-1', description: 'Televisions', total_issued_qty: '30', velocity: '0.333', is_top_velocity_decile: true })).toEqual({ productId: '', productCode: 'TV-1', name: 'Televisions', issued: 30, perDay: 0.333, isFast: true });
+    // An older server does not say which product it is, and then its row opens nothing.
+    expect(toMovementRow({ product_id: 'p1' }).productId).toBe('p1');
+  });
+
+  it('say how this month stands to the last one', () => {
+    expect([monthTrend([5, 10, 15]), monthTrend([10, 5]), monthTrend([0, 3]), monthTrend([0, 0]), monthTrend([4]), monthTrend([])]).toEqual(['+50% vs last month', '-50% vs last month', 'New this month', 'None this month', 'New this month', 'None this month']);
   });
 
   it('say a word that this app does not know yet in plain letters', () => {

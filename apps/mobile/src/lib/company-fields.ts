@@ -232,12 +232,12 @@ export function refusalFor(refusal: Refusal, rules: CompanyRules): Refusal {
   return { ...refusal, message, fields: refusalByLabel(refusal.fields, rules) };
 }
 
-/** What the phone has no input for. Such a company makes this document on the website. */
-export function websiteOnly({ mandatory, hidden }: CompanyRules, module: string): string | null {
+/** What the phone has no input for. Such a company makes this document on the website. `hasQuote`: an order that is made from a supplier's quote has its quote request. */
+export function websiteOnly({ mandatory, hidden }: CompanyRules, module: string, { hasQuote = false }: { hasQuote?: boolean } = {}): string | null {
   const asks = (field: string) => mandatory.has(field) && !hidden.has(field);
   if (module !== 'purchase-orders') return null;
   if (asks('contractId')) return 'Your company needs a contract on every purchase order. Make this order on the website.';
-  return asks('rfqId') ? 'Your company needs a quote request on every purchase order. Make this order on the website.' : null;
+  return asks('rfqId') && !hasQuote ? 'Your company needs a quote request on every purchase order. Make this order on the website, or from a supplier quote.' : null;
 }
 
 /** A saved value in words, also of an option that was put away since. Empty when there is none. */

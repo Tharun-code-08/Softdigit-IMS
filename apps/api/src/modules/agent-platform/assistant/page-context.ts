@@ -72,6 +72,7 @@ const PAGES: { pattern: RegExp; label: string; onPhone?: string; /** No tool rea
   { pattern: /^\/stock-movements$/, label: 'the list of stock movements' },
   { pattern: /^\/cash-bank$/, label: 'the Cash and bank page, with the balance of each account', isUnread: true },
   { pattern: /^\/cash-expenses(\/new)?$/, label: 'the list of cash expenses', isUnread: true },
+  { pattern: /^\/supplier-quotes$/, label: 'the list of quote requests to suppliers', isUnread: true },
   { pattern: /^\/serial-numbers$/, label: 'the list of serial numbers', isUnread: true },
   { pattern: /^\/supplier-bills(\/new)?$/, label: 'the Supplier bills page' },
   { pattern: /^\/reports(\/[a-z-]+)?$/, label: 'the Reports page' },

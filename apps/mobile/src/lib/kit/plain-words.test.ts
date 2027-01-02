@@ -42,7 +42,7 @@ const WORDS: Record<string, number> = {
   'app/eway-bills': 6,
   'app/invoices': 14,
   'app/pos': 2,
-  'app/purchase-orders': 3,
+  'app/purchase-orders': 1,
   'app/record-payment': 1,
   'app/returns': 1,
   'app/sales-orders': 5,

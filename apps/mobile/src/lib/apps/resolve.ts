@@ -43,11 +43,15 @@ export const isClosedToOne = ({ usable, blockedBy }: { usable: boolean; blockedB
 /** One that the company has switched off, or that its plan leaves out. */
 export const isClosedToAll = (module: { usable: boolean; blockedBy?: string | null }): boolean => !module.usable && !isClosedToOne(module);
 
-/** Whether somebody may make what the `create` of a link names: where the module and the switch of the link allow it, with any one of its rights. */
-export function mayCreate({ id, label, icon, route, module, phoneSwitch, besideRight, needs, create }: PhoneLink, ctx: LinkContext): boolean {
+/** Whether a page that belongs to a link opens with any one of these rights, where the module and the switch of the link allow it. */
+export const mayOpen = ({ id, label, icon, route, module, phoneSwitch, besideRight, needs }: PhoneLink, rights: readonly string[], ctx: LinkContext): boolean =>
+  rights.some((permission) => linkVisible({ id, label, icon, route, module, phoneSwitch, besideRight, needs, permission }, ctx));
+
+/** Whether somebody may make what the `create` of a link names. */
+export function mayCreate(link: PhoneLink, ctx: LinkContext): boolean {
+  const { create } = link;
   const read = create?.reads === undefined ? undefined : ctx.config?.modules?.[create.reads];
-  if (create === undefined || (read && isClosedToAll(read))) return false;
-  return create.rights.some((permission) => linkVisible({ id, label, icon, route, module, phoneSwitch, besideRight, needs, permission }, ctx));
+  return create !== undefined && !(read && isClosedToAll(read)) && mayOpen(link, create.rights, ctx);
 }
 
 export type AppsPerson = {

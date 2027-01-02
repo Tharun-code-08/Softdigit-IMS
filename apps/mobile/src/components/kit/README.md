@@ -22,6 +22,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | The messages of a conversation | `Thread`, which goes down to the newest, but not while somebody reads further up. `talk` says which conversation it is, and `written` what the person has sent last |
 | Search and filters in the address | `useListAddress` (`hooks/use-list-address`) with the rules of `lib/kit/address`. Give `ListPage` `part={JSON.stringify(asked)}`, and never a `key` of the filters: the keyboard would close at every search |
 | A row that opens its page, a wide table, chosen rows | `OpenCard`, `FoldedRow`, `ListBar` |
+| Rows that are ticked, to do something with them together | `TickCard` with a `ListBar` below the list. What is ticked is kept by a key of its own and as it stood then, as its place in the list changes, and a search leaves rows out (`lib/low-stock-ticks`) |
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |
 | The spinner over a list | Turns only after a pull (`usePulled`), not each time the list is read again by itself |
 | The titles of a section | `sectionLayout({ index, new, id })` |
@@ -37,6 +38,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | Fields | `Fields`: `TextField`, `ReasonField`, `MoneyField`, `DayField`, `TimeField`, `YesNoField`, `ChoiceField`, `StateField`. Each takes what `form.field(name)` gives. Around anything else, such as the search for a customer: `MarkedGroup` |
 | Something that holds several fields of its own | `groups: ['own']` in the form, and `errors={form.groupErrors('own')}` (the company's own fields, below) |
 | Lines | `errors={form.lineErrors('lines')}` on `SaleLinesEditor` and `PoLinesEditor`, with `lines: { lines: SALE_LINE_MARKS }` and `names: { items: 'lines' }` in the form |
+| What another page fills in, and is too much for an address, such as the products that are low | `leaveSeed` and `useOrderSeed` (`lib/order-seed`, `hooks/use-order-seed`), through `useOrdering`: taken once, with a question when something is half typed. What was seen of each goes along with the save, so that two people do not order the same |
 | Taking something out | `useUndo` (`hooks/use-undo`): it is gone at once, and the message offers it back |
 | Today | `companyToday()` (`lib/kit/clock`), the day of the company and not that of the phone |
 
@@ -158,6 +160,9 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 |---|---|
 | A bar of tabs | `tabBarOptions`, `tabIcon` and `hiddenUnless` (`components/TabBar`). The "+" is `plusTab`, alone as the options of its tab: an address beside a button of its own breaks the whole bar |
 | One more job in the "+" and on a Home | `create` of its link in `lib/apps/manifest`, and its id in `JOB_LINKS` (`lib/apps/jobs`). `reads` of it: another module of which its form reads something. The assistant names the jobs of Home too: `PHONE_JOBS` of the server |
+| One more figure on the Home of Inventory | Its right and where it comes from in `homePlan`, and its row in `stockRows` or `todayRows` (`lib/home/blocks`). Most of them stand in one answer (`useDashboard`): ask for no other one while that has it. A number is the total of the list that its row opens. What is not known is no 0, and Home says that nothing waits only when all is known |
+| A new form that keeps a draft | A line in `LEFT_OFF` or in `NOT_OFFERED` (`lib/home/left-off`), or `left-off.test.ts` fails. The Homes show what was left half typed |
+| The days of a report | `useReportDays` and `DaysChips`, with the words of the website (`lib/report-days`). They stand in the address |
 | One more list on the tab "Documents" | A link in a section with `tab: 'documents'`. It is then not under More |
 | A page that an older server does not know, or whose module asks for a right that not everybody there has | `needs` and `besideRight` of its link. They hold for its job too. The page then says itself why it is closed: `screenDecides` in `lib/route-gates`, and a gate such as `components/cash/ExpenseGate` |
 | Something that stands or lies at the bottom | The numbers of `lib/bottom-room`, so that the tabs, the round button and the messages do not lie over each other |
@@ -223,7 +228,7 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
 |---|---|
 | A list | `const shop = useListShop()` (`hooks/use-shop-scope`): `shop.shopId` for its `shop_id`, `shown={shop.shown}` so that a page without the bar says which shop it shows, and `shop.nameOf(row.shopId)` in the rows, which answers only while they are of several shops. `useListShop(true, asked.shop)` where the address can name another one, as a figure on Home or a notice does. `useListShop(useServerCan('…'))` where an older server knows no shop in that list |
 | A form that makes something new | `useShopScope`: `shops` for the chips, `shopId` for what it starts with, and `useShopOfForm` after it. A form that somebody has begun, and a draft, keep their own shop; an empty one goes along; a shop that is no longer theirs is taken out. `isGiven` where the shop is that of something in the form, such as the customer |
-| The figures of Home | `figuresShopId`: who is bound to shops gets them for one shop at a time |
+| The figures of Home | `figuresShopId`: who is bound to shops gets them for one shop at a time. A row hands it on to the list that it opens, so that both count the same |
 | Every shop of the company, such as for the name on an old record | `useShops` |
 
 - A transfer goes between two of `shops`, as the server wants both to be open to the person.

@@ -6,20 +6,24 @@ import { ListGroup } from '@/components/ListGroup';
 import { Badge, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
 import { useDocumentGroups } from '@/hooks/use-apps';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
-import { useDashboard } from '@/hooks/use-dashboard';
+import { FIGURES_OFF, useDashboard, useSeesDashboard } from '@/hooks/use-dashboard';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { recentActivity } from '@/lib/activity';
+import { hasPermission } from '@/lib/permissions';
+import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
 /** The tab "Documents": the list of every kind of document in Inventory, then what was done last. New ones come from the "+" and from each list. */
 export default function DocumentsScreen() {
   const groups = useDocumentGroups();
   const dashboard = useDashboard();
+  const isOn = useSeesDashboard();
+  const isOff = useAuthStore((state) => hasPermission(state.user, 'report:view')) && !isOn;
   const room = useAskAiRoom();
   // The bar on top says "All shops" then, and these are of one.
   const { across } = useShopScope();
   // What was read before is not theirs to see any more once the server refuses it.
-  const figures = dashboard.refused ? undefined : dashboard.data;
+  const figures = !isOn || dashboard.refused ? undefined : dashboard.data;
   const activity = useMemo(() => recentActivity(figures, 6), [figures]);
 
   return (
@@ -50,8 +54,8 @@ export default function DocumentsScreen() {
               </Link>
             ))}
           </ListGroup>
-        ) : dashboard.data || dashboard.refused ? (
-          <Muted style={styles.empty}>{dashboard.refused ?? 'No receipts or issues yet.'}</Muted>
+        ) : isOff || figures || dashboard.refused ? (
+          <Muted style={styles.empty}>{isOff ? FIGURES_OFF : (dashboard.refused ?? 'No receipts or issues yet.')}</Muted>
         ) : null}
       </ScrollView>
     </Screen>

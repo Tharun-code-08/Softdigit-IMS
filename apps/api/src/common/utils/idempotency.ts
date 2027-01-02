@@ -118,3 +118,13 @@ export async function lockIdempotencyKey(tx: Prisma.TransactionClient, key: stri
   if (!key) return;
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`idempotency:${compose(scope, key)}`}, 0))`;
 }
+
+/**
+ * Lets one transaction at a time past, for each name: the next one waits until it has ended, and then sees what it has saved. A row is really written for that. A
+ * serializable transaction goes by what was there when it began, so one that waited at a mere lock would go on without the other; at a row it is refused, and
+ * `runSerializableTxWithRetry` begins it again.
+ */
+export async function takeTurn(tx: Prisma.TransactionClient, name: string) {
+  const key = `turn:${name}`;
+  await tx.$executeRaw`INSERT INTO idempotency_keys (id, key, scope, result) VALUES (gen_random_uuid(), ${key}, 'turn', '{}'::jsonb) ON CONFLICT (key) DO UPDATE SET created_at = now()`;
+}

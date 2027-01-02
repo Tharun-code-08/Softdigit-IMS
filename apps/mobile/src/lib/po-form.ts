@@ -81,6 +81,12 @@ export type PoLineDraft = {
   taxPercent: string;
   /** A non-taxable product's GST is fixed at 0. */
   nonTaxable: boolean;
+  /** Filled in because it is low (lib/order-seed): what was on its way then, and that with the stock. */
+  onTheWay?: number;
+  seen?: number;
+  /** From a supplier's quote: the line of the quote request, and how much of it can still be ordered from this quote. */
+  rfqItemId?: string;
+  most?: number;
 };
 
 export type PoProduct = {
@@ -123,6 +129,15 @@ export function lineFromProduct(product: PoProduct, plantId: string, key: string
     nonTaxable,
   };
 }
+
+/** "Stock 2 · minimum 10 · 20 on the way", over the fields of a line. Nothing for a service. */
+export const lineStockText = ({ productId, currentStock, minStock, onTheWay = 0 }: Pick<PoLineDraft, 'productId' | 'currentStock' | 'minStock' | 'onTheWay'>): string | null =>
+  (productId ? [`Stock ${currentStock}`, minStock > 0 ? `minimum ${minStock}` : null, onTheWay > 0 ? `${onTheWay} on the way` : null].filter(Boolean).join(' · ') : null);
+
+/** The line without what was seen of it: whoever orders all the same has looked. */
+export const unseenLine = ({ seen: _seen, onTheWay: _onTheWay, ...line }: PoLineDraft): PoLineDraft => line;
+/** The lines of an order from a quote with how much of each can be ordered now. What is not in `left` is ordered already. */
+export const withMost = (lines: readonly PoLineDraft[], left: ReadonlyMap<string, number>): PoLineDraft[] => lines.map((line) => ({ ...line, most: left.get(line.rfqItemId ?? '') ?? 0 }));
 
 /** A line for a service (no product): a description, a quantity, a rate and a GST %. */
 export function serviceLine(key: string): PoLineDraft {
@@ -195,7 +210,7 @@ export function poLineProblems(lines: readonly PoLineDraft[], places = quantityP
     const tax = line.taxPercent.trim();
     const found: [string, string | false][] = [
       ['lineDescription', !line.productId && !line.lineDescription.trim() && 'Say what it is for'],
-      ['orderQty', !(quantity > 0) ? 'Must be more than 0' : decimalsOf(quantity) > places && `Use at most ${places} decimals`],
+      ['orderQty', !(quantity > 0) ? 'Must be more than 0' : decimalsOf(quantity) > places ? `Use at most ${places} decimals` : line.most !== undefined && quantity > line.most && `Only ${line.most} can be ordered from this quote`],
       ['rate', !(num(line.rate) > 0) && 'Must be more than 0'],
       ['taxPercent', tax !== '' && !(Number(tax) >= 0 && Number(tax) <= 100) && 'Between 0 and 100'],
     ];
@@ -223,6 +238,8 @@ export type PoFormValues = {
   lines: PoLineDraft[];
   /** MRP pricing: the company's setting when the order is made. */
   pricesIncludeTax?: boolean;
+  /** The quote request it is made from. Each of its lines then names that of the request (`rfqItemId`). */
+  rfqId?: string | null;
 };
 
 /** The page of the form, with the company's own fields. */
@@ -246,6 +263,7 @@ export const emptyPurchaseOrder = ({ shopId, today, requisitioner, address = '' 
   poNumber: '',
   remarks: '',
   lines: [],
+  rfqId: null,
   own: {},
 });
 /** The plant, the day and the terms alone are not worth keeping. */
@@ -311,8 +329,9 @@ export type PurchaseOrderCreateBody = {
   oneTimeSupplierName?: string;
   oneTimeSupplierPhone?: string;
   oneTimeSupplierEmail?: string;
+  rfqId?: string;
   remarks: string;
-  items: { productId?: string; lineDescription?: string; lineCategory?: string; orderQty: number; rate: number; uom?: string }[];
+  items: { productId?: string; lineDescription?: string; lineCategory?: string; orderQty: number; rate: number; uom?: string; rfqItemId?: string }[];
 };
 
 /** The body for `POST /purchase-orders`: the same the web sends. `before`: as in documentFromForm. */
@@ -331,6 +350,7 @@ export function purchaseOrderBody(values: PoFormValues, plant?: PoPlant | null, 
           ...(values.oneTime.email.trim() ? { oneTimeSupplierEmail: values.oneTime.email.trim() } : {}),
         }
       : {}),
+    ...(values.rfqId ? { rfqId: values.rfqId } : {}),
     remarks: encodePoRemarks(values.remarks, documentFromForm(values, plant, before)),
     items: values.lines.map((line) => {
       const hasProduct = Boolean(line.productId);
@@ -342,6 +362,7 @@ export function purchaseOrderBody(values: PoFormValues, plant?: PoPlant | null, 
         orderQty: num(line.orderQty),
         rate: num(line.rate),
         ...(hasProduct && line.uom.trim() ? { uom: line.uom.trim() } : {}),
+        ...(line.rfqItemId ? { rfqItemId: line.rfqItemId } : {}),
       };
     }),
   };
@@ -361,7 +382,7 @@ export function purchaseOrderProblems(values: PoFormValues, { today, places }: {
   };
 }
 
-/** What "Save & Send" needs besides, as the order goes out by email. `email`: of the chosen supplier; left out while it is not known, as the server says it too. */
+/** What "Save and send" needs besides, as the order goes out by email. `email`: of the chosen supplier; left out while it is not known, as the server says it too. */
 export function sendProblems({ poType, oneTime }: PoFormValues, email: string | null | undefined): FieldErrors {
   if (poType === 'ONE_TIME') return oneTime.email.trim() ? {} : { 'oneTime.email': 'Add the one-time supplier’s email to send them the purchase order' };
   return email === undefined || email?.trim() ? {} : { supplier: 'Add an email address to the supplier before sending' };
@@ -467,6 +488,10 @@ function restoreLine(raw: unknown, index: number): PoLineDraft | null {
       rate: text(l.rate),
       taxPercent: text(l.taxPercent),
       nonTaxable: Boolean(l.nonTaxable),
+      ...(typeof l.onTheWay === 'number' ? { onTheWay: l.onTheWay } : {}),
+      ...(typeof l.seen === 'number' ? { seen: l.seen } : {}),
+      ...(typeof l.rfqItemId === 'string' ? { rfqItemId: l.rfqItemId } : {}),
+      ...(typeof l.most === 'number' ? { most: l.most } : {}),
     };
   }
   // The earlier form: "CODE — Name", a quantity, and the typed price or the product's usual one.

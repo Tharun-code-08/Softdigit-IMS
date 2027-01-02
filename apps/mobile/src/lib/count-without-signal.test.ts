@@ -53,7 +53,7 @@ async function opened() {
     const item = now?.items.find(({ productCode }) => productCode === code);
     if (!now || !item) throw new Error(`${code} is not in the count`);
     await counts.enterOnCount(now, item, entered);
-    await vi.waitFor(() => expect(counts.entryOf('c1')?.numbers.every(({ after }) => after !== undefined) ?? true).toBe(true));
+    await vi.waitFor(() => expect(counts.entryOf('c1')?.numbers.every(({ after }) => after !== undefined) ?? true).toBe(true), { interval: 1 });
   };
   const receive = (productId: string, quantity: number, { key, ...more }: { key: string; replaces?: string; isBad?: boolean }) =>
     queue.createWarehouseIntent('/goods-receipts', { shopId: 'main', supplierName: more.isBad ? '' : 'Sri', items: [{ productId, quantity }] }, key, { post: true, replaces: more.replaces }).then(() => 'sent', (error: Error) => error.name);

@@ -17,6 +17,8 @@ export type MePlan = {
   /** Only for people who look after billing. A limit of null means no limit. */
   limits?: Counts<number | null>;
   usage?: Counts<number>;
+  /** What the plan opens beyond the modules. Not from an older server. */
+  has?: string[];
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

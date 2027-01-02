@@ -14,7 +14,7 @@ import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { rangeText } from '@/lib/day-range';
 import { formatDate, formatMoney } from '@/lib/format';
-import { DAY } from '@/lib/kit/address';
+import { DAY, ID } from '@/lib/kit/address';
 import { statusChips } from '@/lib/kit/document-status';
 import { spacing } from '@/theme';
 
@@ -27,9 +27,11 @@ const owed = ({ status, balance, currency }: Invoice) => (balance > 0 && status 
 export function InvoiceList({ inTab = false }: { inTab?: boolean } = {}) {
   const canCreate = useCanMake('invoices');
   const findsPhones = useServerCan('document-search');
-  const shop = useListShop();
-  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS, from: DAY, to: DAY });
-  const list = useInvoiceList({ shopId: shop.shopId, ...asked });
+  // The report on sales names the shop that its amounts are of.
+  const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS, from: DAY, to: DAY, shop: ID });
+  const { shop: askedShop, ...filters } = asked;
+  const shop = useListShop(true, askedShop);
+  const list = useInvoiceList({ shopId: shop.shopId, ...filters });
   const [isFiltering, setFiltering] = useState(false);
   const add = canCreate ? { label: 'New bill', onPress: () => router.push('/invoices/new' as Href) } : null;
 

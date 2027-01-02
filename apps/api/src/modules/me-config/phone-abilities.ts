@@ -37,6 +37,9 @@ export const PHONE_ABILITIES: readonly string[] = [
   // What is ordered counts: GET /reports/low-stock (with `page`) and /reports/reorder-intelligence say for each product what is on order (of the last
   // 90 days), on a draft order and asked for, its reorder quantity and its last supplier, and POST /material-requests/reorder-check leaves out what is on the way.
   'order-low-stock',
+  // What is low is ordered once: `lowStockSeen` on POST /purchase-orders and /material-requests, with the refusal ORDERED_MEANWHILE when somebody else has
+  // ordered it since, and GET /reports/low-stock/:productId, the same figures for one product, also while it is not low.
+  'order-once',
   // `lifecycle=TO_RECEIVE` on GET /purchase-orders: the confirmed orders with something still to come.
   'orders-to-receive',
   // POST /assistant/photos takes `background`: the paper is read after the upload was answered, a notification says when it is done, and the setting `assistantNotices` switches its push off.
