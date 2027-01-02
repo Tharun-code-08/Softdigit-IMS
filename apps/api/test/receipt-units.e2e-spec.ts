@@ -31,10 +31,11 @@ describe('Receiving in units (e2e)', () => {
   };
 
   /** The fixture product (kept in pieces) also comes in boxes of 12. */
-  async function boxesOf12(ctx: WorkflowContext) {
+  const boxesOf12 = (ctx: WorkflowContext) => boxesOf(ctx, 12);
+  async function boxesOf(ctx: WorkflowContext, factor: number) {
     const api = authed(app, ctx.token);
     const { units } = ok<{ units: { id: string; code: string }[] }>(await api.post('/api/v1/uoms/standard'));
-    ok(await api.put(`/api/v1/products/${ctx.productId}/units`).send({ units: [{ uomId: units.find((u) => u.code === 'BOX')!.id, factor: 12, isPurchaseDefault: true }] }));
+    ok(await api.put(`/api/v1/products/${ctx.productId}/units`).send({ units: [{ uomId: units.find((u) => u.code === 'BOX')!.id, factor, isPurchaseDefault: true }] }));
   }
 
   const asCompany = <T>(ctx: WorkflowContext, fn: () => Promise<T>) => TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, async () => await fn());
@@ -112,6 +113,23 @@ describe('Receiving in units (e2e)', () => {
     );
     ok(await api.post(`/api/v1/goods-receipts/${gr.id}/post`));
     expect(ok<{ lifecycleStatus: string }>(await api.get(`/api/v1/purchase-orders/${po.id}`)).lifecycleStatus).toBe('FULLY_RECEIVED');
+  });
+
+  it('receives a box of an order with the size it was ordered in, also after the box of the product was changed', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    await boxesOf12(ctx);
+    const po = ok<{ id: string }>(await api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: 'Box supplier', items: [{ productId: ctx.productId, orderQty: 2, rate: 600, uom: 'BOX' }] }));
+    ok(await api.post(`/api/v1/purchase-orders/${po.id}/confirm`));
+    await boxesOf(ctx, 10);
+    const receive = (more: object) => api.post('/api/v1/goods-receipts').send({ grDate: todayDateString(), shopId: ctx.shopId, supplierName: 'Box supplier', items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 1, purchaseRate: 600, uom: 'BOX' })], ...more });
+    const gr = ok<Gr>(await receive({ purchaseOrderId: po.id }));
+    expect(gr.items[0]).toMatchObject({ quantity: '12', purchaseRate: '50', entryFactor: '12' });
+    const changed = ok<Gr>(await api.patch(`/api/v1/goods-receipts/${gr.id}`).send({ items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 2, purchaseRate: 600, uom: 'BOX' })] }));
+    expect(changed.items[0]).toMatchObject({ quantity: '24', entryFactor: '12' });
+    // Without an order it is the box of today.
+    expect(ok<Gr>(await receive({})).items[0]).toMatchObject({ quantity: '10', entryFactor: '10' });
   });
 
   it('keeps receiving in the stock unit, or any unit of a product without other units, as before', async () => {

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { convertLine, exactUnitRate, loadProductUnits, stockTerms, stockUnitCost, toStockLines, withEntries, type ProductUnitInfo } from './unit-conversion';
+import { convertLine, exactUnitRate, loadProductUnits, stockTerms, stockUnitCost, toStockLines, unitsAsOrdered, withEntries, type ProductUnitInfo } from './unit-conversion';
 
 const D = (v: Prisma.Decimal.Value) => new Prisma.Decimal(v);
 const pieces: ProductUnitInfo = {
@@ -19,6 +19,19 @@ describe('unit conversion (B3.1b)', () => {
     const line = convertLine(pieces, { quantity: 2, uom: 'box', rate: 600 }, 'Line 1');
     expect([line.quantity, line.uom, line.rate, line.lineValue].map(String)).toEqual(['24', 'pcs', '50', '1200']);
     expect(line.entry).toEqual({ entryUom: 'BOX', entryFactor: D(12), entryQuantity: D(2), entryRate: D(600) });
+  });
+
+  it('keeps the size of a box as it was ordered', () => {
+    const inBoxes = (factor: number, entryUom = 'BOX') => ({ productId: 'p1', entryUom, entryFactor: D(factor) });
+    const box = (ordered: Parameters<typeof unitsAsOrdered>[1], info = pieces) => unitsAsOrdered(new Map([['p1', info]]), ordered).get('p1')!.units.get('BOX')?.factor.toString();
+    expect(box([inBoxes(10)])).toBe('10');
+    // Also where the product has no boxes any more.
+    expect(box([inBoxes(10)], { ...pieces, units: new Map() })).toBe('10');
+    expect(box([{ productId: 'p1', entryUom: null, entryFactor: null }])).toBe('12');
+    expect(box([inBoxes(10), inBoxes(6)])).toBe('12');
+    // What was another unit then is the stock unit now.
+    expect(unitsAsOrdered(new Map([['p1', pieces]]), [inBoxes(10, 'PCS')]).get('p1')).toEqual(pieces);
+    expect(pieces.units.get('BOX')!.factor.toString()).toBe('12');
   });
 
   it('rounds the stock rate but keeps the line value as entered', () => {

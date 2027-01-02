@@ -56,6 +56,26 @@ export async function loadProductUnits(db: Db, companyId: string, productIds: st
   );
 }
 
+/** A line of a document that was entered in a unit: how many of the stock unit one of them was then. */
+type OrderedIn = { productId: string; entryUom: string | null; entryFactor: Prisma.Decimal | null };
+
+/**
+ * The units with the sizes that an order was made with: a box that held 12 when it was ordered holds 12 when it comes, also where
+ * the product's box has been changed or taken away since. Two sizes of one unit in the same order leave the product's own.
+ */
+export function unitsAsOrdered(units: Map<string, ProductUnitInfo>, ordered: readonly OrderedIn[]): Map<string, ProductUnitInfo> {
+  const result = new Map(units);
+  for (const { productId, entryUom, entryFactor } of ordered) {
+    const info = units.get(productId);
+    if (!info || !entryUom || !entryFactor || unitCode(entryUom) === info.stockCode) continue;
+    const code = unitCode(entryUom);
+    if (ordered.some((other) => other.productId === productId && other.entryFactor && other.entryUom && unitCode(other.entryUom) === code && !entryFactor.eq(other.entryFactor))) continue;
+    const known = result.get(productId) ?? info;
+    result.set(productId, { ...known, units: new Map(known.units).set(code, { factor: entryFactor, wholeNumber: info.units.get(code)?.wholeNumber ?? false }) });
+  }
+  return result;
+}
+
 export type EnteredLine = { quantity: Prisma.Decimal.Value; uom: string; rate: Prisma.Decimal.Value };
 export type EntryColumns = { entryUom: string; entryFactor: Prisma.Decimal; entryQuantity: Prisma.Decimal; entryRate: Prisma.Decimal };
 export type ConvertedLine = {
