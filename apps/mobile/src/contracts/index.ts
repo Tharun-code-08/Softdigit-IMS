@@ -9,6 +9,7 @@ import { barcodeList, barcodeLookup, productList, productOne, storageLocationLis
 import { purchaseOrderCreate, purchaseOrderList, purchaseOrderOne } from './purchase-order';
 import { quoteCreate, quoteList, quoteOne, quotePreview } from './quote';
 import type { Contract } from './shape';
+import { signInList } from './sign-ins';
 import { approvalList, approvalOne, dashboard, overview, renewal, saveCheck, settings, shopList } from './start';
 import { supplierBillCreate, supplierBillFromReceipt, supplierBillList, supplierBillOne, supplierBillPreview } from './supplier-bill';
 import { shiftList, shiftOne, tillPreview, tillProfiles, tillSale, tillSales } from './till';
@@ -24,6 +25,6 @@ export const CONTRACTS: readonly Contract[] = [
   receiptDocumentList, receiptDocument, receiptDocumentCreate, issueList, issueOne, issueCreate,
   productList, productOne, barcodeLookup, barcodeList, storageLocationList,
   customerList, customerOne, supplierList, supplierOne,
-  personList, personOne, roleList, invitationList, inviteCreate, shopAccess,
+  personList, personOne, roleList, invitationList, inviteCreate, shopAccess, signInList,
   renewal, settings, shopList, dashboard, overview, approvalList, approvalOne, saveCheck,
 ];

@@ -1,4 +1,6 @@
 import { applyAccessToken, extractMobileAuthPayload, api, refreshSessionOnce, withRenewalToken } from '@/api/client';
+import { signInList, type SignInAnswer } from '@/contracts/sign-ins';
+import { answerOf } from '@/lib/answer-check';
 import { clearSession, loadSession, saveSession } from '@/lib/secure-storage';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { clearLocalSession, moveToCompany } from '@/lib/session-cleanup';
@@ -6,6 +8,7 @@ import { useAccessStore } from '@/store/accessStore';
 import { clearEmailHint, cleanUpLegacySignIn } from '@/lib/auth/legacy-cleanup';
 import { initAppLock } from '@/lib/auth/app-lock';
 import { useLockStore } from '@/store/lockStore';
+import { useRestoreStore } from '@/store/restoreStore';
 import { unregisterCurrentDevice } from '@/lib/device-info';
 import { extractMfaChallenge, type MfaChallenge, type MfaFactor } from '@/lib/mfa';
 import { deviceTokenHeaders, setDeviceToken } from '@/lib/auth/device-token';
@@ -13,6 +16,8 @@ import { extractCodeSent, extractDeviceToken, extractEmailStep, type CodeSent, t
 import { unwrapData } from '@/lib/envelope';
 import { extractGoogleStep, type GoogleStep } from '@/lib/auth/google-rules';
 import { setPhoneWorkspace, useWorkspaceChoice } from '@/lib/auth/workspace-choice';
+import { hasCarriedKey, signInWithKey, within } from '@/lib/auth/restore-key';
+import { forgetRestoreKey } from '@/lib/auth/restore-key-marks';
 import { clearStepUp, registerStepUpKey } from '@/lib/auth/step-up';
 import { needsSetup } from '@/lib/auth/start-route';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
@@ -66,6 +71,7 @@ async function readSaved(): Promise<{ accessToken: string; refreshToken: string;
  * 5. The answer names the person as they are now. A set-up step, a staff login or HR alone lead on from every page by themselves, and
  *    another company takes everything of the one before away first (api/client).
  * 6. Refused: signed out there, with the reason. No answer: the app goes on with what it has, and the next request tries again.
+ * With nobody signed in, it looks once for a key that was carried over from the phone before (`lookForKey`).
  */
 async function runBootstrap(): Promise<void> {
   // Once per install: the saved password of the old biometric sign-in and "remember me".
@@ -79,6 +85,10 @@ async function runBootstrap(): Promise<void> {
       await loadWorkingShop(saved.user);
       applyAccessToken(saved.accessToken);
       useAuthStore.getState().openSaved(saved.accessToken, saved.refreshToken, saved.user);
+    } else {
+      await lookForKey();
+      // New from the server, and behind the lock.
+      if (useAuthStore.getState().accessToken) return;
     }
   }
   if (!useAuthStore.getState().accessToken) {
@@ -103,6 +113,55 @@ function renewBeside(): void {
     });
 }
 
+/** As long as this the sign-in page waits to hear whether there is a key. Mostly Play services has answered by then, and nobody sees a page that goes again. */
+export const LOOK_FIRST_MS = 1_000;
+
+/**
+ * As the app opens with nobody signed in. Most people have no key, and a slow phone does not keep them from the sign-in page: the look ends behind it.
+ * What it finds then is only noted. The page goes on with it, or leaves it when somebody signs in by hand already.
+ */
+async function lookForKey(): Promise<void> {
+  const look = hasCarriedKey();
+  const isThere = await within(look, LOOK_FIRST_MS);
+  if (isThere) await comeBackByKey({ isFound: true });
+  if (isThere !== null) return;
+  void look.then((isLate) => {
+    if (isLate && !useAuthStore.getState().accessToken) useRestoreStore.getState().setFound(true);
+  });
+}
+
+let comingBack: Promise<void> | null = null;
+
+/**
+ * Signs in whoever was signed in on the phone before this one, when Google Play services has carried their key over: as the app opens, and when
+ * the sign-in page tries again. Where there is no key it ends quickly, and nothing has happened. It never rejects.
+ * `isFound`: it was looked for just now.
+ */
+export function comeBackByKey({ isFound = false }: { isFound?: boolean } = {}): Promise<void> {
+  if (!comingBack) {
+    comingBack = runComeBack(isFound)
+      .catch(() => undefined)
+      .finally(() => {
+        comingBack = null;
+      });
+  }
+  return comingBack;
+}
+
+async function runComeBack(isFound: boolean): Promise<void> {
+  const { setUnreached, setCameBack } = useRestoreStore.getState();
+  if (!isFound && !(await hasCarriedKey())) return setUnreached(false);
+  const end = await signInWithKey();
+  setUnreached(end.kind === 'unreached');
+  if (end.kind === 'told') useAccessStore.getState().setSignedOutReason(end.message);
+  if (end.kind !== 'signed-in') return;
+  const auth = extractMobileAuthPayload(end.answer);
+  // Not from the server, such as the page on which a public network asks for a sign-in of its own.
+  if (!auth) return setUnreached(true);
+  setCameBack(auth.user.id);
+  await storeSignedInSession(end.answer, { fresh: false, isCarriedOver: true });
+}
+
 export type LoginResult = { status: 'signed-in' } | { status: 'mfa-required'; challenge: MfaChallenge };
 export type PhoneSignInResult = LoginResult | { status: 'email-code'; step: EmailStep };
 
@@ -110,19 +169,25 @@ export type PhoneSignInResult = LoginResult | { status: 'email-code'; step: Emai
  * `fresh`: a new sign-in (the phone then settles which workspace to open, P7); false when the
  * session only moved to another workspace (switching, joining by invitation). Either way nothing
  * of the person or the workspace before is left in the memory when the pages appear.
+ * `isCarriedOver`: it came back by the key of the phone before. Nobody typed anything, so it opens nothing but the company, and only while
+ * nobody else has signed in meanwhile.
  */
-async function storeSignedInSession(payload: unknown, options: { fresh?: boolean } = {}): Promise<void> {
+async function storeSignedInSession(payload: unknown, options: { fresh?: boolean; isCarriedOver?: boolean } = {}): Promise<void> {
   const auth = extractMobileAuthPayload(payload);
   if (!auth) throw new Error('Unexpected login response');
-  await moveToCompany(auth.user, () => {
+  const isOpened = await moveToCompany(auth.user, () => {
     useWorkspaceChoice.getState().setPending(options.fresh !== false);
     // A new sign-in opens behind the phone's own unlock (where the app lock is on), set before the
     // session appears so that nothing shows first. Moving workspace leaves the lock as it is.
-    if (options.fresh !== false) useLockStore.getState().signedIn();
+    // As the app opens the lock is still shut, and stays so; on the sign-in page it is open by now.
+    if (options.fresh !== false || (options.isCarriedOver && useLockStore.getState().firstUnlockDone)) useLockStore.getState().signedIn();
     applyAccessToken(auth.accessToken);
     useAuthStore.getState().setSession(auth.accessToken, auth.refreshToken, auth.user);
-  });
+  }, () => !options.isCarriedOver || useAuthStore.getState().accessToken === null);
+  if (!isOpened) return;
   useAccessStore.getState().setSignedOutReason(null);
+  // A key that was carried over and never used may be that of somebody else. This sign-in makes its own (hooks/use-restore-key).
+  if (options.fresh !== false) void forgetRestoreKey();
   // The server remembers this phone after a full sign-in (number sign-ins skip the email code).
   const deviceToken = extractDeviceToken(payload);
   if (deviceToken) await setDeviceToken(deviceToken);
@@ -307,11 +372,10 @@ export async function getAccountSecurity(): Promise<AccountSecurity> {
   return { mfaEnabled: d?.mfaEnabled === true, mfaRecommended: d?.mfaRecommended === true, mfaRequired: d?.mfaRequired === true, googleConnected: d?.googleConnected === true, googleEmail: d?.googleEmail ?? null, phone: d?.phone ?? null };
 }
 
-export type SignInSession = { id: string; deviceName: string | null; client: string | null; userAgent: string | null; ip: string | null; createdAt: string; lastSeenAt: string };
+export type SignInSession = SignInAnswer;
 export async function listSignInSessions(): Promise<SignInSession[]> {
-  const res = await api.get('/auth/sessions');
-  const d = unwrapData<{ sessions?: SignInSession[] }>(res.data);
-  return Array.isArray(d?.sessions) ? d.sessions : [];
+  const found = answerOf(signInList, (await api.get('/auth/sessions')).data);
+  return Array.isArray(found?.sessions) ? found.sessions : [];
 }
 
 export async function signOutSession(sessionId: string): Promise<void> {

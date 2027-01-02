@@ -1,9 +1,11 @@
 import { clearSession } from '@/lib/secure-storage';
 import { clearQueryCache, forgetWorkCopy, queryClient } from '@/lib/query-client';
 import { loadWorkingShop } from '@/lib/working-shop-storage';
+import { forgetRestoreKey } from '@/lib/auth/restore-key-marks';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { useAccessStore } from '@/store/accessStore';
 import { useAssistantStore } from '@/store/assistantStore';
+import { useRestoreStore } from '@/store/restoreStore';
 import { useSupportStore } from '@/store/supportStore';
 import { useWorkingShopStore } from '@/store/workingShopStore';
 
@@ -23,7 +25,9 @@ export async function clearLocalSession(): Promise<void> {
   // The Ask AI chat goes with the session.
   useAssistantStore.getState().clear();
   clearWorkspaceChat();
-  await clearQueryCache();
+  useRestoreStore.getState().clear();
+  // Noted before the session goes: nobody who has signed out may come back by their key, here or on the next phone.
+  await Promise.all([clearQueryCache(), forgetRestoreKey()]);
   await clearSession();
 }
 

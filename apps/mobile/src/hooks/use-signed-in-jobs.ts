@@ -3,6 +3,7 @@ import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
 import { useKeptShop } from '@/hooks/use-kept-shop';
 import { useNotificationListener, useNotificationSetup } from '@/hooks/use-notifications';
+import { useRestoreKey } from '@/hooks/use-restore-key';
 import { useRefusalNews, useSendWaiting } from '@/hooks/use-waiting-work';
 import { useKeepWorkCopy } from '@/hooks/use-work-copy';
 import { removePickedCopies } from '@/lib/hr/pick-file';
@@ -19,6 +20,7 @@ export function useSignedInJobs(): void {
   useSendWaiting();
   useRefusalNews();
   useKeepWorkCopy();
+  useRestoreKey();
 }
 
 /** The same for somebody who works only for HR: no stock, nothing to send later, and no number to sign in with. */
