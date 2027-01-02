@@ -61,6 +61,7 @@ export const AGENT_TOOL_LABELS = [
   'record_customer_payment',
   'record_supplier_payment',
   'create_purchase_order',
+  'confirm_purchase_order',
   'create_sales_order',
   'confirm_sales_order',
   'create_stock_transfer',

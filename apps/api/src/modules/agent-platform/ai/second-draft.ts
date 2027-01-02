@@ -3,7 +3,7 @@ import type { AiToolCall } from './provider/ai-provider.interface';
 /** What a drafting call is about: the same tool for the same party or product is a correction of the draft it just made. */
 const subject = (call: AiToolCall): string => {
   const i = call.input ?? {};
-  const first = [i.supplier, i.supplier_name, i.customer_query, i.customer_id, i.customer, i.description, i.product_query, i.product_id, i.to_shop, i.issue_type, i.action].find((v) => typeof v === 'string' && v.trim());
+  const first = [i.supplier, i.supplier_name, i.customer_query, i.customer_id, i.customer, i.description, i.product_query, i.product_id, i.to_shop, i.issue_type, i.action, i.po_number, i.po_id, i.so_number, i.so_id].find((v) => typeof v === 'string' && v.trim());
   return `${call.name}:${String(first ?? '').trim().toLowerCase()}`;
 };
 

@@ -15,7 +15,7 @@ import { FreeAnswerService } from '../src/modules/agent-platform/free-answers/fr
 import { LinkService } from '../src/modules/agent-platform/link/link.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
-import { authed, uniqueCode, unwrap } from './helpers/e2e-http';
+import { authed, todayDateString, uniqueCode, unwrap } from './helpers/e2e-http';
 import { seedWorkflowMasterData, WORKFLOW_OWNER_PASSWORD, type WorkflowContext } from './helpers/workflow-fixture';
 
 type Card = { id: string; taskNumber: number; type: string; stepUp: boolean };
@@ -133,5 +133,54 @@ describe('Assistant drafts in the phone app (e2e)', () => {
     expect(ok<{ status: string; record: unknown }>(await phone.post(approve, undefined, { 'X-Step-Up': phone.pass() }))).toMatchObject({ status: 'COMPLETED', record });
     // Sent again, as when the first answer was lost: it still says what was done.
     expect(ok<{ record: unknown }>(await phone.post(approve)).record).toEqual(record);
+  });
+
+  it('confirms a purchase order as it was shown, once, and only after "confirm it’s you"', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const ctx = await seedWorkflowMasterData(app);
+    const api = authed(app, ctx.token);
+    const phone = await phoneSession(ctx);
+    const { supplierName } = ok<{ supplierName: string }>(await api.get(`/api/v1/suppliers/${ctx.supplierId}`));
+    const order = ok<{ id: string; poNumber: string }>(
+      await api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: supplierName, supplierId: ctx.supplierId, items: [{ productId: ctx.productId, orderQty: 5, rate: 11 }] }),
+    );
+    expect((await phone.get('/api/v1/assistant/draft')).status).toBe(200);
+    const link = await asSystem(() => prisma.userChannelLink.findFirstOrThrow({ where: { userId: ctx.user.id, channel: 'IN_APP' } }));
+    const conversation = await asSystem(() => prisma.conversation.findFirstOrThrow({ where: { userChannelLinkId: link.id } }));
+    const person = (await app.get(LinkService).buildRequestUser(link)) as RequestUser;
+    const ask = () =>
+      TenantContext.run({ companyId: ctx.companyId, inRLSTx: false, systemAccess: false }, () =>
+        app.get(ToolRegistry).get('confirm_purchase_order')!.handler({ user: person, companyId: ctx.companyId, conversationId: conversation.id }, { po_number: order.poNumber }),
+      ) as Promise<{ summary?: string; clarify?: string }>;
+    const drafted = async () => {
+      expect((await ask()).summary).toContain(order.poNumber);
+      const { draft } = ok<{ draft: Card }>(await phone.get('/api/v1/assistant/draft'));
+      expect(draft).toMatchObject({ type: 'purchase.confirm_po', stepUp: true });
+      return `/api/v1/assistant/drafts/${draft.id}/approve`;
+    };
+    const status = async () => (await asSystem(() => prisma.purchaseOrderHeader.findUniqueOrThrow({ where: { id: order.id }, select: { status: true } }))).status;
+    const pass = () => ({ 'X-Step-Up': phone.pass() });
+
+    // Somebody changes the order after the draft was shown.
+    const stale = await drafted();
+    await asSystem(() => prisma.purchaseOrderHeader.update({ where: { id: order.id }, data: { remarks: 'Two more bags' } }));
+    const changed = ok<{ status: string; reply: string }>(await phone.post(stale, undefined, pass()));
+    expect(changed.status).not.toBe('COMPLETED');
+    expect(changed.reply).toContain('changed after I drafted this');
+    expect(await status()).toBe('DRAFT');
+
+    const approve = await drafted();
+    expect((await phone.post(approve)).status).toBe(403);
+    expect(await status()).toBe('DRAFT');
+    const record = { kind: 'purchase-order', id: order.id, number: order.poNumber, nextStep: null };
+    const answers = await Promise.all([phone.post(approve, undefined, pass()), phone.post(approve, undefined, pass())]);
+    expect(answers.map(({ status: code }) => code)).toEqual([200, 200]);
+    expect(await status()).toBe('CONFIRMED');
+    expect(ok<{ record: unknown }>(await phone.post(approve)).record).toEqual(record);
+    const logged = await asSystem(() => prisma.auditLog.count({ where: { entityId: order.id, action: 'POST' } }));
+    expect(logged).toBe(1);
+
+    // Nothing is left to confirm.
+    expect((await ask()).clarify).toContain('confirmed already');
   });
 });

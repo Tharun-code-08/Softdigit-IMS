@@ -53,7 +53,8 @@ type Rule = {
 type Special = { list: TaskRecordKind } | { returned: TaskRecordKind };
 
 const RULES: Record<string, Rule | Special> = {
-  'purchase.create_po': { kind: 'purchase-order', number: 'poNumber' },
+  'purchase.create_po': { kind: 'purchase-order', number: 'poNumber', next: CONFIRM },
+  'purchase.confirm_po': { kind: 'purchase-order', number: 'poNumber' },
   'sales.create_so': { kind: 'sales-order', number: 'soNumber', next: CONFIRM },
   'sales.confirm_so': { kind: 'sales-order', number: 'soNumber', next: INVOICE },
   'purchase.create_gr': { kind: 'goods-receipt', number: 'grNumber', next: POST },
@@ -74,7 +75,7 @@ const RULES: Record<string, Rule | Special> = {
   'payments.record_customer_payment': { kind: 'invoice', idFromPayload: 'invoiceId', number: 'invoice.invoiceNumber' },
   'payments.record_supplier_payment': { kind: 'supplier-bill', idFromPayload: 'supplierBillId', number: 'supplierBill.billNumber' },
   // Lists read from a photo, a file or words.
-  'reading.po': { kind: 'purchase-order', step: 'reading.create_po', number: 'poNumber' },
+  'reading.po': { kind: 'purchase-order', step: 'reading.create_po', number: 'poNumber', next: CONFIRM },
   'reading.gr': { kind: 'goods-receipt', step: 'reading.create_gr', number: 'grNumber', next: POST },
   'reading.add_products': { list: 'product-list' },
   'reading.so': { kind: 'sales-order', step: 'reading.create_so', number: 'soNumber', next: CONFIRM },

@@ -12,6 +12,7 @@ import { AI_PROVIDER } from '../src/modules/agent-platform/ai/provider/ai-provid
 import { UserAllowanceService } from '../src/modules/agent-platform/ai/usage/user-allowance.service';
 import { PushService } from '../src/modules/notifications/push/push.service';
 import { SupportBotService } from '../src/modules/support-chat/support-bot.service';
+import { SupportNotifierService } from '../src/modules/support-chat/support-notifier.service';
 import { SupportSweepProcessor } from '../src/modules/support-chat/support-sweep.jobs';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -48,6 +49,8 @@ describe('Support Center (e2e)', () => {
     app = await createE2eApp();
     prisma = app.get(PrismaService);
     bot = app.get(SupportBotService);
+    // It tells somebody who left the chat a minute after the answer (support-notifier.spec.ts): here it would come in the middle of another test.
+    jest.spyOn(app.get(SupportNotifierService), 'assistantReplied').mockImplementation(() => undefined);
     const provider = app.get<AiProvider>(AI_PROVIDER);
     jest.spyOn(provider, 'isConfigured').mockReturnValue(true);
     jest.spyOn(provider, 'runConversation').mockImplementation((request) => run(request));
@@ -436,7 +439,7 @@ describe('Support Center (e2e)', () => {
     const notices = () =>
       asSystem(() => prisma.notification.findMany({ where: { referenceId: convId, type: 'SUPPORT_REPLY' }, orderBy: { createdAt: 'asc' } }));
 
-    // The bot's answer makes no notification: the customer is in the chat waiting for it.
+    // The bot's answer makes no notification at once: the customer is in the chat waiting for it.
     expect(await notices()).toHaveLength(0);
 
     const agent = await admin();

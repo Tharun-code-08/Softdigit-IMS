@@ -41,9 +41,15 @@ describeDb('WhatsApp, every area (e2e)', () => {
       expect({ poReply, made: Boolean(made) }).toEqual({ poReply: anyText(), made: true });
     });
     it('says why that order cannot be received yet, and what can be done instead', async () => {
-      // Confirming an order asks for a fingerprint in the app, on purpose: WhatsApp never does it.
       const { told } = await call('receive_purchase_order', { po_number: numbers.po });
       expect(told).toMatch(/draft[\s\S]*confirm[\s\S]*without the order/i);
+    });
+    it('confirms it, by a yes like any draft', async () => {
+      const { told } = await call('confirm_purchase_order', { po_number: numbers.po });
+      const status = () => asSystem(() => shop.prisma.purchaseOrderHeader.findFirst({ where: { shopId: shop.ctx.shopId, poNumber: numbers.po }, select: { status: true } }));
+      expect([told.includes(numbers.po), await status()]).toEqual([true, { status: 'DRAFT' }]);
+      const reply = await say('approve');
+      expect([reply, await status()]).toEqual([expect.stringContaining('confirmed'), { status: 'CONFIRMED' }]);
     });
     it('receives goods with no order, and posts them to stock', async () => {
       const before = await stock();

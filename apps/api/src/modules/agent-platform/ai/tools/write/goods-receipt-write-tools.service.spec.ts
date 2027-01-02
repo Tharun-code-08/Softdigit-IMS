@@ -394,11 +394,11 @@ describe('a receipt for an order whose prices include GST', () => {
 });
 
 describe('GoodsReceiptWriteToolsService: receive_purchase_order', () => {
-  function receive(order: Record<string, unknown>, product: Record<string, unknown> = bulb) {
+  function receive(order: Record<string, unknown>, product: Record<string, unknown> = bulb, permissions: string[] = user.permissions) {
     const h = buildHarness();
     h.purchaseOrders.get.mockResolvedValue({ ...po, ...order });
     h.products.get.mockResolvedValue(product);
-    return { h, answer: h.registry.get('receive_purchase_order')!.handler(ctx, { po_id: 'po1' }) as Promise<{ summary?: string; clarify?: string }> };
+    return { h, answer: h.registry.get('receive_purchase_order')!.handler({ ...ctx, user: { ...user, permissions } as AgentToolContext['user'] }, { po_id: 'po1' }) as Promise<{ summary?: string; clarify?: string }> };
   }
 
   it('drafts what is left on the order, and all of it when nothing has come', async () => {
@@ -418,6 +418,14 @@ describe('GoodsReceiptWriteToolsService: receive_purchase_order', () => {
     const twelve = receive(onTwoLines(0, 3));
     await twelve.answer;
     expect(draftedItems(twelve.h)).toEqual([['p1', 3, 90]]);
+  });
+
+  it('offers to confirm an order that is still a draft, only to somebody who may', async () => {
+    const may = await receive({ status: 'DRAFT' }, bulb, ['goods_receipt:create', 'product:read', 'purchase_order:create', 'purchase_order:approve']).answer;
+    expect(may.clarify).toMatch(/still a draft.*confirm_purchase_order.*create_goods_receipt/);
+    const mayNot = await receive({ status: 'DRAFT' }, bulb, ['goods_receipt:create', 'product:read', 'purchase_order:create']).answer;
+    expect(mayNot.clarify).toMatch(/by somebody who may confirm purchase orders.*create_goods_receipt/);
+    expect(mayNot.clarify).not.toContain('confirm_purchase_order');
   });
 
   it('says so when nothing is left, and names a product without its expiry date once', async () => {

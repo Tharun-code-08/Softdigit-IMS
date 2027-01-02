@@ -311,11 +311,11 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     if ('clarify' in po) return po;
 
     if (po.status !== 'CONFIRMED') {
-      // Confirming an order asks for a fingerprint in the app, so it is never done from a chat message.
+      const mayConfirm = ['purchase_order:approve', 'purchase_order:create'].every((right) => !ToolRegistry.missingPermission(ctx.user, { requiredPermission: right }));
       return {
         clarify:
           po.status === 'DRAFT'
-            ? `${po.poNumber} is still a draft, so goods cannot be received against it yet: it has to be confirmed first in the app (Purchase orders, open ${po.poNumber}, Confirm), which asks for a fingerprint or PIN. Tell the person, and offer to receive the goods now without the order (create_goods_receipt with supplier ${po.supplier} and the same items).`
+            ? `${po.poNumber} is still a draft, so goods cannot be received against it yet: it has to be confirmed first${mayConfirm ? '' : ', by somebody who may confirm purchase orders'}. Tell the person, and offer ${mayConfirm ? 'to confirm it now (confirm_purchase_order), or ' : ''}to receive the goods now without the order (create_goods_receipt with supplier ${po.supplier} and the same items).`
             : `${po.poNumber} is ${String(po.status).toLowerCase()}, so nothing can be received against it. Tell the person.`,
       };
     }

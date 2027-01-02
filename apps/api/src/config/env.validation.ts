@@ -326,6 +326,12 @@ export const envValidationSchema = Joi.object({
   /** What a minute of audio costs, in millionths of a dollar, for the AI allowance (default 6000, or 10000 with transcribe). */
   SPEECH_TO_TEXT_MICROS_PER_MINUTE: Joi.number().integer().min(0).empty('').optional(),
   /**
+   * Questions spoken into the phone app, heard by the same service. Off unless "true": the app then shows no microphone. At most
+   * SPEECH_APP_MAX_SECONDS each (default 30), as the person waits about as long as they spoke.
+   */
+  SPEECH_APP_ENABLED: Joi.string().trim().lowercase().valid('true', 'false').empty('').optional(),
+  SPEECH_APP_MAX_SECONDS: Joi.number().integer().min(5).max(120).empty('').optional(),
+  /**
    * Voice replies to voice notes: Amazon Polly in the server's AWS account (the instance role needs polly:SynthesizeSpeech).
    * Off unless TTS_ENABLED=true. Kajal is the Indian English female neural voice.
    */

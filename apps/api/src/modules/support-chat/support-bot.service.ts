@@ -152,15 +152,16 @@ export class SupportBotService {
     // The latest message is not the customer's (a newer reply already answered it): nothing to do.
     if (outcome.kind === 'fallback' && outcome.reason === 'nothing_to_answer') return;
     if (outcome.kind === 'reply') {
-      await this.prisma.$transaction(async (tx) => {
+      const landed = await this.prisma.$transaction(async (tx) => {
         const now = await lockConversation(tx, conversationId);
         if (now.status !== SupportStatus.BOT || now.version !== startVersion) {
           // Taken over, handed over or resolved while the bot was writing: the reply is dropped. The event has no text.
           await addEvent(tx, now, 'bot_reply_discarded', null, { reason: 'status_changed', fromVersion: startVersion, toVersion: now.version, status: now.status });
-          return;
+          return null;
         }
-        await addMessage(tx, now, { sender: SupportSender.BOT, body: outcome.text, citations: outcome.citations });
+        return (await addMessage(tx, now, { sender: SupportSender.BOT, body: outcome.text, citations: outcome.citations })).message;
       });
+      if (landed) this.notifier.assistantReplied(conv, landed.createdAt);
       // A landed reply: the background brief keeps the older story ready for the turns after this one.
       void this.memory.refreshBrief(conv).catch(() => undefined);
       return;

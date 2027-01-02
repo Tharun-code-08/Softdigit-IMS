@@ -27,6 +27,7 @@ const INVOICE: NextStep = { button: (id) => ({ id: invoiceOrderId(id), title: 'ð
 const BY_TASK_TYPE: Record<string, { kind: DocumentPdfKind; label: string; number: string; next?: NextStep }> = {
   'reading.po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber' },
   'purchase.create_po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber' },
+  'purchase.confirm_po': { kind: 'purchase-order', label: 'Purchase order', number: 'poNumber' },
   // A sales order made either way (a typed or photographed list, or the assistant's own draft) ends in `{ id, soNumber }`, as a draft.
   // Confirming it is its own approval, and an invoice can only be made from a confirmed one.
   'reading.so': { kind: 'sales-order', label: 'Sales order', number: 'soNumber', next: CONFIRM },

@@ -34,6 +34,7 @@ export const FORM_LABELS: Record<string, string> = {
 export const DRAFT_LABELS: Record<string, string> = {
   'reading.po': 'Purchase order',
   'purchase.create_po': 'Purchase order',
+  'purchase.confirm_po': 'Confirm purchase order',
   'purchase.receive_po': 'Goods receipt',
   'purchase.create_gr': 'Goods receipt',
   'purchase.post_gr': 'Post receipt',

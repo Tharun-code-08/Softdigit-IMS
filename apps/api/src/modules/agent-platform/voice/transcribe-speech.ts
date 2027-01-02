@@ -2,8 +2,8 @@ import { StartStreamTranscriptionCommand, TranscribeStreamingClient, type AudioS
 
 /** Opus always decodes to 48 kHz, which Transcribe takes as it is. */
 const SAMPLE_RATE = 48_000;
-/** 100 ms of 16-bit mono audio per message. */
-const CHUNK_BYTES = (SAMPLE_RATE / 10) * 2;
+/** 100 ms of 16-bit mono audio per message, in whole samples. */
+const chunkBytes = (sampleRate: number) => Math.floor(sampleRate / 10) * 2;
 
 /**
  * How long an Ogg Opus file is, read from its last page's position, so a note that is too long is turned away without
@@ -38,18 +38,18 @@ export async function oggOpusToPcm(audio: Buffer): Promise<Buffer> {
   }
 }
 
-async function* chunks(pcm: Buffer): AsyncGenerator<AudioStream> {
-  for (let at = 0; at < pcm.length; at += CHUNK_BYTES) yield { AudioEvent: { AudioChunk: pcm.subarray(at, at + CHUNK_BYTES) } };
+async function* chunks(pcm: Buffer, bytes: number): AsyncGenerator<AudioStream> {
+  for (let at = 0; at < pcm.length; at += bytes) yield { AudioEvent: { AudioChunk: pcm.subarray(at, at + bytes) } };
 }
 
 /** Sends the audio to Amazon Transcribe, which picks the language among those given, and joins what it heard. */
-export async function transcribePcm(client: Pick<TranscribeStreamingClient, 'send'>, pcm: Buffer, languages: string[], signal: AbortSignal): Promise<string> {
+export async function transcribePcm(client: Pick<TranscribeStreamingClient, 'send'>, pcm: Buffer, languages: string[], signal: AbortSignal, sampleRate = SAMPLE_RATE): Promise<string> {
   const language =
     languages.length > 1
       ? { IdentifyLanguage: true, LanguageOptions: languages.join(','), PreferredLanguage: languages[0] as LanguageCode }
       : { LanguageCode: languages[0] as LanguageCode };
   const out = await client.send(
-    new StartStreamTranscriptionCommand({ MediaEncoding: 'pcm', MediaSampleRateHertz: SAMPLE_RATE, AudioStream: chunks(pcm), ...language }),
+    new StartStreamTranscriptionCommand({ MediaEncoding: 'pcm', MediaSampleRateHertz: sampleRate, AudioStream: chunks(pcm, chunkBytes(sampleRate)), ...language }),
     { abortSignal: signal },
   );
   const heard: string[] = [];

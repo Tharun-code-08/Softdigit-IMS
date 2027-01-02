@@ -51,3 +51,13 @@ describe('goods for a customer', () => {
     expect(saleNotIssue(issue({}), new Set(['create_goods_issue']))).toBeNull();
   });
 });
+
+describe('two orders to confirm in one message', () => {
+  const confirm = (input: Record<string, unknown>, name = 'confirm_purchase_order') => ({ id: 'c', name, input });
+
+  it('are one draft each: the second would take the place of the first', () => {
+    expect(secondDraft(confirm({ po_number: 'PO-00012' }), confirm({ po_number: 'PO-00013' }))).toContain('this draft comes first');
+    expect(secondDraft(confirm({ so_number: 'SO-1' }, 'confirm_sales_order'), confirm({ so_number: 'SO-2' }, 'confirm_sales_order'))).toContain('this draft comes first');
+    expect(secondDraft(confirm({ po_number: 'PO-00012' }), confirm({ po_number: 'po-00012' }))).toBeNull();
+  });
+});

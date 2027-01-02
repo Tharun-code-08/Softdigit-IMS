@@ -1,14 +1,13 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { AiModelRole, AiUsagePurpose, ChannelLinkStatus, ChatChannel } from '@prisma/client';
-import { TenantContext } from '@/common/tenant/tenant-context';
+import { AiUsagePurpose, ChannelLinkStatus, ChatChannel } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { REPLIES } from '../ai/ai-orchestrator.service';
 import { AiGuardrailsService } from '../ai/usage/ai-guardrails.service';
-import { microsToCents } from '../ai/usage/model-cost';
 import { UsageLimitService } from '../ai/usage/usage-limit.service';
 import { UserAllowanceService } from '../ai/usage/user-allowance.service';
 import { WhatsAppAdapter } from '../channels/whatsapp/whatsapp.adapter';
 import { ConversationService } from '../conversation/conversation.service';
+import { chargeSpeech } from './speech-charge';
 import { SpeechToTextService, type Transcript } from './speech-to-text.service';
 import { VoiceReplyService } from './voice-reply.service';
 
@@ -71,7 +70,7 @@ export class VoiceNoteService {
       await this.sayLater(link.id, inbound.from, 'I couldn’t listen to that voice note just now. Please try again, or type it.');
       return;
     }
-    if (!transcript.unheard) await this.charge(link.companyId, link.userId, transcript.seconds);
+    if (!transcript.unheard) await chargeSpeech(this.usage, this.speech, this.logger, { companyId: link.companyId, userId: link.userId, seconds: transcript.seconds, purpose: AiUsagePurpose.WHATSAPP });
 
     if (transcript.unsupported) {
       await this.sayLater(link.id, inbound.from, 'I can only listen to voice notes recorded in WhatsApp, not attached audio files. Please record it here, or type it.');
@@ -102,32 +101,6 @@ export class VoiceNoteService {
           .speakReplyTo({ companyId: link.companyId, userId: link.userId, conversationId: heard.conversationId, after: heard.createdAt, to: inbound.from })
           .catch((err: Error) => this.logger.warn(`Voice reply failed: ${err.message}`));
       }
-    }
-  }
-
-  private async charge(companyId: string, userId: string, seconds: number): Promise<void> {
-    const costMicros = this.speech.costMicros(seconds);
-    try {
-      await TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, () =>
-        this.usage.record({
-          companyId,
-          conversationId: null,
-          userId,
-          model: this.speech.model(),
-          role: AiModelRole.INTENT,
-          purpose: AiUsagePurpose.WHATSAPP,
-          provider: this.speech.providerName(),
-          inputTokens: 0,
-          outputTokens: 0,
-          costMicros,
-          costCents: microsToCents(costMicros),
-          toolDurationMs: null,
-          toolErrors: 0,
-          durationMs: Math.round(seconds * 1000),
-        }),
-      );
-    } catch (err) {
-      this.logger.error(`Failed to record voice note usage: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

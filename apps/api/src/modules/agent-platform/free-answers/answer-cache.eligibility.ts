@@ -57,7 +57,7 @@ const VOCABULARY = new Set<string>(
     ...FILLER,
     ...Object.keys(WORDS),
     ...Object.values(WORDS),
-    ...HOW_TOS.flatMap((h) => [...h.keys, h.en, h.hi].flatMap((s) => normalizeQuestion(s).split(' '))),
+    ...HOW_TOS.flatMap((h) => [...h.keys, h.en, h.hi, h.phone.en, h.phone.hi].flatMap((s) => normalizeQuestion(s).split(' '))),
     ...APP_WORDS.split(' '),
   ].filter(Boolean),
 );

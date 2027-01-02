@@ -967,10 +967,12 @@ export class PurchaseOrdersService {
     });
   }
 
-  async confirm(user: RequestUser, id: string, idempotencyKey?: string) {
+  /** `seen`: the `updatedAt` of the order that the person was shown. One changed since is refused. */
+  async confirm(user: RequestUser, id: string, idempotencyKey?: string, seen: Date | null = null) {
     assertCanApprovePo(user);
     const po = await this.get(user, id);
     if (po.status === PurchaseOrderStatus.CONFIRMED) return po;
+    assertAsOf(po.updatedAt, seen, PO_CHANGED);
     assertPoAction(po.status, PurchaseOrderAction.CONFIRM);
     assertPoTransition(po.status, PurchaseOrderStatus.CONFIRMED);
     const idempotencyScope = this.idempotencyScope(user);
@@ -987,10 +989,11 @@ export class PurchaseOrdersService {
 
       // Atomic transition: only one confirm can win.
       const transitioned = await tx.purchaseOrderHeader.updateMany({
-        where: { id, status: PurchaseOrderStatus.DRAFT },
+        where: { id, status: PurchaseOrderStatus.DRAFT, ...asOf(seen) },
         data: { status: PurchaseOrderStatus.CONFIRMED, updatedById: user.id },
       });
       if (transitioned.count === 0) {
+        if (seen) throw recordChanged(PO_CHANGED);
         throw new BadRequestException('Purchase order is not in DRAFT state');
       }
 

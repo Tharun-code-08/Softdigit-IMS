@@ -1,4 +1,4 @@
-import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
+import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, OWN_SCRIPT_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
@@ -93,6 +93,56 @@ describe('runWithDraftGuard', () => {
     const out = await runWithDraftGuard(provider, { ...request, userMessage: 'aaj ki sales kitni hui', history: [{ role: 'assistant', text: '₹36,000' }] as never }, { offersDrafts: false, madeDraft: () => false });
     expect(seen[1]!.operatorNote).toContain(ROMAN_SCRIPT_NOTE);
     expect(out.text).toBe('Aaj ki sales ₹36,000 hai.');
+  });
+
+  describe('a question in Tamil that is answered in English', () => {
+    const question = { ...request, userMessage: 'இன்று விற்பனை எப்படி?' };
+    const english = 'Sales were good today: most of it came from the main store, and the rest from Pune and Chennai.';
+    const tamil = 'இன்று விற்பனை நன்றாக இருந்தது, அதிகம் Main Store-ல் இருந்து வந்தது.';
+
+    it('is asked once more, and says why', async () => {
+      const { provider, seen } = providerOf(english, tamil);
+      const warned = jest.fn();
+      const out = await runWithDraftGuard(provider, question, { offersDrafts: false, madeDraft: () => false }, warned);
+      expect([seen.length, out.text]).toEqual([2, tamil]);
+      expect(seen[1]!.operatorNote).toContain(OWN_SCRIPT_NOTE);
+      // Told apart in the log, so that how often it happens can be counted.
+      expect(warned).toHaveBeenCalledWith(['language']);
+    });
+
+    it('keeps the second answer, whatever it is', async () => {
+      const { provider, seen } = providerOf(english, english);
+      expect((await runWithDraftGuard(provider, question, { offersDrafts: false, madeDraft: () => false })).text).toBe(english);
+      expect(seen).toHaveLength(2);
+    });
+
+    it('is left as it is once a draft was made: asked again, the draft would be made twice', async () => {
+      const { provider, seen } = providerOf(english);
+      await runWithDraftGuard(provider, question, { offersDrafts: true, madeDraft: () => true });
+      expect(seen).toHaveLength(1);
+    });
+
+    it('keeps the answer it has when the second one cannot be had, unless the person stopped it', async () => {
+      const failing = (first: string) => ({ runConversation: jest.fn().mockResolvedValueOnce(result(first)).mockRejectedValue(new Error('the allowance is used up')) }) as unknown as AiProvider;
+      const check = { offersDrafts: true, madeDraft: () => false };
+      const onRetry = jest.fn();
+      expect((await runWithDraftGuard(failing(english), question, { ...check, onRetry })).text).toBe(english);
+      // Before the second answer, and again for the part of it that was shown.
+      expect(onRetry).toHaveBeenCalledTimes(2);
+      await expect(runWithDraftGuard(failing(english), { ...question, signal: AbortSignal.abort() }, check)).rejects.toThrow('used up');
+      // What was wrong in itself is never given.
+      await expect(runWithDraftGuard(failing('Updated draft #7 is ready: 80 × Blue Pen.'), question, check)).rejects.toThrow('used up');
+    });
+
+    it('goes by what the person wrote, not by the paper that they photographed', async () => {
+      const paper = { ...request, userMessage: 'what is this?\n\nஅரிசி 5, சர்க்கரை 10, பருப்பு 20, எண்ணெய் 3' };
+      const english2 = 'This is a list of four goods: rice, sugar, dal and oil. What shall I do with it, an order or a count?';
+      for (const [wrote, times] of [['what is this?', 1], ['', 1], ['இது என்ன சொல்லுங்க', 2]] as const) {
+        const { provider, seen } = providerOf(english2);
+        await runWithDraftGuard(provider, paper, { offersDrafts: false, madeDraft: () => false, wrote });
+        expect([wrote, seen.length]).toEqual([wrote, times]);
+      }
+    });
   });
 
   it('replaces a list of small made-up numbers when nothing was looked up', async () => {

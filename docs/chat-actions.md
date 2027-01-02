@@ -84,6 +84,18 @@ The chat's three core transactions (purchase order, goods receipt, goods issue) 
 
 It costs a few cents and reads no company data. Run it before and after any change to the prompt, a tool description or the model, and compare. A new read tool adds a case or two.
 
+Three sets run beside it: `--set phone` (where things are in the phone app), `--set language` (ten questions in Tamil and ten in Hindi, also with `--channel whatsapp`) and `--set customer`. The last lines of a run say how often the model had to be asked once more and why. `language` above one in twenty means that the rule in the prompt needs work, not the check.
+
+## The words of the phone app
+
+The website and the phone app share one chat, but not one way around. `assistant/phone-wording.ts` holds what is said differently on the phone (the how-to paragraph of the prompt, the answer to "help", where the rest of a list is), and `free-answers/howto.ts` has a second text for the phone beside each ready answer. `howto-phone.spec.ts` reads the phone's own lists of pages and jobs and fails when an answer names a button that is not there: change the answer with the button. Answers reach older versions of the app too, so they name the buttons of Home and the lists, never the tab a list stands under.
+
+Stored answers of the two are kept apart (`AnswerCacheService.contextHash`), and the usage rows of the phone carry the prompt version with `+p`.
+
+## Spoken questions
+
+`POST /assistant/voice` turns a short WAV recording of the phone app into words, for the person to check and send (`voice/voice-question.service.ts`). It is off until `SPEECH_APP_ENABLED=true`, and needs the speech service of the WhatsApp voice notes. `GET /assistant/status` says with `hearsVoice` whether the app may offer it. The sound is never stored, and no log holds the words.
+
 ## The WhatsApp assistant's prompt and golden questions
 
 WhatsApp and the web chat share the tool registry (so every read tool, the store-name-to-id step and the length cut of a long list apply to both), but each has its own prompt: `DEFAULT_SYSTEM_PROMPT` for WhatsApp (version `WHATSAPP_PROMPT_VERSION`, recorded on its usage rows) and `IN_APP_SYSTEM_PROMPT` for the panel. The rules both need (which tool for which question, a cut list is never the whole list, ask for a missing GST period, a store argument is an id, drafting from low stock, a goods issue line is complete, never write a tool call as text) are constants in `ai-orchestrator.service.ts` used by both prompts. Change one there and both get it.

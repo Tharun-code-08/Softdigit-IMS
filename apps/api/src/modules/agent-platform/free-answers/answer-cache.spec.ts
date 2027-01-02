@@ -1,3 +1,5 @@
+import { MOBILE_APP_CLIENT } from '@/common/auth/app-session';
+import { RequestContextStore } from '@/common/context/request-context';
 import { cacheableAnswer, cacheableQuestion, ownWords } from './answer-cache.eligibility';
 import { AnswerCacheService, answerHashOf, LEGACY_CONTEXT_HASH, type CacheContextInput } from './answer-cache.service';
 import { findPromotions, type Learnt } from './answer-promotion';
@@ -257,6 +259,16 @@ describe('AnswerCacheService', () => {
     await h.keep(QUESTION, 'c1', undefined, originalHash);
     await h.keep(QUESTION, 'c1', undefined, originalHash);
     await expect(h.cache.lookup('c1', QUESTION, 'v1', otherShopHash)).resolves.toMatchObject({ shared: false });
+  });
+
+  it('gives the phone app no answer that the website got, and the website none of the phone’s', async () => {
+    const h = harness();
+    const input = contextInput('c1', ['00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2']);
+    const website = h.cache.contextHash(input);
+    const phone = RequestContextStore.run({ requestId: 'r1', client: MOBILE_APP_CLIENT }, () => h.cache.contextHash(input));
+    for (let i = 0; i < 2; i += 1) await h.keep(QUESTION, 'c1', 'Press Ctrl+K and type it.', website);
+    await expect(h.cache.lookup('c1', QUESTION, 'v1', website)).resolves.toMatchObject({ answer: 'Press Ctrl+K and type it.' });
+    await expect(h.cache.lookup('c1', QUESTION, 'v1', phone)).resolves.toBeNull();
   });
 
   it('promotes three companies with different shop IDs and serves their shared answer elsewhere', async () => {
