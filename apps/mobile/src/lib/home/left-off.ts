@@ -31,6 +31,7 @@ export const LEFT_OFF: Readonly<Record<string, Form>> = {
   'goods-receipt:order:': form('Goods receipt for an order', INVENTORY, 'goods-receipts', ['goods_receipt:create'], '/goods-receipts/new?poId='),
   'goods-receipt-edit:': form('Change of a goods receipt', INVENTORY, 'goods-receipts', ['goods_receipt:create'], '/goods-receipts/edit?id='),
   'goods-issue': form('Goods issue', INVENTORY, 'goods-issues', ['goods_issue:create'], '/goods-issues/new'),
+  'material-request-edit:': form('Change of a material request', INVENTORY, 'material-requests', ['shop:write', 'material_request:write'], '/material-requests/edit?id='),
   'goods-issue-edit:': form('Change of a goods issue', INVENTORY, 'goods-issues', ['goods_issue:create'], '/goods-issues/edit?id='),
   'stock-transfer-new': form('Stock transfer', INVENTORY, 'stock-transfers', ['stock_transfer:create'], '/stock-transfers/new'),
   'stock-count-new': form('New stock count', INVENTORY, 'stock-count', ['shop:write', 'stock_count:write'], '/stock-count/new'),
@@ -67,6 +68,7 @@ export const LEFT_OFF: Readonly<Record<string, Form>> = {
 export const NOT_OFFERED: Readonly<Record<string, string>> = {
   'goods-receipt:queued:': 'The refused document itself stands on the page "Not sent yet"',
   'goods-issue:queued:': 'The refused document itself stands on the page "Not sent yet"',
+  'purchase-order-quote:': 'Its page needs the quote request too',
   'eway-bill:': 'The name does not say whether it is made from a bill or from a delivery note',
   'business-details:': 'It stands in Settings',
   'comment:': 'It belongs to the record that it is about',
