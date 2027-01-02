@@ -54,7 +54,7 @@ function PersonPage() {
 
   function onAction({ id: action, step: rules }: OfferedAction<PersonView, PersonAction>, now: PersonView) {
     if (action === 'change' || action === 'other-shops') return setOpened(action);
-    const send = action === 'switch-on' ? switchOn : switchOff;
+    const send: (id: string, headers: Record<string, string>) => Promise<unknown> = action === 'switch-on' ? switchOn : switchOff;
     if (rules) void step.take(now, { id: action, rules, send: (headers) => send(now.id, headers) });
   }
 

@@ -28,7 +28,7 @@ const refused = (status: number) => Object.assign(new Error('no'), { isAxiosErro
 type Params = Record<string, unknown>;
 const pageOf = (rows: unknown[], page = 1, totalPages = 1) => ({ data: rows, meta: { page, limit: 500, total: rows.length * totalPages, totalPages } });
 let answers: Record<string, (params: Params) => unknown>;
-const asked = () => h.get.mock.calls.map(([path, config]) => [path, config?.params ?? {}]);
+const asked = () => h.get.mock.calls.map(([path, config]): [string, Record<string, unknown>] => [path, config?.params ?? {}]);
 const ids = () => workCopy.get('products')?.rows.map(({ id }) => id);
 
 beforeEach(async () => {

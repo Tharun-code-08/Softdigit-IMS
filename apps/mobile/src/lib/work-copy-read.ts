@@ -47,14 +47,14 @@ async function readWhole<T>({ path, params, pageSize, sizeParam = 'limit', paged
   let many = 0;
   let at: PageAt = null;
   for (;;) {
-    const { data } = await api.get<unknown>(path, { params: listQuery({ params, paged, sizeParam, pageSize }, at) });
+    const { data }: { data: unknown } = await api.get(path, { params: listQuery({ params, paged, sizeParam, pageSize }, at) });
     if (!workCopy.isStill(reading)) throw new NotTheirs();
     if (contract && at === null) checked(contract, data);
-    const page = readPage(data, map, at);
+    const page: ListPage<T> = readPage(data, map, at);
     pages.push(page);
     asked.push(at);
     many += page.items.length;
-    const next = paged ? nextPageAt(page, asked) : undefined;
+    const next: PageAt | undefined = paged ? nextPageAt(page, asked) : undefined;
     const isFull = pages.length >= MOST_PAGES || many >= enough;
     if (next === undefined || isFull) return { rows: mergeRows(pages, idOf), isCut: next !== undefined };
     at = next;
