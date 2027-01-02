@@ -51,7 +51,7 @@ async function main() {
   // --set customer: only the questions written the way shopkeepers type (customer-cases.ts). --set language: Tamil and Hindi, on
   // either channel (language-cases.ts). --set phone: where things are in the phone app (phone-cases.ts).
   const sets: Record<string, typeof GOLDEN_CASES> = { customer: CUSTOMER_CASES, language: LANGUAGE_CASES, phone: PHONE_CASES };
-  const pool = sets[flag('--set') ?? ''] ?? (channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page), ...CONTEXT_CASES, ...WHATSAPP_CASES] : [...GOLDEN_CASES, ...CONTEXT_CASES, ...PHONE_CASES]);
+  const pool = sets[flag('--set') ?? ''] ?? (channel === 'whatsapp' ? [...GOLDEN_CASES.filter((c) => !c.page && !c.appOnly), ...CONTEXT_CASES, ...WHATSAPP_CASES] : [...GOLDEN_CASES, ...CONTEXT_CASES, ...PHONE_CASES]);
   const cases = pool.filter((c) => !wanted || wanted.includes(c.id));
   if (!cases.length) throw new Error(`No case "${only}". Cases: ${pool.map((c) => c.id).join(', ')}`);
   if (dryRun) {

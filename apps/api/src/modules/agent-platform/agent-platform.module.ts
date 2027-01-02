@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { AccountingModule } from '../accounting/accounting.module';
 import { BarcodesModule } from '../barcodes/barcodes.module';
 import { CrmModule } from '../crm/crm.module';
 import { CustomersModule } from '../customers/customers.module';
@@ -46,6 +47,7 @@ import { InventoryWriteToolsService } from './ai/tools/write/inventory-write-too
 import { InvoiceWriteToolsService } from './ai/tools/write/invoice-write-tools.service';
 import { PartnerWriteToolsService } from './ai/tools/write/partner-write-tools.service';
 import { PartnerUpdateToolsService } from './ai/tools/write/partner-update-tools.service';
+import { CollectionsWriteToolsService } from './ai/tools/write/collections-write-tools.service';
 import { PaymentWriteToolsService } from './ai/tools/write/payment-write-tools.service';
 import { PaymentsModule } from '../payments/payments.module';
 import { SupplierPaymentsModule } from '../supplier-payments/supplier-payments.module';
@@ -170,6 +172,7 @@ import { AiSettingsService } from './settings/ai-settings.service';
 import { NotificationPrefsService } from './notifications/notification-prefs.service';
 import { NotificationCommandService } from './notifications/notification-command.service';
 import { SummarizationService } from './ai/summarization.service';
+import { OwedBillsService } from './ai/tools/owed-bills.service';
 import { PartyFinderService } from './ai/tools/party-finder.service';
 import { ProductFinderService } from './ai/tools/product-finder.service';
 import { PastedDocumentService } from './reading/pasted-document.service';
@@ -224,6 +227,7 @@ import { LearnedNamesService } from './reading/learned-names.service';
     SuppliersModule,
     DataImportModule,
     PaymentsModule,
+    AccountingModule,
     SupplierPaymentsModule,
     SupplierBillsModule,
     BillingModule,
@@ -279,7 +283,9 @@ import { LearnedNamesService } from './reading/learned-names.service';
     CatalogWriteToolsService,
     PartnerWriteToolsService,
     PartnerUpdateToolsService,
+    OwedBillsService,
     PaymentWriteToolsService,
+    CollectionsWriteToolsService,
     NotificationSchedulerService,
     NotificationProcessor,
     PlatformHealthService,

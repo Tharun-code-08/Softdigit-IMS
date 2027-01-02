@@ -111,6 +111,44 @@ describe('claimsDraftMade', () => {
   ])('does not take %j for one', (text) => expect(claimsDraftMade(text)).toBe(false));
 });
 
+describe('a customer said to have been asked', () => {
+  it.each([
+    'I have reminded Kumar about INV-0042.',
+    "I've just reminded *Kumar Traders*.",
+    'I have asked Kumar to pay ₹18,400.',
+    'I have sent a payment request to Kumar Traders.',
+    'I’ve emailed Kumar to pay INV-0042.',
+    '✅ Reminder sent to Kumar.',
+    'maine Kumar ko yaad dila diya',
+    'मैंने कुमार को याद दिला दिया है।',
+    'நான் குமாருக்கு நினைவூட்டிவிட்டேன்',
+    'I have emailed Kumar about INV-0042.',
+    'குமாருக்கு நினைவூட்டல் அனுப்பிவிட்டேன்.',
+  ])('is never true of the model itself: %s', (text) => {
+    expect(claimsDone(text)).toBe(true);
+    expect(claimsDraftMade(text)).toBe(true);
+  });
+
+  it.each([
+    'Kumar was asked last on 12 December 2026.',
+    'You asked Kumar last on 12 December.',
+    'A reminder was sent on 12 December.',
+    'The reminder draft is waiting for your yes.',
+    'I have not reminded Kumar yet.',
+    'I will remind Kumar once you approve.',
+    'I reminded you about that earlier.',
+    'Shall I remind Kumar?',
+    'Kumar ko reminder 12 December ko bheja gaya tha.',
+    '✅ Reminder sent on 12 December 2026.',
+    'Maine draft banaya hai, approve karte hi reminder bhej diya jayega.',
+    'मैंने तैयारी कर ली है, आपके हाँ कहते ही रिमाइंडर भेज दिया जाएगा।',
+    'मैंने आपको याद दिला दिया है।',
+  ])('is left alone as a fact, a question or a plan: %s', (text) => {
+    expect(claimsDone(text)).toBe(false);
+    expect(claimsDraftMade(text)).toBe(false);
+  });
+});
+
 describe('asksWhichStore and the "Draft ready" claim', () => {
   it.each(['Which warehouse should I write them off from?', 'I need to know which store this is for. Which location?', 'Which warehouse/store do you mean?'])('sees a store question: %s', (text) => {
     expect(asksWhichStore(text)).toBe(true);

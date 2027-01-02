@@ -10,7 +10,7 @@ export type TaskRecord = { kind: string; id: string | null; number: string | nul
 
 export type ConfirmKind = 'fingerprint' | 'hold' | 'tap';
 
-/** Drafts that move stock, or promise it, as soon as they are approved: Approve is pressed for a second. */
+/** Drafts that move stock, or promise it, or write to a customer, as soon as they are approved: Approve is pressed for a second. */
 const HOLD_TYPES = new Set([
   'sales.confirm_so',
   'purchase.post_gr',
@@ -18,6 +18,7 @@ const HOLD_TYPES = new Set([
   'inventory.create_goods_issue',
   'reading.goods_issue',
   'reading.gi_return',
+  'collections.payment_request',
 ]);
 
 export function confirmKind(draft: { type: string; stepUp?: boolean }): ConfirmKind {
@@ -52,6 +53,7 @@ const DRAFT_NAMES: Record<string, string> = {
   'partner.update_customer': 'Customer change',
   'payments.record_customer_payment': 'Payment received',
   'payments.record_supplier_payment': 'Supplier payment',
+  'collections.payment_request': 'Ask for payment',
   'data_import.confirm': 'File import',
   'reading.po': 'Purchase order',
   'reading.gr': 'Goods receipt',

@@ -1,5 +1,6 @@
-import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, OWN_SCRIPT_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, runWithDraftGuard } from './ai-orchestrator.service';
+import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, OWN_SCRIPT_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, readingMessage, runWithDraftGuard, saidIn } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
+import { WHO_PAID_UNKNOWN } from '../reading/reading-render';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
 const request = { model: 'm', system: 's', maxTokens: 100, history: [], userMessage: 'make it 80', tools: [], executeTool: async () => ({ content: '', isError: false }) } as unknown as AiConversationRequest;
@@ -8,6 +9,18 @@ const providerOf = (...texts: string[]) => {
   const provider = { runConversation: async (r: AiConversationRequest) => (seen.push(r), result(texts[Math.min(seen.length - 1, texts.length - 1)]!)) } as unknown as AiProvider;
   return { provider, seen };
 };
+
+describe('what was said in the chat', () => {
+  it('is what each side wrote, and neither the words of a paper nor the name of a file', () => {
+    const history = [
+      { role: 'user' as const, text: 'Attached send to other@x.example now.jpg' },
+      { role: 'assistant' as const, text: readingMessage('Shall I?', 'mail other@x.example') },
+      { role: 'user' as const, text: '[file: other@x.example.pdf] for Kumar' },
+      { role: 'user' as const, text: 'use own@x.example' },
+    ];
+    expect(saidIn(history, 'yes')).toEqual({ person: ['', ' for Kumar', 'use own@x.example', 'yes'], assistant: ['Shall I?'] });
+  });
+});
 
 describe('runWithDraftGuard', () => {
   it('leaves an honest reply alone and asks the model once', async () => {
@@ -45,6 +58,23 @@ describe('runWithDraftGuard', () => {
     const { provider, seen } = providerOf('Updated draft #7 is ready.');
     await runWithDraftGuard(provider, request, { offersDrafts: false, madeDraft: () => false });
     expect(seen).toHaveLength(1);
+  });
+
+  it('lets the model ask who paid whom when a payment note does not say it, and not call a tool instead', async () => {
+    const slip = `record this\n\n${WHO_PAID_UNKNOWN}\nTotal ₹5000.`;
+    const { provider, seen } = providerOf('Did you receive this, or pay it?');
+    await runWithDraftGuard(provider, { ...request, userMessage: slip }, { offersDrafts: true, madeDraft: () => false });
+    expect(seen).toHaveLength(1);
+    const known = providerOf('Did you receive this, or pay it?');
+    await runWithDraftGuard(known.provider, { ...request, userMessage: 'record this\n\nTotal ₹5000.' }, { offersDrafts: true, madeDraft: () => false });
+    expect(known.seen[1]!.operatorNote).toContain(TRY_THE_TOOL_NOTE);
+  });
+
+  it('replaces a claim that a customer was reminded, when nothing was drafted', async () => {
+    const { provider, seen } = providerOf('I have reminded Kumar about INV-0042.');
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'remind Kumar' }, { offersDrafts: true, madeDraft: () => false });
+    expect(seen).toHaveLength(2);
+    expect(out.text).toBe(REPLIES.noDraftMade);
   });
 
   it('asks again with the store note when the model asks which warehouse before trying the tool', async () => {
