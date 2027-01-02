@@ -16724,6 +16724,8 @@ enum CommentedRecordType {
   LEAD
   DEAL
   TICKET
+  SUPPLIER_BILL
+  DAMAGED_STOCK
 }
 
 enum RecordAttachmentState {

@@ -53,6 +53,7 @@ import { VoidSupplierBillDto } from './dto/void-supplier-bill.dto';
 export type SupplierBillListQuery = {
   shop_id?: string;
   status?: SupplierBillStatus;
+  unpaid?: boolean;
   supplier_id?: string;
   purchase_order_id?: string;
   goods_receipt_id?: string;
@@ -164,6 +165,8 @@ export class SupplierBillsService {
       ...(query.shop_id ? { shopId: query.shop_id } : {}),
     };
     if (query.status) where.status = query.status;
+    // Beside `status`, not in its place: both asked for means both hold.
+    if (query.unpaid) where.AND = [{ status: { in: [SupplierBillStatus.ISSUED, SupplierBillStatus.PARTIALLY_PAID] } }];
     if (query.supplier_id) where.supplierId = query.supplier_id;
     if (query.purchase_order_id) where.purchaseOrderId = query.purchase_order_id;
     if (query.goods_receipt_id) where.goodsReceiptId = query.goods_receipt_id;

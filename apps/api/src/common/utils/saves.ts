@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { getIdempotentResult, lockIdempotencyKey, setIdempotentResult } from './idempotency';
+import { assertIdempotentPayload, getIdempotentResult, lockIdempotencyKey, setIdempotentResult } from './idempotency';
 
 /**
  * Creates that take a key only to answer a repeat with what the first send made. Their keys are the person's own, so a
@@ -20,6 +20,9 @@ export const KEYED_KINDS = [
   'crm-task',
   // What somebody does on a lead, a deal or a task that is there: a call, a note, a follow-up, a stage.
   'crm-step',
+  // Kept under its key once the mail has gone (users/invitation-save.ts).
+  'user-invite',
+  'cash-expense',
 ] as const;
 export type KeyedKind = (typeof KEYED_KINDS)[number];
 
@@ -34,25 +37,30 @@ export function saveSlot(kind: KeyedKind, user: Person, rawKey?: string | null):
   return key && user.companyId ? { key, scope: keyedScope(kind, user.companyId, user.id), userId: user.id } : undefined;
 }
 
-/** The record an earlier send with this key made, if any. */
-export async function savedId(tx: Prisma.TransactionClient, slot: SaveSlot | undefined): Promise<string | null> {
+/**
+ * The record an earlier send with this key made, if any. With a `fingerprint` (requestFingerprint), a key that was sent
+ * with other contents is refused: for money, where the person has to know that what they sent now was not saved.
+ */
+export async function savedId(tx: Prisma.TransactionClient, slot: SaveSlot | undefined, fingerprint?: string): Promise<string | null> {
   if (!slot) return null;
-  return (await getIdempotentResult<{ id: string }>(tx, slot.key, slot.scope))?.id ?? null;
+  const saved = await getIdempotentResult<{ id: string; fingerprint?: string }>(tx, slot.key, slot.scope);
+  if (fingerprint) assertIdempotentPayload(saved, fingerprint);
+  return saved?.id ?? null;
 }
 
 /**
  * Inside the creating transaction: two sends with one key run one after the other, and the second finds the record of
  * the first.
  */
-export async function holdSave(tx: Prisma.TransactionClient, slot: SaveSlot | undefined): Promise<string | null> {
+export async function holdSave(tx: Prisma.TransactionClient, slot: SaveSlot | undefined, fingerprint?: string): Promise<string | null> {
   if (!slot) return null;
   await lockIdempotencyKey(tx, slot.key, slot.scope);
-  return savedId(tx, slot);
+  return savedId(tx, slot, fingerprint);
 }
 
 /** Inside the same transaction, once the record is there. */
-export async function rememberSave(tx: Prisma.TransactionClient, slot: SaveSlot | undefined, id: string): Promise<void> {
-  if (slot) await setIdempotentResult(tx, slot.key, { id }, slot.userId, slot.scope);
+export async function rememberSave(tx: Prisma.TransactionClient, slot: SaveSlot | undefined, id: string, fingerprint?: string): Promise<void> {
+  if (slot) await setIdempotentResult(tx, slot.key, { id, ...(fingerprint ? { fingerprint } : {}) }, slot.userId, slot.scope);
 }
 
 /**

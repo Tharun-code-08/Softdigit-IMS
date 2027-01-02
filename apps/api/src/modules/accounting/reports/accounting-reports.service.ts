@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { clampTake } from '../../../common/utils/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type DimensionFilter, GlBalancesService, NO_TOTALS } from './gl-balances.service';
 import { reportRange } from './report-range';
@@ -61,6 +62,37 @@ export type GeneralLedgerLine = {
   /** The line's dimension values (slice 10.1a). */
   dimensions: { dimensionId: string; valueId: string; code: string; name: string }[];
 };
+
+const LINE_PARTS = {
+  voucher: { select: { id: true, reference: true, sourceType: true, sourceId: true, voucherType: true, description: true } },
+  dimensions: { select: { dimensionId: true, valueId: true, value: { select: { code: true, name: true } } } },
+} satisfies Prisma.GlEntryInclude;
+
+/** The debits and the credits of these lines, added up by the database. */
+async function sumsOf(db: Pick<Prisma.TransactionClient, 'glEntry'>, where: Prisma.GlEntryWhereInput) {
+  const { _sum } = await db.glEntry.aggregate({ where, _sum: { debit: true, credit: true } });
+  return { debit: _sum.debit ?? ZERO, credit: _sum.credit ?? ZERO };
+}
+
+/** One line as the general ledger gives it; `balance` is that of the account after it. */
+const ledgerLine = (entry: Prisma.GlEntryGetPayload<{ include: typeof LINE_PARTS }>, balance: Prisma.Decimal): GeneralLedgerLine => ({
+  entryId: entry.id,
+  voucherId: entry.voucherId,
+  sourceId: entry.voucher.sourceId,
+  postingDate: iso(entry.postingDate),
+  reference: entry.voucher.reference,
+  sourceType: entry.voucher.sourceType,
+  voucherType: entry.voucher.voucherType,
+  description: entry.voucher.description,
+  remarks: entry.remarks,
+  shopId: entry.shopId,
+  partyType: entry.partyType,
+  partyId: entry.partyId,
+  debit: entry.debit.toFixed(2),
+  credit: entry.credit.toFixed(2),
+  balance: balance.toFixed(2),
+  dimensions: entry.dimensions.map((d) => ({ dimensionId: d.dimensionId, valueId: d.valueId, code: d.value.code, name: d.value.name })),
+});
 
 @Injectable()
 export class AccountingReportsService {
@@ -149,8 +181,8 @@ export class AccountingReportsService {
     };
   }
 
-  /** One account's lines in posting order, with its opening balance and a running balance. */
-  async generalLedger(companyId: string, query: { accountId: string; from?: string; to?: string } & DimensionQuery) {
+  /** What both forms of the general ledger begin with: the account, the dates, the lines they mean and the balance before them. */
+  private async ledgerOf(companyId: string, query: { accountId: string; from?: string; to?: string } & DimensionQuery) {
     const account = await this.prisma.glAccount.findFirst({
       where: { id: query.accountId, companyId },
       select: { id: true, code: true, name: true, rootType: true, isGroup: true },
@@ -165,57 +197,79 @@ export class AccountingReportsService {
         ? { dimensions: { some: { dimensionId: dimension.filter.dimensionId, valueId: dimension.filter.valueId } } }
         : { dimensions: { none: { dimensionId: dimension.filter.dimensionId } } };
 
-    const opening = await this.prisma.glEntry.aggregate({
-      where: { companyId, accountId: account.id, postingDate: { lt: from }, ...tagged },
-      _sum: { debit: true, credit: true },
-    });
-    let balance = (opening._sum.debit ?? ZERO).sub(opening._sum.credit ?? ZERO);
-    const openingBalance = balance;
-
-    const entries = await this.prisma.glEntry.findMany({
-      where: { companyId, accountId: account.id, postingDate: { gte: from, lte: to }, ...tagged },
-      orderBy: [{ postingDate: 'asc' }, { seq: 'asc' }],
-      include: {
-        voucher: { select: { id: true, reference: true, sourceType: true, sourceId: true, voucherType: true, description: true } },
-        dimensions: { select: { dimensionId: true, valueId: true, value: { select: { code: true, name: true } } } },
+    const opening = await sumsOf(this.prisma, { companyId, accountId: account.id, postingDate: { lt: from }, ...tagged });
+    return {
+      head: {
+        account: { id: account.id, code: account.code, name: account.name, rootType: account.rootType },
+        from: iso(from),
+        to: iso(to),
+        dimension: dimension?.applied ?? null,
       },
-      take: 5000,
-    });
+      openingBalance: opening.debit.sub(opening.credit),
+      where: { companyId, accountId: account.id, postingDate: { gte: from, lte: to }, ...tagged } satisfies Prisma.GlEntryWhereInput,
+    };
+  }
+
+  /** One account's lines in posting order, with its opening balance and a running balance. */
+  async generalLedger(companyId: string, query: { accountId: string; from?: string; to?: string } & DimensionQuery) {
+    const { head, openingBalance, where } = await this.ledgerOf(companyId, query);
+    const entries = await this.prisma.glEntry.findMany({ where, orderBy: [{ postingDate: 'asc' }, { seq: 'asc' }], include: LINE_PARTS, take: 5000 });
+    let balance = openingBalance;
     let debits = ZERO;
     let credits = ZERO;
     const lines: GeneralLedgerLine[] = entries.map((entry) => {
       balance = balance.add(entry.debit).sub(entry.credit);
       debits = debits.add(entry.debit);
       credits = credits.add(entry.credit);
-      return {
-        entryId: entry.id,
-        voucherId: entry.voucherId,
-        sourceId: entry.voucher.sourceId,
-        postingDate: iso(entry.postingDate),
-        reference: entry.voucher.reference,
-        sourceType: entry.voucher.sourceType,
-        voucherType: entry.voucher.voucherType,
-        description: entry.voucher.description,
-        remarks: entry.remarks,
-        shopId: entry.shopId,
-        partyType: entry.partyType,
-        partyId: entry.partyId,
-        debit: entry.debit.toFixed(2),
-        credit: entry.credit.toFixed(2),
-        balance: balance.toFixed(2),
-        dimensions: entry.dimensions.map((d) => ({ dimensionId: d.dimensionId, valueId: d.valueId, code: d.value.code, name: d.value.name })),
-      };
+      return ledgerLine(entry, balance);
     });
     return {
-      account: { id: account.id, code: account.code, name: account.name, rootType: account.rootType },
-      from: iso(from),
-      to: iso(to),
-      dimension: dimension?.applied ?? null,
+      ...head,
       openingBalance: openingBalance.toFixed(2),
       lines,
       totals: { debit: debits.toFixed(2), credit: credits.toFixed(2) },
       closingBalance: balance.toFixed(2),
       truncated: entries.length === 5000,
+    };
+  }
+
+  /**
+   * The same ledger page by page, newest line first. The two balances and the totals are those of the whole range, added up
+   * by the database: an account with more lines than one answer holds still ends on its real balance.
+   */
+  async generalLedgerPage(companyId: string, query: { accountId: string; from?: string; to?: string; take?: number; cursor?: string } & DimensionQuery) {
+    const take = clampTake(query.take);
+    const { head, openingBalance, where } = await this.ledgerOf(companyId, query);
+    const after = query.cursor ? await this.prisma.glEntry.findFirst({ where: { id: query.cursor, companyId, accountId: query.accountId }, select: { postingDate: true, seq: true } }) : null;
+    if (query.cursor && !after) throw new BadRequestException('This page is not one of this account. Start again from the newest entry.');
+    const older = after ? { ...where, OR: [{ postingDate: { lt: after.postingDate } }, { postingDate: after.postingDate, seq: { lt: after.seq } }] } : where;
+    // One look at the ledger for all three: a sale that is posted in between would be in the lines and not in the sums.
+    const { totals, left, rows } = await this.prisma.$transaction(
+      async (tx) => {
+        const all = await sumsOf(tx, where);
+        return {
+          totals: all,
+          left: after ? await sumsOf(tx, older) : all,
+          rows: await tx.glEntry.findMany({ where: older, orderBy: [{ postingDate: 'desc' }, { seq: 'desc' }], include: LINE_PARTS, take: take + 1 }),
+        };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    const entries = rows.slice(0, take);
+    // After the newest line of this page everything older is in the account; from there it goes down line by line.
+    let balance = openingBalance.add(left.debit).sub(left.credit);
+    const lines = entries.map((entry) => {
+      const line = ledgerLine(entry, balance);
+      balance = balance.sub(entry.debit).add(entry.credit);
+      return line;
+    });
+    return {
+      ...head,
+      openingBalance: openingBalance.toFixed(2),
+      lines,
+      nextCursor: rows.length > take ? entries[entries.length - 1].id : null,
+      totals: { debit: totals.debit.toFixed(2), credit: totals.credit.toFixed(2) },
+      closingBalance: openingBalance.add(totals.debit).sub(totals.credit).toFixed(2),
     };
   }
 }

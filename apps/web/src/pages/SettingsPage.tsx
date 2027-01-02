@@ -80,6 +80,7 @@ import {
   useCreateUser,
   useInviteUser,
   useUpdateUser,
+  useSwitchOffUser,
   useDeleteUser,
   type User,
   type InviteUserPayload,
@@ -109,8 +110,7 @@ import {
 import { mapUserFormToCreatePayload, mapUserFormToUpdatePayload } from '@/lib/payload-mappers';
 import { getApiErrorCode, getApiErrorMessage } from '@/lib/api-error';
 import type { AuthUser } from '@/store/authStore';
-import { ALL_SHOPS_OPTION, normalizeAllShopsSelection, toAllShopsSelection } from '@/lib/shop-scope';
-import { isOrgAdminUser, roleDisplayLabel, worksOnlyForHr } from '@/lib/roles';
+import { isOrgAdminUser, isShopScopedRole, roleDisplayLabel, worksOnlyForHr } from '@/lib/roles';
 import {
   SYSTEM_ROLES,
   assignableRolesForActor,
@@ -119,6 +119,7 @@ import { useCompanies } from '@/hooks/use-companies';
 import { passwordProblem } from '@/lib/password-policy';
 import { AccountingSettingsCard } from '@/components/settings/AccountingSettingsCard';
 import { apiData } from '@/lib/api-data';
+import { UserInvitationsCard } from '@/components/settings/UserInvitationsCard';
 import { UserShopAccessCard } from '@/components/settings/UserShopAccessCard';
 import { ChangeEmailDialog } from '@/components/settings/ChangeEmailDialog';
 import { EmailPreferencesCard } from '@/components/settings/EmailPreferencesCard';
@@ -700,15 +701,22 @@ function ShopDetailsTab() {
 
 // --- Users Tab (Admin) ---
 
+/** Everybody has a home shop, also where the role works everywhere. */
+function HomeShopHint({ role }: { role: string }) {
+  if (!role || isShopScopedRole(role)) return null;
+  return <p className="text-xs text-muted-foreground">This role works in all shops. The home shop is where they start.</p>;
+}
+
 function UsersTab() {
   const actor = useAuthStore((s) => s.user);
   const assignableRoleNames = assignableRolesForActor(actor?.role, useIsGuestHouse());
   const inviteableRoles = SYSTEM_ROLES.filter((r) => assignableRoleNames.includes(r.name));
-  const { data: users, isLoading } = useUsers();
-  const { data: shops } = useShops();
+  const { data: users, isLoading: usersLoading } = useUsers();
+  const { data: shops, isLoading: shopsLoading } = useShops();
   const createUser = useCreateUser();
   const inviteUser = useInviteUser();
   const updateUser = useUpdateUser();
+  const switchOffUser = useSwitchOffUser();
   const deleteUser = useDeleteUser();
 
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -717,6 +725,11 @@ function UsersTab() {
   // Their own role stays on the list when somebody else has to give it, so the field is never empty.
   const editableRoles = SYSTEM_ROLES.filter((r) => assignableRoleNames.includes(r.name) || r.name === editingUser?.role?.name);
   const [deleteConfirm, setDeleteConfirm] = useState<User | null>(null);
+  const activeShops = (shops ?? []).filter((s) => s.isActive);
+  // Their own home shop stays on the list after it was closed, so the field is never empty.
+  const editableShops = (shops ?? []).filter((s) => s.isActive || s.id === editingUser?.shopId);
+  /** The shop a new person most likely works in. With nothing to go by it is asked. */
+  const likelyShopId = () => (activeShops.find((s) => s.id === actor?.shopId) ?? (activeShops.length === 1 ? activeShops[0] : undefined))?.id ?? '';
 
   const form = useForm<UserFormValues>({
     resolver: formResolver(userFormSchema),
@@ -725,7 +738,7 @@ function UsersTab() {
       email: '',
       password: '',
       roleId: '',
-      shopId: ALL_SHOPS_OPTION,
+      shopId: '',
       isActive: true,
     },
   });
@@ -735,7 +748,7 @@ function UsersTab() {
       email: '',
       name: '',
       roleId: '',
-      shopId: ALL_SHOPS_OPTION,
+      shopId: '',
     },
   });
 
@@ -754,7 +767,7 @@ function UsersTab() {
       email: '',
       password: '',
       roleId: '',
-      shopId: ALL_SHOPS_OPTION,
+      shopId: likelyShopId(),
       isActive: true,
     });
     setDialogOpen(true);
@@ -765,7 +778,7 @@ function UsersTab() {
       email: '',
       name: '',
       roleId: '',
-      shopId: ALL_SHOPS_OPTION,
+      shopId: likelyShopId(),
     });
     setInviteDialogOpen(true);
   };
@@ -777,11 +790,15 @@ function UsersTab() {
       email: u.email,
       password: '',
       roleId: u.role?.name ?? '',
-      shopId: toAllShopsSelection(u.shopId),
+      shopId: u.shopId ?? '',
       isActive: u.isActive,
     });
     setDialogOpen(true);
   };
+
+  /** Nothing but "Active" was taken away. That also goes through after the plan has ended, when no other change does. */
+  const onlySwitchesOff = (user: User, values: UserFormValues) =>
+    user.isActive && !values.isActive && !values.password && values.name === user.name && values.roleId === user.role?.name && values.shopId === (user.shopId ?? '');
 
   const onSubmit = async (values: UserFormValues) => {
     // A new user needs a password that meets the rule; an edit keeps the old one when left blank.
@@ -791,8 +808,11 @@ function UsersTab() {
       return;
     }
     try {
-      const resolvedShopId = normalizeAllShopsSelection(values.shopId) ?? null;
-      if (editingUser) {
+      const resolvedShopId = values.shopId;
+      if (editingUser && onlySwitchesOff(editingUser, values)) {
+        await switchOffUser.mutateAsync(editingUser.id);
+        toast.success('User updated.');
+      } else if (editingUser) {
         const payload = mapUserFormToUpdatePayload({
           id: editingUser.id,
           values,
@@ -827,12 +847,11 @@ function UsersTab() {
 
   const onInviteSubmit = async (values: InviteFormValues) => {
     try {
-      const resolvedShopId = normalizeAllShopsSelection(values.shopId);
       const payload: InviteUserPayload = {
         email: values.email,
         name: values.name?.trim() || undefined,
         roleId: values.roleId,
-        shopId: resolvedShopId ?? undefined,
+        shopId: values.shopId,
       };
       await inviteUser.mutateAsync(payload);
       toast.success('Invitation sent.');
@@ -853,7 +872,7 @@ function UsersTab() {
     }
   };
 
-  if (isLoading) {
+  if (usersLoading || shopsLoading) {
     return <TableSkeleton />;
   }
 
@@ -913,7 +932,7 @@ function UsersTab() {
                     {roleDisplayLabel(u.role?.name)}
                   </Badge>
                 </TableCell>
-                <TableCell>{u.shop?.shopName ?? 'All Shops'}</TableCell>
+                <TableCell>{u.shop?.shopName ?? '—'}</TableCell>
                 <TableCell>
                   <StatusBadge status={u.isActive ? 'Active' : 'Inactive'} />
                 </TableCell>
@@ -944,6 +963,8 @@ function UsersTab() {
           )}
         </TableBody>
       </Table>
+
+      <UserInvitationsCard />
 
       {/* Invite Dialog */}
       <Dialog open={inviteDialogOpen} onOpenChange={setInviteDialogOpen}>
@@ -990,7 +1011,7 @@ function UsersTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="invite-shop">Shop</Label>
+              <Label htmlFor="invite-shop">Home shop</Label>
               <Select
                 value={inviteForm.watch('shopId')}
                 onValueChange={(v) => inviteForm.setValue('shopId', v)}
@@ -999,14 +1020,14 @@ function UsersTab() {
                   <SelectValue placeholder="Select shop" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL_SHOPS_OPTION}>All Shops</SelectItem>
-                  {(shops ?? []).map((s) => (
+                  {activeShops.map((s) => (
                     <SelectItem key={s.id} value={s.id}>
                       {s.shopName}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              <HomeShopHint role={inviteForm.watch('roleId')} />
               {inviteForm.formState.errors.shopId && (
                 <p className="text-sm text-destructive">
                   {inviteForm.formState.errors.shopId.message}
@@ -1096,7 +1117,7 @@ function UsersTab() {
               )}
             </div>
             <div className="space-y-2">
-              <Label htmlFor="user-shop">Shop</Label>
+              <Label htmlFor="user-shop">Home shop</Label>
               <Select
                 value={form.watch('shopId')}
                 onValueChange={(v) => form.setValue('shopId', v)}
@@ -1105,14 +1126,14 @@ function UsersTab() {
                   <SelectValue placeholder="Select shop" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ALL_SHOPS_OPTION}>All Shops</SelectItem>
-                  {(shops ?? []).map((s) => (
+                  {editableShops.map((s) => (
                     <SelectItem key={s.id} value={s.id}>
                       {s.shopName}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              <HomeShopHint role={form.watch('roleId')} />
               {form.formState.errors.shopId && (
                 <p className="text-sm text-destructive">
                   {form.formState.errors.shopId.message}
@@ -1137,9 +1158,9 @@ function UsersTab() {
               </Button>
               <Button
                 type="submit"
-                disabled={createUser.isPending || updateUser.isPending}
+                disabled={createUser.isPending || updateUser.isPending || switchOffUser.isPending}
               >
-                {createUser.isPending || updateUser.isPending
+                {createUser.isPending || updateUser.isPending || switchOffUser.isPending
                   ? 'Saving...'
                   : editingUser
                     ? 'Update User'

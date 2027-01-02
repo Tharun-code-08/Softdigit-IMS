@@ -22,6 +22,7 @@ import { BudgetControlService } from '../budgets/budget-control.service';
 import { assertBooksSetUp, assertCanApprove } from '../core/books-guards';
 import { assertJournalDimensions } from '../dimensions/dimension-rules';
 import { LedgerPostingService, type NormalisedLine, type PostLine, toLedgerHttpError } from '../ledger/ledger-posting.service';
+import { assertDrawerOpen } from './cash-drawer';
 import type { CancelJournalEntryDto, ListJournalEntriesDto, SaveJournalEntryDto, SubmitJournalEntryDto } from './dto/journal-entry.dto';
 import { memberOf, roleInCompany } from '../../../common/auth/company-members';
 
@@ -208,13 +209,14 @@ export class JournalEntryService {
     const entry = await tx.journalEntry.findFirst({ where: { id, companyId }, include: withItems });
     if (!entry) throw new NotFoundException('Journal entry not found');
     if (entry.status !== JournalEntryStatus.DRAFT) throw new ConflictException(`A ${entry.status.toLowerCase().replace('_', ' ')} entry cannot be submitted`);
+    await assertDrawerOpen(tx, companyId, entry, 'Choose another day, or pay from another account.');
     // Accounts may have been frozen or deactivated since the draft was saved; dimension values too, or made required.
     const checked = await this.ledger.validate(tx, companyId, this.postLines(entry));
     await assertJournalDimensions(tx, companyId, checked, entry.entryType);
 
     const threshold = settings.journalApprovalThreshold;
     if (threshold && entry.totalDebit.gte(threshold)) {
-      if (!dto.approverId) throw new BadRequestException(`Entries of ${threshold.toFixed(2)} or more need an approver`);
+      if (!dto.approverId) throw new BadRequestException({ code: 'APPROVER_REQUIRED', message: `Entries of ${threshold.toFixed(2)} or more need an approver` });
       await assertCanApprove(tx, companyId, dto.approverId, user.id);
       const approval = await tx.approvalRequest.create({
         data: {
@@ -266,9 +268,10 @@ export class JournalEntryService {
   /** Cancel a posted entry: post its reversal dated today, and keep the entry as CANCELLED. */
   async cancel(user: RequestUser, companyId: string, id: string, dto: CancelJournalEntryDto): Promise<JournalEntryWithItems> {
     return this.run(async (tx) => {
-      const entry = await tx.journalEntry.findFirst({ where: { id, companyId } });
+      const entry = await tx.journalEntry.findFirst({ where: { id, companyId }, include: withItems });
       if (!entry) throw new NotFoundException('Journal entry not found');
       if (entry.status !== JournalEntryStatus.POSTED || !entry.voucherId) throw new ConflictException('Only a posted entry can be cancelled');
+      await assertDrawerOpen(tx, companyId, entry, 'This expense is part of the count and cannot be cancelled. Correct it with a journal entry.');
       const reversal = await this.ledger.reverse(tx, {
         companyId,
         voucherId: entry.voucherId,

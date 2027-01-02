@@ -106,6 +106,7 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
       await http().post(`/api/v1/invoices/${randomUUID()}/void`).set(phone.auth()).send({}),
       await http().post(`/api/v1/supplier-bills/${randomUUID()}/void`).set(phone.auth()).send({}),
       await http().post(`/api/v1/accounting/journal-entries/${randomUUID()}/cancel`).set(phone.auth()).send({}),
+      await http().post('/api/v1/accounting/cash-expenses').set(phone.auth()).send({}),
       // Mobile 3.1: approving and completing a store closing (completing posts the cash short or over).
       await http().post(`/api/v1/store-closings/${randomUUID()}/approve`).set(phone.auth()).send({}),
       await http().post(`/api/v1/store-closings/${randomUUID()}/complete`).set(phone.auth()).send({}),
@@ -120,6 +121,9 @@ describe('Phone app: step-up before sensitive actions (e2e)', () => {
       await http().post(`/api/v1/damaged-stock/${randomUUID()}/post`).set(phone.auth()).send({}),
       await http().post(`/api/v1/stocktakes/${randomUUID()}/approve`).set(phone.auth()).send({}),
       await http().post(`/api/v1/stocktakes/${randomUUID()}/post`).set(phone.auth()).send({}),
+      // Letting somebody into the company.
+      await http().post('/api/v1/users/invite').set(phone.auth()).send({}),
+      await http().post('/api/v1/users').set(phone.auth()).send({}),
       // Giving an account its first mobile number, here or through two-step.
       await http().post('/api/v1/me/phone/start').set(phone.auth()).send({ phone: '9876543210' }),
       await http().post('/api/v1/auth/mfa/settings/phone/start').set(phone.auth()).send({ phone: '9876543210' }),

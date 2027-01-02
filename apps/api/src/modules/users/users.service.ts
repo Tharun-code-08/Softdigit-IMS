@@ -10,9 +10,9 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import Redis from 'ioredis';
 import { REDIS_CLIENT } from '../../common/cache/redis.provider';
@@ -29,11 +29,14 @@ import {
   rolePermissionsKey,
 } from '../../common/auth/role-permissions';
 import { holdsPermission, OWNER_GRANTED_PERMISSIONS, withComplianceTwins } from '../../common/auth/permission-catalog';
+import { assertStepUp } from '../../common/auth/step-up';
 import { companyIsGuestHouse } from '../../common/business-template';
+import { describeMailFailure } from '../../common/mail/mail-failure';
 import { MailService } from '../../common/mail/mail.service';
-import { type UserInviteEmailContent } from '../../common/mail/user-invite.template';
 import { buildUserInviteAcceptUrl } from '../../common/mail/portal-url';
 import { assertNotPlatformAdminEmail, isPlatformAdminEmail, parsePlatformAdminEmailsFromConfig } from '../platform/platform-admin.util';
+import { requestFingerprint } from '../../common/utils/idempotency';
+import { replayOr, saveSlot } from '../../common/utils/saves';
 import { assertUserInTenant, shopIdsForUser, userListWhere } from '../../common/utils/shop-scope';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -50,8 +53,12 @@ import { TenantContext } from '../../common/tenant/tenant-context';
 import { SecurityAlertsService } from '../auth/security-alerts.service';
 import { AccountEmailsService } from '../auth/account-emails.service';
 import { pickAgain } from '../hr-leave/request-moves';
+import { forgetSend, holdSend, type InvitationSave, markSending, markSent, sentBefore, type SentInvitation } from './invitation-save';
+import { openIn } from './user-invitations.service';
 
 const NO_COMPANY = '00000000-0000-0000-0000-000000000000';
+/** Each one is a way into the company that somebody else holds, until it ends. */
+const MAX_OPEN_INVITATIONS = 50;
 
 /** Credential columns that must never leave the API. */
 const USER_SECRET_FIELDS = {
@@ -65,6 +72,8 @@ const USER_SECRET_FIELDS = {
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -111,13 +120,16 @@ export class UsersService {
   /**
    * A person as this company sees them: their role and home shop HERE (the membership).
    * The response keeps its shape (roleId, role, shopId, shop).
+   *
+   * `updatedAt` is of the account; `membershipUpdatedAt` of their place here. That one also moves when the person opens
+   * the company: an unchanged time means an unchanged place, but a later one does not mean that somebody changed it.
    */
-  private present<U extends { isActive: boolean; roleId: string; role: Role; memberships: Array<{ status: MembershipStatus; roleId: string; defaultShopId: string | null; role: Role; defaultShop: Shop | null }> }>(user: U) {
+  private present<U extends { isActive: boolean; roleId: string; role: Role; memberships: Array<{ status: MembershipStatus; roleId: string; defaultShopId: string | null; role: Role; defaultShop: Shop | null; updatedAt: Date }> }>(user: U) {
     const { memberships, ...rest } = user;
     const membership = memberships[0];
-    if (!membership) return { ...rest, shopId: null as string | null, shop: null as Shop | null };
+    if (!membership) return { ...rest, shopId: null as string | null, shop: null as Shop | null, membershipUpdatedAt: null as Date | null };
     // Active here = the account is enabled AND their membership in this company is ACTIVE.
-    return { ...rest, isActive: rest.isActive && membership.status === MembershipStatus.ACTIVE, roleId: membership.roleId, role: membership.role, shopId: membership.defaultShopId, shop: membership.defaultShop };
+    return { ...rest, isActive: rest.isActive && membership.status === MembershipStatus.ACTIVE, roleId: membership.roleId, role: membership.role, shopId: membership.defaultShopId, shop: membership.defaultShop, membershipUpdatedAt: membership.updatedAt };
   }
 
   /**
@@ -419,14 +431,21 @@ export class UsersService {
     return created;
   }
 
-  async invite(actor: RequestUser, dto: InviteUserDto) {
-    await this.hrDoor?.assertMayAddWayIn(actor);
+  /**
+   * Invites somebody by email. With a key a repeat gets the answer of the first send, and one mail goes out. When the mail
+   * does not go, nothing has changed: this invitation is used up, the key is free, and the link of an older one still works.
+   */
+  async invite(actor: RequestUser, dto: InviteUserDto, idempotencyKey?: string) {
     const email = dto.email.toLowerCase().trim();
+    const save: InvitationSave = { slot: saveSlot('user-invite', actor, idempotencyKey), fingerprint: requestFingerprint(dto) };
+    const { id, expiresAt } = await replayOr(() => sentBefore(this.prisma, save), () => this.sendInvitation(actor, { ...dto, email }, save));
+    return { ok: true, id, email, expiresAt };
+  }
+
+  private async sendInvitation(actor: RequestUser, dto: InviteUserDto, save: InvitationSave): Promise<SentInvitation> {
+    await this.hrDoor?.assertMayAddWayIn(actor);
+    const { email } = dto;
     assertNotPlatformAdminEmail(email, this.config);
-    const inviter = await this.prisma.user.findUnique({ where: { id: actor.id }, select: { name: true, email: true } });
-    const inviterCompany = actor.companyId
-      ? await this.prisma.company.findUnique({ where: { id: actor.companyId }, select: { companyName: true } })
-      : null;
 
     // Someone with an account elsewhere can be invited: they join by signing in. Only people
     // already in THIS workspace are refused (a suspended one is reactivated from the list).
@@ -462,102 +481,142 @@ export class UsersService {
     if (limitCompanyId) {
       await this.subscriptions.assertUserLimit(limitCompanyId);
     }
+    if (actor.companyId) await this.assertRoomForInvitation(actor.companyId, email);
 
     const token = randomBytes(32).toString('base64url');
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const expiresAt = new Date(Date.now() + this.inviteTtlMs());
+    const send = await this.invitationMail(actor, dto, { token, roleId, shopId });
 
-    const invitation = await this.prisma.$transaction(async (tx) => {
-      await tx.userInvitation.updateMany({
-        // The Owner's invitation to HR is only theirs to cancel.
-        where: { email, consumedAt: null, isHr: false },
-        data: { consumedAt: new Date() },
+    const { sent, keptAt } = await this.prisma.$transaction(async (tx): Promise<{ sent: SentInvitation; keptAt?: Date }> => {
+      const earlier = await holdSend(tx, save);
+      if (earlier) return { sent: earlier };
+      const { id, createdAt } = await tx.userInvitation.create({
+        data: { email, name: dto.name?.trim(), roleId, shopId, tokenHash, invitedById: actor.id, expiresAt },
+        select: { id: true, createdAt: true },
       });
-
-      return tx.userInvitation.create({
-        data: {
-          email,
-          name: dto.name?.trim(),
-          roleId,
-          shopId,
-          tokenHash,
-          invitedById: actor.id,
-          expiresAt,
-        },
-        include: {
-          role: true,
-          shop: { include: { company: true } },
-        },
-      });
+      await markSending(tx, save);
+      return { sent: { id, expiresAt }, keptAt: createdAt };
     });
-
-    const inviteUrl = buildUserInviteAcceptUrl(this.config, token);
-    const companyName =
-      invitation.shop?.company?.companyName ??
-      inviterCompany?.companyName ??
-      'SoftdigitIMS';
-
-    const mailContent: UserInviteEmailContent = {
-      inviteUrl,
-      companyName,
-      inviteeEmail: email,
-      inviteeName: dto.name,
-      inviterName: inviter?.name ?? inviter?.email ?? 'Admin',
-      roleName: invitation.role.name,
-      shopName: invitation.shop?.shopName,
-      expiresHours: Math.round(this.inviteTtlMs() / (60 * 60 * 1000)),
-    };
+    if (!keptAt) return sent;
 
     try {
-      const defaults = userInviteDefaults(mailContent);
-      if (await this.holdsOwnerGranted(actor.companyId, invitation.role)) {
-        // Whoever has the link has the login. An Admin can add a copy address, change the text or set the mail server of
-        // the workspace, so an invitation to see salaries goes out past all of that.
-        await this.mail.sendPlatformMail({
-          template: 'user_invite', sensitive: true, to: email, subject: defaults.subject, text: defaults.text, html: defaults.html,
-          fromName: companyName, replyTo: inviter?.email, companyId: actor.companyId,
-        });
-      } else {
-        const prepared = await this.emailNotifications.prepareTemplateForShop(
-          invitation.shopId,
-          'user_invite',
-          { subject: defaults.subject, text: defaults.text, html: defaults.html },
-          defaults.context,
-        );
-        if (!prepared.enabled) {
-          throw new BadRequestException('User invitation emails are disabled in settings.');
-        }
-        const companyId = invitation.shop?.companyId ?? actor.companyId;
-        if (!companyId) {
-          throw new BadRequestException('Invitation is not linked to a company');
-        }
-        // A new workspace can invite before it connects a sender: the invitation then goes from
-        // the platform's no-reply address, and a reply reaches the person who invited.
-        await this.mail.sendTenantMailOrPlatform(companyId, {
-          to: email,
-          subject: prepared.subject,
-          text: prepared.text,
-          html: prepared.html,
-          cc: prepared.cc,
-          bcc: prepared.bcc,
-          fromName: companyName,
-          platformReplyTo: inviter?.email,
-        }, { template: 'user_invite' });
-      }
-    } catch (err) {
-      throw new ServiceUnavailableException(
-        (err as Error).message || 'Email delivery is not configured. Please check SMTP settings.',
-      );
+      await send();
+    } catch (error) {
+      await this.takeInvitationBack(sent.id, save);
+      const { retry, message } = describeMailFailure(error);
+      // What a mail server says about itself is for the log; a reason the person can do something about is told.
+      if (retry) this.logger.warn(`Invitation ${sent.id} was not sent: ${message}`);
+      throw new BadRequestException({ code: 'MAIL_NOT_SENT', message: retry ? 'The invitation could not be sent by email. Try again later.' : message });
     }
+    await this.replaceOlderInvitations(actor, email, sent, keptAt, save);
 
     await this.audit.logTenant(actor, {
       action: AuditAction.CREATE,
       entityType: 'USER_INVITATION',
-      entityId: invitation.id,
+      entityId: sent.id,
       newValues: { email, roleId, shopId, expiresAt },
     });
+    return sent;
+  }
 
-    return { ok: true, email, expiresAt };
+  /** An invitation sent again to the same address takes no more room: it replaces the one before. */
+  private async assertRoomForInvitation(companyId: string, email: string): Promise<void> {
+    const open = await this.prisma.userInvitation.count({ where: { ...openIn(companyId), email: { not: email } } });
+    if (open < MAX_OPEN_INVITATIONS) return;
+    throw new ConflictException({
+      code: 'TOO_MANY_INVITATIONS',
+      message: `${MAX_OPEN_INVITATIONS} invitations are still open. Cancel the ones you no longer need, then invite again.`,
+    });
+  }
+
+  /** The mail with the link, ready to go. A company that has switched this mail off is refused here, before anything is kept. */
+  private async invitationMail(
+    actor: RequestUser,
+    { email, name }: InviteUserDto,
+    { token, roleId, shopId }: { token: string; roleId: string; shopId: string | null },
+  ): Promise<() => Promise<unknown>> {
+    const [role, shop, company, inviter] = await Promise.all([
+      this.prisma.role.findUniqueOrThrow({ where: { id: roleId } }),
+      shopId ? this.prisma.shop.findUnique({ where: { id: shopId }, select: { shopName: true, companyId: true, company: { select: { companyName: true } } } }) : null,
+      actor.companyId ? this.prisma.company.findUnique({ where: { id: actor.companyId }, select: { companyName: true } }) : null,
+      this.prisma.user.findUnique({ where: { id: actor.id }, select: { name: true, email: true } }),
+    ]);
+    const companyName = shop?.company?.companyName ?? company?.companyName ?? 'SoftdigitIMS';
+    const defaults = userInviteDefaults({
+      inviteUrl: buildUserInviteAcceptUrl(this.config, token),
+      companyName,
+      inviteeEmail: email,
+      inviteeName: name,
+      inviterName: inviter?.name ?? inviter?.email ?? 'Admin',
+      roleName: role.name,
+      shopName: shop?.shopName,
+      expiresHours: Math.round(this.inviteTtlMs() / (60 * 60 * 1000)),
+    });
+
+    if (await this.holdsOwnerGranted(actor.companyId, role)) {
+      // Whoever has the link has the login. An Admin can add a copy address, change the text or set the mail server of
+      // the workspace, so an invitation to see salaries goes out past all of that.
+      return () => this.mail.sendPlatformMail({
+        template: 'user_invite', sensitive: true, to: email, subject: defaults.subject, text: defaults.text, html: defaults.html,
+        fromName: companyName, replyTo: inviter?.email, companyId: actor.companyId,
+      });
+    }
+
+    const prepared = await this.emailNotifications.prepareTemplateForShop(
+      shopId,
+      'user_invite',
+      { subject: defaults.subject, text: defaults.text, html: defaults.html },
+      defaults.context,
+    );
+    if (!prepared.enabled) {
+      throw new BadRequestException('User invitation emails are disabled in settings.');
+    }
+    const companyId = shop?.companyId ?? actor.companyId;
+    if (!companyId) {
+      throw new BadRequestException('Invitation is not linked to a company');
+    }
+    // A new workspace can invite before it connects a sender: the invitation then goes from
+    // the platform's no-reply address, and a reply reaches the person who invited.
+    return () => this.mail.sendTenantMailOrPlatform(companyId, {
+      to: email,
+      subject: prepared.subject,
+      text: prepared.text,
+      html: prepared.html,
+      cc: prepared.cc,
+      bcc: prepared.bcc,
+      fromName: companyName,
+      platformReplyTo: inviter?.email,
+    }, { template: 'user_invite' });
+  }
+
+  private async takeInvitationBack(id: string, save: InvitationSave): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userInvitation.updateMany({ where: { id, consumedAt: null }, data: { consumedAt: new Date() } });
+      await forgetSend(tx, save);
+    });
+  }
+
+  /**
+   * The mail has gone: only its link works from now on. Of two invitations sent at the same moment the newer one stays.
+   * The mail cannot be called back, so the invitation counts as sent also when this is not kept.
+   */
+  private async replaceOlderInvitations(actor: RequestUser, email: string, sent: SentInvitation, keptAt: Date, save: InvitationSave): Promise<void> {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.userInvitation.updateMany({
+          where: {
+            // The Owner's invitation to HR is only theirs to cancel.
+            email, consumedAt: null, isHr: false, createdAt: { lt: keptAt },
+            OR: [{ shop: { companyId: actor.companyId ?? NO_COMPANY } }, { shopId: null, invitedById: actor.id }],
+          },
+          data: { consumedAt: new Date() },
+        });
+        await markSent(tx, save, sent);
+      });
+    } catch (error) {
+      this.logger.warn(`Invitation ${sent.id} went out, but older ones were not ended: ${(error as Error).message}`);
+    }
   }
 
   async get(actor: RequestUser, id: string) {
@@ -641,8 +700,23 @@ export class UsersService {
     }
   }
 
-  async update(actor: RequestUser, id: string, dto: UpdateUserDto) {
+  /** Nobody shuts themselves out: they could not take it back. */
+  private assertNotSelf(actor: RequestUser, target: { id: string }) {
+    if (target.id === actor.id) throw new BadRequestException('You cannot disable your own account');
+  }
+
+  /**
+   * Somebody is out of this company at once, and their place in the plan is free. It has an address of its own, which
+   * works also after the plan has ended.
+   */
+  switchOff(actor: RequestUser, id: string) {
+    return this.update(actor, id, { isActive: false });
+  }
+
+  /** `headers`: of the request, for the confirmation a phone app gives before it lets somebody in. */
+  async update(actor: RequestUser, id: string, dto: UpdateUserDto, headers?: Record<string, unknown>) {
     const existing = await this.get(actor, id);
+    if (dto.isActive === false) this.assertNotSelf(actor, existing);
     this.assertCanManageTarget(actor, existing);
     await this.assertCanChangeCredentials(actor, existing, dto);
 
@@ -670,6 +744,7 @@ export class UsersService {
     if (changesRole || changesEmail || dto.password || reopens) {
       await this.hrDoor?.assertMayAddWayIn(actor);
       await this.assertNotOwnOtherLogin(actor, id);
+      assertStepUp(this.config, headers, actor);
     }
     if (changesRole || dto.isActive === false) {
       await this.assertNotLastOwner(actor.companyId, existing);
@@ -781,6 +856,8 @@ export class UsersService {
       await TenantContext.runWithSystemAccess(() =>
         this.prisma.trustedAppDevice.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: passwordChangedAt ?? new Date() } }),
       );
+      // Their step-up keys too, as after a reset by the person: each phone confirms with a code first.
+      await TenantContext.runWithSystemAccess(() => this.prisma.stepUpDevice.deleteMany({ where: { userId: id } }));
     }
 
     if (updated.roleId !== existing.roleId || updated.isActive !== existing.isActive) {
@@ -833,9 +910,7 @@ export class UsersService {
 
   async remove(actor: RequestUser, id: string) {
     const existing = await this.get(actor, id);
-    if (existing.id === actor.id) {
-      throw new BadRequestException('You cannot disable your own account');
-    }
+    this.assertNotSelf(actor, existing);
     this.assertCanManageTarget(actor, existing);
     await this.assertNotLastOwner(actor.companyId, existing);
     if (actor.tenantShopIds && actor.tenantShopIds.length > 0) {

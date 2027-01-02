@@ -61,6 +61,17 @@ describe('SubscriptionWriteGuard', () => {
     await expect(guard.canActivate(ctx('POST', '/api/v1/api-access/keys/x/revoke/more'))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('lets a user be switched off and an invitation be cancelled on an expired plan, and nothing else about users', async () => {
+    const guard = new SubscriptionWriteGuard(blocked as never);
+    const id = '7c0e6d2a-1111-4222-8333-944444444444';
+    await expect(guard.canActivate(ctx('POST', `/api/v1/users/${id}/switch-off`))).resolves.toBe(true);
+    await expect(guard.canActivate(ctx('DELETE', `/api/v1/users/invitations/${id}`))).resolves.toBe(true);
+    const others = [['PATCH', id], ['DELETE', id], ['PUT', `${id}/shop-access`], ['POST', ''], ['POST', 'invite'], ['POST', 'switch-off'], ['POST', `${id}/switch-off/more`], ['POST', 'invitations'], ['PATCH', 'roles/SALES/permissions']];
+    for (const [method, path] of others) {
+      await expect(guard.canActivate(ctx(method, `/api/v1/users${path && `/${path}`}`))).rejects.toBeInstanceOf(ForbiddenException);
+    }
+  });
+
   it('lets a login be blocked and a phone be signed out on an expired plan, and nothing else about logins', async () => {
     const guard = new SubscriptionWriteGuard(blocked as never);
     const [employee, phone] = ['7c0e6d2a-1111-4222-8333-944444444444', '7c0e6d2a-1111-4222-8333-955555555555'];

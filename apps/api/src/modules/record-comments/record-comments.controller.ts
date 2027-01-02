@@ -12,6 +12,7 @@ import {
   Type,
   UploadedFile,
   UseInterceptors,
+  applyDecorators,
 } from '@nestjs/common';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -38,12 +39,13 @@ const encodedName = (name: string) =>
  * permission, module and subscription guards apply to it as to the record itself.
  */
 function recordCommentsController(kind: RecordKind, name: string) {
-  const { type, permission, module } = RECORD_KINDS[kind];
   const record = RECORD_KINDS[kind];
+  const { type, permission } = record;
   const MayOpen = 'orPermission' in record ? RequireAnyPermission(permission, record.orPermission) : RequirePermission(permission);
+  const InModule = 'module' in record ? RequiresModule(record.module) : applyDecorators();
 
   @ApiTags('record-comments')
-  @RequiresModule(module)
+  @InModule
   @MayOpen
   @Controller(`${kind}/:recordId/comments`)
   class RecordComments {
@@ -144,3 +146,5 @@ export const DeliveryNoteCommentsController = recordCommentsController('delivery
 export const LeadCommentsController = recordCommentsController('crm/leads', 'Lead');
 export const TicketCommentsController = recordCommentsController('crm/complaints', 'Ticket');
 export const DealCommentsController = recordCommentsController('crm/deals', 'Deal');
+export const SupplierBillCommentsController = recordCommentsController('supplier-bills', 'SupplierBill');
+export const DamagedStockCommentsController = recordCommentsController('damaged-stock', 'DamagedStock');

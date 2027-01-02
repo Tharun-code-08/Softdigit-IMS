@@ -46,18 +46,15 @@ export function isInventoryManagerUser(user: AuthUser | null | undefined): boole
   return normalizeRole(user?.role) === 'INVENTORY_MANAGER';
 }
 
+const SHOP_SCOPED_ROLES = new Set(['SHOP_USER', 'WAREHOUSE_STAFF', 'EMPLOYEE', 'SALES', 'VIEWER', 'SUPERVISOR', 'VENDOR']);
+
+/** Works in the home shop and the shops somebody adds. Every other role works in all shops of the company. */
+export function isShopScopedRole(role: string | null | undefined): boolean {
+  return SHOP_SCOPED_ROLES.has(normalizeRole(role));
+}
+
 export function isShopScopedUser(user: AuthUser | null | undefined): boolean {
-  const role = normalizeRole(user?.role);
-  return (
-    (role === 'SHOP_USER' ||
-      role === 'WAREHOUSE_STAFF' ||
-      role === 'EMPLOYEE' ||
-      role === 'SALES' ||
-      role === 'VIEWER' ||
-      role === 'SUPERVISOR' ||
-      role === 'VENDOR') &&
-    !!user?.shopId
-  );
+  return isShopScopedRole(user?.role) && !!user?.shopId;
 }
 
 export function roleDisplayLabel(role: string | null | undefined): string {

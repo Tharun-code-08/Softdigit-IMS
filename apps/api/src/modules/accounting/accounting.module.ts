@@ -11,6 +11,8 @@ import { AuditModule } from '../audit/audit.module';
 import { ApprovalsModule } from '../approvals/approvals.module';
 import { ApprovalHandlerRegistry } from '../approvals/services/approval-handler.registry';
 import { StockModule } from '../stock/stock.module';
+import { CashExpensesController } from './journals/cash-expenses.controller';
+import { CashExpensesService } from './journals/cash-expenses.service';
 import { JournalEntriesController } from './journals/journal-entries.controller';
 import { JournalEntryApprovalHandler } from './journals/journal-entry-approval.handler';
 import { JournalEntryService } from './journals/journal-entry.service';
@@ -139,6 +141,7 @@ import { YearEndService } from './periods/year-end.service';
     InvoiceDiscountingController,
     AccountingController,
     JournalEntriesController,
+    CashExpensesController,
     RecurringJournalsController,
     AccountingReportsController,
     FinancialAnalysisController,
@@ -217,6 +220,7 @@ import { YearEndService } from './periods/year-end.service';
     FiscalYearService,
     CostCenterService,
     JournalEntryService,
+    CashExpensesService,
     JournalEntryApprovalHandler,
     AccountingReportsService,
     GlBalancesService,

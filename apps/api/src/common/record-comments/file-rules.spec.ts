@@ -118,6 +118,9 @@ describe('record kinds', () => {
       'crm/leads': { type: 'LEAD', permission: 'crm_lead:read', module: 'crm' },
       'crm/complaints': { type: 'TICKET', permission: 'crm_lead:read', module: 'crm' },
       'crm/deals': { type: 'DEAL', permission: 'crm_lead:read', module: 'crm' },
+      'supplier-bills': { type: 'SUPPLIER_BILL', permission: 'shop:read', module: 'supplier-bills' },
+      // Damage reports belong to no module.
+      'damaged-stock': { type: 'DAMAGED_STOCK', permission: 'damage:read' },
     });
   });
 });

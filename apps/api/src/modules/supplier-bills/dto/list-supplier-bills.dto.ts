@@ -1,8 +1,9 @@
 import { ApiPropertyOptional, IntersectionType } from '@nestjs/swagger';
 import { SupplierBillStatus } from '@prisma/client';
-import { IsEnum, IsOptional, IsUUID, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsUUID, IsString, MaxLength } from 'class-validator';
 import { CursorPageDto } from '../../../common/dto/cursor-page.dto';
 import { DateRangeQueryDto } from '../../../common/dto/date-range.dto';
+import { QueryFlag } from '../../../common/dto/query-flag.decorator';
 
 export class ListSupplierBillsDto extends IntersectionType(CursorPageDto, DateRangeQueryDto) {
   @ApiPropertyOptional()
@@ -14,6 +15,12 @@ export class ListSupplierBillsDto extends IntersectionType(CursorPageDto, DateRa
   @IsOptional()
   @IsEnum(SupplierBillStatus)
   status?: SupplierBillStatus;
+
+  @ApiPropertyOptional({ description: 'Only bills with something left to pay: issued, or paid in part' })
+  @IsOptional()
+  @QueryFlag()
+  @IsBoolean()
+  unpaid?: boolean;
 
   @ApiPropertyOptional()
   @IsOptional()
