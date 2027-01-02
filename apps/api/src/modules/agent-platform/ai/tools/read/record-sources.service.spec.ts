@@ -16,12 +16,13 @@ const config = (hidden: Partial<Record<string, string[]>> = {}, customFields: Re
 const reading = (over: Partial<RecordReading> & { closed?: RecordKind[] } = {}): RecordReading => ({ config: config(), readerOf: (kind) => (over.closed?.includes(kind) ? null : reader), seesPayments: true, ...over });
 
 /** The services of the pages, each with the one record a test is about. `records` are named as the service's place in the constructor. */
-function setup(records: Record<string, unknown> = {}, over: { open?: unknown[]; order?: Record<string, unknown> } = {}) {
+function setup(records: Record<string, unknown> = {}, over: { open?: unknown[]; order?: Record<string, unknown>; asked?: unknown } = {}) {
   const prisma = {
     shop: { findUnique: jest.fn().mockResolvedValue({ shopName: 'Main', companyId: 'c1' }), findMany: jest.fn().mockResolvedValue([{ id: 'main', shopName: 'Main' }]) },
     product: { findMany: jest.fn().mockResolvedValue([{ id: 'p1', productCode: 'PEN-01', description: 'Blue Pen', uom: 'PCS' }]) },
     tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR', timeZone: 'Asia/Kolkata' }) },
     purchaseOrderHeader: { findUniqueOrThrow: jest.fn().mockResolvedValue({ fxRateUsed: null, goodsReceipts: [], supplierBills: [], ...over.order }) },
+    paymentRequest: { findFirst: jest.fn().mockResolvedValue(over.asked ?? null) },
     $queryRaw: jest.fn().mockResolvedValue(over.open ?? []),
   };
   const names = ['invoices', 'salesOrders', 'purchaseOrders', 'goodsReceipts', 'supplierBills', 'stocktakes', 'quotations', 'deliveryNotes', 'goodsIssues', 'stockTransfers', 'customers', 'suppliers', 'products'];
@@ -89,6 +90,23 @@ describe('RecordSourcesService', () => {
     expect(view.owesUs).toBe(NOT_SHOWN);
     expect(records).toEqual([{ kind: 'customer', id: 'c1', number: 'Kumar Traders', code: 'CUS-1' }]);
     expect(mayNot.prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('says when somebody was last asked to pay, only to who may see the requests', async () => {
+    const customer = { id: 'c1', customerName: 'Kumar Traders', customerCode: 'CUS-1', shopId: 'main', creditLimit: null, isActive: true, customFields: null };
+    const asked = { sentAt: new Date('2026-12-11T20:00:00Z'), amount: D(500), invoice: { invoiceNumber: 'INV-1' } };
+    const h = setup({ invoices: invoice(), customers: customer }, { asked });
+    const seesRequests = reading({ seesRequests: true });
+    // 20:00 UTC is the next day in India.
+    const said = '2026-12-12 by email, for 500.00 on INV-1';
+    expect((await h.service.open(reader, 'invoice', 'i1', seesRequests)).view.lastAskedToPay).toBe(said);
+    expect((await h.service.open(reader, 'customer', 'c1', seesRequests)).view.lastAskedToPay).toBe(said);
+    expect(h.prisma.paymentRequest.findFirst.mock.calls.map(([{ where }]) => where)).toEqual([{ invoiceId: 'i1' }, { invoice: { customerId: 'c1', shopId: { in: ['main', 'town'] } } }]);
+    expect((await setup({ invoices: invoice() }).service.open(reader, 'invoice', 'i1', seesRequests)).view.lastAskedToPay).toContain('no payment request was sent');
+
+    const mayNot = setup({ invoices: invoice() }, { asked });
+    expect((await mayNot.service.open(reader, 'invoice', 'i1', reading())).view).not.toHaveProperty('lastAskedToPay');
+    expect(mayNot.prisma.paymentRequest.findFirst).not.toHaveBeenCalled();
   });
 
   it('takes a deleted supplier for one that is not there', async () => {

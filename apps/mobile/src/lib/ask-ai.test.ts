@@ -59,6 +59,8 @@ describe('where the button of Ask AI stands', () => {
     ['(app)/reports/reorder', 'round'],
     ['(app)/stock-count/[sessionId]/review', 'top'],
     ['(app)/stock-count/new', 'none'],
+    ['(app)/serial-numbers', 'round'],
+    ['(app)/serial-numbers/[id]', 'none'],
     ['(app)/pos', 'none'],
     ['(app)/record-payment', 'none'],
     ['(app)/pick-bill', 'none'],

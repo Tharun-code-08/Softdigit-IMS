@@ -16,7 +16,8 @@ type Person = { id: string; api: Api };
 type Item = { id: string; productId: string; expectedQty: string | null; countedQty: string; countedAt: string | null; notes: string | null; product: object };
 type Count = { id: string; sessionNumber: string; status: string; items: Item[] };
 type Line = { itemId: string; countedQty?: number; secondsAgo?: number; notes?: string; after?: string[] };
-type Answer = { status: string; lines: { itemId: string; end: string; message?: string; item?: Item }[] };
+type Before = { countedQty: string; countedAt: string; countedById: string; countedBy: string | null };
+type Answer = { status: string; lines: { itemId: string; end: string; message?: string; item?: Item; before?: Before }[] };
 
 const PASSWORD = 'E2eUser@123';
 const MINUTE = 60;
@@ -166,7 +167,7 @@ describe('Counted numbers that arrive later (e2e)', () => {
     const session = await count([rice]);
     const number = (countedQty: number, secondsAgo = 0): Line[] => [{ itemId: session.itemOf(rice), countedQty, secondsAgo }];
 
-    await send(ravi, session.id, number(22));
+    expect((await send(ravi, session.id, number(22))).lines[0]).not.toHaveProperty('before');
     // The owner counted half an hour before Ravi, and it arrives after his.
     const older = await send(owner, session.id, number(24, 30 * MINUTE));
     expect(older.lines[0]).toMatchObject({ end: 'older', message: 'Counted again later by Ravi: 22', item: { countedQty: '22' } });
@@ -177,9 +178,16 @@ describe('Counted numbers that arrive later (e2e)', () => {
       expect((await send(ravi, session.id, number(25, 5 * MINUTE))).lines[0].end).toBe('saved');
       expect(await figures(session.id)).toEqual({ [rice]: [25, 20] });
     }
-    // Later than that number of his, the owner's counts.
-    expect((await send(owner, session.id, number(23, 2 * MINUTE))).lines[0].end).toBe('saved');
+    // Later than that number of his, the owner's counts, and the answer says whose it has taken the place of.
+    const later = await send(owner, session.id, number(23, 2 * MINUTE));
+    expect(later.lines[0]).toMatchObject({ end: 'saved', before: { countedQty: '25', countedById: ravi.id, countedBy: 'Ravi' } });
+    // A note takes the place of no number.
+    expect((await send(ravi, session.id, [{ itemId: session.itemOf(rice), notes: 'torn' }])).lines[0]).not.toHaveProperty('before');
     expect(await figures(session.id)).toEqual({ [rice]: [23, 20] });
+
+    // Two at once: whoever comes second hears of the first, whichever of the two counts.
+    const atOnce = await Promise.all([send(owner, session.id, number(31)), send(ravi, session.id, number(32))]);
+    expect(atOnce.filter(({ lines: [line] }) => line.end === 'older' || ['31', '32'].includes(line.before?.countedQty ?? ''))).toHaveLength(1);
   });
 
   it('answers each line for itself: one bad line does not stop the others', async () => {

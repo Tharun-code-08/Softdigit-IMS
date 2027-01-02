@@ -75,6 +75,16 @@ export const grKeys = {
   detail: (id: string) => [...grKeys.details(), id] as const,
 };
 
+export const stockCountKeys = {
+  all: ['stock-count'] as const,
+  lists: () => [...stockCountKeys.all, 'list'] as const,
+  /** `shop`: null where none is known yet. */
+  list: (shop: string | null | undefined) => [...stockCountKeys.lists(), shop ?? null] as const,
+  detail: (id: string) => [...stockCountKeys.all, 'detail', id] as const,
+  approvers: (shop: string | null | undefined) => [...stockCountKeys.all, 'approvers', shop ?? null] as const,
+  counters: (shop: string | null | undefined) => [...stockCountKeys.all, 'counters', shop ?? null] as const,
+};
+
 export const soKeys = {
   all: ['sales-orders'] as const,
   lists: () => [...soKeys.all, 'list'] as const,
@@ -184,6 +194,7 @@ export const waitingKeys = {
   documents: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'documents', userId, companyId] as const,
   steps: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'crm', userId, companyId] as const,
   papers: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'papers', userId, companyId] as const,
+  counts: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'counts', userId, companyId] as const,
 };
 
 /** Half-typed forms, which are read from the phone too (lib/home/left-off). */

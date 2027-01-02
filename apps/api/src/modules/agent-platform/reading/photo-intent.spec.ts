@@ -35,6 +35,10 @@ describe('photoIntent', () => {
     expect(photoIntent(reading('EXPENSE_SLIP'), 'thanks')).toEqual({ kind: 'chat' });
   });
 
+  it('never makes an order or products of a slip that says money was paid', () => {
+    for (const caption of ['', 'payment for PO 12', 'add these', 'record this']) expect(photoIntent(reading('PAYMENT_NOTE'), caption)).toEqual({ kind: 'chat' });
+  });
+
   it('has nothing to draft from a paper with no lines', () => {
     expect(photoIntent(reading('PURCHASE_ORDER', 0), 'make a PO')).toEqual({ kind: 'chat' });
   });

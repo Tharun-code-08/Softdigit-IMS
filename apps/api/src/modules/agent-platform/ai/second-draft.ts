@@ -1,8 +1,13 @@
 import type { AiToolCall } from './provider/ai-provider.interface';
 
+/** Each of these is about one bill, and two for one customer are two payments or two emails: nothing of theirs is a correction by itself. */
+const MONEY_TOOLS: ReadonlySet<string> = new Set(['ask_for_payment', 'record_customer_payment', 'record_supplier_payment']);
+const MONEY_FIELDS = ['invoice_id', 'bill_id', 'invoice_number', 'bill_number', 'customer', 'supplier', 'amount', 'reference'];
+
 /** What a drafting call is about: the same tool for the same party or product is a correction of the draft it just made. */
 const subject = (call: AiToolCall): string => {
   const i = call.input ?? {};
+  if (MONEY_TOOLS.has(call.name)) return `${call.name}:${MONEY_FIELDS.map((field) => String(i[field] ?? '').trim().toLowerCase()).join('|')}`;
   const first = [i.supplier, i.supplier_name, i.customer_query, i.customer_id, i.customer, i.description, i.product_query, i.product_id, i.to_shop, i.issue_type, i.action, i.po_number, i.po_id, i.so_number, i.so_id].find((v) => typeof v === 'string' && v.trim());
   return `${call.name}:${String(first ?? '').trim().toLowerCase()}`;
 };
@@ -29,6 +34,10 @@ export function secondDraft(made: AiToolCall | null, call: AiToolCall): string |
   if (made.name === 'create_product' && isProductList(call)) return null;
   return 'Tool failed: a draft was just made in this turn, and another would replace it. Tell the person this draft comes first, name what is left from their message, and say you will draft it once they approved or cancelled this one.';
 }
+
+/** The same where a new draft may take the place of one made for the same message, as in the app: only never of, or by, one about money. */
+export const secondMoneyDraft = (made: AiToolCall | null, call: AiToolCall): string | null =>
+  made && (MONEY_TOOLS.has(made.name) || MONEY_TOOLS.has(call.name)) ? secondDraft(made, call) : null;
 
 /**
  * Goods for a customer drafted as a stock issue would leave with no order, invoice or customer on them. Refused only while the model

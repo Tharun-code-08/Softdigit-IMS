@@ -52,7 +52,11 @@ const LINE = { product: { select: { id: true, productCode: true, description: tr
 const WITH_ITEMS = { items: { include: LINE, orderBy: [{ product: { description: 'asc' } }, { productId: 'asc' }] } } satisfies Prisma.StockCountSessionInclude;
 type CountItem = Prisma.StockCountItemGetPayload<{ include: typeof LINE }>;
 /** What became of one line of `saveLines`: why it was not saved, and the line as it stands now, unless it is gone. */
-export type SavedLine = { itemId: string; end: LineEnd; message?: string; item?: CountItem };
+export type SavedLine = { itemId: string; end: LineEnd; message?: string; item?: CountItem; before?: NumberBefore };
+/** The number that a saved one has taken the place of, so that whoever counted it is not overruled without a word. */
+export type NumberBefore = Pick<CountItem, 'countedQty' | 'countedAt' | 'countedById'> & { countedBy: string | null };
+/** A number as it stands in a line. */
+type Standing = Pick<CountItem, 'id' | 'countedQty' | 'countedAt' | 'countedById'>;
 
 const reasonOf = (error: unknown) => (error instanceof BadRequestException ? error.message : null);
 
@@ -380,11 +384,12 @@ export class StocktakeService {
     const good = lines.flatMap((line) => (problems.has(line.itemId) ? [] : [{ ...line, productId: itemOf.get(line.itemId)!.productId, at: countedAt(line, session, now) }]));
     const isNow = (line: CountedLine) => line.countedQty !== undefined && isFresh(line);
     const taken = new Set<string>();
+    const stood: Standing[] = [];
     const earlier = good.filter((line) => !isNow(line));
-    if (earlier.length) for (const id of await this.saveEarlier(user, session, earlier)) taken.add(id);
+    if (earlier.length) for (const id of await this.saveEarlier(user, session, earlier, stood)) taken.add(id);
     // Each in a transaction of its own: a sale locks its products in the order of its lines, and a transaction here that
     // held several of them could stop it, and be stopped by it.
-    for (const line of good.filter(isNow)) if (await this.saveNow(user, session, line)) taken.add(line.itemId);
+    for (const line of good.filter(isNow)) if (await this.saveNow(user, session, line, stood)) taken.add(line.itemId);
 
     const [after, { status }] = await Promise.all([
       this.prisma.stockCountItem.findMany({ where: { sessionId, id: { in: ids } }, include: LINE }),
@@ -392,7 +397,9 @@ export class StocktakeService {
     ]);
     const lineOf = new Map(after.map((item) => [item.id, item]));
     const notTaken = good.filter(({ itemId }) => !taken.has(itemId)).flatMap(({ itemId }) => lineOf.get(itemId) ?? []);
-    const nameOf = await this.namesOf(notTaken.map(({ countedById }) => countedById));
+    const replaced = stood.filter(({ id }) => taken.has(id));
+    const nameOf = await this.namesOf([...notTaken, ...replaced].map(({ countedById }) => countedById));
+    const beforeOf = new Map(replaced.map(({ id, countedQty, countedAt: at, countedById }): [string, NumberBefore] => [id, { countedQty, countedAt: at, countedById, countedBy: nameOf.get(countedById ?? '') ?? null }]));
     return {
       status,
       lines: lines.map(({ itemId }): SavedLine => {
@@ -400,7 +407,8 @@ export class StocktakeService {
         const problem = problems.get(itemId);
         if (!item) return { itemId, end: 'gone', message: 'No longer in this count' };
         if (problem) return { itemId, ...problem, item };
-        if (taken.has(itemId)) return { itemId, end: 'saved', item };
+        const before = beforeOf.get(itemId);
+        if (taken.has(itemId)) return { itemId, end: 'saved', item, ...(before ? { before } : {}) };
         return { itemId, end: 'older', message: `Counted again later by ${nameOf.get(item.countedById ?? '') ?? 'somebody else'}: ${item.countedQty.toString()}`, item };
       }),
     };
@@ -435,6 +443,11 @@ export class StocktakeService {
     if (held.length) await this.hold(tx, session, held, false);
   }
 
+  /** The numbers that these lines have. Read after `countOn`, as from then on no other save of this count comes in between. */
+  private standing(tx: Tx, sessionId: string, itemIds: string[]): Promise<Standing[]> {
+    return tx.stockCountItem.findMany({ where: { sessionId, id: { in: itemIds }, countedAt: { not: null } }, select: { id: true, countedQty: true, countedAt: true, countedById: true } });
+  }
+
   /** Writes one line, unless it is gone or somebody else has counted it later. */
   private async writeLine(tx: Tx, user: RequestUser, sessionId: string, line: CountedLine & { at: Date }, figure: Figure | null): Promise<boolean> {
     const { count } = await tx.stockCountItem.updateMany({
@@ -452,20 +465,22 @@ export class StocktakeService {
     return count === 1;
   }
 
-  /** A number of this minute: compared with what the system holds now, as `updateItem` does. */
-  private saveNow(user: RequestUser, session: StockCountSession, line: CountedLine & { productId: string; at: Date }): Promise<boolean> {
+  /** A number of this minute: compared with what the system holds now, as `updateItem` does. `stood` gets the one that the line had before. */
+  private saveNow(user: RequestUser, session: StockCountSession, line: CountedLine & { productId: string; at: Date }, stood: Standing[]): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       await this.countOn(tx, session, [line.productId]);
+      stood.push(...(await this.standing(tx, session.id, [line.itemId])));
       const { expectedQty, unitCost } = await this.checkpoint(tx, session.shopId, line.productId);
       return this.writeLine(tx, user, session.id, line, { expectedQty, unitCost });
     }, { timeout: 30_000 });
   }
 
-  /** Numbers from before, and lines without a number. Answers the lines that were written. */
-  private async saveEarlier(user: RequestUser, session: StockCountSession, lines: ReadonlyArray<CountedLine & { productId: string; at: Date }>): Promise<string[]> {
+  /** Numbers from before, and lines without a number. Answers the lines that were written. `stood`: as above. */
+  private async saveEarlier(user: RequestUser, session: StockCountSession, lines: ReadonlyArray<CountedLine & { productId: string; at: Date }>, stood: Standing[]): Promise<string[]> {
     const numbers = lines.filter(({ countedQty }) => countedQty !== undefined);
     return this.prisma.$transaction(async (tx) => {
       await this.countOn(tx, session, numbers.map(({ productId }) => productId));
+      if (numbers.length) stood.push(...(await this.standing(tx, session.id, numbers.map(({ itemId }) => itemId))));
       const documentOf = await this.documentsBefore(tx, user, session.shopId, numbers.flatMap(({ after }) => after ?? []));
       const figures = await figuresAt(tx, session.shopId, numbers.map(({ itemId, productId, at, after = [] }) => ({ itemId, productId, at, after: after.flatMap((id) => documentOf.get(id) ?? []) })));
       const written: string[] = [];

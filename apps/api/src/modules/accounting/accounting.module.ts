@@ -234,7 +234,7 @@ import { YearEndService } from './periods/year-end.service';
     PartyReportsService,
   ],
   // ComplianceModule is passed on, so a module that imports this one still gets the GST services (POS day summary).
-  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, ComplianceModule, BankAccountsService],
+  exports: [AccountingStatusService, ChartOfAccountsService, FiscalYearService, AccountingPostingModule, ComplianceModule, BankAccountsService, CollectionsService],
 })
 export class AccountingModule implements OnModuleInit {
   constructor(

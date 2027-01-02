@@ -101,13 +101,13 @@ async function isVariantParent(productId: string): Promise<boolean> {
  *
  * `phoneFirst`, for receipts, issues and counts: what the work copy knows is answered at once, also with a signal, with a
  * name and a purchase price that can be a day old. Without an answer there is one more end, `not-here`. The till leaves it
- * out, as its price must be that of now.
+ * out, as its price must be that of now. `places`: the decimals of a quantity, where they can be more than three.
  */
-export async function scanForDocument(code: string, shopId: string | undefined, options: { phoneFirst: true }): Promise<ScanAdd<ScannedProduct> | NotHere>;
+export async function scanForDocument(code: string, shopId: string | undefined, options: { phoneFirst: true; places?: number }): Promise<ScanAdd<ScannedProduct> | NotHere>;
 export async function scanForDocument(code: string, shopId?: string): Promise<ScanAdd<ScannedProduct>>;
-export async function scanForDocument(code: string, shopId?: string, { phoneFirst = false }: { phoneFirst?: boolean } = {}): Promise<ScanAdd<ScannedProduct> | NotHere> {
+export async function scanForDocument(code: string, shopId?: string, { phoneFirst = false, places }: { phoneFirst?: boolean; places?: number } = {}): Promise<ScanAdd<ScannedProduct> | NotHere> {
   const here = phoneFirst ? await lookupHere(code) : null;
-  if (here) return scanAdds(here);
+  if (here) return scanAdds(here, undefined, places);
   let result: BarcodeLookupResult;
   try {
     result = await lookupBarcode(code, shopId, { withCopy: phoneFirst });
@@ -115,8 +115,8 @@ export async function scanForDocument(code: string, shopId?: string, { phoneFirs
     if (phoneFirst && isNetworkError(error)) return notHere(cleanBarcode(code) ?? code);
     throw error;
   }
-  if (result.duplicate || !result.found || !result.product.isActive) return scanAdds(result);
-  return scanAdds(result, result.product.isTemplate ?? (await isVariantParent(result.product.id)));
+  if (result.duplicate || !result.found || !result.product.isActive) return scanAdds(result, undefined, places);
+  return scanAdds(result, result.product.isTemplate ?? (await isVariantParent(result.product.id)), places);
 }
 
 export type ProductBarcodeRow = {
@@ -171,10 +171,10 @@ export async function linkBarcode(productId: string, code: string): Promise<Link
   void refreshBarcodes();
   return end;
 }
-/** Makes a barcode of the code of the product, to print on labels. Asking twice gives the same one. */
-export async function barcodeFromCode(productId: string): Promise<void> {
+/** Makes a barcode of the code of the product, to print on labels, or one of its pack: that of its unit `uomId`. Asking twice gives the same one. */
+export async function barcodeFromCode(productId: string, uomId?: string): Promise<void> {
   try {
-    await api.post(`/barcodes/products/${productId}/generate`, {});
+    await api.post(`/barcodes/products/${productId}/generate`, uomId ? { uomId } : {});
   } finally {
     void workCopy.markOld('codes');
   }

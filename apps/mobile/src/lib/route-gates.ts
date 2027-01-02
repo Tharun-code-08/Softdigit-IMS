@@ -48,6 +48,7 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   reports: { module: 'reports' },
   returns: { module: 'returns', phoneSwitch: 'customer-returns' },
   'sales-orders': { module: 'sales' },
+  'serial-numbers': { module: 'serials' },
   'stock-count': { module: 'warehouse' },
   'stock-movements': { module: 'reports' },
   'stock-transfers': { module: 'stock-transfers' },

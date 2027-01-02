@@ -6,14 +6,18 @@ import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
 import { useCanMake } from '@/hooks/use-apps';
+import { useCountNumbers, useKeptCounts } from '@/hooks/use-count-sheet';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useStocktakes } from '@/hooks/use-stock-count';
 import { useWholeList } from '@/hooks/use-whole-list';
-import { instantText } from '@/lib/format';
+import { useNoAnswer } from '@/hooks/use-work-copy';
+import { laidOver } from '@/lib/count-sheet';
+import { formatDate, instantText } from '@/lib/format';
 import { ID } from '@/lib/kit/address';
 import { documentStatus } from '@/lib/kit/document-status';
-import { countProgress, countTitle, isCountable, isWaiting, type Stocktake } from '@/lib/stock-count';
+import { entryOf } from '@/lib/send-counts';
+import { countProgress, countTitle, isCountable, isWaiting, isYours, type Stocktake } from '@/lib/stock-count';
 import { useAuthStore } from '@/store/authStore';
 
 /** Counting (including a recount) happens on the count screen; everything after submit is on the review screen. */
@@ -34,7 +38,14 @@ export default function StockCountListScreen() {
   const { asked, change } = useListAddress({ shop: ID }, ['shop']);
   const shop = shops.find(({ id }) => id === asked.shop) ?? shops.find(({ id }) => id === workingShop) ?? shops[0];
   const query = useStocktakes(shop?.id ?? '');
-  const list = useWholeList(query, query.data ?? [], idOf);
+  // Without an answer the counts that this phone has can still be counted.
+  // With what was counted in them since.
+  useCountNumbers('');
+  const kept = useKeptCounts().flatMap(({ count }) => (count.shopId === shop?.id ? [laidOver(count, entryOf(count.id), user?.id)] : []));
+  const isOfPhone = useNoAnswer(query, shop?.id ?? '') && kept.length > 0;
+  const rows = query.data ?? (isOfPhone ? kept : []);
+  const reading = isOfPhone ? { data: rows, isError: false, isRefetchError: false, error: null, refetch: query.refetch } : query;
+  const list = useWholeList(reading, rows, idOf);
   const isOfSeveral = shops.length > 1;
 
   return (
@@ -44,14 +55,14 @@ export default function StockCountListScreen() {
           list={list}
           about="the stock counts"
           part={shop?.id ?? ''}
-          shown={isOfSeveral && shop ? `Counts of ${shop.shopName}` : undefined}
+          shown={isOfPhone ? 'No signal. These counts are on this phone.' : isOfSeveral && shop ? `Counts of ${shop.shopName}` : undefined}
           empty={{ icon: 'clipboard-outline', title: 'No stock counts yet', message: canCreate ? 'Start one to check what is on the shelf against the system.' : 'Your role can’t start a count.' }}
           add={canCreate ? { label: 'New count', onPress: () => router.push('/stock-count/new' as Href) } : null}
           renderItem={(count) => (
             <OpenCard
               title={`${count.sessionNumber} · ${countTitle(count)}`}
-              about={`${instantText(count.createdAt)} · ${howFar(count)}`}
-              statuses={[documentStatus('stock-count', count.status), ...(isWaiting(count.status) && count.approvalAssigneeId === user?.id ? [{ label: 'Waits for you', tone: 'warning' as const }] : [])]}
+              about={[instantText(count.createdAt), count.scheduledDate ? `for ${formatDate(count.scheduledDate)}` : '', howFar(count)].filter(Boolean).join(' · ')}
+              statuses={[documentStatus('stock-count', count.status), ...(isYours(count, user?.id) ? [{ label: 'Yours', tone: 'primary' as const }] : []), ...(isWaiting(count.status) && count.approvalAssigneeId === user?.id ? [{ label: 'Waits for you', tone: 'warning' as const }] : [])]}
               hint="Opens the count"
               onPress={() => router.push(pageOf(count))}
             />

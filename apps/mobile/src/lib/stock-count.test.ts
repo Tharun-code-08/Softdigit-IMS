@@ -15,15 +15,22 @@ import {
   isCancellable,
   isCountable,
   isSubmittable,
+  isYours,
+  lacksSerials,
   linesMissingReason,
   mayCancel,
   missingReasonText,
+  otherCounters,
   quantityProblem,
   quantityToSave,
   reasonsBody,
   reviewOrder,
+  startsNow,
+  toLookAt,
   toStocktake,
   unsavedLines,
+  varianceTotals,
+  withReasonForRest,
   type StocktakeItem,
 } from './stock-count';
 
@@ -32,9 +39,13 @@ const line = (over: Partial<StocktakeItem> = {}): StocktakeItem => ({
   productId: 'p1',
   productCode: 'A100',
   description: 'Rice 1kg',
+  uom: 'BAG',
   countedQty: 0,
   expectedQty: null,
   counted: false,
+  countedAt: null,
+  countedById: null,
+  notes: null,
   recountRequired: false,
   flag: null,
   isSerialised: false,
@@ -80,6 +91,12 @@ describe('reading a count from the API', () => {
     expect(countProgress(full)).toEqual({ total: 2, counted: 1, uncounted: 1 });
   });
 
+  it('knows who counted a line and when, what they wrote, and only the names of the people', () => {
+    const count = toStocktake({ id: 's1', scheduledDate: '2027-01-05T00:00:00.000Z', people: [{ id: 'ravi', name: 'Ravi', email: 'x' }], items: [raw({ countedAt: '2027-01-02T10:00:00Z', countedById: 'ravi', notes: 'Torn', approvalNote: 'Seen', product: { productCode: 'A', uom: 'KG' } }), raw({ id: 'i2', countedAt: 'x', countedById: 'me' })] });
+    expect(count.items[0]).toMatchObject({ countedAt: '2027-01-02T10:00:00Z', countedById: 'ravi', notes: 'Torn', approvalNote: 'Seen', uom: 'KG' });
+    expect([count.people, count.scheduledDate, otherCounters(count, 'me')]).toEqual([[{ id: 'ravi', name: 'Ravi' }], '2027-01-05T00:00:00.000Z', ['Ravi']]);
+  });
+
   it('survives missing fields and a draft count that lists clashes', () => {
     const count = toStocktake({ id: 's1', clashes: [{ productId: 'p1', productCode: 'A100', description: '', sessionId: 's0', sessionNumber: 'SC-0', counted: false }] });
     expect(count.status).toBe('DRAFT');
@@ -111,6 +128,14 @@ describe('statuses', () => {
     expect(mayCancel({ approvalAssigneeId: null }, { id: 'me', role: 'SALES' })).toBe(false);
   });
 
+  it('is yours to count while it is open and you were asked, and starts at once only for you and not for a later day', () => {
+    const count = { status: 'DRAFT', startedById: 'ravi', approvalAssigneeId: 'asha', assignedCounterIds: ['kumar'], scheduledDate: null as string | null };
+    expect(['kumar', 'ravi', 'asha'].map((me) => isYours(count, me))).toEqual([true, false, false]);
+    expect([isYours({ ...count, assignedCounterIds: [] }, 'ravi'), isYours({ ...count, status: 'POSTED' }, 'kumar')]).toEqual([true, false]);
+    const on = (scheduledDate: string | null, me = 'kumar', status = 'DRAFT') => startsNow({ ...count, scheduledDate, status }, me, '2027-01-02');
+    expect([on(null), on('2027-01-02T00:00:00.000Z'), on('2027-01-03T00:00:00.000Z'), on(null, 'ravi'), on(null, 'kumar', 'COUNTING')]).toEqual([true, true, false, false, false]);
+  });
+
   it('names a count by its name, else its kind', () => {
     expect(countTitle({ name: 'Diwali stock', countType: 'FULL', categoryFilter: null })).toBe('Diwali stock');
     expect(countTitle({ name: '  ', countType: 'SPOT', categoryFilter: null })).toBe('Spot count');
@@ -124,7 +149,8 @@ describe('differences', () => {
     expect(difference(line({ counted: false, countedQty: 0, expectedQty: 7 }))).toBeNull();
   });
 
-  it('is counted minus system, to three decimals', () => {
+  it('is counted minus system, to four decimals as in a guest house', () => {
+    expect(difference(line({ counted: true, countedQty: 1.2346, expectedQty: 1.2345 }))).toBe(0.0001);
     expect(difference(line({ counted: true, countedQty: 7, expectedQty: 10 }))).toBe(-3);
     expect(difference(line({ counted: true, countedQty: 10.3, expectedQty: 10.1 }))).toBe(0.2);
     expect(difference(line({ counted: true, countedQty: 10, expectedQty: 10 }))).toBe(0);
@@ -139,6 +165,21 @@ describe('differences', () => {
       line({ id: 'c', counted: false, expectedQty: 5 }),
     ];
     expect(differingLines(shown).map((i) => i.id)).toEqual(['b']);
+  });
+});
+
+describe('what there is to look at', () => {
+  const rows = [
+    line({ id: 'same', counted: true, countedQty: 5, expectedQty: 5 }), line({ id: 'short', counted: true, countedQty: 3, expectedQty: 5 }), line({ id: 'over', counted: true, countedQty: 6, expectedQty: 5 }), line({ id: 'nobody', expectedQty: 5 }),
+  ];
+  it('is what differs and what nobody has counted', () => {
+    expect(varianceTotals(rows)).toEqual({ matched: 1, short: 1, over: 1, uncounted: 1 });
+    expect(toLookAt(rows).map(({ id }) => id)).toEqual(['short', 'over', 'nobody']);
+  });
+
+  it('is a missing piece without its serial number, and not one that is too many', () => {
+    const phone = { isSerialised: true, counted: true, expectedQty: 5 };
+    expect([line({ ...phone, countedQty: 3, serialNumbers: ['A'] }), line({ ...phone, countedQty: 3, serialNumbers: ['A', 'B'] }), line({ ...phone, countedQty: 6 }), line({ ...phone, countedQty: 3, expectedQty: null })].map(lacksSerials)).toEqual([true, false, false, false]);
   });
 });
 
@@ -208,9 +249,17 @@ describe('saving a typed quantity', () => {
     expect([countedSoFar(fresh, undefined), countedSoFar(counted, undefined), countedSoFar(counted, '10'), countedSoFar(counted, 'abc')]).toEqual([0, 7, 10, 7]);
   });
 
+  it('takes no number that the server would refuse with all the others, such as a barcode', () => {
+    expect([quantityToSave('8901234567890', line()), quantityProblem('8901234567890', line())]).toEqual([null, expect.stringMatching(/barcode/)]);
+    expect([quantityToSave('999999999', line()), quantityProblem('999999999', line())]).toEqual([999_999_999, null]);
+  });
+
   it('asks before the lines that nobody counted go in as 0', () => {
     expect(askRestToZero(1).message).toMatch(/^1 item has not been counted\. If you carry on, it is recorded as 0/);
     expect(askRestToZero(3)).toMatchObject({ title: 'Set the rest to 0?', tone: 'danger' });
+    expect(askRestToZero(3).message).not.toMatch(/phone/);
+    expect(askRestToZero(3, ['Ravi']).message).toMatch(/Ravi has counted here too\. Ask them first whether their phone has sent everything\.$/);
+    expect(askRestToZero(3, ['Ravi', 'Asha']).message).toMatch(/Ravi and Asha have counted here too/);
   });
 
   it('searches the lines of a count by code or description', () => {
@@ -241,6 +290,12 @@ describe('approving with a reason for every difference', () => {
       { itemId: 'short', reason: 'DAMAGE' },
       { itemId: 'over', reason: 'OTHER' },
     ]);
+  });
+
+  it('gives the same reason to all that have none yet, and sends what was written beside it', () => {
+    const all = withReasonForRest(items, { short: 'DAMAGE' }, 'OTHER');
+    expect(all).toEqual({ short: 'DAMAGE', over: 'OTHER' });
+    expect(reasonsBody(items, all, { short: ' Wet ', over: ' ' })).toEqual([{ itemId: 'short', reason: 'DAMAGE', note: 'Wet' }, { itemId: 'over', reason: 'OTHER' }]);
   });
 
   it('shows the biggest trouble first when reviewing', () => {

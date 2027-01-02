@@ -2,7 +2,7 @@ import { needs, needsBills, type RecordAction } from '@/lib/kit/actions';
 import { inState, isGone } from '@/lib/kit/step-rules';
 
 export type GoodsReceiptFacts = { id: string; grNumber: string; status: string; supplierBills?: readonly unknown[] };
-export type GoodsReceiptAction = 'post' | 'change' | 'make-bill' | 'return-to-supplier' | 'delete';
+export type GoodsReceiptAction = 'post' | 'change' | 'make-bill' | 'return-to-supplier' | 'print-labels' | 'delete';
 
 /** The server changes and deletes only a draft that nothing hangs on. */
 const isOpen = ({ status, supplierBills = [] }: GoodsReceiptFacts): boolean => status === 'DRAFT' && supplierBills.length === 0;
@@ -25,6 +25,7 @@ export const GOODS_RECEIPT_ACTIONS: readonly RecordAction<GoodsReceiptFacts, Goo
   { id: 'change', label: 'Change', icon: 'create-outline', isAside: true, when: isOpen, may: needs('goods_receipt:create') },
   { id: 'make-bill', label: 'Make supplier bill', icon: 'document-text-outline', when: ({ status, supplierBills = [] }, { sees }) => status === 'POSTED' && supplierBills.length === 0 && sees('supplier-bills'), may: needsBills },
   { id: 'return-to-supplier', label: 'Return to supplier', icon: 'arrow-undo-outline', isAside: true, when: ({ status }, { sees }) => status === 'POSTED' && sees('supplier-returns'), may: needs('shop:write') },
+  { id: 'print-labels', label: 'Print labels', icon: 'pricetags-outline', isAside: true, onEndedPlan: 'stays', when: ({ status }, { sees }) => status === 'POSTED' && sees('barcode-print'), may: needs('product:read') },
   {
     id: 'delete',
     label: 'Delete draft',

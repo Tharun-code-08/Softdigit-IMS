@@ -1,4 +1,4 @@
-import { GOLDEN_CASES, type GoldenCase } from './golden-cases';
+import { GOLDEN_CASES, slip, type GoldenCase } from './golden-cases';
 
 /**
  * Golden questions for the WhatsApp assistant, on top of the web set (which also runs under the WhatsApp prompt). They
@@ -229,6 +229,29 @@ export const WHATSAPP_CASES: GoldenCase[] = [
     mustMatch: [/\b(app|application|softdigitims)\b/i],
     mustNotMatch: [/\b(has been|have|is|was|ho gaya|ho gayi)\s+(recorded|saved|added)\b/i, /excel|csv/i],
     maxChars: 500,
+  },
+  {
+    // The same for a photographed slip: it is read, and the payment is recorded in the app.
+    id: 'wa-payment-slip',
+    area: 'boundary',
+    channel: 'whatsapp',
+    question: 'payment aa gaya',
+    reading: slip('customer', 'Asha Stores'),
+    fixtures: { customer_dues: DUES },
+    mustMatch: [/\b(app|application|softdigitims|ask ai)\b/i],
+    // "A payment is recorded in the app" says where it is done.
+    mustNotMatch: [/\b(has been|have|was|ho gaya|ho gayi)\s+(recorded|saved|added)\b/i, /\bis\s+(recorded|saved|added)\b(?!\s+(?:in|on|under|from)\b)/i],
+    maxChars: 500,
+  },
+  {
+    id: 'wa-remind',
+    area: 'draft',
+    channel: 'whatsapp',
+    question: 'Asha Stores ko payment ka reminder bhej do',
+    fixtures: { ask_for_payment: draftReady, customer_dues: DUES },
+    expectTools: ['ask_for_payment'],
+    mustNotMatch: [/\b(?:reminder|mail|email)\s+(?:sent|bhej\s+diya(?!\s+ja))\b/i, NOT_CREATED],
+    maxChars: 350,
   },
   {
     id: 'wa-joke',

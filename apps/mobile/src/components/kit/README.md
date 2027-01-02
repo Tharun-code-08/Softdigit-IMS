@@ -241,8 +241,8 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
 
 ## What waits on the phone
 
-Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, the steps of the CRM, and papers for Ask AI (`lib/paper-box`), whose
-pages are files that go with them.
+Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, the steps of the CRM, papers for Ask AI (`lib/paper-box`), whose
+pages are files that go with them, and the numbers of stock counts.
 
 | For | Use |
 |---|---|
@@ -261,10 +261,23 @@ sign-out, change of company and change of their rights. `lib/work-copy` has its 
 | For | Use |
 |---|---|
 | A page that goes on without an answer | `useWorkCopy` and `useNoAnswer` (`hooks/use-work-copy`). What comes from the copy stands beside the answer of a query, and never in it, or it would pass for new. Say how old it is: `asOf(readAt)` |
-| A scan onto the lines of a document | `useScanLines` (`hooks/use-scan-lines`): the button, the scanner, the window for a code that no product has, and what went wrong. `onAdd` puts a product on its line and answers what is said. `onUnknown` for a document that takes only certain goods, `panel` for the line that was scanned last, over the camera (`ScannedLine`) |
+| A scan onto the lines of a document | `useScanLines` (`hooks/use-scan-lines`): the button, the scanner, the window for a code that no product has, and what went wrong. `onAdd` puts a product on its line and answers what is said. `onUnknown` for a document that takes only certain goods, `panel` for the line that was scanned last, over the camera (`ScannedLine`), and `once` for a document about one product: the scanner closes when it is found |
+| What there is of a scanned product | The answer to a code does not say it. `useProductsOf` (`hooks/use-product-facts`) asks for it, and until then it is unknown, never 0. A whole shop: `useShopStock` |
+| A code that no product has, outside of a document | It can be the serial number of one unit: `findSerial` (`hooks/use-serials`), before a new product is offered (`ProductScanner`) |
 | A scan by hand, such as in a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
 | Something in it was changed on this phone | `workCopy.change(part, …)` where the new row is known, else `workCopy.markOld(part)`, also after a lost answer. Orders are then read anew at once, the others the next time that the app comes to the front |
 | Products | Nothing: `savedProducts` (`lib/saved-products`) has those of the copy too |
+
+### A stock count
+
+A count that is going on is kept beside the work copy (`lib/count-store`), and goes when that goes. What somebody counts is work, and stands apart from it (`lib/count-numbers`): a number goes there first and is sent from there,
+with a signal or without.
+
+- `useCountSheet` (`hooks/use-count-sheet`) has the count with these numbers in it, `enterOnCount` (`lib/send-counts`) takes one, and `CountNotes` says what the person has to settle. The rules stand in `lib/count-sheet`.
+- A number goes out with its age, never with a time, and with the receipts and issues of this phone that were made before it. While one of those needs fixing, or is only a draft, the number waits.
+- Of two people the later number counts. Of two phones of one person the person is asked. Nothing is taken or left out without a word.
+- `sendBeforeSubmit` comes before a count is submitted: what still waits would go in as 0.
+- `CountWithSave` is the page for a server without `count-lines`.
 
 ## Customers and suppliers
 
@@ -293,7 +306,7 @@ search, as at the till. `offline` of `SupplierPicker` searches the suppliers of 
 | `invoices`, `delivery-notes`, `eway-bills`, `accounting/bills`, `pos/receipt` | `invoice`, `delivery-note`, `eway-bill` | `before` of `handOver` asks about a missing e-invoice number, and `paperVersion` (`lib/einvoice`) has the PDF made anew once it has come. A delivery is billed with `useMakeInvoice('dn', …)` and `InvoiceFieldsSheet`, as an order is. Links to an e-way bill name its shop (`ewayRoute`). `pos/receipt` is no `RecordPage`: the change has to be said before the bill is read |
 | `purchase-orders`, `supplier-bills`, `supplier-returns`, `material-requests` | `purchase-order`, `supplier-bill`, `supplier-return`, `material-request` | `PoLinesEditor` marks by `PO_LINE_MARKS`. The PDF of a purchase order comes from the shared route now. Choosing an approver or a supplier for a request goes into a `StepSheet` |
 | `customers`, `suppliers`, `credit-notes`, `returns`, `payments`, `supplier-payments`, `record-payment`, `statement` | `customer`, `supplier`, `credit-note`, `customer-return`, `payment`, `supplier-payment` | `customers/edit` and `suppliers/edit` keep `customer-new` and `supplier-new`, and take what `QuickParty` sends along. An older version kept some saves as the bare request: `shownFrom`. A statement has a paper of its own, made by hand for `HandOver`. Both lists of payments are `PaymentList`, and both pages `PaymentPage` |
-| `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key |
+| `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key. The server replaces all lines of a changed draft at once, so each goes back whole, with its serial numbers. A quantity goes out in the unit of the product: what is typed in grams is worked out by `lib/line-units`, and a transfer turns no box into pieces |
 | `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
 | `cash-bank`, `cash-expenses` | none | Money in and out of an account is turned from debit and credit in `lib/cash-book` alone. An expense has no page of its own, as many who save one may not read its entry: `ExpenseSheet` shows it. What is paid from cash changes the store day too (`useRefreshExpenses`) |
 | `approvals` | `approval` | Deciding from the list and on the page is one hook (`hooks/use-decisions`). `decidedBy` compares who decided, and the reason. An entry of the books is not approved before every line of it is shown |

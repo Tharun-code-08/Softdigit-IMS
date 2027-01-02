@@ -36,7 +36,8 @@ Purposes: App = App functionality, Account = Account management, Comms = Develop
 | Financial info: Purchase history | Yes | Required | App | The business's purchase orders, bills and payments. Declared to be safe. `app/(app)/invoices/new.tsx`, `app/(app)/record-payment.tsx` |
 | Financial info: Other financial info | Yes | Required | App | Payment references, prices, balances and accounts. `app/(app)/record-payment.tsx`, `app/(app)/statement.tsx` |
 | Messages: Other in-app messages | Yes | Optional | App | Ask AI chats, support chat, comments on approvals. `src/hooks/use-assistant.ts`, `app/(app)/support.tsx`, `app/(app)/approvals/[id].tsx` |
-| Photos and videos: Photos | Yes | Optional | App | Papers photographed for Ask AI (files kept 30 days) and pictures of returned goods. `src/components/assistant/PhotoSheet.tsx`, `src/hooks/use-supplier-returns.ts`, `apps/api/src/modules/agent-platform/reading/reading-store.service.ts` |
+| Photos and videos: Photos | Yes | Optional | App | Papers for Ask AI, photographed or shared from another app (files kept 30 days), and pictures of products, damaged and returned goods, and on comments. `src/components/assistant/PhotoSheet.tsx`, `app/(app)/share-in.tsx`, `src/hooks/use-record-comments.ts`, `src/hooks/use-supplier-returns.ts`, `apps/api/src/modules/agent-platform/reading/reading-store.service.ts` |
+| Files and docs: Files and docs | Yes | Optional | App | PDFs that a person adds to a comment or to a supplier's bill, and in HR. `src/lib/files/pick-file.ts`, `src/hooks/use-record-comments.ts` |
 | App activity: App interactions | Yes | Required | App, Security, Analytics | The server logs each request with the account ID, and keeps an activity log. `apps/api/src/main.ts` |
 | App activity: In-app search history | Yes | Optional | App | Search words are part of the address the server logs. `apps/api/src/main.ts`, `apps/api/src/common/utils/redact-url.ts` |
 | App activity: Other user-generated content | Yes | Required | App | Products, notes, payment request messages and other records people type |
@@ -44,7 +45,7 @@ Purposes: App = App functionality, Account = Account management, Comms = Develop
 | App info and performance: Diagnostics | Yes | Required | App, Analytics | Phone name, Android version, app version (our server, `src/lib/device-info.ts`, `src/lib/auth/client-headers.ts`). Phone maker and model, speed and error measures (Google ML Kit) |
 | Device or other IDs | Yes | Required | App, Account, Security, Analytics | Our own random ID and the push token (`src/lib/device-id.ts`, `src/lib/device-registration.ts`); per-install IDs of Expo Update, Google Firebase, Google ML Kit, and Sentry if on. Not the advertising ID |
 
-**Answer No** for: approximate location; race, politics or sexual orientation; user payment info (the app takes no card or bank details of the person and sends nothing to a payment provider); credit score; health; fitness; emails; SMS or MMS; videos; voice, music and other audio; files and documents; calendar; contacts; installed apps; other actions; web browsing history; other app performance data.
+**Answer No** for: approximate location; race, politics or sexual orientation; user payment info (the app takes no card or bank details of the person and sends nothing to a payment provider); credit score; health; fitness; emails; SMS or MMS; videos; voice, music and other audio; calendar; contacts; installed apps; other actions; web browsing history; other app performance data.
 
 Why:
 
@@ -52,7 +53,7 @@ Why:
 - The app sells nothing. Plans are not bought in the app (`src/lib/plan-wording.ts`).
 - Fingerprint and face stay on the phone.
 - There is no advertising SDK, and the app adds no analytics SDK of its own. Some libraries still send usage and diagnostic data (below).
-- The app has no file picker. PDFs are only downloaded and shared.
+- The app sees only the files that a person picks, and the pictures that they share with it from another app. What is shared before a sign-in is not copied, and nothing is sent before a tap.
 
 ### What libraries send
 

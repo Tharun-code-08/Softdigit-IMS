@@ -32,6 +32,23 @@ const CONFIRMED_IT = new RegExp(
   'i',
 );
 
+/**
+ * "I have reminded Kumar", "I've sent the payment request to them", "I asked Kumar to pay", said of itself: a tool only drafts that, and the
+ * email goes when a person approves. "Kumar was asked last on 12 December" is a fact about the invoice, and "you asked them" is about the person.
+ */
+const HAVE_I = String.raw`\bi(?:['’]ve|\s+have)?\s+(?:(?:just|now|already|also|successfully)\s+)*`;
+const ASKED_FOR_PAYMENT: RegExp[] = [
+  new RegExp(String.raw`${HAVE_I}(?:reminded|nudged|notified)\s+(?!(?:you|myself|that|of|about)\b)[\p{L}\p{N}*"“](?![^\n]*\bdraft)`, 'iu'),
+  new RegExp(String.raw`${HAVE_I}asked\s+(?!you\b)[^.\n]{1,60}?\s(?:to\s+(?:pay|settle|clear)|for\s+(?:the\s+|a\s+)?payment)\b(?![^\n]*\bdraft)`, 'iu'),
+  new RegExp(String.raw`${HAVE_I}(?:sent|emailed|mailed)\s+(?!you\b)[^.\n]{0,60}?(?:reminder|payment\s+request|request\s+for\s+payment|\be?-?mail|\bto\s+pay)\b(?![^\n]*\bdraft)`, 'iu'),
+  new RegExp(String.raw`${HAVE_I}(?:emailed|mailed|messaged)\s+(?!(?:you|myself|that|the|a|an)\b)[\p{L}\p{N}*"“](?![^\n]*\bdraft)`, 'iu'),
+  new RegExp(String.raw`✅[^\n]*\b(?:reminder|payment\s+request|e?-?mail)\b[^\n]*\bsent\b(?!\s+(?:on|last)\b)`, 'iu'),
+  // "maine Kumar ko yaad dila diya", "मैंने रिमाइंडर भेज दिया", "நான் நினைவூட்டிவிட்டேன்". Not "bhej diya tha" (then) or "bhej diya jayega" (after the yes).
+  /\bmai(?:ne|n\s+ne)\b(?!\s+aap\s*ko\b)[^.\n]{0,60}\b(?:yaad\s+dila|(?:reminder|mail|email)\s+bhej)\s*(?:diya|di)\b(?!\s+(?:th[aie]\b|ja))/i,
+  /मैंने(?!\s+आपको)[^।\n]{0,60}(?:याद\s+दिला|(?:रिमाइंडर|मेल|ईमेल)\s+भेज)\s*(?:दिया|दी)(?!\s+(?:था|थी|जा))/,
+  /(?:நினைவூட்டி|நினைவுபடுத்தி|(?:நினைவூட்டல்|நினைவூட்டலை|மெயில்|மெயிலை|மின்னஞ்சல்|மின்னஞ்சலை|ரிமைண்டர்|ரிமைண்டரை)\s+அனுப்பி)\s*(?:விட்டேன்|யுள்ளேன்)/,
+];
+
 /** The made-up reason for a record that cannot be found. */
 const EXCUSE = /\b(?:index(?:ing)?|sync(?:ing|hroni[sz]ation)?|cache|caching|propagation)\s+delay\b/i;
 
@@ -75,7 +92,7 @@ const ASKS_APPROVAL_INDIC = /(?:अप्रूव|मंज़ूर|मंज�
 const sentences = (text: string): string[] => text.split(/\n+|(?<=[.!?])\s+/).filter(Boolean);
 
 export function claimsDone(text: string): boolean {
-  return EXCUSE.test(text) || sentences(text).some((s) => !NOT_A_CLAIM.test(s) && [...DONE, CONFIRMED_IT].some((pattern) => pattern.test(s)));
+  return EXCUSE.test(text) || sentences(text).some((s) => !NOT_A_CLAIM.test(s) && [...DONE, CONFIRMED_IT, ...ASKED_FOR_PAYMENT].some((pattern) => pattern.test(s)));
 }
 
 /** Words that say a draft was made or changed ("updated draft #7 is ready to review", "approve or cancel", "Status: DRAFT"). */
@@ -89,6 +106,7 @@ const DRAFT_MADE: RegExp[] = [
   // "Draft updated from 50 to 80", "draft changed", "draft badal diya": the draft word first.
   /\bdraft\b[^.\n]{0,15}\b(?:updated|changed|revised|corrected|created|made|saved|badal\s+diya|update\s+ho\s+gaya)\b/i,
   CONFIRMED_IT,
+  ...ASKED_FOR_PAYMENT,
 ];
 
 /** "draft tayyar hai", "ड्राफ्ट तैयार है", "order ban gaya", "வரைவு தயார்": a draft said to be made, in Hindi, Hinglish or Tamil. */

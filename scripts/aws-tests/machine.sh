@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs every check of .github/workflows on one big machine, side by side, and stores the result.
 # Started as root by run.mjs. Needs: RUN (its folder in the bucket), BUCKET, GROUPS_E2E.
-# REAL_AI (all or few) sends the WhatsApp messages of the tests to the real chat model, through this machine's own role.
+# REAL_AI (all or few) sends the WhatsApp messages of the tests to the real chat model, through this machine's own role;
+# REAL_AI=examples asks that model the golden questions of the chat instead.
 # ONLY (job names with commas) and SPECS (part of a spec file's path) make it a quick look at some of the checks.
 # BUILD_FOR (a web address) makes it no test at all: it only builds the code for the practice server at that address.
 # VOICE_TRIAL (the most dollars it may spend) makes it no test either: it only sends the recorded sentences through Amazon Transcribe.
@@ -188,6 +189,14 @@ if [ -n "${REAL_AI:-}" ]; then
     record real-ai false "$((SECONDS - asked))"
     exit 1
   fi
+  cat >/jobs/examples.env <<ENV
+NODE_ENV=test
+AI_PROVIDER=openai
+AI_API_KEY='$pass'
+AI_BASE_URL=https://bedrock-runtime.$BEDROCK_REGION.amazonaws.com/openai/v1
+AI_MODEL=$AI_MODEL
+AI_MODEL_PRICES='{"$AI_MODEL":{"input":620000,"output":1850000}}'
+ENV
   for g in $(seq 1 "$GROUPS_E2E"); do
     cat >>"/jobs/e2e-$g.env" <<ENV
 AI_PROVIDER=openai
@@ -220,6 +229,14 @@ TENANT_CONTEXT_MODE=strict
 ENV
 
 pids=()
+if [ "${REAL_AI:-}" = examples ]; then
+  n=0
+  for which in '--channel web' '--channel whatsapp' '--channel web --set language' '--channel whatsapp --set language'; do
+    n=$((n + 1))
+    job "examples-$n" "$CODE" /jobs/examples.env "npm run ai:eval:chat --workspace=api -- $which --show --most ${REAL_AI_LIMIT:-1} --report $OUT/e2e/real-ai-examples-$n.jsonl" &
+    pids+=($!)
+  done
+fi
 for g in $(seq 1 "$GROUPS_E2E"); do
   job "e2e-$g" "$CODE" "/jobs/e2e-$g.env" "npm run test:e2e --workspace=api -- --forceExit ${SPECS:+--testPathPatterns ${SPECS//,/ } --passWithNoTests} --shard=$g/$GROUPS_E2E --json --outputFile=$OUT/e2e/api-e2e-$g.json" &
   pids+=($!)

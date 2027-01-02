@@ -191,7 +191,13 @@ export function ownFieldsOf(values: unknown, fields: readonly CustomFieldSnapsho
 /** A line of a bill: its own, or that of the order it stands for. */
 type BillLine = { productId: string | null; description: string; quantity: Amount; uom: string; unitPrice: Amount; gstRate: Amount; lineValue: Amount } & Parameters<typeof entered>[0];
 
-export function invoiceView(invoice: InvoiceRecord, context: RecordContext, more: { products: ReadonlyMap<string, Product>; seesPayments: boolean }): RecordView {
+/** The last email that asked for a payment. */
+export type LastAsked = { sentAt: Date; amount: Amount; invoice: { invoiceNumber: string } };
+/** Nothing is said where it was not looked for, as the person may not see it. */
+const askedLast = (last: LastAsked | null | undefined, { timeZone }: RecordContext) =>
+  last === undefined ? {} : { lastAskedToPay: last ? `${day(businessDate(last.sentAt, timeZone))} by email, for ${money(last.amount)} on ${last.invoice.invoiceNumber}` : 'no payment request was sent (automatic reminders are not counted here)' };
+
+export function invoiceView(invoice: InvoiceRecord, context: RecordContext, more: { products: ReadonlyMap<string, Product>; seesPayments: boolean; lastAsked?: LastAsked | null }): RecordView {
   const { today, currency, links } = context;
   const open = isOwed(invoice.status) ? atLeastNothing(D(invoice.totalValue).sub(invoice.paidValue).sub(invoice.creditedValue)) : ZERO;
   // A receipt that was taken back counts for nothing.
@@ -216,6 +222,7 @@ export function invoiceView(invoice: InvoiceRecord, context: RecordContext, more
     credited: unlessNone(invoice.creditedValue),
     stillOwed: money(open),
     ...(last ? { lastPayment: more.seesPayments ? [day(last.receiptDate), money(last.amount), text(last.method, 40)].filter(Boolean).join(', ') : NOT_SHOWN } : {}),
+    ...askedLast(more.lastAsked, context),
     salesOrder: links.document('sales-order', invoice.salesOrder && { id: invoice.salesOrder.id, number: invoice.salesOrder.soNumber }),
     furtherCharges: invoice.debitNotes.length ? links.documents('invoice', invoice.debitNotes.map((note) => ({ id: note.id, number: note.invoiceNumber, about: [stateOf('invoice', note.status)] }))) : undefined,
     chargedOn: links.document('invoice', invoice.againstInvoice && { id: invoice.againstInvoice.id, number: invoice.againstInvoice.invoiceNumber }),
@@ -569,7 +576,7 @@ const contactOf = (party: CustomerRecord | SupplierRecord) => ({
   paymentTerms: text(party.paymentTerms, 80),
 });
 
-export function customerView(customer: CustomerRecord, context: RecordContext, open: readonly OpenDocument[] | null): RecordView {
+export function customerView(customer: CustomerRecord, context: RecordContext, open: readonly OpenDocument[] | null, lastAsked?: LastAsked | null): RecordView {
   const owes = openWith(open, 'invoice', context);
   return {
     kind: 'customer',
@@ -580,6 +587,7 @@ export function customerView(customer: CustomerRecord, context: RecordContext, o
     ...contactOf(customer),
     ...common(context),
     owesUs: owes,
+    ...askedLast(lastAsked, context),
     ...(customer.creditLimit === null ? {} : { creditLimit: money(customer.creditLimit), ...(typeof owes === 'string' ? {} : { creditLeft: money(D(customer.creditLimit).sub(owes.total)) }) }),
   };
 }

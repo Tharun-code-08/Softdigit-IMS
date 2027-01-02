@@ -21,6 +21,15 @@ export function openAskAi({ about = null, from = null }: { about?: AskedAbout | 
   showChat();
 }
 
+/** From a page that is done with to a chat, null for a new one. That page goes: going back does not lead to it. */
+export function goOnInChat(chatId: string | null): void {
+  const { askFrom, openChat, chatPage } = useAssistantStore.getState();
+  askFrom(null, null);
+  openChat(chatId);
+  if (chatPage === 'below') router.dismissTo(CHAT);
+  else router.replace(CHAT);
+}
+
 /** The saved chat that the person has in front of them now, and in which company. */
 export function chatInFront(): { chatId: string; companyId: string | null } | null {
   const { chatPage, activeId } = useAssistantStore.getState();

@@ -76,6 +76,14 @@ describe('open_record: who may open what', () => {
     expect(reading.readerOf('supplier')?.routePermissions).toEqual({ all: [], any: ['supplier:read'] });
     expect(reading.seesPayments).toBe(true);
 
+    expect(reading.seesRequests).toBe(false);
+    const books = setup();
+    await books.open({ kind: 'invoice', id: ID }, person({ permissions: [...EVERY_RIGHT, 'accounting:read'] }));
+    expect(books.readingOf().seesRequests).toBe(true);
+    const noBooks = setup({ off: ['accounting'] });
+    await noBooks.open({ kind: 'invoice', id: ID }, person({ permissions: [...EVERY_RIGHT, 'accounting:read'] }));
+    expect(noBooks.readingOf().seesRequests).toBe(false);
+
     const owner = setup({ off: ['supplier-bills', 'payments'] });
     await owner.open({ kind: 'supplier', id: ID });
     expect(owner.readingOf().readerOf('supplier-bill')).toBeNull();

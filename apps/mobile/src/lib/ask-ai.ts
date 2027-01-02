@@ -34,6 +34,8 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   'low-stock': 'round',
   notifications: 'round',
   reports: 'round',
+  // One number is no record that a question can be about.
+  'serial-numbers': { '': 'round', '[id]': 'none' },
   statement: 'round',
   'stock-movements': 'round',
   warehouses: 'round',
@@ -74,6 +76,7 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   'record-payment': 'none',
   search: 'none',
   settings: 'none',
+  'share-in': 'none',
   'store-closing': 'none',
   support: 'none',
   'sync-status': 'none',
