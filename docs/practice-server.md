@@ -11,7 +11,7 @@ into a real shop. It is separate from production: its own machine, database, key
 | Web address | An AWS CloudFront address with HTTPS; no DNS record is needed |
 | Database, queue | PostgreSQL 15 and Redis 7 on the same machine |
 | Mode | `NODE_ENV=staging`: emails are captured, not sent; sign-in codes are one private test code |
-| Outgoing calls | The API can reach nothing outside the machine (no SMS, mail, WhatsApp, payments or AI) |
+| Outgoing calls | The API can reach nothing outside the machine (no SMS, mail, WhatsApp or payments). Ask AI goes through `ai-door.mjs`, see below |
 | Access | No SSH. Commands go through AWS Systems Manager. Only our web address is served |
 | Cost | About $24 a month while it runs (machine about $18, disk about $3, fixed address about $4), before tax. Each deploy adds about 5 cents for the machine that builds |
 
@@ -19,6 +19,18 @@ Stopping it (`stop`) leaves about $6 a month for the disk and the address. A $30
 tagged `Project=softdigit-practice`, sends alerts at $27 and $30 to the same people as the test budget. Taxes such
 as GST are billed on top and are not in the tagged costs. The `Project` cost allocation tag must stay active in the
 billing settings, or the budget sees nothing.
+
+## Ask AI
+
+Questions go to DeepSeek V3.2 and photos to Kimi K3.1, both in Amazon Bedrock in our own account, in Mumbai. The API hands them to a
+small helper on the same machine, `scripts/practice-server/ai-door.mjs`, which lets these two models through and nothing else. It makes a
+short pass from the machine's role for each question, so there is no key to keep.
+
+All of it together may cost $10 in a month of India. Every deploy sets that limit (`AI_MONTH_CENTS` in `deploy.sh`) before the API starts.
+Past it the app refuses each question until the next month; a question that is being answered may run a little over. Tax comes on top, and
+these costs are not in the $30 budget above, as Bedrock's calls carry no tag. Speech is off.
+
+Photograph only made-up papers here. After a change of the two models, run `setup` once, as the rights of the machine name them.
 
 ## Using it
 

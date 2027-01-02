@@ -29,7 +29,7 @@ jobs:
         run: |
           find scripts -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning
       - name: Monthly limit of the test machines
-        run: node --test scripts/aws-tests/cost.test.mjs
+        run: node --test scripts/aws-tests/cost.test.mjs scripts/practice-server/ai-door.test.mjs
 
   verify:
     runs-on: ubuntu-latest
