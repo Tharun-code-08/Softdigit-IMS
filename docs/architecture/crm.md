@@ -58,7 +58,7 @@ until a manager gives it one. Chats, their messages and files are not in the wor
 
 `crm/forms`, three switches per company (`forms`, `hooks`, `googleLeads`), all off by default. A form belongs to
 a shop and a source. Its words are kept in versions that are never rewritten, so a tick can be shown with the text
-the person saw. The API serves the form page itself (`/api/v1/public/crm/forms/<key>`): no script of ours, it may
+the person saw. The API serves the form page itself (`/api/v1/public/crm/forms/<key>`): no script of ours but the sign on the button while it is sent, it may
 be framed by any site, and no other origin may call it. A form opens only with both Turnstile keys; files only with
 the virus scanner (`CLAMAV_HOST`). Links start with `PUBLIC_API_URL`, or the address the web app asks.
 

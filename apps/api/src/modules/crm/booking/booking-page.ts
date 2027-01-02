@@ -33,7 +33,7 @@ export type BookingView = {
 
 /**
  * A page where a customer picks a free time. It shows free times and nothing else: not why another one is gone, not with
- * whom, and nothing of the shop but its name. No script of ours, as on the page of a lead form: the days are plain links.
+ * whom, and nothing of the shop but its name. It works without our script, as the page of a lead form: the days are plain links.
  */
 export function sendBookingPage(res: Response, view: BookingView) {
   const value = (name: string) => escapeHtml(view.values?.[name] ?? '');
