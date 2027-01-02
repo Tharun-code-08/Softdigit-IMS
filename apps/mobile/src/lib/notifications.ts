@@ -5,7 +5,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { registerDevice } from '@/lib/device-info';
 import { reportError } from '@/lib/error-reporting';
 import { worksOnlyForHr } from '@/lib/hr/who';
-import { pushReason, shouldExplainPush } from '@/lib/notification-rules';
+import { isQuiet, pushReason, shouldExplainPush } from '@/lib/notification-rules';
+import { chatInFront } from '@/lib/open-ask-ai';
 import { useAuthStore } from '@/store/authStore';
 
 /** The Android channel pushes arrive on (app.config.ts names the same one). */
@@ -21,14 +22,12 @@ const ASK = {
 };
 
 export async function setupNotifications(): Promise<void> {
-  // Handle notifications when app is in foreground
+  // What comes while the app is in front. Nobody is called to the chat that they are looking at.
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: true,
-    }),
+    handleNotification: async ({ request }) => {
+      const isHeard = !isQuiet(request.content.data as Record<string, unknown>, chatInFront());
+      return { shouldShowBanner: isHeard, shouldShowList: isHeard, shouldPlaySound: isHeard, shouldSetBadge: isHeard };
+    },
   });
   // Android shows its permission question, and the notifications, only once a channel exists.
   if (Platform.OS === 'android') {

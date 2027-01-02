@@ -5,10 +5,7 @@ import { InvoiceList } from '@/components/InvoiceList';
 import { ChoiceChips } from '@/components/ShopChips';
 import { SupplierBillList } from '@/components/SupplierBillList';
 import { EmptyState, IconButton, Screen } from '@/components/ui';
-import { useSectionLinks } from '@/hooks/use-apps';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import { canMakeBills } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
+import { useCanMake, useSectionLinks } from '@/hooks/use-apps';
 import { spacing } from '@/theme';
 
 const SIDES = [{ value: 'customer', label: 'Customer bills' }, { value: 'supplier', label: 'Supplier bills' }] as const;
@@ -24,13 +21,13 @@ export default function BillsTab() {
   const params = useLocalSearchParams<{ side?: string }>();
   const customerOn = useSectionLinks('accounting', 'receivables').some((l) => l.id === 'invoices');
   const supplierOn = useSectionLinks('accounting', 'payables').some((l) => l.id === 'supplier-bills');
-  const user = useAuthStore((s) => s.user);
-  const readOnly = useReadOnlyPlan();
+  const canBillCustomer = useCanMake('invoices');
+  const canBillSupplier = useCanMake('supplier-bills');
   // The side asked for when it is available, else the one that is.
   const wantsSupplier = params.side === 'supplier';
   const side: Side = (wantsSupplier && supplierOn) || !customerOn ? 'supplier' : 'customer';
   const allowed = side === 'customer' ? customerOn : supplierOn;
-  const canCreate = !readOnly && allowed && canMakeBills(user);
+  const canCreate = allowed && (side === 'customer' ? canBillCustomer : canBillSupplier);
 
   return (
     <Screen style={styles.screen}>
@@ -41,7 +38,7 @@ export default function BillsTab() {
           canCreate ? (
             <IconButton
               icon="add"
-              accessibilityLabel={side === 'customer' ? 'New invoice' : 'New supplier bill'}
+              accessibilityLabel={side === 'customer' ? 'New bill' : 'New supplier bill'}
               onPress={() => router.push((side === 'customer' ? '/invoices/new' : '/supplier-bills/new') as Href)}
             />
           ) : null

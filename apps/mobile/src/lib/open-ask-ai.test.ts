@@ -4,8 +4,9 @@ const h = vi.hoisted(() => ({ push: vi.fn(), navigate: vi.fn(), dismissTo: vi.fn
 vi.mock('expo-router', () => ({ router: h }));
 
 import { useAssistantStore } from '@/store/assistantStore';
+import { useLockStore } from '@/store/lockStore';
 import type { AskedAbout } from './ask-ai';
-import { openAskAi, openNoticed } from './open-ask-ai';
+import { chatInFront, openAskAi, openNoticed } from './open-ask-ai';
 
 const INVOICE: AskedAbout = { kind: 'invoice', id: 'i1', title: 'INV-0042', what: 'this invoice' };
 const went = () => [h.push, h.navigate, h.dismissTo].map(({ mock }) => mock.calls.flat());
@@ -48,10 +49,35 @@ describe('opening what a notification leads to', () => {
     expect(went()).toEqual([[], ['/assistant'], []]);
   });
 
+  it('goes to the chat as it is for papers that wait, and to no second page of it', () => {
+    useAssistantStore.getState().openChat('chat-1');
+    useAssistantStore.getState().setChatPage('front');
+    useAssistantStore.getState().setChatPage('below');
+    openNoticed('/assistant');
+    expect(useAssistantStore.getState().activeId).toBe('chat-1');
+    expect(went()).toEqual([[], [], ['/assistant']]);
+  });
+
   it('opens anything else over the page in front, and leaves the chat alone', () => {
     useAssistantStore.getState().openChat('chat-1');
-    openNoticed('/products?show=low_stock');
+    openNoticed('/low-stock?shop=s1');
     expect(useAssistantStore.getState().activeId).toBe('chat-1');
-    expect(went()).toEqual([['/products?show=low_stock'], [], []]);
+    expect(went()).toEqual([['/low-stock?shop=s1'], [], []]);
+  });
+});
+
+describe('the chat in front', () => {
+  it('is the saved one that is on the screen, and none under the app lock', () => {
+    const { openChat, setChatPage } = useAssistantStore.getState();
+    useLockStore.getState().unlock();
+    openChat('chat-1');
+    expect(chatInFront()).toBeNull();
+    setChatPage('front');
+    expect(chatInFront()).toEqual({ chatId: 'chat-1', companyId: null });
+    useLockStore.setState({ locked: true, canLock: true, settings: { ...useLockStore.getState().settings, enabled: true } });
+    expect(chatInFront()).toBeNull();
+    useLockStore.getState().unlock();
+    openChat(null);
+    expect(chatInFront()).toBeNull();
   });
 });

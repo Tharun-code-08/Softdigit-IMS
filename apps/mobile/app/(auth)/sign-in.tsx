@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from 'react-native';
 import { nativeVersion } from '@/lib/app-info';
-import { router, type Href } from 'expo-router';
+import { router, useIsFocused, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
+import { OpeningScreen } from '@/components/OpeningScreen';
 import { GoogleButton } from '@/components/GoogleButton';
 import { getApiOrigin } from '@/api/client';
-import { getSignInOptions, loginWithCredentials, startPhoneSignIn } from '@/lib/session';
+import { comeBackByKey, getSignInOptions, loginWithCredentials, startPhoneSignIn } from '@/lib/session';
+import { UNREACHED_TEXT } from '@/lib/auth/restore-rules';
 import { signInErrorMessage, validateSignIn } from '@/lib/auth/sign-in-rules';
 import { NUMBER_HELP, phoneErrorMessage, phoneProblem, tenDigits } from '@/lib/auth/phone-sign-in-rules';
 import { extractApiError } from '@/lib/envelope';
 import { getEmailHint, setEmailHint } from '@/lib/auth/legacy-cleanup';
 import { useAccessStore } from '@/store/accessStore';
+import { useAuthStore } from '@/store/authStore';
+import { useRestoreStore } from '@/store/restoreStore';
 import { useSignInStore } from '@/store/signInStore';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { radius, spacing, typography } from '@/theme';
@@ -36,6 +40,13 @@ export default function SignInScreen() {
   const passwordRef = useRef<TextInputInstance>(null);
   const signedOutReason = useAccessStore((s) => s.signedOutReason);
   const signUpOff = usePhoneSwitchedOff('sign-up');
+  const isUnreached = useRestoreStore((s) => s.isUnreached);
+  const isFound = useRestoreStore((s) => s.isFound);
+  const [isTrying, setTrying] = useState(false);
+  const [hasAskedGoogle, setAskedGoogle] = useState(false);
+  const isInFront = useIsFocused();
+  const isSigningIn = sending || loading;
+  const hasStarted = isSigningIn || hasAskedGoogle || phone !== '' || email !== '' || password !== '';
 
   useEffect(() => {
     void getEmailHint().then((hint) => setEmail((current) => current || hint));
@@ -57,6 +68,27 @@ export default function SignInScreen() {
     setGoogleError(googleProblem);
     useSignInStore.getState().setGoogleError(null);
   }, [googleProblem]);
+
+  /** The sign-in that was carried over to this phone. What was typed stays. */
+  const onTryAgain = useCallback(async () => {
+    setTrying(true);
+    await comeBackByKey();
+    if (useAuthStore.getState().accessToken) router.replace('/');
+    else setTrying(false);
+  }, []);
+
+  // A key that was found with this page open already. It is decided once, and whoever has started to sign in by hand goes on with that.
+  useEffect(() => {
+    if (!isFound || !isInFront) return;
+    useRestoreStore.getState().setFound(false);
+    if (!hasStarted) void onTryAgain();
+  }, [isFound, isInFront, hasStarted, onTryAgain]);
+
+  /** Called with null as Google opens. */
+  function onGoogle(message: string | null) {
+    setAskedGoogle(true);
+    setGoogleError(message);
+  }
 
   async function onSendCode() {
     const problem = phoneProblem(phone);
@@ -104,6 +136,8 @@ export default function SignInScreen() {
     }
   }
 
+  // Nobody signs in by hand meanwhile: of two sign-ins on one phone the server keeps the later one.
+  if (isTrying) return <OpeningScreen />;
   return (
     <Screen style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
@@ -116,6 +150,12 @@ export default function SignInScreen() {
           {signedOutReason ? (
             <View style={styles.notice} accessibilityRole="alert">
               <Text style={styles.noticeText}>{signedOutReason}</Text>
+            </View>
+          ) : null}
+          {isUnreached ? (
+            <View style={[styles.notice, styles.tryAgain]}>
+              <Text style={styles.noticeText} accessibilityRole="alert">{UNREACHED_TEXT}</Text>
+              <Button label="Try again" variant="secondary" disabled={isSigningIn} onPress={() => void onTryAgain()} />
             </View>
           ) : null}
           {phoneOn ? (
@@ -161,7 +201,7 @@ export default function SignInScreen() {
                   <View style={styles.rule} />
                 </View>
               ) : null}
-              <GoogleButton purpose="login" onError={setGoogleError} />
+              <GoogleButton purpose="login" onError={onGoogle} />
               {googleError ? (
                 <Text testID="sign-in-google-error" style={[styles.error, styles.googleError]} accessibilityRole="alert">
                   {googleError}
@@ -233,16 +273,17 @@ const styles = StyleSheet.create({
   welcome: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text, marginTop: spacing.lg },
   center: { textAlign: 'center', marginTop: spacing.xs },
   notice: { backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: radius.lg, padding: spacing.md, marginBottom: spacing.md },
-  noticeText: { color: colors.text, fontSize: 14, textAlign: 'center' },
+  tryAgain: { gap: spacing.md },
+  noticeText: { color: colors.text, fontSize: typography.size.base, textAlign: 'center' },
   card: { backgroundColor: colors.card, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: spacing.lg },
-  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm },
+  error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm },
   googleError: { marginTop: spacing.sm, marginBottom: 0, textAlign: 'center' },
   forgot: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  link: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
-  footer: { textAlign: 'center', color: colors.muted, fontSize: 12, marginTop: spacing.lg },
+  link: { color: colors.primaryText, fontSize: typography.size.base, fontWeight: '600' },
+  footer: { textAlign: 'center', color: colors.muted, fontSize: typography.size.xs, marginTop: spacing.lg },
   dev: { marginTop: spacing.sm, fontSize: typography.size.xs, color: colors.muted, textAlign: 'center' },
-  help: { marginTop: spacing.md, fontSize: 13, textAlign: 'center' },
+  help: { marginTop: spacing.md, fontSize: typography.size.sm, textAlign: 'center' },
   divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.lg },
   rule: { flex: 1, height: 1, backgroundColor: colors.border },
-  or: { color: colors.muted, fontSize: 13 },
+  or: { color: colors.muted, fontSize: typography.size.sm },
 });

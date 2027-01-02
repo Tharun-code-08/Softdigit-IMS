@@ -13,6 +13,13 @@ const h = vi.hoisted(() => ({
   /** Before a session is written. */
   writing: null as Promise<void> | null,
   lock: () => undefined as void,
+  /** What the phone has noted about its key, and the key that Google Play services holds for the app. */
+  noted: new Map<string, string>(),
+  canKeepKeys: false,
+  hasKey: false,
+  /** Before Play services says whether there is one. */
+  looking: null as Promise<void> | null,
+  canForget: true,
 }));
 
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { apiUrl: 'https://api.example.test' } } } }));
@@ -36,6 +43,25 @@ vi.mock('@/lib/secure-storage', () => ({
     h.secure = { accessToken: null, refreshToken: null, userJson: null };
   },
 }));
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: async (name: string) => h.noted.get(name) ?? null,
+  setItemAsync: async (name: string, value: string) => void h.noted.set(name, value),
+  deleteItemAsync: async (name: string) => void h.noted.delete(name),
+}));
+vi.mock('@/lib/auth/restore-key-native', () => ({
+  LOOK_MS: 3_000,
+  canKeepKeys: () => h.canKeepKeys,
+  hasKey: async () => {
+    await h.looking;
+    return h.hasKey;
+  },
+  readKey: async ({ challenge }: { challenge: string }) => (h.hasKey ? { id: 'carried', signed: challenge } : null),
+  makeKey: async () => null,
+  forgetKey: async () => {
+    if (h.canForget) h.hasKey = false;
+    return h.canForget;
+  },
+}));
 vi.mock('@/lib/auth/client-identity', () => ({ clientIdentityHeaders: async () => ({ 'X-Client': 'mobile-app' }) }));
 vi.mock('@/lib/auth/legacy-cleanup', () => ({ cleanUpLegacySignIn: async () => undefined, clearEmailHint: async () => undefined }));
 vi.mock('@/lib/auth/app-lock', () => ({ initAppLock: async () => h.lock() }));
@@ -52,10 +78,11 @@ import { needsSetup } from '@/lib/auth/start-route';
 import { NotSentError } from '@/lib/errors';
 import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
 import { asyncStoragePersister, clearQueryCache, queryClient } from '@/lib/query-client';
-import { bootstrapSession, CONFIRM_WITHIN_MS, loginWithCredentials, logoutSession, switchWorkspace } from '@/lib/session';
+import { bootstrapSession, comeBackByKey, CONFIRM_WITHIN_MS, LOOK_FIRST_MS, loginWithCredentials, logoutSession, switchWorkspace } from '@/lib/session';
 import { useAccessStore } from '@/store/accessStore';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { isLocked, useLockStore } from '@/store/lockStore';
+import { useRestoreStore } from '@/store/restoreStore';
 import { currentChoice, useWorkingShopStore } from '@/store/workingShopStore';
 
 /** A token as the server makes it: only its end can be read. */
@@ -118,6 +145,9 @@ beforeEach(async () => {
   h.stored.clear();
   h.reads = 0;
   h.writing = null;
+  h.noted.clear();
+  Object.assign(h, { canKeepKeys: false, hasKey: false, looking: null, canForget: true });
+  useRestoreStore.getState().clear();
   h.lock = () => useLockStore.getState().setReady(true, { ...DEFAULT_LOCK_SETTINGS, enabled: false });
   api.defaults.adapter = connect;
   await clearQueryCache();
@@ -359,6 +389,213 @@ describe('somebody who is another one by now', () => {
     // Asked for by a page of the other company.
     expect(page.error).toBeInstanceOf(NotSentError);
     expect(paths()).toEqual([RENEWAL]);
+  });
+});
+
+describe('a sign-in that was carried over from the phone before', () => {
+  const START = '/auth/mobile/restore/start';
+  const RESTORE = '/auth/mobile/restore';
+  const QUESTION = ok({ challenge: 'q', rpId: 'example.test', allowCredentials: [], userVerification: 'discouraged' });
+  const BACK = ok(session('back', ravi));
+  const notices = () => useRestoreStore.getState();
+  /** The app is opened anew. */
+  const open = () => {
+    useAuthStore.setState({ accessToken: null, refreshToken: null, user: null, initialized: false, isUnconfirmed: false });
+    useLockStore.setState({ ready: false, locked: true, firstUnlockDone: false });
+    return bootstrapSession();
+  };
+  /** The whole way: the question, and the answer to what the key has signed. */
+  async function opens(answer: Answer) {
+    const opening = open();
+    (await at(START)).answer(QUESTION);
+    (await at(RESTORE)).answer(answer);
+    return opening;
+  }
+  const isSignInPage = () => expect([auth().user, auth().initialized, isLocked()]).toEqual([null, true, false]);
+
+  beforeEach(() => {
+    Object.assign(h, { canKeepKeys: true, hasKey: true });
+    h.lock = () => useLockStore.getState().setReady(true, { ...DEFAULT_LOCK_SETTINGS, enabled: true });
+  });
+
+  it('opens the same company with nothing typed, behind the lock', async () => {
+    await opens(BACK);
+    expect(auth()).toMatchObject({ user: ravi, refreshToken: 'back-refresh', initialized: true, isUnconfirmed: false });
+    expect(asked[1].body).toEqual({ credential: { id: 'carried', signed: 'q' } });
+    // No page loads behind the first lock, and nothing is renewed that has just come.
+    expect([isLocked(), useLockStore.getState().firstUnlockDone]).toEqual([true, false]);
+    expect(paths()).toEqual([START, RESTORE]);
+    expect(h.secure.refreshToken).toBe('back-refresh');
+    expect(notices()).toMatchObject({ isUnreached: false, cameBack: 'u1' });
+  });
+
+  it('is not looked for on a phone that cannot have one, when there is none, or when somebody is signed in', async () => {
+    h.canKeepKeys = false;
+    await open();
+    isSignInPage();
+    Object.assign(h, { canKeepKeys: true, hasKey: false });
+    await open();
+    isSignInPage();
+    expect(asked).toEqual([]);
+    h.hasKey = true;
+    keep(ravi, GOOD);
+    await open();
+    await settle();
+    expect(paths()).toEqual([RENEWAL]);
+  });
+
+  describe('when Play services is slow', () => {
+    /** Opens the app, and answers what ends the look. The sign-in page is there by then. */
+    async function opensBefore() {
+      vi.useFakeTimers();
+      let found: () => void = () => undefined;
+      h.looking = new Promise((resolve) => { found = resolve; });
+      const opening = watch(open());
+      await vi.advanceTimersByTimeAsync(LOOK_FIRST_MS - 1);
+      expect([opening.end, auth().initialized]).toEqual([null, false]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(opening.end).toBe('answered');
+      isSignInPage();
+      return found;
+    }
+
+    it('keeps nobody from the sign-in page, and a key that is found later signs nobody in by itself', async () => {
+      const found = await opensBefore();
+      expect(notices().isFound).toBe(false);
+      found();
+      await vi.advanceTimersByTimeAsync(1);
+      expect([notices().isFound, asked]).toEqual([true, []]);
+      isSignInPage();
+    });
+
+    it('is given up when it says nothing', async () => {
+      await opensBefore();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect([notices().isFound, asked]).toEqual([false, []]);
+    });
+
+    it('leaves alone who has signed in meanwhile', async () => {
+      const found = await opensBefore();
+      auth().setSession(GOOD, 'mala-refresh', mala);
+      found();
+      await vi.advanceTimersByTimeAsync(1);
+      expect([notices().isFound, auth().user]).toEqual([false, mala]);
+    });
+  });
+
+  it('is tried again from the sign-in page, and the lock that is open by then closes first', async () => {
+    const opening = open();
+    (await at(START)).answer('lost');
+    await opening;
+    isSignInPage();
+    expect([notices().isUnreached, h.hasKey]).toEqual([true, true]);
+    asked = [];
+    const opensUnlocked: boolean[] = [];
+    const stop = useAuthStore.subscribe(({ user }) => void (user && opensUnlocked.push(!isLocked())));
+    const tries = [comeBackByKey(), comeBackByKey()];
+    (await at(START)).answer(QUESTION);
+    (await at(RESTORE)).answer(BACK);
+    await Promise.all(tries);
+    stop();
+    expect(paths()).toEqual([START, RESTORE]);
+    expect(auth().user).toEqual(ravi);
+    expect(opensUnlocked).toEqual([false]);
+    expect(notices().isUnreached).toBe(false);
+  });
+
+  it.each<[string, Answer, { hasKey: boolean; isUnreached: boolean; reason: RegExp | null }]>([
+    ['it opens nothing any more', refusal(401, 'RESTORE_REFUSED'), { hasKey: false, isUnreached: false, reason: null }],
+    ['the company is suspended', refusal(403, 'WORKSPACE_SUSPENDED'), { hasKey: true, isUnreached: false, reason: /suspended/ }],
+    ['the set-up has to be done first', refusal(403, 'ONBOARDING_INCOMPLETE'), { hasKey: true, isUnreached: false, reason: null }],
+    ['an older server', { status: 404 }, { hasKey: true, isUnreached: false, reason: null }],
+    ['too many tries', { status: 429 }, { hasKey: true, isUnreached: true, reason: null }],
+    ['a fault of the server', { status: 503 }, { hasKey: true, isUnreached: true, reason: null }],
+    ['the sign-in page of a public network', { status: 200, data: '<html>Welcome to the hotel</html>' }, { hasKey: true, isUnreached: true, reason: null }],
+  ])('ends on the sign-in page: %s', async (_what, answer, { hasKey, isUnreached, reason }) => {
+    await opens(answer);
+    await settle();
+    isSignInPage();
+    expect([h.hasKey, notices().isUnreached]).toEqual([hasKey, isUnreached]);
+    if (reason) expect(useAccessStore.getState().signedOutReason).toMatch(reason);
+    else expect(useAccessStore.getState().signedOutReason).toBeNull();
+    expect(h.secure.refreshToken).toBeNull();
+  });
+
+  it('is asked once more with a new question, and not a third time', async () => {
+    const tooOld = refusal(409, 'RESTORE_ASK_AGAIN');
+    const opening = open();
+    for (let round = 0; round < 2; round += 1) {
+      (await at(START)).answer(QUESTION);
+      (await at(RESTORE)).answer(tooOld);
+    }
+    await opening;
+    isSignInPage();
+    expect(paths()).toEqual([START, RESTORE, START, RESTORE]);
+    expect([h.hasKey, notices().isUnreached]).toEqual([true, true]);
+  });
+
+  it('is given up after 10 seconds, and a later answer opens nothing', async () => {
+    vi.useFakeTimers();
+    const opening = watch(open());
+    await vi.advanceTimersByTimeAsync(9_000);
+    asked[0].answer(QUESTION);
+    await vi.advanceTimersByTimeAsync(500);
+    expect([opening.end, paths()]).toEqual([null, [START, RESTORE]]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(opening.end).toBe('answered');
+    isSignInPage();
+    expect(notices().isUnreached).toBe(true);
+    asked[1].answer(BACK);
+    await vi.advanceTimersByTimeAsync(10);
+    isSignInPage();
+  });
+
+  it('does not take the place of somebody who has signed in meanwhile', async () => {
+    useAuthStore.setState({ initialized: true });
+    const trying = comeBackByKey();
+    (await at(START)).answer(QUESTION);
+    const late = await at(RESTORE);
+    auth().setSession(GOOD, 'mala-refresh', mala);
+    late.answer(BACK);
+    await trying;
+    expect(auth()).toMatchObject({ user: mala, refreshToken: 'mala-refresh' });
+  });
+
+  it('is gone once somebody has signed in by hand', async () => {
+    useAuthStore.setState({ initialized: true });
+    const signedIn = loginWithCredentials('mala@example.test', 'pw');
+    (await at('/auth/mobile/login')).answer(ok(session('mala', mala)));
+    await signedIn;
+    await settle();
+    expect(h.hasKey).toBe(false);
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ['signed out', async () => {
+      const out = logoutSession();
+      (await at('/auth/mobile/logout')).answer(ok({}));
+      await out;
+    }],
+    ['was signed out by the server', async () => {
+      const renewal = refreshSessionOnce().catch(() => null);
+      (await at(RENEWAL)).answer(refusal(401, 'SIGNED_OUT'));
+      await renewal;
+    }],
+  ])('does not bring back who %s, also when the key could not be taken away', async (_how, leave) => {
+    h.canForget = false;
+    auth().setSession(GOOD, 'first-refresh', ravi);
+    await leave();
+    await settle();
+    asked = [];
+    await open();
+    isSignInPage();
+    await settle();
+    expect([h.hasKey, asked]).toEqual([true, []]);
+    // Each opening tries to take it away, and looks for a new one only after that.
+    h.canForget = true;
+    await open();
+    await settle();
+    expect([h.hasKey, h.noted.size, asked]).toEqual([false, 0, []]);
   });
 });
 

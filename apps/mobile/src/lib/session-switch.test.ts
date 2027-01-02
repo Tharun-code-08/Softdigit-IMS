@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ post: vi.fn(), clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), loadShop: vi.fn() }));
+const h = vi.hoisted(() => ({ post: vi.fn(), clearQueryCache: vi.fn(), saveSession: vi.fn(), remember: vi.fn(), setPending: vi.fn(), loadShop: vi.fn(), forgetKey: vi.fn() }));
 
 vi.mock('@/api/client', () => ({
   api: { post: h.post },
@@ -19,6 +19,8 @@ vi.mock('@/lib/auth/app-lock', () => ({ initAppLock: vi.fn() }));
 vi.mock('@/lib/auth/device-token', () => ({ deviceTokenHeaders: async () => ({}), setDeviceToken: vi.fn() }));
 vi.mock('@/lib/device-info', () => ({ unregisterCurrentDevice: vi.fn() }));
 vi.mock('@/lib/mfa', () => ({ extractMfaChallenge: () => null }));
+vi.mock('@/lib/auth/restore-key', () => ({ hasCarriedKey: vi.fn(), signInWithKey: vi.fn() }));
+vi.mock('@/lib/auth/restore-key-marks', () => ({ forgetRestoreKey: h.forgetKey }));
 vi.mock('@/lib/auth/step-up', () => ({ clearStepUp: vi.fn(), registerStepUpKey: vi.fn() }));
 vi.mock('@/lib/auth/workspace-choice', () => ({ setPhoneWorkspace: h.remember, useWorkspaceChoice: { getState: () => ({ setPending: h.setPending }) } }));
 
@@ -49,6 +51,8 @@ describe('Switching workspace on the phone', () => {
     // A switch is not a fresh sign-in, and the next sign-in on this phone opens B (P7).
     expect(h.setPending).toHaveBeenCalledWith(false);
     expect(h.remember).toHaveBeenCalledWith('u1', 'B');
+    // The key of this sign-in goes on.
+    expect(h.forgetKey).not.toHaveBeenCalled();
   });
 
   it('does not carry "plan ended" to the other company', async () => {

@@ -391,6 +391,16 @@ describe('a receipt for an order whose prices include GST', () => {
       expect(draftedItems(h)).toEqual([['p1', 2, 508.47]]);
     }
   });
+
+  it('counts a box as it was ordered, also when the box of the product was changed or taken away since', async () => {
+    const boxes = { remarks: null, items: [{ ...po.items[0], orderQty: 24, rate: 50, entryUom: 'BOX', entryRate: 600, entryFactor: 12 }], receiptProgress: [{ productId: 'p1', orderedQty: 24, receivedQty: 0, remainingQty: 24 }] };
+    for (const units of [[{ factor: 10, uom: { code: 'BOX' } }], []]) {
+      const h = harness(boxes);
+      h.products.list.mockResolvedValue({ data: [{ ...bulb, units }] });
+      const { summary } = (await h.tool.handler(ctx, { supplier_name: 'Acme', purchase_order_id: PO_ID, items: [{ product_id: 'p1', quantity: 2, uom: 'BOX' }] })) as { summary: string };
+      expect([draftedItems(h), summary]).toEqual([[['p1', 2, 600]], expect.stringContaining('2 BOX (24 ')]);
+    }
+  });
 });
 
 describe('GoodsReceiptWriteToolsService: receive_purchase_order', () => {

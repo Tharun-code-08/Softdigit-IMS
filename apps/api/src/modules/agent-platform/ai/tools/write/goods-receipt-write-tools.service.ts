@@ -4,6 +4,7 @@ import { receiptRate, receivedWithoutGst } from '@/common/purchasing/receipt-rat
 import type { RequestUser } from '@/common/types/request-user';
 import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.service';
 import { ProductsService } from '@/modules/products/products.service';
+import { sameUnit } from '@/modules/units/unit-words';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
 import { StorageLocationsService } from '@/modules/storage-locations/storage-locations.service';
@@ -89,6 +90,7 @@ type PoDetail = {
     orderQty: number;
     rate: number;
     entryRate?: number | null;
+    entryUom?: string | null;
     entryFactor?: number | null;
     product?: { id: string; productCode?: string; description?: string };
   }>;
@@ -126,6 +128,18 @@ function saidWithoutGst(line: ReadLine, order: PoDetail | null): ReadLine {
   const inOne = isSaid(order.items[at].rate) ? 1 : Number(order.items[at].entryFactor ?? 1);
   const cost = Math.round(receiptRate(order, at) * inOne * 10_000) / 10_000;
   return { ...line, raw: { ...raw, purchase_rate: per ? `${cost}/${per}` : cost } };
+}
+
+/** A box of the order holds what it held when it was ordered, as the receipt will count it, also where the product's box was changed since. */
+function inOrderedBoxes(line: ReadLine, order: PoDetail | null): ReadLine {
+  const { found } = line;
+  if (!order || isNotFound(found)) return line;
+  const sizes = order.items.filter((item) => item.productId === found.id && item.entryUom && item.entryFactor).map((item) => ({ code: item.entryUom!, factor: Number(item.entryFactor) }));
+  const clear = sizes.filter((one, at) => sizes.every((other) => other.code !== one.code || other.factor === one.factor) && sizes.findIndex((other) => other.code === one.code) === at);
+  if (!clear.length) return line;
+  const own = found.units ?? [];
+  const ordered = clear.map(({ code, factor }) => ({ factor, uom: { code, wholeNumber: own.find((unit) => sameUnit(unit.uom.code, code))?.uom.wholeNumber } }));
+  return { ...line, found: { ...found, units: [...ordered, ...own.filter((unit) => !clear.some(({ code }) => sameUnit(unit.uom.code, code)))] } };
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -592,7 +606,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     // The number of the order is often given in place of its id.
     const order = named ? await this.resolvePo(ctx.user, UUID.test(named) ? { po_id: named } : { po_number: named }) : null;
     if (order && 'clarify' in order) return order;
-    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems).map((line) => saidWithoutGst(line, order));
+    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems).map((line) => inOrderedBoxes(saidWithoutGst(line, order), order));
     const stuck = notUsable(read);
     if (stuck) return stuck;
     // Received against an order, a line has to be one of the order's: it is asked about, not kept open.

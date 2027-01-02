@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { afterLostShop, allowedShops, choiceAfter, chosenWords, EVERY_SHOP, figuresShop, homeShop, isBoundToShops, isLostShop, looksAcross, narrowedTo, readChoice, shopForForm, shopHeader, shopKey, soleShop, workingShop } from './working-shop';
+import { afterLostShop, allowedShops, askedShop, choiceAfter, chosenWords, EVERY_SHOP, figuresShop, homeShop, isBoundToShops, isLostShop, looksAcross, narrowedTo, readChoice, shopForForm, shopHeader, shopKey, soleShop, workingShop } from './working-shop';
 
 const shop = (id: string) => ({ id, shopNumber: id.toUpperCase(), shopName: `${id} shop` });
 const SHOPS = [shop('main'), shop('town')];
@@ -35,6 +35,10 @@ describe('the shop that somebody works in', () => {
     expect(homeShop(person({ homeShopId: 'closed', shopId: 'closed' }), SHOPS)).toBe('');
     expect(homeShop({ shopId: 'town' }, SHOPS)).toBe('town');
   });
+});
+
+it('is another one on a page whose address names it, or every one, but never one that is not theirs', () => {
+  expect([askedShop('town', SHOPS, 'main'), askedShop(EVERY_SHOP, SHOPS, 'main'), askedShop('gone', SHOPS, 'main'), askedShop(undefined, SHOPS, ''), askedShop('', SHOPS, 'main')]).toEqual(['town', '', 'main', '', 'main']);
 });
 
 describe('what the server is told', () => {

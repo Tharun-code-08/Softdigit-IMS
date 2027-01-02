@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Linking,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -43,6 +44,10 @@ type Props = {
   statusMessage?: string | null;
   /** Tone for the status message. */
   statusTone?: 'success' | 'error' | 'info';
+  /** Over the box for typing a code, such as the line that was scanned last with its number. */
+  panel?: ReactNode;
+  /** The camera reads nothing, such as while a number in the panel has the keyboard. */
+  isPaused?: boolean;
 };
 
 export function BarcodeScanner({
@@ -53,6 +58,8 @@ export function BarcodeScanner({
   continuous = false,
   statusMessage,
   statusTone = 'info',
+  panel,
+  isPaused = false,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -111,7 +118,7 @@ export function BarcodeScanner({
   const handleScan = async ({ data }: { data: string }, manual = false) => {
     const code = data?.trim();
     // Behind the app lock nothing is read: a scan adds to a document or saves a count.
-    if (!code || lockedRef.current || isLocked()) return;
+    if (!code || lockedRef.current || isLocked() || (isPaused && !manual)) return;
 
     const now = Date.now();
     if (!manual) {
@@ -190,7 +197,7 @@ export function BarcodeScanner({
 
         {permission?.granted ? (
           <CameraView
-            style={styles.camera}
+            style={[styles.camera, panel ? styles.cameraLow : null]}
             facing="back"
             active={visible}
             enableTorch={torch}
@@ -200,7 +207,7 @@ export function BarcodeScanner({
             onBarcodeScanned={handleScan}
           >
             <View style={styles.overlay}>
-              <View style={[styles.frame, processing && styles.frameBusy]} />
+              <View style={[styles.frame, panel ? styles.frameLow : null, processing && styles.frameBusy]} />
 
               {processing ? (
                 <View style={styles.statusRow}>
@@ -217,7 +224,7 @@ export function BarcodeScanner({
                   <Text style={styles.inlineStatusText}>{statusMessage}</Text>
                 </View>
               ) : (
-                <Text style={styles.hint}>Point the camera at a barcode or QR code</Text>
+                <Text style={styles.hint}>{isPaused ? 'Nothing is scanned while you type a number' : 'Point the camera at a barcode or QR code'}</Text>
               )}
 
               {continuous && lastCode && !processing && !statusMessage ? (
@@ -250,32 +257,35 @@ export function BarcodeScanner({
         )}
 
         <View style={[styles.footer, { paddingBottom: insets.bottom + spacing.base }]}>
-          {/* Damaged labels and denied camera access both need a way in without the camera. */}
-          <View style={styles.manualRow}>
-            <TextInput
-              ref={manualInputRef}
-              style={styles.manualInput}
-              placeholder="Type a barcode or product code"
-              placeholderTextColor="#9ca3af"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              returnKeyType="done"
-              value={manualCode}
-              onChangeText={setManualCode}
-              onSubmitEditing={submitManual}
-              accessibilityLabel="Type a barcode or product code"
-            />
-            <Pressable
-              onPress={submitManual}
-              disabled={!manualCode.trim() || processing}
-              style={[styles.manualButton, (!manualCode.trim() || processing) && styles.manualButtonDisabled]}
-              accessibilityRole="button"
-              accessibilityLabel="Add typed code"
-            >
-              <Text style={styles.manualButtonText}>Add</Text>
-            </Pressable>
-          </View>
-          {continuous ? <Button label="Done scanning" onPress={close} /> : null}
+          {panel ? <ScrollView style={styles.panel} keyboardShouldPersistTaps="handled">{panel}</ScrollView> : null}
+          {/* Damaged labels and denied camera access both need a way in without the camera. It makes room while a number of the panel has the keyboard. */}
+          {isPaused ? null : (
+            <View style={styles.manualRow}>
+              <TextInput
+                ref={manualInputRef}
+                style={styles.manualInput}
+                placeholder="Type a barcode or product code"
+                placeholderTextColor="#9ca3af"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                returnKeyType="done"
+                value={manualCode}
+                onChangeText={setManualCode}
+                onSubmitEditing={submitManual}
+                accessibilityLabel="Type a barcode or product code"
+              />
+              <Pressable
+                onPress={submitManual}
+                disabled={!manualCode.trim() || processing}
+                style={[styles.manualButton, (!manualCode.trim() || processing) && styles.manualButtonDisabled]}
+                accessibilityRole="button"
+                accessibilityLabel="Add typed code"
+              >
+                <Text style={styles.manualButtonText}>Add</Text>
+              </Pressable>
+            </View>
+          )}
+          {continuous && !isPaused ? <Button label="Done scanning" onPress={close} /> : null}
         </View>
       </KeyboardAvoidingView>
     </AppModal>
@@ -300,6 +310,9 @@ const styles = StyleSheet.create({
   },
   count: { color: '#d1d5db', fontSize: typography.size.sm, marginTop: 2 },
   camera: { flex: 1 },
+  // The panel leaves it less room, and the frame would stand over what is beside it.
+  cameraLow: { overflow: 'hidden' },
+  frameLow: { height: 130 },
   overlay: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   frame: {
     width: 260,
@@ -348,7 +361,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   permissionText: { color: '#fff', textAlign: 'center', fontSize: typography.size.md },
-  footer: { paddingHorizontal: spacing.base, paddingTop: spacing.md, gap: spacing.md },
+  // With large text the panel gives way, and scrolls: the box for typing and the button stay.
+  footer: { flexShrink: 1, paddingHorizontal: spacing.base, paddingTop: spacing.md, gap: spacing.md },
+  panel: { flexGrow: 0, flexShrink: 1 },
   manualRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
   manualInput: {
     flex: 1,

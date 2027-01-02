@@ -1,36 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { BarcodeScanner } from '@/components/BarcodeScanner';
 import { CompanyFields } from '@/components/CompanyFields';
+import { ReceiptHeadFields, ReceiptLines } from '@/components/forms/ReceiptFields';
 import { FormSection } from '@/components/FormSection';
-import { DayField, MarkedGroup, TextField } from '@/components/kit/Fields';
+import { TextField } from '@/components/kit/Fields';
 import { FormPage } from '@/components/kit/FormPage';
 import { Words } from '@/components/kit/Parts';
 import { OrderToReceiveSheet } from '@/components/OrderToReceiveSheet';
 import { PermissionGate } from '@/components/PermissionGate';
-import { ProductPicker } from '@/components/ProductPicker';
 import { QueueFoot } from '@/components/QueueFoot';
-import { ReceiptLineCard } from '@/components/ReceiptLineCard';
+import { ReceiptReviewSheet } from '@/components/ReceiptReviewSheet';
 import { SelectField } from '@/components/SelectField';
 import { SupplierPicker } from '@/components/SupplierPicker';
 import { Button, Card, Muted } from '@/components/ui';
-import { scanForDocument } from '@/hooks/use-barcodes';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useRefreshGoodsReceipts } from '@/hooks/use-goods-receipts';
 import { useOrderToReceive } from '@/hooks/use-open-orders';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useMissingFacts } from '@/hooks/use-product-facts';
-import type { Product } from '@/hooks/use-products';
 import { useQueuedDocuments } from '@/hooks/use-queued-documents';
 import { useQueueForm } from '@/hooks/use-queue-form';
 import { useSerialsOn } from '@/hooks/use-serials';
 import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
 import { useAreasOfShop } from '@/hooks/use-storage-locations';
 import { useUndo } from '@/hooks/use-undo';
-import { useUnknownCode } from '@/hooks/use-unknown-code';
 import { companyProblems } from '@/lib/company-fields';
-import { describeError } from '@/lib/errors';
+import { describeError, type FieldErrors } from '@/lib/errors';
 import { appliesTo } from '@/lib/kit/actions';
 import { PURCHASE_ORDER_ACTIONS } from '@/lib/kit/actions/purchase-order';
 import { companyToday } from '@/lib/kit/clock';
@@ -38,29 +34,26 @@ import { documentStatus } from '@/lib/kit/document-status';
 import { hasPermission } from '@/lib/permissions';
 import { orderPricesIncludeTax } from '@/lib/po-form';
 import { READ_ONLY_MESSAGE } from '@/lib/plan-wording';
-import { backAt, explainExpiry, lineName, type Facts, type SaveMode } from '@/lib/queued-form';
+import { explainExpiry, type Facts, type SaveMode } from '@/lib/queued-form';
 import {
-  addToReceipt, emptyReceipt, isEmptyReceipt, keepsEnteredLines, leftOnOrder, linesAsKnown, minusWaiting, orderLaidOver, rateOf, RECEIPT_LINE_MARKS, receiptBody, receiptFormFromPayload, receiptProblems, restoredReceipt, sameReceiptLines, splitLine,
-  typeFromLines, unknownProducts, waitingOnPhone, withReceivingShop, type ReceiptForm, type ReceiptLine,
+  emptyReceipt, isAllThere, isEmptyReceipt, keepsEnteredLines, leftOnOrder, linesAsKnown, minusWaiting, orderLaidOver, placeOfReceived, RECEIPT_LINE_MARKS, receiptBody, receiptFormFromPayload, receiptProblems, restoredReceipt, reviewOf,
+  sameReceiptLines, typeFromLines, unknownProducts, waitingOnPhone, withReceivingShop, withRestOfOrder, type ReceiptForm,
 } from '@/lib/receipt-form';
 import { asOf } from '@/lib/work-copy';
 import { useAuthStore } from '@/store/authStore';
-import { colors, spacing } from '@/theme';
+import { spacing } from '@/theme';
 
 const NAMES = { items: 'lines', customFields: 'own' };
 const MARKS = { names: NAMES, fields: ['shopId', 'grDate', 'receiptType', 'inwardShift', 'supplierName', 'supplierRef', 'remarks', 'lines'], lines: { lines: RECEIPT_LINE_MARKS } };
 const NO_FACTS: Facts = new Map();
 const NONE_WAITING: ReadonlyMap<string, number> = new Map();
-const TYPES = [{ value: 'FULL', label: 'Full receipt' }, { value: 'PARTIAL', label: 'Partial receipt' }];
+const TYPES = [{ value: 'FULL', label: 'Full' }, { value: 'PARTIAL', label: 'Partial' }];
 const SHIFTS = [{ value: '', label: 'None' }, { value: 'DAY_SHIFT', label: 'Day shift' }, { value: 'NIGHT_SHIFT', label: 'Night shift' }];
-const SAID_MS = 2500;
-
-type Said = { message: string; tone: 'success' | 'error' | 'info' };
-type Received = Pick<Product, 'id' | 'productCode' | 'description' | 'uom'> & { purchasePrice?: unknown; isSerialised?: boolean; expiryTracking?: Product['expiryTracking'] };
 
 /**
- * Purchasing › New goods receipt: what has come, on its own or against a purchase order. It goes out through the queue of the
- * phone, so it can be made without a signal. `queued`: the refused document that is corrected (from "Not sent yet").
+ * Purchasing › New goods receipt: what has come, on its own or against a purchase order, whose lines are counted up and looked
+ * over before they are posted. It goes out through the queue of the phone, so it can be made without a signal. `queued`: the refused document that is
+ * corrected (from "Not sent yet").
  */
 export default function NewGoodsReceiptScreen() {
   const { poId, queued } = useLocalSearchParams<{ poId?: string; queued?: string }>();
@@ -91,17 +84,22 @@ export default function NewGoodsReceiptScreen() {
     isEmpty: (now) => isEmptyReceipt(now, { isCorrection: queued !== undefined }),
     restore: restoredReceipt,
     fromRequest: receiptFormFromPayload,
-    complete: (now, ownRows) => ({ ...now, lines: linesAsKnown(now.lines, { facts, hasSerials, left: leftBeside(ownRows) }) }),
+    complete: (now, ownRows) => {
+      const rest = leftBeside(ownRows);
+      const lines = order && rest && now.orderId === order.id ? withRestOfOrder(now.lines, order, rest) : now.lines;
+      return { ...now, lines: linesAsKnown(lines, { facts, hasSerials, left: rest }) };
+    },
     same: { lines: sameReceiptLines },
     waits: ({ orderId }) => orderId !== undefined && orderId !== (poId ?? ''),
     company,
     marks: MARKS,
+    placeOf: ({ lines: sent }, index) => placeOfReceived(sent, index, Boolean(poId)),
     words: { kind: 'Goods receipt', posted: (name) => `${name} saved and posted. Stock updated.`, explain: explainExpiry },
     onSaved: refreshReceipts,
     onStartOver: () => setRefills((count) => count + 1),
   });
   const { values, set, fillOver, locked, isBack, isReady, isWaiting, takeNewKey, correction, ownRows } = form;
-  const { shopId, lines, orderId } = values;
+  const { shopId, lines, orderId, others, isCounted } = values;
   const waiting = waitingBeside(ownRows);
   const left = leftBeside(ownRows);
   useMissingFacts(unknownProducts(lines), setFacts);
@@ -127,9 +125,9 @@ export default function NewGoodsReceiptScreen() {
     laidOver.current = time;
     const linesOrderId = orderId ?? (correction?.payload as { purchaseOrderId?: string } | null | undefined)?.purchaseOrderId;
     const { lines: toCome, ...head } = orderLaidOver(order, left ?? undefined);
-    if (keepsEnteredLines(lines.length, isBack, correction ? { linesOrderId, orderId: order.id } : null)) return fillOver(head);
+    if (keepsEnteredLines(lines.length, isBack, correction ? { linesOrderId, orderId: order.id } : null)) return fillOver({ ...head, isCounted });
     takeNewKey();
-    fillOver({ ...head, lines: toCome });
+    fillOver({ ...head, lines: toCome, isCounted: true, others: [] });
     // Once for each order: what is typed from here on stays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.id, isReady, isQueueRead, refills]);
@@ -141,91 +139,50 @@ export default function NewGoodsReceiptScreen() {
     if (!isLeaving || poId) return;
     setLeaving(false);
     takeNewKey();
-    set({ lines: [], supplierName: '', orderId: '' });
+    set({ lines: [], supplierName: '', orderId: '', isCounted: false, others: [] });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLeaving, poId, set]);
 
-  const { areas, hint: placeHint } = useAreasOfShop(shopId);
-  const places = areas.filter(({ isActive }) => isActive);
-  const defaultLocationId = places[0]?.id ?? '';
+  const storage = useAreasOfShop(shopId);
+  const defaultLocationId = storage.areas.find(({ isActive }) => isActive)?.id ?? '';
 
-  const [open, setOpen] = useState<'order' | 'scanner' | null>(null);
+  const [open, setOpen] = useState<'order' | 'review' | null>(null);
   const [isPickingSupplier, setPickingSupplier] = useState(false);
-  const [said, setSaid] = useState<Said | null>(null);
-  const [scanProblem, setScanProblem] = useState<string | null>(null);
-  const saidTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  function say(message: string, tone: Said['tone']) {
-    if (saidTimer.current) clearTimeout(saidTimer.current);
-    setSaid({ message, tone });
-    saidTimer.current = setTimeout(() => setSaid(null), SAID_MS);
-  }
-
-  // The lines as they are right now, for scans that arrive between two renders.
-  const linesNow = useRef(lines);
-  linesNow.current = lines;
-  /** Adds a scanned or picked product, and says what happened. */
-  function add(product: Received, quantity: number, text: string) {
-    const outcome = addToReceipt(
-      linesNow.current,
-      { productId: product.id, label: lineName(product), uom: product.uom, purchaseRate: rateOf(product.purchasePrice), serialised: hasSerials && Boolean(product.isSerialised), expiry: product.expiryTracking },
-      quantity,
-      { order: Boolean(poId), storageLocationId: defaultLocationId },
-    );
-    const code = product.productCode;
-    setScanProblem(null);
-    if (!('left' in outcome)) {
-      linesNow.current = outcome.lines;
-      set({ lines: outcome.lines });
-      return say(`✓ ${text}`, 'success');
-    }
-    if (outcome.kind === 'full') return say(`${code}: all that was ordered is already entered`, 'info');
-    const isOnItsWay = outcome.kind === 'not-on-order' && waiting.has(product.id);
-    const problem = isOnItsWay ? `${code}: all that is still to come waits on this phone already, in another receipt.` : outcome.kind === 'not-on-order' ? `Not on this order: ${code}` : `${code}: only ${outcome.left} still to come, and this pack holds ${quantity}. Type the quantity.`;
-    setScanProblem(problem);
-    say(problem, 'error');
-  }
-
-  const unknown = useUnknownCode({ shopId, where: 'receipt', onResolved: (product) => add(product, 1, `${product.productCode} added`) });
-  async function onScanned(code: string): Promise<boolean> {
-    try {
-      const result = await scanForDocument(code, shopId || undefined, { phoneFirst: true });
-      if (result.kind === 'add') add(result.product, result.quantity, result.message);
-      else if (result.kind === 'refused') say(result.message, 'error');
-      else if (result.kind === 'not-here') {
-        // It stands in the form too, where it can be read for longer.
-        setScanProblem(result.message);
-        say(result.message, 'error');
-      } else if (result.kind === 'unknown' && poId) say(`Not on this order: "${result.barcode}"`, 'error');
-      else if (result.kind === 'unknown') {
-        setOpen(null);
-        unknown.offer(result.barcode, result.policy);
-      }
-    } catch (error) {
-      // Closed, so that it is seen in the form.
-      setOpen(null);
-      setScanProblem(describeError(error, 'Could not look up the scanned barcode.').message);
-    }
-    // It stays open for the next one.
-    return false;
-  }
-
+  /** The line that the review has led to. It counts only until the form goes to something else. */
+  const [lookedAt, setLookedAt] = useState<{ lineId: string; looks: number; times: number }>({ lineId: '', looks: -1, times: 0 });
   const offerUndo = useUndo(!locked);
-  const idOf = ({ lineId }: ReceiptLine) => lineId;
-  const changeLine = (lineId: string, patch: Partial<ReceiptLine>) => set((now) => ({ lines: now.lines.map((line) => (line.lineId === lineId ? { ...line, ...patch } : line)) }));
-  function removeLine(line: ReceiptLine, at: number) {
-    set((now) => ({ lines: now.lines.filter(({ lineId }) => lineId !== line.lineId) }));
-    offerUndo('Line removed', () => set((now) => ({ lines: backAt(now.lines, line, at, idOf) })));
-  }
   function leaveOrder() {
     setLeaving(true);
     router.setParams({ poId: undefined });
   }
 
-  const receiptType = values.receiptType ?? typeFromLines(lines, left);
-  function save(mode: SaveMode) {
-    const body = receiptBody(values, { purchaseOrderId: order?.id, receiptType, defaultLocationId, own: company.own });
-    const wrong = { ...receiptProblems(values, { today: companyToday(), isPost: mode === 'post', hasPlace: defaultLocationId !== '' }), ...companyProblems(company, 'goods-receipts', body, { own: values.own, names: NAMES }) };
-    void form.save(mode, body, wrong);
+  /** The order was laid over the form with its lines full, by an earlier build: here they begin empty. */
+  function countAgain() {
+    if (!order || !left) return;
+    const { lines: toCome } = orderLaidOver(order, left);
+    set({ lines: toCome, isCounted: true });
+    offerUndo('The lines are empty again', () => set({ lines, isCounted: false }));
+  }
+
+  // Against an order the lines say it.
+  const receiptType = poId ? typeFromLines(lines, left) : (values.receiptType ?? 'FULL');
+  const bodyNow = () => receiptBody(values, { purchaseOrderId: order?.id, receiptType, defaultLocationId, own: company.own });
+  const problemsOf = (mode: SaveMode): FieldErrors => ({
+    ...receiptProblems(values, { today: companyToday(), isPost: mode === 'post', hasPlace: defaultLocationId !== '', isForOrder: Boolean(poId) }),
+    ...companyProblems(company, 'goods-receipts', bodyNow(), { own: values.own, names: NAMES }),
+  });
+  const save = (mode: SaveMode) => void form.save(mode, bodyNow(), problemsOf(mode));
+  const review = order && left ? reviewOf(lines, order, left) : null;
+  const isReviewed = review !== null && !isAllThere(review, others);
+  /** What the form finds wrong comes first. What is only missing for posting, and serial numbers, stand in the window. */
+  function post() {
+    if (!isReviewed || Object.keys(problemsOf('draft')).some((name) => !name.endsWith('.serialNumbers'))) return save('post');
+    setOpen('review');
+  }
+  function goToLine(lineId: string) {
+    setOpen(null);
+    form.unmark();
+    setLookedAt(({ times }) => ({ lineId, looks: form.looks, times: times + 1 }));
   }
 
   const canReceive = !order || appliesTo(PURCHASE_ORDER_ACTIONS, 'receive', order);
@@ -240,7 +197,11 @@ export default function NewGoodsReceiptScreen() {
 
   return (
     <PermissionGate permission="goods_receipt:create">
-      <FormPage form={form} hidesKeyboard foot={<QueueFoot foot={form.foot} draftLabel="Save draft" postLabel="Save & Post" reason={waitsFor()} onSave={save} />}>
+      <FormPage
+        form={{ values, broughtBack: form.broughtBack, looks: form.looks + lookedAt.times }}
+        hidesKeyboard
+        foot={<QueueFoot foot={form.foot} draftLabel="Save draft" postLabel={isReviewed ? 'Review' : 'Save & Post'} reason={waitsFor()} onSave={(mode) => (mode === 'post' ? post() : save(mode))} />}
+      >
         {correction ? (
           <Card>
             {correction.reason && !correction.isGone ? <Words tone="strong">{correction.reason}</Words> : null}
@@ -282,55 +243,61 @@ export default function NewGoodsReceiptScreen() {
               />
             </View>
           ) : <Button label="Choose from your suppliers" variant="ghost" size="sm" onPress={() => setPickingSupplier(true)} />}
-          <TextField label="Supplier reference" placeholder="Supplier’s invoice or order number" {...form.field('supplierRef')} />
-          <DayField label="Receipt date" {...form.field('grDate')} max={companyToday()} />
-          <SelectField label="Receipt type" required {...form.field('receiptType')} value={receiptType} options={TYPES} onChange={(type) => set({ receiptType: type as ReceiptForm['receiptType'] })} />
-          {poId ? null : <SelectField label="Shift" {...form.field('inwardShift')} options={SHIFTS} onChange={(shift) => set({ inwardShift: shift as ReceiptForm['inwardShift'] })} />}
-          <TextField label="Remarks" placeholder="Optional notes" multiline {...form.field('remarks')} />
-        </FormSection>
-
-        <MarkedGroup error={form.field('lines').error}>
-          <FormSection title={`Items (${lines.length})`}>
-            {scanProblem ? <Muted style={styles.problem}>{scanProblem}</Muted> : null}
-            {lines.map((line, index) => (
-              <ReceiptLineCard
-                key={line.lineId}
-                line={line}
-                waiting={waiting.get(line.productId)}
-                shopId={shopId}
-                places={places}
-                placeHint={placeHint || undefined}
-                errors={form.lineErrors('lines')(index)}
-                disabled={locked}
-                onChange={(patch) => changeLine(line.lineId, patch)}
-                onRemove={() => removeLine(line, index)}
-                onSplit={() => set({ lines: splitLine(lines, line.lineId) })}
-              />
-            ))}
-            {locked ? null : !shopId ? <Muted>Select a shop first.</Muted> : (
+          <ReceiptHeadFields supplierRef={form.field('supplierRef')} grDate={form.field('grDate')} remarks={form.field('remarks')}>
+            {poId ? null : (
               <>
-                <View style={styles.order}>
-                  <Button label="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => { setScanProblem(null); setSaid(null); setOpen('scanner'); }} />
-                </View>
-                {poId ? null : <ProductPicker shopId={shopId} placeholder="Type to add a product…" onPick={(product) => add(product, 1, `${product.productCode} +1`)} />}
+                <SelectField label="Receipt type" required {...form.field('receiptType')} value={receiptType} options={TYPES} onChange={(type) => set({ receiptType: type as ReceiptForm['receiptType'] })} />
+                <SelectField label="Shift" {...form.field('inwardShift')} options={SHIFTS} onChange={(shift) => set({ inwardShift: shift as ReceiptForm['inwardShift'] })} />
               </>
             )}
-          </FormSection>
-        </MarkedGroup>
+          </ReceiptHeadFields>
+        </FormSection>
+
+        {order && !isCounted && lines.length > 0 && !locked ? (
+          <Card>
+            <Words>These lines were filled in before.</Words>
+            <Button label="Count again from 0" variant="ghost" size="sm" onPress={countAgain} />
+          </Card>
+        ) : null}
+        <ReceiptLines
+          lines={lines}
+          others={others}
+          // Until the order lies over the form, everything would count as not ordered.
+          order={poId ? { left: orderId === order?.id ? left : null, waiting } : null}
+          shopId={shopId}
+          storage={storage}
+          error={form.field('lines').error}
+          errorsOf={form.lineErrors('lines')}
+          locked={locked}
+          looks={form.looks + lookedAt.times}
+          lookedAt={lookedAt.looks === form.looks ? lookedAt.lineId : null}
+          onLines={(next) => set({ lines: next })}
+          onOthers={(next) => set({ others: next })}
+        />
 
         <CompanyFields own={company.own} value={values.own} onChange={(own) => set({ own })} errors={form.groupErrors('own')} disabled={locked} />
         <Muted style={styles.note}>Draft receipts do not change the stock. Use Save & Post to increase the stock of the shop.</Muted>
       </FormPage>
 
       <OrderToReceiveSheet visible={open === 'order'} shopId={shopId} onPick={(id) => router.setParams({ poId: id })} onClose={() => setOpen(null)} />
-      <BarcodeScanner visible={open === 'scanner'} continuous title="Scan items to receive" statusMessage={said?.message} statusTone={said?.tone} onClose={() => setOpen(null)} onScanned={onScanned} />
-      {unknown.sheet}
+      {open === 'review' && review ? (
+        <ReceiptReviewSheet
+          review={review}
+          others={others}
+          onLine={goToLine}
+          onSave={(mode) => {
+            // Closed first: what is refused, or still missing, is marked in the form behind it.
+            setOpen(null);
+            save(mode);
+          }}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </PermissionGate>
   );
 }
 
 const styles = StyleSheet.create({
   order: { gap: spacing.xs, marginBottom: spacing.md },
-  problem: { color: colors.danger, marginBottom: spacing.sm },
   note: { marginTop: spacing.md },
 });

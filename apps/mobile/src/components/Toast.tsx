@@ -2,7 +2,9 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { besideRound, MESSAGE_BOTTOM } from '@/lib/bottom-room';
 import { haptics } from '@/lib/haptics';
+import { useRoundButtonStore } from '@/store/roundButtonStore';
 
 /**
  * Short, non-blocking confirmations ("GI-00004 posted") instead of an OK
@@ -62,6 +64,7 @@ export function ToastHost() {
     () => current,
   );
   const insets = useSafeAreaInsets();
+  const right = besideRound(useRoundButtonStore());
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -71,7 +74,7 @@ export function ToastHost() {
   if (!toast) return null;
   return (
     // Only its button takes a tap: what lies under the message can still be pressed.
-    <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + 72 }]}>
+    <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + MESSAGE_BOTTOM }, right !== null && { right }]}>
       <Animated.View
         pointerEvents={toast.action ? 'box-none' : 'none'}
         accessibilityRole="alert"

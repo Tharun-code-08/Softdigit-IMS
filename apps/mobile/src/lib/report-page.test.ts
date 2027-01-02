@@ -11,6 +11,12 @@ describe('a report that comes a page at a time', () => {
     expect(read(answer(['a', 'b'], { page: 1, limit: 2, totalCount: 3 }), rowOf, null)).toEqual({ items: [{ name: 'a', at: 0 }, { name: 'b', at: 1 }], next: 2, total: 3, summary: 1250.5 });
   });
 
+  it('has its rows also under the other name that the server has for them', () => {
+    const { data } = answer(['a'], { page: 1, limit: 25, totalCount: 1 });
+    const { items: rows, ...rest } = data;
+    expect(read({ success: true, data: { ...rest, rows } }, rowOf, null)).toMatchObject({ items: [{ name: 'a', at: 0 }], next: null, total: 1 });
+  });
+
   it('ends with the last page, and with an empty one', () => {
     expect(read(answer(['c'], { page: 2, limit: 2, totalCount: 3 }), rowOf, 2).next).toBeNull();
     expect(read(answer(['a', 'b'], { page: 1, limit: 2, totalCount: 2 }), rowOf, null).next).toBeNull();

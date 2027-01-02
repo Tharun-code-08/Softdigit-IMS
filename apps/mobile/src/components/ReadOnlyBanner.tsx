@@ -2,9 +2,10 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAccessStore } from '@/store/accessStore';
-import { ROUND, useRoundAskAi } from '@/hooks/use-ask-ai';
+import { useRoundButtonStore } from '@/store/roundButtonStore';
 import { usePlan } from '@/hooks/use-plan';
 import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
+import { besideRound, MESSAGE_BOTTOM } from '@/lib/bottom-room';
 import { isReadOnlyPlan, readOnlyWords } from '@/lib/plan-facts';
 import { spacing } from '@/theme';
 
@@ -21,12 +22,12 @@ export function ReadOnlyBanner() {
   const dismiss = useAccessStore((s) => s.hideReadOnly);
   const plan = usePlan();
   const insets = useSafeAreaInsets();
-  const askAi = useRoundAskAi();
+  const right = besideRound(useRoundButtonStore());
   const refused = !!since && Date.now() - since <= SHOW_FOR_MS;
   const standing = isReadOnlyPlan(plan) && !hidden;
   if (!refused && !standing) return null;
   return (
-    <View style={[styles.bar, { bottom: insets.bottom + 72 }, askAi.isShown && askAi.isOverTabs && styles.besideAskAi]} accessibilityRole="alert">
+    <View style={[styles.bar, { bottom: insets.bottom + MESSAGE_BOTTOM }, right !== null && { right }]} accessibilityRole="alert">
       <Ionicons name="lock-closed-outline" size={16} color="#fff" />
       <Text style={styles.text}>{isReadOnlyPlan(plan) ? readOnlyWords(plan!.reason) : READ_ONLY_MESSAGE}</Text>
       <Pressable onPress={dismiss} accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={12}>
@@ -37,8 +38,6 @@ export function ReadOnlyBanner() {
 }
 
 const styles = StyleSheet.create({
-  // The round button stands at the same height over the tabs.
-  besideAskAi: { right: ROUND.size + 2 * ROUND.gap },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',

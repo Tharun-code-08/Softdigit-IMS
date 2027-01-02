@@ -4,21 +4,17 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useCustomerReturnList } from '@/hooks/use-customer-returns';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { documentStatus } from '@/lib/kit/document-status';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 
 /** Sales › Customer returns. */
 export default function CustomerReturnsScreen() {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
-  const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
+  const canCreate = useCanMake('returns');
   const canSearch = useServerCan('document-search');
   const shop = useListShop(canSearch);
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });

@@ -53,7 +53,7 @@ export type OfflineOperation = {
   refusal?: QueueRefusal;
   /** A send of this key ended without an answer: the server may already hold it. */
   unanswered?: boolean;
-  /** The form as it was, to open it again. */
+  /** The form as it was, to open it again, and to count the pieces of what was sent in boxes until it is posted. */
   form?: unknown;
   savedAt?: number;
   discardedAt?: number;
@@ -363,7 +363,6 @@ export class OfflineQueue {
       row.state = row.post ? 'pending' : 'done';
       delete row.error;
       delete row.refusal;
-      delete row.form;
     });
   }
 
@@ -440,9 +439,9 @@ export class OfflineQueue {
     if (document.number) row.documentNumber = document.number;
     delete row.error;
     delete row.refusal;
-    delete row.form;
     if (row.post && row.documentId) {
-      // Kept before posting, so that a closed app only has the post left to do.
+      // Kept before posting, so that a closed app only has the post left to do. With its form, which knows how many pieces are in the boxes that were sent: a finished
+      // row is without one (`lighten`).
       return 'post';
     }
     row.state = 'done';

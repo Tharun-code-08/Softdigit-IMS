@@ -18,13 +18,12 @@ const TYPED: Record<string, number> = {
   'app/(auth)/forgot-password': 1,
   'app/(auth)/google-link': 2,
   'app/(auth)/google-signup': 2,
-  'app/(auth)/sign-in': 6,
   'app/(auth)/two-step': 5,
   'app/barcode-print': 2,
   'app/choose-workspace': 3,
   'app/invite': 3,
   'app/pos': 1,
-  'app/settings': 4,
+  'app/settings': 2,
   'app/step-up': 2,
   'app/welcome/about': 2,
   'app/welcome/plan': 2,
@@ -76,7 +75,6 @@ const ONE_LINE: Record<string, number> = {
 };
 /** The others, which large text cuts off. */
 const CUT: Record<string, number> = {
-  'app/(tabs)/index': 2,
   'components/AppBar': 2,
   'components/charts': 1,
   'components/DateField': 1,

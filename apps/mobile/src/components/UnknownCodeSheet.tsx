@@ -39,13 +39,13 @@ export function UnknownCodeSheet({ code, policy, shopId, where, onResolved, onCl
   const user = useAuthStore((state) => state.user);
   const isReadOnly = useReadOnlyPlan();
   const isOnline = useIsOnline();
-  const { title, text, canSolve, canReport, startsNew } = unknownCodeOffer({ policy, canWrite: hasPermission(user, 'product:write'), isReadOnly });
+  const { title, text, canSolve, canAdd, canReport, startsNew } = unknownCodeOffer({ policy, where, canWrite: hasPermission(user, 'product:write'), isReadOnly });
   const [mode, setMode] = useState<'menu' | 'link' | 'new'>(startsNew ? 'new' : 'menu');
   const [isBusy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   // A product for this code that got no answer: it is shown as it was sent.
-  const held = useRef(canSolve ? saveRecordKey(user?.companyId, user?.id, quickProductForm(code)) : null);
+  const held = useRef(canAdd ? saveRecordKey(user?.companyId, user?.id, quickProductForm(code)) : null);
   useEffect(() => {
     let isThere = true;
     if (held.current) void readRecord(AsyncStorage, held.current, Date.now()).then((record) => (record && isThere ? setMode('new') : undefined));
@@ -68,7 +68,7 @@ export function UnknownCodeSheet({ code, policy, shopId, where, onResolved, onCl
     }
   }
 
-  if (canSolve && mode === 'new') {
+  if (canAdd && mode === 'new') {
     return <QuickProduct code={code} shopId={shopId} where={where} onAdded={(product) => onResolved(product, 'new')} onBack={() => setMode('menu')} onClose={onClose} />;
   }
   if (canSolve && mode === 'link') {
@@ -85,8 +85,8 @@ export function UnknownCodeSheet({ code, policy, shopId, where, onResolved, onCl
         <View style={styles.foot}>
           {canSolve ? (
             <>
-              <Button label="New product" icon="add" onPress={() => setMode('new')} disabled={isBusy} />
-              <Button label="Link to a product" icon="link-outline" variant="secondary" onPress={() => setMode('link')} disabled={isBusy} />
+              {canAdd ? <Button label="New product" icon="add" onPress={() => setMode('new')} disabled={isBusy} /> : null}
+              <Button label="Link to a product" icon="link-outline" variant={canAdd ? 'secondary' : 'primary'} onPress={() => setMode('link')} disabled={isBusy} />
             </>
           ) : null}
           {canReport ? <Button label="Wrong code" variant="secondary" onPress={() => void report()} loading={isBusy} /> : null}

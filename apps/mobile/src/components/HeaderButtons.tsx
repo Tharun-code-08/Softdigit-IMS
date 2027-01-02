@@ -5,7 +5,7 @@ import { colors } from '@/theme';
 
 /**
  * Header back arrow for the first screen of a section (opened from the
- * Transactions or More tab, a dashboard tile or a link). Goes back when there
+ * Documents or More tab, a dashboard tile or a link). Goes back when there
  * is somewhere to go, and to Home otherwise, so no screen is a dead end.
  */
 export function HeaderBackButton({ icon = 'arrow-back', label = 'Go back' }: { icon?: keyof typeof Ionicons.glyphMap; label?: string } = {}) {

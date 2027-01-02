@@ -26,7 +26,8 @@ import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, s
 import { CreateGoodsReceiptDto } from './dto/create-goods-receipt.dto';
 import { UpdateGoodsReceiptDto } from './dto/update-goods-receipt.dto';
 import type { GoodsReceiptLineDto } from './dto/create-goods-receipt.dto';
-import { convertLine, loadProductUnits, stockUnitCost, type ConvertedLine } from '../units/unit-conversion';
+import { convertLine, loadProductUnits, stockUnitCost, unitsAsOrdered, type ConvertedLine } from '../units/unit-conversion';
+import { unitCode } from '../units/units.service';
 import { EmailNotificationsService } from '../email-notifications/email-notifications.service';
 import { goodsReceiptSupplierDefaults } from '../email-notifications/email-notifications.outbound';
 import { documentRecipient, sendExtras, type DocumentSendOptions } from '../document-email/document-email.compose';
@@ -90,9 +91,21 @@ export class GoodsReceiptsService {
     return new Set(locations.map((location) => location.id));
   }
 
-  /** B3.1b: the lines in the stock unit; a line entered in another unit of its product is converted. */
-  private async stockLines(tx: Prisma.TransactionClient, user: RequestUser, items: GoodsReceiptLineDto[]) {
-    const units = await loadProductUnits(tx, assertCompanyId(user), items.map((i) => i.productId));
+  /**
+   * B3.1b: the lines in the stock unit; a line entered in another unit of its product is converted. Against an order the order's sizes count,
+   * and of a receipt that is changed its own: a line that nobody touched comes back as it was, whatever became of the product's box meanwhile.
+   */
+  private async stockLines(tx: Prisma.TransactionClient, user: RequestUser, items: GoodsReceiptLineDto[], { purchaseOrderId, saved = [] }: { purchaseOrderId: string | null; saved?: Parameters<typeof unitsAsOrdered>[1] }) {
+    let units = await loadProductUnits(tx, assertCompanyId(user), items.map((i) => i.productId));
+    const inOthers = items.filter(({ productId, uom }) => units.has(productId) && unitCode(uom) !== units.get(productId)!.stockCode);
+    if (purchaseOrderId && inOthers.length) {
+      const ordered = await tx.purchaseOrderItem.findMany({
+        where: { poHeaderId: purchaseOrderId, productId: { in: inOthers.map((i) => i.productId) } },
+        select: { productId: true, entryUom: true, entryFactor: true },
+      });
+      units = unitsAsOrdered(units, ordered);
+    }
+    units = unitsAsOrdered(units, saved);
     return items.map((input, index) => ({
       input,
       line: convertLine(units.get(input.productId), { quantity: input.quantity, uom: input.uom, rate: input.purchaseRate }, `Line ${index + 1}`),
@@ -348,16 +361,16 @@ export class GoodsReceiptsService {
 
       await assertProductsInShopCompany(tx, dto.shopId, dto.items.map((i) => i.productId));
 
-      // B3.1b: a line entered in another unit of the product (2 BOX) is kept in the stock unit (24 PCS).
-      const lines = await this.stockLines(tx, user, dto.items);
-      const normalizedItems = lines.map(({ input, line }) => ({
-        productId: input.productId,
-        quantity: line.quantity,
-      }));
       const resolvedReceiptSource =
         dto.receiptSource ?? (dto.purchaseOrderId ? 'PURCHASE_ORDER' : 'OUTSIDE');
       const resolvedPurchaseOrderId =
         resolvedReceiptSource === 'OUTSIDE' ? null : dto.purchaseOrderId ?? null;
+      // B3.1b: a line entered in another unit of the product (2 BOX) is kept in the stock unit (24 PCS).
+      const lines = await this.stockLines(tx, user, dto.items, { purchaseOrderId: resolvedPurchaseOrderId });
+      const normalizedItems = lines.map(({ input, line }) => ({
+        productId: input.productId,
+        quantity: line.quantity,
+      }));
 
       if (resolvedReceiptSource === 'PURCHASE_ORDER') {
         if (!resolvedPurchaseOrderId) {
@@ -485,8 +498,6 @@ export class GoodsReceiptsService {
       if (dto.items) {
         await assertProductsInShopCompany(tx, resolvedShopId, dto.items.map((i) => i.productId));
       }
-      const lines = dto.items ? await this.stockLines(tx, user, dto.items) : null;
-
       const resolvedReceiptSource =
         dto.receiptSource ??
         existing.receiptSource ??
@@ -495,6 +506,7 @@ export class GoodsReceiptsService {
         resolvedReceiptSource === 'OUTSIDE'
           ? null
           : dto.purchaseOrderId ?? existing.purchaseOrderId;
+      const lines = dto.items ? await this.stockLines(tx, user, dto.items, { purchaseOrderId: nextPoId, saved: existing.items }) : null;
       // In the stock unit, as the purchase order's quantities are.
       const nextItems = lines
         ? lines.map(({ input, line }) => ({ productId: input.productId, quantity: line.quantity }))

@@ -22,8 +22,6 @@ const NAMES: Record<string, number> = {
 /** A picture without `accessibilityLabel`, and not marked as one to leave out (`accessible={false}`). */
 const PICTURES: Record<string, number> = {
   'app/barcode-print': 2,
-  'components/assistant/PhotoSheet': 1,
-  'components/assistant/ReadingPhotos': 1,
   'components/ProductImage': 1,
   'components/ProductPhotoCard': 1,
 };

@@ -5,24 +5,20 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useSalesOrderList } from '@/hooks/use-sales-orders';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { formatCurrency, formatDate } from '@/lib/format';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
-import { hasPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 
 const TABS = ['DRAFT', 'CONFIRMED', 'FULFILLED', 'CLOSED', 'CANCELLED'] as const;
 const CHIPS = statusChips('sales-order', TABS);
 
 /** Sales › Sales orders. */
 export default function SalesOrdersScreen() {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
-  const canCreate = !isReadOnly && hasPermission(user, 'shop:write');
+  const canCreate = useCanMake('sales-orders');
   const canSearch = useServerCan('document-search');
   const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });

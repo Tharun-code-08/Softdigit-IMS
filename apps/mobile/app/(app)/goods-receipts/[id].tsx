@@ -10,7 +10,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { SectionHeader } from '@/components/SectionHeader';
 import { useActionContext, useActions } from '@/hooks/use-actions';
 import { useCompanyFields } from '@/hooks/use-company-fields';
-import { postGoodsReceipt, readGoodsReceipt, useGoodsReceipt, useRefreshGoodsReceipts, type GoodsReceipt } from '@/hooks/use-goods-receipts';
+import { deleteGoodsReceipt, postGoodsReceipt, readGoodsReceipt, useGoodsReceipt, useRefreshGoodsReceipts, type GoodsReceipt } from '@/hooks/use-goods-receipts';
 import { useStep } from '@/hooks/use-step';
 import { formatCurrency, formatDate, humanizeCode, instantText } from '@/lib/format';
 import type { OfferedAction } from '@/lib/kit/actions';
@@ -23,7 +23,7 @@ import { grKeys } from '@/lib/query-keys';
 import { explainExpiry } from '@/lib/queued-form';
 import { useAuthStore } from '@/store/authStore';
 
-/** One goods receipt: post it, make the supplier's bill of it, or send goods of it back. */
+/** One goods receipt: post it, change or delete it while it is a draft, make the supplier's bill of it, or send goods of it back. */
 export default function GoodsReceiptScreen() {
   const { id = '' } = useLocalSearchParams<{ id: string }>();
   const user = useAuthStore((s) => s.user);
@@ -35,10 +35,18 @@ export default function GoodsReceiptScreen() {
   const actions = useActions(GOODS_RECEIPT_ACTIONS, query.data);
   const seesBills = useActionContext().sees('supplier-bills');
 
+  function leave(_result: unknown, isHere: boolean) {
+    if (!isHere) return;
+    if (router.canGoBack()) router.back();
+    else router.replace('/goods-receipts' as Href);
+  }
+
   async function onAction({ id: action, step: rules }: OfferedAction<GoodsReceipt, GoodsReceiptAction>, receipt: GoodsReceipt) {
     if (action === 'make-bill') return router.push(`/supplier-bills/from-receipt?grId=${receipt.id}` as Href);
     if (action === 'return-to-supplier') return router.push(`/supplier-returns/new?grId=${receipt.id}` as Href);
+    if (action === 'change') return router.push(`/goods-receipts/edit?id=${receipt.id}` as Href);
     if (!rules) return;
+    if (action === 'delete') return void (await step.take(receipt, { id: action, rules, send: (headers) => deleteGoodsReceipt(receipt.id, headers), onDone: leave }));
     const end = await step.take(receipt, { id: action, rules, send: (headers) => postGoodsReceipt(receipt.id, headers) });
     if (end.end !== 'refused') return;
     const explained = explainExpiry(end.refusal.message);

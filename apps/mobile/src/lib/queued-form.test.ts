@@ -42,7 +42,7 @@ describe('once the server has the document', () => {
 
   it('says why it was not posted, and what to do about a missing date', () => {
     expect(savedWords({ posted: false, postError: 'Only 1 in stock' }, 'post', words).problem).toBe('GR-7 was not posted: Only 1 in stock');
-    expect(savedWords({ posted: false, postError: 'Expiry date is required before posting' }, 'post', words).problem).toBe('GR-7 was not posted: Expiry date is required before posting. Add the date to this draft on the website, then post it.');
+    expect(savedWords({ posted: false, postError: 'Expiry date is required before posting' }, 'post', words).problem).toBe('GR-7 was not posted: Expiry date is required before posting. Open the draft, tap Change, add the date, then post it.');
     expect(savedWords({ posted: false, postError: null }, 'post', words).problem).toBe('GR-7 was not posted: open it and post it.');
   });
 });

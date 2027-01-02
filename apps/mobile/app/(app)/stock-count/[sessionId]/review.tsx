@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { CommentsRow } from '@/components/CommentsPanel';
 import { CountReviewCard } from '@/components/CountReviewCard';
 import { ListPage } from '@/components/kit/ListPage';
 import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
@@ -130,6 +131,7 @@ export default function StockCountReviewScreen() {
                     {rest.map((action) => <Button key={action.id} label={action.label} icon={action.icon} variant="secondary" size="sm" fullWidth={false} onPress={() => void onAction(action, count)} disabled={isSending} />)}
                   </Buttons>
                 ) : null}
+                <CommentsRow key={id} record={{ kind: 'stock-count', id }} about={count.sessionNumber} />
               </ReviewHead>
             ) : undefined
           }

@@ -45,7 +45,7 @@ const order = () => ({
   items: [{ productId: 'pen', orderQty: 24, rate: 4, lineDescription: null, product: { productCode: 'PEN-1', description: 'Blue pen', uom: 'PCS' } }], receiptProgress: [{ productId: 'pen', receivedQty: arrived }],
 });
 const pageOf = (rows: unknown[]) => ({ data: rows, meta: { page: 1, limit: 500, total: rows.length, totalPages: 1 } });
-const answers: Record<string, () => unknown> = {
+const atFirst: Record<string, () => unknown> = {
   '/me/config': () => ({ data: settings }),
   '/products': () => pageOf([pen]),
   '/barcodes': () => ({ data: { items: [{ barcode: '890', productId: 'pen', uomId: null, unit: null }, { barcode: '8900', productId: 'pen', uomId: 'u', unit: { code: 'BOX', factor: 12 } }], page: 1, limit: 500, total: 2 } }),
@@ -54,6 +54,7 @@ const answers: Record<string, () => unknown> = {
   '/suppliers': () => ({ data: [], meta: { hasMore: false, nextCursor: null } }),
   '/barcodes/lookup': () => ({ data: { found: false, barcode: '1', duplicate: false, policy: 'ASK' } }),
 };
+let answers: Record<string, () => unknown>;
 const phoneFirst = { phoneFirst: true } as const;
 
 beforeEach(async () => {
@@ -62,6 +63,7 @@ beforeEach(async () => {
   await workCopy.forget();
   hasSignal = true;
   arrived = 0;
+  answers = { ...atFirst };
   useAuthStore.setState({ user, isUnconfirmed: false });
   h.get.mockReset();
   h.post.mockReset();
@@ -82,17 +84,17 @@ describe('receiving without a signal', () => {
     const kept = workCopy.get('orders')!.rows[0];
     const left = async () => minusWaiting(leftOnOrder(kept), waitingOnPhone(await queuedDocuments(), 'o1', []));
     const laid = orderLaidOver(kept, await left());
-    let lines = [{ ...laid.lines[0], quantity: '' }];
+    let { lines } = laid;
     for (const code of ['8900', '890', '890', '890']) {
       const scan = await scanForDocument(code, 'main', phoneFirst);
       if (scan.kind !== 'add') throw new Error(`${code}: ${scan.kind}`);
-      lines = addToReceipt(lines, { productId: scan.product.id, label: '', uom: scan.product.uom, purchaseRate: '4' }, scan.quantity, { order: true, storageLocationId: 'bin' }).lines as typeof lines;
+      lines = addToReceipt(lines, { productId: scan.product.id, label: '', uom: scan.product.uom, purchaseRate: '4' }, scan.quantity, { order: true, storageLocationId: 'bin' }).lines;
     }
     expect([lines.length, lines[0].quantity]).toEqual([1, '15']);
     const body = receiptBody({ ...emptyReceipt('main', '2027-01-02'), ...laid, lines }, { purchaseOrderId: 'o1', receiptType: 'PARTIAL', defaultLocationId: 'bin', own: [] });
     await expect(createWarehouseIntent('/goods-receipts', { ...body }, 'key-a', { post: true })).rejects.toBeInstanceOf(QueuedOfflineError);
     // A second receipt for the order offers only the rest.
-    expect(orderLaidOver(kept, await left()).lines[0].quantity).toBe('9');
+    expect(orderLaidOver(kept, await left()).lines[0].remainingQty).toBe(9);
 
     hasSignal = true;
     await syncWarehouseQueue();
@@ -104,6 +106,30 @@ describe('receiving without a signal', () => {
     arrived = 15;
     await updateWorkCopy({ user, settings, parts: ['orders'] });
     expect([leftOnOrder(workCopy.get('orders')!.rows[0]).get('pen'), workCopy.isNew('orders')]).toEqual([9, true]);
+  });
+
+  it('of boxes sends the boxes, and takes their pieces off what is still to come, on the phone and after they were sent', async () => {
+    answers['/purchase-orders'] = () => pageOf([{ ...order(), items: [{ ...order().items[0], rate: 8.33, entryUom: 'BOX', entryQuantity: 2, entryRate: 100 }] }]);
+    await workCopy.markOld('orders');
+    await updateWorkCopy({ user, settings, parts: ['orders'] });
+    hasSignal = false;
+    const kept = workCopy.get('orders')!.rows[0];
+    const { lines, ...head } = orderLaidOver(kept);
+    const form = { ...emptyReceipt('main', '2027-01-02'), ...head, lines: [{ ...lines[0], quantity: '12' }] };
+    const body = receiptBody(form, { purchaseOrderId: 'o1', receiptType: 'PARTIAL', defaultLocationId: 'bin', own: [] });
+    expect(body.items).toEqual([{ productId: 'pen', quantity: 1, uom: 'BOX', purchaseRate: 100, storageLocationId: 'bin' }]);
+    await expect(createWarehouseIntent('/goods-receipts', { ...body }, 'key-b', { post: true, form })).rejects.toBeInstanceOf(QueuedOfflineError);
+    expect([...waitingOnPhone(await queuedDocuments(), 'o1', [])]).toEqual([['pen', 12]]);
+    hasSignal = true;
+    // The server has the draft, and no answer came to its posting: the boxes still count with their pieces.
+    h.post.mockImplementationOnce(async () => ({ data: { data: { id: 'doc-1', grNumber: 'GR-1' } } })).mockRejectedValueOnce(noAnswer);
+    await syncWarehouseQueue();
+    expect((await queuedDocuments())[0]).toMatchObject({ state: 'pending', documentId: 'doc-1' });
+    expect([...waitingOnPhone(await queuedDocuments(), 'o1', [])]).toEqual([['pen', 12]]);
+    await syncWarehouseQueue();
+    expect((await queuedDocuments())[0]).toMatchObject({ state: 'done', posted: true });
+    expect((await queuedDocuments())[0]).not.toHaveProperty('form');
+    await vi.waitFor(() => expect(leftOnOrder(workCopy.get('orders')!.rows[0]).get('pen')).toBe(12));
   });
 
   it('knows that the orders are old once a draft was posted from its own page, also when the answer was lost', async () => {

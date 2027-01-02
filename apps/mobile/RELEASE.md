@@ -57,6 +57,9 @@ Also needed, outside this repository:
 - In the crash service's project settings, switch data scrubbing on and storing IP addresses off. The
   app cleans its reports itself, but a crash in native code is sent without passing through that.
 - The Android signing key: EAS makes and keeps it at the first build.
+- On the server, `MOBILE_APP_CERTS`: the SHA-256 fingerprint of the certificate that the installed app is signed
+  with, or no sign-in comes back by itself on a new phone. For the store that is the one of Play App Signing, for a
+  test build the one EAS made. The phone says nothing when it is wrong; the server's log does (`RESTORE_REFUSED`).
 - The Google push key (FCM V1), added in the Expo project's credentials.
 - The Google Play account and app. The first upload is done by hand in Play Console; after that
   `eas submit --platform android --profile production` can upload, once it has a service account key.

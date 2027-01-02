@@ -10,6 +10,7 @@ import { QUERY_STALE_TIME } from '@/lib/constants';
 import type { PurchaseOrderPatch, SavedOrderLine } from '@/lib/documents/purchase-order-edit';
 import { unwrapData } from '@/lib/envelope';
 import type { PurchaseOrderCreateBody } from '@/lib/po-form';
+import type { OrderFilter } from '@/lib/purchase-order-list';
 import { alertKeys, dashboardKeys, poKeys } from '@/lib/query-keys';
 import { idempotencyHeaders } from '@/lib/save-once';
 import { workCopy } from '@/lib/work-copy-store';
@@ -23,9 +24,6 @@ export type ReceiptProgress = {
   receivedQty: number;
   remainingQty: number;
 };
-
-/** What a list asks for: how much of the orders has come. */
-export type PurchaseOrderLifecycle = 'DRAFT' | 'CONFIRMED' | 'PARTIALLY_RECEIVED' | 'FULLY_RECEIVED' | 'CANCELLED';
 
 export type PurchaseOrder = {
   id: string;
@@ -83,8 +81,8 @@ function normalizePO(raw: unknown): PurchaseOrder {
   };
 }
 
-/** The purchase order list, page by page to the end. */
-export function usePurchaseOrderList({ shopId, lifecycle, search }: { shopId?: string; lifecycle?: PurchaseOrderLifecycle; search?: string }) {
+/** The purchase order list, page by page to the end. `lifecycle`: how much has come, or what is still to come, from a server that knows it (`orderFilter`). */
+export function usePurchaseOrderList({ shopId, lifecycle, search }: { shopId?: string; lifecycle?: OrderFilter; search?: string }) {
   const params = { search, shop_id: shopId, lifecycle };
   return usePagedList<PurchaseOrder>({
     queryKey: [...poKeys.list(params), 'pages'],

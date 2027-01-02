@@ -14,6 +14,8 @@ describe('pageNote', () => {
     expect(pageNote('/invoices', true)).toContain('the Customer bills list');
     expect(pageNote('/goods-receipts', true)).toContain('the Goods receipts list');
     expect(pageNote('/suppliers', true)).toContain('the Suppliers page');
+    expect(pageNote('/low-stock?shop=1', true)).toContain('low in stock');
+    expect(pageNote('/stock-movements', true)).toContain('stock movements');
     expect(pageNote('/supplier-bills')).toContain('the Supplier bills page');
   });
 

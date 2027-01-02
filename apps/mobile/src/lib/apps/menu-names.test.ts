@@ -14,7 +14,7 @@ const KEPT: Record<string, string> = {
   'stock-transfers': 'The website calls the job Move stock, and the phone has the documents behind it',
 };
 /** These become the same name one day. None may be added. */
-const STILL_DIFFERENT = ['goods-issues', 'goods-receipts', 'stock-count', 'supplier-returns', 'delivery-notes', 'sales-orders', 'aging'];
+const STILL_DIFFERENT = ['goods-issues', 'goods-receipts', 'stock-count', 'supplier-returns', 'sales-orders', 'aging'];
 
 describe('the names in the menus', () => {
   it('are those of the website, but for the listed ones', async () => {

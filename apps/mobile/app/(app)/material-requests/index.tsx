@@ -5,24 +5,20 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useMaterialRequestList } from '@/hooks/use-material-requests';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate } from '@/lib/format';
 import { documentStatus, statusChips } from '@/lib/kit/document-status';
-import { hasAnyPermission } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 
 const TABS = ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'ORDERED', 'CANCELLED'] as const;
 const CHIPS = statusChips('material-request', TABS);
 
 /** Procurement › Material requests: goods to buy or to move, sent for approval. */
 export default function MaterialRequestsScreen() {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
-  const canCreate = !isReadOnly && hasAnyPermission(user, 'shop:write', 'material_request:write');
+  const canCreate = useCanMake('material-requests');
   const canSearch = useServerCan('document-search');
   const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });

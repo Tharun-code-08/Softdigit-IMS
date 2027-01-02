@@ -21,6 +21,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { crmSteps, sendStepAgain } from '@/lib/crm/send-steps';
 import { stepTitle, type Step } from '@/lib/crm/steps';
 import { useIsOnline } from '@/lib/network';
+import { openNoticed } from '@/lib/open-ask-ai';
 import { isUnsent, type OfflineOperation } from '@/lib/offline-queue';
 import { waitingKeys } from '@/lib/query-keys';
 import { correctionRoute, isReceipt, notSentLines, queuedAbout, queuedAs, queuedProblems, QUEUED_STATUS, queuedTitle, type NotSentLine } from '@/lib/queue-words';
@@ -177,7 +178,7 @@ export default function NotSentYetScreen() {
             {isCrmClosed && steps.data?.length ? <Muted>What you did in the CRM waits here until the CRM is open to you again.</Muted> : null}
             {elsewhere ? <Muted>{elsewhere}</Muted> : null}
             {problem ? <SheetText tone="problem">{problem}</SheetText> : null}
-            {here.map(({ id, page }) => (page ? <Button key={id} label={page.label} variant="secondary" onPress={() => router.push(page.route as Href)} /> : null))}
+            {here.map(({ id, page }) => (page ? <Button key={id} label={page.label} variant="secondary" onPress={() => openNoticed(page.route)} /> : null))}
             {here.length > 0 ? <Button label="Send now" icon="sync" onPress={() => void sendAll()} loading={busy === 'all'} disabled={isBusy} /> : null}
           </>
         }

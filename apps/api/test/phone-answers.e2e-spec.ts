@@ -117,6 +117,11 @@ describe('What the phone app reads and sends (e2e)', () => {
     // The start.
     await phone.get('/me/config');
     await phone.get('/shops');
+    // Where they are signed in: this phone, and one to which the sign-in was carried over.
+    const here = await asSystem(() => prisma.session.findFirstOrThrow({ where: { userId: ctx.user.id, client: 'mobile-app', revokedAt: null }, select: { id: true } }));
+    await asSystem(() => prisma.session.create({ data: { userId: ctx.user.id, refreshHash: 'none', client: 'mobile-app', deviceId: uniqueCode('NEW'), deviceName: 'Pixel 9', restoredFromId: here.id } }));
+    const { sessions } = await phone.get<{ sessions: { restored: boolean }[] }>('/auth/sessions');
+    expect(sessions.map(({ restored }) => restored)).toEqual(expect.arrayContaining([true, false]));
 
     // Products, one of them sold out, and codes: of a box, and one that nobody knows.
     await addProduct(app, ctx, { description: 'Nearly gone', purchasePrice: 5, sellingPrice: 10, minStockLevel: 10 });
@@ -132,12 +137,21 @@ describe('What the phone app reads and sends (e2e)', () => {
     await phone.get('/storage-locations');
 
     // Buying: an order, a part of it received and billed, and a bill without goods.
-    const order = await phone.post('/purchase-orders', { body: { shopId, poDate: today, supplier: 'E2E Supplier', supplierId, items: [{ productId, orderQty: 40, rate: 10 }] } });
+    const order = await phone.post('/purchase-orders', { body: { shopId, poDate: today, supplier: 'E2E Supplier', supplierId, items: [{ productId, orderQty: 50, rate: 10 }] } });
     ok(await website.post(`/api/v1/purchase-orders/${order.id}/confirm`));
     const goods = await phone.post('/goods-receipts', {
       body: { grDate: today, shopId, receiptType: 'PARTIAL', receiptSource: 'PURCHASE_ORDER', purchaseOrderId: order.id, supplierName: 'E2E Supplier', items: [grLineItem({ productId, storageLocationId, quantity: 30, purchaseRate: 10 })] },
     });
     ok(await website.post(`/api/v1/goods-receipts/${goods.id}/post`));
+    // What is said about it, with a file that has not arrived yet, and something that was deleted again.
+    const COMMENTS = '/goods-receipts/:id/comments';
+    await phone.post(COMMENTS, { id: goods.id, body: { key: randomUUID(), body: 'Two boxes came wet', files: [{ key: randomUUID(), name: 'photo-1.jpg', size: 1200 }] } });
+    const wrong = await phone.post(COMMENTS, { id: goods.id, body: { key: randomUUID(), body: 'On the wrong receipt' } });
+    ok(await website.delete(`/api/v1/goods-receipts/${goods.id}/comments/${wrong.id}`));
+    // A draft of the rest, in boxes: it can still be changed, so its lines are read whole.
+    const boxes = await phone.post('/goods-receipts', {
+      body: { grDate: today, shopId, receiptType: 'PARTIAL', receiptSource: 'PURCHASE_ORDER', purchaseOrderId: order.id, supplierName: 'E2E Supplier', items: [{ ...grLineItem({ productId, storageLocationId, quantity: 1, uom: 'BOX', purchaseRate: 100 }), batchNumber: 'B-2', serialNumbers: ['S-1'] }] },
+    });
     const goodsBill = await phone.post('/supplier-bills/from-gr/:id', { id: goods.id, body: { supplierId, supplierInvoiceNumber: uniqueCode('GR') } });
     const line = { description: 'Civil work', accountId: accounts.repairs_maintenance, quantity: 1, unitCost: 200_000, gstRate: 18 };
     const { sections } = ok<{ sections: { id: string; code: string }[] }>(await website.get('/api/v1/accounting/tds'));
@@ -197,7 +211,7 @@ describe('What the phone app reads and sends (e2e)', () => {
 
     // Everything by itself, and in its list.
     const records: [string, string[]][] = [
-      ['/approvals/:id', [waiting.id]], ['/purchase-orders/:id', [order.id]], ['/goods-receipts/:id', [goods.id]], ['/supplier-bills/:id', [goodsBill.id, expense.id]], ['/supplier-payments/:id', [spent.id]],
+      ['/approvals/:id', [waiting.id]], ['/purchase-orders/:id', [order.id]], ['/goods-receipts/:id', [goods.id, boxes.id]], [COMMENTS, [goods.id]], ['/supplier-bills/:id', [goodsBill.id, expense.id]], ['/supplier-payments/:id', [spent.id]],
       ['/sales-quotations/:id', [quote.id]], ['/sales-orders/:id', [sold.id]], ['/invoices/:id', [bill.id, counter.id]], ['/payments/:id', [receipt.id]], ['/goods-issues/:id', [issue.id]],
       ['/products/:id', [productId]], ['/customers/:id', [customerId]], ['/suppliers/:id', [supplierId]],
     ];
@@ -206,6 +220,12 @@ describe('What the phone app reads and sends (e2e)', () => {
     for (const route of ['/goods-receipts', '/supplier-bills', '/sales-quotations', '/sales-orders', '/invoices', '/payments', '/goods-issues', '/customers', '/suppliers']) await phone.get(route, { query: PAGE });
     await phone.get('/supplier-payments', { query: { ...PAGE, include_reversed: 'true' } });
     for (const route of ['/products', '/purchase-orders']) await phone.get(route, { query: { limit: 25 } });
+    // What is still to come, and what is still to pay. Each has something here: a part of the order, and the old bills.
+    for (const [route, query] of [['/purchase-orders', { limit: 25, lifecycle: 'TO_RECEIVE' }], ['/invoices', { ...PAGE, unpaid: true }], ['/supplier-bills', { ...PAGE, unpaid: true }]] as const) {
+      await phone.get(route, { query });
+      const { rows } = listIn(phone.answers.get(`GET ${route}`)?.slice(-1)[0]);
+      expect([route, Array.isArray(rows) && rows.length > 0]).toEqual([route, true]);
+    }
     await phone.get('/dashboard/summary', { query: { shop_id: shopId } });
     await phone.get('/finance/overview');
 

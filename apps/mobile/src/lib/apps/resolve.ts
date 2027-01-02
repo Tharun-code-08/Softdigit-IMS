@@ -5,7 +5,8 @@ import { serverCan } from '@/lib/server-can';
 
 /** What the resolver needs from `/me/config` (absent until it has loaded once). */
 export type AppsConfig = {
-  modules?: Record<string, { usable: boolean } | undefined>;
+  /** `blockedBy`: why one is not usable. 'config' and 'plan' close it for everybody, 'role' and 'permission' only for this person. */
+  modules?: Record<string, { usable: boolean; blockedBy?: string | null } | undefined>;
   apps?: Array<{ id: string; usable: boolean }>;
   businessTemplate?: string | null;
   serverCan?: string[];
@@ -29,10 +30,21 @@ export function linkVisible(link: PhoneLink, ctx: LinkContext): boolean {
   return allowed(link, ctx) || (!!link.fallback && allowed(link.fallback, ctx));
 }
 
-function allowed(need: { module?: string; permission?: string }, ctx: LinkContext): boolean {
+function allowed(need: { module?: string; permission?: string; besideRight?: true }, ctx: LinkContext): boolean {
   const mod = need.module ? ctx.config?.modules?.[need.module] : undefined;
-  if (mod && !mod.usable) return false;
+  if (mod && !mod.usable && !(need.besideRight && isClosedToOne(mod))) return false;
   return !need.permission || ctx.can(need.permission);
+}
+
+/** A module that is on for the company, and closed only because this person lacks the right it is asked for. */
+export const isClosedToOne = ({ usable, blockedBy }: { usable: boolean; blockedBy?: string | null }): boolean => !usable && (blockedBy === 'permission' || blockedBy === 'role');
+
+/** One that the company has switched off, or that its plan leaves out. */
+export const isClosedToAll = (module: { usable: boolean; blockedBy?: string | null }): boolean => !module.usable && !isClosedToOne(module);
+
+/** Whether somebody may make what the `create` of a link names: where the module and the switch of the link allow it, with any one of its rights. */
+export function mayCreate({ id, label, icon, route, module, phoneSwitch, create }: PhoneLink, ctx: LinkContext): boolean {
+  return create !== undefined && create.rights.some((permission) => linkVisible({ id, label, icon, route, module, phoneSwitch, permission }, ctx));
 }
 
 export type AppsPerson = {

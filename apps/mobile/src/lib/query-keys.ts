@@ -53,6 +53,12 @@ export const approvalKeys = {
   comments: (id: string) => [...approvalKeys.all, 'comments', id] as const,
 };
 
+/** What the team says about a record, by its kind (lib/kit/record-kind). Never written to the phone, so not below the keys of its record. */
+export const commentKeys = {
+  all: ['record-comments'] as const,
+  of: (kind: string, id: string) => [...commentKeys.all, kind, id] as const,
+};
+
 export const poKeys = {
   all: ['purchase-orders'] as const,
   lists: () => [...poKeys.all, 'list'] as const,
@@ -174,6 +180,7 @@ export const waitingKeys = {
   work: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'work', userId, companyId] as const,
   documents: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'documents', userId, companyId] as const,
   steps: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'crm', userId, companyId] as const,
+  papers: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'papers', userId, companyId] as const,
 };
 
 export const shopKeys = {

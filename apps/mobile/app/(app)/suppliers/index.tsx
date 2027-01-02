@@ -4,19 +4,15 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useSupplierList } from '@/hooks/use-suppliers';
-import { hasPermission } from '@/lib/permissions';
 import { NOT_IN_USE } from '@/lib/supplier-form';
-import { useAuthStore } from '@/store/authStore';
 
 /** Procurement › Suppliers, and Accounting › Parties. */
 export default function SuppliersScreen() {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
-  const canCreate = !isReadOnly && hasPermission(user, 'supplier:write');
+  const canCreate = useCanMake('suppliers');
   const findsNumbers = useServerCan('document-search');
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search' });
   const list = useSupplierList({ search: asked.search });

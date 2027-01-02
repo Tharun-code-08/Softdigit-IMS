@@ -149,5 +149,10 @@
     "path": "/supplier-payments",
     "body": { "supplierBillId": "{supplierBillId}", "paymentDate": "{today}", "amount": 10.5, "method": "Cash", "idempotencyKey": "{key}" }
   },
-  { "name": "shift", "path": "/pos/shifts", "body": { "shopId": "{shopId}", "openingCash": 100 } }
+  { "name": "shift", "path": "/pos/shifts", "body": { "shopId": "{shopId}", "openingCash": 100 } },
+  {
+    "name": "comment",
+    "path": "/goods-receipts/{receiptId}/comments",
+    "body": { "key": "{key}", "body": "Two boxes came wet", "files": [{ "key": "{key}", "name": "photo-1.jpg", "size": 1200 }] }
+  }
 ]

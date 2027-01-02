@@ -43,6 +43,10 @@ export type CreateFormOptions<T extends object, B, R> = {
   saved: (result: R | null) => string;
   /** Before the page of it opens. `isHere`: the person is still on this form. Lists are read again by themselves only when it was found by asking. */
   onSaved?: (id: string, result: R | null, isHere: boolean) => unknown;
+  /** The person throws away what is typed: for what the form holds outside of itself, such as the files that were picked for it. Not in a window, which keeps no draft. */
+  onDiscard?: (values: T) => void;
+  /** Left out: yes, when something is typed. No where what it is about is going itself. */
+  asksToLeave?: boolean;
   /** The form's names for what the server calls something else, such as { items: 'lines', customerId: 'customer' }. */
   names?: Record<string, string>;
   /** The fields that stand on the screen and show what is wrong with them. Left out: all of them. */
@@ -165,9 +169,14 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
     setBack(false);
   }
 
+  const discard = async (andThen: () => Promise<void>): Promise<void> => {
+    latest.current.onDiscard?.(typed.values);
+    await andThen();
+  };
+
   const isTyped = typed.isChanged && isWorthIt(typed.values);
-  const question = leaveQuestion({ isTyped, stage, keepsDraft, keepsSent: true });
-  const leave = () => askToLeave(question, clear);
+  const question = options.asksToLeave === false ? 'none' : leaveQuestion({ isTyped, stage, keepsDraft, keepsSent: true });
+  const leave = () => askToLeave(question, () => discard(clear));
   const letGo = useLeaveGuard(question, leave);
 
   /** When the person has gone on meanwhile, nobody sees the words over the button. */
@@ -210,7 +219,7 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
     looks: typed.looks,
     /** A draft was brought back. `discard` asks first. */
     broughtBack: isBack && drafts.savedAt !== null
-      ? { savedAt: drafts.savedAt, discard: () => void confirmAction(DISCARD_DRAFT).then((isSure) => (isSure ? startOver() : undefined)) }
+      ? { savedAt: drafts.savedAt, discard: () => void confirmAction(DISCARD_DRAFT).then((isSure) => (isSure ? discard(startOver) : undefined)) }
       : null,
     /**
      * Sends it once. `wrong`: what the form has found itself, by its own names of the fields: they are marked, and nothing is
@@ -238,7 +247,7 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
       what,
       route: options.route,
       marked: refusal ? marksOf(refusal.fields, rules).marked : [],
-      onStartOver: startOver,
+      onStartOver: () => discard(startOver),
       onLook: Object.keys(typed.marks).length > 0 ? typed.look : undefined,
     },
   };

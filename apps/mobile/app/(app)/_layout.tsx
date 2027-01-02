@@ -82,7 +82,10 @@ export default function AppLayout() {
             <Stack.Screen name="notifications" options={{ ...sectionRootOptions, title: 'Notifications', headerShown: true }} />
             <Stack.Screen name="statement" options={{ title: 'Statement', headerShown: true, headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }} />
             <Stack.Screen name="record-payment" options={{ title: 'Receive payment', headerShown: true, headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }} />
-            <Stack.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Low stock alerts', headerShown: true }} />
+            <Stack.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Alerts', headerShown: true }} />
+            <Stack.Screen name="low-stock" options={{ ...sectionRootOptions, title: 'Low stock', headerShown: true }} />
+            <Stack.Screen name="stock-movements" options={{ ...sectionRootOptions, title: 'Movements', headerShown: true }} />
+            <Stack.Screen name="pick-bill" options={{ ...sectionRootOptions, title: 'Receive payment', headerShown: true }} />
             {/* It comes up over the page it was opened from, which stays as it is, and goes down to it again. No `modal`: a record that is opened from an
                 answer lies over it, and would become one too. */}
             <Stack.Screen name="assistant" options={{ title: 'Ask AI', headerShown: true, animation: 'slide_from_bottom', headerLeft: () => <HeaderBackButton icon="chevron-down" label={ASK_WORDS.close} /> }} />

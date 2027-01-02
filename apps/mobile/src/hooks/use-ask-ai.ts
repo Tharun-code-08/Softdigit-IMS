@@ -3,6 +3,7 @@ import { useRoute, useSegments } from 'expo-router';
 import { useAssistantStatus } from '@/hooks/use-assistant';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { askAiPlace, isOverTabs } from '@/lib/ask-ai';
+import { ROUND } from '@/lib/bottom-room';
 import { worksOnlyForHr } from '@/lib/hr/who';
 import { useAssistantStore } from '@/store/assistantStore';
 import { useAuthStore } from '@/store/authStore';
@@ -25,9 +26,6 @@ export function useRoundAskAi() {
 
 /** The first part of the route of a page, which app/(app)/_layout gives to each of them. */
 export const SectionOfPage = createContext<string | null>(null);
-
-/** How high the round button is, and how far it stands from the edges. */
-export const ROUND = { size: 56, gap: 16 };
 
 /** So much more room a page leaves below its last row, for the round button: the last row could not be read or tapped below it. 0 where there is none. */
 export function useAskAiRoom(): number {

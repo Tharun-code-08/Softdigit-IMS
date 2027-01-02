@@ -27,6 +27,20 @@ export function inOrderedUnit(po: (Pick<PurchaseOrder, 'items'> & Partial<Pick<P
   return { quantity: stockQty, uom: '', purchaseRate: receiptRate(po, productId, Number(line?.rate) || 0) };
 }
 
+type SizedLine = { productId: string; entryUom?: string | null; entryFactor?: number | string | null };
+/**
+ * How many a unit of this product held on the order, and on the receipt that is changed, which goes first: the server counts by these, whatever
+ * the product's own unit holds by now. Two sizes of one unit in the same document say nothing.
+ */
+export function savedSizes(productId: string, ...documents: readonly (readonly SizedLine[] | undefined)[]): { code: string; factor: number }[] {
+  const sizes = new Map<string, number>();
+  for (const lines of documents) {
+    const here = (lines ?? []).filter((line) => line.productId === productId && line.entryUom && Number(line.entryFactor) > 0).map((line) => ({ code: line.entryUom!.trim().toUpperCase(), factor: Number(line.entryFactor) }));
+    for (const { code, factor } of here) if (!sizes.has(code) && here.every((other) => other.code !== code || other.factor === factor)) sizes.set(code, factor);
+  }
+  return [...sizes].map(([code, factor]) => ({ code, factor }));
+}
+
 const sumOf = (one: number, other: number) => Math.round((Number(one) + Number(other)) * 10_000) / 10_000;
 
 /**

@@ -11,11 +11,12 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | For | Use |
 |---|---|
 | The page of a list | `ListPage` inside `Screen`: the search, chips as its children, the rows with all their states, and `add` for the one "New" in the bar on top. An empty list offers the same, and a search without a hit offers "Show everything" |
+| Who gets that "New" | `useCanMake('sales-orders')` (`hooks/use-apps`), by the id of its link in `lib/apps/manifest`, whose `create` names the page and the rights. The Homes, the "+" and a scanned product take their jobs from the same place (`lib/apps/jobs`), so no page writes the rule itself |
 | The rows, page by page | `usePagedList` (`hooks/use-paged-list`), 25 at a time. `sizeParam: 'take'` where the route has that name |
 | What the app reads of an answer | Its contract in `src/contracts`: `contract` of `usePagedList`, and `answerOf` (`lib/answer-check`) for one record. The server's tests hold their routes to it. A field that is read anew goes in there, and a body that is sent anew into `requests.json` |
 | A server that sends the list as a whole | `paged: useServerCan('…')`: without it no page is asked for, and nothing of `pagedParams` is sent, such as `search`. Leave `search` of `ListPage` out then too |
 | An answer that is always the whole list | `useWholeList` (`hooks/use-whole-list`) |
-| An answer of another shape, or with sums over all its rows, such as a report | `read` of `usePagedList`, with `readReport` (`lib/report-page`) for the reports: the sums stand in `list.first`. `sizeParam: null` where the route refuses to be asked for a size |
+| An answer of another shape, or with sums over all its rows, such as a report | `read` of `usePagedList`, with `readReport` (`lib/report-page`) for the reports: the sums stand in `list.first`. Some of them send another answer without a page: `params: { page: 1 }`. `sizeParam: null` where the route refuses to be asked for a size |
 | A page with a head above its rows, such as a month | `HeadedList` |
 | What was said, drawn from its end, such as a chat of the CRM | `TalkList` |
 | The messages of a conversation | `Thread`, which goes down to the newest, but not while somebody reads further up. `talk` says which conversation it is, and `written` what the person has sent last |
@@ -86,6 +87,7 @@ A change is sent without a key, as sending it twice changes nothing more:
 - `same` also counts at each letter, so it must not take "50." for "50". What is only written otherwise once it is saved, such as lines with new ids or a price that
   was left to the server, goes into `stands`.
 - `sendOver` sends over the version the form was opened with, and once more when the record has a new version although nothing in the form is another thing.
+- `placeOf` says where line N of the request stands in the form, where not every line is sent (`goods-receipts/edit`): a refusal then marks the right one.
 - With more than one request throw `SavedInPart` for a later one that fails: what is saved no longer counts as typed.
 - Something that comes after the save, such as sending a quote at its new price, goes into `onSaved` and not into `send`: after a lost answer `send` is not run again when
   the change is found in the record.
@@ -97,7 +99,7 @@ A change is sent without a key, as sending it twice changes nothing more:
 | For | Use |
 |---|---|
 | The page | `RecordPage`: number, state, who and how much on top, the cards of the page as its child, and at the thumb one main action. The rest stands under "More actions", and "Send or print" beside it. What is on the page stays when a new reading fails |
-| Which record it is | `record={{ kind, id }}`, one line in every page. `RECORD_KINDS` (`lib/kit/record-kind`) says what each kind has besides: whether Ask AI can open it, and where its comments stand. A page that is no `RecordPage`, such as a count, draws `RecordTop` itself |
+| Which record it is | `record={{ kind, id }}`, one line in every page. `RECORD_KINDS` (`lib/kit/record-kind`) says what each kind has besides: whether Ask AI can open it, and where its comments stand. A page that is no `RecordPage`, such as a count, draws `RecordTop` itself, and `CommentsRow` for its comments |
 | A button of its own in the bar on top | `top`, with a `TopButton`. Never a `Stack.Screen` with a `headerRight` beside it: one of the two would be gone |
 | What can be done | `useActions(SALES_ORDER_ACTIONS, order)` (`hooks/use-actions`). The rules stand in `lib/kit/actions`, one file for each kind: when, by whom, what is asked, and how one sees that it is done. The first that applies is the main one, but never one with `tone: 'danger'` or `isAside` |
 | How it stands | `documentStatus(kind, code)` (`lib/kit/document-status`): one line for each kind, in the words of the website. `statusChips` has the same words for the chips of a list |
@@ -139,11 +141,32 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 | Opening the chat | `openAskAi({ about })` with the record, or `{ from }` with the page (`lib/open-ask-ai`). Never `router.push('/assistant')`: there is one page for the chat, and with a record over it that is gone back to. What a notification leads to goes through `openNoticed` |
 | The page of a record that somebody may open, or null | `useRecordRoute` (`hooks/use-record-route`) |
 
+## Comments and files on a record
+
+`RecordPage` draws them as its last card for each kind that has `comments` in `RECORD_KINDS`. Rules stand in `lib/comments`, and what reads and sends in `hooks/use-record-comments`.
+
+- The comment goes first, and then its files, one at a time. They go on when the page is left. A file that did not arrive stays in the thread, to be sent again.
+- What was picked stands only in the memory (`lib/comment-outbox`), under the key that the comment has for it. Once the app was closed the text comes back as a draft, and the files are chosen again.
+- The server answers a key with the comment it has made first, and compares nothing. So each tap on "Post comment" has a new one, and only "Save again" has the same.
+- The hook stands in the page and not in a window: a window is put away while the app is locked, and taking a photo can take longer than that.
+- The photo of a supplier's paper (`PaperBill`) is a comment with the text "Paper bill". It has no place of its own.
+- A form that holds something outside of its values, such as picked files, lets go of it in `onDiscard` of `useCreateForm`.
+
+## The tabs, and the bottom of a page
+
+| For | Use |
+|---|---|
+| A bar of tabs | `tabBarOptions`, `tabIcon` and `hiddenUnless` (`components/TabBar`). The "+" is `plusTab`, alone as the options of its tab: an address beside a button of its own breaks the whole bar |
+| One more job in the "+" and on a Home | `create` of its link in `lib/apps/manifest`, and its id in `JOB_LINKS` (`lib/apps/jobs`). The assistant names the jobs of Home too: `PHONE_JOBS` of the server |
+| One more list on the tab "Documents" | A link in a section with `tab: 'documents'`. It is then not under More |
+| Something that stands or lies at the bottom | The numbers of `lib/bottom-room`, so that the tabs, the round button and the messages do not lie over each other |
+
 ## A window, and a part of a page
 
 | For | Use |
 |---|---|
 | A window from the bottom | `Sheet`, with `Facts` and `SheetText` in it |
+| A window to choose from, where a tap beside it closes it | `MenuSheet`, and `SelectSheet` for one of several. Never where something is typed |
 | A question | `confirmAction`, or `chooseAction` with more than two answers (`components/ConfirmSheet`). Both decline under the app lock |
 | A part of a page | `Section`, `Item`, `Words`, `Buttons`, `Locked`, `NotUpToDate` (`Parts`) |
 | How something stands | `Statuses` with a word and a colour each (`lib/kit/status`) |
@@ -197,7 +220,7 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
 
 | For | Use |
 |---|---|
-| A list | `const shop = useListShop()` (`hooks/use-shop-scope`): `shop.shopId` for its `shop_id`, `shown={shop.shown}` so that a page without the bar says which shop it shows, and `shop.nameOf(row.shopId)` in the rows, which answers only while they are of several shops. `useListShop(useServerCan('…'))` where an older server knows no shop in that list |
+| A list | `const shop = useListShop()` (`hooks/use-shop-scope`): `shop.shopId` for its `shop_id`, `shown={shop.shown}` so that a page without the bar says which shop it shows, and `shop.nameOf(row.shopId)` in the rows, which answers only while they are of several shops. `useListShop(true, asked.shop)` where the address can name another one, as a figure on Home or a notice does. `useListShop(useServerCan('…'))` where an older server knows no shop in that list |
 | A form that makes something new | `useShopScope`: `shops` for the chips, `shopId` for what it starts with, and `useShopOfForm` after it. A form that somebody has begun, and a draft, keep their own shop; an empty one goes along; a shop that is no longer theirs is taken out. `isGiven` where the shop is that of something in the form, such as the customer |
 | The figures of Home | `figuresShopId`: who is bound to shops gets them for one shop at a time |
 | Every shop of the company, such as for the name on an old record | `useShops` |
@@ -214,7 +237,8 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
 
 ## What waits on the phone
 
-Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, and the steps of the CRM.
+Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, the steps of the CRM, and papers for Ask AI (`lib/paper-box`), whose
+pages are files that go with them.
 
 | For | Use |
 |---|---|
@@ -233,7 +257,8 @@ sign-out, change of company and change of their rights. `lib/work-copy` has its 
 | For | Use |
 |---|---|
 | A page that goes on without an answer | `useWorkCopy` and `useNoAnswer` (`hooks/use-work-copy`). What comes from the copy stands beside the answer of a query, and never in it, or it would pass for new. Say how old it is: `asOf(readAt)` |
-| A scan onto a receipt, an issue or a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
+| A scan onto the lines of a document | `useScanLines` (`hooks/use-scan-lines`): the button, the scanner, the window for a code that no product has, and what went wrong. `onAdd` puts a product on its line and answers what is said. `onUnknown` for a document that takes only certain goods, `panel` for the line that was scanned last, over the camera (`ScannedLine`) |
+| A scan by hand, such as in a count | `scanForDocument(code, shopId, { phoneFirst: true })`. One more end, `not-here`: nobody knows then whether the code is new, so no new product is offered. Without `phoneFirst` the server is asked first, as at the till, where the price counts |
 | Something in it was changed on this phone | `workCopy.change(part, …)` where the new row is known, else `workCopy.markOld(part)`, also after a lost answer. Orders are then read anew at once, the others the next time that the app comes to the front |
 | Products | Nothing: `savedProducts` (`lib/saved-products`) has those of the copy too |
 

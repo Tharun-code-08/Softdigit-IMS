@@ -98,7 +98,7 @@ App content, App access: "All or some functionality is restricted", add instruct
 - Other instructions:
 
 ```text
-First set a screen lock on the phone: a few actions ask you to confirm with it. Then use the Email and Password boxes (below "or use your email", if that line is shown) and tap Sign in. If a lock screen appears, use the phone's own PIN or fingerprint. If asked "Add your mobile number?", tap Not now. Tabs: Home, Products, Transactions, More. Settings, including Delete my account, is reached from More. Please keep the account's settings as they are during the review.
+First set a screen lock on the phone: a few actions ask you to confirm with it. Then use the Email and Password boxes (below "or use your email", if that line is shown) and tap Sign in. If a lock screen appears, use the phone's own PIN or fingerprint. If asked "Add your mobile number?", tap Not now. Tabs: Home, Products, Create (the plus, which opens a window), Documents, More. Settings, including Delete my account, is reached from More. Please keep the account's settings as they are during the review.
 ```
 
 ### During and after the review

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { encodePoRemarks } from './po-document';
-import { cameByProduct, inOrderedUnit } from './po-receipt-units';
+import { cameByProduct, inOrderedUnit, savedSizes } from './po-receipt-units';
 import { mapPoFormToCreatePayload } from './payload-mappers';
 
 const po = {
@@ -25,6 +25,14 @@ describe('what has come of an order', () => {
 });
 
 describe('PO lines in units (B3.1b-2)', () => {
+  it('knows how many a box held, on the receipt first and then on the order', () => {
+    const line = (entryFactor: number | string) => ({ productId: 'p1', entryUom: 'box', entryFactor });
+    expect(savedSizes('p1', undefined, po.items)).toEqual([{ code: 'BOX', factor: 12 }]);
+    expect(savedSizes('p1', [line('10')], po.items)).toEqual([{ code: 'BOX', factor: 10 }]);
+    expect(savedSizes('p1', [line(10), line(6)])).toEqual([]);
+    expect(savedSizes('p2', po.items)).toEqual([]);
+  });
+
   it('starts a receipt in the unit the PO was ordered in, when what is left is whole units of it', () => {
     expect(inOrderedUnit(po, 'p1', 24)).toEqual({ quantity: 2, uom: 'BOX', purchaseRate: 600 });
     expect(inOrderedUnit(po, 'p1', 12)).toEqual({ quantity: 1, uom: 'BOX', purchaseRate: 600 });
