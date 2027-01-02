@@ -9,6 +9,7 @@ import { useAuthStore } from '@/store/authStore';
 // expo-router 56 has its own copy of the navigation theme (it no longer works with @react-navigation).
 import { DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
 import { colors } from '@/theme';
+import { ArrivalGuard } from '@/components/ArrivalGuard';
 import { ConfirmHost } from '@/components/ConfirmSheet';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastHost } from '@/components/Toast';
@@ -106,6 +107,7 @@ export default function RootLayout() {
             </AppLockGate>
           </ErrorBoundary>
         </UpdateGate>
+        <ArrivalGuard />
         <TestBadge />
         <ConfirmHost />
         <ToastHost />

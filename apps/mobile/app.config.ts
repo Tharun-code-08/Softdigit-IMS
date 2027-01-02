@@ -47,6 +47,10 @@ const sentryPlugin: [string, Record<string, string>][] =
     ? [['@sentry/react-native/expo', { organization: sentryOrganization, project: sentryProject }]]
     : [];
 
+// What iPhones say when they ask. The camera has one text for all the parts that use it: on an iPhone the last one named would count.
+const cameraPermission = 'Allow SoftdigitIMS to use the camera to scan barcodes and papers, and to take photos of products, goods and bills.';
+const photosPermission = 'Allow SoftdigitIMS to add photos that you choose, such as of products, damaged or returned goods, bills and papers for Ask AI.';
+
 const config: ExpoConfig = {
   name: 'SoftdigitIMS',
   slug: 'retail-ims-mobile',
@@ -120,11 +124,11 @@ const config: ExpoConfig = {
       },
     ],
     [
-      // Photos of goods returned to a supplier, and of papers sent to the assistant.
+      // Photos of products and goods, files of comments, and papers for Ask AI.
       'expo-image-picker',
       {
-        photosPermission: 'Allow SoftdigitIMS to attach photos of returned goods and of papers you send to the assistant.',
-        cameraPermission: 'Allow SoftdigitIMS to take photos of returned goods and of papers you send to the assistant.',
+        photosPermission,
+        cameraPermission,
         microphonePermission: false,
       },
     ],
@@ -134,8 +138,8 @@ const config: ExpoConfig = {
     [
       'expo-camera',
       {
-        cameraPermission: 'Allow SoftdigitIMS to use the camera to scan barcodes and take photos.',
-        // The camera only scans barcodes; do not ask for the microphone.
+        cameraPermission,
+        // The camera scans and takes photos; do not ask for the microphone.
         recordAudioAndroid: false,
       },
     ],
@@ -150,6 +154,13 @@ const config: ExpoConfig = {
     ],
     // Continue with Google opens in the phone's secure browser tab (mobile P5).
     'expo-web-browser',
+    [
+      // Pictures from other apps, such as a bill from WhatsApp, go to Ask AI (app/(app)/share-in). Only what it can read: the phone lists the app for these kinds.
+      'expo-sharing',
+      { ios: { enabled: false }, android: { enabled: true, singleShareMimeTypes: ['image/*'], multipleShareMimeTypes: ['image/*'] } },
+    ],
+    './plugins/with-share-once',
+    './plugins/with-app-shortcuts',
     ['./plugins/with-cleartext-traffic', { enabled: allowCleartext }],
     './plugins/with-light-only',
     './plugins/with-restore-key',
