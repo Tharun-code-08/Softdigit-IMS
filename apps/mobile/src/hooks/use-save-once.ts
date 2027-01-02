@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
+import { saveCheck } from '@/contracts/start';
 import { useScreenOpen } from '@/hooks/use-screen-open';
-import { unwrapData } from '@/lib/envelope';
+import { answerOf } from '@/lib/answer-check';
 import { haptics } from '@/lib/haptics';
 import { isOnline } from '@/lib/network';
+import { workStorage } from '@/lib/room';
 import { newSaveKey } from '@/lib/save-key';
 import { readCheck, SaveOnce, saveRecordKey, type SaveCheck, type Saved, type SaveEnd, type SaveState } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
@@ -16,7 +17,7 @@ const CHECK_TIMEOUT_MS = 10_000;
 /** Asks the server what became of a key. Only the current company and the person's own saves. */
 export async function checkSave(key: string): Promise<SaveCheck> {
   const res = await api.get(`/saves/${encodeURIComponent(key)}`, { timeout: CHECK_TIMEOUT_MS });
-  return readCheck(unwrapData(res.data));
+  return readCheck(answerOf(saveCheck, res.data));
 }
 
 export type SaveOnceHandle<B, R> = SaveState<B> & {
@@ -70,7 +71,7 @@ export function useSaveOnce<B, R>(options: {
   const engine = useMemo(
     () =>
       new SaveOnce<B, R>({
-        storage: AsyncStorage,
+        storage: workStorage,
         recordKey,
         send: (body, key) => latest.current.send(body, key),
         check: checkSave,

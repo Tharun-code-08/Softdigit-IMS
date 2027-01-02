@@ -10,7 +10,7 @@ import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useStocktakes } from '@/hooks/use-stock-count';
 import { useWholeList } from '@/hooks/use-whole-list';
-import { formatDate } from '@/lib/format';
+import { instantText } from '@/lib/format';
 import { ID } from '@/lib/kit/address';
 import { documentStatus } from '@/lib/kit/document-status';
 import { hasAnyPermission } from '@/lib/permissions';
@@ -52,7 +52,7 @@ export default function StockCountListScreen() {
           renderItem={(count) => (
             <OpenCard
               title={`${count.sessionNumber} · ${countTitle(count)}`}
-              about={`${formatDate(count.createdAt)} · ${howFar(count)}`}
+              about={`${instantText(count.createdAt)} · ${howFar(count)}`}
               statuses={[documentStatus('stock-count', count.status), ...(isWaiting(count.status) && count.approvalAssigneeId === user?.id ? [{ label: 'Waits for you', tone: 'warning' as const }] : [])]}
               hint="Opens the count"
               onPress={() => router.push(pageOf(count))}

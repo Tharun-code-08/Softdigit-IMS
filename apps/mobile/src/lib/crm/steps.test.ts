@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { removedAtSignOut, unsentRows } from '@/lib/auth/sign-out-rules';
+import { removedAtSignOut } from '@/lib/auth/sign-out-rules';
 import { NotSentError } from '@/lib/errors';
 import { ownerOf, StepQueue, stepTitle, unsentWords, type Step } from './steps';
 
@@ -12,9 +12,10 @@ function setup() {
   const data = new Map<string, string>();
   const storage = { getItem: async (key: string) => data.get(key) ?? null, setItem: async (key: string, value: string) => void data.set(key, value) };
   const changed = vi.fn();
-  const queue = new StepQueue(storage, 'q', changed);
+  const refused = vi.fn();
+  const queue = new StepQueue(storage, 'q', changed, (row) => refused(row.id));
   const ids = async () => (await queue.list()).map((row) => row.id);
-  return { queue, storage, changed, ids };
+  return { queue, storage, changed, refused, ids };
 }
 
 describe('steps in the CRM that wait for a connection', () => {
@@ -86,6 +87,16 @@ describe('steps in the CRM that wait for a connection', () => {
     expect([send.mock.calls.length, await ids()]).toEqual([1, []]);
   });
 
+  it('are told of when they are refused and nobody waits for them, and not when a form does', async () => {
+    const { queue, refused } = setup();
+    await queue.add(step('waited'));
+    const no = async () => { throw refusal(400, 'This lead is closed'); };
+    await expect(queue.take(step('at-the-form'), mine, no)).rejects.toMatchObject({ response: { status: 400 } });
+    expect(refused.mock.calls).toEqual([['waited']]);
+    await queue.sync(mine, no);
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
   it('can be added while another one is on its way, and go in the same round', async () => {
     const { queue, ids } = setup();
     let answer!: () => void;
@@ -111,11 +122,10 @@ describe('steps in the CRM that wait for a connection', () => {
     expect(await ids()).toEqual(['theirs', 'elsewhere']);
   });
 
-  it('are counted and taken away at sign-out like other unsent work', async () => {
+  it('are taken away at sign-out like other unsent work', async () => {
     const { queue, ids } = setup();
     await queue.add(step('a'));
     await queue.add(step('theirs', { owner: ownerOf('u2', 'c1') }));
-    expect(unsentRows(await queue.list(), 'u1')).toBe(1);
     await queue.removeWhere((row) => removedAtSignOut(row, 'u1', 'keep'));
     expect(await ids()).toEqual(['a', 'theirs']);
     await queue.removeWhere((row) => removedAtSignOut(row, 'u1', 'delete'));

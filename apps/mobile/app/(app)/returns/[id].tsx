@@ -14,7 +14,7 @@ import { useHandBack } from '@/hooks/use-hand-back';
 import { useShops } from '@/hooks/use-shops';
 import { useStep } from '@/hooks/use-step';
 import { RETURN_CONDITIONS } from '@/lib/bill-return';
-import { formatCurrency, formatDate } from '@/lib/format';
+import { formatCurrency, formatDate, instantText } from '@/lib/format';
 import { withoutAction, type OfferedAction } from '@/lib/kit/actions';
 import { CUSTOMER_RETURN_ACTIONS, type CustomerReturnAction } from '@/lib/kit/actions/customer-return';
 import { documentStatus } from '@/lib/kit/document-status';
@@ -77,7 +77,7 @@ export default function CustomerReturnScreen() {
                 <DetailField label="Shop" value={shops.data?.find((shop) => shop.id === one.shopId)?.shopName ?? '—'} />
                 {one.reason ? <DetailField label="Reason" value={one.reason} /> : null}
                 {one.remarks ? <DetailField label="Remarks" value={one.remarks} /> : null}
-                {one.postedAt ? <DetailField label="Posted" value={formatDate(one.postedAt)} /> : null}
+                {one.postedAt ? <DetailField label="Posted" value={instantText(one.postedAt)} /> : null}
                 {one.noGstReversed ? <Words tone="muted">No GST is reversed on this return.</Words> : null}
               </Section>
 

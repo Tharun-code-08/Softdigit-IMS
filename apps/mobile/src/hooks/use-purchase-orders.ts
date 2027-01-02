@@ -1,9 +1,11 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { purchaseOrderCreate, purchaseOrderList, purchaseOrderOne, type PurchaseOrderAnswer } from '@/contracts/purchase-order';
 import { useInFront } from '@/hooks/use-in-front';
 import { mrKeys } from '@/hooks/use-material-requests';
 import { usePagedList } from '@/hooks/use-paged-list';
+import { answerOf } from '@/lib/answer-check';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import type { PurchaseOrderPatch, SavedOrderLine } from '@/lib/documents/purchase-order-edit';
 import { unwrapData } from '@/lib/envelope';
@@ -47,38 +49,34 @@ export type PurchaseOrder = {
   totalValue: number | null;
   createdAt: string;
   updatedAt: string;
-  createdById?: string | null;
-  updatedById?: string | null;
   shop?: { id: string; shopName: string; shopNumber?: string };
   items: PurchaseOrderItem[];
   receiptProgress?: ReceiptProgress[];
 };
 
 function normalizePO(raw: unknown): PurchaseOrder {
-  const p = raw as Record<string, unknown>;
+  const p = raw as PurchaseOrderAnswer;
   return {
     id: String(p.id ?? ''),
     poNumber: String(p.poNumber ?? ''),
     poDate: String(p.poDate ?? ''),
     shopId: String(p.shopId ?? ''),
     supplier: String(p.supplier ?? ''),
-    supplierId: (p.supplierId as string) ?? null,
-    oneTimeSupplierName: (p.oneTimeSupplierName as string) ?? null,
-    oneTimeSupplierPhone: (p.oneTimeSupplierPhone as string) ?? null,
-    oneTimeSupplierEmail: (p.oneTimeSupplierEmail as string) ?? null,
-    rfqId: (p.rfqId as string) ?? null,
-    contractId: (p.contractId as string) ?? null,
-    status: (p.status as PurchaseOrder['status']) ?? 'DRAFT',
+    supplierId: p.supplierId ?? null,
+    oneTimeSupplierName: p.oneTimeSupplierName ?? null,
+    oneTimeSupplierPhone: p.oneTimeSupplierPhone ?? null,
+    oneTimeSupplierEmail: p.oneTimeSupplierEmail ?? null,
+    rfqId: p.rfqId ?? null,
+    contractId: p.contractId ?? null,
+    status: (p.status as PurchaseOrder['status'] | undefined) ?? 'DRAFT',
     lifecycleStatus: String(p.lifecycleStatus ?? p.status ?? ''),
-    remarks: (p.remarks as string) ?? null,
-    customFields: (p.customFields as PurchaseOrder['customFields']) ?? null,
+    remarks: p.remarks ?? null,
+    customFields: p.customFields ?? null,
     currency: String(p.currency ?? 'INR'),
     totalValue: p.totalValue != null ? Number(p.totalValue) : null,
     createdAt: String(p.createdAt ?? ''),
     updatedAt: String(p.updatedAt ?? ''),
-    createdById: (p.createdById as string) ?? null,
-    updatedById: (p.updatedById as string) ?? null,
-    shop: p.shop as PurchaseOrder['shop'],
+    shop: p.shop,
     items: Array.isArray(p.items) ? (p.items as PurchaseOrderItem[]) : [],
     receiptProgress: Array.isArray(p.receiptProgress) ? (p.receiptProgress as ReceiptProgress[]) : [],
   };
@@ -92,13 +90,14 @@ export function usePurchaseOrderList({ shopId, lifecycle, search }: { shopId?: s
     path: '/purchase-orders',
     params,
     map: normalizePO,
+    contract: purchaseOrderList,
     rowId: (po) => po.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
 }
 
 /** One order as it is now. */
-export const readPurchaseOrder = async (id: string): Promise<PurchaseOrder> => normalizePO(unwrapData((await api.get(`/purchase-orders/${id}`)).data));
+export const readPurchaseOrder = async (id: string): Promise<PurchaseOrder> => normalizePO(answerOf(purchaseOrderOne, (await api.get(`/purchase-orders/${id}`)).data));
 
 /** `isFresh`: read again when the page opens, whatever the phone has of it. */
 export function usePurchaseOrder(id: string, { isFresh = false }: { isFresh?: boolean } = {}) {
@@ -108,7 +107,7 @@ export function usePurchaseOrder(id: string, { isFresh = false }: { isFresh?: bo
 type OwnFields = { customFields?: Record<string, unknown> };
 
 /** Saves a draft purchase order; the key makes a retry return the order it already made. */
-export const postPurchaseOrder = async (body: PurchaseOrderCreateBody & OwnFields, key: string): Promise<PurchaseOrder> => normalizePO(unwrapData((await api.post('/purchase-orders', body, { headers: idempotencyHeaders(key) })).data));
+export const postPurchaseOrder = async (body: PurchaseOrderCreateBody & OwnFields, key: string): Promise<PurchaseOrder> => normalizePO(answerOf(purchaseOrderCreate, (await api.post('/purchase-orders', body, { headers: idempotencyHeaders(key) })).data));
 
 type Headers = Record<string, string>;
 /** Changes a draft, when it is still the one of `headers` (`unmodifiedSince`, lib/kit/edit-rules). */

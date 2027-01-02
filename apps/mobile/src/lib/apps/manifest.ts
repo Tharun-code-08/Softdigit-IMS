@@ -44,7 +44,7 @@ const WORKSPACE: PhoneSection = {
   title: 'Workspace',
   links: [
     { id: 'approvals', label: 'Approvals', icon: 'checkmark-done-outline', route: r('/approvals'), module: 'approvals' },
-    { id: 'sync-status', label: 'Sync status', icon: 'cloud-upload-outline', route: r('/sync-status') },
+    { id: 'sync-status', label: 'Not sent yet', icon: 'cloud-upload-outline', route: r('/sync-status') },
     { id: 'settings', label: 'Settings', icon: 'settings-outline', route: r('/settings') },
   ],
 };
@@ -165,7 +165,6 @@ export const PHONE_APPS: PhoneApp[] = [
           { id: 'crm-leads', webId: 'crm-leads', label: 'Leads', description: 'People who asked about something', icon: 'person-add-outline', route: r('/crm/leads'), module: 'crm', permission: 'crm_lead:read', createRoute: r('/crm/lead-new'), createPermission: 'crm_lead:write' },
           // No webId: on the website tasks are a part of My day.
           { id: 'crm-tasks', label: 'Tasks', description: 'Work to be done by a day', icon: 'checkbox-outline', route: r('/crm/tasks'), module: 'crm', permission: 'crm_lead:read' },
-          { id: 'crm-unsent', label: 'Not sent yet', description: 'What you did without a connection', icon: 'cloud-upload-outline', route: r('/crm/unsent'), module: 'crm', permission: 'crm_lead:read' },
         ],
       },
       WORKSPACE,

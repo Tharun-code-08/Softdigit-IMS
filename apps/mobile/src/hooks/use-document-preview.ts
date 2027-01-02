@@ -1,7 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { checked } from '@/lib/answer-check';
 import { unwrapData } from '@/lib/envelope';
 import { useIsOnline } from '@/lib/network';
+import { previewContract } from '@/lib/preview-contract';
 import { useDebounce } from '@/hooks/use-debounce';
 
 /** One line as a preview or a saved document returns it (money as the server's decimal strings). */
@@ -44,7 +46,12 @@ export function useDocumentPreview<T>(path: string, payload: object | null) {
   const body = useDebounce(wanted, 600);
   const query = useQuery({
     queryKey: ['document-preview', path, body],
-    queryFn: async () => unwrapData<T>((await api.post(path, JSON.parse(body as string))).data),
+    queryFn: async () => {
+      const { data } = await api.post(path, JSON.parse(body as string));
+      const contract = previewContract(path);
+      if (contract) checked(contract, data);
+      return unwrapData<T>(data);
+    },
     enabled: online && body !== null,
     placeholderData: keepPreviousData,
     retry: false,

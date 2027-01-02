@@ -5,10 +5,11 @@ import { Button } from '@/components/ui';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { lockShowing } from '@/lib/auth/app-lock-rules';
 import { readHeldWork } from '@/lib/auth/sign-out-data';
-import { heldWords, lookFirstWords, unsentNoun, type HeldWork, type UnsentChoice } from '@/lib/auth/sign-out-rules';
+import { heldWords, isHeld, lookFirstWords, NOT_READ, signOutWords, type HeldWork, type UnsentChoice } from '@/lib/auth/sign-out-rules';
 import { useIsOnline } from '@/lib/network';
-import { sendAllThatWaits } from '@/lib/send-waiting';
 import { logoutSession } from '@/lib/session';
+import { totalOf } from '@/lib/waiting-rules';
+import { sendAllThatWaits } from '@/lib/waiting-work';
 import { useAuthStore } from '@/store/authStore';
 import { isLocked, useLockStore } from '@/store/lockStore';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -73,7 +74,7 @@ function SignOutSheet({ request }: { request: Request }) {
   useEffect(() => {
     let live = true;
     void readHeldWork(request.userId, useAuthStore.getState().user?.companyId)
-      .catch(() => ({ unsent: 0, unconfirmed: 0 }))
+      .catch(() => NOT_READ)
       .then((held) => {
         if (live) setWork(held);
       });
@@ -112,19 +113,20 @@ function SignOutSheet({ request }: { request: Request }) {
     setBusy(null);
     if (!held) return setNote(failed);
     setWork(held);
-    if (held.unsent === 0 && held.unconfirmed === 0) return void signOut('keep');
-    const stillHere = held.unsent - (held.elsewhere ?? 0);
-    setNote(stillHere === 0 ? 'What waited in this workspace has been sent.' : (failed ?? 'Some could not be sent. Sync status says why.'));
+    // The question says now that not all of it could be read: nobody is signed out before they have seen that.
+    if (!held.isWhole) return setNote(failed);
+    if (!isHeld(held)) return void signOut('keep');
+    const stillHere = totalOf(held.all) - held.elsewhere;
+    setNote(stillHere === 0 ? 'What waited in this workspace has been sent.' : (failed ?? 'Some could not be sent. “Not sent yet” says why.'));
   }
 
-  const held = work ? work.unsent + work.unconfirmed > 0 : false;
+  const held = work !== null && isHeld(work);
   // Only what was made in the open company can be sent now.
-  const elsewhere = work?.elsewhere ?? 0;
-  const sendable = work ? work.unsent - elsewhere : 0;
+  const sendable = work ? totalOf(work.all) - work.elsewhere : 0;
 
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={() => (busy ? undefined : close(false))}>
-      <Pressable style={styles.backdrop} onPress={() => (busy ? undefined : close(false))} accessibilityLabel="Cancel" />
+      <Pressable style={styles.backdrop} onPress={() => (busy ? undefined : close(false))} accessibilityRole="button" accessibilityLabel="Cancel" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]} accessibilityViewIsModal testID="sign-out-sheet">
         {!work ? (
           <>
@@ -147,11 +149,7 @@ function SignOutSheet({ request }: { request: Request }) {
             <Text style={styles.title} accessibilityRole="header">
               Sign out?
             </Text>
-            <Text style={styles.message}>
-              {held
-                ? `This phone has ${heldWords(work)}. What you keep waits here until you sign in again. Other drafts and downloaded files are removed.${sendable > 0 && !online ? ' You’re offline, so nothing can be sent now.' : ''}${elsewhere > 0 ? ` ${elsewhere} of the ${unsentNoun(work)}s wait${elsewhere === 1 ? 's' : ''} in another workspace and ${elsewhere === 1 ? 'is' : 'are'} sent after switching there.` : ''}`
-                : 'Your drafts and downloaded files are removed from this phone.'}
-            </Text>
+            <Text style={styles.message}>{signOutWords(work, online)}</Text>
             {note ? (
               <Text style={styles.note} accessibilityRole="alert">
                 {note}
@@ -190,5 +188,5 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: typography.size.xl, fontWeight: '700', color: colors.text, textAlign: 'center' },
   message: { fontSize: typography.size.base, lineHeight: 22, color: colors.muted, textAlign: 'center', marginBottom: spacing.sm },
-  note: { fontSize: typography.size.sm, color: colors.dangerSolid, textAlign: 'center' },
+  note: { fontSize: typography.size.sm, color: colors.danger, textAlign: 'center' },
 });

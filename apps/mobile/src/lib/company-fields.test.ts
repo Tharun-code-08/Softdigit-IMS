@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  companyProblems, companyRules, labelsOf, missingText, optionsFor, ownBody, ownProblems, refusalByLabel, refusalFor, shownAnswer, standardProblems, storedText, websiteOnly, type CompanyField, type CompanyRules,
+  companyProblems, companyRules, optionsFor, ownBody, ownProblems, refusalByLabel, refusalFor, shownAnswer, standardProblems, storedText, websiteOnly, type CompanyField, type CompanyRules,
 } from './company-fields';
 
 /** A module of GET /me/config as the server sends it. */
@@ -137,11 +137,6 @@ it('finds everything at once, by the names of the form', () => {
   expect(companyProblems(asked, 'purchase-orders', sent, { own: {}, names: { items: 'lines' } })).toEqual({ 'lines.0.lineCategory': 'Line category is required', remarks: 'Remarks is required', 'own.grade': 'Grade is required' });
   // On a change only what is sent counts of the standard ones, and every required one of the company's own.
   expect(companyProblems(asked, 'purchase-orders', {}, { own: {}, stored: { grade: 'A' } })).toEqual({});
-});
-
-it('names what is missing as the website does', () => {
-  expect([missingText([]), missingText(['Due date']), missingText(['Due date', 'Grade'])]).toEqual([null, 'Fill in the required field: Due date', 'Fill in the required fields: Due date, Grade']);
-  expect(labelsOf(own(SIX), { note: 'x', grade: 'y' })).toEqual(['Grade', 'Note']);
 });
 
 it('shows a saved value in words', () => {

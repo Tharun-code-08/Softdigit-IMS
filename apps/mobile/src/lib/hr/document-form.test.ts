@@ -3,7 +3,7 @@ import { deleteProblems, documentChange, documentFormOf, documentProblems, newDo
 import type { EmployeeDocument } from './document-types';
 
 const licence: EmployeeDocument = { id: 'd1', version: 3, kind: 'ID_PROOF', title: 'Driving licence', endsOn: '2027-01-10', type: 'JPEG', size: 1, addedBy: null, addedAt: '2026-03-01T06:00:00.000Z', deleted: null };
-const file = { uri: 'file:///scan.jpg', name: 'photo.jpg', type: 'image/jpeg', label: 'Photo, 84 KB', isCopy: true };
+const file = { uri: 'file:///scan.jpg', name: 'photo.jpg', type: 'image/jpeg', size: 86_016, label: 'Photo, 84 KB', isCopy: true };
 
 describe('a new document', () => {
   it('needs a file and what it is, and an end date once it is asked for', () => {

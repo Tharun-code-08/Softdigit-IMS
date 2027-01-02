@@ -23,7 +23,7 @@ import { useStep } from '@/hooks/use-step';
 import type { InvoicePayment } from '@/lib/documents/invoice-payments';
 import { paperVersion } from '@/lib/einvoice';
 import { ewayRoute, ewayTitle } from '@/lib/eway-bill';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate, formatMoney, instantText } from '@/lib/format';
 import { canEmailInvoice, isOverdue } from '@/lib/invoice-chase';
 import type { OfferedAction } from '@/lib/kit/actions';
 import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceAction } from '@/lib/kit/actions/invoice';
@@ -129,7 +129,7 @@ export default function InvoiceScreen() {
                 <DetailField label={isOverdue(one, companyToday()) ? 'Due date (overdue)' : 'Due date'} value={formatDate(one.dueDate)} />
                 {shop ? <DetailField label="Shop" value={shop} /> : null}
                 {one.currency ? <DetailField label="Currency" value={one.currency} /> : null}
-                {one.voidedAt ? <DetailField label="Voided on" value={formatDate(one.voidedAt)} /> : null}
+                {one.voidedAt ? <DetailField label="Voided on" value={instantText(one.voidedAt)} /> : null}
                 {one.voidReason ? <DetailField label="Why it was voided" value={one.voidReason} /> : null}
                 {one.remarks ? <DetailField label="Remarks" value={one.remarks} /> : null}
               </Section>
@@ -172,7 +172,7 @@ export default function InvoiceScreen() {
                 <OpenCard
                   key={eway.id}
                   title={ewayTitle(eway)}
-                  about={eway.validUpto ? `Valid until ${formatDate(eway.validUpto)}` : undefined}
+                  about={eway.validUpto ? `Valid until ${instantText(eway.validUpto)}` : undefined}
                   statuses={[documentStatus('eway-bill', eway.status)]}
                   hint="Opens the e-way bill"
                   onPress={() => router.push(ewayRoute({ id: eway.id, shopId: one.shopId }) as Href)}

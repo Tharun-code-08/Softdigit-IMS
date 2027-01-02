@@ -172,5 +172,5 @@ const styles = StyleSheet.create({
   check: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, minHeight: 44 },
   checkText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20 },
   link: { color: colors.primaryText, fontWeight: '600' },
-  error: { color: colors.dangerSolid, fontSize: 14, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
 });

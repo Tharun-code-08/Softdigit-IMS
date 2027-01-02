@@ -57,7 +57,7 @@ type Received = Pick<Product, 'id' | 'productCode' | 'description' | 'uom'> & { 
 
 /**
  * Purchasing › New goods receipt: what has come, on its own or against a purchase order. It goes out through the queue of the
- * phone, so it can be made without a signal. `queued`: the refused document that is corrected (from Sync status).
+ * phone, so it can be made without a signal. `queued`: the refused document that is corrected (from "Not sent yet").
  */
 export default function NewGoodsReceiptScreen() {
   const { poId, queued } = useLocalSearchParams<{ poId?: string; queued?: string }>();
@@ -229,7 +229,7 @@ export default function NewGoodsReceiptScreen() {
         {correction ? (
           <Card>
             {correction.reason && !correction.isGone ? <Words tone="strong">{correction.reason}</Words> : null}
-            <Muted>{correction.isGone ? 'This document is no longer waiting to be corrected. Look in Sync status.' : 'Correct what was refused, then save. It replaces the document waiting on this phone.'}</Muted>
+            <Muted>{correction.isGone ? 'This document is no longer waiting to be corrected. Look in “Not sent yet”.' : 'Correct what was refused, then save. It replaces the document waiting on this phone.'}</Muted>
           </Card>
         ) : null}
 

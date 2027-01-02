@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { showToast } from '@/components/Toast';
 import { fetchShops, shopKeys, type Shop } from '@/hooks/use-shops';
 import { clearDraft, draftKey, readDraft, saveDraft, takesEarlierDraft } from '@/lib/form-draft';
 import { isOnline } from '@/lib/network';
 import { queryClient } from '@/lib/query-client';
+import { workStorage } from '@/lib/room';
 import { useAuthStore } from '@/store/authStore';
+
+const TOLD_AGAIN_AFTER_MS = 60_000;
+let toldAt = 0;
+/** What is typed is written at each pause, so this is not said each time. */
+function tellNotKept(): void {
+  if (Date.now() - toldAt < TOLD_AGAIN_AFTER_MS) return;
+  toldAt = Date.now();
+  showToast('This phone has no room left, so what you type is lost when you leave. Free some space.', 'error', 5000);
+}
 
 /** The open company's shops, from the saved copy or else the server; null when neither has them. */
 async function openShopIds(): Promise<string[] | null> {
@@ -67,8 +77,8 @@ export function useFormDraft<T>(options: {
     if (!waiting) return;
     pending.current = null;
     const current = JSON.parse(waiting.serialized) as T;
-    if (waiting.isEmpty(current)) void clearDraft(AsyncStorage, waiting.key);
-    else void saveDraft(AsyncStorage, waiting.key, current);
+    if (waiting.isEmpty(current)) void clearDraft(workStorage, waiting.key);
+    else void saveDraft(workStorage, waiting.key, current).catch(tellNotKept);
   }, []);
 
   useEffect(() => {
@@ -83,7 +93,7 @@ export function useFormDraft<T>(options: {
         shopIds: openShopIds,
         filled: () => !isEmptyRef.current(valueRef.current),
       });
-    void readDraft<T>(AsyncStorage, key, Date.now(), takes).then((draft) => {
+    void readDraft<T>(workStorage, key, Date.now(), takes).then((draft) => {
       if (cancelled) return;
       if (draft !== null && !isEmptyRef.current(draft.data)) {
         restoreRef.current(draft.data);
@@ -122,7 +132,7 @@ export function useFormDraft<T>(options: {
     suspended.current = true;
     pending.current = null;
     setRestored(false);
-    if (key) await clearDraft(AsyncStorage, key);
+    if (key) await clearDraft(workStorage, key);
   }, [key]);
 
   return { ready, restored, savedAt: restored ? savedAt : null, clear, discard: clear };
@@ -133,6 +143,6 @@ export function useDropDraft(form: string, isOver: boolean): void {
   const user = useAuthStore((s) => s.user);
   const key = draftKey(form, user);
   useEffect(() => {
-    if (isOver && key) void clearDraft(AsyncStorage, key);
+    if (isOver && key) void clearDraft(workStorage, key);
   }, [isOver, key]);
 }

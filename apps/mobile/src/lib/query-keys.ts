@@ -158,6 +158,14 @@ export const searchKeys = {
   of: (kind: string, asked: { search: string; shopId: string }) => [...searchKeys.all, kind, asked] as const,
 };
 
+/** What waits on this phone until the server has it (lib/waiting-work). It is read from the phone, again after each change, and never from the server. */
+export const waitingKeys = {
+  all: ['not-sent'] as const,
+  work: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'work', userId, companyId] as const,
+  documents: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'documents', userId, companyId] as const,
+  steps: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'crm', userId, companyId] as const,
+};
+
 export const shopKeys = {
   all: ['shops'] as const,
   list: () => [...shopKeys.all, 'list'] as const,

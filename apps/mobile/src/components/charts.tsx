@@ -190,5 +190,5 @@ const styles = StyleSheet.create({
   colBars: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, height: '100%' },
   col: { width: 12, borderTopLeftRadius: 6, borderTopRightRadius: 6 },
   colLabels: { flexDirection: 'row', marginTop: 6 },
-  colLabel: { flex: 1, textAlign: 'center', fontSize: 11, color: colors.muted },
+  colLabel: { flex: 1, textAlign: 'center', fontSize: typography.size.xs, color: colors.muted },
 });

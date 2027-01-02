@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { Muted, Screen, Title, colors } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
+import { useWaitingWork } from '@/hooks/use-waiting-work';
 import { switchWorkspace } from '@/lib/session';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { getPhoneWorkspace, setPhoneWorkspace, useWorkspaceChoice } from '@/lib/auth/workspace-choice';
@@ -22,6 +23,8 @@ export default function ChooseWorkspaceScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const workspaces = user?.workspaces ?? [];
+  // Kept at the last sign-out: it is sent once its workspace is open.
+  const waiting = useWaitingWork()?.byCompany ?? {};
 
   const done = () => {
     useWorkspaceChoice.getState().setPending(false);
@@ -93,12 +96,12 @@ export default function ChooseWorkspaceScreen() {
             onPress={() => void choose(w.companyId, w.active)}
             style={({ pressed }) => [styles.row, pressed && styles.pressed]}
             accessibilityRole="button"
-            accessibilityLabel={`${w.companyName}, ${roleLabel(w.role)}${w.active ? ', used last' : ''}`}
+            accessibilityLabel={`${w.companyName}, ${roleLabel(w.role)}${w.active ? ', used last' : ''}${waiting[w.companyId] ? `, ${waiting[w.companyId]} not sent yet` : ''}`}
             disabled={Boolean(busy)}
           >
             <View style={styles.rowText}>
               <Text style={styles.name}>{w.companyName}</Text>
-              <Text style={styles.role}>{roleLabel(w.role)}{w.active ? ' · used last' : ''}</Text>
+              <Text style={styles.role}>{[roleLabel(w.role), w.active ? 'used last' : null, waiting[w.companyId] ? `${waiting[w.companyId]} not sent yet` : null].filter(Boolean).join(' · ')}</Text>
             </View>
             {busy === w.companyId ? <ActivityIndicator color={colors.primary} /> : <Ionicons name="chevron-forward" size={20} color={colors.muted} />}
           </Pressable>
@@ -124,5 +127,5 @@ const styles = StyleSheet.create({
   rowText: { flex: 1 },
   name: { fontSize: 16, fontWeight: '600', color: colors.text },
   role: { fontSize: 14, color: colors.muted, marginTop: 2 },
-  error: { color: colors.dangerSolid, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
 });

@@ -240,14 +240,6 @@ export function websiteOnly({ mandatory, hidden }: CompanyRules, module: string)
   return asks('rfqId') ? 'Your company needs a quote request on every purchase order. Make this order on the website.' : null;
 }
 
-/** "Fill in the required fields: Due date, Grade", or null when nothing is missing. */
-export function missingText(labels: readonly string[]): string | null {
-  return labels.length === 0 ? null : `Fill in the required ${labels.length === 1 ? 'field' : 'fields'}: ${labels.join(', ')}`;
-}
-
-/** The labels of the company's own fields that have a problem, for `missingText`. */
-export const labelsOf = (own: readonly CompanyField[], problems: Record<string, string>): string[] => own.filter(({ fieldKey }) => fieldKey in problems).map(({ label }) => label);
-
 /** A saved value in words, also of an option that was put away since. Empty when there is none. */
 export function storedText(field: CompanyField, stored: StoredFields): string {
   const value = stored?.[field.fieldKey];

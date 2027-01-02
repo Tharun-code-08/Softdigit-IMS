@@ -7,11 +7,11 @@ import { useAuthStore } from '@/store/authStore';
 import { useDashboard } from '@/hooks/use-dashboard';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useShopScope } from '@/hooks/use-shop-scope';
-import { useUnsentCount } from '@/hooks/use-queued-documents';
 import { hasPermission } from '@/lib/permissions';
 import { AppBar } from '@/components/AppBar';
 import { HomeSearch } from '@/components/HomeSearch';
 import { ListGroup } from '@/components/ListGroup';
+import { NotSentYet } from '@/components/NotSentYet';
 import { Badge, Button, IconCircle, ListRow, Muted, Screen, type Tone } from '@/components/ui';
 import { ErrorState } from '@/components/ErrorState';
 import { Locked } from '@/components/kit/Parts';
@@ -40,7 +40,6 @@ export default function HomeScreen() {
   const data = query.refused ? undefined : query.data;
   const visibleLink = useLinkFilter();
   const jobs = INVENTORY_JOBS.filter(visibleLink);
-  const unsent = useUnsentCount();
   const refreshApprovals = useRefreshApprovalsWaiting();
   const activity = useMemo(() => recentActivity(data, 5), [data]);
   const { across } = useShopScope();
@@ -107,16 +106,7 @@ export default function HomeScreen() {
 
         <ApprovalsWaiting />
 
-        {unsent > 0 ? (
-          <ListGroup>
-            <ListRow
-              left={<IconCircle name="cloud-upload-outline" tone="warning" size={36} />}
-              title={`${plural(unsent, 'document')} not sent yet`}
-              subtitle="Kept on this phone. See Sync status."
-              onPress={() => router.push('/sync-status' as Href)}
-            />
-          </ListGroup>
-        ) : null}
+        <NotSentYet />
 
         {canViewReports && figuresOf && !query.refused ? <Muted style={styles.figuresOf}>{`The figures are of ${figuresOf}.`}</Muted> : null}
         {canViewReports ? (

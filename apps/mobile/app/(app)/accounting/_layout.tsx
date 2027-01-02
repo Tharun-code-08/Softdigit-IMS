@@ -1,6 +1,7 @@
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet } from 'react-native';
+import { tabLabel } from '@/components/TabLabel';
 import { useAppShell } from '@/hooks/use-apps';
 import { colors } from '@/theme';
 import { iconColor } from '@/lib/icon-color';
@@ -17,7 +18,7 @@ export default function AccountingLayout() {
         headerShown: false,
         tabBarActiveTintColor: colors.primaryText,
         tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarLabel: tabLabel,
         tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth, elevation: 0, shadowOpacity: 0 },
       }}
     >

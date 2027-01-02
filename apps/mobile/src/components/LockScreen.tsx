@@ -6,7 +6,7 @@ import { AppLogo } from '@/components/AppLogo';
 import { promptUnlock } from '@/lib/auth/app-lock';
 import { unlockMessage } from '@/lib/auth/app-lock-rules';
 import { readHeldWork } from '@/lib/auth/sign-out-data';
-import { heldWords, type HeldWork } from '@/lib/auth/sign-out-rules';
+import { heldWords, NOT_READ, NOT_READ_WORDS, type HeldWork } from '@/lib/auth/sign-out-rules';
 import { logoutSession } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
@@ -42,7 +42,7 @@ export function LockScreen() {
     setBusy(true);
     const held = userId ? await readHeldWork(userId).catch(() => null) : null;
     setBusy(false);
-    setLeaving(held ?? { unsent: 0, unconfirmed: 0 });
+    setLeaving(held ?? NOT_READ);
   };
 
   const signOut = async () => {
@@ -67,7 +67,7 @@ export function LockScreen() {
         {leaving ? (
           <>
             <Muted style={styles.center}>
-              {`Sign out? Drafts and downloaded files are removed from this phone.${heldWords(leaving) ? ` It has ${heldWords(leaving)}: kept for you.` : ''}`}
+              {`Sign out? Drafts and downloaded files are removed from this phone.${heldWords(leaving) ? ` It has ${heldWords(leaving)}: kept for you.` : ''}${leaving.isWhole ? '' : ` ${NOT_READ_WORDS}`}`}
             </Muted>
             <Button label="Sign out" variant="danger" onPress={() => void signOut()} disabled={busy} />
             <Button label="Cancel" variant="ghost" onPress={() => setLeaving(null)} disabled={busy} />
@@ -84,5 +84,5 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md },
   center: { textAlign: 'center' },
   actions: { alignSelf: 'stretch', gap: spacing.sm, marginTop: spacing.lg },
-  message: { color: colors.dangerSolid, textAlign: 'center', fontSize: 14 },
+  message: { color: colors.danger, textAlign: 'center', fontSize: 14 },
 });

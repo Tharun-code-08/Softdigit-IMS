@@ -3,6 +3,8 @@ import { useInfiniteQuery, useQueryClient, type QueryKey } from '@tanstack/react
 import { api } from '@/api/client';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePulled } from '@/hooks/use-pulled';
+import type { Contract } from '@/contracts/shape';
+import { checked } from '@/lib/answer-check';
 import { LIST_KEPT_MS, PAGE_SIZE } from '@/lib/constants';
 import { describeError } from '@/lib/errors';
 import { listQuery, listView, mergeRows, nextPageAt, readPage, type ListFilters, type ListPage, type ListView, type PageAt } from '@/lib/paged';
@@ -25,6 +27,8 @@ export type PagedListOptions<T, P extends ListPage<T> = ListPage<T>> = {
   /** The route's name for the page size. Null: it has a size of its own, and refuses to be asked for one. */
   sizeParam?: 'limit' | 'take' | null;
   map: (raw: unknown) => T;
+  /** What the app reads of the rows (src/contracts). Its first page is held against it. */
+  contract?: Contract;
   /** For an answer that `readPage` does not know, or that says more than its rows, such as the sums of a report: the list has its `first` page. */
   read?: (body: unknown, map: (raw: unknown) => T, at: PageAt) => P;
   rowId: (row: T) => string;
@@ -60,7 +64,7 @@ export type PagedList<T> = {
 
 /** A list from the server, page by page to the very end (show it with components/PagedList). Behind another page it is not read again until it is back in front. */
 export function usePagedList<T, P extends ListPage<T> = ListPage<T>>(options: PagedListOptions<T, P>): PagedList<T> & { first: P | null } {
-  const { queryKey, path, params, pagedParams, paged = true, pageSize = PAGE_SIZE, sizeParam = 'limit', map, read, rowId, enabled = true, staleTime, refetchInterval = false } = options;
+  const { queryKey, path, params, pagedParams, paged = true, pageSize = PAGE_SIZE, sizeParam = 'limit', map, contract, read, rowId, enabled = true, staleTime, refetchInterval = false } = options;
   // A whole list has no next page: it must not be taken for the first page of the same list once the server has pages.
   const key = paged ? queryKey : [...queryKey, 'whole'];
   const isInFront = useInFront(key);
@@ -75,6 +79,8 @@ export function usePagedList<T, P extends ListPage<T> = ListPage<T>>(options: Pa
     initialPageParam: null as PageAt,
     queryFn: async ({ pageParam }): Promise<P> => {
       const res = await api.get(path, { params: listQuery({ params, pagedParams, paged, sizeParam, pageSize }, pageParam) });
+      // A list that comes as a whole has no pages to look at, and is that of an older server.
+      if (contract && paged && pageParam === null) checked(contract, res.data);
       return read ? read(res.data, map, pageParam) : (readPage(res.data, map, pageParam) as P);
     },
     getNextPageParam: (last, _pages, _lastAt, asked) => (paged ? nextPageAt(last, asked) : undefined),

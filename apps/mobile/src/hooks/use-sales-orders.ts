@@ -1,13 +1,15 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { orderCreate, orderList, orderOne, type OrderAnswer, type OrderLineAnswer } from '@/contracts/order';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
+import { answerOf, checked } from '@/lib/answer-check';
 import type { StoredFields } from '@/lib/company-fields';
 import { savedParts, type OrderPatch, type SavedLine } from '@/lib/documents/edit-draft';
 import type { OrderBody } from '@/lib/documents/order-form';
-import { unwrapData } from '@/lib/envelope';
+import { readPage } from '@/lib/paged';
 import { soKeys, dashboardKeys, MONEY_FIGURES, productKeys, reportKeys } from '@/lib/query-keys';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { idempotencyHeaders } from '@/lib/save-once';
@@ -58,8 +60,7 @@ export type SOFilters = {
   take?: number;
 };
 
-function normalizeItem(raw: unknown): SalesOrderItem {
-  const i = raw as Record<string, unknown>;
+function normalizeItem(i: OrderLineAnswer): SalesOrderItem {
   const quantity = Number(i.quantity ?? 0);
   const unitPrice = Number(i.unitPrice ?? 0);
   return {
@@ -69,43 +70,32 @@ function normalizeItem(raw: unknown): SalesOrderItem {
     unitPrice,
     lineValue: i.lineValue != null ? Number(i.lineValue) : quantity * unitPrice,
     shippedQty: i.shippedQty != null ? Number(i.shippedQty) : undefined,
-    serialNumbers: Array.isArray(i.serialNumbers) ? (i.serialNumbers as string[]) : undefined,
-    uom: (i.uom as string) ?? undefined,
-    product: i.product as SalesOrderItem['product'],
+    serialNumbers: Array.isArray(i.serialNumbers) ? i.serialNumbers : undefined,
+    uom: i.uom ?? undefined,
+    product: i.product,
     ...savedParts(i),
   };
 }
 
 export function normalizeSalesOrder(raw: unknown): SalesOrder {
-  const s = raw as Record<string, unknown>;
+  const s = raw as OrderAnswer;
   return {
     id: String(s.id ?? ''),
     soNumber: String(s.soNumber ?? ''),
     orderDate: String(s.orderDate ?? ''),
-    expectedDate: (s.expectedDate as string) ?? null,
-    status: (s.status as SalesOrderStatus) ?? 'DRAFT',
+    expectedDate: s.expectedDate ?? null,
+    status: (s.status as SalesOrderStatus | undefined) ?? 'DRAFT',
     totalValue: s.totalValue != null ? Number(s.totalValue) : null,
-    remarks: (s.remarks as string) ?? null,
+    remarks: s.remarks ?? null,
     shopId: String(s.shopId ?? ''),
-    customerId: (s.customerId as string) ?? null,
-    customer: s.customer as SalesOrder['customer'],
-    shop: s.shop as SalesOrder['shop'],
-    items: Array.isArray(s.items) ? (s.items as unknown[]).map(normalizeItem) : [],
-    updatedAt: (s.updatedAt as string) ?? undefined,
-    invoices: Array.isArray(s.invoices) ? (s.invoices as SalesOrder['invoices']) : undefined,
-    deliveryNotes: Array.isArray(s.deliveryNotes) ? (s.deliveryNotes as SalesOrder['deliveryNotes']) : undefined,
+    customerId: s.customerId ?? null,
+    customer: s.customer,
+    shop: s.shop,
+    items: Array.isArray(s.items) ? s.items.map(normalizeItem) : [],
+    updatedAt: s.updatedAt ?? undefined,
+    invoices: Array.isArray(s.invoices) ? s.invoices : undefined,
+    deliveryNotes: Array.isArray(s.deliveryNotes) ? s.deliveryNotes : undefined,
   };
-}
-
-function extractRows(payload: unknown): SalesOrder[] {
-  const data = unwrapData<unknown>(payload);
-  if (Array.isArray(data)) return (data as unknown[]).map(normalizeSalesOrder);
-  if (data && typeof data === 'object') {
-    const src = data as { data?: unknown; items?: unknown[] };
-    if (Array.isArray(src.data)) return (src.data as unknown[]).map(normalizeSalesOrder);
-    if (Array.isArray(src.items)) return (src.items as unknown[]).map(normalizeSalesOrder);
-  }
-  return [];
 }
 
 export function useSalesOrders(filters: SOFilters = {}, enabled = true) {
@@ -117,7 +107,8 @@ export function useSalesOrders(filters: SOFilters = {}, enabled = true) {
       if (filters.shopId) params.shop_id = filters.shopId;
       if (filters.status) params.status = filters.status;
       const res = await api.get('/sales-orders', { params });
-      return extractRows(res.data);
+      checked(orderList, res.data);
+      return readPage(res.data, normalizeSalesOrder, null).items;
     },
     staleTime: QUERY_STALE_TIME.lists,
   });
@@ -132,6 +123,7 @@ export function useSalesOrderList({ shopId, status, search }: { shopId?: string;
     params,
     sizeParam: 'take',
     map: normalizeSalesOrder,
+    contract: orderList,
     rowId: (order) => order.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
@@ -139,8 +131,8 @@ export function useSalesOrderList({ shopId, status, search }: { shopId?: string;
 
 /** One order as it is now. */
 export async function readSalesOrder(id: string): Promise<SalesOrder> {
-  const raw = unwrapData<Record<string, unknown>>((await api.get(`/sales-orders/${id}`)).data);
-  return { ...normalizeSalesOrder(raw), customFields: (raw.customFields as StoredFields) ?? null };
+  const raw = answerOf(orderOne, (await api.get(`/sales-orders/${id}`)).data);
+  return { ...normalizeSalesOrder(raw), customFields: raw.customFields ?? null };
 }
 
 /** `isAnew`: read from the server when the page opens, whatever the phone has of it: for a form that changes it. */
@@ -155,7 +147,7 @@ export function useSalesOrder(id: string, { isAnew = false }: { isAnew?: boolean
 }
 
 /** Saves a draft order; the key makes a retry return the order it already made. */
-export const postSalesOrder = async (body: OrderBody, key: string): Promise<SalesOrder> => normalizeSalesOrder(unwrapData((await api.post('/sales-orders', body, { headers: idempotencyHeaders(key) })).data));
+export const postSalesOrder = async (body: OrderBody, key: string): Promise<SalesOrder> => normalizeSalesOrder(answerOf(orderCreate, (await api.post('/sales-orders', body, { headers: idempotencyHeaders(key) })).data));
 
 type Headers = Record<string, string>;
 /** Changes a draft. The headers name the version that was changed (`unmodifiedSince`, lib/kit/edit-rules). */

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { invoiceList } from '@/contracts/invoice';
 import { useInFront } from '@/hooks/use-in-front';
 import { unwrapData } from '@/lib/envelope';
 import { idempotencyHeaders } from '@/lib/save-once';
@@ -140,7 +141,7 @@ function toSoldBill(raw: unknown): SoldBill {
 /** The bills that goods can come back on. Drafts and voided ones are left out of what the server sends. */
 export function useSoldBills({ shopId, search }: { shopId?: string; search?: string }): PagedList<SoldBill> {
   const params = { shop_id: shopId, search };
-  const list = usePagedList<SoldBill>({ queryKey: [...invoiceKeys.list(params), 'sold'], path: '/invoices', params, sizeParam: 'take', map: toSoldBill, rowId: (bill) => bill.id });
+  const list = usePagedList<SoldBill>({ queryKey: [...invoiceKeys.list(params), 'sold'], path: '/invoices', params, sizeParam: 'take', map: toSoldBill, contract: invoiceList, rowId: (bill) => bill.id });
   const sold = list.rows.filter(({ status }) => returnableStatus(status));
   return { ...list, rows: sold, view: list.view === 'rows' && sold.length === 0 && !list.hasMore ? 'empty' : list.view };
 }

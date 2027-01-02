@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
@@ -36,6 +35,7 @@ import { formatMoney } from '@/lib/format';
 import { useIsOnline } from '@/lib/network';
 import { CASH_CUSTOMER_NAME, sellsToWalkIn, walkInFields, walkInProblem } from '@/lib/pos/walk-in';
 import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, tillShop, withHeldSale, withReferences, type TillDraft } from '@/lib/pos/till';
+import { workStorage } from '@/lib/room';
 import { serialProblem } from '@/lib/serials';
 import type { Saved, SaveRecord } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
@@ -230,7 +230,7 @@ export default function TillScreen() {
     const at = draftKey('pos-sale', user);
     try {
       // Written at once: the set-aside copy is removed next.
-      if (at) await saveDraft(AsyncStorage, at, next);
+      if (at) await saveDraft(workStorage, at, next);
     } catch {
       return 'Not put back: the phone could not keep the cart. Try again.';
     }

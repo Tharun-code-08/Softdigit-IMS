@@ -85,9 +85,9 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginTop: spacing.lg },
   center: { textAlign: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: { paddingHorizontal: spacing.md, minHeight: 44, justifyContent: 'center', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
+  chip: { paddingHorizontal: spacing.md, minHeight: 44, justifyContent: 'center', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
   chipSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
   chipText: { color: colors.text, fontSize: 14 },
   chipTextSelected: { color: colors.onPrimary, fontWeight: '600' },
-  error: { color: colors.dangerSolid, fontSize: 14, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
 });

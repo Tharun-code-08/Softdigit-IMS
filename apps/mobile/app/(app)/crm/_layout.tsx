@@ -20,7 +20,6 @@ export default function CrmLayout() {
       {/* This one puts the name of the person in place of the title. */}
       <Stack.Screen name="chat" options={{ ...sectionRootOptions, title: 'Chat' }} />
       <Stack.Screen name="tasks" options={{ ...sectionRootOptions, title: 'Tasks' }} />
-      <Stack.Screen name="unsent" options={{ ...sectionRootOptions, title: 'Not sent yet' }} />
     </Stack>
   );
 }

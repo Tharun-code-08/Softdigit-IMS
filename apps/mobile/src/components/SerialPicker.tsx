@@ -54,7 +54,7 @@ export function SerialPicker({
 
   return (
     <AppModal visible={visible} animationType="slide" transparent statusBarTranslucent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
         <Text style={styles.title}>{label}</Text>
         <Muted>{needed === null ? 'Enter a whole number of units first.' : `${value.length} of ${needed} serial${needed === 1 ? '' : 's'}`}</Muted>

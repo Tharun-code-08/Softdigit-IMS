@@ -1,6 +1,9 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { paidCreate, paidModes, receiptCreate, receiptModes } from '@/contracts/payment';
+import type { Contract } from '@/contracts/shape';
+import { answerOf, checked } from '@/lib/answer-check';
 import { unwrapData } from '@/lib/envelope';
 import { dashboardKeys, invoiceKeys, MONEY_FIGURES, paymentKeys, soKeys } from '@/lib/query-keys';
 import { canRecord, paymentPath, type PaymentSide } from '@/lib/payment-form';
@@ -16,6 +19,9 @@ import { useAuthStore } from '@/store/authStore';
 
 export type PaymentMode = { id: string; name: string; type: string; account?: { code: string; name: string } };
 
+const MODES: Record<PaymentSide, Contract> = { customer: receiptModes, supplier: paidModes };
+const CREATE: Record<PaymentSide, Contract> = { customer: receiptCreate, supplier: paidCreate };
+
 /** The books' modes of payment (empty before the books are active: the method is then free text). */
 export function usePaymentModes(side: PaymentSide) {
   return useQuery({
@@ -23,7 +29,9 @@ export function usePaymentModes(side: PaymentSide) {
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: async () => {
-      const list = unwrapData<unknown>((await api.get(`${paymentPath(side)}/modes-of-payment`)).data);
+      const { data } = await api.get(`${paymentPath(side)}/modes-of-payment`);
+      checked(MODES[side], data);
+      const list = unwrapData<unknown>(data);
       return (Array.isArray(list) ? list : []) as PaymentMode[];
     },
   });
@@ -35,7 +43,7 @@ export function usePaymentModes(side: PaymentSide) {
  * when the server requires it (A10/P10).
  */
 export const postPayment = async (side: PaymentSide, body: Record<string, unknown>, key: string): Promise<PaymentRecord> =>
-  TO_PAYMENT[side](unwrapData((await api.post(paymentPath(side), { ...body, idempotencyKey: key }, { headers: idempotencyHeaders(key) })).data));
+  TO_PAYMENT[side](answerOf(CREATE[side], (await api.post(paymentPath(side), { ...body, idempotencyKey: key }, { headers: idempotencyHeaders(key) })).data));
 
 /**
  * After money was recorded or taken back: the payments, the bills and orders, what is owed, the till, the day's count, the reports

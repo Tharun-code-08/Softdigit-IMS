@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center' },
   title: { textAlign: 'center', marginTop: spacing.lg },
   gap: { textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
-  error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
   link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
   linkText: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
 });

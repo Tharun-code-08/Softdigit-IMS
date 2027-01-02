@@ -34,10 +34,6 @@ export function getRecentErrors(): readonly ErrorReport[] {
   return recent;
 }
 
-export function clearRecentErrors(): void {
-  recent.length = 0;
-}
-
 function toReport(error: unknown, source: ErrorSource, fatal: boolean, context?: Record<string, unknown>): ErrorReport {
   const isError = error instanceof Error;
   return {

@@ -123,7 +123,7 @@ export function Muted({ children, style }: { children: React.ReactNode; style?: 
  * - secondary: equally useful, less prominent (outlined)
  * - ghost: lightweight or navigational ("View details")
  * - danger: delete, cancel or irreversible (filled red)
- * Height 48 (44 for sm), radius 8, 15/600 text, optional leading icon.
+ * Height 48 (44 for sm, which takes a tap just beside it too), radius 8, 15/600 text, optional leading icon.
  */
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 
@@ -151,9 +151,7 @@ export function Button({
 }) {
   const fg =
     variant === 'primary' || variant === 'danger'
-      ? variant === 'danger'
-        ? '#FFFFFF'
-        : colors.onPrimary
+      ? colors.onPrimary
       : variant === 'ghost'
         ? colors.primaryText
         : colors.text;
@@ -161,6 +159,7 @@ export function Button({
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
+      hitSlop={2}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
@@ -213,7 +212,7 @@ export function IconButton({
       <Ionicons name={icon} size={20} color={colors.text} />
       {badge ? (
         <View style={styles.iconBadge}>
-          <Text style={styles.iconBadgeText}>{badge > 99 ? '99+' : badge}</Text>
+          <Text style={styles.iconBadgeText} maxFontSizeMultiplier={typography.most.chip}>{badge > 99 ? '99+' : badge}</Text>
         </View>
       ) : null}
     </Pressable>
@@ -245,7 +244,8 @@ export const Input = forwardRef<TextInputInstance, InputProps>(function Input(
       {...(secureToggle ? ({ autoCapitalize: 'none', autoCorrect: false, spellCheck: false } as const) : null)}
       {...props}
       secureTextEntry={secureToggle ? !revealed : props.secureTextEntry}
-      accessibilityLabel={props.accessibilityLabel ?? label}
+      // A hint goes away with the first letter. Where there is nothing else, it is the name.
+      accessibilityLabel={props.accessibilityLabel ?? label ?? props.placeholder?.replace(/…$/, '')}
       onFocus={(e) => {
         setFocused(true);
         onFocus?.(e);
@@ -312,7 +312,7 @@ export function Badge({ label, tone = 'default' }: { label: string; tone?: Tone 
   const t = toneColors[tone];
   return (
     <View style={[styles.badge, { backgroundColor: t.bg }]}>
-      <Text style={[styles.badgeText, { color: t.fg }]}>{label}</Text>
+      <Text style={[styles.badgeText, { color: t.fg }]} maxFontSizeMultiplier={typography.most.chip}>{label}</Text>
     </View>
   );
 }
@@ -369,6 +369,7 @@ export function EmptyState({
 export function KpiTile({
   label,
   value,
+  spoken,
   icon,
   tone = 'primary',
   caption,
@@ -376,6 +377,8 @@ export function KpiTile({
 }: {
   label: string;
   value: string | number;
+  /** What a screen reader says in place of a short value: the full amount (`shortRupees` in lib/kit/rupees). */
+  spoken?: string;
   icon?: keyof typeof Ionicons.glyphMap;
   tone?: Tone;
   caption?: string;
@@ -391,7 +394,7 @@ export function KpiTile({
         </Text>
       </View>
       {/* One line, shrinking to fit: long amounts wrapped mid-number on small screens. */}
-      <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>
+      <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} accessibilityLabel={spoken}>
         {value}
       </Text>
       {caption ? (
@@ -407,7 +410,7 @@ export function KpiTile({
       onPress={onPress}
       style={({ pressed }) => [styles.kpi, pressed && styles.kpiPressed]}
       accessibilityRole="button"
-      accessibilityLabel={`${label}: ${value}${caption ? `, ${caption}` : ''}`}
+      accessibilityLabel={`${label}: ${spoken ?? value}${caption ? `, ${caption}` : ''}`}
     >
       {body}
     </Pressable>
@@ -441,6 +444,8 @@ export const ListRow = forwardRef<
       <Pressable
         ref={ref}
         onPress={onPress}
+        // No label: the reader then says the title, the subtitle and what stands on the right, such as how many wait.
+        accessibilityRole="button"
         style={({ pressed }) => [styles.rowWrap, pressed && styles.rowPressed]}
       >
         {content}
@@ -512,20 +517,20 @@ const styles = StyleSheet.create({
   iconButtonPressed: { backgroundColor: colors.pressed },
   iconBadge: {
     position: 'absolute',
-    top: 4,
-    right: 4,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 3,
+    top: 0,
+    right: 0,
+    minWidth: 18,
+    minHeight: 18,
+    borderRadius: radius.full,
+    paddingHorizontal: 4,
     backgroundColor: colors.dangerSolid,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
+  iconBadgeText: { color: colors.onPrimary, fontSize: typography.size.xs, fontWeight: '700' },
   input: {
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.fieldBorder,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     paddingVertical: 11,
@@ -538,9 +543,9 @@ const styles = StyleSheet.create({
   inputFocused: { borderColor: colors.primary, borderWidth: 1.5 },
   inputError: { borderColor: colors.danger },
   field: { marginBottom: spacing.md },
-  fieldLabel: { fontSize: 13, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
-  fieldHint: { fontSize: 12, color: colors.muted, marginTop: spacing.xs },
-  fieldError: { fontSize: 12, color: colors.danger, marginTop: spacing.xs },
+  fieldLabel: { fontSize: typography.size.sm, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
+  fieldHint: { fontSize: typography.size.xs, color: colors.muted, marginTop: spacing.xs },
+  fieldError: { fontSize: typography.size.xs, color: colors.danger, marginTop: spacing.xs },
   revealButton: { position: 'absolute', right: 0, top: 0, bottom: 0, width: 48, alignItems: 'center', justifyContent: 'center' },
   badge: {
     alignSelf: 'flex-start',
@@ -548,10 +553,10 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.sm,
   },
-  badgeText: { fontSize: 11, fontWeight: '700', letterSpacing: 0.3 },
+  badgeText: { fontSize: typography.size.xs, fontWeight: '700', letterSpacing: 0.3 },
   empty: { paddingVertical: spacing['2xl'], paddingHorizontal: spacing.xl, alignItems: 'center' },
   emptyTitle: { fontSize: typography.size.lg, fontWeight: '600', color: colors.text, marginTop: spacing.base, textAlign: 'center' },
-  emptyMessage: { fontSize: 14, lineHeight: 20, color: colors.muted, marginTop: spacing.sm, textAlign: 'center', maxWidth: 300 },
+  emptyMessage: { fontSize: typography.size.base, lineHeight: 20, color: colors.muted, marginTop: spacing.sm, textAlign: 'center', maxWidth: 300 },
   emptyAction: { marginTop: spacing.base, minWidth: 160 },
   kpi: {
     flex: 1,
@@ -564,9 +569,9 @@ const styles = StyleSheet.create({
   },
   kpiPressed: { backgroundColor: colors.pressed, transform: [{ scale: 0.98 }] },
   kpiHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  kpiLabel: { flex: 1, fontSize: 13, fontWeight: '500', color: colors.muted },
+  kpiLabel: { flex: 1, fontSize: typography.size.sm, fontWeight: '500', color: colors.muted },
   kpiValue: { fontSize: typography.size['3xl'], fontWeight: '700', color: colors.text, marginTop: spacing.sm, letterSpacing: -0.3 },
-  kpiCaption: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  kpiCaption: { fontSize: typography.size.xs, color: colors.muted, marginTop: 2 },
   rowWrap: {
     backgroundColor: colors.card,
     borderBottomWidth: StyleSheet.hairlineWidth,

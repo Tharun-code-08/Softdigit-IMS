@@ -1,10 +1,11 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { issueList, issueOne, type IssueAnswer } from '@/contracts/goods';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
+import { answerOf } from '@/lib/answer-check';
 import { QUERY_STALE_TIME } from '@/lib/constants';
-import { unwrapData } from '@/lib/envelope';
 import { num } from '@/lib/fetch-page';
 import { alertKeys, dashboardKeys, giKeys, productKeys, reportKeys } from '@/lib/query-keys';
 
@@ -40,27 +41,27 @@ export type GoodsIssue = {
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
 
 function toIssue(raw: unknown): GoodsIssue {
-  const r = raw as Record<string, unknown>;
+  const r = raw as IssueAnswer;
   return {
     id: String(r.id ?? ''),
     giNumber: String(r.giNumber ?? ''),
     giDate: String(r.giDate ?? ''),
     shopId: String(r.shopId ?? ''),
-    issueReason: String(r.issueType ?? r.issueReason ?? ''),
+    issueReason: String(r.issueType ?? ''),
     otherReason: textOrNull(r.otherReason),
     remarks: textOrNull(r.remarks),
     status: String(r.status ?? 'DRAFT'),
     postedAt: textOrNull(r.postedAt),
     createdAt: String(r.createdAt ?? ''),
     updatedAt: String(r.updatedAt ?? ''),
-    shop: (r.shop as GoodsIssue['shop']) ?? undefined,
+    shop: r.shop ?? undefined,
     items: Array.isArray(r.items)
-      ? (r.items as Record<string, unknown>[]).map((item) => ({
+      ? r.items.map((item) => ({
           id: String(item.id ?? ''),
           productId: String(item.productId ?? ''),
           quantity: num(item.quantity),
           uom: String(item.uom ?? ''),
-          product: (item.product as GoodsIssueItem['product']) ?? null,
+          product: item.product ?? null,
         }))
       : [],
     itemCount: r.itemCount != null ? num(r.itemCount) : undefined,
@@ -76,6 +77,7 @@ export function useGoodsIssueList({ shopId, status, search }: { shopId?: string;
     params,
     sizeParam: 'take',
     map: toIssue,
+    contract: issueList,
     rowId: (issue) => issue.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
@@ -83,8 +85,8 @@ export function useGoodsIssueList({ shopId, status, search }: { shopId?: string;
 
 /** One issue as it is now. */
 export async function readGoodsIssue(id: string): Promise<GoodsIssue> {
-  const raw = unwrapData<Record<string, unknown>>((await api.get(`/goods-issues/${id}`)).data);
-  return { ...toIssue(raw), customFields: (raw.customFields as GoodsIssue['customFields']) ?? null };
+  const raw = answerOf(issueOne, (await api.get(`/goods-issues/${id}`)).data);
+  return { ...toIssue(raw), customFields: raw.customFields ?? null };
 }
 
 export function useGoodsIssue(id: string) {

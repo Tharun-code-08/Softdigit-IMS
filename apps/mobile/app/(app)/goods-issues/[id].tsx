@@ -10,7 +10,7 @@ import { useActions } from '@/hooks/use-actions';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { postGoodsIssue, readGoodsIssue, useGoodsIssue, useRefreshGoodsIssues, type GoodsIssue } from '@/hooks/use-goods-issues';
 import { useStep } from '@/hooks/use-step';
-import { formatDate } from '@/lib/format';
+import { formatDate, instantText } from '@/lib/format';
 import { GOODS_ISSUE_ACTIONS } from '@/lib/kit/actions/goods-issue';
 import { documentStatus } from '@/lib/kit/document-status';
 import { paperOf } from '@/lib/kit/hand-over';
@@ -50,7 +50,7 @@ export default function GoodsIssueScreen() {
               <DetailField label="Shop" value={shop?.shopName} />
               {otherReason ? <DetailField label="Reason" value={otherReason} /> : null}
               {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
-              {postedAt ? <DetailField label="Posted" value={formatDate(postedAt)} /> : null}
+              {postedAt ? <DetailField label="Posted" value={instantText(postedAt)} /> : null}
             </Section>
             <Section title={`Lines (${items.length})`}>
               {items.map(({ id: lineId, product, quantity, uom }, index) => (

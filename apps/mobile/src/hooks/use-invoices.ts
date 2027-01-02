@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { invoiceList, invoiceOne, type InvoiceAnswer, type InvoiceLineAnswer } from '@/contracts/invoice';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
+import { answerOf } from '@/lib/answer-check';
 import type { StoredFields } from '@/lib/company-fields';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { toInvoicePayments, type InvoicePayment } from '@/lib/documents/invoice-payments';
 import { toEinvoice, type EinvoiceSummary } from '@/lib/einvoice';
-import { unwrapData } from '@/lib/envelope';
 import { num } from '@/lib/fetch-page';
 import { documentStatus } from '@/lib/kit/document-status';
 import type { Status } from '@/lib/kit/status';
@@ -67,10 +68,10 @@ export function invoiceLines(invoice: Pick<Invoice, 'items' | 'billLines'>): Inv
   return invoice.items?.length ? invoice.items : (invoice.billLines ?? []);
 }
 
-function toInvoiceLine(i: Record<string, unknown>): InvoiceLine {
+function toInvoiceLine(i: InvoiceLineAnswer): InvoiceLine {
   return {
     lineNo: num(i.lineNo),
-    productId: (i.productId as string) ?? null,
+    productId: i.productId ?? null,
     description: String(i.description ?? ''),
     quantity: num(i.quantity),
     uom: String(i.uom ?? ''),
@@ -80,34 +81,35 @@ function toInvoiceLine(i: Record<string, unknown>): InvoiceLine {
   };
 }
 
-function toInvoice(r: Record<string, unknown>): Invoice {
+function toInvoice(raw: unknown): Invoice {
+  const r = raw as InvoiceAnswer;
   const amounts = { totalValue: num(r.totalValue), paidValue: num(r.paidValue), creditedValue: num(r.creditedValue) };
   return {
     id: String(r.id ?? ''),
     invoiceNumber: String(r.invoiceNumber ?? ''),
     invoiceDate: String(r.invoiceDate ?? ''),
-    dueDate: (r.dueDate as string) ?? null,
-    status: (r.status as InvoiceStatus) ?? 'DRAFT',
+    dueDate: r.dueDate ?? null,
+    status: (r.status as InvoiceStatus | undefined) ?? 'DRAFT',
     shopId: String(r.shopId ?? ''),
     isDebitNote: r.kind === 'DEBIT_NOTE',
     ...amounts,
     balance: invoiceBalance(amounts),
-    updatedAt: (r.updatedAt as string) ?? undefined,
+    updatedAt: r.updatedAt ?? undefined,
     discountAmount: num(r.discountAmount),
     taxAmount: num(r.taxAmount),
-    currency: (r.currency as string) ?? null,
-    remarks: (r.remarks as string) ?? null,
-    salesOrderId: (r.salesOrderId as string) ?? null,
-    customer: (r.customer as Invoice['customer']) ?? null,
-    walkInName: (r.walkInName as string) ?? null,
-    walkInPhone: (r.walkInPhone as string) ?? null,
-    invoiceType: (r.invoiceType as string) ?? null,
-    salesOrder: (r.salesOrder as Invoice['salesOrder']) ?? null,
+    currency: r.currency ?? null,
+    remarks: r.remarks ?? null,
+    salesOrderId: r.salesOrderId ?? null,
+    customer: r.customer ?? null,
+    walkInName: r.walkInName ?? null,
+    walkInPhone: r.walkInPhone ?? null,
+    invoiceType: r.invoiceType ?? null,
+    salesOrder: r.salesOrder ?? null,
     einvoice: toEinvoice(r.einvoice),
-    items: Array.isArray(r.items) ? (r.items as Record<string, unknown>[]).map(toInvoiceLine) : undefined,
-    billLines: Array.isArray(r.billLines) ? (r.billLines as Record<string, unknown>[]).map(toInvoiceLine) : undefined,
+    items: Array.isArray(r.items) ? r.items.map(toInvoiceLine) : undefined,
+    billLines: Array.isArray(r.billLines) ? r.billLines.map(toInvoiceLine) : undefined,
     creditNotes: Array.isArray(r.creditNotes)
-      ? (r.creditNotes as Record<string, unknown>[]).map((c) => ({
+      ? r.creditNotes.map((c) => ({
           id: String(c.id ?? ''),
           creditNumber: String(c.creditNumber ?? ''),
           creditDate: String(c.creditDate ?? ''),
@@ -117,16 +119,16 @@ function toInvoice(r: Record<string, unknown>): Invoice {
         }))
       : undefined,
     ewayBills: Array.isArray(r.ewayBills)
-      ? (r.ewayBills as Record<string, unknown>[]).map((e) => ({
+      ? r.ewayBills.map((e) => ({
           id: String(e.id ?? ''),
           ewayBillNumber: String(e.ewayBillNumber ?? ''),
           status: String(e.status ?? ''),
-          validUpto: (e.validUpto as string) ?? null,
+          validUpto: e.validUpto ?? null,
         }))
       : undefined,
-    voidedAt: (r.voidedAt as string) ?? null,
-    voidReason: (r.voidReason as string) ?? null,
-    voidedById: (r.voidedById as string) ?? null,
+    voidedAt: r.voidedAt ?? null,
+    voidReason: r.voidReason ?? null,
+    voidedById: r.voidedById ?? null,
     payments: toInvoicePayments(r),
   };
 }
@@ -149,7 +151,8 @@ export function useInvoiceList({ shopId, customerId, status, search, from, to }:
     path: '/invoices',
     params,
     sizeParam: 'take',
-    map: (raw) => toInvoice(raw as Record<string, unknown>),
+    map: toInvoice,
+    contract: invoiceList,
     rowId: (invoice) => invoice.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
@@ -157,8 +160,8 @@ export function useInvoiceList({ shopId, customerId, status, search, from, to }:
 
 /** One bill as it is now, with its receipts. */
 export async function readInvoice(id: string): Promise<Invoice> {
-  const raw = unwrapData<Record<string, unknown>>((await api.get(`/invoices/${id}`)).data);
-  return { ...toInvoice(raw), customFields: (raw.customFields as StoredFields) ?? null };
+  const raw = answerOf(invoiceOne, (await api.get(`/invoices/${id}`)).data);
+  return { ...toInvoice(raw), customFields: raw.customFields ?? null };
 }
 
 export function useInvoice(id: string) {

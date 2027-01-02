@@ -1,6 +1,6 @@
 /**
  * Type scale: page title 22, section heading 17, card title 15, body 14,
- * secondary 12-13, KPI numbers 26.
+ * secondary 12-13, KPI numbers 26. Nothing is smaller than 12.
  */
 export const typography = {
   size: {
@@ -24,6 +24,8 @@ export const typography = {
     normal: 1.4,
     relaxed: 1.6,
   },
+  /** How far large text grows where there is no room for more (`maxFontSizeMultiplier`). All else grows as far as the person wants. */
+  most: { chip: 1.3, tab: 1.2 },
 } as const;
 
 /** Corner radii: badges 6, buttons and inputs 8, cards 12, dialogs and sheets 16. */

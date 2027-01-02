@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { barcodeLookup } from '@/contracts/product';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { fetchProduct } from '@/hooks/use-products';
+import { answerOf } from '@/lib/answer-check';
 import { unwrapData } from '@/lib/envelope';
 import { linkOnce, type LinkEnd } from '@/lib/link-once';
 import { barcodeKeys, productKeys } from '@/lib/query-keys';
@@ -40,8 +42,7 @@ export async function lookupBarcode(code: string, shopId?: string): Promise<Barc
     const res = await api.get('/barcodes/lookup', {
       params: { code, source: 'CAMERA', ...(shopId ? { shopId } : {}) },
     });
-    const data = unwrapData<Record<string, unknown>>(res.data) as unknown as BarcodeLookupResult;
-    return data;
+    return answerOf(barcodeLookup, res.data) as unknown as BarcodeLookupResult;
   } catch (err) {
     // Offline: match the code against product codes saved on the device, as
     // the server does for products without a registered barcode. Registered

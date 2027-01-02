@@ -71,7 +71,7 @@ export function AppBar({
           />
           <Pressable
             onPress={() => router.push('/settings' as Href)}
-            hitSlop={4}
+            hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
             style={({ pressed }) => [styles.avatar, pressed && styles.avatarPressed]}
             accessibilityRole="button"
             accessibilityLabel={`Account: ${user?.name ?? 'profile'}`}

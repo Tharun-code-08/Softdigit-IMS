@@ -151,7 +151,7 @@ export const sameQuoteLines = (one: readonly SaleLineDraft[], other: readonly Sa
   JSON.stringify(one.map((line) => contentOf(line)).sort()) === JSON.stringify(other.map((line) => contentOf(line)).sort());
 
 /** Where no price was typed, the one that the server had given for the lines that were sent last. All else stays as it is now. */
-export const asSent = (lines: readonly SaleLineDraft[], sent: readonly SaleLineDraft[]): SaleLineDraft[] =>
+export const withSentPrices = (lines: readonly SaleLineDraft[], sent: readonly SaleLineDraft[]): SaleLineDraft[] =>
   lines.map((line) => {
     const price = line.unitPrice.trim() ? undefined : sent.find(({ key }) => key === line.key)?.defaultPrice;
     return price === undefined ? line : { ...line, defaultPrice: price };
