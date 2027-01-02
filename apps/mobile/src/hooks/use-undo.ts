@@ -7,7 +7,7 @@ import { hideToast, showToastAction } from '@/components/Toast';
  *
  *   const offerUndo = useUndo(editable);
  *   onChange(withoutLine(lines, line.key));
- *   offerUndo('Line removed', () => …);
+ *   offerUndo('Item removed', () => …);
  *
  * The offer goes once the form can no longer be changed, and with the form itself: there is nothing to put it back into then.
  */

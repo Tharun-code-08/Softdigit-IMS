@@ -146,7 +146,7 @@ function Lines({ po }: { po: PurchaseOrder }) {
             <Item key={line.key} first={index === 0}>
               <Words tone="strong">{line.lineDescription || line.label}</Words>
               <Words tone="muted">{[code, `${line.orderQty}${line.uom ? ` ${line.uom}` : ''} × ${money(Number(line.rate))}`, `GST ${line.taxPercent || 0}%`].filter(Boolean).join(' · ')}</Words>
-              <DetailField label="Line total" value={money(lineAmounts(line, pricesIncludeTax).lineTotal)} />
+              <DetailField label="Item total" value={money(lineAmounts(line, pricesIncludeTax).lineTotal)} />
             </Item>
           );
         })}
@@ -166,7 +166,7 @@ function Received({ po: { receiptProgress = [], items } }: { po: PurchaseOrder }
   if (receiptProgress.length === 0) return null;
   const nameOf = (productId: string, code?: string) => {
     const item = items.find((one) => one.productId === productId);
-    return item && isServiceLine(item) ? 'Service lines' : (item?.product?.description ?? code ?? 'Item');
+    return item && isServiceLine(item) ? 'Services' : (item?.product?.description ?? code ?? 'Item');
   };
   return (
     <Section title="What has come">

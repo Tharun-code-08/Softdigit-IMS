@@ -42,9 +42,9 @@ export const RECEIVE_WORDS = {
 
   correct: 'Correct what was refused, then save. It replaces the document waiting on this phone.',
   correctedAlready: 'This document is no longer waiting to be corrected. Look in “Not sent yet”.',
-  filledBefore: 'These lines were filled in before.',
+  filledBefore: 'These items were filled in before.',
   countAgain: 'Count again from 0',
-  emptied: 'The lines are empty again',
+  emptied: 'The items are empty again',
 };
 
 export const RECEIPT_ITEMS_WORDS = {
@@ -55,7 +55,7 @@ export const RECEIPT_ITEMS_WORDS = {
   scanTitle: 'Scan items to receive',
   allOfIt: 'All of it came',
   filled: 'Filled in what was still to come',
-  removed: 'Line removed',
+  removed: 'Item removed',
   add: 'Type to add a product…',
   onlyToCome: (left: number) => `Only ${left} still to come on this order`,
   needed: (what: string) => `Needed before posting: ${what}`,
@@ -104,7 +104,7 @@ export const RECEIPT_REVIEW_WORDS = {
   others: 'Scanned, and not on this order: not saved',
   othersNote: 'Receive these on their own, without the order.',
   back: 'Back',
-  goes: 'Goes to this line',
+  goes: 'Goes to this item',
 };
 
 export const ORDER_CHOICE_WORDS = {

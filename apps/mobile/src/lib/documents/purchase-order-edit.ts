@@ -63,7 +63,7 @@ function savedLine(item: SavedOrderLine, index: number, document: PoDocumentMeta
   return {
     key: id || `saved-${index}`,
     ...(isService ? {} : { productId }),
-    label: isService || !product ? (isService ? 'Service line' : (lineDescription ?? 'Item')) : `${product.productCode} — ${product.description}`,
+    label: isService || !product ? (isService ? 'Service' : (lineDescription ?? 'Item')) : `${product.productCode} — ${product.description}`,
     lineDescription: lineDescription ?? (isService ? '' : (product?.description ?? '')),
     lineCategory: isService ? 'Service' : (lineCategory ?? ''),
     currentStock: num(currentStock),

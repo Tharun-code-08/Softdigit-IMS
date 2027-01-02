@@ -50,7 +50,7 @@ function FromQuote({ request, quote, products }: { request: QuoteRequest; quote:
       starts: { shopId: request.shopId, supplier: { id: quote.supplierId, supplierName: quote.supplierName }, rfqId: request.id, lines },
       left: leftFrom(quote, request),
       title: `From ${request.number}, quote of ${quote.supplierName}`,
-      notes: ['The prices are those of the quote, and GST is added. Lines can be taken out, and quantities lowered.', ...leftOut],
+      notes: ['The prices are those of the quote, and GST is added. Items can be taken out, and quantities lowered.', ...leftOut],
       over: whyNotOrdered(request),
       notHere: lines.length === 0 ? ['Nothing of this quote can be ordered here.', ...leftOut].join(' ') : null,
       reread: async () => {

@@ -32,7 +32,7 @@ import { useAuthStore } from '@/store/authStore';
 
 const nameOf = ({ product }: SalesOrderItem) => product?.description ?? 'Item';
 
-const billText = ({ totalValue }: SalesOrder) => `The bill is made for ${formatCurrency(totalValue)}. Its lines, prices and GST are copied from the order.`;
+const billText = ({ totalValue }: SalesOrder) => `The bill is made for ${formatCurrency(totalValue)}. Its items, prices and GST are copied from the order.`;
 
 /** One sales order: change or confirm it, deliver or fulfill it, bill it, or end it. */
 export default function SalesOrderScreen() {
@@ -117,7 +117,7 @@ export default function SalesOrderScreen() {
             </Section>
             <CompanyFieldValues own={own} stored={customFields} />
 
-            <Section title={`Lines (${items.length})`}>
+            <Section title={`Items (${items.length})`}>
               {items.map((item, index) => (
                 <Item key={item.id} first={index === 0}>
                   <Words tone="strong">{nameOf(item)}</Words>

@@ -116,6 +116,7 @@ const GOES: readonly RegExp[] = [
   /\bsave as draft\b/i, // Save draft
   /\bsync status\b/i, // Not sent yet
   /\blow stock alerts?\b/i, // Low stock, Alerts
+  /\blines?\b(?! (?:category|description)\b|[:-])/i, // Item, in a document. The field is called "Line category", and a name in the code is followed by a colon.
   /\b(?:failed|errors?|invalid|please|access denied)\b/i, // "Could not …", "Your role can't …"
 ];
 export const oldWords = (texts: readonly string[]): number => texts.filter((text) => GOES.some((word) => word.test(text))).length;

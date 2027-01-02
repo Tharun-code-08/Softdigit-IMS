@@ -59,7 +59,7 @@ export function deliveryProblems(lines: readonly OrderLineLeft[], form: Delivery
     return serials ? [[`serials.${line.id}`, serials]] : [];
   }));
   const isNothing = Object.keys(wrong).length === 0 && !open.some((line) => goes(line, form));
-  return isNothing && open[0] ? { [`typed.${open[0].id}`]: 'Enter a quantity on at least one line' } : wrong;
+  return isNothing && open[0] ? { [`typed.${open[0].id}`]: 'Enter a quantity for at least one item' } : wrong;
 }
 
 /** What is sent, once nothing is wrong. */

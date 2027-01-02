@@ -31,8 +31,8 @@ describe('photos sent from the chat', () => {
 
   it('says how far the reading is', () => {
     expect(stageWords(null)).toBe('Reading the photo…');
-    expect(stageWords({ step: 'matching', lines: 14 })).toBe('Matching 14 lines to your products…');
-    expect(stageWords({ step: 'matching', lines: 1 })).toBe('Matching 1 line to your products…');
+    expect(stageWords({ step: 'matching', lines: 14 })).toBe('Matching 14 items to your products…');
+    expect(stageWords({ step: 'matching', lines: 1 })).toBe('Matching 1 item to your products…');
     expect(stageWords({ step: 'checking' })).toBe('Checking the figures…');
     expect([stageWords({ step: 'answering' }), stageWords({ step: 'answering', label: 'Searching products…' })]).toEqual(['Writing the answer…', 'Searching products…']);
   });

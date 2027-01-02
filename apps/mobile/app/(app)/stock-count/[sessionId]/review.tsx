@@ -50,7 +50,7 @@ const OVER: Record<string, string> = {
 };
 /** The windows that ask why. */
 const WINDOWS = {
-  'send-lines-back': { title: '', text: 'Only these lines can be changed then. The figures so far are kept.', hint: 'The counter reads it.', confirm: 'Send back' },
+  'send-lines-back': { title: '', text: 'Only these items can be changed then. The figures so far are kept.', hint: 'The counter reads it.', confirm: 'Send back' },
   'send-back': { title: 'Send back for a recount?', text: 'The counter counts again. The figures given so far are kept in the count history.', hint: 'The counter reads it.', confirm: 'Send back' },
   cancel: { title: 'Cancel this count?', text: 'Nothing is posted and its products can be counted again.', hint: 'It stays with the count.', confirm: 'Cancel count' },
 } as const;
@@ -154,7 +154,7 @@ export default function StockCountReviewScreen() {
   const sendBack = rest.find((action) => action.id === 'send-back');
   const beside = toRecount.length > 0 ? rest.filter((action) => action !== sendBack) : rest;
   const canCountOn = isOpen && (main !== null || isNotStarted(count.status));
-  const lineWords = `${toRecount.length} line${toRecount.length === 1 ? '' : 's'}`;
+  const lineWords = `${toRecount.length} item${toRecount.length === 1 ? '' : 's'}`;
   const asking = asked && { ...WINDOWS[asked.window], ...(asked.window === 'send-lines-back' ? { title: `Send ${lineWords} back to be counted again?` } : {}) };
 
   return (
@@ -191,7 +191,7 @@ export default function StockCountReviewScreen() {
                   </Buttons>
                 ) : null}
                 {isDeciding && differingLines(items).length > 1 ? (
-                  <SelectField label="Reason for every line without one" value="" placeholder="Choose…" options={[...REASONS]} onChange={(reason) => setReasons((now) => withReasonForRest(items, now, reason as VarianceReason))} disabled={isSending} />
+                  <SelectField label="Reason for every item without one" value="" placeholder="Choose…" options={[...REASONS]} onChange={(reason) => setReasons((now) => withReasonForRest(items, now, reason as VarianceReason))} disabled={isSending} />
                 ) : null}
                 <CommentsRow key={id} record={{ kind: 'stock-count', id }} about={shown.sessionNumber} />
               </ReviewHead>
@@ -221,7 +221,7 @@ export default function StockCountReviewScreen() {
           ) : null}
         >
           {showsSystem && differing.length > 0 && differing.length < items.length ? (
-            <FilterChips options={[{ value: 'differing', label: 'Differences only' }, { value: 'all', label: `All ${items.length} lines` }]} value={isAll ? 'all' : 'differing'} onChange={(value) => setAll(value === 'all')} />
+            <FilterChips options={[{ value: 'differing', label: 'Differences only' }, { value: 'all', label: `All ${items.length} items` }]} value={isAll ? 'all' : 'differing'} onChange={(value) => setAll(value === 'all')} />
           ) : null}
         </ListPage>
       </Screen>
@@ -275,7 +275,7 @@ function ReviewHead({ count, entry, showsDifferences, children }: { count: Stock
       {isSentBack(count.status) ? (
         <Section title="Recount required" warning>
           {count.rejectionReason ? <Words>{count.rejectionReason}</Words> : null}
-          {inRecount(count.items) ? <Words tone="muted">Count again only the lines marked “To recount”, then submit.</Words> : null}
+          {inRecount(count.items) ? <Words tone="muted">Count again only the items marked “To recount”, then submit.</Words> : null}
         </Section>
       ) : null}
       {count.cancelReason ? <Section title="Cancelled"><Words>{count.cancelReason}</Words></Section> : null}

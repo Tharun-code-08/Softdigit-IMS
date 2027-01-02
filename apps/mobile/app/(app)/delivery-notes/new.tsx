@@ -21,7 +21,7 @@ import { SALES_ORDER_ACTIONS } from '@/lib/kit/actions/sales-order';
 import { useIsOnline } from '@/lib/network';
 import { spacing } from '@/theme';
 
-const nameOf = ({ product }: SalesOrderItem) => product?.description ?? 'Line';
+const nameOf = ({ product }: SalesOrderItem) => product?.description ?? 'Item';
 
 /** Deliver from a confirmed order: the quantity of each line to send, what is left or less. It is saved once, as a draft note to pick and then post. */
 export default function DeliverScreen() {

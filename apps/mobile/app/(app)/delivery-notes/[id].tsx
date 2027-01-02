@@ -20,7 +20,7 @@ import { DELIVERY_NOTE_ACTIONS, type DeliveryNoteAction } from '@/lib/kit/action
 import { documentStatus } from '@/lib/kit/document-status';
 import { rereadRecord } from '@/lib/kit/reread';
 
-const BILL_TEXT = 'Its lines are billed as they were delivered, at the prices and the GST of the order.';
+const BILL_TEXT = 'Its items are billed as they were delivered, at the prices and the GST of the order.';
 /** Its goods are still to be picked. */
 const isToPick = (note: DeliveryNote | undefined) => note !== undefined && appliesTo(DELIVERY_NOTE_ACTIONS, 'post', note);
 const inUnits = (quantity: string | number, uom: string) => `${Number(quantity)} ${uom}`;
@@ -76,7 +76,7 @@ export default function DeliveryNoteScreen() {
                 {one.notes ? <DetailField label="Notes" value={one.notes} /> : null}
               </Section>
 
-              <Section title={`Lines (${items.length})`}>
+              <Section title={`Items (${items.length})`}>
                 {items.map(({ id: itemId, product, quantity, uom, serialNumbers = [] }, index) => (
                   <Item key={itemId} first={index === 0}>
                     <Words tone="strong">{product.description}</Words>

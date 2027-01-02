@@ -193,7 +193,7 @@ export function approvalStatuses(request: Pick<ApprovalRequest, 'status' | 'appr
   ];
 }
 
-/** "3 days", "5h", "Just now": how long the request has waited. */
+/** "3 days", "5 hours", "less than an hour": how long the request has waited. */
 export function pendingFor(createdAt: string, now = Date.now()): string {
   const hours = Math.floor((now - new Date(createdAt).getTime()) / 3_600_000);
   const days = Math.floor(hours / 24);

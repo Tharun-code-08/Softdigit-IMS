@@ -15,7 +15,7 @@ import { documentStatus, statusChips } from '@/lib/kit/document-status';
 const TABS = ['DRAFT', 'POSTED', 'CANCELLED'] as const;
 const CHIPS = statusChips('delivery-note', TABS);
 
-const linesOf = ({ _count }: DeliveryNote) => (_count ? `${_count.items} line${_count.items === 1 ? '' : 's'}` : null);
+const linesOf = ({ _count }: DeliveryNote) => (_count ? `${_count.items} item${_count.items === 1 ? '' : 's'}` : null);
 
 /** Selling › Delivery notes: notes to pick, and those delivered. A note is made from a confirmed order, so there is no button for a new one. */
 export default function DeliveriesScreen() {

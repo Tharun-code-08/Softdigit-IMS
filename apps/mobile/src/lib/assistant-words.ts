@@ -95,10 +95,10 @@ export const CARD_WORDS = {
   holdMessage: 'It is saved as soon as you approve it.',
   cancel: 'Cancel',
   cancelLabel: 'Cancel this draft',
-  review: (lines: number) => `Review ${count(lines, 'line')}`,
+  review: (lines: number) => `Review ${count(lines, 'item')}`,
   seePhoto: 'See the photo',
   retry: 'Retry the rest',
-  toCheck: (lines: number) => `${count(lines, 'line')} to check`,
+  toCheck: (lines: number) => `${count(lines, 'item')} to check`,
   total: (amount: string) => `Total ${amount}`,
   fieldsTitle: 'Your company asks for these too',
   fieldForAll: (records: number) => `For all ${records} new records.`,
@@ -116,8 +116,8 @@ export const CARD_WORDS = {
 };
 
 export const REVIEW_WORDS = {
-  noLines: 'There are no lines in this list.',
-  title: 'Check the lines',
+  noLines: 'There are no items in this list.',
+  title: 'Check the items',
   gone: 'This draft is no longer waiting.',
   back: 'Back to the chat',
   off: 'Lists are checked and approved on the website for now.',

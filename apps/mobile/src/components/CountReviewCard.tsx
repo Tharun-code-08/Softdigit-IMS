@@ -49,7 +49,7 @@ export function CountReviewCard({ item, showsSystem, by, deciding, disabled }: {
       {deciding ? (
         <Pressable onPress={deciding.onTick} disabled={disabled} style={({ pressed }) => [styles.tick, pressed && styles.pressed]} accessibilityRole="checkbox" accessibilityState={{ checked: deciding.isTicked, disabled }} accessibilityLabel={`Count ${productCode} again`}>
           <Ionicons name={deciding.isTicked ? 'checkbox' : 'square-outline'} size={22} color={deciding.isTicked ? colors.primary : colors.muted} />
-          <Text style={styles.tickText}>Count this line again</Text>
+          <Text style={styles.tickText}>Count this item again</Text>
         </Pressable>
       ) : null}
     </Card>

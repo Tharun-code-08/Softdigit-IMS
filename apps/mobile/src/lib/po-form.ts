@@ -29,10 +29,10 @@ export const SHIP_VIA_OPTIONS = [
 export const FOB_OPTIONS = [
   { value: 'FOB Origin — Buyer owns from seller dock', label: 'Yours when sent' },
   { value: 'FOB Destination — Seller risk until delivery', label: 'Yours on arrival' },
-  { value: 'FOB Origin, Freight Prepaid', label: 'Yours when sent, seller pays' },
-  { value: 'FOB Origin, Freight Collect', label: 'Yours when sent, you pay' },
-  { value: 'FOB Destination, Freight Prepaid', label: 'Yours on arrival, seller pays' },
-  { value: 'FOB Destination, Freight Collect', label: 'Yours on arrival, you pay' },
+  { value: 'FOB Origin, Freight Prepaid', label: 'Yours when sent, seller pays the freight' },
+  { value: 'FOB Origin, Freight Collect', label: 'Yours when sent, you pay the freight' },
+  { value: 'FOB Destination, Freight Prepaid', label: 'Yours on arrival, seller pays the freight' },
+  { value: 'FOB Destination, Freight Collect', label: 'Yours on arrival, you pay the freight' },
 ] as const;
 
 /** The delivery terms of a saved order in the words of the form. What the website has typed otherwise stays as it is. */
@@ -67,7 +67,7 @@ const num = (value: unknown): number => {
 export type PoLineDraft = {
   key: string;
   productId?: string;
-  /** What shows as the line's title: the product's code and name, or "Service line". */
+  /** What shows as the line's title: the product's code and name, or "Service". */
   label: string;
   /** Shown as "Description" and sent with the line. */
   lineDescription: string;
@@ -144,7 +144,7 @@ export const withMost = (lines: readonly PoLineDraft[], left: ReadonlyMap<string
 
 /** A line for a service (no product): a description, a quantity, a rate and a GST %. */
 export function serviceLine(key: string): PoLineDraft {
-  return { key, label: 'Service line', lineDescription: '', lineCategory: 'Service', currentStock: 0, minStock: 0, orderQty: '1', uom: '', rate: '', taxPercent: '', nonTaxable: false };
+  return { key, label: 'Service', lineDescription: '', lineCategory: 'Service', currentStock: 0, minStock: 0, orderQty: '1', uom: '', rate: '', taxPercent: '', nonTaxable: false };
 }
 
 /** The tax % that counts for a line: 0 for a non-taxable product, else what is typed (never negative). */

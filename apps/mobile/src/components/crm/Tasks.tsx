@@ -43,7 +43,7 @@ export function TaskRow({ task, inPanel = false }: { task: Task; inPanel?: boole
         {task.about && !inPanel ? (
           page ? <Pressable onPress={() => router.push(page as Href)} style={styles.about} accessibilityRole="link"><Words>{task.about.name}</Words></Pressable> : <Words tone="muted">{task.about.name}</Words>
         ) : null}
-        {step.problem ? <Words tone="late">{step.problem}</Words> : null}
+        {step.problem ? <Words tone="wrong">{step.problem}</Words> : null}
       </View>
     </View>
   );

@@ -106,7 +106,7 @@ export default function QuotationScreen() {
                 {now.remarks ? <DetailField label="Remarks" value={now.remarks} /> : null}
               </Section>
 
-              <Section title={`Lines (${now.items.length})`}>
+              <Section title={`Items (${now.items.length})`}>
                 {now.items.map((item, index) => (
                   <Item key={item.id} first={index === 0}>
                     <Words tone="strong">{item.product?.description ?? 'Item'}</Words>

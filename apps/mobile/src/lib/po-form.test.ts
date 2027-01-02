@@ -57,7 +57,7 @@ const values = (over: Partial<PoFormValues> = {}): PoFormValues => ({
 
 describe('the delivery terms of an order', () => {
   it('are said in plain words, and kept as the website has them', () => {
-    expect(['FOB Destination, Freight Prepaid', 'FOB Chennai', undefined].map(deliveryTermsText)).toEqual(['Yours on arrival, seller pays', 'FOB Chennai', undefined]);
+    expect(['FOB Destination, Freight Prepaid', 'FOB Chennai', undefined].map(deliveryTermsText)).toEqual(['Yours on arrival, seller pays the freight', 'FOB Chennai', undefined]);
     expect(FOB_OPTIONS.every(({ value, label }) => value.startsWith('FOB ') && !/FOB/.test(label))).toBe(true);
   });
 });

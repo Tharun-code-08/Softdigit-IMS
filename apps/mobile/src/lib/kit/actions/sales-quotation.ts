@@ -52,7 +52,7 @@ export const QUOTATION_ACTIONS: readonly RecordAction<QuoteFacts, QuotationActio
     when: ({ status }) => status === 'SENT' || status === 'ACCEPTED',
     may: write,
     step: {
-      ask: ({ quoteNumber }) => ({ title: `Make an order of ${quoteNumber}?`, message: 'Its lines and prices become a draft order to confirm.', confirmLabel: 'Make the order' }),
+      ask: ({ quoteNumber }) => ({ title: `Make an order of ${quoteNumber}?`, message: 'Its items and prices become a draft order to confirm.', confirmLabel: 'Make the order' }),
       done: () => 'Sales order made',
       stands: inState('CONVERTED'),
     },

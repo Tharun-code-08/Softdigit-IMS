@@ -96,7 +96,7 @@ function Transport({ from, document: { id: sourceId, shopId, customer }, title, 
       </Section>
       <Subtitle>How the goods travel</Subtitle>
       <TransportFields field={form.field} />
-      <Muted>The vehicle and distance can wait for the draft, but the GST portal needs both to generate the bill.</Muted>
+      <Muted>The vehicle and distance can wait for the draft, but the GST portal needs both to generate the e-way bill.</Muted>
     </FormPage>
   );
 }

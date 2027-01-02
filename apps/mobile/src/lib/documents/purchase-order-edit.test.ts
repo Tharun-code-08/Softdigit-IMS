@@ -29,7 +29,7 @@ describe('a saved purchase order in the form', () => {
     const { lines, poDate, paymentTerms, remarks, pricesIncludeTax } = purchaseOrderEntry(order(), {});
     expect({ poDate, paymentTerms, remarks, pricesIncludeTax }).toEqual({ poDate: '2026-12-18', paymentTerms: 'Net 30', remarks: 'Deliver before Friday', pricesIncludeTax: true });
     expect(lines[0]).toMatchObject({ productId: 'p1', orderQty: '2', uom: 'BOX', isOtherUnit: true, rate: '600', taxPercent: '5', label: 'RICE1 — Basmati rice 1kg' });
-    expect(lines[1]).toMatchObject({ lineDescription: 'Freight', label: 'Service line', taxPercent: '18' });
+    expect(lines[1]).toMatchObject({ lineDescription: 'Freight', label: 'Service', taxPercent: '18' });
     expect(lines[1]).not.toHaveProperty('productId');
   });
 

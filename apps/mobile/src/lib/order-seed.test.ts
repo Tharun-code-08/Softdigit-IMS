@@ -27,7 +27,7 @@ describe('what a form begins with', () => {
 
   it('is asked about when something is half typed, and can only be added for the same shop', () => {
     const question = halfTypedQuestion('purchase order', { lines: 3, isSameShop: true, many: 2 });
-    expect([question.title, question.message, question.choices.map(({ value }) => value)]).toEqual(['A purchase order with 3 lines is half typed', 'Add these 2 products to it?', ['add', 'new', 'leave']]);
+    expect([question.title, question.message, question.choices.map(({ value }) => value)]).toEqual(['A purchase order with 3 items is half typed', 'Add these 2 products to it?', ['add', 'new', 'leave']]);
     const other = halfTypedQuestion('material request', { lines: 0, isSameShop: false, many: 1 });
     expect([other.title, other.message, other.choices.map(({ value }) => value)]).toEqual(['A material request is half typed', 'It is for another shop, so this product can’t be added to it.', ['new', 'leave']]);
     expect(question.choices.filter(({ isDanger }) => isDanger).map(({ value }) => value)).toEqual(['new']);

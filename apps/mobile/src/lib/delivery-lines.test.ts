@@ -28,7 +28,7 @@ describe('what to deliver', () => {
     // "1,500" would be read as one and a half.
     expect(deliveryProblems(lines, form({ a: '1,500' }))).toEqual({ 'typed.a': 'Enter the quantity as a number' });
     expect(deliveryProblems(lines, form({ a: '1.2345' }))).toEqual({ 'typed.a': 'Use at most 3 decimals' });
-    expect(deliveryProblems(lines, form({ a: '0', c: '' }))).toEqual({ 'typed.a': 'Enter a quantity on at least one line' });
+    expect(deliveryProblems(lines, form({ a: '0', c: '' }))).toEqual({ 'typed.a': 'Enter a quantity for at least one item' });
   });
 
   it('can be all that is left, however many decimals that has', () => {

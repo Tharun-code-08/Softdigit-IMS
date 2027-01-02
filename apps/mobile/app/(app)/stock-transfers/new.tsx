@@ -79,7 +79,7 @@ export default function NewStockTransferScreen() {
   const changeLine = (productId: string, patch: Partial<TransferLineDraft>) => set((now) => ({ lines: now.lines.map((line) => (line.productId === productId ? { ...line, ...patch } : line)) }));
   function removeLine(line: TransferLineDraft, at: number) {
     set((now) => ({ lines: now.lines.filter(({ productId }) => productId !== line.productId) }));
-    offerUndo('Line removed', () => set((now) => ({ lines: backAt(now.lines, line, at, idOf) })));
+    offerUndo('Item removed', () => set((now) => ({ lines: backAt(now.lines, line, at, idOf) })));
   }
   const add = (product: Picked, quantity: number, heldIn: (shopId: string) => number | null) =>
     set((now) => ({ lines: withProduct(now.lines, { productId: product.id, label: lineName(product), uom: product.uom, available: heldIn(now.fromShopId), serialised: hasSerials && Boolean(product.isSerialised) }, quantity) }));

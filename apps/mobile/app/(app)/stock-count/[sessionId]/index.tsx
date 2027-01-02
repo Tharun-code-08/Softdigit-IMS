@@ -300,7 +300,7 @@ function CountPage({ id }: { id: string }) {
     const stays = idsIn(typedNow.current);
     if (stays.length > 0) {
       const chosen = await chooseAction({
-        title: stays.length === 1 ? '1 line is typed and does not count yet' : `${stays.length} lines are typed and do not count yet`,
+        title: stays.length === 1 ? '1 item is typed and does not count yet' : `${stays.length} items are typed and do not count yet`,
         message: 'They were typed before, or are no number.',
         icon: 'clipboard-outline',
         choices: [{ value: 'count', label: 'Count them and go on' }, { value: 'go', label: 'Go on without' }, { value: 'stay', label: 'Stay here' }],
@@ -363,7 +363,7 @@ function CountPage({ id }: { id: string }) {
   const waiting = (entry?.numbers ?? []).filter(({ state }) => state === 'waiting').length;
   const signal = isOnline ? '' : 'No signal. ';
   const chips: { value: Part; label: string }[] = [
-    { value: 'all', label: 'All lines' },
+    { value: 'all', label: 'All items' },
     { value: 'left', label: 'Not counted' },
     ...(lacking.length > 0 || part.value === 'serials' ? [{ value: 'serials' as const, label: `Serials needed ${lacking.length}` }] : []),
   ];
@@ -392,7 +392,7 @@ function CountPage({ id }: { id: string }) {
           empty={{ icon: 'clipboard-outline', title: 'Nothing to count', message: 'This count has no products.' }}
           isFiltered={search !== ''}
           onShowAll={() => setSearch('')}
-          shown={isShownWhole && order.length === open.length ? 'Nothing is left here. All lines are shown.' : undefined}
+          shown={isShownWhole && order.length === open.length ? 'Nothing is left here. All items are shown.' : undefined}
           header={count ? <CountHead count={count} isRecount={isRecount} entry={entry} savedAt={savedAt} isTooLarge={isTooLarge} broughtBack={drafts.restored && drafts.savedAt !== null && left.length > 0 ? { savedAt: drafts.savedAt, discard } : null} /> : undefined}
           renderItem={renderItem}
         >

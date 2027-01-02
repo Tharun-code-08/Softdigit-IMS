@@ -33,7 +33,7 @@ import { soKeys } from '@/lib/query-keys';
 
 const formOf = (id: string) => `sales-order-edit:${id}`;
 const openedOrder = (order: SalesOrder): Opened<OrderEdit> => ({ version: order.updatedAt ?? '', values: orderEdit(order) });
-const LABELS = { orderDate: 'Order date', expectedDate: 'Delivery date', remarks: 'Remarks', lines: 'Lines', own: 'Additional fields' };
+const LABELS = { orderDate: 'Order date', expectedDate: 'Delivery date', remarks: 'Remarks', lines: 'Items', own: 'Additional fields' };
 
 /** Changes a draft order. What is not on the form, such as the GST of a line, stays as it was saved. */
 export default function ChangeSalesOrderScreen() {

@@ -62,7 +62,7 @@ export function EwayNumberSheet({ bill, step, rules, onClose }: Props) {
   }
 
   return (
-    <StepSheet title="Record the portal’s number" text="Made the bill on ewaybillgst.gov.in? Enter its number." isTyped={form.isChanged} looks={form.looks} confirmLabel="Save the number" step={step} onConfirm={confirm} onClose={onClose}>
+    <StepSheet title="Record the portal’s number" text="Made the e-way bill on ewaybillgst.gov.in? Enter its number." isTyped={form.isChanged} looks={form.looks} confirmLabel="Save the number" step={step} onConfirm={confirm} onClose={onClose}>
       <TextField label="E-way bill number" {...form.field('number')} keyboardType="number-pad" maxLength={14} placeholder="12 digits" disabled={disabled} />
       <DayField label="Valid until (optional)" {...form.field('date')} isOptional hint={date ? undefined : 'Left empty: worked out from the distance.'} disabled={disabled} />
       {date ? <TimeField label="Valid until, time" {...form.field('time')} start="23:59" hint="Left empty: the end of that day." disabled={disabled} /> : null}

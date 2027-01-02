@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MenuSheet } from '@/components/kit/MenuSheet';
 import { IconButton, Muted } from '@/components/ui';
 import { HasBarAbove } from '@/hooks/use-bar-above';
+import { useIsTyping } from '@/hooks/use-is-typing';
 import { useDismissedNotices, useServiceNotices } from '@/hooks/use-service-notices';
 import { barAbove, type Above } from '@/lib/bar-above';
 import { worksOnlyForHr } from '@/lib/hr/who';
@@ -37,31 +39,37 @@ export function BarAbove({ children }: { children: ReactNode }) {
 
 function Bar({ above }: { above: Above }) {
   const { top } = useSafeAreaInsets();
+  // With large text and the keyboard open the field that is typed in would hardly have room: one line says enough then.
+  const isTyping = useIsTyping(usePathname());
   const isPlain = above.kind === 'notice' && above.notice.tone !== 'warn';
   return (
     <View style={[styles.bar, isPlain && styles.plain, { paddingTop: top }]} accessibilityLiveRegion="polite">
-      {above.kind === 'offline' ? <Offline text={above.text} /> : <Notice key={above.notice.key} notice={above.notice} more={above.more} />}
+      {above.kind === 'offline' ? <Offline text={above.text} isShort={isTyping} /> : <Notice key={above.notice.key} notice={above.notice} more={above.more} isShort={isTyping} />}
     </View>
   );
 }
 
-const Offline = ({ text }: { text: string }) => (
+const Offline = ({ text, isShort }: { text: string; isShort: boolean }) => (
   <View style={styles.offline} accessible accessibilityRole="alert" accessibilityLabel={text}>
     <Ionicons name="cloud-offline-outline" size={18} color={colors.warning} />
-    <Text style={styles.text}>{text}</Text>
+    <Text style={styles.text} numberOfLines={isShort ? 1 : undefined}>{text}</Text>
   </View>
 );
 
 /** Its first lines. A tap shows all of it, and the next one comes when it is dismissed. */
-function Notice({ notice: { key, heading, text, meta }, more }: { notice: NoticeItem; more: number }) {
+function Notice({ notice: { key, heading, text, meta }, more, isShort }: { notice: NoticeItem; more: number; isShort: boolean }) {
   const dismiss = useDismissedNotices((s) => s.dismiss);
   const [isOpen, setOpen] = useState(false);
   return (
     <View style={styles.notice}>
       <Pressable onPress={() => setOpen(true)} style={({ pressed }) => [styles.main, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`${heading}. ${text}`} accessibilityHint="Opens the whole notice">
         <Text style={styles.heading}>{heading}</Text>
-        <Text style={styles.text} numberOfLines={2}>{text}</Text>
-        <Text style={styles.meta}>{more > 0 ? `${meta} · ${more} more` : meta}</Text>
+        {isShort ? null : (
+          <>
+            <Text style={styles.text} numberOfLines={2}>{text}</Text>
+            <Text style={styles.meta}>{more > 0 ? `${meta} · ${more} more` : meta}</Text>
+          </>
+        )}
       </Pressable>
       <IconButton icon="close" variant="plain" accessibilityLabel="Dismiss" onPress={() => dismiss(key)} />
       <MenuSheet visible={isOpen} title={heading} onClose={() => setOpen(false)}>

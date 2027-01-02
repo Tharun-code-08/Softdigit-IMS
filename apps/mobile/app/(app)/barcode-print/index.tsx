@@ -11,6 +11,7 @@ import { SelectField } from '@/components/SelectField';
 import { Button, Card, colors, EmptyState, KeyboardAvoider, Muted, Screen, Subtitle } from '@/components/ui';
 import { useDebounce } from '@/hooks/use-debounce';
 import { useGoodsReceipt } from '@/hooks/use-goods-receipts';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { fetchProductFacts } from '@/hooks/use-product-facts';
 import { useProduct, useProducts, type Product } from '@/hooks/use-products';
 import { useListShop } from '@/hooks/use-shop-scope';
@@ -31,6 +32,7 @@ const CODES: { value: LabelCode; label: string }[] = [{ value: 'barcode', label:
 export default function BarcodePrintScreen() {
   const { productId = '', grId = '' } = useLocalSearchParams<{ productId?: string; grId?: string }>();
   const { shopId, shown } = useListShop();
+  const end = usePageEnd();
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 350);
 
@@ -175,7 +177,7 @@ export default function BarcodePrintScreen() {
     <PermissionGate permission="product:read">
       <Screen style={styles.screen}>
         <KeyboardAvoider>
-          <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+          <ScrollView contentContainerStyle={{ paddingBottom: end }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
             <Muted style={styles.hint}>
               {receipt ? `Labels for what came with ${receipt.grNumber}. Print them on A4 paper.` : `Add products${shown ? ` of ${shown}` : ''}, then print their labels on A4 paper.`}
             </Muted>

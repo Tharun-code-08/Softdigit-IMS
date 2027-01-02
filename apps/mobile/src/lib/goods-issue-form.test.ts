@@ -76,7 +76,7 @@ describe('what must be fixed before saving', () => {
 
   it('needs a line with a quantity above 0', () => {
     expect(problems({ lines: [] })).toEqual({ lines: 'Add a product, and enter how many go out' });
-    expect(problems({ lines: [line({ issueQty: '0' }), line({ productId: 'p2', issueQty: '' })] }).lines).toMatch(/at least one line/);
+    expect(problems({ lines: [line({ issueQty: '0' }), line({ productId: 'p2', issueQty: '' })] })).toEqual({ lines: 'Add a product, and enter how many go out' });
   });
 
   it('marks a quantity that is no number, and serial numbers that are missing', () => {

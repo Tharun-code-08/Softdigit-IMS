@@ -73,7 +73,7 @@ function NoBillReturn() {
   const change = (productId: string, more: Partial<ReturnedLine>) => form.set((now) => ({ lines: now.lines.map((line) => (line.productId === productId ? { ...line, ...more } : line)) }));
   function remove(line: ReturnedLine, at: number) {
     form.set((now) => ({ lines: now.lines.filter(({ productId }) => productId !== line.productId) }));
-    offerUndo('Line removed', () => form.set((now) => ({ lines: backAgain(now.lines, line, at) })));
+    offerUndo('Item removed', () => form.set((now) => ({ lines: backAgain(now.lines, line, at) })));
   }
 
   function save() {

@@ -11,6 +11,7 @@ import { useLinkFilter } from '@/hooks/use-apps';
 import { useGlobalSearch, useSearchKinds } from '@/hooks/use-global-search';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { useRecentPicks } from '@/hooks/use-recent-picks';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useShopScope } from '@/hooks/use-shop-scope';
@@ -34,6 +35,7 @@ export default function SearchScreen() {
   const { picks, remember } = useRecentPicks('opened');
   const isOnline = useIsOnline();
   const findsPhones = useServerCan('document-search');
+  const end = usePageEnd();
 
   const { shops, listShopId, across } = useShopScope();
   const [isEverywhere, setEverywhere] = useState(false);
@@ -74,7 +76,7 @@ export default function SearchScreen() {
         <SearchBar initial={search} placeholder={findsPhones ? 'Name, number or mobile' : 'Name or number'} autoFocus={params.scan !== '1' && !search} onSearch={(typed) => change({ search: typed.trim() })} style={styles.field} />
         {canScan ? <IconButton icon="barcode-outline" accessibilityLabel="Scan a barcode" onPress={() => setScanning(true)} /> : null}
       </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: end }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         {!across ? (
           <View style={styles.shop}>
             <Muted style={styles.shopWords}>{inShop ? `Searching in ${inShop}` : 'Searching in all shops'}</Muted>
@@ -128,7 +130,7 @@ const styles = StyleSheet.create({
   screen: { paddingBottom: 0 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.sm },
   field: { flex: 1, marginBottom: 0 },
-  content: { gap: spacing.md, paddingBottom: spacing['2xl'] },
+  content: { gap: spacing.md },
   shop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
   shopWords: { flexGrow: 1, flexShrink: 1, flexBasis: 140 },
   group: { gap: spacing.sm },

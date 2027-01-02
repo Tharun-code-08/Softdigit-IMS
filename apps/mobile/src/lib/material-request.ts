@@ -97,7 +97,7 @@ const sameLines = (write: (line: RequestLine) => unknown[]) => (one: readonly Re
 export const REQUEST_SAME: SameRules<RequestForm> = { lines: sameLines(({ productId, quantity, notes = '' }) => [productId, quantity, notes]) };
 /** What counts as saved after a lost answer. */
 export const REQUEST_STANDS: SameRules<RequestForm> = { lines: sameLines(({ productId, quantity, notes = '' }) => [productId, Number(quantity), notes.trim()]), notes: isSameText };
-export const REQUEST_LABELS: Record<keyof RequestForm, string> = { shopId: 'Shop', purpose: 'What for', requiredBy: 'Needed by', notes: 'Notes', lines: 'Products' };
+export const REQUEST_LABELS: Record<keyof RequestForm, string> = { shopId: 'Shop', purpose: 'What it is for', requiredBy: 'Needed by', notes: 'Notes', lines: 'Products' };
 
 /** The server's rule, as on the web: a request can be changed until somebody has to decide about it, and again once it was sent back. */
 export const canChangeRequest = (status: string): boolean => status === 'DRAFT' || status === 'REJECTED';

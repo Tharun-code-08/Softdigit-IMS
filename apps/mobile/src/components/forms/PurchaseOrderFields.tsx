@@ -15,7 +15,7 @@ import type { CompanyRules, StoredFields } from '@/lib/company-fields';
 import { companyToday } from '@/lib/kit/clock';
 import { DEPARTMENT_OPTIONS, FOB_OPTIONS, PAYMENT_TERMS, PO_TYPES, SHIP_VIA_OPTIONS, SHIPPING_TERMS_OPTIONS, unseenLine, type OneTimeSupplier, type PoEntry, type PoType } from '@/lib/po-form';
 
-type Option = { value: string; label: string };
+type Option = { value: string; label: string; description?: string };
 const same = (items: readonly string[]): Option[] => items.map((value) => ({ value, label: value }));
 const NONE: Option = { value: '', label: 'None' };
 /** A value from the website that is none of these stays as a choice of its own. */
@@ -25,7 +25,8 @@ const TYPES = PO_TYPES.map(({ value, label }) => ({ value, label }));
 const TERMS = same(PAYMENT_TERMS);
 const DEPARTMENTS = [NONE, ...same(DEPARTMENT_OPTIONS)];
 const CARRIERS = [NONE, ...SHIP_VIA_OPTIONS];
-const FOB = [NONE, ...FOB_OPTIONS];
+/** With the words that the printed order has. */
+const FOB = [NONE, ...FOB_OPTIONS.map((one): Option => ({ ...one, description: one.value }))];
 const SHIPPING = [NONE, ...SHIPPING_TERMS_OPTIONS];
 const NUMBERS = [{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Type my own' }] as const;
 

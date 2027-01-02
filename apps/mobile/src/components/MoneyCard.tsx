@@ -89,27 +89,27 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
             const route = documentRoute(partyType, doc);
             const late = lateness(doc.daysOverdue);
             return (
-              <ListRow
-                key={doc.id}
-                title={`${doc.number} · ${kindLabel(doc.kind)}`}
-                subtitle={late ?? (doc.dueDate ? `Due ${formatDate(doc.dueDate)}` : formatDate(doc.documentDate))}
-                right={
-                  <View style={styles.docRight}>
-                    <Text style={[styles.amount, doc.daysOverdue > 0 && styles.danger]}>{money(doc.open)}</Text>
-                    {canPay && Number(doc.open) > 0 ? (
-                      <Button
-                        label={side === 'customer' ? 'Receive' : 'Pay'}
-                        size="sm"
-                        variant="ghost"
-                        fullWidth={false}
-                        accessibilityLabel={`${side === 'customer' ? 'Receive payment for' : 'Pay'} ${doc.number}`}
-                        onPress={() => router.push(recordPaymentRoute(side, doc.id) as never)}
-                      />
-                    ) : null}
+              <View key={doc.id}>
+                <ListRow
+                  title={`${doc.number} · ${kindLabel(doc.kind)}`}
+                  subtitle={late ?? (doc.dueDate ? `Due ${formatDate(doc.dueDate)}` : formatDate(doc.documentDate))}
+                  right={<Text style={[styles.amount, doc.daysOverdue > 0 && styles.danger]}>{money(doc.open)}</Text>}
+                  onPress={route ? () => router.push(route as Href) : undefined}
+                />
+                {/* Below the row and not in it: the row is one stop for a screen reader. */}
+                {canPay && Number(doc.open) > 0 ? (
+                  <View style={styles.pay}>
+                    <Button
+                      label={side === 'customer' ? 'Receive' : 'Pay'}
+                      size="sm"
+                      variant="ghost"
+                      fullWidth={false}
+                      accessibilityLabel={`${side === 'customer' ? 'Receive payment for' : 'Pay'} ${doc.number}`}
+                      onPress={() => router.push(recordPaymentRoute(side, doc.id) as never)}
+                    />
                   </View>
-                }
-                onPress={route ? () => router.push(route as Href) : undefined}
-              />
+                ) : null}
+              </View>
             );
           })}
         </>
@@ -137,6 +137,6 @@ const styles = StyleSheet.create({
   rowLabel: { fontSize: typography.size.sm, flexShrink: 1 },
   rowValue: { fontSize: typography.size.base, color: colors.text },
   amount: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },
-  docRight: { alignItems: 'flex-end' },
+  pay: { alignItems: 'flex-end', backgroundColor: colors.card, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   danger: { color: colors.danger },
 });

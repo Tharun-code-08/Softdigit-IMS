@@ -36,7 +36,19 @@ const UNSAID: Record<string, readonly string[]> = {
 const STATES = 'src/lib/kit/state-names.ts';
 
 /** Texts with a word that has another one in this app, such as "plant" for a shop. */
-const WORDS: Record<string, number> = {};
+const WORDS: Record<string, number> = {
+  // An entry of the books has lines.
+  'app/approvals': 1,
+  'components/EntryLines': 2,
+  'lib/entry-view': 1,
+  // As the server begins its sentences about a list: "Line 3 (Rice): …".
+  'lib/assistant-words': 1,
+  'lib/list-draft': 1,
+  // The name of a product that the server makes.
+  'lib/documents/purchase-order-edit': 1,
+  // Not a text: what stands between two signs of the code.
+  'lib/csv': 1,
+};
 /** Labels such as "Gross Amount", for "Gross amount". */
 const CAPITALS: Record<string, number> = {};
 
@@ -54,7 +66,8 @@ describe('the words of the app', () => {
     expect(textsOf(source)).toEqual(['New invoice', 'Receipt … saved', 'No plant', 'Gross Amount', 'Choose a shop, please']);
     expect([oldWords(textsOf(source)), titleCases(textsOf(source))]).toEqual([3, 1]);
     expect(oldWords(['Store closing', 'Tax invoice', 'Make an e-invoice', 'Supplier’s invoice number', 'Update it from the App Store', 'Could not save'])).toBe(0);
-    expect(oldWords(['Delivery plant', 'Storage location', 'Save as Draft', 'GR Qty', 'Sync status', 'Access denied', 'F.O.B.'])).toBe(7);
+    expect(oldWords(['Delivery plant', 'Storage location', 'Save as Draft', 'GR Qty', 'Sync status', 'Access denied', 'F.O.B.', 'Lines (3)', 'Add a line'])).toBe(9);
+    expect(oldWords(['Line category', 'You’re offline', 'Online', 'Items (3)'])).toBe(0);
     expect(titleCases(['Ask AI', 'Before GST', 'New PO', 'Your role can’t do this', 'Products'])).toBe(0);
   });
 

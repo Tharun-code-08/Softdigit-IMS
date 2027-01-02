@@ -49,7 +49,7 @@ export type SeedChoice = 'add' | 'new' | 'leave';
 export function halfTypedQuestion(what: string, { lines, isSameShop, many }: { lines: number; isSameShop: boolean; many: number }): { title: string; message: string; choices: { value: SeedChoice; label: string; isDanger?: boolean }[] } {
   const these = many === 1 ? 'this product' : `these ${many} products`;
   return {
-    title: `${/^[aeiou]/i.test(what) ? 'An' : 'A'} ${what}${lines > 0 ? ` with ${products(lines, 'line')}` : ''} is half typed`,
+    title: `${/^[aeiou]/i.test(what) ? 'An' : 'A'} ${what}${lines > 0 ? ` with ${products(lines, 'item')}` : ''} is half typed`,
     message: isSameShop ? `Add ${these} to it?` : `It is for another shop, so ${these} can’t be added to it.`,
     choices: [
       ...(isSameShop ? [{ value: 'add' as const, label: 'Add to it' }] : []),

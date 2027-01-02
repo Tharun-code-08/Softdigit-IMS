@@ -89,7 +89,7 @@ function Approved({ chat }: { chat: Chat }) {
         <>
           {template.variables.map((label, at) => <Input key={`${template.id} ${at}`} label={label} value={values[at] ?? ''} onChangeText={(value) => setValues((now) => now.map((was, i) => (i === at ? value : was)))} maxLength={200} />)}
           <Words>{filled(template, values)}</Words>
-          {sender.problem ? <Words tone="late">{sender.problem}</Words> : null}
+          {sender.problem ? <Words tone="wrong">{sender.problem}</Words> : null}
           <Button label="Send this message" icon="send" size="sm" disabled={!isFilled(template, values)} loading={sender.busy} onPress={() => void sender.send('template', { templateId: template.id, values: values.map((value) => value.trim()) }, () => pick(''))} />
         </>
       ) : null}
