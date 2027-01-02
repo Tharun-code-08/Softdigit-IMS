@@ -48,8 +48,11 @@ describeDb('WhatsApp, every area (e2e)', () => {
       const { told } = await call('confirm_purchase_order', { po_number: numbers.po });
       const status = () => asSystem(() => shop.prisma.purchaseOrderHeader.findFirst({ where: { shopId: shop.ctx.shopId, poNumber: numbers.po }, select: { status: true } }));
       expect([told.includes(numbers.po), await status()]).toEqual([true, { status: 'DRAFT' }]);
-      const reply = await say('approve');
-      expect([reply, await status()]).toEqual([expect.stringContaining('confirmed'), { status: 'CONFIRMED' }]);
+      const before = (await shop.replies()).length;
+      await say('approve');
+      // The order itself follows as a PDF, so the answer need not be the last message.
+      const answers = (await shop.replies()).slice(before).map((one) => one.body ?? '');
+      expect([answers, await status()]).toEqual([expect.arrayContaining([expect.stringContaining('confirmed')]), { status: 'CONFIRMED' }]);
     });
     it('receives goods with no order, and posts them to stock', async () => {
       const before = await stock();
