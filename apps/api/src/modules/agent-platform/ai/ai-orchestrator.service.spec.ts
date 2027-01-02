@@ -1023,7 +1023,8 @@ describe('AiOrchestratorService: a reply that describes a draft no tool made', (
     shopOf(web);
     web.provider.runConversation.mockImplementation(async () => done(madeUp));
     expect((await web.service.respondInApp(requestUser, history, 'And for Pune?', 'conv-app-1')).reply).toBe(REPLIES.notLookedUp);
-    expect(web.provider.runConversation.mock.calls[1]![0].operatorNote).toContain('asks about Pune');
+    expect(web.provider.runConversation.mock.calls[1]![0].operatorNote).toContain('asks about "Pune" (a shop)');
+    expect(web.provider.runConversation.mock.calls.map(([asked]) => Boolean(asked.mustUseTool))).toEqual([false, true]);
 
     const wa = withWriteTool();
     shopOf(wa);
