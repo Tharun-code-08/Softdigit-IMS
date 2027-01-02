@@ -16,7 +16,7 @@ import { worksOnlyForHr } from '@/lib/hr/who';
 import { getTwoStepStatus } from '@/lib/two-step';
 import { canTurnOff, type TwoStepStatus } from '@/lib/two-step-rules';
 import { useAuthStore } from '@/store/authStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /**
  * Settings › Security (mobile roadmap P11): where you are signed in (sign one out, or everywhere
@@ -96,6 +96,7 @@ export default function SecurityScreen() {
               <View style={styles.sessionText}>
                 <Text style={styles.sessionTitle}>{sessionTitle(s)}</Text>
                 <Muted>{lastUsed(s.lastSeenAt, Date.now())}</Muted>
+                {s.restored ? <Muted>Carried over from another phone</Muted> : null}
               </View>
               {s.id === current ? (
                 <Badge label="This phone" tone="primary" />
@@ -181,9 +182,9 @@ const styles = StyleSheet.create({
   card: { gap: spacing.md },
   session: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 48 },
   sessionText: { flex: 1, gap: 2 },
-  sessionTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
+  sessionTitle: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
   google: { gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   flex: { flex: 1 },
-  error: { color: colors.danger, fontSize: 14 },
+  error: { color: colors.danger, fontSize: typography.size.base },
 });

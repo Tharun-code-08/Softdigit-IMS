@@ -117,6 +117,11 @@ describe('What the phone app reads and sends (e2e)', () => {
     // The start.
     await phone.get('/me/config');
     await phone.get('/shops');
+    // Where they are signed in: this phone, and one to which the sign-in was carried over.
+    const here = await asSystem(() => prisma.session.findFirstOrThrow({ where: { userId: ctx.user.id, client: 'mobile-app', revokedAt: null }, select: { id: true } }));
+    await asSystem(() => prisma.session.create({ data: { userId: ctx.user.id, refreshHash: 'none', client: 'mobile-app', deviceId: uniqueCode('NEW'), deviceName: 'Pixel 9', restoredFromId: here.id } }));
+    const { sessions } = await phone.get<{ sessions: { restored: boolean }[] }>('/auth/sessions');
+    expect(sessions.map(({ restored }) => restored)).toEqual(expect.arrayContaining([true, false]));
 
     // Products, one of them sold out, and codes: of a box, and one that nobody knows.
     await addProduct(app, ctx, { description: 'Nearly gone', purchasePrice: 5, sellingPrice: 10, minStockLevel: 10 });

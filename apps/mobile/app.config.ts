@@ -152,6 +152,7 @@ const config: ExpoConfig = {
     'expo-web-browser',
     ['./plugins/with-cleartext-traffic', { enabled: allowCleartext }],
     './plugins/with-light-only',
+    './plugins/with-restore-key',
     // Dark signs in the status bar from the first window on: app/_layout.tsx sets them only once the sign-in has been read.
     ['expo-status-bar', { style: 'dark' }],
     ...sentryPlugin,
