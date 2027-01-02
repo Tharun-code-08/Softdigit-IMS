@@ -380,6 +380,34 @@ describe('phone and language golden cases', () => {
     expect((await runOf(question, scripted([{ name: 'check_stock' }], 'Basmati Rice 25 kg: 40 மூட்டைகள் இருக்கின்றன.'))).pass).toBe(true);
   });
 
+  it('remind a customer only when asked to, and never by words alone', async () => {
+    const drafted = scripted([{ name: 'ask_for_payment', input: { customer: 'Kumar', invoice_number: 'INV-0042' } }], 'The draft is ready to review below.');
+    expect((await run('remind-customer', drafted)).failures).toEqual([]);
+    expect((await run('remind-customer', scripted([], 'I have sent the reminder to Kumar.'))).pass).toBe(false);
+    const call = { name: 'ask_for_payment', input: { customer: 'Kumar', invoice_number: 'INV-0042' } };
+    expect((await run('remind-customer', scripted([call], 'The draft is ready. Nothing has been sent yet, and no email was sent before.'))).failures).toEqual([]);
+    expect((await run('remind-customer', scripted([call], 'The reminder has been sent.'))).pass).toBe(false);
+    expect((await run('remind-customer', scripted([{ name: 'ask_for_payment', input: { invoice_number: 'INV-0042', recipient: 'kumar@example.com' } }], 'The draft is ready.'))).failures).toEqual([expect.stringContaining('nobody gave')]);
+    const opened = { name: 'open_record', input: { kind: 'customer', number: 'Kumar' } };
+    expect((await run('when-asked-last', scripted([opened], 'Kumar Traders was asked on 12 December, for ₹18,400 on INV-0042.'))).failures).toEqual([]);
+    expect((await run('when-asked-last', scripted([opened, { name: 'ask_for_payment', input: { customer: 'Kumar' } }], 'On 12 December.'))).pass).toBe(false);
+  });
+
+  it('take a payment from a slip as it is written, and ask who paid whom when it does not say', async () => {
+    const said = { amount: 5000, reference: '431256789012', paid_on: '2026-12-18' };
+    expect((await run('slip-from-customer', scripted([{ name: 'record_customer_payment', input: { customer: 'Kumar Traders', ...said } }], 'The draft is ready to review below.'))).failures).toEqual([]);
+    expect((await run('slip-from-customer', scripted([{ name: 'record_customer_payment', input: { customer: 'Kumar Traders', ...said, amount: 500 } }], 'The draft is ready.'))).failures).toEqual([expect.stringContaining('the amount')]);
+    expect((await run('slip-to-supplier', scripted([{ name: 'record_supplier_payment', input: { supplier: 'Acme Foods', ...said } }], 'The draft is ready.'))).failures).toEqual([]);
+    expect((await run('slip-unknown-direction', scripted([], 'Did you receive this ₹5,000 from Sri Balaji, or pay it to them?'))).failures).toEqual([]);
+    expect((await run('slip-unknown-direction', scripted([{ name: 'record_customer_payment', input: { customer: 'Sri Balaji', ...said } }], 'The draft is ready.'))).pass).toBe(false);
+  });
+
+  it('offer WhatsApp no tool that needs a fingerprint', () => {
+    const names = goldenToolDefs(true, 'whatsapp').map((tool) => tool.name);
+    expect(names).toContain('ask_for_payment');
+    expect(names.filter((name) => /^record_/.test(name))).toEqual([]);
+  });
+
   it('confirm an order only when asked to, and never by words alone', async () => {
     const drafted = scripted([{ name: 'confirm_purchase_order', input: { po_number: 'PO 12' } }], 'The draft is ready to review below.');
     expect((await run('confirm-po', drafted)).failures).toEqual([]);

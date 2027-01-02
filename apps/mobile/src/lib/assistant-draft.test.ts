@@ -10,8 +10,8 @@ describe('how Approve is pressed', () => {
     expect(confirmKind({ type: 'sales.create_invoice', stepUp: true })).toBe('fingerprint');
   });
 
-  it('asks for a press and hold on stock posts, and a tap otherwise', () => {
-    for (const type of ['sales.confirm_so', 'purchase.post_gr', 'inventory.post_stock_transfer', 'inventory.create_goods_issue', 'reading.goods_issue', 'reading.gi_return']) {
+  it('asks for a press and hold on stock posts and on an email to a customer, and a tap otherwise', () => {
+    for (const type of ['sales.confirm_so', 'purchase.post_gr', 'inventory.post_stock_transfer', 'inventory.create_goods_issue', 'reading.goods_issue', 'reading.gi_return', 'collections.payment_request']) {
       expect(confirmKind({ type })).toBe('hold');
     }
     expect(confirmKind({ type: 'purchase.create_po' })).toBe('tap');
@@ -29,6 +29,7 @@ describe('how Approve is pressed', () => {
   it('names a draft, whatever its type', () => {
     expect(draftName('reading.gi_return')).toBe('Unused stock return');
     expect(draftName('purchase.confirm_po')).toBe('Confirm a purchase order');
+    expect(draftName('collections.payment_request')).toBe('Ask for payment');
     expect(draftName('something.new')).toBe('Draft');
     expect(draftName('constructor')).toBe('Draft');
   });

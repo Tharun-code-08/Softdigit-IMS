@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type { ResolvedConfig } from '@/common/config/config-resolver.service';
 import { fieldPolicy, redactHidden } from '@/common/config/module-fields';
 import { openPayables, openReceivables } from '@/common/finance/open-documents';
@@ -26,7 +27,7 @@ import { RECORD_PAGES, type RecordKind } from '../../../assistant/page-context';
 import type { LookedUpRecord } from '../../answer-records';
 import {
   customerView, deliveryNoteView, goodsIssueView, goodsReceiptView, invoiceView, ownFieldsOf, productView, purchaseOrderView, quotationView, RecordLinks, salesOrderView, stockCountView,
-  stockTransferView, supplierBillView, supplierView, type RecordContext, type RecordView,
+  stockTransferView, supplierBillView, supplierView, type LastAsked, type RecordContext, type RecordView,
 } from './record-views';
 
 /** Who reads, and under which rules. */
@@ -39,6 +40,8 @@ export type RecordReading = {
   readerOf: (kind: RecordKind) => RequestUser | null;
   /** Payments are on for this company. */
   seesPayments: boolean;
+  /** The person may see when customers were asked to pay, as on the page of payment requests. */
+  seesRequests?: boolean;
 };
 
 export type OpenedRecord = { view: RecordView; records: LookedUpRecord[] };
@@ -84,7 +87,8 @@ export class RecordSourcesService {
       case 'invoice': {
         const invoice = shown(await this.invoices.get(reader, id));
         const products = await this.productsOf([...invoice.items, ...(invoice.billLines ?? [])].map((line) => line.productId));
-        return seenAs(invoice, (context) => invoiceView(invoice, context, { products, seesPayments: reading.seesPayments }));
+        const lastAsked = reading.seesRequests ? await this.lastAsked({ invoiceId: invoice.id }) : undefined;
+        return seenAs(invoice, (context) => invoiceView(invoice, context, { products, seesPayments: reading.seesPayments, lastAsked }));
       }
       case 'sales-order': {
         const order = shown(await this.salesOrders.get(reader, id));
@@ -129,7 +133,11 @@ export class RecordSourcesService {
         const customer = shown(await this.customers.get(reader, id));
         return seenAs(customer, async (context) => {
           const seller = reading.readerOf('invoice');
-          return customerView(customer, context, seller && (await openReceivables(this.prisma, requireCompanyId(seller), { shopIds: accessibleShopIds(seller), partyId: customer.id })));
+          const [open, lastAsked] = await Promise.all([
+            seller && openReceivables(this.prisma, requireCompanyId(seller), { shopIds: accessibleShopIds(seller), partyId: customer.id }),
+            seller && reading.seesRequests ? this.lastAsked({ invoice: { customerId: customer.id, shopId: { in: accessibleShopIds(seller) } } }) : undefined,
+          ]);
+          return customerView(customer, context, open, lastAsked);
         });
       }
       case 'supplier': {
@@ -170,6 +178,11 @@ export class RecordSourcesService {
       ownFields: ownFieldsOf(record.customFields, config.customFields[RECORD_PAGES[kind].module] ?? [], reader.role),
       links: new RecordLinks(mayOpen),
     };
+  }
+
+  /** When somebody was last asked by email to pay; null when never. */
+  private lastAsked(where: Prisma.PaymentRequestWhereInput): Promise<LastAsked | null> {
+    return this.prisma.paymentRequest.findFirst({ where, orderBy: { sentAt: 'desc' }, select: { sentAt: true, amount: true, invoice: { select: { invoiceNumber: true } } } });
   }
 
   /** The code, the name and the unit of products that a line names by id only. */

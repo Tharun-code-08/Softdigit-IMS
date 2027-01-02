@@ -24,7 +24,7 @@ describe('documentOfTask', () => {
   });
 
   it('a task that makes nothing to send, or a result that is not a record, sends no document', () => {
-    for (const type of ['reading.products', 'catalog.create_product', 'payments.record_customer_payment', 'reading.quotation', '', 'constructor']) {
+    for (const type of ['reading.products', 'catalog.create_product', 'payments.record_customer_payment', 'collections.payment_request', 'reading.quotation', '', 'constructor']) {
       expect(documentOfTask(type, { id: 'x', poNumber: 'P' })).toBeNull();
     }
     for (const result of [null, undefined, 'PO-1', 42, [], {}, { id: '' }, { id: 7 }, { poNumber: 'PO-1' }]) {

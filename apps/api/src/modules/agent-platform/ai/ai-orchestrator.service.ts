@@ -20,6 +20,7 @@ import { TurnBudgetExceeded, isAbort, turnAborted, type AiAttachment, type AiCal
 import type { VisionAi } from './provider/ai-provider.factory';
 import { AI_PROVIDER, AI_VISION } from './provider/ai-provider.token';
 import { CRM_SECTION } from './tools/read/crm-read-tools.service';
+import { collectionsSection } from './tools/write/collections-write-tools.service';
 import { ToolRegistry, type AgentTool, type AgentToolContext } from './tools/tool-registry';
 import { toolErrorForModel } from './tools/tool-errors';
 import { callCostMicros, isPriced, microsToCents } from './usage/model-cost';
@@ -36,7 +37,7 @@ import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
 import { PHONE_WORDING, WEBSITE_WORDING, wording } from '../assistant/phone-wording';
-import { READING_FOLLOW_UP, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
+import { READING_FOLLOW_UP, WHO_PAID_UNKNOWN, blurredReply, isBlurred, readingsIn } from '../reading/reading-render';
 import { ReadingTurnService } from '../reading/reading-turn.service';
 import { ReadingDraftService, isReadingDraft } from '../reading/reading-draft.service';
 import { photoIntent, suggestedActions } from '../reading/photo-intent';
@@ -45,7 +46,7 @@ import { TOOL_MARKUP_STARTS, hasToolCallMarkup } from './provider/tool-markup';
 import { MetricsService } from '@/common/observability/metrics.service';
 import { withoutOpening } from '../conversation/short-reply';
 import { namedBySound } from '@/common/matching/name-matching';
-import { isProductList, saleNotIssue, secondDraft } from './second-draft';
+import { isProductList, saleNotIssue, secondDraft, secondMoneyDraft } from './second-draft';
 import { PartyFinderService } from './tools/party-finder.service';
 import { ProductFinderService, type FoundProduct } from './tools/product-finder.service';
 
@@ -149,7 +150,7 @@ const RULE_LANGUAGE = `*Language*: Answer in the language and script the person 
  * The version of the WhatsApp prompt. Bump it whenever DEFAULT_SYSTEM_PROMPT changes: usage rows record it, so a change
  * can be compared before and after.
  */
-export const WHATSAPP_PROMPT_VERSION = 'wa-2027-01b';
+export const WHATSAPP_PROMPT_VERSION = 'wa-2027-01c';
 
 /** The WhatsApp assistant's prompt (a company's own prompt replaces it, never SECURITY_RULES); exported for the WhatsApp golden set. */
 export const DEFAULT_SYSTEM_PROMPT = `You are the WhatsApp assistant inside SoftdigitIMS, an inventory, purchasing and sales app for Indian businesses. The person is usually an owner or manager typing or speaking quickly from a phone.
@@ -196,7 +197,7 @@ ${DRAFT_NOT_EMPTY}
 ${DRAFT_INVOICE_WARNING}
 ${DRAFT_GOODS_ISSUE_WARNING}
 - Goods receipts and stock transfers stay drafts in the ERP until a human posts them.
-- Payments cannot be recorded on WhatsApp: say so in one line and tell them to record it in the app, under Payments. Do not suggest a file for a payment.
+- Payments cannot be recorded on WhatsApp: say so in one line and tell them to record it in the app, under Payments, or to send the photo of the receipt to Ask AI there. Do not suggest a file for a payment.
 - To add many products, suppliers, customers or opening stock, the person can send an Excel or CSV file here; a photo of a bill or purchase order can become a draft too.
 
 *Clarification*: Ask ONE short question when a request is ambiguous. Never several at once.`;
@@ -205,7 +206,7 @@ ${DRAFT_GOODS_ISSUE_WARNING}
  * The version of the in-app prompts below. Bump it whenever they change: usage rows record it, so reply feedback can be
  * compared before and after a prompt change.
  */
-export const IN_APP_PROMPT_VERSION = '2027-01b';
+export const IN_APP_PROMPT_VERSION = '2027-01c';
 
 /** What the usage rows of the phone app carry, so that its turns are told apart from the website's. The prompts are one version: stored answers go by that alone. */
 export const PHONE_USAGE_MARK = '+p';
@@ -249,7 +250,7 @@ ${DRAFT_NOT_EMPTY}
 - After a write tool returns its draft summary, say in one short line that the draft is ready to review below. Do not repeat the whole summary, and never say it was created.
 ${DRAFT_INVOICE_WARNING}
 ${DRAFT_GOODS_ISSUE_WARNING}
-- A payment draft records money as soon as it is approved: check the invoice or bill number and the amount with the user first. On the phone, approving asks them to confirm it's them.
+- A payment draft records money as soon as it is approved, so it holds only what the person or the paper says: call the tool with the amount and the number of the bill, or else the name of the customer or supplier. The app finds the bill, or tells you what to ask. Never choose a bill or an amount yourself, and when it is not clear whether the money was received or paid, ask. On the phone, approving asks them to confirm it's them.
 - For anything you cannot draft, tell the user which page and button to use.
 ${WEBSITE_WORDING.manyAtOnce}
 `;
@@ -396,7 +397,7 @@ export async function runWithDraftGuard(
       store: check.offersDrafts && !check.madeDraft() && !claimed && asksWhichStore(text),
       // A question asked about a message with a number in it, before a drafting tool was tried.
       // In any language: a figure and a name on file, and nothing looked up, is a request that was talked about instead of done.
-      asked: check.offersDrafts && !check.madeDraft() && !claimed && !unsought && lookups === 0 && (check.namesRecords || isList(request.userMessage) || /[?？]/.test(text)) && /\d/.test(asciiLower(request.userMessage)) && !asksWhichStore(text),
+      asked: check.offersDrafts && !check.madeDraft() && !claimed && !unsought && lookups === 0 && !request.userMessage.includes(WHO_PAID_UNKNOWN) && (check.namesRecords || isList(request.userMessage) || /[?？]/.test(text)) && /\d/.test(asciiLower(request.userMessage)) && !asksWhichStore(text),
       // Figures with nothing looked up, in the chat or in the prompt: made up.
       invented: lookups === 0 && !photo && statesFiguresWithoutLookup(text, given()),
       // Figures after a lookup that the tools never returned (a sum of two is fine, a list of new names is not).
@@ -619,13 +620,22 @@ const TOOL_STATUS: Record<string, string> = {
   sales_report: 'Working out the report…',
 };
 
-/** What the assistant is told about leads, when it may read them. */
-const crmSection = (tools: { name: string }[]) => (tools.some((tool) => tool.name === 'find_leads') ? `\n\n${CRM_SECTION}` : '');
+/** What the assistant is told about leads, when it may read them, and about asking customers for payment, when it may draft that. */
+const sectionsFor = (tools: { name: string }[]) => `${tools.some((tool) => tool.name === 'find_leads') ? `\n\n${CRM_SECTION}` : ''}${collectionsSection(tools)}`;
+
+/** An earlier message without the name of its file, which is not the person's word: "Attached bill.jpg" in the app, "[file: bill.pdf] for Kumar" on WhatsApp. */
+const withoutFileName = (text: string) => text.replace(/^Attached [^\n]*$/, '').replace(/^\[file: [^\n]{0,80}\](?= |$)/, '');
+
+/** What was written in the chat and now, by whom, without what was read from papers: see AgentToolContext.said. */
+export function saidIn(history: readonly AiHistoryTurn[], message: string): NonNullable<AgentToolContext['said']> {
+  const by = (role: AiHistoryTurn['role']) => history.filter((turn) => turn.role === role).map((turn) => turn.text.split('\n\n--- Photo reading')[0]!);
+  return { person: [...by('user').map(withoutFileName), message], assistant: by('assistant') };
+}
 
 export function toolStatus(toolNames: string[]): string {
   const known = toolNames.map((name) => TOOL_STATUS[name]).find(Boolean);
   if (known) return known;
-  return toolNames.some((name) => /^(create|update|remove|record|receive|confirm|write_off)_/.test(name)) ? 'Preparing a draft for you…' : 'Looking that up…';
+  return toolNames.some((name) => /^(create|update|remove|record|receive|confirm|write_off|ask_for)_/.test(name)) ? 'Preparing a draft for you…' : 'Looking that up…';
 }
 
 class ToolTimeoutError extends Error {
@@ -858,10 +868,11 @@ export class AiOrchestratorService {
       // Anything else: the chat model answers from the reading, with the same tools as any WhatsApp question.
       const tools = (await this.registry.offeredTo(user, resolved.featureFlags)).filter((tool) => !tool.stepUp);
       const offered = new Set(tools.map((t) => t.name));
-      const ctx: AgentToolContext = Object.freeze({ user, companyId: link.companyId, conversationId: conversation.id, linkId: link.id, turnId: input.turnId });
+      const history = await this.loadHistory(conversation.id, input.excludeMessageId);
+      const ctx: AgentToolContext = Object.freeze({ user, companyId: link.companyId, conversationId: conversation.id, linkId: link.id, turnId: input.turnId, said: saidIn(history, input.caption) });
       let toolDurationMs = 0;
       let drafted = false;
-      const history = await this.loadHistory(conversation.id, input.excludeMessageId);
+      let lastDraft: AiToolCall | null = null;
       const admission = this.health.acquire('ai_provider');
       if (!admission.allowed) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - startedAt, failed: true });
@@ -871,7 +882,7 @@ export class AiOrchestratorService {
       try {
         result = await this.provider.runConversation({
           model,
-          system: `${this.buildSystemPrompt(resolved.systemPrompt, conversation.summary)}${crmSection(tools)}\n\n${READING_SECTION}`,
+          system: `${this.buildSystemPrompt(resolved.systemPrompt, conversation.summary)}${sectionsFor(tools)}\n\n${READING_SECTION}`,
           maxTokens: this.maxTokens(),
           history,
           userMessage: readingMessage(input.caption, read.rendering),
@@ -879,8 +890,13 @@ export class AiOrchestratorService {
           executeTool: async (call: AiToolCall) => {
             const t0 = Date.now();
             try {
+              const refused = this.registry.get(call.name)?.confirmationRequired ? secondMoneyDraft(lastDraft, call) : null;
+              if (refused) return { content: refused, isError: true };
               const answer = await this.dispatchTool(ctx, call, offered);
-              drafted ||= this.madeDraft(call, answer);
+              if (this.madeDraft(call, answer)) {
+                drafted = true;
+                lastDraft = call;
+              }
               return answer;
             } finally {
               toolDurationMs += Date.now() - t0;
@@ -997,6 +1013,7 @@ export class AiOrchestratorService {
       conversationId: conversation.id,
       linkId: link.id,
       turnId,
+      said: saidIn(history, userMessage),
     });
     const executeTool = async (call: AiToolCall): Promise<AiToolResult> => {
       const startedAt = Date.now();
@@ -1022,7 +1039,7 @@ export class AiOrchestratorService {
     // What the message names is looked up before the model is asked, so it never has to guess whether a product is there.
     const [{ named, hinted, sounded }, people] = await Promise.all([this.productsIn(user, userMessage), this.peopleIn(user, userMessage, tools)]);
     try {
-      const system = `${this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask)}${crmSection(tools)}${productsNote(named, hinted)}${partiesNote(people)}`;
+      const system = `${this.buildSystemPrompt(resolved.systemPrompt, conversation.summary, pendingTask)}${sectionsFor(tools)}${productsNote(named, hinted)}${partiesNote(people)}`;
       const admission = this.health.acquire('ai_provider');
       if (!admission.allowed) {
         await meter.finish({ toolDurationMs: toolDurationMs || null, durationMs: Date.now() - turnStartedAt, failed: true });
@@ -1195,19 +1212,27 @@ export class AiOrchestratorService {
       user,
       companyId,
       turnId,
+      // With a photo the message can be a question of ours: the person's words are those beside it.
+      said: saidIn(history, attachments.length ? caption : userMessage),
       ...(conversationId ? { conversationId } : {}),
       ...(stream ? { signal: stream.signal } : {}),
     });
     let toolDurationMs = 0;
     let drafted = false;
+    let lastDraft: AiToolCall | null = null;
     const lookedUp: LookedUpRecord[] = [];
     const turnStartedAt = Date.now();
     const executeTool = async (call: AiToolCall): Promise<AiToolResult> => {
       if (stream?.signal.aborted) throw turnAborted();
       const startedAt = Date.now();
       try {
+        const refused = this.registry.get(call.name)?.confirmationRequired ? secondMoneyDraft(lastDraft, call) : null;
+        if (refused) return { content: refused, isError: true };
         const answer = await this.dispatchTool(ctx, call, offered, lookedUp);
-        drafted ||= this.madeDraft(call, answer);
+        if (this.madeDraft(call, answer)) {
+          drafted = true;
+          lastDraft = call;
+        }
         return answer;
       } finally {
         toolDurationMs += Date.now() - startedAt;
@@ -1260,7 +1285,7 @@ export class AiOrchestratorService {
         result = await this.converse(provider, {
           model,
           system: `${inAppPrompt({ drafting: Boolean(conversationId), phone: isPhoneAppRequest() })}
-${readings.length ? `\n${READING_SECTION}` : ''}${crmSection(tools)}
+${readings.length ? `\n${READING_SECTION}` : ''}${sectionsFor(tools)}
 Today's date: ${businessToday()}.
 ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? `\n\n${pendingDraftNote(pendingDraft)}` : ''}${productsNote(named, hinted)}${partiesNote(people)}`,
           maxTokens: this.maxTokens(),
@@ -1402,7 +1427,7 @@ ${dateWords(businessToday())}${pageNote ? `\n${pageNote}` : ''}${pendingDraft ? 
   /** The suppliers and customers a message names, when a tool offered this turn takes one. Never stops a turn. */
   private async peopleIn(user: RequestUser, message: string, tools: Array<{ name: string }>): Promise<{ suppliers: string[]; customers: string[] }> {
     const offers = (...names: string[]) => tools.some((t) => names.includes(t.name));
-    const kinds = { suppliers: offers('create_purchase_order', 'create_goods_receipt'), customers: offers('create_sales_order', 'create_invoice') };
+    const kinds = { suppliers: offers('create_purchase_order', 'create_goods_receipt', 'record_supplier_payment'), customers: offers('create_sales_order', 'create_invoice', 'record_customer_payment', 'ask_for_payment') };
     if (!this.parties || (!kinds.suppliers && !kinds.customers)) return { suppliers: [], customers: [] };
     try {
       return await this.parties.namedIn(user, message, kinds);

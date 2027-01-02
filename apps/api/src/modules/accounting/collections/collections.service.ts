@@ -5,7 +5,9 @@ import { paymentRequestEmail, statementEmail } from '../../../common/mail/transa
 import { renderHtmlToPdfBuffer } from '../../../common/pdf/html-to-pdf.service';
 import { buildStatementPdfViewModel, buildSupplierStatementPdfViewModel, renderStatementHtml, statementPdfFilename, type StatementForPdf } from '../../../common/pdf/builders/statement.builder';
 import type { RequestUser } from '../../../common/types/request-user';
+import { stoppedInCrm } from '../../../common/contact/crm-stops';
 import { invoiceOpenBalance } from '../../../common/utils/invoice-balance';
+import { recordChanged } from '../../../common/utils/record-version';
 import { assertShopScope } from '../../../common/utils/shop-scope';
 import { businessDate, DEFAULT_TIME_ZONE, isValidTimeZone } from '../../../common/utils/business-date';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -21,6 +23,10 @@ import { holdSave, rememberSave, replayOr, savedId, saveSlot, type SaveSlot } fr
 const MAX_RUN_CUSTOMERS = 500;
 const money = (n: Prisma.Decimal.Value) => new Prisma.Decimal(n).toNumber().toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+type PaymentRequestInput = { invoiceId: string; amount?: number; message?: string; recipient?: string };
+/** What a person was shown before they said yes: the whole amount open on the bill, the address, and the last request for that bill. */
+export type RequestAsSeen = { open: Prisma.Decimal.Value; recipient: string; lastRequestId: string | null };
 
 /**
  * Getting paid: customer statements (one, or a run for every customer, each
@@ -284,11 +290,31 @@ export class CollectionsService {
 
   // ---------------------------------------------------------------- payment requests
 
-  /** Email a customer asking them to pay an invoice (its open balance, or part of it). */
-  async requestPayment(user: RequestUser, companyId: string, dto: { invoiceId: string; amount?: number; message?: string; recipient?: string }, idempotencyKey?: string) {
+  /**
+   * Email a customer asking them to pay an invoice (its open balance, or part of it). With `seen`, only as it was shown: another
+   * open balance, another address or a request made since is refused with RECORD_CHANGED, and nothing is sent.
+   */
+  async requestPayment(user: RequestUser, companyId: string, dto: PaymentRequestInput, idempotencyKey?: string, seen?: RequestAsSeen) {
     // With a key, a send again gives back the request the first one made: the customer is mailed once.
     const slot = saveSlot('payment-request', user, idempotencyKey);
-    return replayOr(() => this.requestMadeBefore(companyId, slot), () => this.sendPaymentRequest(user, companyId, dto, slot));
+    return replayOr(() => this.requestMadeBefore(companyId, slot), () => this.sendPaymentRequest(user, companyId, dto, slot, seen));
+  }
+
+  /** Why an address gets no request for payment, in words for the shop; null when it may get one. */
+  async mayNotAsk(companyId: string, customer: { id: string; name: string }, address: string): Promise<string | null> {
+    const email = address.trim().toLowerCase();
+    const [blocked, optedOut, stopped] = await Promise.all([
+      this.businessMail.suppressedAmong(companyId, [email]),
+      this.prisma.customerContactChannel.findFirst({
+        where: { companyId, channel: 'EMAIL', consentState: 'OPTED_OUT', OR: [{ customerId: customer.id }, { address: { equals: email, mode: 'insensitive' } }] },
+        select: { id: true },
+      }),
+      // Said to staff in the CRM (common/contact/crm-stops.ts).
+      stoppedInCrm(this.prisma, companyId, 'EMAIL', email),
+    ]);
+    if (optedOut || stopped) return `${customer.name} asked not to get emails.`;
+    if (blocked.has(email)) return `${address} no longer receives email from your workspace: an earlier email to it bounced or was reported as spam. Check the address, or remove it from the blocked list in Email Activity.`;
+    return null;
   }
 
   private async requestMadeBefore(companyId: string, slot: SaveSlot | undefined) {
@@ -297,7 +323,7 @@ export class CollectionsService {
     return id ? ((await this.requests(companyId, { id }))[0] ?? null) : null;
   }
 
-  private async sendPaymentRequest(user: RequestUser, companyId: string, dto: { invoiceId: string; amount?: number; message?: string; recipient?: string }, slot: SaveSlot | undefined) {
+  private async sendPaymentRequest(user: RequestUser, companyId: string, dto: PaymentRequestInput, slot: SaveSlot | undefined, seen: RequestAsSeen | undefined) {
     const invoice = await this.prisma.invoiceHeader.findFirst({
       where: { id: dto.invoiceId, shop: { companyId } },
       include: { customer: { select: { customerName: true, email: true } } },
@@ -310,6 +336,15 @@ export class CollectionsService {
     if (amount.lte(0) || amount.gt(open)) throw new BadRequestException(`Ask for more than nothing and at most the ${open.toFixed(2)} open`);
     const recipient = dto.recipient?.trim() || invoice.customer.email?.trim();
     if (!recipient) throw new BadRequestException(`${invoice.customer.customerName} has no email address; give one`);
+    // Also when a part is asked for: what was paid meanwhile may be that part.
+    if (seen && !open.eq(seen.open)) throw recordChanged(`${money(open)} is open on ${invoice.invoiceNumber} now, and ${money(seen.open)} was shown before. Nothing was sent.`);
+    if (seen && recipient.toLowerCase() !== seen.recipient.trim().toLowerCase()) throw recordChanged(`The email address of ${invoice.customer.customerName} was changed meanwhile. Nothing was sent.`);
+    if (seen) {
+      const last = await this.prisma.paymentRequest.findFirst({ where: { companyId, invoiceId: invoice.id }, orderBy: { sentAt: 'desc' }, select: { id: true } });
+      if ((last?.id ?? null) !== seen.lastRequestId) throw recordChanged(`${invoice.customer.customerName} was asked to pay ${invoice.invoiceNumber} meanwhile. Nothing was sent.`);
+    }
+    const refused = await this.mayNotAsk(companyId, { id: invoice.customerId, name: invoice.customer.customerName }, recipient);
+    if (refused) throw new BadRequestException(refused);
     const company = await this.prisma.company.findUnique({ where: { id: companyId }, select: { companyName: true } });
     const message = dto.message?.trim() || null;
 

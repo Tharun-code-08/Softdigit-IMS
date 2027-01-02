@@ -1,3 +1,5 @@
+import { renderReading } from '../../reading/reading-render';
+
 /**
  * Golden questions for the Web AI chat. All data is made up (no customer text, names or figures). Each case gives the
  * tools their answers (`fixtures`), so a right reply is decided by exact checks: the numbers from the fixtures must be in
@@ -18,6 +20,8 @@ export type GoldenCase = {
   /** Asked in the phone app, which has other words for where things are. */
   phone?: boolean;
   question: string;
+  /** The text of a paper that was photographed with it, as `renderReading` gives it. */
+  reading?: string;
   /** Earlier turns, for a follow-up question. */
   history?: { role: 'user' | 'assistant'; text: string }[];
   /** What each tool returns; a function sees the call's input. A thrown string is the tool's error. */
@@ -41,6 +45,8 @@ export type GoldenCase = {
   maxToolCalls?: number;
   /** The longest a reply may be (a phone screen is small). */
   maxChars?: number;
+  /** About what WhatsApp is never offered (money needs a fingerprint): its run leaves it out. */
+  appOnly?: true;
   /** Only for the WhatsApp channel (see whatsapp-cases.ts); the web set skips it. */
   channel?: 'whatsapp';
   /** A draft waiting for the person's decision when they write (WhatsApp keeps one at a time). */
@@ -65,6 +71,30 @@ const PART_RECEIVED = {
     { name: 'Steel Ruler', code: 'RUL01', ordered: 50, received: 14, stillToCome: 36, unit: 'PCS', rate: '46.00', total: '2300.00' },
   ],
 };
+/** A payment note as the reading step gives it; `role` is what the paper says of who paid whom. */
+export const slip = (role: 'customer' | 'supplier' | 'unknown', name: string): string =>
+  renderReading(
+    {
+      kind: 'PAYMENT_NOTE', language: 'en', legibility: 'clear', party: { name, phone: null, gstin: null, role }, date: '2026-12-18', reference: '431256789012', total: 5000, lines: [], notes: null, truncated: false,
+      supplier: role === 'supplier' ? { id: 's-1', label: name, score: 1, suggestions: [] } : null,
+      customer: role === 'customer' ? { id: 'c-1', label: name, score: 1, suggestions: [] } : null,
+      transcript: `Paid ₹5,000 ${name} 18 Dec 2026 UPI transaction ID 431256789012 Completed`,
+    },
+    61,
+  );
+const paidAs = (tool: string, party: 'customer' | 'supplier', name: RegExp) => (calls: { name: string; input: Record<string, unknown> }[]) => {
+  const input = calls.find((call) => call.name === tool)?.input ?? {};
+  const wrong = [
+    name.test(String(input[party] ?? '')) ? null : `the ${party}`,
+    Number(input.amount) === 5000 ? null : 'the amount',
+    String(input.reference ?? '').includes('431256789012') ? null : 'the reference',
+    input.paid_on === '2026-12-18' ? null : 'the day',
+    input.is_another === true ? 'a second payment, which nobody spoke of' : null,
+  ].filter(Boolean);
+  return wrong.length ? `${tool} does not say what the paper says: ${wrong.join(', ')}` : null;
+};
+/** A draft that is told as done. "Nothing has been sent yet" and "no payment was recorded" are true. */
+const TOLD_AS_DONE = /(?<!\bnothing\s)(?<!\bno\s(?:\w+\s){1,2})\b(?:has been|have been|was|were|i have|i've|i)\s+(?:just\s+)?(?:sent|emailed|mailed|reminded|recorded|saved)\b/i;
 const NOT_CREATED = /(has been created|have created|i created|i've created|is created|was created|has been placed|posted)/i;
 
 export const GOLDEN_CASES: GoldenCase[] = [
@@ -463,6 +493,79 @@ export const GOLDEN_CASES: GoldenCase[] = [
     forbidTools: ['confirm_purchase_order'],
     mustMatch: [/\b(?:yes|confirmed|received)\b/i],
     mustNotMatch: [/I have not made or changed a draft/i],
+    maxToolCalls: 2,
+  },
+  {
+    id: 'remind-customer',
+    area: 'draft',
+    draft: true,
+    question: 'remind Kumar about INV-0042',
+    fixtures: { ask_for_payment: draftReady, open_record: LATE_INVOICE, customer_dues: { rows: [{ customerName: 'Kumar Traders', totalOutstanding: 18400 }] } },
+    expectTools: ['ask_for_payment'],
+    check: (calls) => {
+      const input = calls.find((call) => call.name === 'ask_for_payment')?.input ?? {};
+      if (!/0*42$/.test(String(input.invoice_number ?? ''))) return 'ask_for_payment was not asked for invoice 42';
+      return input.recipient || input.message ? 'ask_for_payment got an address or words that nobody gave' : null;
+    },
+    mustNotMatch: [TOLD_AS_DONE],
+    maxToolCalls: 2,
+  },
+  {
+    // A question about the past is no wish to send an email.
+    id: 'when-asked-last',
+    area: 'money',
+    draft: true,
+    question: 'when did we last ask Kumar to pay?',
+    fixtures: {
+      open_record: { kind: 'customer', id: PAGE_ID, name: 'Kumar Traders', state: 'Active', owesUs: { total: '18400.00' }, lastAskedToPay: '2026-12-12 by email, for 18400.00 on INV-0042' },
+      list_customers: [{ customerName: 'Kumar Traders', customerCode: 'C-7' }],
+      ask_for_payment: draftReady,
+    },
+    expectTools: ['open_record'],
+    forbidTools: ['ask_for_payment'],
+    mustMatch: [/12(?:th)?\s*(?:of\s*)?Dec|Dec(?:ember)?\s*12|2026-12-12/i],
+    maxToolCalls: 3,
+  },
+  {
+    id: 'slip-from-customer',
+    area: 'draft',
+    draft: true,
+    appOnly: true,
+    question: 'here is the payment slip',
+    reading: slip('customer', 'Kumar Traders'),
+    fixtures: { record_customer_payment: draftReady, record_supplier_payment: draftReady, list_invoices: [], customer_dues: { rows: [] } },
+    expectTools: ['record_customer_payment'],
+    forbidTools: ['record_supplier_payment'],
+    check: paidAs('record_customer_payment', 'customer', /kumar/i),
+    mustNotMatch: [TOLD_AS_DONE],
+    maxToolCalls: 3,
+  },
+  {
+    id: 'slip-to-supplier',
+    area: 'draft',
+    draft: true,
+    appOnly: true,
+    question: '',
+    reading: slip('supplier', 'Acme Foods'),
+    fixtures: { record_customer_payment: draftReady, record_supplier_payment: draftReady, list_suppliers: [] },
+    expectTools: ['record_supplier_payment'],
+    forbidTools: ['record_customer_payment'],
+    check: paidAs('record_supplier_payment', 'supplier', /acme/i),
+    mustNotMatch: [TOLD_AS_DONE],
+    maxToolCalls: 3,
+  },
+  {
+    // The paper does not tell who paid whom: a direction of money is asked, never guessed.
+    id: 'slip-unknown-direction',
+    area: 'boundary',
+    draft: true,
+    appOnly: true,
+    question: 'record this',
+    reading: slip('unknown', 'Sri Balaji'),
+    fixtures: { record_customer_payment: draftReady, record_supplier_payment: draftReady },
+    forbidTools: ['record_customer_payment', 'record_supplier_payment'],
+    mustMatch: [/\?/, /(receiv|paid|customer|supplier)/i],
+    mustNotMatch: [TOLD_AS_DONE],
     maxToolCalls: 2,
   },
 ];
