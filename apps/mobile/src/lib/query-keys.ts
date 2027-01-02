@@ -134,6 +134,16 @@ export const customerKeys = {
   detail: (id: string) => [...customerKeys.details(), id] as const,
 };
 
+/** The people of the company, who was invited, and the roles. It stays in the memory of the app as long as a list does. */
+export const peopleKeys = {
+  all: ['people'] as const,
+  list: () => [...peopleKeys.all, 'list'] as const,
+  invitations: () => [...peopleKeys.all, 'invitations'] as const,
+  roles: () => [...peopleKeys.all, 'roles'] as const,
+  person: (id: string) => [...peopleKeys.all, 'person', id] as const,
+  shops: (id: string) => [...peopleKeys.all, 'shops', id] as const,
+};
+
 export const reportKeys = {
   all: ['reports'] as const,
   inventory: (filters?: Record<string, unknown>) => [...reportKeys.all, 'inventory', filters] as const,

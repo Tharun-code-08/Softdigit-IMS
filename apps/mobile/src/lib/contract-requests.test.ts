@@ -11,6 +11,7 @@ import { billBody as supplierBillBody, emptyBill as emptySupplierBill, emptyRece
 import { emptyIssue, goodsIssueBody, manualLine } from '@/lib/goods-issue-form';
 import { emptyForm, paymentBody } from '@/lib/payment-form';
 import { emptyPurchaseOrder, purchaseOrderBody, type PoLineDraft } from '@/lib/po-form';
+import { inviteBody } from '@/lib/people';
 import { cashTaken, tillLines, tillPayments, withReferences } from '@/lib/pos/till';
 import { walkInFields } from '@/lib/pos/walk-in';
 import { emptyProduct, productBody, type ProductRules } from '@/lib/product-form';
@@ -54,6 +55,7 @@ const ofReceipt = { ...emptyReceiptBill(), supplier, billDate: today, supplierIn
 const MADE: Record<string, [string, unknown]> = {
   customer: ['/customers', { ...customerBody({ ...EMPTY_CUSTOMER, customerName: '{name}', phone: PHONE, taxId: '29abcde1234f1zw', pan: 'ABCDE1234F', street: '12 Bazaar Street', city: 'Chennai', state: 'Tamil Nadu', postalCode: '600001' }, false).body, shopId }],
   supplier: ['/suppliers', supplierBody({ ...EMPTY_SUPPLIER, supplierName: '{name}', contactPerson: 'Meena', phone: '98400 54321', city: 'Chennai', paymentTerms: 'Net 30' }, false).body],
+  invitation: ['/users/invite', inviteBody({ email: ' {email} ', name: 'Anil', role: 'SALES', shopId })],
   product: [
     '/products',
     productBody(

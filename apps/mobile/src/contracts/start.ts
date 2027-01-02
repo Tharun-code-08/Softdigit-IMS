@@ -36,7 +36,7 @@ const modules = z.custom<Record<string, SettingsModule>>((value) => isObject(val
 const counts = z.object({ users: z.number(), branches: z.number(), products: z.number() });
 /** No limit is null. */
 const limits = z.object({ users: z.nullable(z.number()), branches: z.nullable(z.number()), products: z.nullable(z.number()) });
-/** Its `plan` has the counts only for people who look after the plan. */
+/** Its `plan` has the counts only for people who look after the plan, and `mayChangeLogins` is there only for people who look after the users. */
 export const settings = one(
   'start.settings',
   'GET',
@@ -50,6 +50,7 @@ export const settings = one(
     phoneOff: z.array(text),
     plan: z.object({ name: text, priceVersion: text, state: text, reason: z.nullable(text), validUntil: z.nullable(moment), limits: z.optional(limits), usage: z.optional(counts) }),
     serverCan: z.array(text),
+    mayChangeLogins: z.optional(z.boolean()),
   }),
 );
 

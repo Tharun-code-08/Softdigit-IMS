@@ -27,6 +27,8 @@ export type MobileConfig = {
   plan?: MePlan | null;
   /** What this server can do that an older one cannot; asked through useServerCan. None from an older server. */
   serverCan?: string[];
+  /** Whether this sign-in may invite somebody, give a role and switch somebody on. Only for people who look after the users. */
+  mayChangeLogins?: boolean;
 };
 function isSettings(value: unknown): value is MobileConfig {
   const modules = (value as Partial<MobileConfig> | null | undefined)?.modules;

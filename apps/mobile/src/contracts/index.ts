@@ -4,6 +4,7 @@ import { invoiceCreate, invoiceList, invoiceOne, invoicePreview } from './invoic
 import { orderCreate, orderList, orderOne, orderPreview } from './order';
 import { customerList, customerOne, supplierList, supplierOne } from './party';
 import { paidCreate, paidList, paidModes, paidOne, receiptCreate, receiptList, receiptModes, receiptOne } from './payment';
+import { invitationList, inviteCreate, personList, personOne, roleList, shopAccess } from './people';
 import { barcodeLookup, productList, productOne } from './product';
 import { purchaseOrderCreate, purchaseOrderList, purchaseOrderOne } from './purchase-order';
 import { quoteCreate, quoteList, quoteOne, quotePreview } from './quote';
@@ -23,5 +24,6 @@ export const CONTRACTS: readonly Contract[] = [
   receiptDocumentList, receiptDocument, receiptDocumentCreate, issueList, issueOne, issueCreate,
   productList, productOne, barcodeLookup,
   customerList, customerOne, supplierList, supplierOne,
+  personList, personOne, roleList, invitationList, inviteCreate, shopAccess,
   renewal, settings, shopList, dashboard, overview, approvalList, approvalOne, saveCheck,
 ];
