@@ -20,7 +20,7 @@ export const DELIVERY_NOTE_ACTIONS: readonly RecordAction<DeliveryNoteFacts, Del
       stands: inState('POSTED'),
     },
   },
-  { id: 'invoice', label: 'Invoice this delivery', icon: 'receipt-outline', when: ({ status, invoices = [] }, { usable }) => status === 'POSTED' && usable('invoices') && !invoices.some(isLive), may: needsBills },
+  { id: 'invoice', label: 'Bill this delivery', icon: 'receipt-outline', when: ({ status, invoices = [] }, { usable }) => status === 'POSTED' && usable('invoices') && !invoices.some(isLive), may: needsBills },
   // Before or after the goods leave.
   { id: 'make-eway-bill', label: 'Make e-way bill', icon: 'car-outline', isAside: true, when: (note, { sees }) => note.status !== 'CANCELLED' && !hasEwayBill(note) && sees('eway-bills'), may: needs('shop:write', 'eway_bill:write') },
   {

@@ -45,7 +45,7 @@ export function useMakeInvoice(kind: 'so' | 'dn', id: string, invoicesSoFar: num
     onSaved: (saved, screenOpen) => {
       setAsking(false);
       refreshInvoices();
-      showToast(saved.via === 'send' ? `Invoice ${saved.result.invoiceNumber} made` : 'Invoice made');
+      showToast(saved.via === 'send' ? `Bill ${saved.result.invoiceNumber} made` : 'Bill made');
       // One that was sent on an earlier visit does not take anybody away from what they look at now.
       const isOfNow = saved.via === 'send' || saved.earlierSince === undefined;
       if (isOfNow && screenOpen()) router.push(`/invoices/${saved.via === 'send' ? saved.result.id : saved.id}` as Href);
@@ -72,7 +72,7 @@ export function useMakeInvoice(kind: 'so' | 'dn', id: string, invoicesSoFar: num
     /** The button of the page: one tap and a question, or the window where the company asks for more than the order or the delivery has. */
     begin: async (from: InvoiceFrom, question: { title: string; message: string }): Promise<void> => {
       if (asksOnEveryBill(company)) setAsking(true);
-      else if (await confirmAction({ ...question, confirmLabel: 'Make invoice', icon: 'receipt-outline' })) await make(from);
+      else if (await confirmAction({ ...question, confirmLabel: 'Make bill', icon: 'receipt-outline' })) await make(from);
     },
     isAsking,
     stopAsking: () => setAsking(false),

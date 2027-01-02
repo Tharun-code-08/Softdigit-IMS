@@ -83,9 +83,9 @@ export default function EwayBillScreen() {
               </Section>
 
               {invoiceId && now.sees('invoices') ? (
-                <OpenCard title={one.invoice?.invoiceNumber ?? one.documentNumber} about="The invoice it is for" hint="Opens the invoice" onPress={() => router.push(`/invoices/${invoiceId}` as Href)} />
+                <OpenCard title={one.invoice?.invoiceNumber ?? one.documentNumber} about="The customer bill it is for" hint="Opens the customer bill" onPress={() => router.push(`/invoices/${invoiceId}` as Href)} />
               ) : deliveryNoteId && now.sees('delivery-notes') ? (
-                <OpenCard title={one.documentNumber} about="The delivery it is for" hint="Opens the delivery" onPress={() => router.push(`/delivery-notes/${deliveryNoteId}` as Href)} />
+                <OpenCard title={one.documentNumber} about="The delivery note it is for" hint="Opens the delivery note" onPress={() => router.push(`/delivery-notes/${deliveryNoteId}` as Href)} />
               ) : null}
 
               <Section title={`Goods (${items.length})`}>

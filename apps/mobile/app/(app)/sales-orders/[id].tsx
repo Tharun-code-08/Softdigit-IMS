@@ -74,7 +74,7 @@ export default function SalesOrderScreen() {
     if (action === 'deliver') return router.push(`/delivery-notes/new?orderId=${now.id}` as Href);
     if (action === 'invoice' && now.customerId) {
       step.clear();
-      return void invoice.begin({ shopId: now.shopId, customerId: now.customerId, salesOrderId: now.id }, { title: `Invoice ${now.soNumber}?`, message: billText(now) });
+      return void invoice.begin({ shopId: now.shopId, customerId: now.customerId, salesOrderId: now.id }, { title: `Make the bill for ${now.soNumber}?`, message: billText(now) });
     }
     if (!rules) return;
     if (action === 'fulfil') return void fulfil(now, rules);
@@ -96,7 +96,7 @@ export default function SalesOrderScreen() {
         onAction={onAction}
         step={step}
         busyAction={invoice.save.busy ? 'invoice' : null}
-        notes={invoice.save.unknown ? <UnknownSavePanel save={invoice.save} what="invoice" /> : invoice.save.refusal ? <RefusalText refusal={invoice.save.refusal} /> : null}
+        notes={invoice.save.unknown ? <UnknownSavePanel save={invoice.save} what="bill" /> : invoice.save.refusal ? <RefusalText refusal={invoice.save.refusal} /> : null}
         instead={order ? cancelHint(order, context) : null}
         handOver={({ id: documentId, soNumber: number, status, updatedAt, customerId, customer }) => {
           // The shared walk-in customer has no number of the buyer's to send to.
@@ -140,19 +140,19 @@ export default function SalesOrderScreen() {
               ))}
             </Section>
 
-            {deliveryNotes.length > 0 ? <SectionHeader title="Deliveries" count={deliveryNotes.length} icon="cube-outline" /> : null}
+            {deliveryNotes.length > 0 ? <SectionHeader title="Delivery notes" count={deliveryNotes.length} icon="cube-outline" /> : null}
             {deliveryNotes.map((note) => (
-              <OpenCard key={note.id} title={note.dnNumber} statuses={[documentStatus('delivery-note', note.status)]} hint="Opens the delivery" onPress={() => router.push(`/delivery-notes/${note.id}` as Href)} />
+              <OpenCard key={note.id} title={note.dnNumber} statuses={[documentStatus('delivery-note', note.status)]} hint="Opens the delivery note" onPress={() => router.push(`/delivery-notes/${note.id}` as Href)} />
             ))}
-            {invoices.length > 0 ? <SectionHeader title="Invoices" count={invoices.length} icon="receipt-outline" /> : null}
+            {invoices.length > 0 ? <SectionHeader title="Bills" count={invoices.length} icon="receipt-outline" /> : null}
             {invoices.map((one) => (
-              <OpenCard key={one.id} title={one.invoiceNumber} statuses={[documentStatus('invoice', one.status)]} hint="Opens the invoice" onPress={() => router.push(`/invoices/${one.id}` as Href)} />
+              <OpenCard key={one.id} title={one.invoiceNumber} statuses={[documentStatus('invoice', one.status)]} hint="Opens the bill" onPress={() => router.push(`/invoices/${one.id}` as Href)} />
             ))}
           </>
         )}
       </RecordPage>
       {invoice.isAsking && order?.customerId ? (
-        <InvoiceFieldsSheet title={`Invoice ${order.soNumber}?`} text={billText(order)} from={{ shopId: order.shopId, customerId: order.customerId, salesOrderId: order.id }} invoice={invoice} />
+        <InvoiceFieldsSheet title={`Make the bill for ${order.soNumber}?`} text={billText(order)} from={{ shopId: order.shopId, customerId: order.customerId, salesOrderId: order.id }} invoice={invoice} />
       ) : null}
     </PermissionGate>
   );

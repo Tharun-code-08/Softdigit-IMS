@@ -94,7 +94,7 @@ export default function CustomerReturnScreen() {
 
               {creditNote ? (
                 <Section title="Credit">
-                  <DetailField label="Settled on invoices" value={formatCurrency(one.setAgainstBills)} />
+                  <DetailField label="Settled on bills" value={formatCurrency(one.setAgainstBills)} />
                   {one.handedBack > 0 ? <DetailField label="Handed back" value={formatCurrency(one.handedBack)} /> : null}
                   <DetailField label="Still to use" value={formatCurrency(Math.max(0, creditNote.amount - creditNote.appliedAmt))} />
                 </Section>

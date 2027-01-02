@@ -16,7 +16,7 @@ import { documentStatus, statusChips } from '@/lib/kit/document-status';
 const TABS = ['DRAFT', 'GENERATED', 'CANCELLED'] as const;
 const CHIPS = statusChips('eway-bill', TABS);
 
-/** E-way bills. One is made from an invoice or a delivery, so there is no button for a new one. */
+/** E-way bills. One is made from a customer bill or a delivery note, so there is no button for a new one. */
 export default function EwayBillsScreen() {
   const canSearch = useServerCan('document-search');
   const shop = useEwayShop();
@@ -33,7 +33,7 @@ export default function EwayBillsScreen() {
           about="the e-way bills"
           part={JSON.stringify(asked)}
           search={canSearch ? { value: asked.search, placeholder: 'Search by number, document or party', onSearch: (search) => change({ search }) } : undefined}
-          empty={{ icon: 'car-outline', title: shop ? `No e-way bills in ${shop.shopName} yet` : 'No e-way bills yet', message: 'Open an invoice or a delivery and make its e-way bill from there.' }}
+          empty={{ icon: 'car-outline', title: shop ? `No e-way bills in ${shop.shopName} yet` : 'No e-way bills yet', message: 'Open a customer bill or a delivery note and make its e-way bill from there.' }}
           shown={shop ? `E-way bills of ${shop.shopName}` : undefined}
           isFiltered={isFiltered}
           onShowAll={showAll}

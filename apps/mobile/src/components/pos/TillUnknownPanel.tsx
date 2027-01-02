@@ -2,6 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Button } from '@/components/ui';
 import { savedRoute, type UnknownSave } from '@/lib/save-once';
+import { HELD_SALE_WORDS, TILL_WORDS } from '@/lib/till-words';
 import { colors, radius, spacing, typography } from '@/theme';
 
 type Props = {
@@ -25,21 +26,21 @@ export function TillUnknownPanel({ save, onNewSale }: Props) {
   const route = unknown.found ? savedRoute(unknown.found.kind, unknown.found.id) : null;
   const explain =
     unknown.why === 'key-used'
-      ? 'A different sale was already saved from this one. Look at it, and in Bills, before selling again.'
+      ? HELD_SALE_WORDS.otherSaved
       : unknown.why === 'in-progress'
-        ? 'The server is still working on this sale. Check again in a moment.'
-        : 'No answer came back, so the sale may be done. Charging again does not charge twice.';
+        ? HELD_SALE_WORDS.inProgress
+        : HELD_SALE_WORDS.noAnswer;
 
   return (
     <View style={styles.panel} accessibilityRole="alert" accessibilityLiveRegion="polite" testID="unknown-sale">
-      <Text style={styles.title}>Sale not confirmed</Text>
+      <Text style={styles.title}>{HELD_SALE_WORDS.title}</Text>
       <Text style={styles.text}>{explain}</Text>
       {unknown.note ? <Text style={styles.note}>{unknown.note}</Text> : null}
-      {route ? <Button label="Open that bill" onPress={() => router.push(route as Href)} disabled={busy} /> : null}
-      {unknown.canResend ? <Button label="Charge again" onPress={() => void save.resend()} disabled={busy} loading={busy} /> : null}
-      <Button label="Check" variant={unknown.canResend || route ? 'secondary' : 'primary'} onPress={() => void save.check()} disabled={busy} />
+      {route ? <Button label={HELD_SALE_WORDS.openThatBill} onPress={() => router.push(route as Href)} disabled={busy} /> : null}
+      {unknown.canResend ? <Button label={HELD_SALE_WORDS.chargeAgain} onPress={() => void save.resend()} disabled={busy} loading={busy} /> : null}
+      <Button label={HELD_SALE_WORDS.check} variant={unknown.canResend || route ? 'secondary' : 'primary'} onPress={() => void save.check()} disabled={busy} />
       {/* Never switched off: the next buyer does not wait for a slow link. */}
-      <Button label="Start a new sale" variant="ghost" size="sm" onPress={onNewSale} />
+      <Button label={TILL_WORDS.newSale} variant="ghost" size="sm" onPress={onNewSale} />
     </View>
   );
 }

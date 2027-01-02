@@ -41,7 +41,7 @@ export default function DeliveriesScreen() {
               title={`${note.dnNumber} · ${note.customer?.customerName ?? 'Customer'}`}
               about={[formatDate(note.dnDate), note.salesOrder?.soNumber, linesOf(note), shop.nameOf(note.shopId, note.shop?.shopName)].filter(Boolean).join(' · ')}
               statuses={[documentStatus('delivery-note', note.status)]}
-              hint="Opens the delivery"
+              hint="Opens the delivery note"
               onPress={() => router.push(`/delivery-notes/${note.id}` as Href)}
             />
           )}

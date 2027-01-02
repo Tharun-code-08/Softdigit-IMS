@@ -21,7 +21,6 @@ const TYPED: Record<string, number> = {
   'app/(auth)/two-step': 5,
   'app/choose-workspace': 3,
   'app/invite': 3,
-  'app/pos': 1,
   'app/settings': 2,
   'app/step-up': 2,
   'app/welcome/about': 2,

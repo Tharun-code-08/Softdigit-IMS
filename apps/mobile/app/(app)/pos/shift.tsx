@@ -138,7 +138,7 @@ export default function ShiftScreen() {
             <>
               <Section title={name}>
                 <Words tone="strong">No shift open</Words>
-                <Words tone="muted">{till?.requiresShift ? 'This till sells only during a shift.' : 'A shift is optional on this till; it keeps the drawer’s cash in step.'}</Words>
+                <Words tone="muted">{till?.requiresShift ? 'This till sells only during a shift.' : 'A shift is optional here. It helps you count the cash.'}</Words>
                 {mayOpen ? <MoneyField label="Cash in the drawer now" {...form.field('opening')} hint="Left empty, it starts with none." disabled={isBusy} /> : null}
               </Section>
               {now.sees('store-closing') ? <Button label="Close the day" icon="lock-closed-outline" variant="secondary" onPress={() => router.push({ pathname: '/store-closing', params: { shopId } } as unknown as Href)} disabled={isBusy} /> : null}
