@@ -66,7 +66,8 @@ function savedLine(item: SavedOrderLine, index: number, document: PoDocumentMeta
     currentStock: num(currentStock),
     minStock: num(minStock),
     orderQty: String(num(entryUom ? entryQuantity : item.orderQty)),
-    uom: entryUom ?? product?.uom ?? '',
+    // The product that a service is booked against has a unit of its own, which says nothing of the service.
+    uom: entryUom ?? (isService ? '' : (product?.uom ?? '')),
     ...(entryUom ? { isOtherUnit: true } : {}),
     rate: String(num(entryUom ? entryRate : item.rate)),
     taxPercent: taxPercent > 0 ? String(taxPercent) : '',

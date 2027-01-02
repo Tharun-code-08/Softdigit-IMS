@@ -2178,7 +2178,7 @@ COALESCE(
       sort_by?: 'urgency' | 'daysLeft' | 'avgSalesPerDay';
       page?: number;
       limit?: number;
-      /** Each item also says what is on the way and who sold it last (for the pages; messages and the action center go without). */
+      /** Each item also says what is on the way and who sold it last (for the pages and the chat; the action center goes without). */
       with_orders?: boolean;
     },
   ) {

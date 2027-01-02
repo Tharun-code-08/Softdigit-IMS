@@ -3,6 +3,7 @@ import { canReadField } from '@/common/config/custom-field-values';
 import type { CustomFieldSnapshot } from '@/common/config/custom-fields';
 import { summarizeOpen, type OpenDocument } from '@/common/finance/open-documents';
 import { parsePoRemarks, taxPercentForPoLine } from '@/common/pdf/po-remarks';
+import { leftOnLines } from '@/common/purchasing/order-progress';
 import { businessDate } from '@/common/utils/business-date';
 import { supplierDisplayName } from '@/common/utils/casual-parties';
 import type { CustomersService } from '@/modules/customers/customers.service';
@@ -316,19 +317,20 @@ export type OrderPapers = {
 };
 
 /**
- * What came of each line and what is still to come, or null while nothing can come. The order says what came for each product,
- * goods sent back taken off: with a product on several lines the first line is filled first, and the last has what is over.
+ * What came of each line and what is still to come, or null while nothing can come. What is still to come is that of the order's
+ * page. What came is given there for each product, goods sent back taken off: with a product on several lines a line has what it
+ * does not wait for any more, and the last one the rest, also when an older order holds more than was ordered.
  */
 function comeSoFar({ items, receiptProgress }: Pick<PurchaseOrderRecord, 'items' | 'receiptProgress'>): Array<{ received: number; stillToCome: number }> | null {
   if (!receiptProgress.length) return null;
-  const left = new Map(receiptProgress.map((row) => [row.productId, D(row.receivedQty)]));
-  return items.map((item, index) => {
-    const ordered = D(item.orderQty);
-    const had = left.get(item.productId) ?? ZERO;
-    const isLast = !items.some((other, place) => place > index && other.productId === item.productId);
-    const received = isLast ? had : Prisma.Decimal.min(had, ordered);
-    left.set(item.productId, had.sub(received));
-    return { received: received.toNumber(), stillToCome: atLeastNothing(ordered.sub(received)).toNumber() };
+  const stillToCome = leftOnLines({ items, receiptProgress });
+  const lastOf = new Map(items.map((item, index) => [item.productId, index]));
+  const came = new Map(receiptProgress.map((row) => [row.productId, D(row.receivedQty)]));
+  return items.map(({ productId, orderQty }, index) => {
+    const rest = came.get(productId) ?? ZERO;
+    const received = lastOf.get(productId) === index ? rest : D(orderQty).sub(stillToCome[index]);
+    came.set(productId, rest.sub(received));
+    return { received: received.toNumber(), stillToCome: stillToCome[index] };
   });
 }
 

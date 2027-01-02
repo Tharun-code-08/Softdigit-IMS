@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { countOrdersToReceive, orderProgress, ordersInState, receiptState, stillToComeByLine, TO_RECEIVE, type OrderPapers } from './order-progress';
+import { countOrdersToReceive, leftOnLines, orderProgress, ordersInState, receiptState, stillToComeByLine, TO_RECEIVE, type OrderPapers } from './order-progress';
 
 const papers = (status: string, ...lines: Array<[productId: string, quantity: number]>) => ({ status, items: lines.map(([productId, quantity]) => ({ productId, quantity: new Prisma.Decimal(quantity) })) });
 const line = (productId: string, orderQty: number) => ({ productId, orderQty: new Prisma.Decimal(orderQty) });
@@ -23,6 +23,13 @@ describe('what of an order has come', () => {
     expect([byLine(came(4)), state(came(4))]).toEqual([[6, 0, 5], 'PARTIALLY_RECEIVED']);
     expect([byLine(came(12)), state(came(12))]).toEqual([[0, 0, 3], 'PARTIALLY_RECEIVED']);
     expect([byLine(came(15)), state(came(15))]).toEqual([[0, 0, 0], 'FULLY_RECEIVED']);
+  });
+
+  it('reads what is left on each line from an order as it is given out, also when one product stands on two', () => {
+    const items = [{ orderQty: 10 }, { orderQty: 5 }];
+    expect(leftOnLines({ items, receiptProgress: [{ remainingQty: 7 }, { remainingQty: 5 }] })).toEqual([7, 5]);
+    expect(leftOnLines({ items, receiptProgress: [{ remainingQty: 0 }, { remainingQty: '3' }] })).toEqual([0, 3]);
+    expect([leftOnLines({ items, receiptProgress: [] }), leftOnLines({ items })]).toEqual([[10, 5], [10, 5]]);
   });
 
   it.each(['POSTED', 'ACKNOWLEDGED', 'DONE'])('has goods come again that went back on a return that is %s', (status) => {

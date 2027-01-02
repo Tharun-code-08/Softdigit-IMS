@@ -86,6 +86,13 @@ describe('PurchaseOrdersService withLifecycle', () => {
     expect(received(15).lifecycleStatus).toBe('FULLY_RECEIVED');
   });
 
+  it('gives the stock unit of each product, which a line is in unless it was entered in another one', () => {
+    const product = { id: 'p1', productCode: 'RICE-5', description: 'Rice 5 kg', uom: 'BAG' };
+    const line = { id: 'l1', productId: 'p1', currentStock: 0, minStock: 0, suggestedQty: 0, orderQty: 10, rate: 50, lineValue: 500, entryUom: null, product };
+    const shown = (service as any).serialize(withLifecycle({ status: PurchaseOrderStatus.CONFIRMED, items: [line] }));
+    expect(shown.items[0]).toMatchObject({ entryUom: null, product });
+  });
+
   it('counts a return whose goods the supplier has accepted', () => {
     const result = withLifecycle({
       status: PurchaseOrderStatus.CONFIRMED,

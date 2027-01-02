@@ -4,6 +4,8 @@ import { RoleName } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import type { Response } from 'supertest';
 import { TenantContext } from '../src/common/tenant/tenant-context';
+import { ToolRegistry } from '../src/modules/agent-platform/ai/tools/tool-registry';
+import { LinkService } from '../src/modules/agent-platform/link/link.service';
 import { MaterialRequestReorderProcessor } from '../src/modules/material-requests/material-request-reorder.jobs';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
@@ -127,6 +129,56 @@ describe('Orders and goods on the way (e2e)', () => {
 
     await receive(po, 3);
     expect(await stateOf(po)).toBe('FULLY_RECEIVED');
+  });
+
+  /** What the chat drafts for the owner of a company, and the yes to it. */
+  async function chatOf({ companyId, token, user }: WorkflowContext) {
+    const api = authed(app, token);
+    const waiting = async () => ok<{ draft: { id: string } | null }>(await api.get('/api/v1/assistant/draft')).draft;
+    await waiting();
+    const link = await asSystem(() => prisma.userChannelLink.findFirstOrThrow({ where: { userId: user.id, channel: 'IN_APP' } }));
+    const { id: conversationId } = await asSystem(() => prisma.conversation.findFirstOrThrow({ where: { userChannelLinkId: link.id } }));
+    const asked = (await app.get(LinkService).buildRequestUser(link))!;
+    return {
+      ask: (tool: string, input: Record<string, unknown>) =>
+        TenantContext.run({ companyId, inRLSTx: false, systemAccess: false }, async () => (await app.get(ToolRegistry).get(tool)!.handler({ user: asked, companyId, conversationId }, input)) as { summary?: string; clarify?: string }),
+      approve: async () => ok<{ status: string; reply: string }>(await api.post(`/api/v1/assistant/drafts/${(await waiting())!.id}/approve`)),
+    };
+  }
+
+  it('receives from the chat what is left on each line, at its own price', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, order, receive, detail, stateOf } = await company();
+    const chat = await chatOf(ctx);
+    const { code } = await asSystem(() => prisma.storageLocation.findUniqueOrThrow({ where: { id: ctx.storageLocationId }, select: { code: true } }));
+    const po = await order([], { items: [[10, 11], [5, 9]].map(([orderQty, rate]) => ({ productId: ctx.productId, orderQty, rate })) });
+    await receive(po, 12);
+
+    expect((await chat.ask('receive_purchase_order', { po_id: po, storage_location: code })).clarify).toBeUndefined();
+    expect(await chat.approve()).toMatchObject({ status: 'COMPLETED' });
+    const made = await asSystem(() => prisma.goodsReceiptHeader.findFirstOrThrow({ where: { purchaseOrderId: po, status: 'DRAFT' }, select: { id: true, items: { select: { quantity: true, purchaseRate: true } } } }));
+    expect(made.items.map((line) => [Number(line.quantity), Number(line.purchaseRate)])).toEqual([[3, 9]]);
+
+    ok(await authed(app, ctx.token).post(`/api/v1/goods-receipts/${made.id}/post`));
+    expect(await stateOf(po)).toBe('FULLY_RECEIVED');
+    expect((await detail(po)).receiptProgress.map((row) => row.remainingQty)).toEqual([0, 0]);
+  });
+
+  it('orders what is low from the chat without what is on order already', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api, productCode, supplierName, order } = await company();
+    const chat = await chatOf(ctx);
+    await order([6]);
+    const orderLow = () => chat.ask('create_purchase_order', { supplier: supplierName, shop_id: ctx.shopId, from_low_stock: true });
+
+    // Nothing is in stock, and the minimum is 10.
+    expect((await orderLow()).summary).toMatch(new RegExp(`On order already, and not ordered again: 6 × [^;]*\\(${productCode}\\)\\.`));
+    expect(await chat.approve()).toMatchObject({ status: 'COMPLETED' });
+    const orders = ok<{ items: { orderQty: number }[] }[]>(await api.get('/api/v1/purchase-orders').query({ shop_id: ctx.shopId, limit: 100 }));
+    expect(orders.flatMap(({ items }) => items.map((line) => line.orderQty)).sort()).toEqual([4, 6]);
+
+    const { clarify, summary } = await orderLow();
+    expect([summary, clarify]).toEqual([undefined, expect.stringMatching(/on order already[\s\S]*10 × [\s\S]*4 of it on an order that is not confirmed yet/)]);
   });
 
   it('takes the replacement of goods that went back to the supplier on the same order, once for each key', async () => {

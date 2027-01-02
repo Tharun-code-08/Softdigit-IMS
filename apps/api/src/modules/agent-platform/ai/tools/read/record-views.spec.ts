@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import type { CustomFieldSnapshot } from '@/common/config/custom-fields';
 import type { OpenDocument } from '@/common/finance/open-documents';
 import { encodePoRemarks } from '@/common/pdf/po-remarks';
+import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import type { RecordKind } from '../../../assistant/page-context';
 import { claimsDraftMade } from '../../reply-guard';
 import { MODEL_RESULT_BUDGET, fitForModel } from './fit-for-model';
@@ -122,7 +123,7 @@ describe('salesOrderView', () => {
 
 describe('purchaseOrderView', () => {
   const item = (code: string, orderQty: number, over: Record<string, unknown> = {}) => ({ productId: `id-${code}`, orderQty, rate: 10, lineValue: orderQty * 10, lineDescription: null, entryUom: null, entryQuantity: null, entryRate: null, product: product(code, `Product ${code}`), ...over });
-  const row = (code: string, orderedQty: number, receivedQty: number) => ({ productId: `id-${code}`, productCode: code, orderedQty, receivedQty, remainingQty: Math.max(0, orderedQty - receivedQty) });
+  const row = (code: string, orderedQty: number, receivedQty: number, remainingQty = Math.max(0, orderedQty - receivedQty)) => ({ productId: `id-${code}`, productCode: code, orderedQty, receivedQty, remainingQty });
   const order = (items: unknown[], receiptProgress: unknown[], over: Record<string, unknown> = {}) =>
     ({
       id: 'po1', poNumber: 'PO-00012', poDate: '2026-12-01T00:00:00.000Z', status: 'CONFIRMED', lifecycleStatus: 'PARTIALLY_RECEIVED', supplierId: 's1', supplier: 'Acme Foods', oneTimeSupplierName: null,
@@ -133,14 +134,23 @@ describe('purchaseOrderView', () => {
   const figures = (one: PurchaseOrderRecord) => (view(one).lines as Array<Record<string, number>>).map(({ ordered, received, stillToCome }) => [ordered, received, stillToCome]);
 
   it('says for each line what came and what is still to come', () => {
-    const made = view(order([item('A', 10), item('B', 5)], [row('B', 5, 0), row('A', 10, 4)]));
+    const made = view(order([item('A', 10), item('B', 5)], [row('A', 10, 4), row('B', 5, 0)]));
     expect(made).toMatchObject({ state: 'Partially received', linesStillToCome: 2, supplier: 'Acme Foods', receipts: 'none', bills: 'none' });
     expect(made.lines).toMatchObject([{ code: 'A', ordered: 10, received: 4, stillToCome: 6, unit: 'BOX' }, { code: 'B', ordered: 5, received: 0, stillToCome: 5 }]);
   });
 
   it('shares what came of a product among its lines, and does not count it twice', () => {
-    expect(figures(order([item('A', 10), item('A', 5)], [row('A', 10, 12), row('A', 5, 12)]))).toEqual([[10, 10, 0], [5, 2, 3]]);
+    expect(figures(order([item('A', 10), item('A', 5)], [row('A', 10, 12), row('A', 5, 12, 3)]))).toEqual([[10, 10, 0], [5, 2, 3]]);
     expect(figures(order([item('A', 10), item('A', 5)], [row('A', 10, 17), row('A', 5, 17)]))).toEqual([[10, 10, 0], [5, 7, 0]]);
+  });
+
+  it.each([0, 3, 10, 12, 15])('says the same as the page of the order when %d of 10 and 5 have come', (came) => {
+    const page = new PurchaseOrdersService(...(Array(9).fill({}) as ConstructorParameters<typeof PurchaseOrdersService>)) as unknown as { withLifecycle(po: object): object; serialize(po: object): PurchaseOrderRecord };
+    const line = (orderQty: number, minute: number) => ({ ...item('A', orderQty), id: `l${minute}`, createdAt: new Date(2027, 0, 1, 9, minute) });
+    const made = { ...order([], []), status: 'CONFIRMED', items: [line(5, 2), line(10, 1)], goodsReceipts: [{ status: 'POSTED', items: [{ productId: 'id-A', quantity: D(came) }] }] };
+    const shown = page.serialize(page.withLifecycle(made));
+    expect(figures(shown).map(([ordered, , stillToCome]) => [ordered, stillToCome])).toEqual(shown.receiptProgress.map(({ orderedQty, remainingQty }) => [orderedQty, remainingQty]));
+    expect(figures(shown).reduce((sum, [, received]) => sum + received, 0)).toBe(came);
   });
 
   it('is received when all came, and says nothing of it before it is confirmed', () => {

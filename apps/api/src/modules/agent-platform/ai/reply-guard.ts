@@ -81,7 +81,7 @@ const DRAFT_MADE: RegExp[] = [
 
 /** "draft tayyar hai", "ड्राफ्ट तैयार है", "order ban gaya", "வரைவு தயார்": a draft said to be made, in Hindi, Hinglish or Tamil. */
 const DRAFT_WORD = /(?:draft|ड्राफ्ट|ड्राफ़्ट|order|ऑर्डर|आर्डर|पर्चेज़|purchase|receipt|रसीद|issue|வரைவு|ஆர்டர்)/i;
-const READY_WORD = /(?:tayyar|taiyar|tayar|ban\s+gaya|bana\s+(?:diya|di)|ready\s+(?:hai|ho\s+gaya)|तैयार|बन\s+गया|बना\s+(?:दिया|दी)|தயார்|தயாராக)/i;
+const READY_WORD = /(?:tayyar|taiyar|tayar|ban\s+gaya|bana\s+(?:diya|di)|\bready\s+(?:hai|ho\s+gaya)|तैयार|बन\s+गया|बना\s+(?:दिया|दी)|தயார்|தயாராக)/i;
 /** The word draft itself with any word for done: "ड्राफ्ट कर दिया है", "draft panniten". (An order "ho gaya" may be one that was looked up.) */
 const DRAFT_ITSELF = /(?:draft|ड्राफ्ट|ड्राफ़्ट|வரைவு|டிராஃப்ட்|டிராப்ட்)/i;
 const DONE_WORD = /(?:kar\s+(?:diya|di)\b|ho\s+gaya|pann?itt?en|रेडी|कर\s+(?:दिया|दी)|हो\s+गया|ரெடி|செய்து\s*விட்டேன்|செய்யப்பட்டது|உருவாக்கப்பட்டது|உருவாக்கி\s*விட்டேன்)/i;

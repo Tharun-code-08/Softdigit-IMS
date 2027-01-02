@@ -1,4 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
+import { leftOnLines } from '@/common/purchasing/order-progress';
 import type { RequestUser } from '@/common/types/request-user';
 import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.service';
 import { ProductsService } from '@/modules/products/products.service';
@@ -98,6 +99,9 @@ function money(value: unknown): string {
   const num = Number(value ?? 0);
   return `₹${Number.isFinite(num) ? num.toLocaleString('en-IN') : String(value)}`;
 }
+
+/** Quantities have four decimals at most. */
+const sumOf = (quantities: number[]): number => Math.round(quantities.reduce((sum, quantity) => sum + quantity, 0) * 10_000) / 10_000;
 
 /**
  * Phase 3 write tools for goods receiving. The tool NEVER creates the GR:
@@ -286,17 +290,9 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       };
     }
 
-    // Remaining quantities: prefer receiptProgress (accounts for prior GRs);
-    // fall back to full ordered quantities when no receipt exists yet.
-    const remainingByProduct = new Map<string, number>();
-    if (po.receiptProgress && po.receiptProgress.length > 0) {
-      for (const row of po.receiptProgress) {
-        if (Number(row.remainingQty) > 0) remainingByProduct.set(row.productId, Number(row.remainingQty));
-      }
-    } else {
-      for (const item of po.items) remainingByProduct.set(item.productId, Number(item.orderQty));
-    }
-    if (remainingByProduct.size === 0) {
+    // By line: an order can name one product on two lines, at two prices.
+    const left = leftOnLines(po);
+    if (!left.some((remaining) => remaining > 0)) {
       return { clarify: `PO ${po.poNumber} is already fully received — nothing left to receive. Tell the user.` };
     }
 
@@ -306,9 +302,8 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
 
     const lines: ResolvedLine[] = [];
     const undated: string[] = [];
-    for (const item of po.items) {
-      const remaining = remainingByProduct.get(item.productId);
-      if (!remaining || remaining <= 0) continue;
+    for (const [index, item] of po.items.entries()) {
+      if (left[index] <= 0) continue;
       let uom = 'NOS';
       try {
         const product = (await this.products.get(ctx.user, item.productId)) as unknown as ProductRow;
@@ -320,16 +315,13 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       lines.push({
         productId: item.productId,
         label: `${item.product?.description ?? 'product'}${item.product?.productCode ? ` (${item.product.productCode})` : ''}`,
-        quantity: remaining,
+        quantity: left[index],
         purchaseRate: Number(item.rate),
         uom,
       });
     }
     // Never a made-up date: it would be stock that expires the day it came.
-    if (undated.length) return { clarify: `${undated.join(', ')} cannot be received without an expiry date. Ask the person for it, then receive each product with create_goods_receipt (purchase_order_id, quantities, expiry_date).` };
-    if (lines.length === 0) {
-      return { clarify: `PO ${po.poNumber} has no receivable lines. Tell the user.` };
-    }
+    if (undated.length) return { clarify: `${[...new Set(undated)].join(', ')} cannot be received without an expiry date. Ask the person for it, then receive each product with create_goods_receipt (purchase_order_id, quantities, expiry_date).` };
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.purchaseRate, 0);
     const shopName = await this.shopName(ctx.user, po.shopId);
@@ -380,31 +372,33 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
 
   /**
    * Drafts a goods receipt against a purchase order from the WhatsApp receive form. The order is read again now, as this person:
-   * it must still be confirmed, and no line may take more than is left on it. Lines the person gave no quantity for are not
-   * received. A line's expiry starts at the receipt date unless one was given (posting needs one on every line, as the Goods
-   * receipts page and the bill flow also do). The receipt is created as a DRAFT on approval; posting is a separate approval.
+   * it must still be confirmed, and no product may take more than is left of it on all its lines together, as the receipt itself
+   * is checked. Lines the person gave no quantity for are not received. A line's expiry starts at the receipt date unless one was
+   * given (posting needs one on every line, as the Goods receipts page and the bill flow also do). The receipt is created as a
+   * DRAFT on approval; posting is a separate approval.
    */
   async draftReceiptFromForm(
     ctx: AgentToolContext,
-    input: { po_id: string; storage_location_id: string; lines: Array<{ productId: string; quantity: number; batchNumber?: string; expiryDate?: string }>; supplier_ref?: string; remarks?: string; full: boolean },
+    input: { po_id: string; storage_location_id: string; lines: Array<{ productId: string; rate?: number; quantity: number; batchNumber?: string; expiryDate?: string }>; supplier_ref?: string; remarks?: string; full: boolean },
   ): Promise<{ task_number: number; summary: string } | { clarify: string }> {
     if (!ctx.conversationId || !ctx.companyId) throw new Error('Goods receipt drafting is only available in a chat conversation');
     const po = (await this.purchaseOrders.get(ctx.user, input.po_id)) as unknown as PoDetail;
     if (!po?.id) throw new Error('Purchase order could not be resolved');
     if (po.status !== 'CONFIRMED') return { clarify: `Purchase order ${po.poNumber} is ${po.status}: only confirmed orders can be received.` };
 
-    const remaining = new Map<string, number>();
-    for (const row of po.receiptProgress ?? []) remaining.set(row.productId, Number(row.remainingQty));
-    if (!po.receiptProgress?.length) for (const item of po.items) remaining.set(item.productId, Number(item.orderQty));
+    const leftByLine = leftOnLines(po);
 
     const grDate = businessToday();
     const lines: ResolvedLine[] = [];
     for (const want of input.lines) {
-      const item = po.items.find((i) => i.productId === want.productId);
+      const ofProduct = po.items.filter((i) => i.productId === want.productId);
+      // Of two lines with one product the one at the price of the form's line.
+      const item = ofProduct.find((i) => Number(i.rate) === want.rate) ?? ofProduct[0];
       if (!item) return { clarify: `A product is not on purchase order ${po.poNumber} any more.` };
-      const left = remaining.get(want.productId) ?? 0;
-      if (want.quantity > left + 0.00005) {
-        return { clarify: `${item.product?.description ?? 'A product'}: only ${left} left on ${po.poNumber}, not ${want.quantity}. The order changed since the form was opened.` };
+      const left = sumOf(leftByLine.filter((_, index) => po.items[index].productId === want.productId));
+      const wanted = sumOf(input.lines.filter((l) => l.productId === want.productId).map((l) => l.quantity));
+      if (wanted > left + 0.00005) {
+        return { clarify: `${item.product?.description ?? 'A product'}: only ${left} left on ${po.poNumber}, not ${wanted}. The order changed since the form was opened.` };
       }
       let uom = 'NOS';
       try {

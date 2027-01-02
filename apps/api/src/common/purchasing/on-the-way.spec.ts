@@ -1,11 +1,25 @@
 import { Prisma } from '@prisma/client';
-import { goodsOnTheWay, lastOrdered } from './on-the-way';
+import { goodsOnTheWay, lastOrdered, leftToOrder } from './on-the-way';
 
 const quantity = (value: number) => new Prisma.Decimal(value);
 
 function database({ orders = [], requests = [] }: { orders?: unknown[]; requests?: unknown[] }) {
   return { $queryRaw: jest.fn().mockResolvedValue(orders), materialRequestItem: { findMany: jest.fn().mockResolvedValue(requests) } };
 }
+
+describe('what is left to order of a suggestion', () => {
+  it.each([
+    [16, undefined, 16],
+    [16, 0, 16],
+    [16, 10, 6],
+    [16, 16, 0],
+    [16, 40, 0],
+    // In whole units, as the suggestion.
+    [16, 2.5, 14],
+  ])('of %d with %s on order is %d', (suggestedOrderQty, onOrder, left) => {
+    expect(leftToOrder({ suggestedOrderQty, onOrder })).toBe(left);
+  });
+});
 
 describe('goods on the way', () => {
   const asked = (productId: string, shopId: string, wanted: number, ordered: number) => ({ productId, quantity: quantity(wanted), orderedQuantity: quantity(ordered), request: { shopId } });

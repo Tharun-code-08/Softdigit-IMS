@@ -116,6 +116,7 @@ import { parsePoRemarks } from '@/lib/po-document';
 import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { CommentOnCreate } from '@/components/comments/CommentOnCreate';
 import { useCommentOnCreate } from '@/hooks/use-comment-on-create';
+import { cameByProduct } from '@/lib/po-receipt-units';
 import { isPoServiceLine, isServiceLinePlaceholder, poLineDisplay } from '@/lib/po-service-line';
 import { resolvePoDeliveryAddress } from '@/lib/po-document-defaults';
 import { downloadDocumentPdf } from '@/lib/document-pdf';
@@ -3000,13 +3001,12 @@ export function PurchaseOrdersPage({ createOnly = false }: { createOnly?: boolea
                                 isPoServiceLine(item) ? 'Service lines' : item.product?.productCode,
                               ]),
                             );
-                            return (detailPO as PurchaseOrder).receiptProgress!.map((row, index) => {
+                            return cameByProduct((detailPO as PurchaseOrder).receiptProgress!).map((row) => {
                               const productCode = codeByProductId.get(row.productId) === 'Service lines'
                                 ? 'Service lines'
                                 : row.productCode ?? codeByProductId.get(row.productId);
                               return (
-                                // An order can name one product on two lines.
-                                <TableRow key={`${row.productId}-${index}`}>
+                                <TableRow key={row.productId}>
                                   <TableCell className="font-mono text-xs">
                                     {productCode?.trim() || '—'}
                                   </TableCell>

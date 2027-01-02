@@ -36,7 +36,8 @@ const row = z.object({
       entryUom: z.nullable(text),
       entryQuantity: z.nullable(amount),
       entryRate: z.nullable(amount),
-      product: goods,
+      /** `uom`: the stock unit, which the line is in where `entryUom` is null. */
+      product: z.extend(goods, { uom: text }),
     }),
   ),
   receiptProgress: z.array(z.object({ productId: text, productCode: text, orderedQty: amount, receivedQty: amount, remainingQty: amount })),

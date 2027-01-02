@@ -1,4 +1,5 @@
 import type { RequestUser } from '@/common/types/request-user';
+import { claimsDraftMade } from '../../reply-guard';
 import { ToolRegistry, type AgentToolContext } from '../tool-registry';
 import { PurchaseWriteToolsService } from './purchase-write-tools.service';
 import { finderOver, partiesOver } from '../finders.testing';
@@ -195,6 +196,69 @@ describe('PurchaseWriteToolsService — create_purchase_order tool', () => {
     expect(() => runner.verify(result)).not.toThrow();
     expect(() => runner.verify({})).toThrow(/unexpected result/);
     expect(runner.describe(result)).toContain('PO-1');
+  });
+});
+
+describe('PurchaseWriteToolsService — a purchase order from low stock, some of it on order', () => {
+  const LOW = { from_low_stock: true, supplier: 'Acme Foods' };
+  const penLow = { productId: 'p1', productCode: 'PEN-01', name: 'Blue Pen', currentStock: 4, minStockLevel: 20, suggestedOrderQty: 16 };
+  const pencilLow = { productId: 'p2', productCode: 'PCL-01', name: 'Pencil', currentStock: 1, minStockLevel: 5, suggestedOrderQty: 9 };
+  function low(...items: object[]) {
+    const h = buildHarness();
+    h.products.list.mockResolvedValue({ data: [pen, pencil] });
+    h.reports.reorderIntelligence.mockResolvedValue({ items });
+    return { ...h, ask: async (more: object = {}) => (await h.tool.handler(reporterCtx, { ...LOW, ...more })) as { summary?: string; clarify?: string; tell_the_person?: string } };
+  }
+  const ordered = (h: ReturnType<typeof low>) => (h.tasks.createDraft.mock.calls[0]![0].payload as { items: { productId: string; orderQty: number }[]; remarks?: string });
+
+  it('orders only the rest of what is on order, leaves out what is covered, and says both on the draft', async () => {
+    const h = low({ ...penLow, onOrder: 10, onDraftOrder: 4 }, { ...pencilLow, onOrder: 9, onDraftOrder: 0 });
+    const { summary } = await h.ask();
+    expect(h.reports.reorderIntelligence).toHaveBeenCalledWith(reporter, expect.objectContaining({ with_orders: true }));
+    expect(ordered(h).items.map((i) => [i.productId, i.orderQty])).toEqual([['p1', 6]]);
+    expect(summary).toContain('On order already, and not ordered again: 10 × Blue Pen (PEN-01), 4 of it on an order that is not confirmed yet; 9 × Pencil (PCL-01).');
+    // The words are for the person, and not for the supplier, who reads the remarks.
+    expect(ordered(h)).not.toHaveProperty('remarks');
+  });
+
+  it('says nothing of it when nothing is on order', async () => {
+    const h = low({ ...penLow, onOrder: 0, onDraftOrder: 0 });
+    expect((await h.ask()).summary).not.toMatch(/on order/i);
+    expect(ordered(h).items).toMatchObject([{ productId: 'p1', orderQty: 16 }]);
+  });
+
+  it('drafts nothing when everything low is on order, and does not say that nothing is low', async () => {
+    const h = low({ ...penLow, onOrder: 16, onDraftOrder: 16 });
+    const { clarify } = await h.ask();
+    // The person is told this, and no draft was made.
+    expect(claimsDraftMade(clarify!)).toBe(false);
+    expect(clarify).not.toMatch(/draft/i);
+    expect(clarify).toMatch(/is on order already[\s\S]*16 × Blue Pen \(PEN-01\)/);
+    expect(clarify).not.toMatch(/Nothing in this store/);
+    expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('orders a product that the person gave by its name once, and does not say of it that it is not ordered', async () => {
+    const h = low({ ...penLow, onOrder: 10, onDraftOrder: 0 }, { ...pencilLow, onOrder: 0, onDraftOrder: 0 });
+    const { summary } = await h.ask({ items: [{ product_query: 'Blue Pen', quantity: 100 }] });
+    expect(ordered(h).items.map((i) => [i.productId, i.orderQty])).toEqual([['p1', 100], ['p2', 9]]);
+    expect(summary).not.toMatch(/on order/i);
+  });
+
+  it('has room for thirty products that are still to order, and names ten that are not', async () => {
+    const many = Array.from({ length: 45 }, (_, n) => ({ ...penLow, productId: `q${n}`, productCode: `Q-${n}`, name: `Pen ${n}`, onOrder: n < 12 ? 16 : 0 }));
+    const h = low(...many);
+    h.products.list.mockResolvedValue({ data: many.map(({ productId, productCode, name }) => ({ id: productId, productCode, description: name, purchasePrice: 8 })) });
+    const { summary } = await h.ask();
+    expect(ordered(h).items.map((i) => i.productId)).toEqual(many.slice(12, 42).map((i) => i.productId));
+    expect(summary).toContain('16 × Pen 9 (Q-9); and 2 more.');
+    expect(summary).not.toContain('Pen 10 (Q-10)');
+  });
+
+  it('gives the words with a list that has open lines, as such a list cannot hold them', async () => {
+    const h = low({ ...penLow, onOrder: 10, onDraftOrder: 0 });
+    const answer = await h.ask({ items: [{ product_query: 'ghost', quantity: 5 }] });
+    expect(answer).toMatchObject({ summary: 'open lines', tell_the_person: expect.stringContaining('10 × Blue Pen') });
   });
 });
 

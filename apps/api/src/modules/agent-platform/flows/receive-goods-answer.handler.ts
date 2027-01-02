@@ -50,7 +50,7 @@ export class ReceiveGoodsAnswerHandler implements FlowFormHandler, OnModuleInit 
     const result = await this.receipts.draftReceiptFromForm(ctx, {
       po_id: context.poId,
       storage_location_id: place.id,
-      lines: value.items.map((i) => ({ productId: i.productId, quantity: i.quantity, ...(i.batchNumber ? { batchNumber: i.batchNumber } : {}), ...(i.expiryDate ? { expiryDate: i.expiryDate } : {}) })),
+      lines: value.items.map((i) => ({ productId: i.productId, rate: i.rate, quantity: i.quantity, ...(i.batchNumber ? { batchNumber: i.batchNumber } : {}), ...(i.expiryDate ? { expiryDate: i.expiryDate } : {}) })),
       ...(value.supplierRef ? { supplier_ref: value.supplierRef } : {}),
       ...(value.remarks ? { remarks: value.remarks } : {}),
       full: value.full,

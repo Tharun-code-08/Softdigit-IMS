@@ -1,4 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
+import { leftToOrder } from '@/common/purchasing/on-the-way';
 import type { RequestUser } from '@/common/types/request-user';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { ShopsService } from '@/modules/shops/shops.service';
@@ -9,7 +10,7 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { SubscriptionService } from '@/modules/billing/subscription.service';
 import { ReportsService } from '@/modules/reports/reports.service';
 import { ToolRefusal } from '../tool-refusal';
-import { ProductFinderService } from '../product-finder.service';
+import { isNotFound, ProductFinderService } from '../product-finder.service';
 import { PartyFinderService, nameAndSaid } from '../party-finder.service';
 import { allFound, notUsable, readLines, settleLines, toTyped, type SettledLine } from '../order-lines';
 import { TypedReadingService } from '../../../reading/typed-reading.service';
@@ -20,6 +21,8 @@ const CREATE_PO = 'purchase.create_po';
 const PLACEHOLDER_SUPPLIER = /^(?:to be (?:specified|decided|confirmed|determined|announced|provided|selected)\b.*|(?:please|kindly) (?:specify|provide|tell|confirm|choose)\b.*|tbd|tba|unknown|unspecified|not (?:specified|given|known|provided|decided|yet)\b.*|n\/?a|none|nil|any|any supplier|the supplier|supplier|[?\-–—.…]+)$/i;
 /** A purchase order drafted from low stock has at most this many lines (the most urgent first). */
 const MAX_LOW_STOCK_LINES = 30;
+/** Of what is on order already the draft names at most this many products. */
+const MAX_ON_ORDER_NAMED = 10;
 
 type DraftLineInput = {
   product_id?: unknown;
@@ -66,14 +69,14 @@ export class PurchaseWriteToolsService implements OnModuleInit {
         'the user must reply "approve" before anything is created. Each item is a product_query (the name or code as the person wrote it: the app finds the product, so never look it up first; ' +
         'product_id only when you already have it) plus quantity. rate (unit price) is optional and defaults to the ' +
         "product's purchase price. To order everything that is below its minimum level, set from_low_stock to true " +
-        '(with shop_id when a store is named) and leave items out: the app works out each quantity, so do not look up ' +
-        'low stock or prices first. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
+        '(with shop_id when a store is named) and leave items out: the app works out each quantity, without what is on order ' +
+        'already, so do not look up low stock or prices first. The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
         type: 'object',
         properties: {
           supplier: { type: 'string', description: 'The supplier name exactly as the person wrote it (never look it up; never a placeholder: if they gave none, ask)' },
           shop_id: { type: 'string', description: 'Only when the person names a store (its name or id). Leave it out otherwise: the person\'s own store is used, so never ask which warehouse.' },
-          from_low_stock: { type: 'boolean', description: 'Order every product below its minimum level in the shop, in the quantity the app suggests. Items may be left out.' },
+          from_low_stock: { type: 'boolean', description: 'Order every product below its minimum level in the shop, in the quantity the app suggests less what is on order already. Items may be left out.' },
           po_date: { type: 'string', description: 'PO date YYYY-MM-DD (defaults to today; must not be in the future)' },
           remarks: { type: 'string' },
           items: {
@@ -147,22 +150,31 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     const shopId = this.resolveShopId(ctx.user, input.shop_id);
     const poDate = documentDate(input.po_date, 'The order date');
     const rawItems = Array.isArray(input.items) ? [...(input.items as DraftLineInput[])] : [];
+    const finder = await this.finder.open(ctx.user, { shopId });
+    let onOrder: string | null = null;
     if (input.from_low_stock === true) {
       const missing = ToolRegistry.missingPermission(ctx.user, { requiredPermission: 'report:view' });
       if (missing) throw new ToolRefusal(`Ordering from low stock needs the ${missing} permission, which this person does not have. Ask for the products and quantities instead.`);
-      const low = await this.lowStockLines(ctx.user, shopId, rawItems);
-      if (low.length === 0 && rawItems.length === 0) {
+      const given = readLines(finder, rawItems).flatMap(({ found }) => (isNotFound(found) ? [] : [found.id]));
+      const low = await this.lowStockLines(ctx.user, shopId, given);
+      if (low.lines.length === 0 && rawItems.length === 0) {
+        if (low.onOrder) return { clarify: `Everything below its minimum level in this store is on order already, so there is nothing more to order. ${low.onOrder} Tell the person that.` };
         return { clarify: 'Nothing in this store is below its minimum level, so there is nothing to order. Tell the person that.' };
       }
-      rawItems.push(...low);
+      rawItems.push(...low.lines);
+      onOrder = low.onOrder;
     }
     if (rawItems.length === 0) throw new ToolRefusal('At least one item is required (or set from_low_stock)');
 
-    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
+    const read = readLines(finder, rawItems);
     const stuck = notUsable(read);
     if (stuck) return stuck;
     const lines = allFound(read) ? settleLines(read, { field: 'rate', own: (p) => p.purchasePrice }) : null;
-    if (!lines) return this.typed.draftOpen(ctx, 'purchase_order', { lines: toTyped(read, 'rate'), party: supplier, date: poDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
+    if (!lines) {
+      const open = await this.typed.draftOpen(ctx, 'purchase_order', { lines: toTyped(read, 'rate'), party: supplier, date: poDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
+      // A list draft is written from its lines alone: here the person hears it in the reply.
+      return onOrder ? { ...(open as object), tell_the_person: onOrder } : open;
+    }
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.rate, 0);
     const shopName = await this.shopName(ctx.user, shopId);
@@ -183,7 +195,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       originTurnId: ctx.turnId,
       type: CREATE_PO,
       payload,
-      summary: this.buildSummary({ supplier: nameAndSaid(supplier, said), shopName, poDate, lines, total, remarks: payload.remarks }),
+      summary: this.buildSummary({ supplier: nameAndSaid(supplier, said), shopName, poDate, lines, total, onOrder, remarks: payload.remarks }),
       steps: [CREATE_PO],
     });
 
@@ -201,6 +213,8 @@ export class PurchaseWriteToolsService implements OnModuleInit {
     poDate: string;
     lines: SettledLine[];
     total: number;
+    /** What is on order already, when the lines were worked out from low stock. */
+    onOrder: string | null;
     remarks?: string;
   }): string {
     const lines = draft.lines.map(
@@ -213,6 +227,7 @@ export class PurchaseWriteToolsService implements OnModuleInit {
       `Date: ${draft.poDate}`,
       ...lines,
       `Total: ${money(draft.total)}`,
+      ...(draft.onOrder ? [draft.onOrder] : []),
       ...(draft.remarks ? [`Remarks: ${draft.remarks}`] : []),
       '',
       'Reply *approve* to create this PO, *cancel* to discard, or tell me what to change.',
@@ -221,15 +236,21 @@ export class PurchaseWriteToolsService implements OnModuleInit {
 
   /**
    * One line per product below its minimum level in the store, in the quantity the reorder report suggests (the same
-   * figure the person sees in the app), most urgent first. A product already given as an item is left to that line.
+   * figure the person sees in the app) less what is on order already, most urgent first. A product whose order covers the
+   * suggestion is left out, and so is one of `given`: it has a line already. `onOrder` names what is on order.
    */
-  private async lowStockLines(user: RequestUser, shopId: string, given: DraftLineInput[]): Promise<DraftLineInput[]> {
-    const advice = await this.reports.reorderIntelligence(user, { shop_id: shopId, sort_by: 'urgency', limit: 200 });
-    const taken = new Set(given.map((g) => (typeof g.product_id === 'string' ? g.product_id : '')).filter(Boolean));
-    return advice.items
-      .filter((i) => i.suggestedOrderQty > 0 && i.currentStock < i.minStockLevel && !taken.has(i.productId))
-      .slice(0, MAX_LOW_STOCK_LINES)
-      .map((i) => ({ product_id: i.productId, quantity: i.suggestedOrderQty }));
+  private async lowStockLines(user: RequestUser, shopId: string, given: string[]): Promise<{ lines: DraftLineInput[]; onOrder: string | null }> {
+    const advice = await this.reports.reorderIntelligence(user, { shop_id: shopId, sort_by: 'urgency', limit: 200, with_orders: true });
+    const low = advice.items.filter((i) => i.suggestedOrderQty > 0 && i.currentStock < i.minStockLevel && !given.includes(i.productId));
+    // "Draft" is the word for what the assistant prepares, so an order that is one is said as not confirmed.
+    const ordered = low.flatMap(({ name, productCode, onOrder = 0, onDraftOrder = 0 }) =>
+      onOrder > 0 ? [`${onOrder} × ${name} (${productCode})${onDraftOrder > 0 ? `, ${onDraftOrder} of it on an order that is not confirmed yet` : ''}`] : [],
+    );
+    const more = ordered.length - MAX_ON_ORDER_NAMED;
+    return {
+      lines: low.map((i) => ({ product_id: i.productId, quantity: leftToOrder(i) })).filter((line) => line.quantity > 0).slice(0, MAX_LOW_STOCK_LINES),
+      onOrder: ordered.length ? `On order already, and not ordered again: ${ordered.slice(0, MAX_ON_ORDER_NAMED).join('; ')}${more > 0 ? `; and ${more} more` : ''}.` : null,
+    };
   }
 
   private resolveShopId(user: RequestUser, requested: unknown): string {

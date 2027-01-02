@@ -32,7 +32,7 @@ describe('ReceiveGoodsAnswerHandler: a good answer becomes the goods receipt dra
     expect(ctx).toMatchObject({ companyId: 'c1', conversationId: 'conv1', linkId: 'link1' });
     expect(input).toEqual({
       po_id: 'po1', storage_location_id: 'l1',
-      lines: [{ productId: 'p1', quantity: 6 }, { productId: 'p2', quantity: 10, batchNumber: 'B7', expiryDate: '2028-03-31' }],
+      lines: [{ productId: 'p1', rate: 100, quantity: 6 }, { productId: 'p2', rate: 100, quantity: 10, batchNumber: 'B7', expiryDate: '2028-03-31' }],
       supplier_ref: 'INV-77', remarks: 'by van', full: false,
     });
     expect(reply).toMatchObject({ body: expect.stringContaining('Goods receipt draft'), buttons: [{ id: 'approve #71' }, { id: 'cancel #71' }], prompt: 'Task #71: approve it?' });

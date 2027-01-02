@@ -12,7 +12,13 @@ function setup() {
   const prisma = { shop: { findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({ shopName: NAMES[where.id]! })) } };
   const reports = {
     fastMoving: jest.fn().mockResolvedValue([{ product_code: 'PEN', description: 'Blue pen', total_issued_qty: '12', velocity: '0.4', is_top_velocity_decile: true }]),
-    reorderIntelligence: jest.fn().mockResolvedValue({ summary: { totalProducts: 1 }, items: [{ name: 'Blue pen' }] }),
+    reorderIntelligence: jest.fn().mockResolvedValue({
+      summary: { totalProducts: 2, urgent: { count: 1, totalOrderQty: 16 }, warning: { count: 0, totalOrderQty: 0 }, normal: { count: 1, totalOrderQty: 4 } },
+      items: [
+        { name: 'Blue pen', currentStock: 4, minStockLevel: 20, suggestedOrderQty: 16, shopId: 'main', onOrder: 10, onDraftOrder: 4, requested: 3, lastSupplier: { id: 's1', name: 'Acme Foods' }, lastRate: 8, calculation: { reasoning: 'x'.repeat(200) } },
+        { name: 'Pencil', currentStock: 1, minStockLevel: 5, suggestedOrderQty: 4, shopId: 'main', onOrder: 24, onDraftOrder: 0, requested: 0, lastSupplier: null, lastRate: null },
+      ],
+    }),
   };
   const products = { get: jest.fn().mockResolvedValue({ id: 'p1', description: 'Blue pen', currentStock: 4, totalStock: 30, stockByShop: { main: 26, town: 4 } }) };
   const none = {} as never;
@@ -36,9 +42,17 @@ describe('an answer for one store', () => {
     expect(await run('top_selling', owner(['main', 'town'], 'town'))).toEqual({ store: 'Town', products: [] });
   });
 
-  it('says what to reorder in which store', async () => {
-    const { run } = setup();
-    expect(await run('reorder_advice', owner(['main', 'town'], null))).toEqual({ store: 'Main', summary: { totalProducts: 1 }, items: [{ name: 'Blue pen' }] });
+  it('says what to reorder in which store, and what is on order already', async () => {
+    const { run, reports } = setup();
+    expect(await run('reorder_advice', owner(['main', 'town'], null))).toEqual({
+      store: 'Main',
+      summary: { totalProducts: 2, urgent: 1, warning: 0, normal: 1 },
+      items: [
+        { name: 'Blue pen', currentStock: 4, minStockLevel: 20, suggestedOrderQty: 16, onOrder: 10, onUnconfirmedOrder: 4, requested: 3, leftToOrder: 6, lastSupplier: 'Acme Foods', lastRate: 8 },
+        { name: 'Pencil', currentStock: 1, minStockLevel: 5, suggestedOrderQty: 4, onOrder: 24, requested: 0, leftToOrder: 0 },
+      ],
+    });
+    expect(reports.reorderIntelligence).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ shop_id: 'main', with_orders: true }));
   });
 
   it('says nothing of it to somebody with one store, and does not look it up', async () => {
