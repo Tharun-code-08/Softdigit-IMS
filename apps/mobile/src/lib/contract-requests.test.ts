@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CONTRACTS } from '@/contracts/index';
 import requests from '@/contracts/requests.json';
+import { commentRequest } from '@/lib/comments';
 import { customerBody, EMPTY_CUSTOMER } from '@/lib/customer-form';
 import { newBillLine } from '@/lib/documents/bill-lines';
 import { billBody, billCore, emptyBill } from '@/lib/documents/bill-form';
@@ -84,6 +85,7 @@ const MADE: Record<string, [string, unknown]> = {
   'payment of a customer': ['/payments', { ...paymentBody('customer', '{invoiceId}', { ...emptyForm(today), amount: '10.50', method: 'UPI', reference: 'UPI-1', remarks: 'Part of it' }), idempotencyKey: '{key}' }],
   'payment to a supplier': ['/supplier-payments', { ...paymentBody('supplier', '{supplierBillId}', { ...emptyForm(today), amount: '10.50', method: 'Cash' }), idempotencyKey: '{key}' }],
   shift: ['/pos/shifts', { shopId, openingCash: 100 }],
+  comment: ['/goods-receipts/{receiptId}/comments', { key: '{key}', ...commentRequest({ body: ' Two boxes came wet ', files: [{ key: '{key}', name: 'photo-1.jpg', size: 1200 }] }) }],
 };
 
 describe('what the app sends', () => {

@@ -97,7 +97,7 @@ A change is sent without a key, as sending it twice changes nothing more:
 | For | Use |
 |---|---|
 | The page | `RecordPage`: number, state, who and how much on top, the cards of the page as its child, and at the thumb one main action. The rest stands under "More actions", and "Send or print" beside it. What is on the page stays when a new reading fails |
-| Which record it is | `record={{ kind, id }}`, one line in every page. `RECORD_KINDS` (`lib/kit/record-kind`) says what each kind has besides: whether Ask AI can open it, and where its comments stand. A page that is no `RecordPage`, such as a count, draws `RecordTop` itself |
+| Which record it is | `record={{ kind, id }}`, one line in every page. `RECORD_KINDS` (`lib/kit/record-kind`) says what each kind has besides: whether Ask AI can open it, and where its comments stand. A page that is no `RecordPage`, such as a count, draws `RecordTop` itself, and `CommentsRow` for its comments |
 | A button of its own in the bar on top | `top`, with a `TopButton`. Never a `Stack.Screen` with a `headerRight` beside it: one of the two would be gone |
 | What can be done | `useActions(SALES_ORDER_ACTIONS, order)` (`hooks/use-actions`). The rules stand in `lib/kit/actions`, one file for each kind: when, by whom, what is asked, and how one sees that it is done. The first that applies is the main one, but never one with `tone: 'danger'` or `isAside` |
 | How it stands | `documentStatus(kind, code)` (`lib/kit/document-status`): one line for each kind, in the words of the website. `statusChips` has the same words for the chips of a list |
@@ -138,6 +138,17 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 | Room for the round button | `ListPage` and `HeadedList` leave it. A page that scrolls in another way adds `useAskAiRoom()` (`hooks/use-ask-ai`) to its `paddingBottom`. Nothing else stands at the bottom of such a page |
 | Opening the chat | `openAskAi({ about })` with the record, or `{ from }` with the page (`lib/open-ask-ai`). Never `router.push('/assistant')`: there is one page for the chat, and with a record over it that is gone back to. What a notification leads to goes through `openNoticed` |
 | The page of a record that somebody may open, or null | `useRecordRoute` (`hooks/use-record-route`) |
+
+## Comments and files on a record
+
+`RecordPage` draws them as its last card for each kind that has `comments` in `RECORD_KINDS`. Rules stand in `lib/comments`, and what reads and sends in `hooks/use-record-comments`.
+
+- The comment goes first, and then its files, one at a time. They go on when the page is left. A file that did not arrive stays in the thread, to be sent again.
+- What was picked stands only in the memory (`lib/comment-outbox`), under the key that the comment has for it. Once the app was closed the text comes back as a draft, and the files are chosen again.
+- The server answers a key with the comment it has made first, and compares nothing. So each tap on "Post comment" has a new one, and only "Save again" has the same.
+- The hook stands in the page and not in a window: a window is put away while the app is locked, and taking a photo can take longer than that.
+- The photo of a supplier's paper (`PaperBill`) is a comment with the text "Paper bill". It has no place of its own.
+- A form that holds something outside of its values, such as picked files, lets go of it in `onDiscard` of `useCreateForm`.
 
 ## A window, and a part of a page
 
