@@ -99,7 +99,7 @@ export function recordOnPage(route: unknown): { kind: RecordKind; id: string } |
 export function pageNote(route: unknown, isPhone = isPhoneAppRequest()): string | null {
   const record = recordOnPage(route);
   if (record) {
-    return `The person is looking at one ${RECORD_PAGES[record.kind].name} (kind ${record.kind}, id ${record.id}). "This", "it" and "here" mean that record: open it with open_record before you answer about it. If they might mean something else, ask.`;
+    return `The person is looking at one ${RECORD_PAGES[record.kind].name} (kind ${record.kind}, id ${record.id}). "This", "it", "here", "isme", "iska", "yeh", "यह", "इसमें", "இது", "இதில்", "idhula" and a question about goods, money or dates that does not say of which order, bill or party ("how much is still to come?") mean that record: open it with open_record before you answer, and never ask which one is meant. When the message names another record, or asks about the whole business ("today's sales"), that is meant.`;
   }
   const path = pathOf(route);
   const page = path === null ? undefined : PAGES.find(({ pattern }) => pattern.test(path));

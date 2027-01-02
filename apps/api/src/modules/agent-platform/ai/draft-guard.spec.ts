@@ -1,6 +1,7 @@
-import { NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, OWN_SCRIPT_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, readingMessage, runWithDraftGuard, saidIn } from './ai-orchestrator.service';
+import { type TurnCheck, NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, OWN_SCRIPT_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, readingMessage, runWithDraftGuard, saidIn } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 import { WHO_PAID_UNKNOWN } from '../reading/reading-render';
+import { isFailedReply } from './reply-guard';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
 const request = { model: 'm', system: 's', maxTokens: 100, history: [], userMessage: 'make it 80', tools: [], executeTool: async () => ({ content: '', isError: false }) } as unknown as AiConversationRequest;
@@ -120,7 +121,7 @@ describe('runWithDraftGuard', () => {
 
   it('asks once more, with the script note, when the person wrote in English letters and the reply came back in Devanagari', async () => {
     const { provider, seen } = providerOf('आज की बिक्री ₹36,000 है और 12 ऑर्डर हुए।', 'Aaj ki sales ₹36,000 hai.');
-    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'aaj ki sales kitni hui', history: [{ role: 'assistant', text: '₹36,000' }] as never }, { offersDrafts: false, madeDraft: () => false });
+    const out = await runWithDraftGuard(provider, { ...request, userMessage: 'aaj ki sales kitni hui', history: [{ role: 'assistant', text: 'Aaj: ₹36,000' }] as never }, { offersDrafts: false, madeDraft: () => false });
     expect(seen[1]!.operatorNote).toContain(ROMAN_SCRIPT_NOTE);
     expect(out.text).toBe('Aaj ki sales ₹36,000 hai.');
   });
@@ -184,7 +185,7 @@ describe('runWithDraftGuard', () => {
     expect(out.text).toBe(REPLIES.notLookedUp);
   });
 
-  it('asks again, but never replaces, when figures after a lookup are not the tool\'s', async () => {
+  it('asks again when figures after a lookup are not the tool\'s, and replaces an answer that is made of such figures', async () => {
     let round = 0;
     const answers = ['Total ₹4,104.08: Bharat Electricals ₹2,617.50, Exel Prima ₹1,486.58', 'Acme Foods ₹52,000, Bharat Paper ₹18,500.'];
     const seen: AiConversationRequest[] = [];
@@ -201,14 +202,15 @@ describe('runWithDraftGuard', () => {
     const out = await runWithDraftGuard(provider, withTool, { offersDrafts: false, madeDraft: () => false });
     expect(seen[1]!.operatorNote).toContain(NOT_FROM_TOOLS_NOTE);
     expect(out.text).toContain('52,000');
-    // A second answer that is still off is kept: a plain sum or total is not made up.
-    const keep = {
-      name: 'p',
-      isConfigured: () => true,
-      runConversation: async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 't', input: {} }), result('Total ₹4,104.08: A ₹2,617.50, B ₹1,486.58')),
-    } as unknown as AiProvider;
-    const kept = await runWithDraftGuard(keep, withTool, { offersDrafts: false, madeDraft: () => false });
-    expect(kept.text).toContain('4,104.08');
+    const always = (text: string) => ({ name: 'p', isConfigured: () => true, runConversation: jest.fn(async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 't', input: {} }), result(text))) }) as unknown as AiProvider;
+    const madeUp = await runWithDraftGuard(always('Total ₹4,104.08: A ₹2,617.50, B ₹1,486.58'), withTool, { offersDrafts: false, madeDraft: () => false });
+    expect(madeUp.text).toBe(REPLIES.notLookedUp);
+    // A sum, a difference and how many there are were worked out, not made up: not even asked about.
+    for (const text of ['We owe ₹70,500 to 2 suppliers.', 'Acme Foods is owed ₹33,500 more than Bharat Paper.']) {
+      const provider = always(text);
+      expect((await runWithDraftGuard(provider, withTool, { offersDrafts: false, madeDraft: () => false })).text).toBe(text);
+      expect(provider.runConversation).toHaveBeenCalledTimes(1);
+    }
   });
 
   it('refuses a drafting call with a quantity of 1 that nobody said, and lets the model ask', async () => {
@@ -303,7 +305,9 @@ describe('a request that was talked about instead of done', () => {
       const out = await runWithDraftGuard(provider, { ...request, userMessage: 'மேகி எவ்வளவு இருக்கு' }, maggi);
       return [seen.length, out.text];
     };
-    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'Maggi Noodles 70g (MAG70): 0.')).toEqual([2, 'Maggi Noodles 70g (MAG70): 0.']);
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'The code is MAG70.')).toEqual([2, 'The code is MAG70.']);
+    // A stock figure that nobody looked up is no answer, and 0 is one.
+    expect(await run('அது பட்டியலில் கிடைக்கவில்லை.', 'Maggi Noodles 70g (MAG70): 0.')).toEqual([2, expect.stringContaining('I could not look that up')]);
     expect(await run('அது பட்டியலில் கிடைக்கவில்லை.')).toEqual([2, 'Maggi is there.']);
     // A fair question, asked twice, stays the model's.
     expect(await run('எந்த கடையில்?')).toEqual([2, 'எந்த கடையில்?']);
@@ -312,4 +316,221 @@ describe('a request that was talked about instead of done', () => {
   it('leaves an ordinary answer alone', async () => {
     expect(await ask('thanks, 5 minutes', 'You are welcome.')).toBe(1);
   });
+});
+
+/** A turn after an answer about Chennai. The prompt's own rules hold numbers too, and none of them is an answer. */
+describe('a follow-up about something else', () => {
+  const history = [
+    { role: 'user', text: 'What is low on stock in Chennai?' },
+    { role: 'assistant', text: 'In Chennai, **Blue Pen** is low: 4 left, minimum 20.' },
+  ] as never;
+  const rules = 'Numbers: ek 1, do 2, teen 3, das 10, bees 20. A dozen is 12.';
+  const shops = async () => ['Pune'];
+  const run = async (userMessage: string, texts: string[], over: Partial<TurnCheck> = {}) => {
+    const { provider, seen } = providerOf(...texts);
+    const warned: string[][] = [];
+    const out = await runWithDraftGuard(provider, { ...request, system: rules, history, userMessage }, { offersDrafts: true, madeDraft: () => false, facts: '', ...over }, (kinds) => warned.push(kinds));
+    return { text: out.text, asked: seen.length, note: seen[1]?.operatorNote ?? '', kinds: warned[0] ?? [] };
+  };
+
+  it.each([
+    ['And for Pune?', 'In Pune, **Blue Pen** is low: 2 left, minimum 20.'],
+    ['aur pune mein?', 'Pune me Blue Pen 2 bache hain, minimum 20.'],
+    ['और पुणे में?', 'पुणे में ब्लू पेन के 2 पीस बचे हैं।'],
+    ['புனேவில்?', 'புனேவில் Blue Pen 2 இருக்கிறது.'],
+  ])('never gets a figure that nobody looked up: %s', async (message, madeUp) => {
+    const twice = await run(message, [madeUp], { shops });
+    expect(twice).toMatchObject({ asked: 2, text: REPLIES.notLookedUp });
+    expect(twice.kinds).toEqual(expect.arrayContaining(['changed', 'invented']));
+    // Also where no shop is known to be meant: a 2 in the rules of the prompt is no answer.
+    expect((await run(message, [madeUp])).text).toBe(REPLIES.notLookedUp);
+  });
+
+  it('nor the figures of the answer before it', async () => {
+    const copied = await run('And for Pune?', ['In Pune, Blue Pen is low: 4 left, minimum 20.'], { shops });
+    expect(copied).toMatchObject({ asked: 2, text: REPLIES.notLookedUp, kinds: ['changed'] });
+    expect(copied.note).toContain('asks about Pune');
+  });
+
+  it('gets what was looked up when the model is asked once more', async () => {
+    let round = 0;
+    const provider = {
+      runConversation: jest.fn(async (r: AiConversationRequest) => {
+        round += 1;
+        if (round === 1) return result('In Pune, Blue Pen is low: 2 left, minimum 20.');
+        await r.executeTool({ id: '1', name: 'low_stock', input: {} });
+        return { ...result('In Pune, Steel Ruler is low: 3 left, minimum 10.'), toolCallCount: 1 };
+      }),
+    } as unknown as AiProvider;
+    const withTool = { ...request, system: rules, history, userMessage: 'And for Pune?', executeTool: async () => ({ content: '[{"description":"Steel Ruler","currentStock":3,"minStockLevel":10}]', isError: false }) } as unknown as AiConversationRequest;
+    expect((await runWithDraftGuard(provider, withTool, { offersDrafts: true, madeDraft: () => false, facts: '', shops })).text).toContain('Steel Ruler');
+  });
+
+  it.each([
+    ['And for Pune?', 'Nothing is low in Pune.'],
+    ['And for Pune?', 'The same as Chennai.'],
+    ['aur pune mein?', 'Pune mein kuch kam nahi hai.'],
+    ['और पुणे में?', 'पुणे में कोई सामान कम नहीं है।'],
+    ['புனேவில்?', 'புனேவில் எதுவும் குறைவாக இல்லை.'],
+  ])('nor that there is nothing, or the same: %s %s', async (message, reply) => {
+    expect(await run(message, [reply], { shops })).toMatchObject({ asked: 2, text: REPLIES.notLookedUp });
+  });
+
+  it('may be told that it cannot be seen, or be taken note of', async () => {
+    expect((await run('And for Pune?', ['You have no right to open that shop.'], { shops })).text).toContain('no right');
+    expect(await run('ok, will tell Kumar', ['Good!'], { people: ['Kumar Traders'] })).toMatchObject({ asked: 1, text: 'Good!' });
+  });
+
+  it('is asked about when a look was made, and only the figures of the answer before it came back', async () => {
+    for (const found of ['[]', '[{"description":"Steel Ruler","currentStock":2,"minStockLevel":10}]']) {
+      const reply = 'In Pune, Blue Pen is low: 4 left, minimum 20.';
+      const provider = { runConversation: jest.fn(async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 'low_stock', input: {} }), { ...result(reply), toolCallCount: 1 })) };
+      const looked = { ...request, system: rules, history, userMessage: 'And for Pune?', executeTool: async () => ({ content: found, isError: false }) } as unknown as AiConversationRequest;
+      // Not replaced: "nothing is low in Pune, Chennai still has 4 left" has such figures too.
+      expect((await runWithDraftGuard(provider as unknown as AiProvider, looked, { offersDrafts: true, madeDraft: () => false, facts: '', shops })).text).toBe(reply);
+      expect(provider.runConversation).toHaveBeenCalledTimes(2);
+      expect(provider.runConversation.mock.calls[1]![0].operatorNote).toContain(NOT_FROM_TOOLS_NOTE);
+    }
+  });
+
+  it.each<[string, string, string]>([
+    ['price of 2 dozen blue pens?', '2 dozen Blue Pens: ₹204.', '- PEN01 = Blue Pen (PCS, buys ₹6.25, sells ₹8.5)'],
+    ['blue pen mein kitna munafa?', 'Blue Pen par ₹2.25 ka munafa.', '- PEN01 = Blue Pen (PCS, buys ₹6.25, sells ₹8.5)'],
+    ['what would 80 cost?', '80 at ₹25 is ₹2,000.', '- 50 × Blue Pen @ ₹25'],
+  ])('may be worked out from the prices that the app gave: %s', async (message, reply, facts) => {
+    expect((await run(message, [reply], { facts })).text).toBe(reply);
+    expect((await run(message, [reply.replace(/₹[\d.,]*\d/g, '₹777')], { facts })).text).toBe(REPLIES.notLookedUp);
+  });
+
+  it('leaves the sum of a photographed list as it is', async () => {
+    const reply = 'It is a list: 2 items, 340 pcs in all.';
+    expect((await run('Here is a photo.\n1. Pen 120 pcs\n2. Ruler 220 pcs', [reply], { wrote: '' })).text).toBe(reply);
+  });
+
+  it('does not take a failed look, or a list of the shops, for an answer', async () => {
+    for (const [name, isError] of [['low_stock', true], ['warehouses', false]] as const) {
+      const provider = { runConversation: async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name, input: {} }), { ...result('In Pune: 2 left.'), toolCallCount: 1 }) } as unknown as AiProvider;
+      const tried = { ...request, system: rules, history, userMessage: 'And for Pune?', executeTool: async () => ({ content: '[{"shopName":"Pune"}]', isError }) } as unknown as AiConversationRequest;
+      expect((await runWithDraftGuard(provider, tried, { offersDrafts: true, madeDraft: () => false, facts: '', shops })).text).toBe(REPLIES.notLookedUp);
+    }
+  });
+
+  it.each([
+    ['ok thanks', 'You are welcome!'],
+    ['धन्यवाद', 'आपका स्वागत है!'],
+    ['நன்றி', 'நன்றி!'],
+    ['how many are left again?', 'Blue Pen: 4 left, minimum 20.'],
+    ['what is 4 and 20 together?', 'Together 24 pcs.'],
+    ['sabse kam kya hai?', 'Blue Pen, 4 bache hain.'],
+  ])('leaves one that goes on with the same alone: %s', async (message, reply) => {
+    expect(await run(message, [reply], { shops: async () => [] })).toMatchObject({ asked: 1, text: reply });
+  });
+
+  it('takes figures from the message, the draft and what the app knows of the business', async () => {
+    expect((await run('Kumar paid 5000', ['Record the ₹5,000 from Kumar in the app, under Payments.'], { people: ['Kumar Traders'] })).text).toContain('5,000');
+    expect((await run('ok', ['That order has 50 pcs.'], { facts: '- 50 × Blue Pen' })).asked).toBe(1);
+  });
+});
+
+/** What was looked up, and right answers that were worked out from it: none of them costs a second question. */
+describe('figures worked out from what was looked up', () => {
+  const low = [{ name: 'Blue Pen', stock: 4, minimum: 20 }, { name: 'Steel Ruler', stock: 2, minimum: 10 }, { name: 'Stapler', stock: 0, minimum: 15 }];
+  const days = [9200, 11850, 0, 15400, 8700, 12300, 10100, 9900, 14250, 7600, 13100, 8800, 10400, 12050].map((value, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, value }));
+  const bills = [['INV-42', 'Kumar', 18400, '2026-11-28'], ['INV-51', 'Asha', 12600, '2026-12-20'], ['INV-52', 'Asha', 7350, '2026-12-25']].map(([number, customer, owed, dueDate]) => ({ number, customer, owed, dueDate }));
+  const sales = { count: 31, value: 118400 };
+  const ask = async (found: unknown, text: string) => {
+    const provider = { runConversation: jest.fn(async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 't', input: {} }), { ...result(text), toolCallCount: 1 })) };
+    const withTool = { ...request, system: "Today's date: 2027-01-02.", userMessage: 'tell me', executeTool: async () => ({ content: JSON.stringify(found), isError: false }) } as unknown as AiConversationRequest;
+    const out = await runWithDraftGuard(provider as unknown as AiProvider, withTool, { offersDrafts: false, madeDraft: () => false, facts: '' });
+    return { asked: provider.runConversation.mock.calls.length, text: out.text };
+  };
+
+  it.each<[string, unknown, string]>([
+    ['what is needed', low, '- Blue Pen: 16 needed\n- Steel Ruler: 8 needed'],
+    ['rounded to a lakh', sales, '31 orders, about ₹1.2 lakh.'],
+    ['rounded in Hinglish', sales, 'Lagbhag ₹1.2 lakh ki sale, takriban 30 order.'],
+    ['an average', sales, '₹3,819 an order on average.'],
+    ['weeks', days, 'Week 1: ₹67,550\nWeek 2: ₹76,100'],
+    ['what one customer owes in all', bills, '- Kumar: ₹18,400\n- Asha: ₹19,950'],
+    ['how late', bills, '- INV-42: 35 days late\n- INV-51: 13 days late'],
+    ['nothing at all', { rows: [] }, 'There were 0 orders, ₹0 in sales.'],
+    ['a telephone number', { phone: '+919876543210' }, 'Kumar: 98765 43210'],
+  ])('%s', async (_what, found, text) => expect(await ask(found, text)).toEqual({ asked: 1, text }));
+
+  it.each<[string, unknown, string]>([
+    ['other weeks', days, 'Week 1: ₹2,31,417\nWeek 2: ₹1,87,263'],
+    ['other customers', bills, '- Sharma: ₹72,400\n- Gupta: ₹28,900'],
+    ['orders on a day without any', { rows: [] }, '14 orders, ₹46,500 in sales.'],
+    ['nothing left of two that are there', low.slice(0, 2), '- Blue Pen: 0 left\n- Steel Ruler: 0 left'],
+  ])('and not %s', async (_what, found, text) => expect(await ask(found, text)).toEqual({ asked: 2, text: REPLIES.notLookedUp }));
+});
+
+describe('a change to the draft that waits', () => {
+  const draft = 'Supplier: Acme Foods\n- 50 × Blue Pen @ ₹25\n- 20 × Steel Ruler @ ₹40';
+  const history = [
+    { role: 'user', text: 'PO to Acme Foods: 50 Blue Pen at 25 and 20 Steel Ruler at 40.' },
+    { role: 'assistant', text: 'Draft #7 is ready to review: 50 × Blue Pen at ₹25, 20 × Steel Ruler at ₹40.' },
+  ] as never;
+  const run = async (userMessage: string, texts: string[], check: Partial<TurnCheck> = { draft }) => {
+    const { provider, seen } = providerOf(...texts);
+    const out = await runWithDraftGuard(provider, { ...request, history, userMessage }, { offersDrafts: true, madeDraft: () => false, facts: draft, ...check });
+    return { text: out.text, seen };
+  };
+
+  it.each([
+    ['supplier Zenith Traders le lo', 'To proceed, I need to know what products and quantities you want to order from them.'],
+    ['रूलर हटा दो', 'कौन सा सप्लायर चाहिए, बताइए।'],
+    ['ரூலரை எடுத்து விடு', 'எந்த பொருள்கள் வேண்டும் என்று சொல்லுங்கள்.'],
+    ['remove the ruler', 'Updated draft #7 is ready: 50 × Blue Pen.'],
+  ])('is not asked for all over again: %s', async (message, reply) => {
+    const { seen, text } = await run(message, [reply, 'The draft is with you.']);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]!.operatorNote).toContain(draft);
+    // The sentence that was copied as if it were the work is not read again.
+    expect(seen[1]!.history.map((turn) => turn.text).join()).not.toContain('ready to review');
+    expect(text).toBe('The draft is with you.');
+  });
+
+  it('is found in the last answer when no draft is known to wait', async () => {
+    expect((await run('remove the ruler', ['Which supplier is it for?', 'ok'], {})).seen[1]!.operatorNote).toContain('20 × Steel Ruler');
+  });
+
+  it('says that the draft is as it was when it was claimed twice', async () => {
+    const { text } = await run('remove the ruler', ['Updated draft #7 is ready: 50 × Blue Pen.']);
+    expect(text).toBe(REPLIES.draftUnchanged);
+    expect(isFailedReply(text)).toBe(true);
+  });
+
+  it('leaves the question alone that a slip without a direction needs', async () => {
+    const { seen } = await run(`record this\n\n${WHO_PAID_UNKNOWN}`, ['Did you receive this, or pay it?'], { draft, people: ['Kumar Traders'] });
+    expect(seen).toHaveLength(1);
+  });
+
+  it('is no matter for a question, for thanks, or once a tool has drafted', async () => {
+    expect((await run('kitna total hai?', ['Kis cheez ka total chahiye?'])).seen).toHaveLength(1);
+    expect((await run('thanks', ['Anything else?'])).seen).toHaveLength(1);
+    expect((await run('remove the ruler', ['Anything else?'], { draft, madeDraft: () => true })).seen).toHaveLength(1);
+  });
+});
+
+describe('a question back for what is there already', () => {
+  const ask = async (userMessage: string, reply: string, check: Partial<TurnCheck>) => {
+    const { provider, seen } = providerOf(reply, 'Done.');
+    await runWithDraftGuard(provider, { ...request, userMessage }, { offersDrafts: true, madeDraft: () => false, ...check });
+    return seen;
+  };
+
+  it('is asked again when the message names the supplier, with no number and no question mark', async () => {
+    const order = 'Prepare a purchase order to Acme Foods for everything that is low on stock in Chennai.';
+    const reply = 'I need to know which supplier you want to order from for the low stock items in Chennai.';
+    expect((await ask(order, reply, { people: ['Acme Foods'] }))[1]!.operatorNote).toContain(TRY_THE_TOOL_NOTE);
+    expect(await ask('Prepare a purchase order for everything that is low.', reply, {})).toHaveLength(1);
+  });
+
+  const record = 'The person is looking at one purchase order (kind purchase-order, id 42).';
+  it.each(['isme abhi kitna maal aana baaki hai?', 'इसमें कितना बाकी है?', 'இதில் இன்னும் எவ்வளவு வர வேண்டும்?', 'how much of it is still to come?'])('opens the record of the page: %s', async (message) => {
+    const seen = await ask(message, 'Aap kis order ke baare mein puch rahe hain?', { record });
+    expect(seen[1]!.operatorNote).toContain(record);
+  });
+  it('and not for a greeting on that page', async () => expect(await ask('hi', 'Hello! How can I help?', { record })).toHaveLength(1));
 });

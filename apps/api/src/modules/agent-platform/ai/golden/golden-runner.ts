@@ -1,6 +1,7 @@
 import type { RequestUser } from '@/common/types/request-user';
 import { dateWords } from '../date-words';
-import { READING_SECTION, inAppPrompt, readingMessage, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
+import { READING_SECTION, inAppPrompt, partiesNote, pendingDraftNote, readingMessage, runWithDraftGuard, whatsAppSystemPrompt } from '../ai-orchestrator.service';
+import { namedIn, shopsNamedIn } from '../follow-up';
 import type { AiProvider, AiToolCall } from '../provider/ai-provider.interface';
 import { ReadToolsService } from '../tools/read/read-tools.service';
 import { RecordReadToolsService } from '../tools/read/record-read-tools.service';
@@ -13,9 +14,12 @@ import { PaymentWriteToolsService } from '../tools/write/payment-write-tools.ser
 import { StockTransferWriteToolsService } from '../tools/write/stock-transfer-write-tools.service';
 import { PurchaseWriteToolsService } from '../tools/write/purchase-write-tools.service';
 import { ToolRegistry } from '../tools/tool-registry';
-import { pageNote } from '../../assistant/page-context';
+import { pageNote, recordOnPage } from '../../assistant/page-context';
 import { shopIdFromName, type ShopRow } from '../tools/shop-ref';
 import type { GoldenCase } from './golden-cases';
+
+/** Who is on file in the made-up shops of these questions: as the app does, the model is told whom the message names. */
+const ON_FILE = { suppliers: ['Acme Foods', 'Zenith Traders', 'Bharat Paper'], customers: ['Asha Stores', 'Kumar Traders'] };
 
 /** Everyone who can see every read tool. */
 export const GOLDEN_USER = {
@@ -94,21 +98,34 @@ export async function runGoldenCase(provider: AiProvider, model: string, c: Gold
   const draftNames = goldenDraftToolNames();
   const offersDrafts = Boolean(c.draft) || channel === 'whatsapp';
   const tools = goldenToolDefs(offersDrafts, channel);
+  const people = { suppliers: offersDrafts ? namedIn(c.question, ON_FILE.suppliers) : [], customers: offersDrafts ? namedIn(c.question, ON_FILE.customers) : [] };
+  const shops = (c.fixtures.warehouses as ShopRow[] | undefined) ?? [];
+  const page = c.page ? pageNote(c.page, Boolean(c.phone)) : null;
   // The same check the app runs on every reply, so the score is what a person would get.
   const result = await runWithDraftGuard(provider, {
     model,
     // WhatsApp always can draft (every case is offered the draft tools) and has no page.
     system:
       channel === 'whatsapp'
-        ? `${whatsAppSystemPrompt({ pendingTask: c.pending, today })}${collectionsSection(tools)}${c.reading ? `\n\n${READING_SECTION}` : ''}`
-        : `${inAppPrompt({ drafting: Boolean(c.draft), phone: Boolean(c.phone) })}\n${c.reading ? `\n${READING_SECTION}` : ''}${collectionsSection(tools)}\nToday's date: ${today}.\n${dateWords(today)}${c.page && pageNote(c.page, Boolean(c.phone)) ? `\n${pageNote(c.page, Boolean(c.phone))}` : ''}`,
+        ? `${whatsAppSystemPrompt({ pendingTask: c.pending, today })}${collectionsSection(tools)}${c.reading ? `\n\n${READING_SECTION}` : ''}${partiesNote(people)}`
+        : `${inAppPrompt({ drafting: Boolean(c.draft), phone: Boolean(c.phone) })}\n${c.reading ? `\n${READING_SECTION}` : ''}${collectionsSection(tools)}\nToday's date: ${today}.\n${dateWords(today)}${page ? `\n${page}` : ''}${c.pending ? `\n\n${pendingDraftNote(c.pending)}` : ''}${partiesNote(people)}`,
     maxTokens: 1500,
     history: c.history ?? [],
     userMessage: c.reading ? readingMessage(c.question, c.reading) : c.question,
     tools,
     executeTool,
     maxToolRounds: 6,
-  }, { offersDrafts, madeDraft: () => calls.some((x) => !x.isError && draftNames.has(x.name)), ...(c.reading ? { wrote: c.question } : {}) }, (problems) => askedAgain.push(...problems));
+  }, {
+    offersDrafts,
+    madeDraft: () => calls.some((x) => !x.isError && draftNames.has(x.name)),
+    people: [...people.suppliers, ...people.customers],
+    namesRecords: people.suppliers.length + people.customers.length > 0,
+    shops: async () => shopsNamedIn(c.question, shops.flatMap((shop) => (shop.shopName ? [shop.shopName] : []))),
+    draft: c.pending?.summary,
+    facts: [page, c.pending?.summary, partiesNote(people)].filter(Boolean).join('\n'),
+    ...(page && recordOnPage(c.page) ? { record: page } : {}),
+    ...(c.reading ? { wrote: c.question } : {}),
+  }, (problems) => askedAgain.push(...problems));
   return { text: result.text, calls, usage: result.usage, ms: Date.now() - started, askedAgain };
 }
 
