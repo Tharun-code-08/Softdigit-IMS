@@ -50,6 +50,16 @@ describe('LineUnitSelect (B3.1b)', () => {
     expect(screen.getByTestId('line')).toHaveTextContent('BOX @ 600');
   });
 
+  it('counts a box by the size it was ordered in, also when the product has no boxes any more', () => {
+    for (const units of [[{ uomId: 'box', factor: '10', isPurchaseDefault: false, isSalesDefault: false, uom: BOX }], []]) {
+      state.units = { productId: 'p1', stockUnit: 'PCS', units };
+      const { unmount } = render(<LineUnitSelect productId="p1" uom="BOX" quantity={2} rate={600} label="Unit" sizes={[{ code: 'BOX', factor: 12 }]} onChange={vi.fn()} />);
+      expect(screen.getByLabelText('Unit')).toHaveValue('BOX');
+      expect(screen.getByTestId('line-stock-qty')).toHaveTextContent('= 24 PCS');
+      unmount();
+    }
+  });
+
   it('starts a sales line in the sales default, and reports how many stock units the unit holds (B3.1c)', () => {
     const CTN = { id: 'ctn', code: 'CTN', name: 'Cartons', wholeNumber: true, isActive: true };
     state.units = {

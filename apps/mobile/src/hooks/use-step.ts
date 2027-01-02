@@ -33,6 +33,8 @@ export type StepResult = StepEnd | { end: 'ignored' };
 type Shown = {
   /** The step that is on its way. */
   busy: string | null;
+  /** That one takes the record itself away. */
+  isGoing: boolean;
   /** The words of the server, or of the page itself. */
   refusal: Refusal | null;
   /** No answer came back. `hasTrace`: one can look it up. `isStill`: the record, as it is now, does not say that it happened. `key`: of the step on this record. */
@@ -40,7 +42,7 @@ type Shown = {
   /** Somebody else was faster with something else. */
   other: string | null;
 };
-const NOTHING: Shown = { busy: null, refusal: null, unknown: null, other: null };
+const NOTHING: Shown = { busy: null, isGoing: false, refusal: null, unknown: null, other: null };
 const OTHER = 'This was already done by somebody else. What stands here is how it is now.';
 
 /** They outlive the page: whoever comes back after a lost answer and sends the email again sends it under the same key. */
@@ -68,7 +70,7 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
   // The state is drawn too late for a second quick tap.
   const isBusy = useRef(false);
   /** The last one that was sent, for "Check". */
-  const last = useRef<{ id: string; stands: (record: T | null) => Standing; settle: (end: StepEnd) => Promise<StepResult> } | null>(null);
+  const last = useRef<{ id: string; isLast: boolean; stands: (record: T | null) => Standing; settle: (end: StepEnd) => Promise<StepResult> } | null>(null);
   const screenOpen = useScreenOpen();
   const latest = useRef({ reread, onChanged });
   latest.current = { reread, onChanged };
@@ -133,8 +135,9 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
       if (!isOnline()) return await finish(now, step, await settleStep(new NotSentError(STEP_OFFLINE), deps, before), null);
       const pass = rules.isFresh ? await obtainStepUpPass({ fresh: true }) : null;
       if (rules.isFresh && !pass) return { end: 'ignored' };
-      last.current = { id, stands: deps.stands, settle: (end) => finish(now, step, end, null) };
-      if (isThere.current) setShown({ ...NOTHING, busy: id, unknown: shown.unknown?.id === id ? shown.unknown : null });
+      const isLast = rules.isLast === true;
+      last.current = { id, isLast, stands: deps.stands, settle: (end) => finish(now, step, end, null) };
+      if (isThere.current) setShown({ ...NOTHING, busy: id, isGoing: isLast, unknown: shown.unknown?.id === id ? shown.unknown : null });
       const headers = { ...idempotencyHeaders(rules.isRepeatable ? repeatKeys.take(stepKey(now.id, id), before) : stepKey(now.id, id)), ...(pass ? { 'X-Step-Up': pass } : {}) };
       let result: R;
       try {
@@ -159,7 +162,7 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
     const asked = last.current;
     if (isBusy.current || !asked) return;
     isBusy.current = true;
-    setShown((now) => ({ ...now, busy: asked.id }));
+    setShown((now) => ({ ...now, busy: asked.id, isGoing: asked.isLast }));
     try {
       const end = await checkStep({ reread: () => latest.current.reread(), stands: asked.stands }, isOnline);
       if (end.end === 'done' || end.end === 'other') readOthersAgain();
@@ -188,6 +191,8 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
   return {
     /** The id of the step that is on its way. */
     busy: shown.busy,
+    /** The record is being deleted, so nobody is asked about what they began to write on it. */
+    isGoing: shown.isGoing,
     refusal: shown.refusal,
     other: shown.other,
     unknown: unknown && { note: unknown.note, hasTrace: unknown.hasTrace },
@@ -203,4 +208,4 @@ export function useStep<T extends { id: string }>({ record, reread, onChanged }:
 }
 
 /** What components/kit draws of it. */
-export type StepHandle = Pick<ReturnType<typeof useStep>, 'busy' | 'refusal' | 'other' | 'unknown' | 'check' | 'clear'>;
+export type StepHandle = Pick<ReturnType<typeof useStep>, 'busy' | 'refusal' | 'other' | 'unknown' | 'check' | 'clear'> & { isGoing?: boolean };

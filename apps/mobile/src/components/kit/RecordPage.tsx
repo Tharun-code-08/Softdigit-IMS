@@ -139,7 +139,7 @@ export function RecordPage<T extends object, Id extends string = never>({ query,
           {amount ? <Text style={styles.amount}>{amount}</Text> : null}
         </View>
         {children(record)}
-        {which ? <RecordComments record={which} onWriting={setWriting} /> : null}
+        {which ? <RecordComments record={which} onWriting={setWriting} isGoing={step?.isGoing ?? false} /> : null}
       </ScrollView>
       {open === 'more' ? (
         <Sheet title="More actions" subtitle={title} onClose={() => setOpen(null)} footer={<View style={styles.wide}><Button label="Close" variant="ghost" onPress={() => setOpen(null)} /></View>}>

@@ -67,6 +67,9 @@ const PAGES: { pattern: RegExp; label: string; onPhone?: string }[] = [
   { pattern: /^\/customers(\/new)?$/, label: 'the Customers page' },
   { pattern: /^\/sales(-orders)?(\/new)?$/, label: 'the Sales orders page' },
   { pattern: /^\/invoices(\/new)?$/, label: 'the Invoices page', onPhone: 'the Customer bills list' },
+  // Pages of the phone app.
+  { pattern: /^\/low-stock$/, label: 'the list of products that are low in stock' },
+  { pattern: /^\/stock-movements$/, label: 'the list of stock movements' },
   { pattern: /^\/supplier-bills(\/new)?$/, label: 'the Supplier bills page' },
   { pattern: /^\/reports(\/[a-z-]+)?$/, label: 'the Reports page' },
 ];

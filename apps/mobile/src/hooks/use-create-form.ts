@@ -45,6 +45,8 @@ export type CreateFormOptions<T extends object, B, R> = {
   onSaved?: (id: string, result: R | null, isHere: boolean) => unknown;
   /** The person throws away what is typed: for what the form holds outside of itself, such as the files that were picked for it. Not in a window, which keeps no draft. */
   onDiscard?: (values: T) => void;
+  /** Left out: yes, when something is typed. No where what it is about is going itself. */
+  asksToLeave?: boolean;
   /** The form's names for what the server calls something else, such as { items: 'lines', customerId: 'customer' }. */
   names?: Record<string, string>;
   /** The fields that stand on the screen and show what is wrong with them. Left out: all of them. */
@@ -173,7 +175,7 @@ export function useCreateForm<T extends object, B, R>(options: CreateFormOptions
   };
 
   const isTyped = typed.isChanged && isWorthIt(typed.values);
-  const question = leaveQuestion({ isTyped, stage, keepsDraft, keepsSent: true });
+  const question = options.asksToLeave === false ? 'none' : leaveQuestion({ isTyped, stage, keepsDraft, keepsSent: true });
   const leave = () => askToLeave(question, () => discard(clear));
   const letGo = useLeaveGuard(question, leave);
 

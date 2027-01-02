@@ -128,8 +128,13 @@ describe('Receiving in units (e2e)', () => {
     expect(gr.items[0]).toMatchObject({ quantity: '12', purchaseRate: '50', entryFactor: '12' });
     const changed = ok<Gr>(await api.patch(`/api/v1/goods-receipts/${gr.id}`).send({ items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 2, purchaseRate: 600, uom: 'BOX' })] }));
     expect(changed.items[0]).toMatchObject({ quantity: '24', entryFactor: '12' });
-    // Without an order it is the box of today.
-    expect(ok<Gr>(await receive({})).items[0]).toMatchObject({ quantity: '10', entryFactor: '10' });
+    // Without an order it is the box of today, and a draft of it keeps the size that it was saved with.
+    const loose = ok<Gr>(await receive({}));
+    expect(loose.items[0]).toMatchObject({ quantity: '10', entryFactor: '10' });
+    expect(ok<Gr>(await receive({ purchaseOrderId: po.id, receiptSource: 'OUTSIDE' })).items[0]).toMatchObject({ quantity: '10', entryFactor: '10' });
+    await boxesOf(ctx, 6);
+    const same = grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 1, purchaseRate: 600, uom: 'BOX' });
+    expect(ok<Gr>(await api.patch(`/api/v1/goods-receipts/${loose.id}`).send({ items: [{ ...same, batchNumber: 'B-7' }] })).items[0]).toMatchObject({ quantity: '10', entryFactor: '10' });
   });
 
   it('keeps receiving in the stock unit, or any unit of a product without other units, as before', async () => {

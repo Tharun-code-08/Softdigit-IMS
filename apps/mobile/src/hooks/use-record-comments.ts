@@ -185,7 +185,7 @@ export function usePickedFile() {
  * Everything that the comments of a record need (components/CommentsPanel). It stands in the page, and not inside a window: that is put away while the app is locked, and taking
  * a photo can take longer than that.
  */
-export function useRecordComments(record: RecordRef) {
+export function useRecordComments(record: RecordRef, { isGoing = false }: { isGoing?: boolean } = {}) {
   const me = useAuthStore((s) => s.user?.id);
   const isReadOnly = useReadOnlyPlan();
   const screenOpen = useScreenOpen();
@@ -203,6 +203,7 @@ export function useRecordComments(record: RecordRef) {
     isEmpty: isEmptyComment,
     // There is no box once the plan has ended, and nobody is asked about what they cannot see. The draft waits on the phone.
     keepsDraft: !isReadOnly,
+    asksToLeave: !isGoing,
     restore: (kept, start) => restoredComment(start, kept, outbox.isHeld),
     send: (request, key) => postComment(record, request, key),
     what: 'comment',

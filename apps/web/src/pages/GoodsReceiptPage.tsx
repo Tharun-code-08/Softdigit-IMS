@@ -28,7 +28,7 @@ import { cn } from '@/lib/cn';
 import { useFormDraft } from '@/hooks/use-form-draft';
 import { DraftNotice } from '@/components/shared/draft-notice';
 import { LineUnitSelect } from '@/components/goods-receipts/LineUnitSelect';
-import { inOrderedUnit } from '@/lib/po-receipt-units';
+import { inOrderedUnit, savedSizes } from '@/lib/po-receipt-units';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
 import { useModuleUsable } from '@/hooks/use-module-config';
@@ -363,6 +363,11 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
     () => eligiblePoList.find((po) => po.id === (watchedPurchaseOrderId || '')),
     [eligiblePoList, watchedPurchaseOrderId],
   );
+  /** What a box of this product holds here: as the receipt that is changed has it, else as it was ordered. */
+  const sizesOf = (productId: string) => {
+    const order = watchedReceiptSource === 'OUTSIDE' || watchedPurchaseOrderId === 'OUTSIDE' ? undefined : selectedPo ?? availablePoList.find((po) => po.id === watchedPurchaseOrderId);
+    return savedSizes(productId, editingGR?.items, order?.items);
+  };
   const grShopId =
     receivingPlantId ||
     user?.shopId ||
@@ -596,15 +601,21 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
    * already on a row, fill the first blank row, or append a new one. Returns
    * focus to the scan box implicitly since the input clears itself.
    */
-  const addScannedProduct = (scanned: { id: string; uom?: string; purchasePrice?: number | string }, unit?: { code: string; factor: number } | null) => {
+  const addScannedProduct = (scanned: { id: string; uom?: string; purchasePrice?: number | string }, scannedUnit?: { code: string; factor: number } | null) => {
     const current = form.getValues('items') ?? [];
+    // A box of another size than the one that was ordered goes in as the pieces it holds.
+    const size = scannedUnit ? sizesOf(scanned.id).find(({ code }) => code === scannedUnit.code)?.factor : undefined;
+    const isOtherSize = Boolean(scannedUnit) && size !== undefined && size !== scannedUnit!.factor;
+    const stockUnit = (productMap.get(scanned.id)?.uom ?? scanned.uom ?? '').trim().toUpperCase();
+    const unit = isOtherSize ? { code: stockUnit, factor: 1 } : scannedUnit;
+    const added = isOtherSize ? scannedUnit!.factor : 1;
     // B3.1d: a box's barcode adds a box (to a line in boxes), a piece's adds a piece.
     const sameUnit = (uom: string | undefined) => (unit ? (uom ?? '').trim().toUpperCase() === unit.code : true);
     const existingIndex = current.findIndex((item) => item.productId === scanned.id && sameUnit(item.uom));
     if (existingIndex >= 0) {
       form.setValue(
         `items.${existingIndex}.quantity`,
-        Number(current[existingIndex].quantity || 0) + 1,
+        Number(current[existingIndex].quantity || 0) + added,
         { shouldDirty: true },
       );
       return;
@@ -618,11 +629,13 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
       form.setValue(`items.${blankIndex}.productId`, scanned.id, { shouldDirty: true });
       form.setValue(`items.${blankIndex}.uom`, uom, { shouldDirty: true });
       form.setValue(`items.${blankIndex}.purchaseRate`, purchaseRate, { shouldDirty: true });
+      if (added !== 1) form.setValue(`items.${blankIndex}.quantity`, added, { shouldDirty: true });
       return;
     }
     append({
       ...emptyItem,
       productId: scanned.id,
+      quantity: added,
       uom,
       purchaseRate,
       storageLocationId: defaultStorageLocationId,
@@ -1094,6 +1107,7 @@ export function GoodsReceiptPage({ createOnly = false }: { createOnly?: boolean 
                             quantity={Number(watchedItems[index]?.quantity ?? 0)}
                             rate={Number(watchedItems[index]?.purchaseRate ?? 0)}
                             fourDecimals={guestHouse}
+                            sizes={sizesOf(watchedItems[index]?.productId ?? '')}
                             label={`Unit, line ${index + 1}`}
                             onChange={(uom, rate) => {
                               form.setValue(`items.${index}.uom`, uom, { shouldDirty: true });

@@ -22,16 +22,17 @@ const TITLE = 'Comments and files';
 type OnWriting = (isWriting: boolean) => void;
 
 /** The last card on the page of a record. `RecordPage` draws it, for each kind that has comments on this server. */
-export function RecordComments({ record, onWriting }: { record: RecordRef; onWriting?: OnWriting }) {
+type OnPageProps = { record: RecordRef; onWriting?: OnWriting; /** The record is being deleted: nobody is asked about a comment on it. */ isGoing?: boolean };
+export function RecordComments({ record, onWriting, isGoing }: OnPageProps) {
   const at = commentsOf(record.kind);
   const isKnown = useServerCan(at?.needs ?? '');
   if (!at || (at.needs && !isKnown)) return null;
   // What is written about one record never shows on the next.
-  return <OnPage key={`${record.kind}:${record.id}`} record={record} onWriting={onWriting} />;
+  return <OnPage key={`${record.kind}:${record.id}`} record={record} onWriting={onWriting} isGoing={isGoing} />;
 }
 
-function OnPage({ record, onWriting }: { record: RecordRef; onWriting?: OnWriting }) {
-  const comments = useRecordComments(record);
+function OnPage({ record, onWriting, isGoing }: OnPageProps) {
+  const comments = useRecordComments(record, { isGoing });
   if (comments.isHidden) return null;
   return (
     <>

@@ -20,6 +20,7 @@ import { isOnline } from '@/lib/network';
 import { afterTurn, holdOf, isBeingRead, isOld, isToLookUp, isUnsent, LONGEST_READING_MS, nextPaper, ownerOf, PaperBox, personOf, type Paper } from '@/lib/paper-box';
 import { dropPhotos, isWhole, pagesOf, paperFiles, removeScans } from '@/lib/paper-files';
 import { isSwitchedOff, parsePhoneOff } from '@/lib/phone-switches';
+import { worksOnlyForHr } from '@/lib/hr/who';
 import { isReadOnlyPlan } from '@/lib/plan-facts';
 import { queryClient } from '@/lib/query-client';
 import { waitingKeys } from '@/lib/query-keys';
@@ -60,7 +61,9 @@ export async function papersHere(): Promise<Paper[]> {
 /** As the app starts. */
 export async function tidyPapers(): Promise<void> {
   removeScans();
-  await paperBox.tidy(Date.now(), signedIn()?.owner ?? null).catch(() => undefined);
+  const here = signedIn();
+  // Who works only for HR has no chat to be asked in, so nothing counts as asked.
+  await paperBox.tidy(Date.now(), here && !worksOnlyForHr(here.user) ? here.owner : null).catch(() => undefined);
 }
 
 export type NewPaper = Pick<Paper, 'chatId' | 'page' | 'over'> & { photos: readonly LocalPhoto[]; note: string };
@@ -321,7 +324,7 @@ async function round(): Promise<void> {
   // As the app opens, a role from before says nothing about what they may send now.
   await whenConfirmed();
   const here = signedIn();
-  if (!here) return;
+  if (!here || worksOnlyForHr(here.user)) return;
   const papers = () => papersOf(here.owner);
   const first = await papers();
   // With nothing to do the server is not asked.
