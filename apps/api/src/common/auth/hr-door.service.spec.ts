@@ -13,6 +13,7 @@ const OWN_LOGIN = {
 };
 const SESSION = {
   createdAt: minutesAgo(600), expiresAt: null, hrCodeAt: null as Date | null, client: null as string | null, secondStep: null as string | null,
+  restoredFromId: null as string | null,
   user: OWN_LOGIN,
 };
 
@@ -137,6 +138,16 @@ describe('HrDoor', () => {
       for (const at of [minutesAgo(9000), null]) await expect(door(enrolled(at)).door.assertMayAddWayIn(user())).rejects.toMatchObject({ status: 403, response: { code: 'SIGN_IN_AGAIN' } });
       await expect(door(enrolled(minutesAgo(5))).door.assertMayAddWayIn(user())).resolves.toBeUndefined();
       await expect(door(enrolled(null, false)).door.assertMayAddWayIn(user())).resolves.toBeUndefined();
+    });
+
+    it('asks the same of a sign-in that came back by itself on a new phone, also without two-step, and keeps HR closed', async () => {
+      const cameBack = { client: 'mobile-app', restoredFromId: 's0' };
+      for (const login of [OWN_LOGIN, { ...OWN_LOGIN, mfaEnabled: false, mfaEnrolledAt: null }]) {
+        const { door: there } = door({ ...cameBack, user: login });
+        await expect(there.assertMayAddWayIn(user())).rejects.toMatchObject({ status: 403, response: { code: 'SIGN_IN_AGAIN' } });
+        expect(await there.mayAddWayIn(user())).toBe(false);
+      }
+      expect(await door(cameBack).door.look(user({ appDeviceId: 'phone-1' }))).toMatchObject({ state: 'SIGN_IN_AGAIN' });
     });
 
     it('lets somebody without an email add one all the same: they have no other way to sign in', async () => {

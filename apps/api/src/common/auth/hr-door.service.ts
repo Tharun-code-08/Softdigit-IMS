@@ -34,6 +34,8 @@ const REFUSALS = {
   OTHER_SIGN_IN_REQUIRED: ['HR_NEEDS_OTHER_SIGN_IN', 'To open HR, sign in with your email and password or with Google, or use your authenticator app for the second step. No password yet? Use "Forgot password".'],
 } as const;
 
+const SIGN_IN_ONCE_MORE = { code: 'SIGN_IN_AGAIN', message: 'For this, sign out and sign in once more.' };
+
 export function hrDoorRefusal(state: Exclude<HrDoorState, 'OPEN'>) {
   const [code, message] = REFUSALS[state];
   return hrRefusal(code, message);
@@ -123,7 +125,8 @@ export class HrDoor {
   /**
    * Before a sign-in adds or changes a way to sign in, of the person or of somebody else: an authenticator app, backup
    * codes, Google, a password, an email address, a login or its role. Whoever has no email has no other way to sign in,
-   * and does not reach HR without one. A phone signed in before sign-ins kept their second step signs in once more.
+   * and does not reach HR without one. A phone signed in before sign-ins kept their second step signs in once more, and so
+   * does one whose sign-in came back by itself: nobody proved anything there.
    */
   async assertMayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<void> {
     const problem = await this.wayInProblem(user);
@@ -140,13 +143,14 @@ export class HrDoor {
     const session = await TenantContext.runWithSystemAccess(() =>
       this.prisma.session.findFirst({
         where: { id: user.sessionId, userId: user.id },
-        select: { createdAt: true, client: true, secondStep: true, user: { select: { email: true, mfaEnabled: true, mfaEnrolledAt: true } } },
+        select: { createdAt: true, client: true, secondStep: true, restoredFromId: true, user: { select: { email: true, mfaEnabled: true, mfaEnrolledAt: true } } },
       }),
     );
+    if (session?.restoredFromId) return SIGN_IN_ONCE_MORE;
     if (!session || !hasRealEmail(session.user.email)) return null;
     const { mfaEnabled, mfaEnrolledAt } = session.user;
     const keptNone = session.client !== null && session.secondStep === null && mfaEnabled && !(mfaEnrolledAt && session.createdAt < mfaEnrolledAt);
-    if (keptNone) return { code: 'SIGN_IN_AGAIN', message: 'For this, sign out and sign in once more.' };
+    if (keptNone) return SIGN_IN_ONCE_MORE;
     if (session.secondStep !== 'same_phone') return null;
     return {
       code: 'SIGN_IN_OTHER_WAY',

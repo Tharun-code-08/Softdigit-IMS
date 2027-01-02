@@ -22,6 +22,7 @@ const EXEMPT: Record<string, string> = {
   PublicMetaController: 'no sign-in: a signed call from Meta; the service checks that the Page’s company has the CRM on',
   GoogleOnboardingController: 'public sign-up before a company exists',
   StepUpController: 'sign-in security: confirming it is you on the phone (mobile A10)',
+  RestoreKeyController: 'sign-in on a new phone: a key made for a sign-in, and the sign-in it opens again',
   HrAccessController: 'sign-in security: opening the HR pages with a code, which must work when they are locked',
   EmailChangeController: 'the person\'s own sign-in email (identity, no business module)',
   EmailPreferencesController: "the person's own email choices and the unsubscribe link (no business module)",

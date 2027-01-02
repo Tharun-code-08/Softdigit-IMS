@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiProperty, ApiPropertyOptional, ApiTags 
 import { Throttle } from '@nestjs/throttler';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 import { SYSTEM_PERMISSIONS } from '../../common/auth/permission-catalog';
+import { RequireStepUp } from '../../common/auth/step-up';
 import { RequiresModule } from '../../common/config/requires-module.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequirePermission } from '../../common/decorators/require-permission.decorator';
@@ -51,7 +52,9 @@ export class ApiKeysController {
     };
   }
 
+  // A key outlives the sign-in that made it, and a changed password.
   @RequirePermission('api:manage')
+  @RequireStepUp()
   @Post()
   @ApiOperation({ summary: 'Create an API key acting as you with the chosen permissions; the key is in the response only this once' })
   create(@CurrentUser() user: RequestUser, @Body() dto: CreateApiKeyDto) {

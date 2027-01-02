@@ -94,6 +94,8 @@ const PUBLIC_ROUTES: Record<string, 'system' | 'none'> = {
   'QuotationPortalController.decline': 'system',
   'QuotationPortalController.getQuote': 'system',
   'QuotationPortalController.requestRevision': 'system',
+  'RestoreKeyController.restore': 'system',
+  'RestoreKeyController.start': 'none',
   'ReturnsController.acknowledgeSupplierPublic': 'system',
   'ReturnsController.getSupplierPublic': 'system',
   'SesEventsController.handle': 'system',

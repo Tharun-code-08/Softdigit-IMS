@@ -11,6 +11,7 @@ jest.mock('./phone-abilities', () => ({
   get PHONE_ABILITIES() {
     return mockNames;
   },
+  RESTORE_SIGN_IN: 'restore-sign-in',
 }));
 
 const owner = { id: 'u1', role: RoleName.OWNER, permissions: [], companyId: 'c1', shopId: null } as unknown as RequestUser;
@@ -50,6 +51,19 @@ describe('what the server can do, in /me/config', () => {
 
   it('is not sent to anybody else', async () => {
     expect((await forWebsite()).body).not.toHaveProperty('serverCan');
+  });
+
+  it('names the sign-in that comes back on a new phone only while the certificates of the app are set', async () => {
+    const before = process.env.MOBILE_APP_CERTS;
+    try {
+      process.env.MOBILE_APP_CERTS = Array.from({ length: 32 }, () => '1F').join(':');
+      expect((await forPhone(plan)).body.serverCan).toEqual(['first-thing', 'second-thing', 'restore-sign-in']);
+      process.env.MOBILE_APP_CERTS = '';
+      expect((await forPhone(plan)).body.serverCan).toEqual(['first-thing', 'second-thing']);
+    } finally {
+      if (before === undefined) delete process.env.MOBILE_APP_CERTS;
+      else process.env.MOBILE_APP_CERTS = before;
+    }
   });
 
   it('changes the tag of the phone’s answer, and of no other', async () => {
@@ -94,10 +108,15 @@ describe('whether a GSTIN can be looked up, in /me/config', () => {
 });
 
 describe('the list of names', () => {
-  const { PHONE_ABILITIES: names } = jest.requireActual<typeof import('./phone-abilities')>('./phone-abilities');
+  const { PHONE_ABILITIES: names, RESTORE_SIGN_IN } = jest.requireActual<typeof import('./phone-abilities')>('./phone-abilities');
 
   it('has each name once, in small letters with dashes, in the order of the alphabet', () => {
     expect(names.filter((name) => !/^[a-z]+(-[a-z]+)*$/.test(name))).toEqual([]);
     expect([...names]).toEqual([...new Set(names)].sort());
+  });
+
+  it('does not hold the one that depends on a setting', () => {
+    expect(RESTORE_SIGN_IN).toBe('restore-sign-in');
+    expect(names).not.toContain(RESTORE_SIGN_IN);
   });
 });
