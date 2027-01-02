@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Prisma, UserChannelLink } from '@prisma/client';
 import { ModuleAccessService } from '@/common/config/module-access.service';
+import { leftOnLines } from '@/common/purchasing/order-progress';
 import type { RequestUser } from '@/common/types/request-user';
 import { PurchaseOrdersService } from '@/modules/purchase-orders/purchase-orders.service';
 import { PrismaService } from '@/prisma/prisma.service';
@@ -94,22 +95,20 @@ export class ReceiveGoodsFormService {
     return { body, flow: { flowKey: RECEIVE_GOODS_FLOW, flowId: this.flowId(), token, cta: CTA, screen: RECEIVE_GOODS_SCREEN, data: data as unknown as Record<string, unknown>, mode: this.mode() } };
   }
 
-  /** The order's lines that still have something to receive, numbered 1, 2, 3... in the order's own order, with what the draft needs. */
+  /** The order's lines that still have something to receive, each with its own rest, numbered 1, 2, 3... in the order's own order, with what the draft needs. */
   async receivableLines(po: PoView): Promise<ReceivableLine[]> {
-    const progress = new Map((po.receiptProgress ?? []).map((r) => [r.productId, Number(r.remainingQty)]));
-    const known = (po.receiptProgress ?? []).length > 0;
-    const left = (item: PoView['items'][number]) => (known ? (progress.get(item.productId) ?? 0) : Number(item.orderQty));
-    const open = po.items.filter((item) => left(item) > 0);
+    const left = leftOnLines(po);
+    const open = po.items.map((item, index) => ({ item, remaining: left[index] })).filter(({ remaining }) => remaining > 0);
     if (open.length === 0) return [];
-    const products = await this.prisma.product.findMany({ where: { id: { in: open.map((i) => i.productId) } }, select: { id: true, uom: true, isSerialised: true, expiryTracking: true } });
+    const products = await this.prisma.product.findMany({ where: { id: { in: open.map(({ item }) => item.productId) } }, select: { id: true, uom: true, isSerialised: true, expiryTracking: true } });
     const byId = new Map(products.map((p) => [p.id, p]));
-    return open.map((item, index) => {
+    return open.map(({ item, remaining }, index) => {
       const product = byId.get(item.productId);
       return {
         n: index + 1,
         productId: item.productId,
         name: item.product?.description ?? 'Product',
-        remaining: left(item),
+        remaining,
         rate: Number(item.rate),
         uom: product?.uom ?? item.product?.uom ?? 'NOS',
         serialised: Boolean(product?.isSerialised),

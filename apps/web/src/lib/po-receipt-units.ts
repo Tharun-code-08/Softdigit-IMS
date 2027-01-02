@@ -26,3 +26,18 @@ export function inOrderedUnit(po: (Pick<PurchaseOrder, 'items'> & Partial<Pick<P
   }
   return { quantity: stockQty, uom: '', purchaseRate: receiptRate(po, productId, Number(line?.rate) || 0) };
 }
+
+const sumOf = (one: number, other: number) => Math.round((Number(one) + Number(other)) * 10_000) / 10_000;
+
+/**
+ * How much of each product has come. An order has a row for each of its lines, and `receivedQty` of each is what came of the product
+ * on all its lines: so the lines of a product are added up, and what came of it is counted once.
+ */
+export function cameByProduct(rows: NonNullable<PurchaseOrder['receiptProgress']>): NonNullable<PurchaseOrder['receiptProgress']> {
+  const products = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    const before = products.get(row.productId);
+    products.set(row.productId, before ? { ...before, orderedQty: sumOf(before.orderedQty, row.orderedQty), remainingQty: sumOf(before.remainingQty, row.remainingQty) } : row);
+  }
+  return [...products.values()];
+}

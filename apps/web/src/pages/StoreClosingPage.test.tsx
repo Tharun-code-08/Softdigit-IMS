@@ -69,6 +69,39 @@ describe('the expected cash of a store day', () => {
     expect(api.post).toHaveBeenLastCalledWith('/store-closings/d1/submit', { actualCash: 1250, varianceReason: undefined });
   });
 
+  async function rejectWith(user: ReturnType<typeof userEvent.setup>, reason: string) {
+    const button = await screen.findByRole('button', { name: 'Reject' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Reject the closing' }));
+    await user.type(dialog.getByLabelText('Why it is rejected'), reason);
+    await user.click(dialog.getByRole('button', { name: 'Reject' }));
+    return dialog;
+  }
+
+  it('asks why a closing is rejected, and says it to whoever counts again', async () => {
+    const user = await openToday([{ ...live, status: 'PENDING_APPROVAL' }]);
+    const dialog = await rejectWith(user, '   ');
+    // So far only the day was opened.
+    expect(api.post).toHaveBeenCalledTimes(1);
+
+    const reason = 'One note of 500 was counted twice';
+    vi.mocked(api.get).mockResolvedValue({ data: { data: [{ ...live, status: 'REJECTED', rejectionReason: reason }] } });
+    await user.type(dialog.getByLabelText('Why it is rejected'), reason);
+    await user.click(dialog.getByRole('button', { name: 'Reject' }));
+    expect(api.post).toHaveBeenLastCalledWith('/store-closings/d1/reject', { reason });
+    expect(await screen.findByText(`Rejected: ${reason}`)).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the reason that was typed when the server refuses', async () => {
+    const user = await openToday([{ ...live, status: 'PENDING_APPROVAL' }]);
+    vi.mocked(api.post).mockRejectedValue({ response: { data: { message: 'Only an owner or admin may reject a closing' } } });
+    const dialog = await rejectWith(user, 'Count again');
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Reject' })).toBeEnabled());
+    expect(dialog.getByLabelText('Why it is rejected')).toHaveValue('Count again');
+  });
+
   it('offers the next step once the day has moved on', async () => {
     await openToday([{ ...live, status: 'APPROVED' }]);
     expect(await screen.findByRole('button', { name: 'Finalize closing' })).toBeInTheDocument();

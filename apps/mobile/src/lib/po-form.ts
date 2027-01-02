@@ -6,6 +6,7 @@
 import type { OwnAnswers } from '@/lib/company-fields';
 import type { FieldErrors } from '@/lib/errors';
 import { encodePoRemarks, parsePoRemarks, type PoDocumentMeta } from '@/lib/po-document';
+import { addQuantity } from '@/lib/scan-add';
 import { isEmail } from '@/lib/supplier-form';
 
 export const PAYMENT_TERMS = ['Immediate', 'Net 15', 'Net 30', 'Net 45', 'Net 60'] as const;
@@ -426,6 +427,20 @@ export function savedOrderTotals(items: SavedLine[], document: PoDocumentMeta, s
   }
   const shippingAmount = Math.max(0, num(document.shippingAmount));
   return { subtotal, taxTotal, shippingAmount, grossTotal: Math.max(subtotal + taxTotal + shippingAmount, num(serverTotal)) };
+}
+
+type ProgressRow = { productId: string; productCode?: string; orderedQty: number; receivedQty: number };
+/**
+ * How much of each product has come. The server sends a row for each line of the order, and `receivedQty` of each is what came of the
+ * product on all its lines: so the lines of a product are added up, and what came of it is counted once.
+ */
+export function cameByProduct(rows: readonly ProgressRow[]): { productId: string; productCode?: string; ordered: number; received: number; toCome: number }[] {
+  const ordered = new Map<string, number>();
+  for (const { productId, orderedQty } of rows) ordered.set(productId, addQuantity(ordered.get(productId) ?? 0, Number(orderedQty)));
+  return [...ordered].map(([productId, quantity]) => {
+    const { productCode, receivedQty } = rows.find((row) => row.productId === productId)!;
+    return { productId, productCode, ordered: quantity, received: Number(receivedQty), toCome: Math.max(0, addQuantity(quantity, -Number(receivedQty))) };
+  });
 }
 
 // ---------------------------------------------------------------- a draft kept on the phone

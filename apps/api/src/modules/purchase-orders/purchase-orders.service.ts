@@ -457,7 +457,7 @@ export class PurchaseOrdersService {
           entryFactor?: Prisma.Decimal | number | null;
           entryQuantity?: Prisma.Decimal | number | null;
           entryRate?: Prisma.Decimal | number | null;
-          product?: { id: string; productCode: string; description: string };
+          product?: { id: string; productCode: string; description: string; uom: string };
         }
       >;
     };
@@ -525,6 +525,8 @@ export class PurchaseOrdersService {
               id: item.product.id,
               productCode: item.product.productCode,
               description: item.product.description,
+              // The stock unit, which the line is in unless it was entered in another one.
+              uom: item.product.uom,
             }
           : undefined,
       })),

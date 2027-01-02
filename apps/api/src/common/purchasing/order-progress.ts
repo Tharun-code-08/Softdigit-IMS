@@ -84,6 +84,14 @@ export function stillToComeByLine(lines: readonly OrderLine[], progress: Readonl
 }
 
 /**
+ * The same for an order as the purchase orders service gives it: its rows of `receiptProgress` stand in the order of its
+ * lines. Without rows nothing has come yet.
+ */
+export function leftOnLines({ items, receiptProgress = [] }: { items: ReadonlyArray<{ orderQty: unknown }>; receiptProgress?: ReadonlyArray<{ remainingQty: unknown }> }): number[] {
+  return items.map((item, index) => Number(receiptProgress.length ? (receiptProgress[index]?.remainingQty ?? 0) : item.orderQty));
+}
+
+/**
  * `orderProgress` in SQL: one row for each product of each order that `orders` picks, to be read from in brackets.
  * `orders` is a condition on `poh`, the order, and `poi`, its line. The columns: po_id, shop_id, status, product_id,
  * ordered, received, sent_back, kept, still_to_come.

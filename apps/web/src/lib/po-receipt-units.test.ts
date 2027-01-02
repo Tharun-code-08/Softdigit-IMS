@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inOrderedUnit } from './po-receipt-units';
+import { cameByProduct, inOrderedUnit } from './po-receipt-units';
 import { mapPoFormToCreatePayload } from './payload-mappers';
 
 const po = {
@@ -8,6 +8,20 @@ const po = {
     { id: 'l2', productId: 'p2', currentStock: 0, minStock: 0, suggestedQty: 0, orderQty: 5, rate: 40, lineValue: 200, entryUom: null },
   ],
 };
+
+describe('what has come of an order', () => {
+  it('counts a product on two lines once', () => {
+    const rows = (rice: number, left: [number, number]) => [
+      { productId: 'p1', productCode: 'RICE1', orderedQty: 10, receivedQty: rice, remainingQty: left[0] },
+      { productId: 'p2', orderedQty: 4, receivedQty: 0, remainingQty: 4 },
+      { productId: 'p1', productCode: 'RICE1', orderedQty: 5.1236, receivedQty: rice, remainingQty: left[1] },
+    ];
+    const figures = (rice: number, left: [number, number]) => cameByProduct(rows(rice, left)).map(({ productId, orderedQty, receivedQty, remainingQty }) => [productId, orderedQty, receivedQty, remainingQty]);
+    expect(figures(3, [7, 5.1236])).toEqual([['p1', 15.1236, 3, 12.1236], ['p2', 4, 0, 4]]);
+    expect(figures(12, [0, 3.1236])).toEqual([['p1', 15.1236, 12, 3.1236], ['p2', 4, 0, 4]]);
+    expect(cameByProduct([])).toEqual([]);
+  });
+});
 
 describe('PO lines in units (B3.1b-2)', () => {
   it('starts a receipt in the unit the PO was ordered in, when what is left is whole units of it', () => {

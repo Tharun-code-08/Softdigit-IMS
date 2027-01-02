@@ -26,6 +26,9 @@ export type LastOrdered = {
 const ZERO = new Prisma.Decimal(0);
 const keyOf = (productId: string, shopId: string) => `${productId}:${shopId}`;
 
+/** What is left to order of what the reorder report suggests, in whole units as the suggestion is. Its `onOrder` has draft orders in it too. */
+export const leftToOrder = ({ suggestedOrderQty, onOrder = 0 }: { suggestedOrderQty: number; onOrder?: number }): number => Math.max(0, Math.ceil(suggestedOrderQty - onOrder));
+
 /** What is ordered and what is asked for, for each of these products in each of these shops. */
 export async function goodsOnTheWay(
   db: Pick<Prisma.TransactionClient, '$queryRaw' | 'materialRequestItem'>,

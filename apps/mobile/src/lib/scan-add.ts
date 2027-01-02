@@ -33,10 +33,10 @@ export type ScanAdd<P> =
 
 const tidy = (quantity: number) => Math.round(quantity * 1000) / 1000;
 
-/** A line's quantity with more added, without the small errors of adding decimals. */
+/** A line's quantity with more added, without the small errors of adding decimals. It can have four of them, as in a guest house. */
 export function addQuantity(current: number | string, add: number): number {
   const before = Number(current);
-  return tidy((Number.isFinite(before) ? before : 0) + add);
+  return Math.round(((Number.isFinite(before) ? before : 0) + add) * 10_000) / 10_000;
 }
 
 export function scanAdds<P extends ScannableProduct>(result: ScanLookup<P>, isTemplate?: boolean): ScanAdd<P> {

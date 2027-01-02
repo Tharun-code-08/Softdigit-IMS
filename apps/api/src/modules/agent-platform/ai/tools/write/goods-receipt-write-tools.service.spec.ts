@@ -303,6 +303,51 @@ const po = {
 };
 const form = { po_id: 'po1', storage_location_id: 'loc-1', lines: [{ productId: 'p1', quantity: 6 }, { productId: 'p2', quantity: 3, batchNumber: 'B7', expiryDate: '2028-03-31' }], full: false };
 
+/** 10 of one product at 100 and 5 more of it at 90. What is left stands on each line, as the order gives it. */
+const onTwoLines = (first: number, second: number) => ({
+  items: [po.items[0], { ...po.items[0], orderQty: 5, rate: 90 }],
+  receiptProgress: [first, second].map((remainingQty, index) => ({ productId: 'p1', orderedQty: [10, 5][index], receivedQty: 15 - first - second, remainingQty })),
+});
+type DraftedItems = Array<{ productId: string; quantity: number; purchaseRate: number }>;
+const draftedItems = (h: ReturnType<typeof buildHarness>) =>
+  (h.tasks.createDraft.mock.calls[0][0].payload as { items: DraftedItems }).items.map(({ productId, quantity, purchaseRate }) => [productId, quantity, purchaseRate]);
+
+describe('GoodsReceiptWriteToolsService: receive_purchase_order', () => {
+  function receive(order: Record<string, unknown>, product: Record<string, unknown> = bulb) {
+    const h = buildHarness();
+    h.purchaseOrders.get.mockResolvedValue({ ...po, ...order });
+    h.products.get.mockResolvedValue(product);
+    return { h, answer: h.registry.get('receive_purchase_order')!.handler(ctx, { po_id: 'po1' }) as Promise<{ summary?: string; clarify?: string }> };
+  }
+
+  it('drafts what is left on the order, and all of it when nothing has come', async () => {
+    const partly = receive({});
+    await partly.answer;
+    expect(draftedItems(partly.h)).toEqual([['p1', 10, 100], ['p2', 3, 180]]);
+    const untouched = receive({ receiptProgress: [] });
+    await untouched.answer;
+    expect(draftedItems(untouched.h)).toEqual([['p1', 10, 100], ['p2', 4, 180]]);
+  });
+
+  it('takes the rest of each line at its own price when one product stands on two', async () => {
+    const three = receive(onTwoLines(7, 5));
+    await three.answer;
+    expect(draftedItems(three.h)).toEqual([['p1', 7, 100], ['p1', 5, 90]]);
+    // 3 and not 3 and 3: the receipt would be refused.
+    const twelve = receive(onTwoLines(0, 3));
+    await twelve.answer;
+    expect(draftedItems(twelve.h)).toEqual([['p1', 3, 90]]);
+  });
+
+  it('says so when nothing is left, and names a product without its expiry date once', async () => {
+    const done = receive(onTwoLines(0, 0));
+    expect((await done.answer).clarify).toMatch(/already fully received/);
+    const dated = receive(onTwoLines(7, 5), { ...bulb, expiryTracking: 'MANDATORY' });
+    expect((await dated.answer).clarify).toMatch(/^LED Bulb 9W cannot be received without an expiry date/);
+    for (const { h } of [done, dated]) expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+});
+
 describe('GoodsReceiptWriteToolsService.draftReceiptFromForm', () => {
   function harness(over: Record<string, unknown> = {}) {
     const h = buildHarness();
@@ -341,6 +386,23 @@ describe('GoodsReceiptWriteToolsService.draftReceiptFromForm', () => {
     expect(h.purchaseOrders.get).toHaveBeenCalledWith(user, 'po1');
     expect(out).toEqual({ clarify: expect.stringContaining('only 3 left on PO-00042, not 6') });
     expect(h.tasks.createDraft).not.toHaveBeenCalled();
+  });
+
+  it('counts a product on two lines together, and takes each line at the price it had in the form', async () => {
+    const lines = (first: number, second: number) => [{ productId: 'p1', rate: 100, quantity: first }, { productId: 'p1', rate: 90, quantity: second }];
+    const all = harness(onTwoLines(7, 5));
+    await all.service.draftReceiptFromForm(ctx, { ...form, lines: lines(7, 5), full: true });
+    expect(draftedItems(all)).toEqual([['p1', 7, 100], ['p1', 5, 90]]);
+
+    // Only the second of them came.
+    const second = harness(onTwoLines(7, 5));
+    await second.service.draftReceiptFromForm(ctx, { ...form, lines: [lines(0, 5)[1]!] });
+    expect(draftedItems(second)).toEqual([['p1', 5, 90]]);
+
+    // A form that was opened before more of it came offers too much.
+    const older = harness(onTwoLines(0, 3));
+    expect(await older.service.draftReceiptFromForm(ctx, { ...form, lines: lines(3, 3) })).toEqual({ clarify: expect.stringContaining('only 3 left on PO-00042, not 6') });
+    expect(older.tasks.createDraft).not.toHaveBeenCalled();
   });
 
   it('refuses an order that is not confirmed, a product no longer on it, an empty list and a location that is not the warehouse’s', async () => {

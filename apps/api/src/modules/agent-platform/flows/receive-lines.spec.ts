@@ -75,7 +75,7 @@ describe('checkReceiveAnswer', () => {
 
   it('accepts quantities against order lines, by their number, not their name', () => {
     const out = ok({ items: '1) Something else entirely, 4\n2) Another name, 10, B9, 31/03/2027', supplier_ref: ' INV-77 ', remarks: 'by van' });
-    expect(out).toEqual({ ok: true, value: { items: [{ n: 1, productId: 'p1', quantity: 4 }, { n: 2, productId: 'p2', quantity: 10, batchNumber: 'B9', expiryDate: '2027-03-31' }], storageLocationId: 'l1', supplierRef: 'INV-77', remarks: 'by van', full: false } });
+    expect(out).toEqual({ ok: true, value: { items: [{ n: 1, productId: 'p1', rate: 100, quantity: 4 }, { n: 2, productId: 'p2', rate: 100, quantity: 10, batchNumber: 'B9', expiryDate: '2027-03-31' }], storageLocationId: 'l1', supplierRef: 'INV-77', remarks: 'by van', full: false } });
   });
 
   it('a full receipt is every line of the order, in full', () => {

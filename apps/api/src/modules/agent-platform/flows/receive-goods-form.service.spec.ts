@@ -82,6 +82,19 @@ describe('ReceiveGoodsFormService.open', () => {
     expect(data.storage_locations).toEqual([{ id: 'l1', title: 'Rack A' }, { id: 'l2', title: 'B' }]);
   });
 
+  it.each([
+    [3, [7, 5], '1) Basmati rice 5kg, 7\n2) Basmati rice 5kg, 5', [[7, 100], [5, 90]]],
+    [12, [0, 3], '1) Basmati rice 5kg, 3', [[3, 90]]],
+  ])('offers each line of one product its own rest, at its own price: %d of 10 and 5 have come', async (_came, [first, second], shown, remembered) => {
+    const product = { description: 'Basmati rice 5kg', productCode: 'RICE1' };
+    const items = [{ productId: 'p1', orderQty: 10, rate: '100.00', product }, { productId: 'p1', orderQty: 5, rate: '90.00', product }];
+    const h = build({ po: po({ items, receiptProgress: [{ productId: 'p1', remainingQty: first }, { productId: 'p1', remainingQty: second }] }) });
+    const reply = await h.service.open(link, user, 'conv1', 'po1');
+    expect(reply!.flow!.data).toMatchObject({ init_items: shown });
+    const { lines } = h.sessions.open.mock.calls[0][0].context as { lines: Array<{ remaining: number; rate: number }> };
+    expect(lines.map(({ remaining, rate }) => [remaining, rate])).toEqual(remembered);
+  });
+
   it('remembers the order, the shop, what was offered, and each line with what the draft needs; the order is not in the form', async () => {
     const h = build();
     await h.service.open(link, user, 'conv1', 'po1');

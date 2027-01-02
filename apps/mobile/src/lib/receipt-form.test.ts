@@ -175,7 +175,7 @@ describe('an order laid over the form', () => {
       { productId: 'p2', orderQty: 4, rate: 20, lineDescription: 'Toor dal' },
       { productId: 'p1', orderQty: 5, rate: 50, lineDescription: null },
     ],
-    receiptProgress: [{ productId: 'p2', remainingQty: 0 }],
+    receiptProgress: [{ productId: 'p1', receivedQty: 0 }, { productId: 'p2', receivedQty: 4 }, { productId: 'p1', receivedQty: 0 }],
   };
 
   it('fills in a line for each product that is still to come', () => {
@@ -183,6 +183,24 @@ describe('an order laid over the form', () => {
     const laid = orderLaidOver(order);
     expect(laid).toMatchObject({ shopId: 'town', supplierName: 'Sri Traders', orderId: 'po1' });
     expect(laid.lines.map(({ label, quantity, purchaseRate, remainingQty }) => [label, quantity, purchaseRate, remainingQty])).toEqual([['RICE1 — Basmati', '15', '50', 15]]);
+  });
+
+  it('waits for what is left of a product on all its lines: each row says what came of the product, and not of its line', () => {
+    const came = (rice: number) => ({ ...order, receiptProgress: [{ productId: 'p1', receivedQty: rice }, { productId: 'p2', receivedQty: 0 }, { productId: 'p1', receivedQty: rice }] });
+    expect([3, 12, 15, 16].map((rice) => leftOnOrder(came(rice)).get('p1'))).toEqual([12, 3, 0, 0]);
+    expect(orderLaidOver(came(3)).lines.map(({ productId, quantity }) => [productId, quantity])).toEqual([['p1', '12'], ['p2', '4']]);
+    // Nothing has come of an order without rows.
+    expect([...leftOnOrder({ ...order, receiptProgress: [] })]).toEqual([['p1', 15], ['p2', 4]]);
+  });
+
+  it('fills in a quantity with four decimals as it is: one rounded up would be refused, and one rounded down leaves the order open', () => {
+    for (const orderQty of [0.2512, 0.1236]) {
+      const fine = { ...order, items: [{ ...order.items[0]!, orderQty }], receiptProgress: [{ productId: 'p1', receivedQty: 0 }] };
+      const { lines } = orderLaidOver(fine);
+      expect(lines[0]).toMatchObject({ quantity: String(orderQty), remainingQty: orderQty });
+      expect(problems({ lines })).toEqual({});
+      expect(typeFromLines(lines, leftOnOrder(fine))).toBe('FULL');
+    }
   });
 
   it('learns the rest from the product and the order, and nothing of that counts as typed', () => {

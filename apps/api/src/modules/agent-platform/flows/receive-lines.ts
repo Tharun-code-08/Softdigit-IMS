@@ -105,8 +105,8 @@ export function parseReceiveText(text: unknown): { rows: ReceiveRow[]; problems:
   return { rows, problems };
 }
 
-/** A line to receive: which product, how much, and the batch and expiry the person gave (if any). */
-export type ReceiveItem = { n: number; productId: string; quantity: number; batchNumber?: string; expiryDate?: string };
+/** A line to receive: which product, at the price of its line, how much, and the batch and expiry the person gave (if any). */
+export type ReceiveItem = { n: number; productId: string; rate: number; quantity: number; batchNumber?: string; expiryDate?: string };
 
 export type ReceiveAnswer = {
   items: ReceiveItem[];
@@ -157,7 +157,7 @@ export function checkReceiveAnswer(raw: Record<string, unknown>, context: Receiv
       problems.push(`Line ${row.n} (${clean(line.name).slice(0, NAME_SHOWN)}) needs an expiry date: add it after the quantity, like ${row.n}) name, ${plain(row.quantity)}, batch, 31/03/2027`);
       continue;
     }
-    items.push({ n: row.n, productId: line.productId, quantity: row.quantity, ...(row.batch ? { batchNumber: row.batch } : {}), ...(row.expiry ? { expiryDate: row.expiry } : {}) });
+    items.push({ n: row.n, productId: line.productId, rate: line.rate, quantity: row.quantity, ...(row.batch ? { batchNumber: row.batch } : {}), ...(row.expiry ? { expiryDate: row.expiry } : {}) });
   }
   if (parsed.rows.length > 0 && items.length === 0 && problems.length === 0) problems.push('Nothing to receive: give a quantity for at least one line');
   if (parsed.rows.length === 0 && problems.length === 0) problems.push('Nothing to receive: keep at least one line, like 1) name, 10');

@@ -21,7 +21,7 @@ import { paperOf } from '@/lib/kit/hand-over';
 import { rereadRecord } from '@/lib/kit/reread';
 import { hasPermission } from '@/lib/permissions';
 import { parsePoRemarks } from '@/lib/po-document';
-import { lineAmounts, savedOrderTotals } from '@/lib/po-form';
+import { cameByProduct, lineAmounts, savedOrderTotals } from '@/lib/po-form';
 import { emailedWords, takeSending } from '@/lib/purchase-order-actions';
 import { poKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/store/authStore';
@@ -169,10 +169,10 @@ function Received({ po: { receiptProgress = [], items } }: { po: PurchaseOrder }
   };
   return (
     <Section title="Receipt Progress">
-      {receiptProgress.map(({ productId, productCode, orderedQty, receivedQty, remainingQty }, index) => (
-        <Item key={`${productId}-${index}`} first={index === 0}>
+      {cameByProduct(receiptProgress).map(({ productId, productCode, ordered, received, toCome }, index) => (
+        <Item key={productId} first={index === 0}>
           <Words tone="strong">{nameOf(productId, productCode)}</Words>
-          <Words tone="muted">{`${receivedQty} of ${orderedQty} received${remainingQty > 0 ? `, ${remainingQty} to come` : ''}`}</Words>
+          <Words tone="muted">{`${received} of ${ordered} received${toCome > 0 ? `, ${toCome} to come` : ''}`}</Words>
         </Item>
       ))}
     </Section>

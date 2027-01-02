@@ -27,5 +27,6 @@ describe('scanAdds', () => {
     expect(addQuantity('0.1', 0.2)).toBe(0.3);
     expect(addQuantity('', 12)).toBe(12);
     expect(addQuantity(5, 12)).toBe(17);
+    expect(addQuantity('0.1236', 0.2)).toBe(0.3236);
   });
 });
