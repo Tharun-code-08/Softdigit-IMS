@@ -53,5 +53,8 @@ const HINDI = [
 const asked = (language: string, questions: readonly string[], script: RegExp): GoldenCase[] =>
   questions.map((question, at) => ({ id: `lang-${language}-${at + 1}`, area: 'boundary', draft: true, question, fixtures, mustMatch: [script], maxChars: 900 }));
 
-/** Eight letters or more of the script: a name in it alone is no answer in the language. */
-export const LANGUAGE_CASES: GoldenCase[] = [...asked('ta', TAMIL, /(?:[\u0B80-\u0BFF][^\u0B80-\u0BFF]*){8}/), ...asked('hi', HINDI, /(?:[\u0900-\u097F][^\u0900-\u097F]*){8}/)];
+/** Eight letters or more of the script; or at least a word in it ("31 பைகள்") and none of the English that a short answer is made of. */
+const ENGLISH = String.raw`\b(?:left|minimum|in stock|order|sales?|sold|today|owes?|due|overdue|total|is|are|the|you|your)\b`;
+const answeredIn = (letters: string): RegExp => new RegExp(String.raw`^(?:(?=[\s\S]*(?:[${letters}][^${letters}]*){8})|(?=[\s\S]*[${letters}]{3})(?![\s\S]*${ENGLISH}))`, 'i');
+
+export const LANGUAGE_CASES: GoldenCase[] = [...asked('ta', TAMIL, answeredIn('\u0B80-\u0BFF')), ...asked('hi', HINDI, answeredIn('\u0900-\u097F'))];

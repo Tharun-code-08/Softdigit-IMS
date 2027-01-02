@@ -31,6 +31,12 @@ describe('pageNote', () => {
     expect(pageNote('/invoices/1')).toBeNull();
   });
 
+  it('says what "this" is in every language, and leaves nothing to ask', () => {
+    const note = pageNote(`/purchase-orders/${ID}`)!;
+    for (const word of ['isme', 'yeh', 'इसमें', 'இதில்']) expect(note).toContain(`"${word}"`);
+    expect(note).toContain('never ask which one is meant');
+  });
+
   it('never passes a query string or an unknown path on to the model', () => {
     const note = pageNote('/products?search=secret-name&token=abc#frag')!;
     expect(note).toContain('Products page');
