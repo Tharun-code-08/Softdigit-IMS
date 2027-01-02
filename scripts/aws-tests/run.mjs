@@ -4,6 +4,7 @@
 //   npm run test:aws -- --with-changes   tests the files as they are now, also what is not committed
 //   npm run test:aws -- --only=e2e,types-api --specs=whatsapp   some checks only: a quick look, never the gate
 //   npm run test:aws -- --real-ai        the WhatsApp messages through the real chat model (--real-ai=few for a try, --real-ai=po-hindi,po-tamil for these three times); costs AI money
+//   npm run test:aws -- --examples       the golden questions of the chat (website, phone and WhatsApp) through the real chat model; costs AI money
 //   npm run test:aws -- --voice-trial    no test: the recorded sentences of docs/voice-trial.md through Amazon Transcribe; costs AI money
 //   npm run test:aws -- --image          makes a new saved image (after many package updates)
 //   npm run test:aws -- --try-stops      proves on three small machines that each stop works
@@ -34,14 +35,15 @@ const option = (name) => {
   return value;
 };
 /** "all", "few" or the names of some messages when the real chat model is asked; then only its own spec files run, unless others are named. */
-const realAi = args.has('--real-ai') ? 'all' : option('real-ai');
+const examples = args.has('--examples');
+const realAi = examples ? 'examples' : args.has('--real-ai') ? 'all' : option('real-ai');
 /** Dollars each of the five files may spend on the model: a few chosen messages need far less than all of them. */
-const aiPerFile = Number(option('ai-per-file')) || (realAi === 'all' ? MOST_FOR_AI / 5 : 0.3);
+const aiPerFile = Number(option('ai-per-file')) || (realAi === 'all' || examples ? MOST_FOR_AI / 5 : 0.3);
 if (!(aiPerFile > 0 && aiPerFile <= MOST_FOR_AI / 5)) throw new Error(`--ai-per-file is more than 0 and at most ${MOST_FOR_AI / 5}.`);
 const voiceTrial = args.has('--voice-trial');
-const mostForAi = voiceTrial ? MOST_FOR_VOICE : realAi ? aiPerFile * 5 : 0;
-const only = option('only') || (realAi ? 'e2e' : '');
-const specs = option('specs') || (realAi ? 'whatsapp-ai' : '');
+const mostForAi = voiceTrial ? MOST_FOR_VOICE : realAi ? aiPerFile * (examples ? 4 : 5) : 0;
+const only = examples ? 'examples' : option('only') || (realAi ? 'e2e' : '');
+const specs = option('specs') || (realAi && !examples ? 'whatsapp-ai' : '');
 const toBuild = option('build');
 const temp = mkdtempSync(join(tmpdir(), 'aws-tests-'));
 
@@ -215,8 +217,8 @@ const nameOfRun = (commit) => `${new Date().toISOString().slice(0, 19).replace(/
 async function onMachine(run, env, minutes) {
   let status = null;
   let entry;
-  // The voice trial pays for each recording, so it never starts a second time because AWS took the machine back.
-  for (const spot of args.has('--full-price') || voiceTrial ? [false] : [true, false]) {
+  // The voice trial and the examples pay for each question, so they never start a second time because AWS took the machine back.
+  for (const spot of args.has('--full-price') || voiceTrial || examples ? [false] : [true, false]) {
     const attempt = { run: spot ? run : `${run}-f` };
     const started = launch({ run, image: config.image, type: config.machine, script: 'machine.sh', spot, env: `RUN=${run} BUCKET=${config.bucket} ${env}`, minutes });
     if (!started) continue;
