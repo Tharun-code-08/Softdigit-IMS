@@ -15,6 +15,12 @@ type SignedIn = { accessToken: string; user: { id: string } };
 type Sent = { to: string; title: string; body: string; data: Record<string, string> };
 const PASSWORD = 'Push-Pass-2026!';
 
+/** A time zone in which it is noon now, whenever the test runs: low stock does not ring at night. */
+function zoneOfNoon(): string {
+  const ahead = 12 - new Date().getUTCHours();
+  return ahead === 0 ? 'UTC' : `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+}
+
 /**
  * Mobile roadmap A12 over real HTTP and the real queue: a saved notification is pushed through
  * Expo's push service (a local stand-in here) to the person's phones that are still signed in,
@@ -75,6 +81,7 @@ describe('Phone app: pushes (e2e)', () => {
     prisma = app.get(PrismaService);
     const company = await prisma.company.create({ data: { companyCode: `PU${tag.toUpperCase()}`, companyName: `Push ${tag}`, subscriptionPlan: SubscriptionPlan.PLUS, subscriptionStatus: SubscriptionStatus.ACTIVE, billingCycle: BillingCycle.YEARLY, subscriptionEndsAt: new Date(Date.now() + 30 * 864e5) } });
     created.push(company.id);
+    await prisma.tenantRegionalSettings.create({ data: { companyId: company.id, timeZone: zoneOfNoon() } });
     shopId = (await prisma.shop.create({ data: { companyId: company.id, shopNumber: `PU-${tag}`, shopName: `Shop ${tag}`, address: 'n/a', contactPerson: 'n/a', mobile: '0000000000', email: `pu-shop-${tag}@e2e.local` } })).id;
   });
 

@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { RoleName } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import type { Response } from 'supertest';
+import { encodePoRemarks } from '../src/common/pdf/po-remarks';
 import { TenantContext } from '../src/common/tenant/tenant-context';
 import { ToolRegistry } from '../src/modules/agent-platform/ai/tools/tool-registry';
 import { LinkService } from '../src/modules/agent-platform/link/link.service';
@@ -72,13 +73,13 @@ describe('Orders and goods on the way (e2e)', () => {
       if (confirmed) ok(await api.post(`/api/v1/purchase-orders/${id}/confirm`));
       return id;
     };
-    const askToReceive = (purchaseOrderId: string, quantity: number, key: string = randomUUID()) =>
+    const askToReceive = (purchaseOrderId: string, quantity: number, key: string = randomUUID(), purchaseRate = 11) =>
       api.post('/api/v1/goods-receipts').set('x-idempotency-key', key).send({
         grDate: todayDateString(), shopId: ctx.shopId, purchaseOrderId, supplierName,
-        items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity, purchaseRate: 11 })],
+        items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity, purchaseRate })],
       });
-    const receive = async (purchaseOrderId: string, quantity: number) => {
-      const receipt = ok<Receipt>(await askToReceive(purchaseOrderId, quantity));
+    const receive = async (purchaseOrderId: string, quantity: number, purchaseRate?: number) => {
+      const receipt = ok<Receipt>(await askToReceive(purchaseOrderId, quantity, undefined, purchaseRate));
       ok(await api.post(`/api/v1/goods-receipts/${receipt.id}/post`));
       return receipt;
     };
@@ -99,11 +100,14 @@ describe('Orders and goods on the way (e2e)', () => {
       expect(kpiContext.pendingPurchaseOrders).toBe(toReceive.total);
       return lifecycleStatus;
     };
+    /** "Open PO Value" of the reports. */
+    const openValue = async () =>
+      ok<{ kpis: { key: string; value: number }[] }>(await api.get('/api/v1/reports/executive-summary').query({ shop_id: ctx.shopId })).kpis.find(({ key }) => key === 'open_po_value')!.value;
     const lowStock = async (query: Record<string, string> = {}, as: Api = api) =>
       ok<{ rows: LowRow[] }>(await as.get('/api/v1/reports/low-stock').query({ page: 1, limit: 25, ...query })).rows;
     const figures = (row: LowRow) => ({ reorder: Number(row.reorder_qty), onOrder: Number(row.on_order), onDraft: Number(row.on_draft_order), requested: Number(row.requested) });
     const checkStock = async (as: Api = api) => ok<Run>(await as.post(`/api/v1/material-requests/reorder-check?shop_id=${ctx.shopId}`));
-    return { ctx, api, productCode, supplierName, order, askToReceive, receive, detail, stateOf, lowStock, figures, checkStock };
+    return { ctx, api, productCode, supplierName, order, askToReceive, receive, detail, stateOf, openValue, lowStock, figures, checkStock };
   }
 
   it('counts one product on two lines once, and says what is still to come on each line', async () => {
@@ -148,11 +152,14 @@ describe('Orders and goods on the way (e2e)', () => {
 
   it('receives from the chat what is left on each line, at its own price', async () => {
     if (!E2E_DB_ENABLED) return;
-    const { ctx, order, receive, detail, stateOf } = await company();
+    const { ctx, order, receive, detail, stateOf, openValue } = await company();
     const chat = await chatOf(ctx);
     const { code } = await asSystem(() => prisma.storageLocation.findUniqueOrThrow({ where: { id: ctx.storageLocationId }, select: { code: true } }));
     const po = await order([], { items: [[10, 11], [5, 9]].map(([orderQty, rate]) => ({ productId: ctx.productId, orderQty, rate })) });
+    expect(await openValue()).toBe(155);
     await receive(po, 12);
+    // 3 of the second line, at the price of that line.
+    expect(await openValue()).toBe(27);
 
     expect((await chat.ask('receive_purchase_order', { po_id: po, storage_location: code })).clarify).toBeUndefined();
     expect(await chat.approve()).toMatchObject({ status: 'COMPLETED' });
@@ -162,6 +169,62 @@ describe('Orders and goods on the way (e2e)', () => {
     ok(await authed(app, ctx.token).post(`/api/v1/goods-receipts/${made.id}/post`));
     expect(await stateOf(po)).toBe('FULLY_RECEIVED');
     expect((await detail(po)).receiptProgress.map((row) => row.remainingQty)).toEqual([0, 0]);
+  });
+
+  it('puts goods into stock at the same value from the chat and from the website when the prices of the order include GST', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, supplierName, order, receive, stateOf } = await company();
+    const chat = await chatOf(ctx);
+    const { code } = await asSystem(() => prisma.storageLocation.findUniqueOrThrow({ where: { id: ctx.storageLocationId }, select: { code: true } }));
+    // As the order form keeps it: 118 a piece, with 18% GST in it.
+    const remarks = encodePoRemarks('', { pricesIncludeTax: true, lineItemTaxes: [{ lineIndex: 0, productId: ctx.productId, taxPercent: 18 }] });
+    const po = await order([10], { rate: 118, remarks });
+    const stock = async () => {
+      const { currentStock, avgCost } = await asSystem(() => prisma.stockSummary.findUniqueOrThrow({ where: { shopId_productId: { shopId: ctx.shopId, productId: ctx.productId } } }));
+      return [Number(currentStock), Number(avgCost)];
+    };
+    const receiveInChat = async (tool: string, input: Record<string, unknown>) => {
+      expect((await chat.ask(tool, { ...input, storage_location: code })).clarify).toBeUndefined();
+      expect(await chat.approve()).toMatchObject({ status: 'COMPLETED' });
+      const { id } = await asSystem(() => prisma.goodsReceiptHeader.findFirstOrThrow({ where: { purchaseOrderId: po, status: 'DRAFT' }, select: { id: true } }));
+      ok(await authed(app, ctx.token).post(`/api/v1/goods-receipts/${id}/post`));
+    };
+
+    // The website's form takes the GST off before it sends the price.
+    await receive(po, 4, 100);
+    expect(await stock()).toEqual([4, 100]);
+    await receiveInChat('create_goods_receipt', { supplier_name: supplierName, purchase_order_id: po, items: [{ product_id: ctx.productId, quantity: 2, purchase_rate: 118 }] });
+    expect(await stock()).toEqual([6, 100]);
+    await receiveInChat('receive_purchase_order', { po_id: po });
+    expect(await stock()).toEqual([10, 100]);
+    expect(await stateOf(po)).toBe('FULLY_RECEIVED');
+    const lines = await asSystem(() => prisma.goodsReceiptItem.findMany({ where: { header: { purchaseOrderId: po } }, orderBy: { createdAt: 'asc' } }));
+    expect(lines.map(({ quantity, lineValue }) => [Number(quantity), Number(lineValue)])).toEqual([[4, 400], [2, 200], [4, 400]]);
+  });
+
+  it('puts a box into stock at the same value from the chat and from the website, with GST in its price and without', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api, supplierName, order } = await company();
+    const chat = await chatOf(ctx);
+    const { code } = await asSystem(() => prisma.storageLocation.findUniqueOrThrow({ where: { id: ctx.storageLocationId }, select: { code: true } }));
+    const { units } = ok<{ units: { id: string; code: string }[] }>(await api.post('/api/v1/uoms/standard'));
+    ok(await api.put(`/api/v1/products/${ctx.productId}/units`).send({ units: [{ uomId: units.find((unit) => unit.code === 'BOX')!.id, factor: 12, isPurchaseDefault: true }] }));
+    const withGst = { remarks: encodePoRemarks('', { pricesIncludeTax: true, lineItemTaxes: [{ lineIndex: 0, productId: ctx.productId, taxPercent: 18 }] }) };
+    // 600 is 508.47 without GST. A piece of a box at 100 stands on the order at 8.33, and 12 of those are 99.96.
+    for (const { rate, cost, more } of [{ rate: 600, cost: 508.47, more: withGst }, { rate: 100, cost: 100, more: {} }]) {
+      const po = await order([], { items: [{ productId: ctx.productId, orderQty: 2, rate, uom: 'BOX' }], ...more });
+      const fromWebsite = ok<Receipt>(
+        await api.post('/api/v1/goods-receipts').send({
+          grDate: todayDateString(), shopId: ctx.shopId, purchaseOrderId: po, supplierName,
+          items: [grLineItem({ productId: ctx.productId, storageLocationId: ctx.storageLocationId, quantity: 1, purchaseRate: cost, uom: 'BOX' })],
+        }),
+      );
+      ok(await api.post(`/api/v1/goods-receipts/${fromWebsite.id}/post`));
+      expect((await chat.ask('receive_purchase_order', { po_id: po, storage_location: code })).clarify).toBeUndefined();
+      expect(await chat.approve()).toMatchObject({ status: 'COMPLETED' });
+      const lines = await asSystem(() => prisma.goodsReceiptItem.findMany({ where: { header: { purchaseOrderId: po } }, select: { quantity: true, lineValue: true } }));
+      expect(lines.map(({ quantity, lineValue }) => [Number(quantity), Number(lineValue)])).toEqual([[12, cost], [12, cost]]);
+    }
   });
 
   it('orders what is low from the chat without what is on order already', async () => {
@@ -181,9 +244,30 @@ describe('Orders and goods on the way (e2e)', () => {
     expect([summary, clarify]).toEqual([undefined, expect.stringMatching(/on order already[\s\S]*10 × [\s\S]*4 of it on an order that is not confirmed yet/)]);
   });
 
+  it('orders again what an order of more than 90 days ago never brought, and a forgotten draft, while that order goes on waiting', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api, productCode, supplierName, order, stateOf, lowStock, figures, checkStock } = await company();
+    const chat = await chatOf(ctx);
+    const daysAgo = (days: number) => new Date(Date.parse(`${todayDateString()}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+    const old = await order([20], { poDate: daysAgo(92) });
+    await order([30], { poDate: daysAgo(92), confirmed: false });
+    expect(figures((await lowStock())[0])).toMatchObject({ onOrder: 0, onDraft: 0 });
+    // Its page, the list of orders and the dashboard are about the order.
+    expect(await stateOf(old)).toBe('CONFIRMED');
+
+    // 4 of the 10 that are missing come on a younger one: the reports, the chat and the nightly check say the same.
+    await order([4], { poDate: daysAgo(88) });
+    expect(figures((await lowStock())[0])).toMatchObject({ onOrder: 4, onDraft: 0 });
+    const { items } = ok<{ items: Record<string, unknown>[] }>(await api.get('/api/v1/reports/reorder-intelligence').query({ shop_id: ctx.shopId }));
+    expect(items[0]).toMatchObject({ productId: ctx.productId, suggestedOrderQty: 10, onOrder: 4, onDraftOrder: 0 });
+    const { summary } = await chat.ask('create_purchase_order', { supplier: supplierName, shop_id: ctx.shopId, from_low_stock: true });
+    expect(summary).toMatch(new RegExp(`- 6 [^\n]*\\(${productCode}\\)[\\s\\S]*not ordered again: 4 × [^;]*\\(${productCode}\\)\\.`));
+    expect(await checkStock()).toMatchObject({ requests: [{ lines: 1 }], checked: 1, skippedOpen: 0 });
+  });
+
   it('takes the replacement of goods that went back to the supplier on the same order, once for each key', async () => {
     if (!E2E_DB_ENABLED) return;
-    const { api, productCode, order, askToReceive, receive, detail, stateOf } = await company();
+    const { api, productCode, order, askToReceive, receive, detail, stateOf, openValue } = await company();
     const po = await order([10]);
     const receipt = await receive(po, 10);
     expect((await askToReceive(po, 1)).status).toBe(400);
@@ -191,9 +275,10 @@ describe('Orders and goods on the way (e2e)', () => {
     const ret = ok<{ id: string }>(await api.post('/api/v1/returns/supplier').send({ goodsReceiptId: receipt.id, items: [{ goodsReceiptItemId: receipt.items[0].id, returnQty: 4, reasonCode: 'DAMAGED' }] }));
     ok(await api.post(`/api/v1/returns/supplier/${ret.id}/submit`));
     // Until the supplier accepts it, the goods are in the shop.
-    expect(await stateOf(po)).toBe('FULLY_RECEIVED');
+    expect([await stateOf(po), await openValue()]).toEqual(['FULLY_RECEIVED', 0]);
     ok(await api.post(`/api/v1/returns/supplier/${ret.id}/acknowledge`));
-    expect(await stateOf(po)).toBe('PARTIALLY_RECEIVED');
+    // 4 of them at 11 are open again, in the reports too.
+    expect([await stateOf(po), await openValue()]).toEqual(['PARTIALLY_RECEIVED', 44]);
     expect((await detail(po)).receiptProgress).toMatchObject([{ orderedQty: 10, receivedQty: 6, remainingQty: 4 }]);
 
     const tooMany = await askToReceive(po, 5);
@@ -204,7 +289,7 @@ describe('Orders and goods on the way (e2e)', () => {
     expect(second.id).toBe(first.id);
     ok(await api.post(`/api/v1/goods-receipts/${first.id}/post`));
     expect(await asSystem(() => prisma.goodsReceiptHeader.count({ where: { purchaseOrderId: po } }))).toBe(2);
-    expect(await stateOf(po)).toBe('FULLY_RECEIVED');
+    expect([await stateOf(po), await openValue()]).toEqual(['FULLY_RECEIVED', 0]);
   });
 
   it('says for each low product what is ordered, what is asked for and who sold it last', async () => {

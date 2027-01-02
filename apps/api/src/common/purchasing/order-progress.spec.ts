@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { countOrdersToReceive, leftOnLines, orderProgress, ordersInState, receiptState, stillToComeByLine, TO_RECEIVE, type OrderPapers } from './order-progress';
+import { countOrdersToReceive, leftOnLines, orderProgress, ordersInState, receiptState, stillToComeByLine, TO_RECEIVE, valueToCome, type OrderPapers } from './order-progress';
 
 const papers = (status: string, ...lines: Array<[productId: string, quantity: number]>) => ({ status, items: lines.map(([productId, quantity]) => ({ productId, quantity: new Prisma.Decimal(quantity) })) });
 const line = (productId: string, orderQty: number) => ({ productId, orderQty: new Prisma.Decimal(orderQty) });
@@ -73,6 +73,15 @@ describe('orders by state, in SQL', () => {
     const company = ask([]);
     await ordersInState(company.db, ['FULLY_RECEIVED']);
     expect(company.asked().sql).not.toContain('shop_id = ANY');
+  });
+
+  it('gives what is to come as an amount, each line for itself, and nothing without an order', async () => {
+    const { db, asked } = ask([{ value: '27.00' }]);
+    await expect(valueToCome(db, Prisma.sql`poh.status = 'CONFIRMED'`)).resolves.toBe(27);
+    expect(asked().sql).toMatch(/OVER \(PARTITION BY poi\.po_header_id, poi\.product_id ORDER BY poi\.created_at, poi\.id\)/);
+    // What went back on a return counts as to come again.
+    expect(asked().values).toEqual(expect.arrayContaining(['POSTED', 'ACKNOWLEDGED', 'DONE']));
+    await expect(valueToCome(ask([{ value: null }]).db, Prisma.sql`FALSE`)).resolves.toBe(0);
   });
 
   it('counts for no shop when there is none', async () => {

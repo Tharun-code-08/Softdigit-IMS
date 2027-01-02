@@ -91,7 +91,7 @@ export interface ReorderItem {
   salesLast30Days: number;
   daysRemaining: number;
   suggestedOrderQty: number;
-  /** Ordered and still to come, on draft and confirmed purchase orders. Missing from older servers, as the next two. */
+  /** Ordered and still to come, on draft and confirmed purchase orders of the last 90 days. Missing from older servers, as the next two. */
   onOrder?: number;
   /** How much of it stands on orders that are only a draft. */
   onDraftOrder?: number;

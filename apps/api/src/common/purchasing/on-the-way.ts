@@ -1,12 +1,24 @@
 import { MaterialRequestStatus, Prisma } from '@prisma/client';
+import { businessDate, DEFAULT_TIME_ZONE } from '../utils/business-date';
 import { orderProgressSql } from './order-progress';
+
+/**
+ * How long an order counts as on the way, by its date, a draft too. What has not come by then does not come any more:
+ * the supplier never sent the rest, the draft was forgotten, or the goods were entered without the order. An order that
+ * is received in part cannot be closed, so without an end it would keep its products from being ordered again for ever.
+ *
+ * It is about ordering again. The order itself goes on waiting for its goods: on its page, in the list of orders and on
+ * the dashboard. The website's reorder report names the 90 days too.
+ */
+export const ON_THE_WAY_DAYS = 90;
+const DAY_MS = 86_400_000;
 
 /** Material requests still on their way: what stands on one of these isn't asked for again. */
 const OPEN_REQUEST: MaterialRequestStatus[] = [MaterialRequestStatus.DRAFT, MaterialRequestStatus.PENDING_APPROVAL, MaterialRequestStatus.APPROVED];
 
 /** What a shop will get of a product, or has asked for. */
 export type OnTheWay = {
-  /** Ordered and still to come, on draft and confirmed purchase orders. */
+  /** Ordered and still to come, on draft and confirmed purchase orders of the last ON_THE_WAY_DAYS days. */
   onOrder: Prisma.Decimal;
   /** How much of it stands on orders that are only a draft. */
   onDraftOrder: Prisma.Decimal;
@@ -34,12 +46,14 @@ export async function goodsOnTheWay(
   db: Pick<Prisma.TransactionClient, '$queryRaw' | 'materialRequestItem'>,
   shopIds: readonly string[],
   productIds: readonly string[],
+  now = new Date(),
 ): Promise<(productId: string, shopId: string) => OnTheWay> {
   const found = new Map<string, OnTheWay>();
   const of = (productId: string, shopId: string): OnTheWay => found.get(keyOf(productId, shopId)) ?? { onOrder: ZERO, onDraftOrder: ZERO, requested: ZERO, isRequested: false };
   if (!shopIds.length || !productIds.length) return of;
 
-  const orders = Prisma.sql`poh.status IN ('DRAFT', 'CONFIRMED') AND poh.shop_id = ANY(${[...shopIds]}::uuid[]) AND poi.product_id = ANY(${[...productIds]}::uuid[])`;
+  const since = new Date(businessDate(now, DEFAULT_TIME_ZONE).getTime() - ON_THE_WAY_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const orders = Prisma.sql`poh.status IN ('DRAFT', 'CONFIRMED') AND poh.po_date >= ${since}::date AND poh.shop_id = ANY(${[...shopIds]}::uuid[]) AND poi.product_id = ANY(${[...productIds]}::uuid[])`;
   const ordered = await db.$queryRaw<Array<{ shop_id: string; product_id: string; on_order: Prisma.Decimal; on_draft: Prisma.Decimal | null }>>(Prisma.sql`
     SELECT shop_id::text AS shop_id, product_id::text AS product_id,
            SUM(still_to_come) AS on_order, SUM(still_to_come) FILTER (WHERE status = 'DRAFT') AS on_draft

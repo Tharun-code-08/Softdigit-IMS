@@ -18,6 +18,7 @@ import { businessDate } from '../../common/utils/business-date';
 import { companyToday } from '../../common/utils/tenant-today';
 import { holdsPermission } from '../../common/auth/permission-catalog';
 import { goodsOnTheWay, lastOrdered, type LastOrdered } from '../../common/purchasing/on-the-way';
+import { valueToCome } from '../../common/purchasing/order-progress';
 
 /** Upper bound on rows a single register request loads into memory. */
 const REGISTER_ROW_LIMIT = 5000;
@@ -1185,30 +1186,9 @@ export class ReportsService {
     };
   }
 
-  private async openPoValue(shopIds: string[], from: Date, to: Date) {
-    const shopArray = Prisma.sql`ARRAY[${Prisma.join(
-      shopIds.map((id) => Prisma.sql`${id}::uuid`),
-    )}]::uuid[]`;
-    const rows = await this.prisma.$queryRaw<Array<{ open_value: string | null }>>(
-      Prisma.sql`
-        SELECT COALESCE(SUM(GREATEST(
-          COALESCE(po.total_value, 0)
-          - COALESCE(gr.total_received, 0), 0
-        )), 0)::text AS open_value
-        FROM purchase_order_header po
-        LEFT JOIN (
-          SELECT purchase_order_id, COALESCE(SUM(total_value), 0) as total_received
-          FROM goods_receipt_header
-          WHERE status = 'POSTED'
-          GROUP BY purchase_order_id
-        ) gr ON gr.purchase_order_id = po.id
-        WHERE po.shop_id = ANY(${shopArray})
-          AND po.status = 'CONFIRMED'
-          AND po.po_date BETWEEN ${from} AND ${to}
-      `,
-    );
-    const row = rows[0] ?? { open_value: '0' };
-    return Number(row.open_value ?? 0);
+  /** What the confirmed orders of the period still wait for, goods that went back to the supplier among it, at the prices of the orders. */
+  private openPoValue(shopIds: string[], from: Date, to: Date) {
+    return valueToCome(this.prisma, Prisma.sql`poh.status = 'CONFIRMED' AND poh.shop_id = ANY(${shopIds}::uuid[]) AND poh.po_date BETWEEN ${from} AND ${to}`);
   }
 
   async executiveSummary(

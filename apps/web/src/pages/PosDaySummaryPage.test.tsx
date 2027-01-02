@@ -66,5 +66,23 @@ describe('DayReport (B4c)', () => {
     expect(screen.getByText('No till shifts this day.')).toBeInTheDocument();
     expect(screen.getByTestId('day-closing')).toHaveTextContent('Store closing: Counted, awaiting approval');
     expect(screen.getByTestId('day-closing')).toHaveTextContent('Counted ₹740.00 · expected ₹736.00 · over ₹4.00');
+    // A server from before says only what was expected.
+    expect(screen.queryByText('Opening cash')).toBeNull();
+  });
+
+  it('says what the expected cash is made of, with what was paid from the drawer, once the day is counted', () => {
+    const closing = { id: 'c1', status: 'PENDING_APPROVAL', openingCash: '500', cashSales: '236', cashRefunds: '36', cashExpenses: '200', expectedCash: '500', actualCash: '500', variance: '0', varianceReason: null };
+    const { unmount } = renderReport({ ...day, closing });
+    const parts = screen.getByTestId('day-closing');
+    const figure = (label: string) => within(parts).getByText(label).nextSibling?.textContent;
+    const signed = (label: string) => Number(figure(label)!.replace('−', '-').replace(/[^\d.-]/g, ''));
+    expect(figure('Cash expenses and suppliers paid in cash')).toBe('− ₹200.00');
+    const sum = ['Opening cash', 'Cash received', 'Handed back in cash', 'Cash expenses and suppliers paid in cash'].reduce((total, label) => total + signed(label), 0);
+    expect(sum).toBe(signed('Expected cash'));
+    unmount();
+
+    // Until then the closing holds no figures.
+    renderReport({ ...day, closing: { ...closing, status: 'DRAFT', cashSales: '0', cashRefunds: '0', cashExpenses: '0', expectedCash: '0', actualCash: null } });
+    expect(screen.queryByText('Opening cash')).toBeNull();
   });
 });

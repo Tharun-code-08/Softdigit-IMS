@@ -36,6 +36,32 @@ describe('what Ask AI tells of a paper', () => {
   });
 });
 
+describe('a paper whose draft takes the place of another one', () => {
+  const replaced = { type: 'reading.po', taskNumber: 421 };
+
+  it('takes back what nobody has read about that draft, in any chat of this person in this company, and names it', async () => {
+    const h = build();
+    await h.notices.paperRead(whom, { read: true, draft: { type: 'reading.gr', taskNumber: 422 }, replaced });
+    expect(h.prisma.notification.deleteMany.mock.calls[0]).toEqual([
+      // With the space: #42 is not #421.
+      { where: { userId: 'u1', companyId: 'c1', type: { in: ['ASSISTANT_PAPER_READ', 'ASSISTANT_DRAFT_WAITING'] }, isRead: false, message: { startsWith: 'Purchase order draft #421 ' } } },
+    ]);
+    expect(said(h)).toEqual([['ASSISTANT_PAPER_READ', 'Your paper is read', 'Goods receipt draft #422 waits for your yes. This replaces draft #421, which can no longer be approved.']]);
+  });
+
+  it('finds the words of both notices a draft can have', async () => {
+    const h = build();
+    await h.notices.paperRead(whom, { read: true, draft: replaced });
+    await h.notices.draftWaiting(whom, { ...replaced, createdAt: new Date() });
+    await h.notices.paperRead(whom, { read: true, draft: null, replaced });
+    const { startsWith } = h.prisma.notification.deleteMany.mock.calls.map(([{ where }]) => where.message).find(Boolean);
+    const messages = said(h).map(([, , message]) => message as string);
+    expect(messages.map((message) => message.startsWith(startsWith))).toEqual([true, true, false]);
+    // The draft of the new paper was decided on by then.
+    expect(messages[2]).toBe('Open the chat to see it. This replaces draft #421, which can no longer be approved.');
+  });
+});
+
 describe('the reminder of a draft', () => {
   const draft = { type: 'reading.gr', taskNumber: 422, createdAt: new Date('2027-01-01T10:00:00Z') };
 

@@ -5,7 +5,7 @@ import { JobFailureService } from '@/common/queues/job-failure.service';
 import { MetricsService } from '@/common/observability/metrics.service';
 import { runJobAsCompany } from '@/common/tenant/job-tenant';
 import { TenantContext } from '@/common/tenant/tenant-context';
-import { DRAFT_REMINDER_JOB, LOOK_AGAIN_MS, PAPER_CLEAN_JOB, PAPER_JOB, PaperReadingService, type DraftReminderJob, type PaperCleanJob, type PaperJob, type PaperQueueJob } from '../assistant/paper-reading.service';
+import { DRAFT_REMINDER_JOB, LOOK_AGAIN_MS, mayWait, PAPER_CLEAN_JOB, PAPER_JOB, PaperReadingService, type DraftReminderJob, type PaperCleanJob, type PaperJob, type PaperQueueJob } from '../assistant/paper-reading.service';
 import { TurnStopService } from '../assistant/turn-stop.service';
 import { READING_QUEUE, WhatsAppPhotoService, turnIdFor, type PhotoJob } from './whatsapp-photos.service';
 
@@ -18,9 +18,10 @@ const ABOUT_PAPERS: readonly string[] = [PAPER_JOB, PAPER_CLEAN_JOB, DRAFT_REMIN
  * company the conversation belongs to, so row-level security bounds everything the turn reads and writes, as for a request.
  * A job that fails is tried again; after the last try the person is told plainly and can send the photos again.
  *
- * Four at a time, for both together. A reading takes 15 to 60 seconds, nearly all of it waiting for the model.
+ * Two at a time, for both together. A reading is mostly waiting for the model, but it holds its pages in memory all that
+ * time, and this process also serves the tills: when it grows too large it is started again, and every till stops.
  */
-@Processor(READING_QUEUE, { concurrency: 4 })
+@Processor(READING_QUEUE, { concurrency: 2 })
 export class WhatsAppPhotoProcessor extends WorkerHost {
   private readonly logger = new Logger(WhatsAppPhotoProcessor.name);
 
@@ -36,20 +37,31 @@ export class WhatsAppPhotoProcessor extends WorkerHost {
 
   process(job: ReadingJob, token?: string): Promise<void> {
     if (ABOUT_PAPERS.includes(job.name)) return this.aboutPaper(job as Job<PaperQueueJob>, token);
-    const { messageId } = job.data;
-    return this.onceAtATime(job, token, () => runJobAsCompany(READING_QUEUE, () => this.photos.companyOf(messageId), () => this.photos.collect(messageId), this.logger));
+    return this.photo(job as Job<PhotoJob>, token);
   }
 
-  /** The queue gives a job out again when it lost sight of a run that still goes on here: the same photos are not read and paid for by two. */
-  private async onceAtATime(job: ReadingJob, token: string | undefined, run: () => Promise<void>): Promise<void> {
-    const turnId = turnIdFor(job.data.messageId);
-    if (this.stops.isRunning(turnId)) await this.putOff(job, new Date(Date.now() + LOOK_AGAIN_MS), token);
+  /**
+   * The queue gives a job out again when it lost sight of a run that still goes on here: the same photos are not read and paid
+   * for by two. And photos wait while another question of their person is answered, as a paper does.
+   */
+  private async photo(job: Job<PhotoJob>, token?: string): Promise<void> {
+    const { messageId, waitingSince } = job.data;
+    const turnId = turnIdFor(messageId);
+    const waits = mayWait(job.data, new Date());
+    const lookAgain = () => this.putOff(job, new Date(Date.now() + LOOK_AGAIN_MS), token);
+    // The first run takes the photos that belong together. Later it is known before a run begins to count that it has to wait.
+    if (waits && waitingSince !== undefined && (await TenantContext.runWithSystemAccess(() => this.photos.waitsStill(messageId)))) await lookAgain();
+    if (this.stops.isRunning(turnId)) await lookAgain();
     const running = this.stops.begin(turnId, { mayStop: false });
+    let runsAgain: boolean;
     try {
-      await run();
+      runsAgain = await runJobAsCompany(READING_QUEUE, () => this.photos.companyOf(messageId), () => this.photos.collect(messageId, { mayWait: waits }), this.logger);
     } finally {
       running.done();
     }
+    if (!runsAgain) return;
+    await job.updateData({ ...job.data, waitingSince: waitingSince ?? Date.now() });
+    await lookAgain();
   }
 
   /** A paper that has to wait is mostly known before its run begins to count, for its tries and for the company's figures. */

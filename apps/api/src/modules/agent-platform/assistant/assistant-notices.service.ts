@@ -3,6 +3,7 @@ import { AlertType, NotificationModule, NotificationPriority } from '@prisma/cli
 import { PrismaService } from '@/prisma/prisma.service';
 import { NotificationService } from '../../notifications/services/notification.service';
 import { recordKindOf } from '../tasks/task-records';
+import { replacedNote } from './in-app-drafts.service';
 
 const KINDS: AlertType[] = [AlertType.ASSISTANT_PAPER_READ, AlertType.ASSISTANT_DRAFT_WAITING];
 /** What a notice names as its record. */
@@ -30,10 +31,18 @@ export class AssistantNoticesService {
     private readonly notifications: NotificationService,
   ) {}
 
-  paperRead(whom: ToldOf, outcome: { read: boolean; draft: NamedDraft | null }): Promise<void> {
+  /** `replaced`: the draft that stopped waiting because of this paper, in whichever chat. What nobody has read about it is not true any more. */
+  async paperRead(whom: ToldOf, { read, draft, replaced }: { read: boolean; draft: NamedDraft | null; replaced?: NamedDraft }): Promise<void> {
     const type = AlertType.ASSISTANT_PAPER_READ;
-    if (!outcome.read) return this.tell(whom, { type, title: 'Your paper could not be read', message: 'Open the chat to try again.' });
-    return this.tell(whom, { type, title: 'Your paper is read', message: outcome.draft ? `${draftName(outcome.draft)} waits for your yes.` : 'Open the chat to see it.' });
+    if (replaced) await this.takeBack(whom, replaced);
+    if (!read) return this.tell(whom, { type, title: 'Your paper could not be read', message: 'Open the chat to try again.' });
+    const message = [draft ? `${draftName(draft)} waits for your yes.` : 'Open the chat to see it.', ...(replaced ? [replacedNote(replaced)] : [])].join(' ');
+    await this.tell(whom, { type, title: 'Your paper is read', message });
+  }
+
+  /** A notice begins with the draft it is about. The other notices of that chat stay. */
+  private async takeBack({ userId, companyId }: ToldOf, draft: NamedDraft): Promise<void> {
+    await this.prisma.notification.deleteMany({ where: { userId, companyId, type: { in: KINDS }, isRead: false, message: { startsWith: `${draftName(draft)} ` } } });
   }
 
   /** Once for a draft: when this runs a second time, the first notice is found. */

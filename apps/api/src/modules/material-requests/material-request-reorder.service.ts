@@ -19,9 +19,9 @@ export function dueForReorder(stock: number, minStockLevel: number, reorderQty: 
 /**
  * B3.3b: raises material requests when stock falls to a reorder level. A product is reordered at a shop when its
  * plant there has a reorder quantity (the opt-in: a minimum level alone still only alerts) and the shop's stock, with
- * what is still to come on its purchase orders, is at or below the minimum level. Each shop gets one draft request
- * (source REORDER, to buy) for its products not already on an open request there; people review it and send it for
- * approval as usual.
+ * what is on the way on its purchase orders (common/purchasing/on-the-way.ts), is at or below the minimum level. Each
+ * shop gets one draft request (source REORDER, to buy) for its products not already on an open request there; people
+ * review it and send it for approval as usual.
  */
 @Injectable()
 export class MaterialRequestReorderService {

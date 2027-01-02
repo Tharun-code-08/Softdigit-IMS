@@ -34,7 +34,42 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  useAuthStore.setState({ user: null, accessToken: null });
+  useAuthStore.setState({ user: null, accessToken: null, meConfig: null });
+});
+
+describe('the links of notices about low stock', () => {
+  const PRODUCT = '9c0d7e1a-3b52-4f6e-8a11-0d2c4b6e8f90';
+
+  it('open one product in the list of products, which is not taken for the page of a new one', () => {
+    openAt(`/products/${PRODUCT}`);
+    expect(visited.at(-1)).toBe(`/products?record=${PRODUCT}`);
+    openAt('/products/new');
+    expect(visited.at(-1)).toBe('/products/new');
+  });
+
+  const report = '/reports?tab=low-stock&shopId=s1';
+  const supervisor = { role: 'SUPERVISOR', permissions: ['stock:read', 'product:read'] };
+  it.each([
+    ['the report', 'for who sees reports', null, { role: 'PURCHASE_MANAGER', permissions: ['report:view'] }, report, report],
+    ['the report', 'for a supervisor, who sees stock and no other report', 'permission', supervisor, report, report],
+    ['the products', 'where the company switched reports off', 'config', { role: 'OWNER', permissions: ['*'] }, report, '/products?filter=low-stock'],
+    ['the products', 'where the plan has no reports', 'plan', supervisor, report, '/products?filter=low-stock'],
+    ['the products', 'for who sees neither reports nor stock', 'permission', { role: 'SALES', permissions: ['product:read'] }, report, '/products?filter=low-stock'],
+    ['another report', 'as before, where reports are off', 'config', supervisor, '/reports?tab=dead-stock', '/reports?tab=dead-stock'],
+  ])('open %s %s', (_what, _when, blockedBy, person, address, page) => {
+    useAuthStore.setState({
+      user: { id: 'u1', companyId: 'co-1', shopId: 's1', email: 'a@x.test', name: 'Asha Rao', ...person },
+      meConfig: { userId: 'u1', etag: null, data: { version: 1, modules: { reports: { usable: !blockedBy, blockedBy, label: 'Reports', config: { mandatoryFields: [], hiddenFields: [] } } }, sidebar: [], preferences: {} } },
+    } as never);
+    openAt(address);
+    expect(visited.at(-1)).toBe(page);
+  });
+
+  it('let somebody who is not signed in sign in first', () => {
+    useAuthStore.setState({ user: null, accessToken: null });
+    openAt(report);
+    expect(visited.at(-1)).toBe(report);
+  });
 });
 
 describe('the address of the app itself', () => {

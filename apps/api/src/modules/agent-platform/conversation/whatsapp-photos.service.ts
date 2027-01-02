@@ -20,7 +20,7 @@ import { WhatsAppOutboxService } from './whatsapp-outbox.service';
 import { isDuplicateMessageError } from './message-errors';
 
 export const READING_QUEUE = 'ai-reading';
-export type PhotoJob = { messageId: string };
+export type PhotoJob = { messageId: string; /** When it was first put off because the person had another question open. */ waitingSince?: number };
 
 /** What a photo or PDF sent on WhatsApp is called in `messages.type` while it waits to be read. Text typed with them is `note`. */
 const PHOTO_TYPES = ['image', 'document'];
@@ -162,33 +162,39 @@ export class WhatsAppPhotoService {
     return row?.conversation.companyId ?? null;
   }
 
+  /** Whether another question of the person who sent this photo is open. Call it with system access. */
+  async waitsStill(messageId: string): Promise<boolean> {
+    const row = await this.prisma.message.findUnique({ where: { id: messageId }, select: { conversation: { select: { userChannelLink: { select: { userId: true } } } } } });
+    return row !== null && (await this.orchestrator.busy(row.conversation.userChannelLink.userId, turnIdFor(messageId)));
+  }
+
   /**
    * The job: read the photos of one note and answer. Throws to be retried (a download that failed, a database error,
-   * a provider crash); answers the person and returns for anything a retry cannot fix.
+   * a provider crash); answers the person and returns for anything a retry cannot fix. True when the job has to run again in
+   * a moment: with `mayWait` the photos are read after another question of the person that is still open. They are taken
+   * together before that, so that photos sent meanwhile are a note of their own, and nothing is downloaded yet.
    */
-  async collect(messageId: string): Promise<void> {
+  async collect(messageId: string, { mayWait = false }: { mayWait?: boolean } = {}): Promise<boolean> {
     const first = await this.prisma.message.findUnique({ where: { id: messageId }, include: { conversation: { include: { userChannelLink: true } } } });
-    if (!first) return;
+    if (!first) return false;
     const conversation = first.conversation;
     const link = conversation.userChannelLink;
     const turnId = turnIdFor(messageId);
     const photoWhere = { conversationId: conversation.id, direction: MessageDirection.IN, type: { in: PHOTO_TYPES } };
 
     let batch = await this.prisma.message.findMany({ where: { ...photoWhere, turnId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-    let leftOut = 0;
     if (!batch.length) {
       // A newer photo is waiting: its own job reads everything together.
       const newer = await this.prisma.message.count({ where: { ...photoWhere, status: ChatMessageStatus.RECEIVED, createdAt: { gt: first.createdAt } } });
-      if (newer > 0) return;
+      if (newer > 0) return false;
       const waiting = await this.prisma.message.findMany({ where: { ...photoWhere, status: ChatMessageStatus.RECEIVED, createdAt: { lte: first.createdAt } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
-      if (!waiting.length) return;
+      if (!waiting.length) return false;
       const max = this.reading.maxPhotos();
       const take = waiting.slice(0, max);
       const claimed = await this.prisma.message.updateMany({ where: { id: { in: take.map((m) => m.id) }, status: ChatMessageStatus.RECEIVED }, data: { status: ChatMessageStatus.QUEUED, turnId } });
-      if (claimed.count === 0) return;
+      if (claimed.count === 0) return false;
       const extra = waiting.slice(max);
-      leftOut = extra.length;
-      if (extra.length) await this.prisma.message.updateMany({ where: { id: { in: extra.map((m) => m.id) } }, data: { status: ChatMessageStatus.READ } });
+      if (extra.length) await this.prisma.message.updateMany({ where: { id: { in: extra.map((m) => m.id) } }, data: { status: ChatMessageStatus.READ, turnId } });
       await this.prisma.message.updateMany({
         where: { conversationId: conversation.id, direction: MessageDirection.IN, type: NOTE_TYPE, status: ChatMessageStatus.RECEIVED, createdAt: { gte: take[0]!.createdAt } },
         data: { status: ChatMessageStatus.QUEUED, turnId },
@@ -196,12 +202,16 @@ export class WhatsAppPhotoService {
       batch = await this.prisma.message.findMany({ where: { ...photoWhere, turnId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] });
     }
     // Already answered (a job that ran again after it finished).
-    if (batch.every((m) => m.status === ChatMessageStatus.READ)) return;
+    if (batch.every((m) => m.status === ChatMessageStatus.READ)) return false;
+    // The photos beyond what one paper may have count as read from the start, so that a later run still knows how many there were.
+    const leftOut = batch.filter((m) => m.status === ChatMessageStatus.READ).length;
+    batch = batch.filter((m) => m.status !== ChatMessageStatus.READ);
 
     if (link.status !== ChannelLinkStatus.ACTIVE) {
       await this.finish(conversation.id, turnId, ChatMessageStatus.FAILED);
-      return;
+      return false;
     }
+    if (mayWait && (await this.orchestrator.busy(link.userId, turnId))) return true;
     const notes = await this.prisma.message.findMany({ where: { conversationId: conversation.id, direction: MessageDirection.IN, type: NOTE_TYPE, turnId }, orderBy: { createdAt: 'asc' } });
     const caption = [...batch.map((m) => (m.payload as StoredPhoto | null)?.caption), ...notes.map((n) => n.body)]
       .filter((t): t is string => Boolean(t?.trim()))
@@ -214,7 +224,7 @@ export class WhatsAppPhotoService {
     const prepared = await this.download(conversation, batch);
     if (!prepared) {
       await this.finish(conversation.id, turnId, ChatMessageStatus.FAILED);
-      return;
+      return false;
     }
     const reply = await this.orchestrator.respondToPhotos(link, conversation, {
       attachments: prepared,
@@ -223,12 +233,18 @@ export class WhatsAppPhotoService {
       excludeMessageId: last.id,
       sourceMessageIds: batch.map((message) => message.id),
     });
+    if (reply.busy) {
+      // Another question got in first. After a long wait it counts as a try that failed, and in the end the person is told.
+      if (mayWait) return true;
+      throw new Error('The photos were not read: another question of the person is still open');
+    }
     const extra = leftOut ? `I read the first ${batch.length} photos. ${leftOut} more ${leftOut === 1 ? 'was' : 'were'} left out: send ${leftOut === 1 ? 'it' : 'them'} again in a new message.` : '';
     const webLink = reply.action.kind === 'draft' ? this.webLink(conversation.id) : '';
     const out = photoReplyToOutbound(reply, [extra, webLink].filter(Boolean).join('\n\n'));
     // A draft still missing something (a warehouse, where to store it) asks for it here, to tap.
     await this.outbox.queueReply(conversation, this.choices ? await this.choices.offer(conversation.id, out) : out);
     await this.finish(conversation.id, turnId, ChatMessageStatus.READ);
+    return false;
   }
 
   /** The job failed on its last try: tell the person plainly, and free their photos to be sent again. */

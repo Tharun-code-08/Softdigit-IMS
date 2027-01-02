@@ -33,8 +33,9 @@ describe('Report: executive summary (e2e)', () => {
     const today = new Date(`${todayDateString()}T00:00:00.000Z`);
     await asSystem(async () => {
       customerName = (await prisma.customer.findUniqueOrThrow({ where: { id: main.customerId } })).customerName;
-      // Slow B's receipt (4 × 25 = 100) was against the confirmed PO of 500, so 400 of it is still open.
+      // Slow B's receipt (4 × 25 = 100) was against the confirmed PO of 20 × 25 = 500, so 400 of it is still open.
       const po = await prisma.purchaseOrderHeader.findFirstOrThrow({ where: { shopId: main.shopId, poNumber: 'PO-RPT-1' } });
+      await prisma.purchaseOrderItem.create({ data: { poHeaderId: po.id, productId: main.productB.id, currentStock: 0, minStock: 0, suggestedQty: 0, orderQty: 20, rate: 25, lineValue: 500 } });
       const grB = await prisma.goodsReceiptHeader.findFirstOrThrow({ where: { shopId: main.shopId, items: { some: { productId: main.productB.id } } } });
       await prisma.goodsReceiptHeader.update({ where: { id: grB.id }, data: { purchaseOrderId: po.id } });
       const grs = await prisma.goodsReceiptHeader.aggregate({ where: { shopId: main.shopId, status: 'POSTED' }, _sum: { totalValue: true } });

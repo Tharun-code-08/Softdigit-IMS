@@ -169,7 +169,9 @@ describe('Daily alert checks (e2e)', () => {
       // Without a record they are left out of the checks.
       await prisma.alertEvent.createMany({ data: [alert('over', { isRead: true, resolvedAt: longAgo }), alert('read and open', { isRead: true }), alert('over and unread', { resolvedAt: longAgo })] });
     });
-    await app.get(AlertChecksProcessor).runAll();
+    // Without the checks: nothing is raised and nobody is emailed, and the product of the fixture is low.
+    await app.get(AlertChecksProcessor).cleanUp();
+    expect(await asSystem(() => prisma.alertEvent.count({ where: { shopId: ctx.shopId, alertType: 'LOW_STOCK' } }))).toBe(0);
     const titles = await asSystem(async () => ({
       notices: (await prisma.notification.findMany({ where: { companyId: ctx.companyId } })).map(({ title }) => title),
       alerts: (await prisma.alertEvent.findMany({ where: { shopId: ctx.shopId, alertType: 'CONTRACT_EXPIRY' } })).map(({ title }) => title).sort(),

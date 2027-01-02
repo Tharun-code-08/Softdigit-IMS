@@ -85,6 +85,10 @@ describe('Cash expenses and the store closing (e2e)', () => {
     expect(figures(await dayOf(shop))).toEqual([500, 500]);
     const counted: Day = await count(shop, day.id, 500);
     expect([...figures(counted), Number(counted.variance)]).toEqual([500, 500, 0]);
+    // The day summary of the till has every part of it, so that the page adds up.
+    const { closing } = await call(shop.token, 'get', `/pos/day-summary?shopId=${shop.shopId}&date=${shop.today}`, 200);
+    const [opening, received, handedBack] = [closing.openingCash, closing.cashSales, closing.cashRefunds].map(Number);
+    expect([opening, received, handedBack, ...figures(closing)]).toEqual([1000, 0, 0, 500, 500]);
     await finish(shop, day.id, admin);
 
     // The money left Cash once: nothing was booked as short.

@@ -1,5 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { leftOnLines } from '@/common/purchasing/order-progress';
+import { receiptRate, receivedWithoutGst } from '@/common/purchasing/receipt-rate';
 import type { RequestUser } from '@/common/types/request-user';
 import { GoodsReceiptsService } from '@/modules/goods-receipts/goods-receipts.service';
 import { ProductsService } from '@/modules/products/products.service';
@@ -14,9 +15,9 @@ import { accessibleShopIds } from '@/common/utils/shop-scope';
 import { ToolRefusal } from '../tool-refusal';
 import { ProductFinderService, isNotFound } from '../product-finder.service';
 import { PartyFinderService, nameAndSaid } from '../party-finder.service';
-import { allFound, askAll, notUsable, readLines, settleLines, toTyped } from '../order-lines';
+import { allFound, askAll, notUsable, readLines, settleLines, toTyped, type ReadLine } from '../order-lines';
 import { TypedReadingService } from '../../../reading/typed-reading.service';
-import { documentDate, saidExpiry } from '../said-values';
+import { documentDate, saidExpiry, saidRate } from '../said-values';
 
 const CREATE_GR = 'purchase.create_gr';
 const RECEIVE_PO = 'purchase.receive_po';
@@ -81,10 +82,14 @@ type PoDetail = {
   status: string;
   supplier: string;
   shopId: string;
+  /** The GST of the lines stands in them, and whether the prices include it. */
+  remarks?: string | null;
   items: Array<{
     productId: string;
     orderQty: number;
     rate: number;
+    entryRate?: number | null;
+    entryFactor?: number | null;
     product?: { id: string; productCode?: string; description?: string };
   }>;
   receiptProgress?: Array<{
@@ -99,6 +104,31 @@ function money(value: unknown): string {
   const num = Number(value ?? 0);
   return `₹${Number.isFinite(num) ? num.toLocaleString('en-IN') : String(value)}`;
 }
+
+/** What a stock unit of this product costs by the order, or null when it is not on one. */
+function orderCost(order: PoDetail | null, productId: string): number | null {
+  if (!order) return null;
+  const at = order.items.findIndex((item) => item.productId === productId);
+  return at < 0 ? null : receiptRate(order, at);
+}
+
+/**
+ * A price that was said and is the one on the order, for a stock unit or for a box, has the GST in it that the order has: it is
+ * taken off, or it would go into the stock value. Any other price is taken as it was said.
+ */
+function saidWithoutGst(line: ReadLine, order: PoDetail | null): ReadLine {
+  const { found, raw } = line;
+  if (!order || isNotFound(found) || !receivedWithoutGst(order)) return line;
+  const { rate, per } = saidRate(raw.purchase_rate);
+  const isSaid = (price?: number | null) => price != null && Number(price) === rate;
+  const at = order.items.findIndex((item) => item.productId === found.id && (isSaid(item.rate) || isSaid(item.entryRate)));
+  if (at < 0) return line;
+  const inOne = isSaid(order.items[at].rate) ? 1 : Number(order.items[at].entryFactor ?? 1);
+  const cost = Math.round(receiptRate(order, at) * inOne * 10_000) / 10_000;
+  return { ...line, raw: { ...raw, purchase_rate: per ? `${cost}/${per}` : cost } };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Quantities have four decimals at most. */
 const sumOf = (quantities: number[]): number => Math.round(quantities.reduce((sum, quantity) => sum + quantity, 0) * 10_000) / 10_000;
@@ -136,7 +166,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         'Draft a goods receipt (GRN) for the user to approve. This does NOT create the receipt — it creates a ' +
         'pending draft; the user must reply "approve" before anything is created, and even then the receipt is a ' +
         'DRAFT that must be posted in the ERP before stock changes. Each item needs product_query (the name or code as the person wrote it: the app finds the product, so never look it up first), or product_id when you already have it, plus quantity.' +
-        " purchase_rate defaults to the product's purchase price. " +
+        " purchase_rate defaults to the price on the purchase order, or without one to the product's purchase price. " +
         'purchase_order_id may link the receipt to a CONFIRMED purchase order (quantities are validated against ' +
         'it). The app shows the draft itself: tell the person in one line that it is ready, and do not repeat it.',
       inputSchema: {
@@ -316,7 +346,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         productId: item.productId,
         label: `${item.product?.description ?? 'product'}${item.product?.productCode ? ` (${item.product.productCode})` : ''}`,
         quantity: left[index],
-        purchaseRate: Number(item.rate),
+        purchaseRate: receiptRate(po, index),
         uom,
       });
     }
@@ -354,7 +384,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         shopName,
         locationLabel: location.code ?? location.name ?? location.id,
         grDate,
-        poLinked: true,
+        order: po,
         lines,
         total,
         remarks: payload.remarks,
@@ -391,9 +421,10 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     const grDate = businessToday();
     const lines: ResolvedLine[] = [];
     for (const want of input.lines) {
-      const ofProduct = po.items.filter((i) => i.productId === want.productId);
-      // Of two lines with one product the one at the price of the form's line.
-      const item = ofProduct.find((i) => Number(i.rate) === want.rate) ?? ofProduct[0];
+      // Of two lines with one product the one at the price of the form's line, which is the price on the order.
+      const atPrice = po.items.findIndex((i) => i.productId === want.productId && Number(i.rate) === want.rate);
+      const at = atPrice >= 0 ? atPrice : po.items.findIndex((i) => i.productId === want.productId);
+      const item = po.items[at];
       if (!item) return { clarify: `A product is not on purchase order ${po.poNumber} any more.` };
       const left = sumOf(leftByLine.filter((_, index) => po.items[index].productId === want.productId));
       const wanted = sumOf(input.lines.filter((l) => l.productId === want.productId).map((l) => l.quantity));
@@ -411,7 +442,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         productId: want.productId,
         label: `${item.product?.description ?? 'product'}${item.product?.productCode ? ` (${item.product.productCode})` : ''}`,
         quantity: want.quantity,
-        purchaseRate: Number(item.rate),
+        purchaseRate: receiptRate(po, at),
         uom,
         ...(want.batchNumber ? { batchNumber: want.batchNumber } : {}),
         ...(want.expiryDate ? { expiryDate: want.expiryDate } : {}),
@@ -454,7 +485,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         shopName: await this.shopName(ctx.user, po.shopId),
         locationLabel: chosen.code ?? chosen.name ?? chosen.id,
         grDate,
-        poLinked: true,
+        order: po,
         lines,
         total,
         remarks: payload.remarks,
@@ -557,18 +588,21 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     const rawItems = Array.isArray(input.items) ? (input.items as DraftLineInput[]) : [];
     if (rawItems.length === 0) throw new ToolRefusal('At least one item is required');
 
-    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems);
+    const named = typeof input.purchase_order_id === 'string' ? input.purchase_order_id.trim() : '';
+    // The number of the order is often given in place of its id.
+    const order = named ? await this.resolvePo(ctx.user, UUID.test(named) ? { po_id: named } : { po_number: named }) : null;
+    if (order && 'clarify' in order) return order;
+    const read = readLines(await this.finder.open(ctx.user, { shopId }), rawItems).map((line) => saidWithoutGst(line, order));
     const stuck = notUsable(read);
     if (stuck) return stuck;
     // Received against an order, a line has to be one of the order's: it is asked about, not kept open.
-    const againstOrder = typeof input.purchase_order_id === 'string' && Boolean(input.purchase_order_id.trim());
-    if (againstOrder && !allFound(read)) return askAll(read);
+    if (order && !allFound(read)) return askAll(read);
     // A date that cannot be read is said at once; one that is missing is asked about on the draft.
     const expiries = read.map((l) => this.resolveExpiryDate(l.raw.expiry_date));
     const undated = read.some((l, i) => !isNotFound(l.found) && l.found.expiryTracking === 'MANDATORY' && !expiries[i]);
-    const settled = allFound(read) && !undated ? settleLines(read, { field: 'purchase_rate', own: (p) => p.purchasePrice }) : null;
+    const settled = allFound(read) && !undated ? settleLines(read, { field: 'purchase_rate', own: (p) => orderCost(order, p.id) ?? p.purchasePrice }) : null;
     if (!settled) {
-      if (againstOrder) return { clarify: undated ? 'A product here cannot be received without its expiry date. Ask the person for it.' : "Ask the person for the quantity and price in each product's own unit." };
+      if (order) return { clarify: undated ? 'A product here cannot be received without its expiry date. Ask the person for it.' : "Ask the person for the quantity and price in each product's own unit." };
       return this.typed.draftOpen(ctx, 'goods_receipt', { lines: toTyped(read, 'purchase_rate'), party: supplierName, date: grDate, shopId, remarks: typeof input.remarks === 'string' ? input.remarks : undefined });
     }
     const lines: ResolvedLine[] = settled.map((l, i) => {
@@ -578,15 +612,11 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
 
     const total = lines.reduce((sum, line) => sum + line.quantity * line.purchaseRate, 0);
     const shopName = await this.shopName(ctx.user, shopId);
-    const purchaseOrderId =
-      typeof input.purchase_order_id === 'string' && input.purchase_order_id.trim()
-        ? input.purchase_order_id.trim()
-        : undefined;
     const payload = {
       shopId,
       grDate,
       supplierName,
-      ...(purchaseOrderId ? { purchaseOrderId } : {}),
+      ...(order ? { purchaseOrderId: order.id } : {}),
       ...(typeof input.remarks === 'string' && input.remarks.trim()
         ? { remarks: input.remarks.trim() }
         : {}),
@@ -613,7 +643,7 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
         shopName,
         locationLabel: location.code ?? location.name ?? location.id,
         grDate,
-        poLinked: Boolean(purchaseOrderId),
+        order,
         lines,
         total,
         remarks: payload.remarks,
@@ -634,7 +664,8 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
     shopName: string;
     locationLabel: string;
     grDate: string;
-    poLinked: boolean;
+    /** The purchase order it is for, if any. */
+    order: PoDetail | null;
     lines: ResolvedLine[];
     total: number;
     remarks?: string;
@@ -649,9 +680,10 @@ export class GoodsReceiptWriteToolsService implements OnModuleInit {
       `Warehouse: ${draft.shopName}`,
       `Storage location: ${draft.locationLabel}`,
       `Date: ${draft.grDate}`,
-      ...(draft.poLinked ? ['Linked to a purchase order (quantities will be validated against it).'] : []),
+      ...(draft.order ? ['Linked to a purchase order (quantities will be validated against it).'] : []),
       ...lines,
       `Total: ${money(draft.total)}`,
+      ...(draft.order && receivedWithoutGst(draft.order) ? ['The prices on the order include GST. Stock is valued without it.'] : []),
       ...(draft.remarks ? [`Remarks: ${draft.remarks}`] : []),
       '',
       'Reply *approve* to create this goods receipt (as an ERP draft — stock moves only when it is posted), *cancel* to discard, or tell me what to change.',

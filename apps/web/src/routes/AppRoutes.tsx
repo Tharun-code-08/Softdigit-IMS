@@ -13,7 +13,7 @@ import { useSubscription } from '@/hooks/use-subscription';
 import { TrialFeatureGate } from '@/components/TrialFeatureGate';
 import { preloadForCurrentRoute } from '@/lib/route-preload';
 import { PermissionOnly, Protected } from './guards';
-import { MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes, OldCrmAddress, RedirectKeepingQuery } from './moved-pages';
+import { LowStockAddress, MOVED_TO_COMMUNICATION, MOVED_TO_COMPLIANCE, movedPageRoutes, OldCrmAddress, ProductAddress, RedirectKeepingQuery } from './moved-pages';
 const HomePage = lazyPage(() => import('@/pages/HomePage'), 'HomePage');
 const HrApp = lazyPage(() => import('@/features/hr/HrApp'), 'HrApp');
 const NotFoundPage = lazyPage(() => import('@/pages/NotFoundPage'), 'NotFoundPage');
@@ -427,6 +427,7 @@ export function AppRoutes() {
           />
           <Route path="/products" element={<Protected><ProductsPage /></Protected>} />
           <Route path="/products/new" element={<Protected><ProductsPage createOnly /></Protected>} />
+          <Route path="/products/:id" element={<ProductAddress />} />
           <Route path="/companies" element={<Protected><CompaniesPage /></Protected>} />
           <Route path="/companies/new" element={<Protected><CompaniesPage createOnly /></Protected>} />
           <Route path="/plants" element={<Protected><PlantsPage /></Protected>} />
@@ -744,11 +745,13 @@ export function AppRoutes() {
           <Route
             path="/reports"
             element={
-              <Protected>
-                <TrialFeatureGate subscription={subscription} feature="reports">
-                  <ReportsRoute />
-                </TrialFeatureGate>
-              </Protected>
+              <LowStockAddress>
+                <Protected>
+                  <TrialFeatureGate subscription={subscription} feature="reports">
+                    <ReportsRoute />
+                  </TrialFeatureGate>
+                </Protected>
+              </LowStockAddress>
             }
           />
           <Route path="/statements" element={<Protected><StatementsPage /></Protected>} />

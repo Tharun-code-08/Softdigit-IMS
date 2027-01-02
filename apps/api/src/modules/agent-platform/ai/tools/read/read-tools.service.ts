@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit, HttpException, Inject, Optional } from '@nestjs/common';
 import { InvoiceStatus, PurchaseOrderStatus, SalesOrderStatus } from '@prisma/client';
-import { leftToOrder } from '@/common/purchasing/on-the-way';
+import { leftToOrder, ON_THE_WAY_DAYS } from '@/common/purchasing/on-the-way';
 import type { RequestUser } from '@/common/types/request-user';
 import { PrismaService } from '@/prisma/prisma.service';
 import { BarcodesService } from '@/modules/barcodes/barcodes.service';
@@ -275,7 +275,7 @@ export class ReadToolsService implements OnModuleInit {
     this.registry.register({
       name: 'reorder_advice',
       description:
-        'Reorder intelligence for ONE warehouse: urgency, days of stock left, and average daily sales per product. Use for "what should I reorder?". `leftToOrder` is how much to order now: what is on order already (`onOrder`, of it `onUnconfirmedOrder` on orders that are not confirmed yet) is taken off the `suggestedOrderQty`. When something is on order, say so. `requested` is asked for on a material request and not ordered yet; `lastSupplier` and `lastRate` are those of the last order. It is for the store of `shop_id`, else the person\'s own: name the `store` of the result in your answer when it gives one.',
+        'Reorder intelligence for ONE warehouse: urgency, days of stock left, and average daily sales per product. Use for "what should I reorder?". `leftToOrder` is how much to order now: what is on order already, on orders of the last ' + ON_THE_WAY_DAYS + ' days (`onOrder`, of it `onUnconfirmedOrder` on orders that are not confirmed yet) is taken off the `suggestedOrderQty`. When something is on order, say so. `requested` is asked for on a material request and not ordered yet; `lastSupplier` and `lastRate` are those of the last order. It is for the store of `shop_id`, else the person\'s own: name the `store` of the result in your answer when it gives one.',
       inputSchema: {
         type: 'object',
         properties: {
