@@ -9,6 +9,7 @@ import { formOf, LEFT_OFF, leftOffIn, MOST_LEFT_OFF, NOT_OFFERED, shownLeftOff, 
 const ME = { id: 'u1', companyId: 'c1' };
 const NOW = Date.parse('2027-01-02T10:00:00Z');
 const MINUTE = 60_000;
+const REQUEST = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 const draft = (minutesAgo: number, data: unknown = { shopId: 's1' }) => JSON.stringify({ v: 1, savedAt: NOW - minutesAgo * MINUTE, data });
 const keyOf = (form: string, person: { id: string; companyId?: string | null } = ME) => draftKey(form, person) ?? '';
 const found = (...entries: [string, string | null][]) => leftOffIn(entries, ME, NOW);
@@ -76,10 +77,11 @@ describe('what a Home shows of them', () => {
   it('names a link and a page that are there', () => {
     const pages = path.resolve(__dirname, '../../../app/(app)');
     const problems = Object.entries(LEFT_OFF).flatMap(([name, { link, apps, page }]) => {
-      const file = page('').split('?')[0].replace(/^\/|\/$/g, '');
+      const at = page('', { rfqId: REQUEST }) ?? '';
+      const file = at.split('?')[0].replace(/^\/|\/$/g, '');
       const isThere = ['', '(tabs)/'].some((folder) => [`${file}.tsx`, `${file}/index.tsx`].some((end) => existsSync(path.join(pages, folder, end))));
       const isInOwnApp = apps.includes('accounting') || !['invoices', 'payments', 'supplier-bills', 'supplier-payments', 'accounting'].includes(linkOf(link)?.module ?? '') || link === 'pos';
-      return [...(linkOf(link) ? [] : [`${name}: no link ${link}`]), ...(isThere ? [] : [`${name}: no page at ${page('')}`]), ...(isInOwnApp ? [] : [`${name}: money on the Home of Inventory`])];
+      return [...(linkOf(link) ? [] : [`${name}: no link ${link}`]), ...(isThere ? [] : [`${name}: no page at ${at}`]), ...(isInOwnApp ? [] : [`${name}: money on the Home of Inventory`])];
     });
     expect(problems).toEqual([]);
   });
@@ -91,6 +93,15 @@ const KEEPERS = /\b(?:useCreateForm|useEditForm|useQueueForm|useFormDraft)(?:<|\
 const NAMES = [/\bform: (?:\w+ \? )?(['`])([a-z][^'`]*)\1(?: : '([^']+)')?/g, /\bconst (?:formOf|draftName) = (?:\([^)]*\) => )?(['`])([a-z][^'`]*)\1/g, /\bdraftKey\((['`])([a-z][^'`]*)\1/g, /\bdraft: (['`])([a-z][^'`]*)\1/g];
 /** "payment:${side}:${docId}" is the form "payment:" with whatever follows. */
 const upToId = (name: string) => name.split('${')[0];
+
+describe('an order from a supplier quote', () => {
+  const QUOTE = '5a1c7d3e-2b6f-4c8a-8d22-7e9f0a1b2c3d';
+  const kept = (data: unknown) => leftOffIn([[keyOf(`purchase-order-quote:${QUOTE}`), draft(1, data)]], ME, NOW).map(({ route }) => route);
+  it('opens by its quote and the request that stands in it, and is left out without that', () => {
+    expect(kept({ rfqId: REQUEST })).toEqual([`/purchase-orders/from-quote?requestId=${REQUEST}&quoteId=${QUOTE}`]);
+    expect([kept({ shopId: 's1' }), kept({ rfqId: '../elsewhere' })]).toEqual([[], []]);
+  });
+});
 
 describe('the forms of the app', () => {
   it('stand all in one of the two tables, so that none is left half typed and not found again', () => {

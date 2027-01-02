@@ -13,8 +13,8 @@ type Form = {
   /** The link that the page belongs to (lib/apps/manifest), and the rights of which any one opens it. */
   link: string;
   rights: readonly string[];
-  /** `id`: what follows the name, where it is about one record. */
-  page: (id: string) => string;
+  /** `id`: what follows the name, where it is about one record. `kept`: what was typed. Null where the page cannot be told from them. */
+  page: (id: string, kept?: unknown) => string | null;
 };
 
 const INVENTORY = ['inventory'] as const;
@@ -61,6 +61,14 @@ export const LEFT_OFF: Readonly<Record<string, Form>> = {
   'payment:supplier:': form('Payment to a supplier', ACCOUNTING, 'supplier-payments', BILLS, '/record-payment?side=supplier&docId='),
   'supplier-bill-new': form('Supplier bill', ACCOUNTING, 'supplier-bills', BILLS, '/supplier-bills/new'),
   'receipt-bill:': form('Supplier bill for a receipt', ACCOUNTING, 'supplier-bills', BILLS, '/supplier-bills/from-receipt?grId='),
+  // Its page is found by the quote request too, which stands in the form.
+  'purchase-order-quote:': {
+    label: 'Order from a supplier quote', apps: INVENTORY, link: 'purchase-orders', rights: ['purchase_order:create'],
+    page: (id, kept) => {
+      const request = (kept as { rfqId?: unknown } | undefined)?.rfqId;
+      return typeof request === 'string' && ID.test(request) ? `/purchase-orders/from-quote?requestId=${request}&quoteId=${id}` : null;
+    },
+  },
   'cash-expense-new': form('Cash expense', ACCOUNTING, 'cash-expenses', BILLS, '/cash-expenses/new'),
 };
 
@@ -68,7 +76,6 @@ export const LEFT_OFF: Readonly<Record<string, Form>> = {
 export const NOT_OFFERED: Readonly<Record<string, string>> = {
   'goods-receipt:queued:': 'The refused document itself stands on the page "Not sent yet"',
   'goods-issue:queued:': 'The refused document itself stands on the page "Not sent yet"',
-  'purchase-order-quote:': 'Its page needs the quote request too',
   'eway-bill:': 'The name does not say whether it is made from a bill or from a delivery note',
   'business-details:': 'It stands in Settings',
   'comment:': 'It belongs to the record that it is about',
@@ -106,12 +113,12 @@ export function formOf(key: string, person: Person): string | null {
   return name === null && person.companyId && person.isInOneCompany ? nameAfter('form-draft:') : name;
 }
 
-/** What was kept: when it was written last, and the till its own day beside it. Null for what cannot be read, and for what is too old to be brought back. */
-function keptAt(raw: string | null, now: number): number | null {
+/** What was kept, and when it was written last; the till has its own day beside it. Null for what cannot be read, and for what is too old to be brought back. */
+function keptOf(raw: string | null, now: number): { savedAt: number; data: unknown } | null {
   try {
     const kept = JSON.parse(raw ?? 'null') as { v?: unknown; savedAt?: unknown; data?: { editedAt?: number } | null } | null;
     if (kept?.v !== 1 || typeof kept.savedAt !== 'number' || !kept.data || now - kept.savedAt > DRAFT_MAX_AGE_MS) return null;
-    return cartExpired(kept.data.editedAt, now) ? null : kept.savedAt;
+    return cartExpired(kept.data.editedAt, now) ? null : { savedAt: kept.savedAt, data: kept.data };
   } catch {
     return null;
   }
@@ -130,12 +137,13 @@ export function leftOffIn(entries: readonly (readonly [string, string | null])[]
       const newer = name === null ? null : draftKey(name, person);
       if (newer !== null && newer !== key && keys.has(newer)) return [];
       const known = name === null || nameIn(NOT_OFFERED, name) !== undefined ? undefined : nameIn(LEFT_OFF, name);
-      const savedAt = known === undefined ? null : keptAt(raw, now);
-      if (name === null || known === undefined || savedAt === null) return [];
+      const kept = known === undefined ? null : keptOf(raw, now);
+      if (name === null || known === undefined || kept === null) return [];
       const id = name.slice(known.length);
       if (known.endsWith(':') && !ID.test(id)) return [];
       const { label, page } = LEFT_OFF[known];
-      return [{ key, form: known, label, savedAt, route: page(id) }];
+      const route = page(id, kept.data);
+      return route === null ? [] : [{ key, form: known, label, savedAt: kept.savedAt, route }];
     })
     .sort((one, other) => other.savedAt - one.savedAt);
 }
