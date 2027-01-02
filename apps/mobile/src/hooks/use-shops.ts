@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { shopList } from '@/contracts/start';
+import { checked } from '@/lib/answer-check';
 import { nextPageAt, pageQuery, readPage, type ListPage, type PageAt } from '@/lib/paged';
 
 export type Shop = {
@@ -29,6 +31,7 @@ export async function fetchShops(timeout?: number): Promise<Shop[]> {
   const asked: PageAt[] = [];
   for (let at: PageAt | undefined = null; at !== undefined; ) {
     const res: { data: unknown } = await api.get('/shops', { params: { take: MOST_AT_ONCE, ...pageQuery(at) }, ...(timeout ? { timeout } : {}) });
+    if (at === null) checked(shopList, res.data);
     const page: ListPage<Shop> = readPage(res.data, (raw) => raw as Shop, at);
     shops.push(...page.items);
     asked.push(at);

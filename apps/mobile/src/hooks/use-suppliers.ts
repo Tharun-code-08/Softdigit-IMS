@@ -1,9 +1,10 @@
 import { useCallback } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { supplierList, supplierOne, type SupplierAnswer } from '@/contracts/party';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
-import { unwrapData } from '@/lib/envelope';
+import { answerOf } from '@/lib/answer-check';
 import { fetchPage, num } from '@/lib/fetch-page';
 import { supplierKeys } from '@/lib/query-keys';
 
@@ -35,24 +36,25 @@ export type Supplier = {
  * but are deliberately not carried into the app: nothing on a handset needs
  * them, and they should not sit in the device's cache.
  */
-function toSupplier(r: Record<string, unknown>): Supplier {
+function toSupplier(raw: unknown): Supplier {
+  const r = raw as SupplierAnswer;
   return {
     id: String(r.id ?? ''),
     supplierCode: String(r.supplierCode ?? ''),
     supplierName: String(r.supplierName ?? ''),
-    contactPerson: (r.contactPerson as string) ?? null,
-    email: (r.email as string) ?? null,
-    phone: (r.phone as string) ?? null,
-    street: (r.street as string) ?? null,
-    city: (r.city as string) ?? null,
-    state: (r.state as string) ?? null,
-    postalCode: (r.postalCode as string) ?? null,
-    country: (r.country as string) ?? null,
-    taxId: (r.taxId as string) ?? null,
-    vatNumber: (r.vatNumber as string) ?? null,
-    paymentTerms: (r.paymentTerms as string) ?? null,
+    contactPerson: r.contactPerson ?? null,
+    email: r.email ?? null,
+    phone: r.phone ?? null,
+    street: r.street ?? null,
+    city: r.city ?? null,
+    state: r.state ?? null,
+    postalCode: r.postalCode ?? null,
+    country: r.country ?? null,
+    taxId: r.taxId ?? null,
+    vatNumber: r.vatNumber ?? null,
+    paymentTerms: r.paymentTerms ?? null,
     rating: r.rating != null ? num(r.rating) : null,
-    categories: Array.isArray(r.categories) ? (r.categories as string[]) : [],
+    categories: Array.isArray(r.categories) ? r.categories : [],
     isActive: Boolean(r.isActive ?? true),
   };
 }
@@ -64,23 +66,21 @@ export function useSuppliersInfinite(search?: string, { inUse = false }: { inUse
   return useInfiniteQuery({
     queryKey: [...supplierKeys.list(filters), 'infinite'],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) => fetchPage('/suppliers', filters, pageParam, toSupplier),
+    queryFn: ({ pageParam }) => fetchPage('/suppliers', filters, pageParam, toSupplier, supplierList),
     getNextPageParam: (last) => last.nextCursor,
   });
 }
 
-const rowOf = (raw: unknown) => toSupplier(raw as Record<string, unknown>);
-
 /** The list of suppliers, page by page. */
 export function useSupplierList({ search }: { search?: string }) {
   const params = { search };
-  return usePagedList<Supplier>({ queryKey: [...supplierKeys.list(params), 'pages'], path: '/suppliers', params, sizeParam: 'take', map: rowOf, rowId: (supplier) => supplier.id });
+  return usePagedList<Supplier>({ queryKey: [...supplierKeys.list(params), 'pages'], path: '/suppliers', params, sizeParam: 'take', map: toSupplier, contract: supplierList, rowId: (supplier) => supplier.id });
 }
 
 /** One supplier as it is now. */
 export async function readSupplier(id: string): Promise<Supplier> {
-  const raw = unwrapData<Record<string, unknown>>((await api.get(`/suppliers/${id}`)).data);
-  return { ...toSupplier(raw), customFields: (raw.customFields as Supplier['customFields']) ?? null, updatedAt: (raw.updatedAt as string) ?? undefined };
+  const raw = answerOf(supplierOne, (await api.get(`/suppliers/${id}`)).data);
+  return { ...toSupplier(raw), customFields: raw.customFields ?? null, updatedAt: raw.updatedAt ?? undefined };
 }
 
 /** After a supplier was added or changed: the lists and the pickers. */

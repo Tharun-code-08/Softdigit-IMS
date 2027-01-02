@@ -1,0 +1,148 @@
+[
+  {
+    "name": "customer",
+    "path": "/customers",
+    "body": { "customerName": "{name}", "phone": "98400 12345", "taxId": "29ABCDE1234F1ZW", "pan": "ABCDE1234F", "street": "12 Bazaar Street", "city": "Chennai", "state": "Tamil Nadu", "postalCode": "600001", "shopId": "{shopId}" }
+  },
+  {
+    "name": "supplier",
+    "path": "/suppliers",
+    "body": { "supplierName": "{name}", "contactPerson": "Meena", "phone": "98400 54321", "city": "Chennai", "paymentTerms": "Net 30" }
+  },
+  {
+    "name": "product",
+    "path": "/products",
+    "body": {
+      "productCode": "{CODE}", "description": "Basmati rice", "uom": "pcs", "category": "e2e", "sellingPrice": 20.5, "purchasePrice": 12, "mrp": 25, "gstRate": 5, "hsnCode": "1006", "brand": "Sri",
+      "plants": [{ "shopId": "{shopId}", "openingStock": 5, "minStockLevel": 2, "batchNumber": "OPENING", "expiryDate": "{later}" }]
+    }
+  },
+  {
+    "name": "product without a code",
+    "path": "/products",
+    "body": { "description": "Loose tea", "uom": "pcs", "category": "e2e", "sellingPrice": 10, "purchasePrice": 0, "plants": [{ "shopId": "{shopId}", "openingStock": 0 }] }
+  },
+  {
+    "name": "order, worked out",
+    "path": "/sales-orders/preview",
+    "body": { "shopId": "{shopId}", "customerId": "{customerId}", "orderDate": "{today}", "items": [{ "productId": "{productId}", "quantity": 2, "unitPrice": 18.5, "uom": "PCS", "discountAmount": 1 }] }
+  },
+  {
+    "name": "order",
+    "path": "/sales-orders",
+    "body": {
+      "shopId": "{shopId}", "customerId": "{customerId}", "orderDate": "{today}", "expectedDate": "{later}", "remarks": "Call first",
+      "items": [{ "productId": "{productId}", "quantity": 2, "unitPrice": 18.5, "uom": "PCS", "discountAmount": 1 }]
+    }
+  },
+  {
+    "name": "quote, worked out",
+    "path": "/sales-quotations/preview",
+    "body": { "customerId": "{customerId}", "quoteDate": "{today}", "items": [{ "productId": "{productId}", "quantity": 2, "unitPrice": 18.5, "uom": "PCS" }] }
+  },
+  {
+    "name": "quote",
+    "path": "/sales-quotations",
+    "body": { "customerId": "{customerId}", "quoteDate": "{today}", "validUntil": "{later}", "remarks": "For two weeks", "items": [{ "productId": "{productId}", "quantity": 2, "unitPrice": 18.5, "uom": "PCS" }] }
+  },
+  {
+    "name": "bill, worked out",
+    "path": "/invoices/preview",
+    "body": {
+      "shopId": "{shopId}", "customerId": "{customerId}", "invoiceDate": "{today}",
+      "items": [{ "productId": "{productId}", "quantity": 2, "uom": "PCS" }, { "description": "Delivery", "quantity": 1, "gstRate": 18, "unitPrice": 50 }]
+    }
+  },
+  {
+    "name": "bill",
+    "path": "/invoices",
+    "body": {
+      "shopId": "{shopId}", "customerId": "{customerId}", "invoiceDate": "{today}", "dueDate": "{later}", "remarks": "Second floor",
+      "items": [{ "productId": "{productId}", "quantity": 2, "uom": "PCS" }, { "description": "Delivery", "quantity": 1, "gstRate": 18, "unitPrice": 50 }]
+    }
+  },
+  {
+    "name": "bill of a walk-in buyer",
+    "path": "/invoices",
+    "body": { "shopId": "{shopId}", "walkIn": true, "walkInName": "Meena", "walkInPhone": "98400 12345", "invoiceDate": "{today}", "items": [{ "description": "Repair", "quantity": 1, "gstRate": 18, "unitPrice": 50 }] }
+  },
+  {
+    "name": "sale, worked out",
+    "path": "/pos/sales/preview",
+    "body": { "shopId": "{shopId}", "walkIn": true, "lines": [{ "productId": "{productId}", "quantity": 2, "discountAmount": 1 }] }
+  },
+  {
+    "name": "sale",
+    "path": "/pos/sales",
+    "body": {
+      "shopId": "{shopId}", "walkIn": true, "walkInName": "Meena", "walkInPhone": "98400 12345", "amountReceived": 59, "lines": [{ "productId": "{productId}", "quantity": 2, "discountAmount": 1 }],
+      "payments": [{ "method": "CASH", "amount": 30 }, { "method": "UPI", "amount": 9, "reference": "UPI-2" }]
+    }
+  },
+  {
+    "name": "purchase order",
+    "path": "/purchase-orders",
+    "body": { "shopId": "{shopId}", "poDate": "{today}", "supplier": "Kumar Traders", "supplierId": "{supplierId}", "remarks": "{words}", "items": [{ "productId": "{productId}", "lineDescription": "Rice", "orderQty": 4, "rate": 10, "uom": "PCS" }] }
+  },
+  {
+    "name": "purchase order from a one-time supplier",
+    "path": "/purchase-orders",
+    "body": {
+      "shopId": "{shopId}", "poDate": "{today}", "supplier": "One Time Supplier", "oneTimeSupplierName": "Murugan", "oneTimeSupplierPhone": "98400 54321", "remarks": "{words}",
+      "items": [{ "productId": "{productId}", "lineDescription": "Rice", "orderQty": 4, "rate": 10, "uom": "PCS" }]
+    }
+  },
+  {
+    "name": "goods receipt",
+    "path": "/goods-receipts",
+    "body": {
+      "grDate": "{today}", "shopId": "{shopId}", "receiptType": "FULL", "receiptSource": "OUTSIDE", "inwardShift": "DAY_SHIFT", "supplierName": "Kumar Traders", "supplierRef": "DC-7", "remarks": "Two boxes",
+      "items": [{ "productId": "{productId}", "quantity": 3, "uom": "PCS", "purchaseRate": 10, "storageLocationId": "{storageLocationId}", "expiryDate": "{later}", "batchNumber": "B-1" }]
+    }
+  },
+  {
+    "name": "goods receipt of an order",
+    "path": "/goods-receipts",
+    "body": {
+      "grDate": "{today}", "shopId": "{shopId}", "receiptType": "PARTIAL", "receiptSource": "PURCHASE_ORDER", "purchaseOrderId": "{orderId}", "supplierName": "Kumar Traders",
+      "items": [{ "productId": "{productId}", "quantity": 1, "uom": "PCS", "purchaseRate": 10, "storageLocationId": "{storageLocationId}" }]
+    }
+  },
+  {
+    "name": "goods issue",
+    "path": "/goods-issues",
+    "body": { "giDate": "{today}", "shopId": "{shopId}", "issueType": "Others", "otherReason": "Sample", "remarks": "For the fair", "items": [{ "productId": "{productId}", "quantity": 1, "uom": "PCS" }] }
+  },
+  {
+    "name": "supplier bill, worked out",
+    "path": "/supplier-bills/preview",
+    "body": {
+      "shopId": "{shopId}", "supplierId": "{supplierId}", "billDate": "{today}", "supplierInvoiceNumber": "{CODE}", "supplierInvoiceDate": "{today}",
+      "items": [{ "description": "Electricity", "quantity": 1, "unitCost": 500, "gstRate": 18 }]
+    }
+  },
+  {
+    "name": "supplier bill",
+    "path": "/supplier-bills",
+    "body": {
+      "shopId": "{shopId}", "supplierId": "{supplierId}", "billDate": "{today}", "supplierInvoiceNumber": "{CODE}", "supplierInvoiceDate": "{today}", "dueDate": "{later}", "remarks": "April",
+      "items": [{ "description": "Electricity", "quantity": 1, "unitCost": 500, "gstRate": 18 }]
+    }
+  },
+  {
+    "name": "supplier bill of a goods receipt",
+    "path": "/supplier-bills/from-gr/{receiptId}",
+    "body": { "supplierId": "{supplierId}", "billDate": "{today}", "supplierInvoiceNumber": "{CODE}", "lines": [{ "grItemId": "{grItemId}", "unitCost": 10, "gstRate": 5 }] }
+  },
+  {
+    "name": "payment of a customer",
+    "path": "/payments",
+    "body": { "invoiceId": "{invoiceId}", "receiptDate": "{today}", "amount": 10.5, "method": "UPI", "reference": "UPI-1", "remarks": "Part of it", "idempotencyKey": "{key}" }
+  },
+  {
+    "name": "payment to a supplier",
+    "path": "/supplier-payments",
+    "body": { "supplierBillId": "{supplierBillId}", "paymentDate": "{today}", "amount": 10.5, "method": "Cash", "idempotencyKey": "{key}" }
+  },
+  { "name": "shift", "path": "/pos/shifts", "body": { "shopId": "{shopId}", "openingCash": 100 } }
+]

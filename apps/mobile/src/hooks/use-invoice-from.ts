@@ -4,19 +4,20 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
+import { invoiceCreate } from '@/contracts/invoice';
 import { useCompanyFields } from '@/hooks/use-company-fields';
 import { useRefreshInvoices } from '@/hooks/use-invoice-create';
 import { useSaveOnce } from '@/hooks/use-save-once';
+import { answerOf } from '@/lib/answer-check';
 import { ABOUT_FIELDS } from '@/lib/company-fields';
 import { asksOnEveryBill, type BillExtras } from '@/lib/documents/bill-form';
-import { unwrapData } from '@/lib/envelope';
 import { idempotencyHeaders, type SaveEnd } from '@/lib/save-once';
 
 /** The order or the delivery that is billed, and what the company asks for beside it (components/InvoiceFieldsSheet). */
 export type InvoiceFrom = { shopId: string; customerId: string; salesOrderId?: string; deliveryNoteId?: string } & BillExtras;
 type MadeInvoice = { id: string; invoiceNumber: string };
 
-const postInvoiceFrom = async (from: InvoiceFrom, key: string): Promise<MadeInvoice> => unwrapData<MadeInvoice>((await api.post('/invoices', from, { headers: idempotencyHeaders(key) })).data);
+const postInvoiceFrom = async (from: InvoiceFrom, key: string): Promise<MadeInvoice> => answerOf(invoiceCreate, (await api.post('/invoices', from, { headers: idempotencyHeaders(key) })).data) as MadeInvoice;
 
 /**
  * The key for invoicing a document: the same while its invoices stay as they are (tapping again, or after a lost

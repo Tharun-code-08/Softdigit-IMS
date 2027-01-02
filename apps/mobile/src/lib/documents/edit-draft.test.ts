@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asSent, changedLineProblems, lineOf, orderEdit, orderIsOver, orderPatch, previewOfChange, quoteEdit, quoteIsOver, quotePatch, sameOrderLines, sameQuoteLines, savedParts, type SavedLine } from './edit-draft';
+import { changedLineProblems, lineOf, orderEdit, orderIsOver, orderPatch, previewOfChange, quoteEdit, quoteIsOver, quotePatch, sameOrderLines, sameQuoteLines, savedParts, withSentPrices, type SavedLine } from './edit-draft';
 import { addProductLine, lineProblems, orderItems, type SaleLineDraft } from './sale-lines';
 import { withRates } from './line-prices';
 
@@ -111,13 +111,13 @@ describe('whether the lines stand as they were sent', () => {
     const added = addProductLine([], { id: 'p1', productCode: 'RICE', description: 'Rice', uom: 'KG', sellingPrice: 60 });
     const now = [lineOf(line({ id: 'n', quantity: 1, unitPrice: 55 }))];
     expect(sameOrderLines(added, now)).toBe(false);
-    expect(sameOrderLines(asSent(added, withRates(added, { p1: 55 })), now)).toBe(true);
-    expect(asSent(added, [])).toEqual(added);
+    expect(sameOrderLines(withSentPrices(added, withRates(added, { p1: 55 })), now)).toBe(true);
+    expect(withSentPrices(added, [])).toEqual(added);
   });
 
   it('does not take what was typed since for what was sent', () => {
-    expect(asSent(more(lines, '9'), lines)).toEqual(more(lines, '9'));
-    expect(sameOrderLines(asSent(more(lines, '9'), lines), again(lines))).toBe(false);
+    expect(withSentPrices(more(lines, '9'), lines)).toEqual(more(lines, '9'));
+    expect(sameOrderLines(withSentPrices(more(lines, '9'), lines), again(lines))).toBe(false);
   });
 
   it('counts as many decimals of a price as the server keeps', () => {

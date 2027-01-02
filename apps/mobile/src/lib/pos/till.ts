@@ -119,14 +119,6 @@ export function tillPayments(total: string | number, first: string, split?: { me
   return { payments: [{ method: first, amount: (due - second) / 100 }, { method: split.method, amount: second / 100 }], problem: null };
 }
 
-/** Change to hand back when more cash is received than the cash part; null while nothing (or too little) is typed. */
-export function changeDue(cashPart: number, received: string): number | null {
-  const given = decimal(received);
-  if (given === null || !Number.isFinite(given)) return null;
-  const back = paise(given) - paise(cashPart);
-  return back >= 0 ? back / 100 : null;
-}
-
 /** The methods that are cash: CASH, and the cash-type modes of payment, as the server counts them. */
 export function cashMethodNames(modes: readonly { name: string; type: string }[] | null | undefined): Set<string> {
   return new Set(['CASH', ...(modes ?? []).filter((m) => m.type === 'CASH').map((m) => m.name.trim().toUpperCase())]);

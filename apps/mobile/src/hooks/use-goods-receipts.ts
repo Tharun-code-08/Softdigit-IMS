@@ -1,9 +1,10 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { receiptDocument, receiptDocumentList, type ReceiptDocumentAnswer } from '@/contracts/goods';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
-import { unwrapData } from '@/lib/envelope';
+import { answerOf } from '@/lib/answer-check';
 import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys, reportKeys } from '@/lib/query-keys';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 
@@ -46,28 +47,28 @@ export type GoodsReceipt = {
 };
 
 function normalizeGR(raw: unknown): GoodsReceipt {
-  const r = raw as Record<string, unknown>;
+  const r = raw as ReceiptDocumentAnswer;
   return {
     id: String(r.id ?? ''),
     grNumber: String(r.grNumber ?? ''),
     grDate: String(r.grDate ?? ''),
     shopId: String(r.shopId ?? ''),
-    purchaseOrderId: (r.purchaseOrderId as string) ?? null,
-    purchaseOrder: (r.purchaseOrder as GoodsReceipt['purchaseOrder']) ?? null,
-    receiptType: (r.receiptType as GoodsReceipt['receiptType']) ?? 'FULL',
-    receiptSource: (r.receiptSource as GoodsReceipt['receiptSource']) ?? 'PURCHASE_ORDER',
+    purchaseOrderId: r.purchaseOrderId ?? null,
+    purchaseOrder: r.purchaseOrder ?? null,
+    receiptType: (r.receiptType as GoodsReceipt['receiptType'] | undefined) ?? 'FULL',
+    receiptSource: (r.receiptSource as GoodsReceipt['receiptSource'] | undefined) ?? 'PURCHASE_ORDER',
     supplierName: String(r.supplierName ?? ''),
-    supplierRef: (r.supplierRef as string) ?? null,
-    remarks: (r.remarks as string) ?? null,
+    supplierRef: r.supplierRef ?? null,
+    remarks: r.remarks ?? null,
     status: String(r.status ?? 'DRAFT'),
     totalValue: Number(r.totalValue ?? 0) || sumLineValues(r.items),
-    postedAt: (r.postedAt as string) ?? null,
+    postedAt: r.postedAt ?? null,
     createdAt: String(r.createdAt ?? ''),
     updatedAt: String(r.updatedAt ?? ''),
-    shop: r.shop as GoodsReceipt['shop'],
+    shop: r.shop,
     items: Array.isArray(r.items) ? (r.items as GoodsReceiptItem[]) : [],
     supplierBills: Array.isArray(r.supplierBills)
-      ? (r.supplierBills as Record<string, unknown>[]).map((b) => ({ id: String(b.id ?? ''), billNumber: String(b.billNumber ?? ''), billDate: String(b.billDate ?? ''), status: String(b.status ?? ''), totalValue: Number(b.totalValue ?? 0) }))
+      ? r.supplierBills.map((b) => ({ id: String(b.id ?? ''), billNumber: String(b.billNumber ?? ''), billDate: String(b.billDate ?? ''), status: String(b.status ?? ''), totalValue: Number(b.totalValue ?? 0) }))
       : undefined,
   };
 }
@@ -81,6 +82,7 @@ export function useGoodsReceiptList({ shopId, status, search }: { shopId?: strin
     params,
     sizeParam: 'take',
     map: normalizeGR,
+    contract: receiptDocumentList,
     rowId: (gr) => gr.id,
     staleTime: QUERY_STALE_TIME.lists,
   });
@@ -88,8 +90,8 @@ export function useGoodsReceiptList({ shopId, status, search }: { shopId?: strin
 
 /** One receipt as it is now. */
 export async function readGoodsReceipt(id: string): Promise<GoodsReceipt> {
-  const raw = unwrapData<Record<string, unknown>>((await api.get(`/goods-receipts/${id}`)).data);
-  return { ...normalizeGR(raw), customFields: (raw.customFields as GoodsReceipt['customFields']) ?? null };
+  const raw = answerOf(receiptDocument, (await api.get(`/goods-receipts/${id}`)).data);
+  return { ...normalizeGR(raw), customFields: raw.customFields ?? null };
 }
 
 export function useGoodsReceipt(id: string) {

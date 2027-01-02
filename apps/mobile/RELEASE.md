@@ -84,10 +84,29 @@ eas update --channel production --environment production --rollout-percentage 10
 ## Each store release
 
 1. Raise `version` in `app.config.ts` and `package.json` (for example 1.0.0 to 1.1.0).
-2. All checks pass, the bundle check included (`npm run check:bundle`).
-3. Build with `test`, install it on real phones and walk the main jobs.
-4. Build with `production`, upload, and roll out in steps.
-5. Raise the minimum version in the Control Center only after the new version can be installed from
+2. Keep what this version reads and sends: copy the folder `src/contracts` as it is now to
+   `released-contracts/<version>` (from `apps/mobile`: `mkdir -p released-contracts && cp -r src/contracts released-contracts/1.1.0`)
+   and commit it. See below.
+3. All checks pass, the bundle check included (`npm run check:bundle`).
+4. Build with `test`, install it on real phones and walk the main jobs.
+5. Build with `production`, upload, and roll out in steps.
+6. Raise the minimum version in the Control Center only after the new version can be installed from
    the store. A phone below it shows "Update the app".
 
 A section that misbehaves can be switched off for phones in the Control Center without any of this.
+
+## What the app reads and sends
+
+`src/contracts` says for each route which fields of the answer the app reads, and `requests.json` there
+what the app sends to make each kind of record. Both are checked:
+
+- The server's test `apps/api/test/phone-answers.e2e-spec.ts` asks each route and holds the answer to the
+  contract. It also sends every request, and once more under the same key as after a lost answer. It does
+  so for the app as it is now and for each folder of `released-contracts`, so a server change that a
+  released version could not live with fails the checks.
+- The app tells the crash service when an answer is another one: the name of the contract, the field and
+  the two kinds of thing, never a value.
+
+Whoever lets the app read another field of these routes, or send one, changes the contract in the same
+pull request. A copy of a released version is never edited. Delete it once the minimum version in the
+Control Center has passed it.

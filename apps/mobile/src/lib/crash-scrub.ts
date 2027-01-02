@@ -9,6 +9,12 @@ const LEFT_OUT = '(message left out)';
 /** Errors the JavaScript engine raises itself; their words are about code, not about data. */
 const ENGINE_ERRORS = new Set(['TypeError', 'ReferenceError', 'RangeError']);
 
+/**
+ * An answer of the server that is not the one this app was built for (lib/answer-check): "invoice.one: items.gstRate expected amount, got missing".
+ * Names of the code and fixed words in this one order, and not a digit: whatever looks otherwise is left out like every other message.
+ */
+const MISMATCH = /^[A-Za-z]+(\.[A-Za-z]+)*: [A-Za-z]+(\.[A-Za-z]+)* expected (amount|amounts|boolean|date|list|number|object|modules|text), got (boolean|list|missing|null|number|object|text)$/;
+
 /** Takes out what could identify someone or something from a line of text. */
 export function scrubText(text: string): string {
   return (
@@ -32,6 +38,7 @@ export function scrubText(text: string): string {
 /** The message a report carries for an error of this kind. */
 export function safeMessage(type: string | undefined, message: string | undefined): string {
   if (!message) return '';
+  if (type === 'AnswerMismatch' && message.length <= 200 && MISMATCH.test(message)) return message;
   return type && ENGINE_ERRORS.has(type) ? scrubText(message.split('\n')[0]) : LEFT_OUT;
 }
 

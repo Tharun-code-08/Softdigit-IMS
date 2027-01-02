@@ -1,3 +1,4 @@
+import type { PaidAnswer, ReceiptAnswer } from '@/contracts/payment';
 import type { PaymentSide } from '@/lib/payment-form';
 import { WALK_IN_CUSTOMER_CODE } from '@/lib/pos/walk-in';
 
@@ -34,16 +35,17 @@ export type PaymentRecord = {
   updatedAt?: string;
 };
 
-type Raw = Record<string, unknown>;
-const recordIn = (value: unknown): Raw => (typeof value === 'object' && value !== null ? (value as Raw) : {});
 const textIn = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
 const amountIn = (value: unknown): number => {
   const amount = Number(value ?? 0);
   return Number.isFinite(amount) ? amount : 0;
 };
 
+type Payer = { id?: string; email?: string | null; customerCode?: string; customerName?: string };
+type Payee = { id?: string; email?: string | null; supplierName?: string };
+
 /** What both sides name alike. */
-function shared(raw: Raw) {
+function shared(raw: ReceiptAnswer | PaidAnswer) {
   return {
     id: String(raw.id ?? ''),
     amount: amountIn(raw.amount),
@@ -54,21 +56,21 @@ function shared(raw: Raw) {
     reversedAt: textIn(raw.reversedAt),
     reversedById: textIn(raw.reversedById),
     reversalReason: textIn(raw.reversalReason),
-    shopName: textIn(recordIn(raw.shop).shopName),
+    shopName: textIn(raw.shop?.shopName),
     remarks: textIn(raw.remarks),
     updatedAt: textIn(raw.updatedAt) ?? undefined,
   };
 }
 
 const partyOf = (id: unknown, name: string | null, email: unknown): PaymentRecord['party'] => (textIn(id) ? { id: String(id), name: name ?? '', email: textIn(email) } : null);
-const billOf = (bill: Raw, number: unknown): PaymentRecord['bill'] => (textIn(bill.id) ? { id: String(bill.id), number: textIn(number) ?? '', status: textIn(bill.status) } : null);
+const billOf = (bill: { id?: string; status?: string }, number: unknown): PaymentRecord['bill'] => (textIn(bill.id) ? { id: String(bill.id), number: textIn(number) ?? '', status: textIn(bill.status) } : null);
 
 /** A receipt: money that a customer has paid. */
 export function toReceipt(value: unknown): PaymentRecord {
-  const raw = recordIn(value);
-  const invoice = recordIn(raw.invoice);
+  const raw = (value ?? {}) as ReceiptAnswer;
+  const invoice: Partial<NonNullable<ReceiptAnswer['invoice']>> = raw.invoice ?? {};
   // In the list the customer stands beside the bill, on the page of one within it.
-  const customer = recordIn(raw.customer ?? invoice.customer);
+  const customer: Payer = raw.customer ?? invoice.customer ?? {};
   return {
     ...shared(raw),
     number: textIn(raw.receiptNumber) ?? 'Payment',
@@ -84,9 +86,9 @@ export function toReceipt(value: unknown): PaymentRecord {
 
 /** Money that a supplier was paid. */
 export function toSupplierPayment(value: unknown): PaymentRecord {
-  const raw = recordIn(value);
-  const bill = recordIn(raw.supplierBill);
-  const supplier = recordIn(raw.supplier ?? bill.supplier);
+  const raw = (value ?? {}) as PaidAnswer;
+  const bill: Partial<NonNullable<PaidAnswer['supplierBill']>> = raw.supplierBill ?? {};
+  const supplier: Payee = raw.supplier ?? bill.supplier ?? {};
   return {
     ...shared(raw),
     number: textIn(raw.paymentNumber) ?? 'Payment',

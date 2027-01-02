@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
+import { saveCheck } from '@/contracts/start';
 import { useScreenOpen } from '@/hooks/use-screen-open';
-import { unwrapData } from '@/lib/envelope';
+import { answerOf } from '@/lib/answer-check';
 import { haptics } from '@/lib/haptics';
 import { isOnline } from '@/lib/network';
 import { workStorage } from '@/lib/room';
@@ -16,7 +17,7 @@ const CHECK_TIMEOUT_MS = 10_000;
 /** Asks the server what became of a key. Only the current company and the person's own saves. */
 export async function checkSave(key: string): Promise<SaveCheck> {
   const res = await api.get(`/saves/${encodeURIComponent(key)}`, { timeout: CHECK_TIMEOUT_MS });
-  return readCheck(unwrapData(res.data));
+  return readCheck(answerOf(saveCheck, res.data));
 }
 
 export type SaveOnceHandle<B, R> = SaveState<B> & {

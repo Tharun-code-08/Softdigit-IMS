@@ -1,0 +1,27 @@
+/** Every contract of the app: what the tests of the server go through. A new one is added here. */
+import { issueCreate, issueList, issueOne, receiptDocument, receiptDocumentCreate, receiptDocumentList } from './goods';
+import { invoiceCreate, invoiceList, invoiceOne, invoicePreview } from './invoice';
+import { orderCreate, orderList, orderOne, orderPreview } from './order';
+import { customerList, customerOne, supplierList, supplierOne } from './party';
+import { paidCreate, paidList, paidModes, paidOne, receiptCreate, receiptList, receiptModes, receiptOne } from './payment';
+import { barcodeLookup, productList, productOne } from './product';
+import { purchaseOrderCreate, purchaseOrderList, purchaseOrderOne } from './purchase-order';
+import { quoteCreate, quoteList, quoteOne, quotePreview } from './quote';
+import type { Contract } from './shape';
+import { approvalList, approvalOne, dashboard, overview, renewal, saveCheck, settings, shopList } from './start';
+import { supplierBillCreate, supplierBillFromReceipt, supplierBillList, supplierBillOne, supplierBillPreview } from './supplier-bill';
+import { shiftList, shiftOne, tillPreview, tillProfiles, tillSale, tillSales } from './till';
+
+export const CONTRACTS: readonly Contract[] = [
+  invoiceList, invoiceOne, invoiceCreate, invoicePreview,
+  tillProfiles, shiftList, shiftOne, tillPreview, tillSale, tillSales,
+  receiptList, receiptOne, receiptCreate, receiptModes, paidList, paidOne, paidCreate, paidModes,
+  orderList, orderOne, orderCreate, orderPreview,
+  quoteList, quoteOne, quoteCreate, quotePreview,
+  purchaseOrderList, purchaseOrderOne, purchaseOrderCreate,
+  supplierBillList, supplierBillOne, supplierBillCreate, supplierBillFromReceipt, supplierBillPreview,
+  receiptDocumentList, receiptDocument, receiptDocumentCreate, issueList, issueOne, issueCreate,
+  productList, productOne, barcodeLookup,
+  customerList, customerOne, supplierList, supplierOne,
+  renewal, settings, shopList, dashboard, overview, approvalList, approvalOne, saveCheck,
+];

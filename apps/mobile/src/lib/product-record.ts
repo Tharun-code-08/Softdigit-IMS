@@ -1,5 +1,7 @@
 /** A product as the server sends it, and what the app reads out of it. Pure rules, tested in product-record.test.ts. */
 
+import type { ProductAnswer } from '@/contracts/product';
+
 /** What is set for a product in one shop that keeps it. */
 export type ProductShop = {
   shopId: string;
@@ -58,8 +60,7 @@ const numberOrNull = (value: unknown): number | null => (value === null || value
 const numberIfSaid = (value: unknown): number | undefined => (value === null || value === undefined ? undefined : toNumber(value));
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
-function toShop(raw: unknown): ProductShop {
-  const shop = raw as Record<string, unknown>;
+function toShop(shop: Partial<NonNullable<ProductAnswer['plants']>[number]>): ProductShop {
   return {
     shopId: String(shop.shopId ?? ''),
     minStockLevel: toNumber(shop.minStockLevel),
@@ -71,7 +72,7 @@ function toShop(raw: unknown): ProductShop {
 
 /** A product out of a list. */
 export function normalizeProduct(raw: unknown): Product {
-  const p = raw as Record<string, unknown>;
+  const p = raw as ProductAnswer;
   return {
     id: String(p.id ?? ''),
     productCode: String(p.productCode ?? ''),
@@ -91,23 +92,23 @@ export function normalizeProduct(raw: unknown): Product {
     warrantyMonths: numberOrNull(p.warrantyMonths),
     isTemplate: Boolean(p.isTemplate),
     stockByShop: p.stockByShop as Record<string, number> | undefined,
-    totalStock: numberIfSaid(p.totalStock ?? p.availableQty ?? p.availableQuantity),
+    totalStock: numberIfSaid(p.totalStock),
     currentStock: numberIfSaid(p.currentStock),
     plants: Array.isArray(p.plants) ? p.plants.map(toShop) : [],
     gstRate: numberIfSaid(p.gstRate),
     effectiveGstRate: numberIfSaid(p.effectiveGstRate),
     taxPreference: textOrNull(p.taxPreference),
     hsnCode: textOrNull(p.hsnCode),
-    expiryTracking: (p.expiryTracking as Product['expiryTracking']) ?? undefined,
+    expiryTracking: p.expiryTracking as Product['expiryTracking'],
     updatedAt: typeof p.updatedAt === 'string' ? p.updatedAt : undefined,
   };
 }
 
 /** A product that was read by itself: also with the company's own fields. */
 export function normalizeOneProduct(raw: unknown): Product {
-  const { customFields } = raw as { customFields?: unknown };
+  const { customFields } = raw as ProductAnswer;
   const isFilled = typeof customFields === 'object' && customFields !== null && !Array.isArray(customFields);
-  return { ...normalizeProduct(raw), customFields: isFilled ? (customFields as Record<string, unknown>) : null };
+  return { ...normalizeProduct(raw), customFields: isFilled ? customFields : null };
 }
 
 /** A product out of the copy on the phone can come without its stock (lib/saved-products), which is then unknown and not nothing. */

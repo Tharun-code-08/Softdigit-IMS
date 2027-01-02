@@ -89,6 +89,11 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     };
   }
 
+  // zod (src/contracts) brings its messages in some sixty languages. The app shows none of them, so they stay out of it.
+  if (/^\.\.\/locales\/index\.c?js$/.test(moduleName) && /[\\/]zod[\\/]v4[\\/](core|mini)[\\/]/.test(context.originModulePath)) {
+    return { type: 'empty' };
+  }
+
   // react-zlib-js's React Native bundle crashes Hermes at load — see the shim.
   if (moduleName === 'react-zlib-js') {
     return {

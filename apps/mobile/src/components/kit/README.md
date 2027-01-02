@@ -12,6 +12,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 |---|---|
 | The page of a list | `ListPage` inside `Screen`: the search, chips as its children, the rows with all their states, and `add` for the one "New" in the bar on top. An empty list offers the same, and a search without a hit offers "Show everything" |
 | The rows, page by page | `usePagedList` (`hooks/use-paged-list`), 25 at a time. `sizeParam: 'take'` where the route has that name |
+| What the app reads of an answer | Its contract in `src/contracts`: `contract` of `usePagedList`, and `answerOf` (`lib/answer-check`) for one record. The server's tests hold their routes to it. A field that is read anew goes in there, and a body that is sent anew into `requests.json` |
 | A server that sends the list as a whole | `paged: useServerCan('…')`: without it no page is asked for, and nothing of `pagedParams` is sent, such as `search`. Leave `search` of `ListPage` out then too |
 | An answer that is always the whole list | `useWholeList` (`hooks/use-whole-list`) |
 | An answer of another shape, or with sums over all its rows, such as a report | `read` of `usePagedList`, with `readReport` (`lib/report-page`) for the reports: the sums stand in `list.first`. `sizeParam: null` where the route refuses to be asked for a size |

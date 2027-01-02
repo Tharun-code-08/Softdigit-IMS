@@ -1,3 +1,4 @@
+import type { TillSaleAnswer } from '@/contracts/till';
 import { formatMoney } from '@/lib/format';
 import { clockOf } from '@/lib/kit/clock';
 import { documentStatus } from '@/lib/kit/document-status';
@@ -21,7 +22,7 @@ export type TillSale = {
 };
 
 export function toTillSale(raw: unknown): TillSale {
-  const sale = raw as Record<string, unknown>;
+  const sale = raw as TillSaleAnswer;
   return {
     id: String(sale.id),
     number: String(sale.invoiceNumber ?? ''),
@@ -31,7 +32,7 @@ export function toTillSale(raw: unknown): TillSale {
     status: String(sale.status ?? ''),
     buyer: String(sale.buyer ?? ''),
     methods: Array.isArray(sale.methods) ? sale.methods.map(String) : [],
-    till: (sale.till as { name?: string } | null | undefined)?.name ?? null,
+    till: sale.till?.name ?? null,
   };
 }
 

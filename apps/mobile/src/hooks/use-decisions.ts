@@ -1,15 +1,14 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { readApproval } from '@/hooks/use-approvals';
 import { useStep, type StepResult } from '@/hooks/use-step';
 import type { ApprovalRequest } from '@/lib/approval-rules';
-import { unwrapData } from '@/lib/envelope';
 import { APPROVE, decidedBy, REJECT } from '@/lib/kit/actions/approval';
 import { rereadRecord } from '@/lib/kit/reread';
 import { approvalKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/store/authStore';
 
-const readApproval = async (id: string) => unwrapData<ApprovalRequest>((await api.get(`/approvals/${id}`)).data);
 type Headers = Record<string, string>;
 
 /**

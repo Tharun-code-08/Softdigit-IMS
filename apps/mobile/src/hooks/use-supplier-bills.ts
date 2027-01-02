@@ -1,9 +1,11 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { supplierBillCreate, supplierBillFromReceipt, supplierBillList, supplierBillOne, type SupplierBillAnswer } from '@/contracts/supplier-bill';
 import type { ServerLine, ServerTotals } from '@/hooks/use-document-preview';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
+import { answerOf } from '@/lib/answer-check';
 import { billToPay } from '@/lib/documents/bill-lines';
 import type { BillOwed, ExpenseBillBody, ReceiptBillBody } from '@/lib/documents/supplier-bill-form';
 import { unwrapData } from '@/lib/envelope';
@@ -48,33 +50,34 @@ export type SupplierBill = {
 };
 
 export function toSupplierBill(raw: unknown): SupplierBill {
-  const r = raw as Record<string, unknown>;
+  const r = raw as SupplierBillAnswer;
   const money = { totalValue: num(r.totalValue), paidValue: num(r.paidValue), debitedValue: num(r.debitedValue), tdsAmount: num(r.tdsAmount) };
   return {
     id: String(r.id ?? ''),
     billNumber: String(r.billNumber ?? ''),
     billDate: String(r.billDate ?? ''),
-    dueDate: (r.dueDate as string) ?? null,
-    status: (r.status as SupplierBillStatus) ?? 'ISSUED',
+    dueDate: r.dueDate ?? null,
+    status: (r.status as SupplierBillStatus | undefined) ?? 'ISSUED',
     ...money,
     toPay: billToPay(money),
-    updatedAt: (r.updatedAt as string) ?? undefined,
-    currency: (r.currency as string) ?? null,
-    supplierInvoiceNumber: (r.supplierInvoiceNumber as string) ?? null,
-    supplierInvoiceDate: (r.supplierInvoiceDate as string) ?? null,
-    supplier: (r.supplier as SupplierBill['supplier']) ?? null,
-    goodsReceiptId: (r.goodsReceiptId as string) ?? null,
-    shopId: (r.shopId as string) ?? null,
-    purchaseOrder: (r.purchaseOrder as SupplierBill['purchaseOrder']) ?? null,
+    updatedAt: r.updatedAt ?? undefined,
+    currency: r.currency ?? null,
+    supplierInvoiceNumber: r.supplierInvoiceNumber ?? null,
+    supplierInvoiceDate: r.supplierInvoiceDate ?? null,
+    supplier: r.supplier ?? null,
+    goodsReceiptId: r.goodsReceiptId ?? null,
+    shopId: r.shopId ?? null,
+    purchaseOrder: r.purchaseOrder ?? null,
     taxableValue: r.taxableValue === undefined ? undefined : num(r.taxableValue),
     totalCgst: r.totalCgst === undefined ? undefined : num(r.totalCgst),
     totalSgst: r.totalSgst === undefined ? undefined : num(r.totalSgst),
     totalIgst: r.totalIgst === undefined ? undefined : num(r.totalIgst),
     totalCess: r.totalCess === undefined ? undefined : num(r.totalCess),
     reverseCharge: r.reverseCharge === undefined ? undefined : Boolean(r.reverseCharge),
-    remarks: (r.remarks as string) ?? null,
-    goodsReceipt: (r.goodsReceipt as SupplierBill['goodsReceipt']) ?? null,
-    items: Array.isArray(r.items) ? (r.items as SupplierBill['items']) : undefined,
+    remarks: r.remarks ?? null,
+    goodsReceipt: r.goodsReceipt ?? null,
+    // With more in each line than is looked at here.
+    items: Array.isArray(r.items) ? (r.items as unknown as SupplierBill['items']) : undefined,
   };
 }
 
@@ -90,11 +93,11 @@ export const supplierBillKeys = {
 /** The list of supplier bills, page by page. */
 export function useSupplierBillList({ shopId, status, search }: { shopId?: string; status?: SupplierBillStatus; search?: string }) {
   const params = { shop_id: shopId, status, search };
-  return usePagedList<SupplierBill>({ queryKey: [...supplierBillKeys.list(params), 'pages'], path: '/supplier-bills', params, sizeParam: 'take', map: toSupplierBill, rowId: (bill) => bill.id });
+  return usePagedList<SupplierBill>({ queryKey: [...supplierBillKeys.list(params), 'pages'], path: '/supplier-bills', params, sizeParam: 'take', map: toSupplierBill, contract: supplierBillList, rowId: (bill) => bill.id });
 }
 
 /** One bill as it is now. */
-export const readSupplierBill = async (id: string): Promise<SupplierBill> => toSupplierBill(unwrapData((await api.get(`/supplier-bills/${id}`)).data));
+export const readSupplierBill = async (id: string): Promise<SupplierBill> => toSupplierBill(answerOf(supplierBillOne, (await api.get(`/supplier-bills/${id}`)).data));
 
 export function useSupplierBill(id: string) {
   return useQuery({ queryKey: supplierBillKeys.detail(id), queryFn: () => readSupplierBill(id), enabled: !!id, subscribed: useInFront(supplierBillKeys.detail(id)) });
@@ -147,11 +150,11 @@ export type ReceiptBillPreview = BillOwed & {
 };
 
 /** Saves a bill without a goods receipt; the key makes a retry return the bill it already made. */
-export const postExpenseBill = async (body: ExpenseBillBody, key: string): Promise<SupplierBill> => toSupplierBill(unwrapData((await api.post('/supplier-bills', body, { headers: idempotencyHeaders(key) })).data));
+export const postExpenseBill = async (body: ExpenseBillBody, key: string): Promise<SupplierBill> => toSupplierBill(answerOf(supplierBillCreate, (await api.post('/supplier-bills', body, { headers: idempotencyHeaders(key) })).data));
 
 /** Saves a bill from a posted goods receipt; the key makes a retry return it instead of "already billed". */
 export const postReceiptBill = async (grId: string, body: ReceiptBillBody, key: string): Promise<SupplierBill> =>
-  toSupplierBill(unwrapData((await api.post(`/supplier-bills/from-gr/${grId}`, body, { headers: idempotencyHeaders(key) })).data));
+  toSupplierBill(answerOf(supplierBillFromReceipt, (await api.post(`/supplier-bills/from-gr/${grId}`, body, { headers: idempotencyHeaders(key) })).data));
 
 /** Voids a bill nothing was paid on, for hooks/use-step. */
 export const voidSupplierBill = (id: string, reason: string, headers: Record<string, string>) => api.post(`/supplier-bills/${id}/void`, { reason }, { headers });
