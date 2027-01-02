@@ -1,4 +1,5 @@
 import type { FieldErrors } from '@/lib/errors';
+import { backAt } from '@/lib/kit/lines';
 
 /**
  * A material request, as on the web (apps/web/src/pages/MaterialRequestsPage.tsx): the shop that needs the goods, and its lines,
@@ -33,7 +34,7 @@ export function addRequestLine(lines: RequestLine[], product: { id: string; prod
 /** Takes a line out, and puts it back where it was, unless the product was added again meanwhile. */
 export const withoutProduct = (lines: readonly RequestLine[], productId: string): RequestLine[] => lines.filter((line) => line.productId !== productId);
 export const withLineBack = (lines: readonly RequestLine[], line: RequestLine, at: number): RequestLine[] =>
-  lines.some(({ productId }) => productId === line.productId) ? [...lines] : [...lines.slice(0, at), line, ...lines.slice(at)];
+  backAt(lines, line, at, ({ productId }) => productId);
 
 export type RequestItem = { productId: string; quantity: number; notes?: string };
 export type RequestBody = { shopId: string; purpose: RequestForm['purpose']; requiredBy?: string; notes?: string; items: RequestItem[] };

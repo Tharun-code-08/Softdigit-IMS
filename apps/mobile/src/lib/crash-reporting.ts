@@ -50,7 +50,10 @@ export function startCrashReporting(): void {
     setErrorReporter((report, error) => {
       // The crash service catches uncaught errors itself; sending them again would count them twice.
       if (report.source === 'global') return;
-      Sentry.captureException(safeError(error), { tags: { source: report.source } });
+      const safe = safeError(error);
+      // Each field of an answer that is another one (lib/answer-check) is a problem of its own, though all of them are told at the same place.
+      const fingerprint = safe.name === 'AnswerMismatch' ? [safe.name, safe.message] : undefined;
+      Sentry.captureException(safe, { tags: { source: report.source }, ...(fingerprint ? { fingerprint } : {}) });
     });
   } catch {
     // The app must start whether or not reports can be sent.

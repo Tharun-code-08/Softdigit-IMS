@@ -1,10 +1,11 @@
+import { purchaseOrderList, type PurchaseOrderAnswer } from '@/contracts/purchase-order';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { poKeys } from '@/lib/query-keys';
 
 export type OpenOrder = { id: string; poNumber: string; supplier: string; lifecycleStatus: string; poDate: string };
 
 const toOrder = (raw: unknown): OpenOrder => {
-  const o = raw as Record<string, unknown>;
+  const o = raw as PurchaseOrderAnswer;
   return {
     id: String(o.id ?? ''),
     poNumber: String(o.poNumber ?? ''),
@@ -23,6 +24,7 @@ function useOrdersIn(lifecycle: 'CONFIRMED' | 'PARTIALLY_RECEIVED', shopId: stri
     params: { shop_id: shopId, search: search || undefined, lifecycle },
     pageSize: 20,
     map: toOrder,
+    contract: purchaseOrderList,
     rowId: orderId,
     enabled: enabled && !!shopId,
   });

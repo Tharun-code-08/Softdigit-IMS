@@ -1,5 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { settings as settingsContract } from '@/contracts/start';
+import { checked } from '@/lib/answer-check';
 import { ownerOf } from '@/lib/auth/session-rules';
 import { unwrapData } from '@/lib/envelope';
 import { inShop } from '@/lib/in-shop';
@@ -43,6 +45,8 @@ export function fetchMobileConfig(user: AuthUser, choice: ShopChoice | null): Pr
       // Not changed.
       validateStatus: (code) => code === 304 || (code >= 200 && code < 300),
     });
+    // "Not changed" has nothing in it.
+    if (status !== 304) checked(settingsContract, data);
     const settings = unwrapData<unknown>(data);
     const etag: unknown = headers?.etag;
     return { isSame: status === 304, settings: isSettings(settings) ? settings : null, tag: typeof etag === 'string' ? etag : null };

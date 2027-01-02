@@ -25,11 +25,7 @@ export function answersSent(customFields: unknown): OwnAnswers {
 /** A kept form knows these answers, or an earlier build had none. */
 export const keptAnswers = (own: unknown): OwnAnswers => (typeof own === 'object' && own !== null && !Array.isArray(own) ? (own as OwnAnswers) : {});
 
-/** Puts a line back where it was, as far as there still is that place. Nothing changes when it is there again already. */
-export function backAt<T>(lines: readonly T[], line: T, at: number, idOf: (line: T) => string): T[] {
-  if (lines.some((one) => idOf(one) === idOf(line))) return [...lines];
-  return [...lines.slice(0, at), line, ...lines.slice(at)];
-}
+export { backAt } from '@/lib/kit/lines';
 
 export type SaveMode = 'draft' | 'post';
 type SavedDocument = { posted: boolean; postError: string | null };

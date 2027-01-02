@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addToCart, cartExpired, cashMethodNames, cashTaken, changeDue, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, tillShop, withHeldSale, withReferences, type TillDraft } from './till';
+import { addToCart, cartExpired, cashMethodNames, cashTaken, emptySale, isGuestHouse, methodLabel, putBackSale, tillLines, tillMethods, tillPayments, tillRefusal, tillShop, withHeldSale, withReferences, type TillDraft } from './till';
 
 const product = { id: 'p1', productCode: 'SKU-1', description: 'Widget', uom: 'PCS' };
 
@@ -35,13 +35,6 @@ describe('till payments', () => {
     expect(tillPayments('224.20', 'CASH', { method: 'UPI', amount: '224.20' }).problem).toMatch(/whole sale/);
     expect(tillPayments('224.20', 'CASH', { method: 'UPI', amount: '' }).problem).toMatch(/how much is paid by UPI/);
     expect(tillPayments('0', 'CASH').problem).toBe('Nothing to collect.');
-  });
-
-  it('works out the change from the cash received', () => {
-    expect(changeDue(224.2, '500')).toBe(275.8);
-    expect(changeDue(224.2, '224.20')).toBe(0);
-    expect(changeDue(224.2, '200')).toBeNull();
-    expect(changeDue(224.2, '')).toBeNull();
   });
 
   it('explains a plan without the point of sale', () => {

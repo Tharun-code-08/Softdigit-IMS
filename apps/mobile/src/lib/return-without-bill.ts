@@ -1,6 +1,7 @@
 import type { CustomerReturnBody, ReturnCondition } from '@/lib/bill-return';
 import type { PickedCustomer } from '@/lib/customer-choice';
 import type { FieldErrors } from '@/lib/errors';
+import { backAt } from '@/lib/kit/lines';
 import { parseQuantity } from '@/lib/quantity';
 import { serialProblem } from '@/lib/serials';
 
@@ -41,7 +42,7 @@ export function addReturned(lines: readonly ReturnedLine[], product: Returned, s
 }
 /** Puts a line back where it was. Nothing changes when its product is there again already. */
 export const backAgain = (lines: readonly ReturnedLine[], line: ReturnedLine, at: number): ReturnedLine[] =>
-  lines.some(({ productId }) => productId === line.productId) ? [...lines] : [...lines.slice(0, at), line, ...lines.slice(at)];
+  backAt(lines, line, at, ({ productId }) => productId);
 
 const isPrice = (text: string) => text.trim() !== '' && Number.isFinite(Number(text)) && Number(text) >= 0;
 

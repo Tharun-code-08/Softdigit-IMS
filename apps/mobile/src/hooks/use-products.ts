@@ -1,8 +1,10 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { productList, productOne } from '@/contracts/product';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
+import { answerOf, checked } from '@/lib/answer-check';
 import { QUERY_STALE_TIME } from '@/lib/constants';
 import { unwrapData } from '@/lib/envelope';
 import { NO_SIGNAL_WORDS, NotSentError, SLOW_WORDS } from '@/lib/errors';
@@ -107,6 +109,7 @@ export function useProducts(filters: ProductFilters = {}) {
       if (filters.stockStatus) params.stock_status = filters.stockStatus;
       try {
         const res = await api.get('/products', { params });
+        checked(productList, res.data);
         return normalizeProductList(res.data, filters);
       } catch (err) {
         // Offline: search the products already on the device instead.
@@ -133,6 +136,7 @@ export function useProductList({ search, shopId, category, stockStatus: level, i
     path: '/products',
     params: { search, shop_id: shopId, category, stock_status: level, is_active: isActive },
     map: normalizeProduct,
+    contract: productList,
     rowId: (product) => product.id,
     staleTime: QUERY_STALE_TIME.products,
   });
@@ -147,7 +151,7 @@ export function useProductList({ search, shopId, category, stockStatus: level, i
 
 /** One product as it is now, with its stock in each shop. */
 export async function fetchProduct(id: string): Promise<Product> {
-  return normalizeOneProduct(unwrapData((await api.get(`/products/${id}`)).data));
+  return normalizeOneProduct(answerOf(productOne, (await api.get(`/products/${id}`)).data));
 }
 
 export function useProduct(id: string) {

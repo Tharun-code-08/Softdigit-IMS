@@ -19,7 +19,7 @@ import { useSaleTotals } from '@/hooks/use-sale-totals';
 import { patchSalesOrder, readSalesOrder, useRefreshSalesOrders, useSalesOrder, type OrderPreview, type SalesOrder } from '@/hooks/use-sales-orders';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { companyProblems, ownBody } from '@/lib/company-fields';
-import { asSent, changedLineProblems, orderEdit, orderIsOver, orderPatch, previewOfChange, sameOrderLines, type OrderEdit } from '@/lib/documents/edit-draft';
+import { changedLineProblems, orderEdit, orderIsOver, orderPatch, previewOfChange, sameOrderLines, withSentPrices, type OrderEdit } from '@/lib/documents/edit-draft';
 import { SALE_LINE_MARKS, type SaleLineDraft } from '@/lib/documents/sale-lines';
 import { formatCurrency } from '@/lib/format';
 import { isOffered } from '@/lib/kit/actions';
@@ -69,7 +69,7 @@ function ChangeOrder({ order }: { order: SalesOrder }) {
     form: formOf(id),
     opened: openedOrder(order),
     read,
-    send: (change) => sendOver(change, { read, patch: (headers) => patchSalesOrder(id, bodyOf(change, asSent(change.values.lines, sent.current)), headers) }),
+    send: (change) => sendOver(change, { read, patch: (headers) => patchSalesOrder(id, bodyOf(change, withSentPrices(change.values.lines, sent.current)), headers) }),
     what: 'order',
     saved: 'Order changed',
     onSaved: () => {
@@ -84,7 +84,7 @@ function ChangeOrder({ order }: { order: SalesOrder }) {
     groups: ['own'],
     same: { own: sameAnswers },
     joins: { own: joinedAnswers },
-    stands: { own: sameAnswers, lines: (typed, now) => sameOrderLines(asSent(typed, sent.current), now, isFine) },
+    stands: { own: sameAnswers, lines: (typed, now) => sameOrderLines(withSentPrices(typed, sent.current), now, isFine) },
   });
   const { values, typed, opened } = form;
 

@@ -137,8 +137,6 @@ export const CONDITIONS: { value: DraftCondition; label: string }[] = [
 
 export const activeLines = (view: Pick<DraftView, 'lines'>): DraftLine[] => view.lines.filter((line) => !line.removed);
 
-export const removedLines = (view: Pick<DraftView, 'lines'>): Set<number> => new Set(view.lines.filter((line) => line.removed).map((line) => line.index));
-
 /** Lists that do not name their shop in the summary of an older server. A draft keeps the summary that it was made with. */
 const SHOP_LEFT_OUT = new Set(['supplier_bill', 'delivery_note', 'customer_return', 'supplier_return']);
 

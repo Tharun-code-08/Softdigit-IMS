@@ -1,8 +1,10 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { shiftList, shiftOne, tillProfiles, tillSale, tillSales } from '@/contracts/till';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
+import { answerOf, checked } from '@/lib/answer-check';
 import { unwrapData } from '@/lib/envelope';
 import { rereadRecord } from '@/lib/kit/reread';
 import type { CountBody } from '@/lib/pos/cash-count';
@@ -54,7 +56,9 @@ export function useTills(shopId: string) {
   return useQuery({
     queryKey: posKeys.tills(shopId),
     queryFn: async () => {
-      const rows = unwrapData<Till[]>((await api.get('/pos/profiles', { params: { shopId } })).data);
+      const { data } = await api.get('/pos/profiles', { params: { shopId } });
+      checked(tillProfiles, data);
+      const rows = unwrapData<Till[]>(data);
       return (Array.isArray(rows) ? rows : []).filter((t) => t.isActive);
     },
     enabled: !!shopId,
@@ -64,7 +68,9 @@ export function useTills(shopId: string) {
 }
 
 async function readShifts(shopId: string, status?: 'OPEN' | 'CLOSED'): Promise<Shift[]> {
-  const rows = unwrapData<Shift[]>((await api.get('/pos/shifts', { params: { shopId, ...(status ? { status } : {}) } })).data);
+  const { data } = await api.get('/pos/shifts', { params: { shopId, ...(status ? { status } : {}) } });
+  checked(shiftList, data);
+  const rows = unwrapData<Shift[]>(data);
   return Array.isArray(rows) ? rows : [];
 }
 
@@ -83,7 +89,7 @@ export async function rereadShift(queryClient: QueryClient, shopId: string, id: 
   const open = posKeys.shifts(shopId, 'OPEN');
   // Its answer can be from before.
   await queryClient.cancelQueries({ queryKey: open, exact: true });
-  const shift = await rereadRecord(queryClient, posKeys.shift(id), async () => unwrapData<Shift>((await api.get(`/pos/shifts/${id}`)).data));
+  const shift = await rereadRecord(queryClient, posKeys.shift(id), async () => answerOf(shiftOne, (await api.get(`/pos/shifts/${id}`)).data) as Shift);
   queryClient.setQueryData<Shift[]>(open, (shifts) => shifts?.flatMap((one) => (one.id !== id ? [one] : shift?.status === 'OPEN' ? [shift] : [])));
   return shift;
 }
@@ -91,13 +97,13 @@ export async function rereadShift(queryClient: QueryClient, shopId: string, id: 
 type Headers = Record<string, string>;
 /** The steps of a shift, for hooks/use-step. A till has one open shift at most, so the server refuses a second one. */
 export const openShift = async (shopId: string, tillId: string | null, openingCash: number, headers: Headers): Promise<Shift> =>
-  unwrapData<Shift>((await api.post('/pos/shifts', { shopId, ...(tillId ? { posProfileId: tillId } : {}), openingCash }, { headers })).data);
-export const closeShift = async (id: string, count: CountBody, headers: Headers): Promise<Shift> => unwrapData<Shift>((await api.post(`/pos/shifts/${id}/close`, count, { headers })).data);
+  answerOf(shiftOne, (await api.post('/pos/shifts', { shopId, ...(tillId ? { posProfileId: tillId } : {}), openingCash }, { headers })).data) as Shift;
+export const closeShift = async (id: string, count: CountBody, headers: Headers): Promise<Shift> => answerOf(shiftOne, (await api.post(`/pos/shifts/${id}/close`, count, { headers })).data) as Shift;
 
 /** The bills of the till on one day, the newest first. Only with `till-sales` (`useServerCan`): an older server has no such list. */
 export function useTillSales(asked: TillSalesAsked, enabled: boolean) {
   const params = tillSalesQuery(asked);
-  return usePagedList<TillSale>({ queryKey: [...posKeys.sales(params), 'pages'], path: '/pos/sales', params, sizeParam: 'take', map: toTillSale, rowId: ({ id }) => id, enabled: enabled && !!asked.shopId });
+  return usePagedList<TillSale>({ queryKey: [...posKeys.sales(params), 'pages'], path: '/pos/sales', params, sizeParam: 'take', map: toTillSale, contract: tillSales, rowId: ({ id }) => id, enabled: enabled && !!asked.shopId });
 }
 
 /** `walkIn`: to the shop's walk-in customer even on a till with another default; a sale names the buyer. */
@@ -137,7 +143,7 @@ export type HeldSale = {
 
 /** Completes the sale; the key makes a retry return the sale already made. */
 export async function postSale(request: SaleRequest, key: string): Promise<CompletedSale> {
-  return unwrapData<CompletedSale>((await api.post('/pos/sales', request, { headers: idempotencyHeaders(key) })).data);
+  return answerOf(tillSale, (await api.post('/pos/sales', request, { headers: idempotencyHeaders(key) })).data) as CompletedSale;
 }
 
 /** The till's preview says whether a shift is needed and what is in stock: asked again after either may have changed. */

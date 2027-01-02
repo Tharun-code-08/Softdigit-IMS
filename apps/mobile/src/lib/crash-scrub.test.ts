@@ -23,6 +23,18 @@ describe('safeMessage and safeStack', () => {
     expect(safeMessage('SyntaxError', 'Unexpected token in {"name":"Ravi"}')).toBe('(message left out)');
   });
 
+  it('keeps which field of an answer was another one, and nothing that looks otherwise', () => {
+    const kept = ['invoice.one: items.gstRate expected amount, got missing', 'supplierBill.list: supplierInvoiceNumber expected text, got number', 'save.check: answer expected object, got text'];
+    expect(kept.map((words) => safeMessage('AnswerMismatch', words))).toEqual(kept);
+    const others = [
+      'Ravi Kumar', 'invoice.one: totalValue expected amount, got 4500', 'invoice.one: totalValue expected amount, got Ravi', 'invoice.one: totalValue expected 12.50, got text',
+      'invoice.one: customer Ravi expected text, got null', 'invoice.one: a-b expected text, got null', 'invoice.one: items.98400 expected text, got null',
+      'invoice.one: totalValue expected amount, got text\nRavi Kumar', `invoice.one: ${'a'.repeat(200)} expected text, got null`,
+    ];
+    expect(others.map((words) => safeMessage('AnswerMismatch', words))).toEqual(others.map(() => '(message left out)'));
+    expect(safeMessage('Error', kept[0])).toBe('(message left out)');
+  });
+
   it('keeps where it happened and not the repeated message', () => {
     const stack = 'Error: Ravi Kumar\n  is over\n    at save (index.android.bundle:1:2)\n    at press (index.android.bundle:1:9)';
     expect(safeStack('Error', stack)).toBe('Error\n    at save (index.android.bundle:1:2)\n    at press (index.android.bundle:1:9)');

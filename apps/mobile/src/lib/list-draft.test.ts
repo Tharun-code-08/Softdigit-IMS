@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headBlockers, lineBlockers, linesToCheck, listWideEdits, removedLines, reviewShape, setEdit, shopLeftOut, typedNumber, type DraftLine, type DraftView } from './list-draft';
+import { headBlockers, lineBlockers, linesToCheck, listWideEdits, reviewShape, setEdit, shopLeftOut, typedNumber, type DraftLine, type DraftView } from './list-draft';
 
 const line = (over: Partial<DraftLine> = {}): DraftLine => ({
   index: 1, name: 'Sugar 1kg', written: 'sugar', productId: 'p1', label: 'Sugar 1kg pkt', suggestions: [], isNew: false, unit: 'PCS', quantity: 25, rate: 42, sellingPrice: null, removed: false, doubts: [], ...over,
@@ -56,7 +56,6 @@ describe('blockers', () => {
 
   it('counts the lines that need a look', () => {
     expect(linesToCheck(blocked)).toBe(2);
-    expect(removedLines(blocked)).toEqual(new Set([3]));
   });
 });
 

@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { overview } from '@/contracts/start';
 import { useInFront } from '@/hooks/use-in-front';
-import { unwrapData } from '@/lib/envelope';
 import { toOverview } from '@/lib/accounting-home';
+import { answerOf } from '@/lib/answer-check';
 import { shopKey } from '@/lib/working-shop';
 import { useAuthStore } from '@/store/authStore';
 import { choiceOf, useWorkingShopStore } from '@/store/workingShopStore';
@@ -20,6 +21,6 @@ export function useFinanceOverview() {
     enabled: !!user,
     subscribed: useInFront(queryKey),
     staleTime: 30_000,
-    queryFn: async () => toOverview(unwrapData((await api.get('/finance/overview')).data)),
+    queryFn: async () => toOverview(answerOf(overview, (await api.get('/finance/overview')).data)),
   });
 }

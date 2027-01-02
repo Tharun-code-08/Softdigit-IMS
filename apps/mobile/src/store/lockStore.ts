@@ -47,12 +47,6 @@ export const useLockStore = create<LockState>((set) => ({
   setBackgroundedAt: (backgroundedAt, ran = null) => set({ backgroundedAt, backgroundedRan: ran }),
 }));
 
-/** True when the lock is on and this phone can lock. */
-export const isLockActive = (): boolean => {
-  const { settings, canLock } = useLockStore.getState();
-  return lockActive(settings, canLock);
-};
-
 /** True while the lock is showing. */
 export const isLocked = (): boolean => lockShowing(useLockStore.getState());
 

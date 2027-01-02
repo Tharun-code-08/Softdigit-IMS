@@ -1,10 +1,12 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { quoteCreate, quoteList, quoteOne, type QuoteAnswer, type QuoteLineAnswer } from '@/contracts/quote';
 import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { useServerCan } from '@/hooks/use-server-can';
 import { whatsAppKeys } from '@/hooks/use-whatsapp';
+import { answerOf } from '@/lib/answer-check';
 import { savedParts, type QuotePatch, type SavedLine } from '@/lib/documents/edit-draft';
 import type { QuoteBody } from '@/lib/documents/quote-form';
 import { unwrapData } from '@/lib/envelope';
@@ -42,7 +44,7 @@ const amount = (value: unknown): number => {
   return Number.isFinite(number) ? number : 0;
 };
 
-function normalizeItem(raw: Record<string, unknown>): QuotationItem {
+function normalizeItem(raw: QuoteLineAnswer): QuotationItem {
   return {
     id: String(raw.id ?? ''),
     productId: String(raw.productId ?? ''),
@@ -50,25 +52,25 @@ function normalizeItem(raw: Record<string, unknown>): QuotationItem {
     uom: String(raw.uom ?? ''),
     unitPrice: amount(raw.unitPrice),
     lineValue: amount(raw.lineValue),
-    product: (raw.product as QuotationItem['product']) ?? null,
+    product: raw.product ?? null,
     ...savedParts(raw),
   };
 }
 
 export function normalizeQuotation(raw: unknown): Quotation {
-  const quote = raw as Record<string, unknown>;
+  const quote = raw as QuoteAnswer;
   return {
     id: String(quote.id ?? ''),
     quoteNumber: String(quote.quoteNumber ?? ''),
     quoteDate: String(quote.quoteDate ?? ''),
     validUntil: text(quote.validUntil),
-    status: (quote.status as QuotationStatus) ?? 'DRAFT',
+    status: (quote.status as QuotationStatus | undefined) ?? 'DRAFT',
     totalValue: amount(quote.totalValue),
     remarks: text(quote.remarks),
     shopId: String(quote.shopId ?? ''),
     salesOrderId: text(quote.salesOrderId),
-    customer: (quote.customer as Quotation['customer']) ?? null,
-    items: Array.isArray(quote.items) ? (quote.items as Record<string, unknown>[]).map(normalizeItem) : [],
+    customer: quote.customer ?? null,
+    items: Array.isArray(quote.items) ? quote.items.map(normalizeItem) : [],
     updatedAt: text(quote.updatedAt) ?? undefined,
     customerRequestedTotal: quote.customerRequestedTotal == null ? null : amount(quote.customerRequestedTotal),
     customerRequestNote: text(quote.customerRequestNote),
@@ -87,12 +89,13 @@ export function useQuotationList({ shopId, search }: { shopId?: string; search?:
     paged,
     sizeParam: 'take',
     map: normalizeQuotation,
+    contract: quoteList,
     rowId: (quote) => quote.id,
   });
 }
 
 /** One quote as it is now. */
-export const readQuotation = async (id: string): Promise<Quotation> => normalizeQuotation(unwrapData((await api.get(`/sales-quotations/${id}`)).data));
+export const readQuotation = async (id: string): Promise<Quotation> => normalizeQuotation(answerOf(quoteOne, (await api.get(`/sales-quotations/${id}`)).data));
 
 /** `isAnew`: read from the server when the page opens, whatever the phone has of it: for a form that changes it. */
 export function useQuotation(id: string, { isAnew = false }: { isAnew?: boolean } = {}) {
@@ -106,7 +109,7 @@ export function useQuotation(id: string, { isAnew = false }: { isAnew?: boolean 
 }
 
 /** Saves a draft quote; the key makes a retry return the quote it already made. */
-export const postQuotation = async (body: QuoteBody, key: string): Promise<Quotation> => normalizeQuotation(unwrapData((await api.post('/sales-quotations', body, { headers: idempotencyHeaders(key) })).data));
+export const postQuotation = async (body: QuoteBody, key: string): Promise<Quotation> => normalizeQuotation(answerOf(quoteCreate, (await api.post('/sales-quotations', body, { headers: idempotencyHeaders(key) })).data));
 
 type Headers = Record<string, string>;
 /** Changes a draft, or one that the customer wants at another price. The headers name the version that was changed (`unmodifiedSince`). */

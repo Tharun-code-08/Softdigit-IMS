@@ -16,7 +16,7 @@ import { useLinePrices } from '@/hooks/use-line-prices';
 import { patchQuotation, readQuotation, stepQuotation, useQuotation, useRefreshQuotations, type Quotation } from '@/hooks/use-quotations';
 import { useSaleTotals } from '@/hooks/use-sale-totals';
 import { useShopScope } from '@/hooks/use-shop-scope';
-import { asSent, changedLineProblems, previewOfChange, quoteEdit, quoteIsOver, quotePatch, sameQuoteLines, type QuoteEdit } from '@/lib/documents/edit-draft';
+import { changedLineProblems, previewOfChange, quoteEdit, quoteIsOver, quotePatch, sameQuoteLines, withSentPrices, type QuoteEdit } from '@/lib/documents/edit-draft';
 import { repriceWords, sendRepriced, wishText } from '@/lib/documents/quote-form';
 import { SALE_LINE_MARKS, type SaleLineDraft } from '@/lib/documents/sale-lines';
 import { formatMoney } from '@/lib/format';
@@ -71,7 +71,7 @@ function ChangeQuote({ quote, isRepriced }: { quote: Quotation; isRepriced: bool
     opened: openedQuote(quote),
     read,
     send: (change) => {
-      const lines = asSent(change.values.lines, sent.current);
+      const lines = withSentPrices(change.values.lines, sent.current);
       return sendOver(change, { read, patch: (headers) => patchQuotation(id, quotePatch({ ...change.typed, ...(change.typed.lines ? { lines } : {}) }), headers), same: { lines: sameQuoteLines } });
     },
     what: 'quote',
@@ -89,7 +89,7 @@ function ChangeQuote({ quote, isRepriced }: { quote: Quotation; isRepriced: bool
     labels: LABELS,
     names: { items: 'lines' },
     lines: { lines: SALE_LINE_MARKS },
-    stands: { lines: (typed, now) => sameQuoteLines(asSent(typed, sent.current), now) },
+    stands: { lines: (typed, now) => sameQuoteLines(withSentPrices(typed, sent.current), now) },
   });
   const { values, typed } = form;
 
