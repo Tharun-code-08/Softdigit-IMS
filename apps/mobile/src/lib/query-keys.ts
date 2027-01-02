@@ -180,6 +180,7 @@ export const waitingKeys = {
   work: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'work', userId, companyId] as const,
   documents: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'documents', userId, companyId] as const,
   steps: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'crm', userId, companyId] as const,
+  papers: (userId: string | undefined, companyId: string | null | undefined) => [...waitingKeys.all, 'papers', userId, companyId] as const,
 };
 
 export const shopKeys = {

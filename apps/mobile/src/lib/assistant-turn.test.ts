@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatDetail, ChatMessage, ChatTurnReply } from './assistant';
-import { chatRows, checkDecision, classifySendError, findSent, hasNewReply, mergeTurn, nextStaleAt, retryAfterMs, runTurn, STALE_TURN_MS, type Outgoing, type TurnDeps } from './assistant-turn';
+import { chatRows, checkDecision, classifySendError, findSent, hasNewReply, mergeTurn, nextStaleAt, retryAfterMs, runTurn, STALE_TURN_MS, stoppedWithNothing, type Outgoing, type TurnDeps } from './assistant-turn';
 
 const NOW = Date.parse('2027-01-01T10:00:00.000Z');
 const QUESTION = 'How are sales this week?';
@@ -27,6 +27,8 @@ function fake(over: Partial<TurnDeps> = {}) {
     now: () => now,
     online: () => true,
     alive: () => true,
+    inFront: async () => true,
+    isStopped: () => false,
     onPhase: (phase) => phases.push(phase),
     ...over,
   };
@@ -108,6 +110,25 @@ describe('Ask AI: the saved chat', () => {
     expect(hasNewReply(messages, 't2', [])).toBe(false);
   });
 
+  it('shows a question that waits its turn as waiting, whatever the server has saved about it meanwhile', () => {
+    const messages = [message({ outcome: 'failed' }), message({ id: 'm2', role: 'assistant', text: 'Busy.', outcome: 'failed' })];
+    const kinds = (outgoing: Outgoing) => chatRows(messages, outgoing, 'c1', NOW).map((r) => r.kind);
+    expect(kinds(turn({ phase: 'queued' }))).toEqual(['message', 'status']);
+    expect(kinds(turn({ phase: 'queued', turnId: 't1', knownIds: ['m1'] }))).toEqual(['message', 'status']);
+    expect(kinds(turn({ phase: 'sending' }))).toEqual(['message', 'message']);
+    // Not saved yet, such as in a new chat.
+    expect(chatRows([], turn({ phase: 'queued' }), 'c1', NOW).map((r) => r.kind)).toEqual(['outgoing']);
+  });
+
+  it('knows whether a question that was stopped left nothing', () => {
+    const answer = (text: string) => message({ id: 'm2', role: 'assistant', text, outcome: 'stopped' });
+    expect(stoppedWithNothing([message({ outcome: 'pending' })], 't1')).toBeNull();
+    expect(stoppedWithNothing([], 't1')).toBeNull();
+    expect(stoppedWithNothing([message({ outcome: 'stopped' }), answer('')], 't1')).toBe(true);
+    expect(stoppedWithNothing([message({ outcome: 'stopped' }), answer('Stopped. The draft it had already made is below.')], 't1')).toBe(false);
+    expect(stoppedWithNothing([message(), message({ id: 'm2', role: 'assistant', text: '' })], 't1')).toBe(false);
+  });
+
   it('counts a question asked again from that attempt, not from when it was first asked', () => {
     const first = new Date(NOW - 3_600_000).toISOString();
     const again = [message({ outcome: 'pending', createdAt: first, askedAt: new Date(NOW).toISOString() })];
@@ -130,6 +151,46 @@ describe('Ask AI: one question, to a saved answer', () => {
     expect(h.elapsed()).toBe(20_000);
     expect(h.phases).toEqual(['sending', 'rate_limited', 'sending']);
     expect(post.mock.calls.map(([t]) => t.clientKey)).toEqual(['key-1', 'key-1']);
+  });
+
+  it('waits its turn while a paper is read, with the same key', async () => {
+    const busy: ChatTurnReply = { ...reply, status: 'failure', reason: 'busy' };
+    const post = vi.fn<TurnDeps['post']>().mockResolvedValueOnce(busy).mockResolvedValueOnce(busy).mockResolvedValue(reply);
+    const h = fake({ post });
+    await expect(runTurn(h.deps, turn())).resolves.toEqual({ kind: 'answered', reply });
+    expect([h.elapsed(), h.phases, post.mock.calls.map(([t]) => t.clientKey)]).toEqual([20_000, ['sending', 'queued', 'queued'], ['key-1', 'key-1', 'key-1']]);
+  });
+
+  it('waits no longer than three minutes, and asks no second time after another failure', async () => {
+    const busy: ChatTurnReply = { ...reply, status: 'failure', reason: 'busy' };
+    const h = fake({ post: vi.fn<TurnDeps['post']>().mockResolvedValue(busy) });
+    await expect(runTurn(h.deps, turn())).resolves.toEqual({ kind: 'answered', reply: busy });
+    expect(h.elapsed()).toBe(180_000);
+    const post = vi.fn<TurnDeps['post']>().mockResolvedValue({ ...busy, reason: 'unavailable' });
+    await runTurn(fake({ post }).deps, turn());
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nobody again once the chat is closed, or the person wants no answer any more: the chat keeps what was said', async () => {
+    const busy: ChatTurnReply = { ...reply, status: 'failure', reason: 'busy' };
+    const ends = async (over: Partial<TurnDeps>) => {
+      const post = vi.fn<TurnDeps['post']>().mockResolvedValue(busy);
+      const h = fake({ post, ...over });
+      return [await runTurn(h.deps, turn()), post.mock.calls.length, h.elapsed()];
+    };
+    const kept = { kind: 'answered', reply: busy };
+    expect(await ends({ inFront: async () => false })).toEqual([kept, 1, 0]);
+    expect(await ends({ inFront: vi.fn<TurnDeps['inFront']>().mockResolvedValueOnce(true).mockResolvedValue(false) })).toEqual([kept, 1, 10_000]);
+    expect(await ends({ isStopped: () => true })).toEqual([kept, 1, 0]);
+    expect(await ends({ isStopped: vi.fn<TurnDeps['isStopped']>().mockReturnValueOnce(false).mockReturnValue(true) })).toEqual([kept, 1, 10_000]);
+  });
+
+  it('says nothing more when the sign-in ends while it waits its turn', async () => {
+    let isSignedIn = true;
+    const post = vi.fn<TurnDeps['post']>().mockResolvedValue({ ...reply, status: 'failure', reason: 'busy' });
+    const h = fake({ post, alive: () => isSignedIn, inFront: async () => (isSignedIn = false) });
+    await expect(runTurn(h.deps, turn())).resolves.toEqual({ kind: 'dropped' });
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('gives up on a second 429', async () => {

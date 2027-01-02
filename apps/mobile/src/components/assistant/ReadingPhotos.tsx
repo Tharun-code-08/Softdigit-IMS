@@ -16,7 +16,7 @@ function Thumb({ page, number, onPress }: { page: ReadingPage; number: number; o
   return (
     <Pressable onPress={onPress} style={styles.thumb} accessibilityRole="imagebutton" accessibilityLabel={PHOTO_WORDS.open(number)}>
       {photo.data?.uri ? (
-        <Image source={{ uri: photo.data.uri }} style={styles.picture} />
+        <Image source={{ uri: photo.data.uri }} style={styles.picture} accessible={false} />
       ) : photo.isPending ? (
         <ActivityIndicator color={colors.primary} />
       ) : (

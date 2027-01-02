@@ -13,14 +13,15 @@ import { colors, radius, spacing, typography } from '@/theme';
 const BESIDE = 8;
 
 /** A small text button under an answer, or beside a question that needs another go. */
-export function Action({ label, onPress, selected, accessibilityLabel }: { label: string; onPress: () => void; selected?: boolean; accessibilityLabel?: string }) {
+export function Action({ label, onPress, selected, disabled, accessibilityLabel }: { label: string; onPress: () => void; selected?: boolean; disabled?: boolean; accessibilityLabel?: string }) {
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       hitSlop={{ top: BESIDE, bottom: BESIDE, left: 2, right: 2 }}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={selected === undefined ? undefined : { selected }}
+      accessibilityState={selected === undefined && disabled === undefined ? undefined : { selected, disabled }}
       style={({ pressed }) => [styles.action, selected && styles.actionOn, pressed && styles.pressed]}
     >
       <Text style={[styles.actionText, selected && styles.actionTextOn]}>{label}</Text>
@@ -94,8 +95,8 @@ export function MessageRow({ message, onRate, onReport, onOpenPhotos, readOnly }
             <Action label="No" selected={value === 'down'} accessibilityLabel="No, not helpful" onPress={() => onRate('down')} />
           </>
         ) : null}
-        {/* The share sheet also offers Copy. */}
-        <Action label="Share" accessibilityLabel="Share this answer" onPress={() => void Share.share({ message: plainText(text) }).catch(() => undefined)} />
+        {/* The share sheet also offers Copy. A question that was stopped can have no answer. */}
+        {text.trim() ? <Action label="Share" accessibilityLabel="Share this answer" onPress={() => void Share.share({ message: plainText(text) }).catch(() => undefined)} /> : null}
         {rateable ? <Action label={message.feedback?.reason ? 'Reported' : 'Report'} accessibilityLabel="Report this answer" onPress={onReport} /> : null}
       </View>
     </View>

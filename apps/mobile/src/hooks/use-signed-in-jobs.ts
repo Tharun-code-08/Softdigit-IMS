@@ -11,6 +11,7 @@ import { COMMENT_FOLDERS } from '@/lib/files/file-kinds';
 import { removeFiles } from '@/lib/files/share-file';
 import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
+import { tidyPapers } from '@/lib/send-papers';
 
 /** What runs while somebody is signed in, whatever page is open. One line for each job; what it does stands in its own file. */
 export function useSignedInJobs(): void {
@@ -39,6 +40,7 @@ function useNoFilesLeft(): void {
   useEffect(() => {
     removeHrFiles();
     removeFiles(COMMENT_FOLDERS.opened);
+    void tidyPapers();
     // The pages can also be drawn anew while the app goes on, such as after a fault in one of them. Files of comments are on their way then.
     if (holdsPickedFiles()) return;
     removePickedCopies();

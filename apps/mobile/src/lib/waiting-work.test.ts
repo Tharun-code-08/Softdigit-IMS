@@ -1,9 +1,11 @@
-/** The one list of what waits, with the two queues as they are. Only the store of the phone and the server are made up. */
+/** The one list of what waits, with the queues and the papers as they are. Only the store and the disk of the phone, and the server, are made up. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Sent = { headers?: Record<string, string>; method?: string; url?: string };
 const mocks = vi.hoisted(() => ({
   stored: new Map<string, string>(),
+  /** The folders that were taken off the phone's disk. */
+  deleted: [] as string[],
   get: vi.fn<(path: string, config?: Sent) => Promise<{ status: number; data: unknown; headers: object }>>(),
   post: vi.fn<(path: string, body?: unknown, config?: Sent) => Promise<{ data: unknown }>>(),
   request: vi.fn<(sent: Sent) => Promise<{ data: unknown }>>(),
@@ -15,14 +17,26 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: async (key: string) => void mocks.stored.delete(key),
   },
 }));
+vi.mock('expo-file-system', () => {
+  class Directory {
+    exists = true;
+    private readonly path: string;
+    constructor(...parts: string[]) {
+      this.path = parts.join('/');
+    }
+    delete = () => void mocks.deleted.push(this.path);
+  }
+  return { Directory, File: class {}, Paths: { document: 'document', cache: 'cache' } };
+});
 vi.mock('@/api/client', () => ({ api: { get: mocks.get, post: mocks.post, request: mocks.request } }));
 vi.mock('@/lib/network', () => ({ isOnline: () => true }));
 vi.mock('@/lib/save-key', () => ({ newSaveKey: () => 'a-new-key' }));
 
-import { heldWords, removedAtSignOut } from '@/lib/auth/sign-out-rules';
+import { heldWords, removedAtSignOut, type UnsentChoice } from '@/lib/auth/sign-out-rules';
 import { crmSteps } from '@/lib/crm/send-steps';
 import { ownerOf, type Step } from '@/lib/crm/steps';
 import { moduleStamp, type OfflineOperation } from '@/lib/offline-queue';
+import { ownerOf as paperOwner, type Paper } from '@/lib/paper-box';
 import { queryClient } from '@/lib/query-client';
 import { onRefusal } from '@/lib/waiting-news';
 import { countedText, waitingText } from '@/lib/waiting-rules';
@@ -37,6 +51,7 @@ const receipt = (id: string, companyId = 'A'): OfflineOperation => ({
   id, owner: 'u1:main', companyId, shopId: 'main', path: '/goods-receipts', payload: { supplierName: 'Sri Traders', items: [{ productId: 'p1', quantity: 2 }] }, state: 'pending', stamp: 'module', config: moduleStamp(settings, '/goods-receipts'), rulesOf: 'main',
 });
 const lead = (id: string, companyId = 'A'): Step => ({ id, owner: ownerOf('u1', companyId), companyId, kind: 'lead', about: 'Meena', method: 'post', path: '/crm/leads', body: { name: 'Meena' }, savedAt: 1, state: 'pending' });
+const paper = (key: string, state: Paper['state'] = 'waiting', userId = 'u1'): Paper => ({ key, owner: paperOwner(userId, 'A'), companyId: 'A', shopId: null, chatId: null, note: '', pages: [], takenAt: Date.now(), state });
 /** What lies on the phone as the app opens. */
 const keep = (documents: unknown[], steps: unknown[]) => {
   mocks.stored.set('warehouse-intents-v1', JSON.stringify(documents));
@@ -46,6 +61,7 @@ const noAnswer = Object.assign(new Error('Network Error'), { isAxiosError: true 
 
 beforeEach(() => {
   mocks.stored.clear();
+  mocks.deleted = [];
   vi.clearAllMocks();
   queryClient.clear();
   useWorkingShopStore.getState().clear();
@@ -122,5 +138,17 @@ describe('at the sign-out', () => {
     const counts = async (userId: string) => (await readWaiting(userId, 'A')).all.map(({ count }) => count);
     expect([await counts('u1'), await counts('u2')]).toEqual([left ? [1, 1] : [], [1, 1]]);
     expect((await crmSteps.list()).length).toBe(1 + left);
+  });
+
+  const PAPERS: { choice: UnsentChoice; left: string[]; gone: string[] }[] = [
+    { choice: 'keep', left: ['waits'], gone: ['document/papers/read'] },
+    { choice: 'delete', left: [], gone: ['document/papers/waits', 'document/papers/read'] },
+  ];
+  it.each(PAPERS)('a paper for Ask AI is asked about while it waits, and its pages go with it ($choice)', async ({ choice, left, gone }) => {
+    mocks.stored.set('ai-papers-v1', JSON.stringify([paper('waits'), paper('read', 'reading'), paper('hers', 'reading', 'u2')]));
+    expect(heldWords({ all: (await readWaiting('u1', 'A')).all, unconfirmed: 0 })).toBe('1 paper for Ask AI not sent yet');
+    await removeWaiting((row) => removedAtSignOut(row, 'u1', choice));
+    const keys = (JSON.parse(mocks.stored.get('ai-papers-v1') ?? '[]') as Paper[]).map(({ key }) => key);
+    expect([keys, mocks.deleted]).toEqual([[...left, 'hers'], gone]);
   });
 });

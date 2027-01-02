@@ -1,7 +1,4 @@
-import { useEffect, useState } from 'react';
-import { AppState, Linking, ScrollView, StyleSheet } from 'react-native';
-import * as Notifications from 'expo-notifications';
-import * as Device from 'expo-device';
+import { Linking, ScrollView, StyleSheet } from 'react-native';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { YesNoField } from '@/components/kit/Fields';
@@ -9,11 +6,11 @@ import { NotUpToDate, Section } from '@/components/kit/Parts';
 import { showToast } from '@/components/Toast';
 import { Button, Muted, Screen } from '@/components/ui';
 import { useUsableApps } from '@/hooks/use-apps';
+import { useBlockedByPhone } from '@/hooks/use-blocked-by-phone';
 import { useHrRights } from '@/hooks/use-hr-access';
 import { useNotificationPreferences, useSaveNotificationPreferences } from '@/hooks/use-notifications';
-import { registerPushToken } from '@/lib/notifications';
 import { worksOnlyForHr } from '@/lib/hr/who';
-import { PREFERENCE_GROUPS, type PreferenceKey } from '@/lib/notification-rules';
+import { preferenceGroups, type PreferenceKey } from '@/lib/notification-rules';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { spacing } from '@/theme';
@@ -56,7 +53,7 @@ export default function NotificationPreferencesScreen() {
         </Section>
         <Muted>Which pushes you get. The list of notifications in the app still shows everything. Approvals waiting for you always notify.</Muted>
         {toldOfHr ? <Muted>{`Pushes about HR wait from 9 pm to 7 am.${isOwner ? ' Only a changed bank account is told at once.' : ''}`}</Muted> : null}
-        {PREFERENCE_GROUPS.filter((group) => !(hrAlone && group.stock)).map((group) => (
+        {preferenceGroups(prefs.data, hrAlone).map((group) => (
           <Section key={group.title} title={group.title}>
             {group.items.map((item) => (
               <YesNoField key={item.key} label={item.label} value={value(item.key)} onChange={(v) => toggle(item.key, v)} />
@@ -66,31 +63,6 @@ export default function NotificationPreferencesScreen() {
       </ScrollView>
     </Screen>
   );
-}
-
-/** Whether the phone itself keeps notifications back; looked at again on coming back to the app. */
-function useBlockedByPhone(): boolean {
-  const [blocked, setBlocked] = useState(false);
-  useEffect(() => {
-    if (!Device.isDevice) return;
-    let was = false;
-    const look = () =>
-      void Notifications.getPermissionsAsync()
-        .then((permission) => {
-          const now = permission.status !== 'granted';
-          // Allowed just now, in the phone's settings: this phone is registered for pushes.
-          if (was && !now) void registerPushToken();
-          was = now;
-          setBlocked(now);
-        })
-        .catch(() => undefined);
-    look();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') look();
-    });
-    return () => subscription.remove();
-  }, []);
-  return blocked;
 }
 
 const styles = StyleSheet.create({ body: { gap: spacing.md, paddingBottom: spacing.xl } });

@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { DraftCard } from '@/components/assistant/DraftCard';
 import { Chip } from '@/components/assistant/MissingFields';
 import { PickerSheet, ProductMatch } from '@/components/assistant/ProductMatch';
 import { PhotoViewer } from '@/components/assistant/ReadingPhotos';
-import { EditBox, ReviewLine } from '@/components/assistant/ReviewLine';
+import { EditBox, ReviewLine, type OnDirty } from '@/components/assistant/ReviewLine';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { confirmAction } from '@/components/ConfirmSheet';
 import { CustomerPicker } from '@/components/CustomerPicker';
 import { DateField } from '@/components/DateField';
 import { ErrorState } from '@/components/ErrorState';
@@ -19,6 +20,7 @@ import { Button, Card, KeyboardAvoider, Muted, Screen } from '@/components/ui';
 import { NotOnThisPhone } from '@/components/Unavailable';
 import { assistantKeys, useAssistantChat, useEditList } from '@/hooks/use-assistant';
 import { scanForDocument } from '@/hooks/use-barcodes';
+import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -26,6 +28,7 @@ import { shownDraft, type AssistantDraft } from '@/lib/assistant';
 import { draftName } from '@/lib/assistant-draft';
 import { REVIEW_WORDS } from '@/lib/assistant-words';
 import { readingPages } from '@/lib/chat-photos';
+import { DISCARD_QUESTION } from '@/lib/kit/leave-rules';
 import { headBlockers, listWideEdits, reviewShape, type DraftLine, type DraftView } from '@/lib/list-draft';
 import { useIsOnline } from '@/lib/network';
 import { hasPermission } from '@/lib/permissions';
@@ -40,6 +43,17 @@ function toChat() {
   else router.replace('/assistant' as Href);
 }
 
+const NO_BOXES: ReadonlySet<string> = new Set<string>();
+/** Notes whether a box is among these. */
+const note = (setBoxes: Dispatch<SetStateAction<ReadonlySet<string>>>, id: string, isIn: boolean) =>
+  setBoxes((held) => {
+    if (held.has(id) === isIn) return held;
+    const next = new Set(held);
+    if (isIn) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+
 /** The line-by-line check of one list draft. Every change is sent to the server, which matches and totals it again. */
 function Review({ chatId, draft, view }: { chatId: string; draft: AssistantDraft; view: DraftView }) {
   const online = useIsOnline();
@@ -48,28 +62,32 @@ function Review({ chatId, draft, view }: { chatId: string; draft: AssistantDraft
   const chat = useAssistantChat(chatId, true);
   const lines = useWholeList<DraftLine>(chat, view.lines, ({ index }) => String(index));
   const { edit, saving } = useEditList(chatId, draft.id);
-  const [dirty, setDirty] = useState<ReadonlySet<string>>(() => new Set());
+  const [dirty, setDirty] = useState(NO_BOXES);
+  const [lost, setLost] = useState(NO_BOXES);
   const [picking, setPicking] = useState<DraftLine | null>(null);
   const [scanning, setScanning] = useState<DraftLine | null>(null);
   const [scanProblem, setScanProblem] = useState<string | null>(null);
   const [party, setParty] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
 
-  const onDirty = useCallback((id: string, changed: boolean) => {
-    setDirty((held) => {
-      if (held.has(id) === changed) return held;
-      const next = new Set(held);
-      if (changed) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  const onDirty = useCallback<OnDirty>((id, changed, isLost) => {
+    note(setDirty, id, changed);
+    note(setLost, id, isLost);
   }, []);
+  // A box saves what is typed in it when the page goes, also when a tapped notification takes it away. What it cannot save is asked about.
+  const letGo = useLeaveGuard(lost.size > 0 ? 'discard' : 'none', () => confirmAction(DISCARD_QUESTION));
 
   // Android's back button puts the keyboard away but leaves the cursor in the box: leaving the box is what saves it.
   useEffect(() => {
     const hidden = Keyboard.addListener('keyboardDidHide', () => TextInput.State.currentlyFocusedInput()?.blur());
     return () => hidden.remove();
   }, []);
+
+  /** The draft is decided: nothing that is typed here counts any more. */
+  function onOver() {
+    letGo();
+    toChat();
+  }
 
   const shape = reviewShape(view.action);
   const mayAddProducts = hasPermission(user, 'product:write');
@@ -176,7 +194,7 @@ function Review({ chatId, draft, view }: { chatId: string; draft: AssistantDraft
       {saving ? <Muted>{REVIEW_WORDS.saving}</Muted> : null}
       {dirty.size && !saving ? <Button label={REVIEW_WORDS.saveTyped} variant="secondary" onPress={() => Keyboard.dismiss()} /> : null}
       {pages.length ? <Button label={REVIEW_WORDS.seePhoto} variant="secondary" icon="image-outline" onPress={() => setViewing(0)} /> : null}
-      <DraftCard draft={draft} chatId={chatId} disabled={!online || saving} listsOff={false} inReview unsaved={dirty.size > 0} onOver={toChat} />
+      <DraftCard draft={draft} chatId={chatId} disabled={!online || saving} listsOff={false} inReview unsaved={dirty.size > 0} onOver={onOver} />
     </View>
   );
 

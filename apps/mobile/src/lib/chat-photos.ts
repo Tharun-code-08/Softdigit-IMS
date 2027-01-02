@@ -1,21 +1,31 @@
 /**
- * Photos of a paper sent from the chat: what may be sent, how the saved question reads, and what is said while it is
- * read. The server checks every file again. No React Native imports: tested in chat-photos.test.ts.
+ * Photos of a paper sent from the chat: what may be sent, and what is said while it is sent and read. The server checks every file again. No React Native imports: tested in chat-photos.test.ts.
  */
 
-/** A photo chosen on the phone, kept in memory only. */
+import { CHAT_WORDS } from '@/lib/assistant-words';
+
+/** A photo or a scanned page on this phone. */
 export type LocalPhoto = { uri: string; name: string; type: string; size?: number };
 
-/** The most pages the reader takes as one paper. */
-export const MAX_PHOTOS = 4;
+/** What the reader takes as one paper, where the server does not say it. */
+const MAX_PHOTOS = 4;
 export const MAX_PHOTO_BYTES = 12 * 1024 * 1024;
 export const PHOTO_NOTE_MAX = 500;
-/** Reading takes longer than a question. */
+/** How long an answer is waited for once all pages have gone. Reading takes longer than a question. */
 export const PHOTO_TIMEOUT_MS = 180_000;
 
 const EXTENSIONS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 const MB = 1024 * 1024;
+
+/** How many pages one paper may have, and how large each may be, in bytes. */
+export type PhotoLimits = { pages: number; bytesEach: number };
+const limitOf = (value: unknown, otherwise: number): number => (typeof value === 'number' && value >= 1 ? value : otherwise);
+/** As the server says it: in `photos` of GET /assistant/status. */
+export const photoLimits = (photos: { pages?: unknown; bytesEach?: unknown } | null | undefined): PhotoLimits => ({
+  pages: limitOf(photos?.pages, MAX_PHOTOS),
+  bytesEach: limitOf(photos?.bytesEach, MAX_PHOTO_BYTES),
+});
 
 /**
  * A picked picture ready to send, or why it cannot be. The name carries the type the bytes are, since the server
@@ -25,7 +35,7 @@ export function usablePhoto(asset: { uri: string; mimeType?: string | null; file
   const type = (asset.mimeType ?? 'image/jpeg').toLowerCase().replace('image/jpg', 'image/jpeg');
   const extension = Object.prototype.hasOwnProperty.call(EXTENSIONS, type) ? EXTENSIONS[type] : undefined;
   if (!extension) return { problem: 'That picture is in a format that cannot be read. Use a JPG, PNG or WebP picture.' };
-  if (asset.fileSize && asset.fileSize > largest) return { problem: `That picture is larger than ${largest / MB} MB. Take it again at a smaller size.` };
+  if (asset.fileSize && asset.fileSize > largest) return { problem: `That picture is larger than ${Math.floor(largest / MB)} MB. Take it again at a smaller size.` };
   return { photo: { uri: asset.uri, name: `photo.${extension}`, type, ...(asset.fileSize ? { size: asset.fileSize } : {}) } };
 }
 
@@ -33,14 +43,8 @@ export function usablePhoto(asset: { uri: string; mimeType?: string | null; file
 export const pageName = (photo: LocalPhoto, index: number, total: number): string =>
   total === 1 ? photo.name : `page-${index + 1}.${photo.name.split('.').pop() ?? 'jpg'}`;
 
-/** What the saved question will say, so a lost request is found again in the chat. */
-export function photoTurnText(note: string, photos: LocalPhoto[]): string {
-  const said = note.trim();
-  if (said) return said;
-  return photos.length === 1 ? `Attached ${pageName(photos[0], 0, 1)}` : `Attached ${photos.length} photos`;
-}
-
-export type PhotoStage = { step: string; lines?: number } | null | undefined;
+/** `label`: in words, what the answer is being made from. */
+export type PhotoStage = { step: string; lines?: number; label?: string } | null | undefined;
 
 /** How far the reading has got. */
 export function stageWords(stage: PhotoStage): string {
@@ -50,10 +54,19 @@ export function stageWords(stage: PhotoStage): string {
     case 'checking':
       return 'Checking the figures…';
     case 'answering':
-      return 'Writing the answer…';
+      return stage.label ?? 'Writing the answer…';
     default:
       return 'Reading the photo…';
   }
+}
+
+/** What is done for a typed question. */
+export const questionWords = (stage: PhotoStage): string => stage?.label ?? CHAT_WORDS.working;
+
+/** How much of a paper has gone: "1.2 of 1.9 MB". */
+export function sentText({ sent, total }: { sent: number; total: number }): string {
+  const inMb = (bytes: number) => (bytes / MB).toFixed(1);
+  return `${inMb(Math.min(sent, total))} of ${inMb(Math.max(total, MB / 10))} MB`;
 }
 
 export type ReadingPage = { reading: number; index: number };
