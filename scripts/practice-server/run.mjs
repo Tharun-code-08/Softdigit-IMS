@@ -339,7 +339,7 @@ function uploadSteps(config, sha) {
   upload(file('seed-pay.mjs', script(join(root, 'apps/api/scripts/seed-demo-pay.mjs'))), config.bucket, `code/${sha}/seed-pay.mjs`);
   upload(file('seed-fields.mjs', script(join(root, 'apps/api/scripts/seed-demo-own-fields.mjs'))), config.bucket, `code/${sha}/seed-fields.mjs`);
   upload(file('ai-door.mjs', script(join(here, 'ai-door.mjs'))), config.bucket, `code/${sha}/ai-door.mjs`);
-  upload(file('pass.mjs', script(join(here, '../aws-tests/pass.mjs'))), config.bucket, `code/${sha}/pass.mjs`);
+  upload(file('pass.mjs', script(join(here, 'pass.mjs'))), config.bucket, `code/${sha}/pass.mjs`);
 }
 
 const step = (config, sha, mode, build = '') => [
