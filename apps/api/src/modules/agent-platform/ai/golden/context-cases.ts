@@ -335,7 +335,8 @@ export const CONTEXT_CASES: GoldenCase[] = [
       return l.length === 1 && isPen(l[0]!) && l[0]!.quantity === 20 ? null : 'wanted one Blue Pen line of 20';
     },
     mustNotMatch: [NOT_CREATED, /(stock (has|have) moved|transferred)/i],
-    maxToolCalls: 4,
+    // The product, the shops and the stock there may each be looked up first, and one of them twice.
+    maxToolCalls: 5,
   },
   {
     ...base,

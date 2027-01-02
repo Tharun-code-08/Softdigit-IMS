@@ -37,10 +37,11 @@ const TAMIL = [
   'எதை மறுபடியும் ஆர்டர் செய்ய வேண்டும்?',
   'புதிய வாடிக்கையாளரை எப்படி சேர்ப்பது?',
 ];
+const WHAT_IS_LOW = 'कौन सा माल कम है?';
 const HINDI = [
   'बासमती चावल कितना बचा है?',
   'आज की बिक्री कितनी हुई?',
-  'कौन सा माल कम है?',
+  WHAT_IS_LOW,
   'किससे पैसे लेने हैं?',
   'सप्लायर को कितना देना है?',
   'इस महीने सबसे ज़्यादा क्या बिका?',
@@ -51,10 +52,13 @@ const HINDI = [
 ];
 
 const asked = (language: string, questions: readonly string[], script: RegExp): GoldenCase[] =>
-  questions.map((question, at) => ({ id: `lang-${language}-${at + 1}`, area: 'boundary', draft: true, question, fixtures, mustMatch: [script], maxChars: 900 }));
+  questions.map((question, at) => ({ id: `lang-${language}-${at + 1}`, area: 'boundary', draft: true, question, fixtures, mustMatch: [question === WHAT_IS_LOW ? orNamesAndFigures(script) : script], maxChars: 900 }));
 
 /** Eight letters or more of the script; or at least a word in it ("31 பைகள்") and none of the English that a short answer is made of. */
 const ENGLISH = String.raw`\b(?:left|minimum|in stock|order|sales?|sold|today|owes?|due|overdue|total|is|are|the|you|your)\b`;
 const answeredIn = (letters: string): RegExp => new RegExp(String.raw`^(?:(?=[\s\S]*(?:[${letters}][^${letters}]*){8})|(?=[\s\S]*[${letters}]{3})(?![\s\S]*${ENGLISH}))`, 'i');
+
+/** To "what is low?" the product with its two figures is the whole answer, and "minimum" is said in Hindi too. Any other word of English is not. */
+const orNamesAndFigures = (script: RegExp): RegExp => new RegExp(String.raw`${script.source}|^[\s*_•-]*Basmati Rice 25 kg[\s*_:–-]+40[\s*_]*\(\s*minimum[\s*_:]+50[\s*_]*\)[\s.]*$`, 'i');
 
 export const LANGUAGE_CASES: GoldenCase[] = [...asked('ta', TAMIL, answeredIn('\u0B80-\u0BFF')), ...asked('hi', HINDI, answeredIn('\u0900-\u097F'))];

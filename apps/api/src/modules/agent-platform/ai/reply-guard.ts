@@ -63,6 +63,9 @@ const NOT_ON_FILE = [
 ];
 export const saysNotOnFile = (text: string): boolean => NOT_ON_FILE.some((pattern) => pattern.test(text));
 
+/** Stands in the chat for an answer that the model would copy. Nothing in it can be said to a person, and said all the same it is caught. */
+export const LEFT_OUT = '[An earlier answer stood here. It does not answer the latest message.]';
+
 /** The assistant's own words for "it did not work". A model that reads them in the chat repeats them instead of doing the work. */
 const FAILED_REPLY = [
   /^I have not made or changed a draft yet\b/i,
@@ -72,6 +75,7 @@ const FAILED_REPLY = [
   /^Your previous question is still being answered\b/i,
   /^⚠️ Sorry, I could not process that\b/i,
   /^Sorry, I could not come up with an answer\b/i,
+  /^\[?An earlier answer stood here\b/i,
 ];
 export const isFailedReply = (text: string): boolean => FAILED_REPLY.some((pattern) => pattern.test(text.trim()));
 
@@ -129,6 +133,31 @@ export function claimsDraftMade(text: string): boolean {
     return ((DRAFT_WORD.test(s) && READY_WORD.test(s)) || (DRAFT_ITSELF.test(s) && DONE_WORD.test(s))) && !NOT_A_CLAIM_INDIC.test(s) && !NOT_A_CLAIM.test(s);
   });
 }
+
+/** "The draft is on your screen", "your draft is waiting below", "here is the draft", "ड्राफ्ट आपकी स्क्रीन पर है": that a draft is there. */
+const DRAFT_STANDS: RegExp[] = [
+  /\bdraft\b[^.\n]{0,40}\b(?:is|stands|stays|waits|remains)\b[^.\n]{0,25}\b(?:on\s+(?:your|the)\s+screen|below|above|there|here|with\s+you|waiting|for\s+(?:you|your))\b/i,
+  /\bdraft\b[^.\n]{0,20}\b(?:stands|waits|(?:on\s+(?:your|the)\s+screen|below|waiting)\W*$)/i,
+  /\bhere(?:['’]s|\s+is)\s+(?:the|your)\b[^.\n]{0,30}\bdraft\b/i,
+  /(?:draft|ड्राफ्ट|ड्राफ़्ट)[^.।\n]{0,25}(?:\bscreen\s+p(?:ar|e)\b|\bnee?che\b|\bsaa?mne\b|स्क्रीन\s+पर|नीचे|सामने)/i,
+  /(?:draft|வரைவு|டிராஃப்ட்|டிராப்ட்)[^.\n]{0,25}(?:திரையில்|கீழே)/i,
+];
+/** "Ruler removed", "I have changed it to 80", "रूलर हटा दिया है": a change said to be made. Not "it can be added" or "tell me what you want changed". */
+const CHANGED = [
+  /(?<!\bbe\s)\b(?:removed|added|changed|updated|replaced|swapped)\b/i,
+  /\b(?:hata|nika+l|badal|jod|add\s+kar|remove\s+kar|change\s+kar|update\s+kar)\s+(?:diya|di|diye)\b/i,
+  /(?:हटा|निकाल|बदल|जोड़|जोड़|कर)\s+(?:दिया|दी|दिए)/,
+  /(?:நீக்கி|மாற்றி|சேர்த்து|எடுத்து)\s*(?:விட்டேன்|யுள்ளேன்)|(?:நீக்க|மாற்ற|சேர்க்க)ப்பட்டது/,
+];
+export const saysChanged = (text: string): boolean =>
+  sentences(text).some((s) => !/[?？]|\b(?:want|like|need|tell)\b/i.test(s) && !NOT_A_CLAIM.test(s) && !NOT_A_CLAIM_INDIC.test(s) && CHANGED.some((pattern) => pattern.test(s)));
+/** "Approve it when it looks right", "please review": goes with the draft and adds nothing. */
+const TELLS_TO_DECIDE = /^\W*(?:please\s+|kindly\s+)?(?:review|check|approve|confirm|cancel)\b/i;
+const standsIn = (s: string): boolean => !/[?？]/.test(s) && !NOT_A_CLAIM.test(s) && !NOT_A_CLAIM_INDIC.test(s) && DRAFT_STANDS.some((pattern) => pattern.test(s));
+/** Whether the reply says that a draft is there: false when none was made and none waits. */
+export const saysDraftStands = (text: string): boolean => sentences(text).some(standsIn);
+/** Whether it says nothing else, besides asking for the approval: no answer to a person who asked for something. */
+export const saysOnlyDraftStands = (text: string): boolean => saysDraftStands(text) && sentences(text).every((s) => !/\p{L}/u.test(s) || standsIn(s) || TELLS_TO_DECIDE.test(s) || asksForApproval(s));
 
 const DEVANAGARI_DIGITS = /[\u0966-\u096F]/g;
 const asciiDigits = (text: string) => text.replace(DEVANAGARI_DIGITS, (d) => String(d.charCodeAt(0) - 0x0966));
