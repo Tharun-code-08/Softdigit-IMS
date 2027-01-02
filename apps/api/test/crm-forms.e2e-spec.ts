@@ -237,17 +237,16 @@ describe('CRM lead forms (e2e)', () => {
     // The button and the events of a browser, as far as the program uses them.
     const heard: Record<string, () => void> = {};
     const listens = { addEventListener: (name: string, heardBy: () => void) => { heard[name] = heardBy; } };
-    const button: Json = { disabled: false, busy: null, setAttribute: (_: string, value: string) => { button.busy = value; }, removeAttribute: () => { button.busy = null; } };
+    const button = { disabled: false };
     const later: (() => void)[] = [];
-    runInNewContext(program!, { document: { querySelector: () => ({ ...listens, querySelector: () => button }) }, window: listens, setTimeout: (run: (on: boolean) => void, _: number, on: boolean) => later.push(() => run(on)) });
-    expect(button).toMatchObject({ disabled: false, busy: null });
+    runInNewContext(program!, { document: { querySelector: () => ({ ...listens, querySelector: () => button }) }, window: listens, setTimeout: (run: () => void) => later.push(run) });
     heard.submit!();
-    expect(button).toMatchObject({ disabled: true, busy: 'true' });
+    expect(button.disabled).toBe(true);
     later[0]!();
-    expect(button).toMatchObject({ disabled: false, busy: null });
+    expect(button.disabled).toBe(false);
     heard.submit!();
     heard.pageshow!();
-    expect(button).toMatchObject({ disabled: false, busy: null });
+    expect(button.disabled).toBe(false);
     // Nothing of ours runs where nothing is sent.
     expect((await web().get(form.url.replace(/[^/]+$/, 'no-such-form'))).text).not.toContain('<script');
   });

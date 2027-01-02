@@ -17,10 +17,10 @@ input[type=file]{display:block;width:100%;margin-top:6px;font:inherit;font-weigh
 .tick{display:flex;gap:10px;align-items:flex-start;font-weight:400}
 .tick input{width:18px;height:18px;margin:2px 0 0;flex:none}
 button{width:100%;padding:13px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;font:inherit;font-weight:600;font-size:16px}
-button[aria-busy=true]{opacity:.7;cursor:progress}
-button[aria-busy=true]::after{content:"";display:inline-block;width:14px;height:14px;margin-left:10px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite}
+button:disabled{opacity:.7;cursor:progress}
+button:disabled::after{content:"";display:inline-block;width:14px;height:14px;margin-left:10px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite}
 @keyframes turn{to{transform:rotate(360deg)}}
-@media (prefers-reduced-motion:reduce){button[aria-busy=true]::after{animation-duration:4s}}
+@media (prefers-reduced-motion:reduce){button:disabled::after{animation-duration:4s}}
 .error{padding:10px 12px;border-radius:8px;background:#fef2f2;color:#991b1b}
 .hp{position:absolute;left:-9999px}
 .check{margin:0 0 14px;min-height:65px}
@@ -32,9 +32,9 @@ button[aria-busy=true]::after{content:"";display:inline-block;width:14px;height:
  */
 const SENDING = `(function () {
   var form = document.querySelector('form'), button = form.querySelector('button[type=submit]');
-  function busy(on) { button.disabled = on; if (on) button.setAttribute('aria-busy', 'true'); else button.removeAttribute('aria-busy'); }
-  form.addEventListener('submit', function () { busy(true); setTimeout(busy, 20000, false); });
-  window.addEventListener('pageshow', function () { busy(false); });
+  function ready() { button.disabled = false; }
+  form.addEventListener('submit', function () { button.disabled = true; setTimeout(ready, 20000); });
+  window.addEventListener('pageshow', ready);
 })();`;
 
 export type PageValues = Record<string, string | undefined>;
