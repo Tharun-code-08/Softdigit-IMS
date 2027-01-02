@@ -4,10 +4,11 @@ import { FilterChips } from '@/components/FilterChips';
 import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
-import { Screen } from '@/components/ui';
+import { Button, Screen } from '@/components/ui';
 import { useCanMake } from '@/hooks/use-apps';
 import { useListAddress } from '@/hooks/use-list-address';
 import { useMaterialRequestList } from '@/hooks/use-material-requests';
+import { useReorderCheck } from '@/hooks/use-reorder-check';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { formatDate } from '@/lib/format';
@@ -22,6 +23,7 @@ export default function MaterialRequestsScreen() {
   const canSearch = useServerCan('document-search');
   const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS });
+  const check = useReorderCheck({ shopId: shop.shopId, shop: shop.shown });
   const list = useMaterialRequestList({ shopId: shop.shopId, status: asked.status, search: canSearch ? asked.search : undefined });
 
   return (
@@ -48,6 +50,7 @@ export default function MaterialRequestsScreen() {
           )}
         >
           <FilterChips options={CHIPS} value={asked.status ?? ''} onChange={(status) => change({ status })} />
+          {check ? <Button label="Check stock levels" icon="pulse-outline" variant="ghost" size="sm" fullWidth={false} onPress={() => void check.run()} loading={check.isRunning} /> : null}
         </ListPage>
       </Screen>
     </PermissionGate>

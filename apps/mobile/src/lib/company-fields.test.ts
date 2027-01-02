@@ -108,6 +108,9 @@ describe('the standard fields', () => {
     expect(websiteOnly(rules({ mandatory: ['contractId'] }), 'purchase-orders')).toMatch(/needs a contract/);
     expect(websiteOnly(rules({ mandatory: ['rfqId'] }), 'purchase-orders')).toMatch(/needs a quote request/);
     expect(websiteOnly(rules({ mandatory: ['rfqId'], hidden: ['rfqId'] }), 'purchase-orders')).toBeNull();
+    // An order from a quote has its request, and no contract.
+    expect(websiteOnly(rules({ mandatory: ['rfqId'] }), 'purchase-orders', { hasQuote: true })).toBeNull();
+    expect(websiteOnly(rules({ mandatory: ['rfqId', 'contractId'] }), 'purchase-orders', { hasQuote: true })).toMatch(/needs a contract/);
     expect(websiteOnly(rules({ mandatory: ['contractId'] }), 'invoices')).toBeNull();
   });
 });

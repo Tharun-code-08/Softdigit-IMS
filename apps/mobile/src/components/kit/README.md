@@ -22,6 +22,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | The messages of a conversation | `Thread`, which goes down to the newest, but not while somebody reads further up. `talk` says which conversation it is, and `written` what the person has sent last |
 | Search and filters in the address | `useListAddress` (`hooks/use-list-address`) with the rules of `lib/kit/address`. Give `ListPage` `part={JSON.stringify(asked)}`, and never a `key` of the filters: the keyboard would close at every search |
 | A row that opens its page, a wide table, chosen rows | `OpenCard`, `FoldedRow`, `ListBar` |
+| Rows that are ticked, to do something with them together | `TickCard` with a `ListBar` below the list. What is ticked is kept by a key of its own and as it stood then, as its place in the list changes, and a search leaves rows out (`lib/low-stock-ticks`) |
 | The days from one to another | `onFilter` of `ListPage` opens `DaysFilterSheet` (`components/DaysFilterSheet`), and `shown={rangeText(asked)}` says them (`lib/day-range`) |
 | The spinner over a list | Turns only after a pull (`usePulled`), not each time the list is read again by itself |
 | The titles of a section | `sectionLayout({ index, new, id })` |
@@ -37,6 +38,7 @@ Two tests hold it together: `lib/kit/kit-imports.test.ts` (the kit knows nothing
 | Fields | `Fields`: `TextField`, `ReasonField`, `MoneyField`, `DayField`, `TimeField`, `YesNoField`, `ChoiceField`, `StateField`. Each takes what `form.field(name)` gives. Around anything else, such as the search for a customer: `MarkedGroup` |
 | Something that holds several fields of its own | `groups: ['own']` in the form, and `errors={form.groupErrors('own')}` (the company's own fields, below) |
 | Lines | `errors={form.lineErrors('lines')}` on `SaleLinesEditor` and `PoLinesEditor`, with `lines: { lines: SALE_LINE_MARKS }` and `names: { items: 'lines' }` in the form |
+| What another page fills in, and is too much for an address, such as the products that are low | `leaveSeed` and `useOrderSeed` (`lib/order-seed`, `hooks/use-order-seed`), through `useOrdering`: taken once, with a question when something is half typed. What was seen of each goes along with the save, so that two people do not order the same |
 | Taking something out | `useUndo` (`hooks/use-undo`): it is gone at once, and the message offers it back |
 | Today | `companyToday()` (`lib/kit/clock`), the day of the company and not that of the phone |
 

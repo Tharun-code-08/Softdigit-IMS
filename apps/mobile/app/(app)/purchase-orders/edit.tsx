@@ -130,7 +130,7 @@ function ChangeForm({ po }: { po: PurchaseOrder }) {
   const shops = po.shop && !scope.shops.some((shop) => shop.id === po.shopId) ? [...scope.shops, po.shop] : scope.shops;
   return (
     <FormPage form={form} hidesKeyboard foot={<EditFooter {...form.foot} label="Save changes" onSave={save} />}>
-      <PurchaseOrderFields form={form} shops={shops} plants={plants} company={company} pricesIncludeTax={form.values.pricesIncludeTax === true} shipping={Number(shippingAmount) || 0} stored={po.customFields} isChange />
+      <PurchaseOrderFields form={form} shops={shops} plants={plants} company={company} pricesIncludeTax={form.values.pricesIncludeTax === true} shipping={Number(shippingAmount) || 0} stored={po.customFields} isChange isFromQuote={Boolean(po.rfqId)} />
     </FormPage>
   );
 }

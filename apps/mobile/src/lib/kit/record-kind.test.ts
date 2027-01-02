@@ -51,8 +51,8 @@ describe('the kinds of records', () => {
 });
 
 describe('the pages of records', () => {
-  /** An approval is a question about a record, and has comments of its own. A person is no record of the business. */
-  const WITHOUT = ['app/(app)/approvals/[id].tsx', 'app/(app)/people/[id].tsx'];
+  /** An approval is a question about a record, and has comments of its own. A person is no record of the business, and a quote request is asked and discussed on the website. */
+  const WITHOUT = ['app/(app)/approvals/[id].tsx', 'app/(app)/people/[id].tsx', 'app/(app)/supplier-quotes/[id].tsx'];
   const drawn = [...pages(), ...filesIn('src/components')].filter((file) => /<RecordPage\b/.test(read(file)));
 
   it('say which record they show', () => {

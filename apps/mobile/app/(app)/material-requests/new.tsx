@@ -1,30 +1,36 @@
 import type { Href } from 'expo-router';
-import { FormSection } from '@/components/FormSection';
-import { DayField, MarkedGroup, TextField } from '@/components/kit/Fields';
+import { RequestFields } from '@/components/forms/RequestFields';
+import { MarkedGroup } from '@/components/kit/Fields';
 import { FormPage } from '@/components/kit/FormPage';
-import { RequestLinesEditor } from '@/components/RequestLinesEditor';
 import { SaveFooter } from '@/components/SaveFooter';
-import { SelectField } from '@/components/SelectField';
 import { ShopChips } from '@/components/ShopChips';
 import { EmptyState, Screen, Subtitle } from '@/components/ui';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { postMaterialRequest, useRefreshMaterialRequests, type MaterialRequest } from '@/hooks/use-material-requests';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { askOrderedMeanwhile, useOrderSeed } from '@/hooks/use-order-seed';
+import { useServerCan } from '@/hooks/use-server-can';
 import { useShopOfForm, useShopScope } from '@/hooks/use-shop-scope';
-import { emptyRequest, isEmptyRequest, PURPOSES, REQUEST_LINE_MARKS, requestBody, requestProblems, type RequestBody, type RequestForm } from '@/lib/material-request';
+import { emptyRequest, isEmptyRequest, REQUEST_LINE_MARKS, requestBody, requestLine, requestProblems, unseenRequestLine, type RequestForm, type RequestLine } from '@/lib/material-request';
 import { useIsOnline } from '@/lib/network';
+import { lowStockSeen, ORDERED_MEANWHILE } from '@/lib/order-seed';
 import { hasAnyPermission } from '@/lib/permissions';
+import { quantityPlaces } from '@/lib/po-form';
+import { isGuestHouse } from '@/lib/pos/till';
 import { useAuthStore } from '@/store/authStore';
 
-const TO = PURPOSES.map(({ value, label }) => ({ value, label }));
+type Body = Parameters<typeof postMaterialRequest>[0];
 
-/** New material request: what the shop needs, to buy or to move in, saved once as a draft. */
+/** New material request: what the shop needs, to buy or to move in, saved once as a draft. Opened from what is low, it has those products. */
 export default function NewMaterialRequestScreen() {
   const user = useAuthStore((s) => s.user);
   const isOnline = useIsOnline();
   const scope = useShopScope();
+  const isOnce = useServerCan('order-once');
+  const places = quantityPlaces(isGuestHouse(useMobileConfig({ passive: true }).data));
   const refreshRequests = useRefreshMaterialRequests();
 
-  const form = useCreateForm<RequestForm, RequestBody, MaterialRequest>({
+  const form = useCreateForm<RequestForm, Body, MaterialRequest>({
     form: 'material-request-new',
     start: () => emptyRequest(scope.shopId),
     isEmpty: isEmptyRequest,
@@ -36,8 +42,15 @@ export default function NewMaterialRequestScreen() {
     names: { items: 'lines' },
     lines: { lines: REQUEST_LINE_MARKS },
   });
-  const { shopId, lines } = form.values;
-  useShopOfForm(scope, { current: shopId, isFresh: form.isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id }));
+  const { values } = form;
+  useShopOfForm(scope, { current: values.shopId, isFresh: form.isFresh, locked: form.locked }, (id) => form.fillOver({ shopId: id }));
+  const adding = useOrderSeed<RequestLine, RequestForm>({
+    kind: 'request',
+    form,
+    what: 'material request',
+    line: (product, { quantity, onTheWay, seen }) => ({ ...requestLine(product, quantity), onTheWay, seen }),
+    begin: () => ({}),
+  });
 
   if (!hasAnyPermission(user, 'shop:write', 'material_request:write')) {
     return (
@@ -47,39 +60,29 @@ export default function NewMaterialRequestScreen() {
     );
   }
 
+  async function save(lines: RequestLine[] = values.lines): Promise<void> {
+    const sent = { ...values, lines };
+    const ended = await form.submit({ ...requestBody(sent), ...(isOnce ? lowStockSeen(lines) : {}) }, requestProblems(sent, places));
+    if (ended.end !== 'refused' || ended.refusal.code !== ORDERED_MEANWHILE) return;
+    const answer = await askOrderedMeanwhile(ended.refusal, 'Ask for it');
+    if (!answer) return;
+    const next = answer.choice === 'keep' ? lines.map((line, index) => (answer.places.has(index) ? unseenRequestLine(line) : line)) : lines.filter((_line, index) => !answer.places.has(index));
+    form.set({ lines: next });
+    if (answer.choice === 'keep') await save(next);
+  }
+
   const shop = form.field('shopId');
-  const purpose = form.field('purpose');
   return (
-    <FormPage
-      form={form}
-      hidesKeyboard
-      foot={
-        <SaveFooter
-          {...form.foot}
-          label="Save request"
-          onSave={() => void form.submit(requestBody(form.values), requestProblems(form.values))}
-          reason={isOnline ? null : 'You’re offline. The request is kept on this phone until you’re connected.'}
-        />
-      }
-    >
-      {scope.shops.length > 1 || shop.error ? (
-        <MarkedGroup error={shop.error}>
-          <Subtitle>Shop</Subtitle>
-          <ShopChips shops={scope.shops} value={shopId} onChange={shop.onChange} disabled={form.locked} />
-        </MarkedGroup>
-      ) : null}
-      <SelectField label="To" options={TO} {...purpose} onChange={(value) => purpose.onChange(value as RequestForm['purpose'])} />
-      <DayField label="Needed by" isOptional {...form.field('requiredBy')} />
-
-      <FormSection title={`Products (${lines.length})`}>
-        <MarkedGroup error={form.field('lines').error}>
-          <RequestLinesEditor lines={lines} onChange={form.field('lines').onChange} shopId={shopId} editable={!form.locked} errors={form.lineErrors('lines')} />
-        </MarkedGroup>
-      </FormSection>
-
-      <FormSection title="Notes">
-        <TextField {...form.field('notes')} multiline maxLength={1000} accessibilityLabel="Notes" />
-      </FormSection>
+    <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} label="Save request" onSave={() => void save()} reason={adding ?? (isOnline ? null : 'You’re offline. The request is kept on this phone until you’re connected.')} />}>
+      <RequestFields
+        form={form}
+        shop={scope.shops.length > 1 || shop.error ? (
+          <MarkedGroup error={shop.error}>
+            <Subtitle>Shop</Subtitle>
+            <ShopChips shops={scope.shops} value={values.shopId} onChange={(shopId) => form.set((now) => ({ shopId, lines: now.lines.map(unseenRequestLine) }))} disabled={form.locked} />
+          </MarkedGroup>
+        ) : null}
+      />
     </FormPage>
   );
 }

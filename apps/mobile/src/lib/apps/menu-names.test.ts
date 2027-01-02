@@ -10,6 +10,7 @@ type WebApp = { id: string; sections: { links: { id: string; label: string }[] }
 const KEPT: Record<string, string> = {
   payments: 'Payments received is clearer than Customer payments',
   'supplier-payments': 'Payments made is clearer than Pay suppliers',
+  'supplier-quotes': 'The website asks for prices there, and the phone only shows what came back',
   warehouses: 'On the phone it shows the stock by shop, on the website all of it',
   'stock-transfers': 'The website calls the job Move stock, and the phone has the documents behind it',
 };

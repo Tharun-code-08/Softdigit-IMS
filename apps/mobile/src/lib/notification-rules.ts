@@ -43,6 +43,7 @@ const DETAIL_SCREENS: Record<string, string> = {
   'payment-entries': '/payment-entries',
   'material-requests': '/material-requests',
   quotations: '/quotations',
+  rfqs: '/supplier-quotes',
 };
 
 /** Phone screens that open as a list (the server's path has no id, or the phone has no detail screen). */
@@ -52,6 +53,7 @@ const LIST_SCREENS: Record<string, string> = {
   invoices: '/invoices',
   'sales-orders': '/sales-orders',
   approvals: '/approvals',
+  rfqs: '/supplier-quotes',
   // "SoftDigit support replied" (release 9 follow-up): opens the support chat.
   support: '/support',
 };
@@ -106,6 +108,7 @@ const RECORD_SCREENS: Record<string, string> = {
   purchase_order: '/purchase-orders',
   goods_receipt: '/goods-receipts',
   approval: '/approvals',
+  rfq: '/supplier-quotes',
 };
 
 /** Notices that name something without a page of its own, and the page where it is looked after. */

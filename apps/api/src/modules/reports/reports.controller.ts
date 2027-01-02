@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Post, Query, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -266,6 +266,13 @@ export class ReportsController {
     @Query('q') q?: string,
   ) {
     return this.reports.lowStock(user, shopId, category, paging(page, limit, q));
+  }
+
+  /** What is there, on the way and needed of one product, in each shop that keeps it. */
+  @RequireAnyPermission('report:view', 'stock:read')
+  @Get('low-stock/:productId')
+  lowStockOf(@CurrentUser() user: RequestUser, @Param('productId', ParseUUIDPipe) productId: string, @Query('shop_id') shopId?: string) {
+    return this.reports.lowStockOf(user, productId, shopId);
   }
 
   @RequirePermission('report:view')

@@ -6,6 +6,7 @@ import {
   effectiveTaxPercent,
   lineAmounts,
   lineFromProduct,
+  lineStockText,
   emptyPurchaseOrder,
   isEmptyPurchaseOrder,
   oneTimeSupplierProblems,
@@ -22,6 +23,8 @@ import {
   sendProblems,
   serviceLine,
   taxPercentForLine,
+  unseenLine,
+  withMost,
   type PoFormValues,
   type PoLineDraft,
 } from './po-form';
@@ -97,6 +100,42 @@ describe('adding a product', () => {
 
   it('leaves the rate empty when the product has no purchase price', () => {
     expect(lineFromProduct({ ...product, purchasePrice: 0 }, 's1', 'k').rate).toBe('');
+  });
+});
+
+describe('a line that is filled in because it is low', () => {
+  const low = line({ currentStock: 2, minStock: 10, onTheWay: 5, seen: 7 });
+  it('says what is on its way, and loses what was seen once the person orders all the same', () => {
+    expect([lineStockText(low), lineStockText(line({ currentStock: 2 })), lineStockText(serviceLine('k'))]).toEqual(['Stock 2 · minimum 10 · 5 on the way', 'Stock 2', null]);
+    expect(unseenLine(low)).toEqual(line({ currentStock: 2, minStock: 10 }));
+  });
+
+  it('comes back out of a draft, or it could be ordered twice, and is sent as any other line', () => {
+    const fresh = emptyPurchaseOrder({ shopId: 's1', today: '2027-01-02', requisitioner: 'Asha' });
+    const kept = { ...fresh, lines: [low] };
+    expect(restorePoDraft(JSON.parse(JSON.stringify(kept)), fresh)).toEqual(kept);
+    expect(purchaseOrderBody(values({ lines: [low] }))).toEqual(purchaseOrderBody(values({ lines: [unseenLine(low)] })));
+  });
+});
+
+describe('an order from a supplier’s quote', () => {
+  const quoted = line({ orderQty: '8', rate: '210', rfqItemId: 'r1', most: 8 });
+  it('names the request, and its line in each', () => {
+    const body = purchaseOrderBody(values({ rfqId: 'rfq1', lines: [quoted] }));
+    expect([body.rfqId, body.items[0].rfqItemId, body.items[0].rate]).toEqual(['rfq1', 'r1', 210]);
+    const plain = purchaseOrderBody(values({ rfqId: null }));
+    expect([plain, plain.items[0]].map((one) => Object.keys(one).filter((name) => name.startsWith('rfq')))).toEqual([[], []]);
+  });
+
+  it('can be for less, and not for more than is left, also when that became less', () => {
+    expect(poLineProblems([quoted, { ...quoted, orderQty: '3' }])).toEqual({});
+    expect(poLineProblems(withMost([quoted, { ...quoted, rfqItemId: 'r2' }], new Map([['r1', 5]])))).toEqual({ 'lines.0.orderQty': 'Only 5 can be ordered from this quote', 'lines.1.orderQty': 'Only 0 can be ordered from this quote' });
+  });
+
+  it('keeps its lines of the request in a draft, and the request itself from the page it is opened on', () => {
+    const fresh = { ...emptyPurchaseOrder({ shopId: 's1', today: '2027-01-02', requisitioner: '' }), rfqId: 'rfq1', lines: [quoted] };
+    const restored = restorePoDraft(JSON.parse(JSON.stringify({ ...fresh, lines: [{ ...quoted, orderQty: '3' }] })), fresh);
+    expect([restored.rfqId, restored.lines]).toEqual(['rfq1', [{ ...quoted, orderQty: '3' }]]);
   });
 });
 

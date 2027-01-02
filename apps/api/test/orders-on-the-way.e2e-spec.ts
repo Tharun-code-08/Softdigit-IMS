@@ -385,6 +385,76 @@ describe('Orders and goods on the way (e2e)', () => {
     expect(await requests()).toBe(1);
   });
 
+  it('orders what is low once: not again after a lost answer, nor by a second person, while it is on the way and once it has come', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api, supplierName, receive, lowStock, figures } = await company();
+    const orders = () => asSystem(() => prisma.purchaseOrderHeader.count({ where: { shopId: ctx.shopId, status: { not: 'CANCELLED' } } }));
+    const requests = () => asSystem(() => prisma.materialRequest.count({ where: { shopId: ctx.shopId } }));
+    /** As the phone sends it. `quantity`: the stock, and what was on the way, when the person looked. */
+    const orderLow = (quantity: number, key: string = randomUUID()) =>
+      api.post('/api/v1/purchase-orders').set('x-idempotency-key', key).send({
+        poDate: todayDateString(), shopId: ctx.shopId, supplier: supplierName, supplierId: ctx.supplierId, items: [{ productId: ctx.productId, orderQty: 24, rate: 11 }], lowStockSeen: [{ productId: ctx.productId, quantity }],
+      });
+    const askFor = (quantity: number) => api.post('/api/v1/material-requests').send({ shopId: ctx.shopId, items: [{ productId: ctx.productId, quantity: 24 }], lowStockSeen: [{ productId: ctx.productId, quantity }] });
+    const refusal = (res: Response) => [res.status, (res.body as { error: { code: string; details: { path: string; message: string }[] } }).error];
+
+    // Two people who both saw nothing on the way, in the same moment.
+    const both = await Promise.all([orderLow(0), orderLow(0)]);
+    expect(both.map(({ status }) => status).sort()).toEqual([201, 409]);
+    const [first] = both.filter(({ status }) => status === 201);
+    expect(await orders()).toBe(1);
+    expect(refusal(await orderLow(0))).toEqual([409, expect.objectContaining({ code: 'ORDERED_MEANWHILE', details: [{ path: 'items.0.orderQty', message: 'There is more of it by now: 0 in stock, and 24 ordered or asked for' }] })]);
+    expect(refusal(await askFor(0))).toEqual([409, expect.objectContaining({ code: 'ORDERED_MEANWHILE', details: [expect.objectContaining({ path: 'items.0.quantity' })] })]);
+    expect([await orders(), await requests()]).toEqual([1, 0]);
+
+    // Whoever has seen the 24 may order more, and the answer that got lost is given again, although there is more by now.
+    const key = randomUUID();
+    const { id } = ok<Order>(await orderLow(24, key));
+    expect(ok<Order>(await orderLow(24, key)).id).toBe(id);
+    expect(await orders()).toBe(2);
+
+    // Once it has come nothing is on the way any more, and it is there all the same.
+    for (const po of [id, ok<Order>(first).id]) {
+      ok(await api.post(`/api/v1/purchase-orders/${po}/confirm`));
+      await receive(po, 24);
+    }
+    expect((await orderLow(0)).status).toBe(409);
+    // It is not low now, and is still found by itself, in the shop that keeps it.
+    expect(await lowStock()).toEqual([]);
+    const { rows } = ok<{ rows: (LowRow & { current_stock: string })[] }>(await api.get(`/api/v1/reports/low-stock/${ctx.productId}`));
+    expect(rows.map((row) => [row.shop_id, Number(row.current_stock), figures(row)])).toEqual([[ctx.shopId, 48, { reorder: 24, onOrder: 0, onDraft: 0, requested: 0 }]]);
+    const other = await company();
+    await other.api.get(`/api/v1/reports/low-stock/${ctx.productId}?shop_id=${ctx.shopId}`).expect(403);
+    expect(ok<{ rows: unknown[] }>(await other.api.get(`/api/v1/reports/low-stock/${ctx.productId}`)).rows).toEqual([]);
+  });
+
+  it('lets only one through when somebody orders what is low while somebody else asks for it', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api, supplierName } = await company();
+    const lowStockSeen = [{ productId: ctx.productId, quantity: 0 }];
+    for (let round = 0; round < 3; round += 1) {
+      const ended = await Promise.all([
+        api.post('/api/v1/material-requests').send({ shopId: ctx.shopId, items: [{ productId: ctx.productId, quantity: 24 }], lowStockSeen }),
+        api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: supplierName, supplierId: ctx.supplierId, items: [{ productId: ctx.productId, orderQty: 24, rate: 11 }], lowStockSeen }),
+      ]);
+      expect(ended.map(({ status }) => status).sort()).toEqual([201, 409]);
+      // Taken back, so that there is nothing on its way in the next round.
+      const [asked, ordered] = ended;
+      if (asked.status === 201) ok(await api.post(`/api/v1/material-requests/${ok<{ id: string }>(asked).id}/cancel`));
+      else ok(await api.post(`/api/v1/purchase-orders/${ok<{ id: string }>(ordered).id}/cancel`));
+    }
+  });
+
+  it('makes one order of an approved request when two people order it at once', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api, supplierName } = await company();
+    const { id } = ok<{ id: string }>(await api.post('/api/v1/material-requests').send({ shopId: ctx.shopId, items: [{ productId: ctx.productId, quantity: 8 }] }));
+    await asSystem(() => prisma.materialRequest.update({ where: { id }, data: { status: 'APPROVED' } }));
+    const orderIt = () => api.post(`/api/v1/material-requests/${id}/purchase-order`).send({ supplier: supplierName });
+    expect((await Promise.all([orderIt(), orderIt()])).map(({ status }) => status).sort()).toEqual([201, 400]);
+    expect(await asSystem(() => prisma.purchaseOrderHeader.count({ where: { materialRequestId: id } }))).toBe(1);
+  });
+
   it('shows the quotes of suppliers to whoever may see the requests for prices, and changes nothing else', async () => {
     if (!E2E_DB_ENABLED) return;
     const { ctx, api } = await company();

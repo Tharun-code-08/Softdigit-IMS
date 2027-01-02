@@ -5,6 +5,7 @@ import { DetailField } from '@/components/DetailField';
 import { Section } from '@/components/kit/Parts';
 import { RecordPage } from '@/components/kit/RecordPage';
 import { TopButton } from '@/components/kit/TopButton';
+import { OrderThis } from '@/components/OrderThis';
 import { PermissionGate } from '@/components/PermissionGate';
 import { ProductBarcodes } from '@/components/ProductBarcodes';
 import { ProductMovements } from '@/components/ProductMovements';
@@ -20,6 +21,7 @@ import { formatCurrency } from '@/lib/format';
 import { hasPermission } from '@/lib/permissions';
 import { gstText } from '@/lib/product-record';
 import { productStatuses } from '@/lib/product-stock';
+import { reportKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/store/authStore';
 
 /** One product: what it is, what there is of it, its photo, its codes and its latest movements. */
@@ -40,12 +42,13 @@ export default function ProductScreen() {
         record={{ kind: 'product', id }}
         top={canChange ? <TopButton label="Edit" icon="create-outline" onPress={() => router.push(`/products/edit?id=${id}` as Href)} /> : null}
         head={(product) => ({ title: product.description, statuses: productStatuses(product, listShopId || undefined), who: product.productCode, amount: formatCurrency(product.sellingPrice) })}
-        onPull={() => Promise.all([refreshBarcodes(), queryClient.invalidateQueries({ queryKey: ['reports', 'stock-ledger'] })])}
+        onPull={() => Promise.all([refreshBarcodes(), queryClient.invalidateQueries({ queryKey: ['reports', 'stock-ledger'] }), queryClient.invalidateQueries({ queryKey: reportKeys.lowStockOf(id) })])}
       >
         {(product) => (
           <>
             <ProductPhotoCard product={product} canChange={canChange} />
             <ProductStock product={product} />
+            <OrderThis product={product} />
             <Facts product={product} />
             <ProductBarcodes product={product} canChange={canChange} />
             {hasPermission(user, 'report:view') ? <ProductMovements product={product} /> : null}

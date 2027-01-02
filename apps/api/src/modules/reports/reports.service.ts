@@ -665,7 +665,7 @@ export class ReportsService {
     }
   }
 
-  async inventory(user: RequestUser, filters: { shop_id?: string; category?: string; low_stock_only?: boolean; q?: string }) {
+  async inventory(user: RequestUser, filters: { shop_id?: string; category?: string; low_stock_only?: boolean; q?: string; product_id?: string }) {
     await this.assertReportsAllowed(user);
     const shopWhere = this.shopWhere(user, filters.shop_id);
     const lowOnly = filters.low_stock_only === true;
@@ -676,6 +676,7 @@ export class ReportsService {
     const assignments = await this.prisma.productPlant.findMany({
       where: {
         isActive: true,
+        ...(filters.product_id ? { productId: filters.product_id } : {}),
         // Only assignments with a minimum can be low, so the row cap is spent on those.
         ...(lowOnly ? { minStockLevel: { gt: 0 } } : {}),
         product: {
@@ -765,24 +766,38 @@ export class ReportsService {
       const band = lowStockBand(Number(r.current_stock), Number(r.min_stock_level));
       bands[band] = (bands[band] ?? 0) + 1;
     }
-    const shown = data.slice(skip, skip + limit);
-    const facts = await this.orderFacts(user, shown.map((r) => ({ productId: r.product_id, shopId: r.shop_id })));
     return {
-      rows: rows.slice(skip, skip + limit).map((r, index) => ({
-        ...r,
-        shop_id: shown[index].shop_id,
-        shop_name: shown[index].shop_name,
-        uom: shown[index].uom,
-        reorder_qty: facts[index].reorderQty,
-        on_order: facts[index].onOrder,
-        on_draft_order: facts[index].onDraftOrder,
-        requested: facts[index].requested,
-        last_supplier: facts[index].lastSupplier,
-        last_rate: facts[index].lastRate,
-      })),
+      rows: await this.withOrderFacts(user, data.slice(skip, skip + limit)),
       summary: { bands },
       pagination: { page, limit, totalCount: rows.length },
     };
+  }
+
+  /** One product as the paged list has it, in each shop that keeps it: also where it is not low. */
+  async lowStockOf(user: RequestUser, productId: string, shop_id?: string) {
+    return { rows: await this.withOrderFacts(user, await this.inventory(user, { shop_id, product_id: productId })) };
+  }
+
+  /** Rows of `inventory` with what is needed to order the product. */
+  private async withOrderFacts(user: RequestUser, data: Awaited<ReturnType<ReportsService['inventory']>>) {
+    const facts = await this.orderFacts(user, data.map((r) => ({ productId: r.product_id, shopId: r.shop_id })));
+    return data.map((r, index) => ({
+      product_id: r.product_id,
+      product_code: r.product_code,
+      description: r.description,
+      category: r.category,
+      current_stock: r.current_stock,
+      min_stock_level: r.min_stock_level,
+      shop_id: r.shop_id,
+      shop_name: r.shop_name,
+      uom: r.uom,
+      reorder_qty: facts[index].reorderQty,
+      on_order: facts[index].onOrder,
+      on_draft_order: facts[index].onDraftOrder,
+      requested: facts[index].requested,
+      last_supplier: facts[index].lastSupplier,
+      last_rate: facts[index].lastRate,
+    }));
   }
 
   async analyticsOverview(

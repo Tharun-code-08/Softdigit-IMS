@@ -10,18 +10,19 @@ export type PurchaseOrderFacts = {
   /** The quote request or the contract it was made from. */
   rfqId?: string | null;
   contractId?: string | null;
+  items?: readonly { rfqItemId?: string | null }[];
 };
 export type PurchaseOrderAction = 'confirm' | 'change' | 'receive' | 'email' | 'cancel';
 
-/** One from a quote or a contract has its prices from there. */
-const isFromElsewhere = ({ rfqId, contractId }: PurchaseOrderFacts) => Boolean(rfqId || contractId);
+/** One from a contract has its prices from there. One from a supplier quote can be changed as long as each line says which one of the quote request it is for. */
+const isForWebsite = ({ rfqId, contractId, items = [] }: PurchaseOrderFacts) => Boolean(contractId) || (Boolean(rfqId) && (items.length === 0 || items.some(({ rfqItemId }) => !rfqItemId)));
 /** In place of "Change purchase order". */
 export const changeHint = (po: PurchaseOrderFacts): string | null =>
-  po.status === 'DRAFT' && isFromElsewhere(po) ? `Made from a ${po.rfqId ? 'supplier quote' : 'contract'}. Change it on the website.` : null;
+  po.status === 'DRAFT' && isForWebsite(po) ? `Made from a ${po.contractId ? 'contract' : 'supplier quote'}. Change it on the website.` : null;
 /** It went out already, so cancelling it is confirmed each time. */
 export const isCommitted = ({ status }: Pick<PurchaseOrderFacts, 'status'>): boolean => status !== 'DRAFT';
 
-/** Also taken right after "Save & Send", which has asked about both at once. */
+/** Also taken right after "Save and send", which has asked about both at once. */
 export const CONFIRM_ORDER: StepRules<PurchaseOrderFacts> = {
   ask: ({ poNumber }) => ({ title: `Confirm ${poNumber}?`, message: 'It can go to the supplier then, and goods can be received against it.', confirmLabel: 'Confirm purchase order' }),
   done: ({ poNumber }) => `${poNumber} confirmed`,
@@ -48,7 +49,7 @@ export const PURCHASE_ORDER_ACTIONS: readonly RecordAction<PurchaseOrderFacts, P
     id: 'change',
     label: 'Change purchase order',
     icon: 'create-outline',
-    when: (po, { serverCan }) => po.status === 'DRAFT' && !isFromElsewhere(po) && serverCan('edit-drafts'),
+    when: (po, { serverCan }) => po.status === 'DRAFT' && !isForWebsite(po) && serverCan('edit-drafts'),
     may: needs('purchase_order:create'),
   },
   { id: 'receive', label: 'Receive items', icon: 'enter-outline', when: ({ lifecycleStatus }, { usable }) => usable('goods-receipts') && (lifecycleStatus === 'CONFIRMED' || lifecycleStatus === 'PARTIALLY_RECEIVED'), may: needs('goods_receipt:create') },

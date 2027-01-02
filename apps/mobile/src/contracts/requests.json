@@ -98,6 +98,22 @@
     }
   },
   {
+    "name": "purchase order of what is low",
+    "path": "/purchase-orders",
+    "body": {
+      "shopId": "{shopId}", "poDate": "{today}", "supplier": "Kumar Traders", "supplierId": "{supplierId}", "remarks": "{words}",
+      "items": [{ "productId": "{productId}", "lineDescription": "Rice", "orderQty": 4, "rate": 10, "uom": "PCS" }], "lowStockSeen": [{ "productId": "{productId}", "quantity": 100000 }]
+    }
+  },
+  {
+    "name": "purchase order from a quote",
+    "path": "/purchase-orders",
+    "body": {
+      "shopId": "{shopId}", "poDate": "{today}", "supplier": "Kumar Traders", "supplierId": "{supplierId}", "rfqId": "{rfqId}", "remarks": "{words}",
+      "items": [{ "productId": "{productId}", "lineDescription": "Rice", "orderQty": 4, "rate": 10, "uom": "PCS", "rfqItemId": "{rfqItemId}" }]
+    }
+  },
+  {
     "name": "goods receipt",
     "path": "/goods-receipts",
     "body": {

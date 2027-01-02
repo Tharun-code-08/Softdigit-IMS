@@ -52,6 +52,7 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   'store-closing': { module: 'payments' },
   'supplier-bills': { module: 'supplier-bills' },
   'supplier-payments': { module: 'supplier-payments' },
+  'supplier-quotes': { module: 'rfqs' },
   'supplier-returns': { module: 'returns', phoneSwitch: 'supplier-returns' },
   suppliers: { module: 'suppliers' },
   warehouses: { module: 'warehouse' },

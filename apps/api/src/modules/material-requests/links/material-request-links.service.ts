@@ -20,6 +20,8 @@ export class MaterialRequestLinksService {
     args: { companyId: string; materialRequestId?: string | null; rfqId?: string | null; purpose: MaterialRequestPurpose; shopId: string },
   ): Promise<string | null> {
     if (args.materialRequestId) {
+      // Two people who order it at once come one after the other, and the second finds it ordered.
+      await tx.$executeRaw`SELECT id FROM material_requests WHERE id = ${args.materialRequestId}::uuid FOR UPDATE`;
       const request = await tx.materialRequest.findFirst({ where: { id: args.materialRequestId, companyId: args.companyId }, select: { id: true, status: true, purpose: true, shopId: true, requestNumber: true } });
       if (!request) throw new BadRequestException('Material request not found');
       if (request.status !== MaterialRequestStatus.APPROVED) throw new BadRequestException(`${request.requestNumber} is not an approved request with goods still to order`);

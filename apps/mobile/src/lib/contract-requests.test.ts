@@ -11,6 +11,7 @@ import { addProductLine, freeLine } from '@/lib/documents/sale-lines';
 import { billBody as supplierBillBody, emptyBill as emptySupplierBill, emptyReceiptBill, receiptBillBody, termsBody } from '@/lib/documents/supplier-bill-form';
 import { emptyIssue, goodsIssueBody, manualLine } from '@/lib/goods-issue-form';
 import { emptyForm, paymentBody } from '@/lib/payment-form';
+import { lowStockSeen } from '@/lib/order-seed';
 import { emptyPurchaseOrder, purchaseOrderBody, type PoLineDraft } from '@/lib/po-form';
 import { inviteBody } from '@/lib/people';
 import { cashTaken, tillLines, tillPayments, withReferences } from '@/lib/pos/till';
@@ -43,6 +44,8 @@ const cash = new Set(['CASH']);
 
 const orderLine: PoLineDraft = { key: 'l1', productId: rice.id, label: 'RICE — Rice', lineDescription: 'Rice', lineCategory: '', currentStock: 0, minStock: 0, orderQty: '4', uom: 'PCS', rate: '10', taxPercent: '', nonTaxable: false };
 const purchase = { ...emptyPurchaseOrder({ shopId, today, requisitioner: '' }), supplier, lines: [orderLine] };
+/** The person has seen more of it than there ever is, so it is never ordered twice. */
+const lowLine: PoLineDraft = { ...orderLine, onTheWay: 0, seen: 100000 };
 /** The remarks carry the printed fields of the order, packed as text (lib/po-document). To the server they are words. */
 const withWords = (body: ReturnType<typeof purchaseOrderBody>) => ({ ...body, remarks: body.remarks ? '{words}' : '' });
 
@@ -76,6 +79,8 @@ const MADE: Record<string, [string, unknown]> = {
   sale: ['/pos/sales', { ...sale, ...walkInFields('Meena', PHONE), payments: withReferences(paid, { UPI: 'UPI-2' }, cash), amountReceived: cashTaken('39', paid, cash, '50').amountReceived }],
   'purchase order': ['/purchase-orders', withWords(purchaseOrderBody(purchase))],
   'purchase order from a one-time supplier': ['/purchase-orders', withWords(purchaseOrderBody({ ...purchase, poType: 'ONE_TIME', supplier: null, oneTime: { name: 'Murugan', phone: '98400 54321', email: '' } }))],
+  'purchase order of what is low': ['/purchase-orders', { ...withWords(purchaseOrderBody({ ...purchase, lines: [lowLine] })), ...lowStockSeen([lowLine]) }],
+  'purchase order from a quote': ['/purchase-orders', withWords(purchaseOrderBody({ ...purchase, rfqId: '{rfqId}', lines: [{ ...orderLine, rfqItemId: '{rfqItemId}', most: 10 }] }))],
   'goods receipt': ['/goods-receipts', receiptBody({ ...receipt, inwardShift: 'DAY_SHIFT', supplierRef: 'DC-7', remarks: 'Two boxes', lines: [receiptLine] }, { ...received, receiptType: 'FULL' })],
   'goods receipt of an order': ['/goods-receipts', receiptBody({ ...receipt, lines: [{ ...receiptLine, quantity: '1', expiryDate: '', batchNumber: '' }] }, { ...received, receiptType: 'PARTIAL', purchaseOrderId: '{orderId}' })],
   'goods issue': ['/goods-issues', goodsIssueBody({ ...emptyIssue(shopId, today, 'Others'), otherReason: 'Sample', notes: 'For the fair', lines: [manualLine(rice, false)] }, [])],

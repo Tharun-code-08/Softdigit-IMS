@@ -43,7 +43,7 @@ export default function PurchaseOrderScreen() {
   const confirm = (now: PurchaseOrder, rules: typeof CONFIRM_ORDER) => take(now, { id: 'confirm', rules, send: (headers) => confirmPurchaseOrder(now.id, headers) });
   const email = (now: PurchaseOrder, rules: typeof EMAIL_ORDER) => take(now, { id: 'email', rules, send: (headers) => emailPurchaseOrder(now.id, headers), said: emailedWords });
 
-  // "Save & Send" in the form of a new order, which has asked about both steps at once. What became of each stands here.
+  // "Save and send" in the form of a new order, which has asked about both steps at once. What became of each stands here.
   const isToSend = useRef(false);
   useEffect(() => {
     if (takeSending(id)) isToSend.current = true;

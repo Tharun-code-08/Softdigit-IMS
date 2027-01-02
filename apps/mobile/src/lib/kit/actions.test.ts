@@ -11,7 +11,7 @@ import { GOODS_ISSUE_ACTIONS } from './actions/goods-issue';
 import { GOODS_RECEIPT_ACTIONS, receiptIsOver } from './actions/goods-receipt';
 import { INVOICE_ACTIONS, voidedAs, voidHint, type InvoiceFacts } from './actions/invoice';
 import { INVITATION_ACTIONS, type InvitationFacts } from './actions/invitation';
-import { MATERIAL_REQUEST_ACTIONS, newOrderOf, orderedFrom, requestHint, sentTo } from './actions/material-request';
+import { MATERIAL_REQUEST_ACTIONS, movedFrom, newOrderOf, newTransferOf, orderedFrom, requestHint, requestIsOver, sentTo } from './actions/material-request';
 import { PAYMENT_ACTIONS, receiptHint, reversedAs, type PaymentFacts } from './actions/payment';
 import { PERSON_ACTIONS, type PersonFacts } from './actions/person';
 import { closedAs, openedAs, POS_SHIFT_ACTIONS } from './actions/pos-shift';
@@ -236,6 +236,13 @@ describe('a purchase order', () => {
     }
     expect(changeHint(po('DRAFT'))).toBeNull();
   });
+
+  it('is changed here when each line says which one of the quote request it is for', () => {
+    const quoted = (...rfqItemIds: (string | null)[]) => po('DRAFT', 'DRAFT', { rfqId: 'q1', items: rfqItemIds.map((rfqItemId) => ({ rfqItemId })) });
+    expect(offer(PURCHASE_ORDER_ACTIONS, quoted('a', 'b'))).toEqual(['confirm', ['change', 'cancel']]);
+    expect([changeHint(quoted('a', 'b')), changeHint(quoted('a', null))]).toEqual([null, expect.stringMatching(/supplier quote.*website/)]);
+    expect(changeHint({ ...quoted('a'), contractId: 'c1' })).toMatch(/contract.*website/);
+  });
 });
 
 describe('a quote', () => {
@@ -330,7 +337,7 @@ describe('other documents', () => {
     expect(offer(MATERIAL_REQUEST_ACTIONS, request)).toEqual(['order', ['cancel']]);
     expect(offer(MATERIAL_REQUEST_ACTIONS, { ...request, items: [{ quantity: 5, orderedQuantity: 5 }] })).toEqual([null, ['cancel']]);
     expect(offer(MATERIAL_REQUEST_ACTIONS, { ...request, status: 'PENDING_APPROVAL' })).toEqual([null, []]);
-    expect([requestHint(request), requestHint({ ...request, status: 'PENDING_APPROVAL' }), requestHint({ ...request, purpose: 'TRANSFER' })]).toEqual([null, expect.stringMatching(/approver/), expect.stringMatching(/website/)]);
+    expect([requestHint(request), requestHint({ ...request, status: 'PENDING_APPROVAL' }), requestHint({ ...request, purpose: 'TRANSFER' })]).toEqual([null, expect.stringMatching(/approver/), null]);
   });
 
   it('a request that a colleague sent to somebody else, or ordered elsewhere, is not one’s own doing', () => {
@@ -339,6 +346,23 @@ describe('other documents', () => {
     const ordered = { ...request, status: 'ORDERED', purchaseOrders: [{ id: 'old', supplier: 'Kumar' }, { id: 'new', supplier: 'Sri Traders' }] };
     expect(newOrderOf(ordered, ['old'])?.id).toBe('new');
     expect([orderedFrom('Sri Traders ', ['old'])(ordered), orderedFrom('Kumar', ['old'])(ordered), orderedFrom('Kumar', ['old', 'new'])(ordered), orderedFrom('Kumar', [])({ ...request, status: 'APPROVED' })]).toEqual(['done', 'other', 'other', 'open']);
+  });
+
+  it('a request to move goods becomes a transfer, for whoever may move stock and where that is switched on', () => {
+    const request = { id: 'm1', requestNumber: 'MR-1', status: 'APPROVED', purpose: 'TRANSFER', items: [{ quantity: 5, orderedQuantity: 2 }] };
+    expect(offer(MATERIAL_REQUEST_ACTIONS, request)).toEqual(['move', ['cancel']]);
+    expect(offer(MATERIAL_REQUEST_ACTIONS, request, person({ off: ['stock-transfers'] }))).toEqual([null, ['cancel']]);
+    expect(offer(MATERIAL_REQUEST_ACTIONS, request, withRights('material_request:write'))).toEqual([null, ['cancel']]);
+    expect(offer(MATERIAL_REQUEST_ACTIONS, { ...request, items: [{ quantity: 5, orderedQuantity: '5' }] })).toEqual([null, ['cancel']]);
+    const moved = { ...request, status: 'ORDERED', transfers: [{ id: 'old', fromShop: { shopName: 'Town' } }, { id: 'new', fromShop: { shopName: 'Main shop' } }] };
+    expect(newTransferOf(moved, ['old'])?.id).toBe('new');
+    expect([movedFrom('Main shop', ['old'])(moved), movedFrom('Town', ['old'])(moved), movedFrom('Town', ['old', 'new'])(moved), movedFrom('Town', [])(request), movedFrom('Town', [])(null)]).toEqual(['done', 'other', 'other', 'open', 'open']);
+  });
+
+  it('a request is changed as a draft and once it was sent back, and not while somebody decides about it', () => {
+    const request = { id: 'm1', requestNumber: 'MR-1', status: 'DRAFT', purpose: 'PURCHASE' };
+    expect(['DRAFT', 'REJECTED', 'PENDING_APPROVAL', 'APPROVED', 'ORDERED', 'CANCELLED'].map((status) => requestIsOver({ ...request, status }) === null)).toEqual([true, true, false, false, false, false]);
+    expect(requestIsOver({ ...request, status: 'PENDING_APPROVAL' })).toBe('MR-1 can’t be changed any more: waiting for approval.');
   });
 
   it('a supplier bill is paid while something is owed, and voided before', () => {

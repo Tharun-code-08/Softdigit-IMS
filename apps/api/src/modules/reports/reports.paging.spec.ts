@@ -192,6 +192,14 @@ describe('register paging', () => {
       }
     });
 
+    it('says the same of one product that is asked for by itself, in each of its shops', async () => {
+      const { service } = lowStock();
+      const inventory = jest.spyOn(service, 'inventory');
+      const { rows }: any = await service.lowStockOf(buyer, 'p2', 's2');
+      expect(inventory).toHaveBeenCalledWith(buyer, { shop_id: 's2', product_id: 'p2' });
+      expect(rows.map(plain)[2]).toMatchObject({ product_id: 'p2', shop_id: 's2', current_stock: '2', min_stock_level: '10', reorder_qty: '24', on_order: '20', requested: '8', last_rate: '210' });
+    });
+
     it('keeps the plain list as it was', async () => {
       const { service, prisma } = lowStock();
       const rows: any = await service.lowStock(buyer);

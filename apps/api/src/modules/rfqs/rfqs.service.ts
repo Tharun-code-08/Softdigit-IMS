@@ -662,7 +662,7 @@ export class RfqsService {
       }
       if (orderQty > ref.remainingQty) {
         throw new BadRequestException(
-          `Requested quantity exceeds remaining RFQ quantity for item ${ref.productId ?? ref.rfqItemId}`,
+          `Requested quantity exceeds remaining RFQ quantity: ${ref.remainingQty} of ${ref.rfqQty} are left`,
         );
       }
     }

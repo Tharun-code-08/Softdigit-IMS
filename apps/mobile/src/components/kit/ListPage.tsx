@@ -93,11 +93,12 @@ export function ListPage<T>({ list, renderItem, about, part, empty, add, search,
   );
 }
 
-/** What can be done with the chosen rows. It goes to both edges of a page with the usual room around it. */
+/** What can be done with the chosen rows. It goes to both edges of a page with the usual room around it, and leaves room for the round button of Ask AI where that lies over the page. */
 export function ListBar({ words, children }: { words: string; children: ReactNode }) {
   const insets = useSafeAreaInsets();
+  const room = useAskAiRoom();
   return (
-    <View style={[styles.bar, { paddingBottom: insets.bottom + spacing.md }]}>
+    <View style={[styles.bar, { paddingBottom: insets.bottom + spacing.md }, room > 0 && { paddingRight: spacing.base + room, minHeight: room + spacing.base + insets.bottom }]}>
       <Text style={styles.count} accessibilityLiveRegion="polite">{words}</Text>
       {children}
     </View>

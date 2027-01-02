@@ -23,6 +23,8 @@ export type SavedOrderLine = {
   entryUom?: string | null;
   entryQuantity?: number | null;
   entryRate?: number | null;
+  /** The line of the quote request that it is for. */
+  rfqItemId?: string | null;
   product?: { productCode: string; description: string; uom?: string };
 };
 export type SavedOrder = {
@@ -33,6 +35,7 @@ export type SavedOrder = {
   oneTimeSupplierName: string | null;
   oneTimeSupplierPhone: string | null;
   oneTimeSupplierEmail: string | null;
+  rfqId?: string | null;
   remarks: string | null;
   items: readonly SavedOrderLine[];
 };
@@ -55,7 +58,7 @@ const wholePercent = ({ cgstPercent, sgstPercent, taxPercent }: PoDocumentMeta) 
 
 function savedLine(item: SavedOrderLine, index: number, document: PoDocumentMeta): PoLineDraft {
   const isService = isServiceLine(item);
-  const { id, productId, product, lineDescription, lineCategory, currentStock, minStock, entryUom, entryQuantity, entryRate } = item;
+  const { id, productId, product, lineDescription, lineCategory, currentStock, minStock, entryUom, entryQuantity, entryRate, rfqItemId } = item;
   const taxPercent = document.lineItemTaxes?.length ? taxPercentForLine(document.lineItemTaxes, item, index) : wholePercent(document);
   return {
     key: id || `saved-${index}`,
@@ -72,6 +75,7 @@ function savedLine(item: SavedOrderLine, index: number, document: PoDocumentMeta
     rate: String(num(entryUom ? entryRate : item.rate)),
     taxPercent: taxPercent > 0 ? String(taxPercent) : '',
     nonTaxable: false,
+    ...(rfqItemId ? { rfqItemId } : {}),
   };
 }
 
@@ -98,6 +102,7 @@ export function purchaseOrderEntry(po: SavedOrder, own: OwnAnswers): PoEntry {
     lines: po.items.map((item, index) => savedLine(item, index, document)),
     // That of the order, and not the company's setting of today.
     pricesIncludeTax: document.pricesIncludeTax === true,
+    rfqId: po.rfqId ?? null,
     own,
   };
 }
@@ -120,13 +125,15 @@ function supplierPatch(po: SavedOrder, { poType, oneTime, supplier }: PoEntry): 
  */
 export function purchaseOrderPatch(po: SavedOrder, typed: Partial<PoEntry>, values: PoEntry, plant: PoPlant | null): PurchaseOrderPatch {
   const isMoved = 'shopId' in typed;
+  // The server looks at the lines of an order from a quote at each change, and takes those that are not sent in the stock unit: 24 pieces for 2 boxes.
+  const sendsLines = 'lines' in typed || (Boolean(po.rfqId) && po.items.some(({ entryUom }) => entryUom));
   const { document } = parsePoRemarks(po.remarks);
   const { shopId, poDate, remarks, items } = purchaseOrderBody(values, isMoved ? plant : null, isMoved ? { ...document, ...OF_THE_PLANT } : document);
   return {
     ...(isMoved ? { shopId } : {}),
     ...('poDate' in typed ? { poDate } : {}),
     ...('supplier' in typed || 'oneTime' in typed || 'poType' in typed ? supplierPatch(po, values) : {}),
-    ...('lines' in typed ? { items } : {}),
+    ...(sendsLines ? { items } : {}),
     ...(IN_REMARKS.some((name) => name in typed) ? { remarks } : {}),
   };
 }
@@ -138,9 +145,9 @@ const sameSet = (write: (line: PoLineDraft) => unknown[]) => (one: readonly PoLi
 };
 const unitOf = ({ isOtherUnit, uom }: PoLineDraft) => (isOtherUnit ? uom : '');
 /** As it is written, letter by letter: this is also asked while somebody types a number. */
-const sameLines = sameSet((line) => [line.productId ?? '', line.lineDescription, line.lineCategory, line.orderQty, unitOf(line), line.rate, line.taxPercent]);
+const sameLines = sameSet((line) => [line.productId ?? '', line.rfqItemId ?? '', line.lineDescription, line.lineCategory, line.orderQty, unitOf(line), line.rate, line.taxPercent]);
 /** As the server keeps it. */
-const alikeLines = sameSet((line) => [line.productId ?? '', line.lineDescription.trim(), line.lineCategory.trim() || (line.productId ? '' : 'Service'), num(line.orderQty), unitOf(line), num(line.rate), effectiveTaxPercent(line)]);
+const alikeLines = sameSet((line) => [line.productId ?? '', line.rfqItemId ?? '', line.lineDescription.trim(), line.lineCategory.trim() || (line.productId ? '' : 'Service'), num(line.orderQty), unitOf(line), num(line.rate), effectiveTaxPercent(line)]);
 
 type Supplier = NonNullable<PoEntry['supplier']>;
 const sameSupplier = (one: Supplier, other: Supplier) => (one.id || other.id ? one.id === other.id : one.supplierName === other.supplierName);
@@ -154,5 +161,5 @@ export const PO_ALIKE: SameRules<PoEntry> = {
 };
 export const PO_LABELS: Record<keyof PoEntry, string> = {
   shopId: 'Delivery Plant', poDate: 'PO Date', poType: 'PO Type', supplier: 'Supplier', oneTime: 'One-time supplier', deliveryAddress: 'Delivery address', paymentTerms: 'Payment Terms', requisitioner: 'Requested By',
-  department: 'Department', shipVia: 'Ship via', fob: 'F.O.B.', shippingTerms: 'Shipping terms', useManualPoNumber: 'PO number', poNumber: 'PO number', remarks: 'Remarks', lines: 'Line Items', pricesIncludeTax: 'Rates with GST', own: 'Additional fields',
+  department: 'Department', shipVia: 'Ship via', fob: 'F.O.B.', shippingTerms: 'Shipping terms', useManualPoNumber: 'PO number', poNumber: 'PO number', remarks: 'Remarks', lines: 'Line Items', pricesIncludeTax: 'Rates with GST', rfqId: 'Quote request', own: 'Additional fields',
 };

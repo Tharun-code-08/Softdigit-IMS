@@ -111,7 +111,7 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     const groups = phoneApp('inventory').sections.filter(({ tab }) => tab === 'documents').map(({ title, links }) => [title, links.map(({ id }) => id)]);
     expect(groups).toEqual([
       ['Selling', ['sales-orders', 'quotations', 'delivery-notes', 'returns', 'eway-bills']],
-      ['Buying', ['purchase-orders', 'material-requests', 'supplier-returns']],
+      ['Buying', ['purchase-orders', 'material-requests', 'supplier-quotes', 'supplier-returns']],
       ['Stock', ['goods-receipts', 'goods-issues', 'stock-transfers', 'stock-count', 'damaged-stock']],
     ]);
     // Nobody else has that tab, so there they would be on none.

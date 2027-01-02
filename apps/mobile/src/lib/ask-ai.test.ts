@@ -73,7 +73,9 @@ describe('where the button of Ask AI stands', () => {
   it('has room below the last row wherever it lies over the page, and nothing at the bottom that it would cover', () => {
     expect(at('round').length).toBeGreaterThan(30);
     expect(at('round').filter((file) => !/\buseAskAiRoom\(\)|<ListPage\b|<HeadedList\b/.test(sourcesOf(file)))).toEqual([]);
-    expect(at('round').filter((file) => /\bfooter=\{|\bbar=\{|<ListBar\b/.test(codeOf(file)))).toEqual([]);
+    // The bar below a list leaves room for it by itself.
+    expect(at('round').filter((file) => /\bfooter=\{/.test(codeOf(file)) || (/\bbar=\{/.test(codeOf(file)) && !/<ListBar\b/.test(codeOf(file))))).toEqual([]);
+    expect(codeOf('src/components/kit/ListPage.tsx')).toMatch(/function ListBar[\s\S]*useAskAiRoom\(\)[\s\S]*paddingRight/);
   });
 
   it('knows which pages have tabs below them', () => {
