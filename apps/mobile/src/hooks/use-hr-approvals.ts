@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { OUTSIDE_FRESH_MS, type FromOutside } from '@/hooks/use-hr-access';
 import { usePagedList, type PagedList } from '@/hooks/use-paged-list';
 import { unwrapData } from '@/lib/envelope';
 import { fetchEveryRow } from '@/lib/hr/fetch-file';
@@ -15,22 +16,24 @@ const FRESH_FOR = 5_000;
 const PAGE = 60;
 
 /** Whether attendance is switched on for the company: without it there are no HR approvals. */
-export function useHrAttendanceOn(enabled = true) {
+export function useHrAttendanceOn(enabled = true, outside?: FromOutside) {
   return useQuery({
     queryKey: hrKeys.available('attendance'),
     enabled,
+    subscribed: outside?.isAsked ?? true,
     staleTime: 5 * 60_000,
     queryFn: async () => unwrapData<{ available?: boolean } | null>((await api.get('/hr-setup/available')).data)?.available === true,
   });
 }
 
-/** How many wait, in all and of each kind. Asked again every five minutes while the app is in front. */
-export function useHrApprovalCounts({ shopId, forOwner = false, enabled = true }: { shopId?: string; forOwner?: boolean; enabled?: boolean } = {}) {
+/** How many wait, in all and of each kind. Asked again every five minutes while the app is in front, but not by a page outside of HR (`outside`). */
+export function useHrApprovalCounts({ shopId, forOwner = false, enabled = true, outside }: { shopId?: string; forOwner?: boolean; enabled?: boolean; outside?: FromOutside } = {}) {
   return useQuery({
     queryKey: hrKeys.approvalCounts(shopId, forOwner),
     enabled,
-    staleTime: FRESH_FOR,
-    refetchInterval: 5 * 60_000,
+    subscribed: outside?.isAsked ?? true,
+    staleTime: outside ? OUTSIDE_FRESH_MS : FRESH_FOR,
+    refetchInterval: outside ? false : 5 * 60_000,
     queryFn: async () => unwrapData<HrApprovalCounts>((await api.get('/hr-approvals/counts', { params: { shopId, ...(forOwner ? { forOwner: true } : {}) } })).data),
   });
 }

@@ -5,6 +5,7 @@ import { fetchShops, shopKeys, type Shop } from '@/hooks/use-shops';
 import { clearDraft, draftKey, readDraft, saveDraft, takesEarlierDraft } from '@/lib/form-draft';
 import { isOnline } from '@/lib/network';
 import { queryClient } from '@/lib/query-client';
+import { leftOffKeys } from '@/lib/query-keys';
 import { workStorage } from '@/lib/room';
 import { useAuthStore } from '@/store/authStore';
 
@@ -16,6 +17,9 @@ function tellNotKept(): void {
   toldAt = Date.now();
   showToast('This phone has no room left, so what you type is lost when you leave. Free some space.', 'error', 5000);
 }
+
+/** A Home says what was left half typed, and can be in front again before the last words are written. */
+const tellHomes = () => void queryClient.invalidateQueries({ queryKey: leftOffKeys.all });
 
 /** The open company's shops, from the saved copy or else the server; null when neither has them. */
 async function openShopIds(): Promise<string[] | null> {
@@ -77,8 +81,8 @@ export function useFormDraft<T>(options: {
     if (!waiting) return;
     pending.current = null;
     const current = JSON.parse(waiting.serialized) as T;
-    if (waiting.isEmpty(current)) void clearDraft(workStorage, waiting.key);
-    else void saveDraft(workStorage, waiting.key, current).catch(tellNotKept);
+    if (waiting.isEmpty(current)) void clearDraft(workStorage, waiting.key).then(tellHomes);
+    else void saveDraft(workStorage, waiting.key, current).then(tellHomes, tellNotKept);
   }, []);
 
   useEffect(() => {
@@ -132,7 +136,9 @@ export function useFormDraft<T>(options: {
     suspended.current = true;
     pending.current = null;
     setRestored(false);
-    if (key) await clearDraft(workStorage, key);
+    if (!key) return;
+    await clearDraft(workStorage, key);
+    tellHomes();
   }, [key]);
 
   return { ready, restored, savedAt: restored ? savedAt : null, clear, discard: clear };
@@ -143,6 +149,6 @@ export function useDropDraft(form: string, isOver: boolean): void {
   const user = useAuthStore((s) => s.user);
   const key = draftKey(form, user);
   useEffect(() => {
-    if (isOver && key) void clearDraft(workStorage, key);
+    if (isOver && key) void clearDraft(workStorage, key).then(tellHomes);
   }, [isOver, key]);
 }

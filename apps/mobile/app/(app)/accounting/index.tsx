@@ -1,7 +1,9 @@
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
+import { DetailSkeleton } from '@/components/DetailSkeleton';
+import { LeftOff } from '@/components/home/LeftOff';
 import { ListGroup } from '@/components/ListGroup';
 import { ErrorState } from '@/components/ErrorState';
 import { HomeSearch } from '@/components/HomeSearch';
@@ -50,8 +52,9 @@ export default function AccountingHome() {
         <JobButtons jobs={jobs} />
         <ApprovalsWaiting />
         <NotSentYet />
+        <LeftOff app="accounting" />
         {query.isPending ? (
-          <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
+          <DetailSkeleton />
         ) : !o ? (
           <ErrorState message="Could not load the accounting summary." onRetry={() => query.refetch()} />
         ) : isEmpty(o) && !setupNote(null) ? (
@@ -169,7 +172,6 @@ function Row({ label, value, strong, negative }: { label: string; value: string;
 const styles = StyleSheet.create({
   screen: { padding: 0 },
   content: { padding: spacing.base, gap: spacing.md },
-  loading: { paddingVertical: spacing.xl, alignItems: 'center' },
   flex: { flex: 1 },
   card: { gap: spacing.xs },
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.xs },

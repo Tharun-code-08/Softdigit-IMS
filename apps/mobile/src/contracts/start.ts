@@ -48,7 +48,7 @@ export const settings = one(
     regional: z.object({ currency: text, timeZone: text }),
     businessTemplate: z.nullable(text),
     phoneOff: z.array(text),
-    plan: z.object({ name: text, priceVersion: text, state: text, reason: z.nullable(text), validUntil: z.nullable(moment), limits: z.optional(limits), usage: z.optional(counts) }),
+    plan: z.object({ name: text, priceVersion: text, state: text, reason: z.nullable(text), validUntil: z.nullable(moment), limits: z.optional(limits), usage: z.optional(counts), has: z.array(text) }),
     serverCan: z.array(text),
     mayChangeLogins: z.optional(z.boolean()),
     gstPortal: z.optional(z.boolean()),
@@ -61,7 +61,7 @@ export const shopList = list(
   z.object({ id: text, shopNumber: text, shopName: text, isActive: z.boolean(), address: z.nullable(text), contactPerson: z.nullable(text), mobile: z.nullable(text), email: z.nullable(text) }),
 );
 
-/** The home of Inventory. */
+/** The home of Inventory. `period`: what was sold and ordered on the days that were asked for, in `baseCurrency`. */
 export const dashboard = one(
   'home.inventory',
   'GET',
@@ -70,6 +70,8 @@ export const dashboard = one(
     totalProducts: z.number(),
     lowStockCount: z.number(),
     recentTransactions: z.number(),
+    baseCurrency: text,
+    period: z.object({ from: moment, to: moment, salesTotal: amount, salesCount: z.number(), salesReturns: amount, purchasesTotal: amount, purchasesCount: z.number() }),
     kpiContext: z.object({
       totalWarehouses: z.number(),
       pendingPurchaseOrders: z.number(),

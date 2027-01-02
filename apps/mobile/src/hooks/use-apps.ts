@@ -8,7 +8,7 @@ import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { jobsFor, type Job, type JobApp } from '@/lib/apps/jobs';
 import { linkOf, phoneApp, section, type PhoneAppId, type PhoneLink, type PhoneSection } from '@/lib/apps/manifest';
-import { linkVisible, mayCreate, otherApps, redirectFrom, usableApps, type LinkContext } from '@/lib/apps/resolve';
+import { linkVisible, mayCreate, mayOpen, otherApps, redirectFrom, usableApps, type LinkContext } from '@/lib/apps/resolve';
 import { setLastApp } from '@/lib/apps/last-app';
 import { holdsHrRight, isHrRight } from '@/lib/hr/hr-rights';
 import { worksOnlyForHr } from '@/lib/hr/who';
@@ -41,6 +41,15 @@ export function useCanMake(linkId: string): boolean {
   const isReadOnly = useReadOnlyPlan();
   const link = linkOf(linkId);
   return !isReadOnly && link !== undefined && mayCreate(link, now);
+}
+
+/** Whether a page opens for this person, by the id of the link that it belongs to and the rights of which any one is enough. */
+export function useMayOpen(): (linkId: string, rights: readonly string[]) => boolean {
+  const now = useLinkContext();
+  return useCallback((linkId: string, rights: readonly string[]) => {
+    const link = linkOf(linkId);
+    return link !== undefined && mayOpen(link, rights, now);
+  }, [now]);
 }
 
 /** What this person can make new in an app. None once the plan has ended, as every one of them makes something. */
