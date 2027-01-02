@@ -1,5 +1,4 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, type Href } from 'expo-router';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { FilterChips } from '@/components/FilterChips';
 import { ListPage } from '@/components/kit/ListPage';
@@ -16,6 +15,7 @@ import { openHrWebsite } from '@/lib/hr/open-page';
 import { worksOnlyForHr } from '@/lib/hr/who';
 import { stampText } from '@/lib/kit/clock';
 import { countLabel, notificationRoute, OPENS_ON_WEBSITE, priorityLabel, priorityTone, type ServerNotification } from '@/lib/notification-rules';
+import { openNoticed } from '@/lib/open-ask-ai';
 import { useAuthStore } from '@/store/authStore';
 import { colors, radius, spacing, typography } from '@/theme';
 
@@ -36,7 +36,7 @@ export default function NotificationsScreen() {
   function open(item: ServerNotification) {
     if (!item.isRead) markRead.mutate(item.id);
     const route = notificationRoute(item);
-    if (route) router.push(route as Href);
+    if (route) openNoticed(route);
     else if (item.deepLink && isHrLink(item.deepLink)) openHrWebsite(item.deepLink);
     else showToast(OPENS_ON_WEBSITE, 'info');
   }

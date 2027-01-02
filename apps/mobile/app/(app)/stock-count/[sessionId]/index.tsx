@@ -8,6 +8,7 @@ import { CountLineCard } from '@/components/CountLineCard';
 import { BroughtBack } from '@/components/kit/BroughtBack';
 import { ListPage } from '@/components/kit/ListPage';
 import { Section, Statuses, Words } from '@/components/kit/Parts';
+import { RecordTop } from '@/components/kit/RecordTop';
 import { PermissionGate } from '@/components/PermissionGate';
 import { SearchBar } from '@/components/SearchBar';
 import { showToast } from '@/components/Toast';
@@ -260,6 +261,7 @@ export default function StockCountScreen() {
   const isBusy = isStarting || !drafts.ready;
   return (
     <PermissionGate permission={['shop:read', 'stock:read']}>
+      <RecordTop record={count ? { kind: 'stock-count', id, title: count.sessionNumber, what: 'this stock count' } : null} />
       <Screen
         resetKey={isScanning || unknown.isOpen}
         footer={

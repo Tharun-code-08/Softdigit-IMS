@@ -3,6 +3,7 @@ import { Link, type Href } from 'expo-router';
 import type { Ionicons } from '@expo/vector-icons';
 import { PermissionGate } from '@/components/PermissionGate';
 import { IconCircle, ListRow, Muted, Screen, type Tone } from '@/components/ui';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { colors, radius, spacing } from '@/theme';
 
 const REPORTS: {
@@ -19,10 +20,11 @@ const REPORTS: {
 ];
 
 export default function ReportsScreen() {
+  const room = useAskAiRoom();
   return (
     <PermissionGate permission="report:view">
       <Screen>
-        <ScrollView>
+        <ScrollView contentContainerStyle={{ paddingBottom: room }}>
           <Muted style={styles.intro}>Insights from your stock ledger and sales.</Muted>
           <View style={styles.group}>
             {REPORTS.map((r) => (

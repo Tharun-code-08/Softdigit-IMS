@@ -54,6 +54,7 @@ export default function CustomerReturnScreen() {
       <RecordPage
         query={query}
         about="this return"
+        record={{ kind: 'customer-return', id }}
         head={({ returnNumber, status, customer, totalValue }) => ({ title: returnNumber, statuses: [documentStatus('customer-return', status)], who: customer?.customerName, amount: formatCurrency(totalValue) })}
         // While it is not known whether money was recorded, that is asked about in place of the button.
         actions={unknown ? withoutAction(can, 'hand-back') : can}

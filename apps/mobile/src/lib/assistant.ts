@@ -19,6 +19,9 @@ export type ChatOutcome = 'pending' | 'complete' | 'blocked' | 'failed' | 'stopp
 export type ReportReason = 'harmful' | 'wrong_numbers' | 'didnt_answer' | 'too_long' | 'other';
 export type ReplyFeedback = { value: 'up' | 'down'; reason: ReportReason | null };
 
+/** A record that an answer names. `number`: its number, or the name of a customer, a supplier or a product. */
+export type AnswerRecord = { kind: string; id: string; number: string };
+
 export type ChatMessage = {
   id: string;
   role: 'user' | 'assistant';
@@ -38,6 +41,8 @@ export type ChatMessage = {
   attachment?: 'image' | 'document';
   /** On a decision: the record the approved draft made. */
   record?: TaskRecord | null;
+  /** The records an answer names. Not from an older server. */
+  records?: AnswerRecord[];
   delivery?: 'failed';
   fromWeb?: boolean;
 };

@@ -97,6 +97,8 @@ A change is sent without a key, as sending it twice changes nothing more:
 | For | Use |
 |---|---|
 | The page | `RecordPage`: number, state, who and how much on top, the cards of the page as its child, and at the thumb one main action. The rest stands under "More actions", and "Send or print" beside it. What is on the page stays when a new reading fails |
+| Which record it is | `record={{ kind, id }}`, one line in every page. `RECORD_KINDS` (`lib/kit/record-kind`) says what each kind has besides: whether Ask AI can open it, and where its comments stand. A page that is no `RecordPage`, such as a count, draws `RecordTop` itself |
+| A button of its own in the bar on top | `top`, with a `TopButton`. Never a `Stack.Screen` with a `headerRight` beside it: one of the two would be gone |
 | What can be done | `useActions(SALES_ORDER_ACTIONS, order)` (`hooks/use-actions`). The rules stand in `lib/kit/actions`, one file for each kind: when, by whom, what is asked, and how one sees that it is done. The first that applies is the main one, but never one with `tone: 'danger'` or `isAside` |
 | How it stands | `documentStatus(kind, code)` (`lib/kit/document-status`): one line for each kind, in the words of the website. `statusChips` has the same words for the chips of a list |
 | A step: confirm, post, cancel | `useStep` (`hooks/use-step`), one for the whole page. `step.take(record, { id, rules, send })` with the `step` of the action as its rules |
@@ -127,6 +129,15 @@ const actions = useActions(SALES_ORDER_ACTIONS, order);
 - Something that makes another record, such as the bill of an order, is a save and no step: `useSaveOnce` with a name of its own, and `UnknownSavePanel` in `notes`
   (`useMakeInvoice` in `hooks/use-invoice-from`).
 - A page gets its PDF once and uses the file again until the record is another one (`version`, its `updatedAt`).
+
+## Ask AI on a page
+
+| For | Use |
+|---|---|
+| Where its button stands | `PLACES` in `lib/ask-ai`, one line for each section: `round` over the tabs and the lists, `top` on the page of a record, `none` for forms, the till, HR and the CRM. A new page without a line fails `ask-ai.test.ts` |
+| Room for the round button | `ListPage` and `HeadedList` leave it. A page that scrolls in another way adds `useAskAiRoom()` (`hooks/use-ask-ai`) to its `paddingBottom`. Nothing else stands at the bottom of such a page |
+| Opening the chat | `openAskAi({ about })` with the record, or `{ from }` with the page (`lib/open-ask-ai`). Never `router.push('/assistant')`: there is one page for the chat, and with a record over it that is gone back to. What a notification leads to goes through `openNoticed` |
+| The page of a record that somebody may open, or null | `useRecordRoute` (`hooks/use-record-route`) |
 
 ## A window, and a part of a page
 

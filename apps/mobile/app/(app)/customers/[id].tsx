@@ -49,6 +49,7 @@ export default function CustomerScreen() {
       <RecordPage
         query={query}
         about="this customer"
+        record={{ kind: 'customer', id }}
         head={({ customerName, customerCode, isActive }) => ({ title: customerName, statuses: isActive ? [] : [NOT_IN_USE], who: customerCode })}
         actions={can}
         onAction={onAction}

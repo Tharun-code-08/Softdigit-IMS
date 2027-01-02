@@ -8,15 +8,15 @@ import { colors } from '@/theme';
  * Transactions or More tab, a dashboard tile or a link). Goes back when there
  * is somewhere to go, and to Home otherwise, so no screen is a dead end.
  */
-export function HeaderBackButton() {
+export function HeaderBackButton({ icon = 'arrow-back', label = 'Go back' }: { icon?: keyof typeof Ionicons.glyphMap; label?: string } = {}) {
   return (
     <Pressable
       onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
       style={styles.button}
       accessibilityRole="button"
-      accessibilityLabel="Go back"
+      accessibilityLabel={label}
     >
-      <Ionicons name="arrow-back" size={24} color={colors.text} />
+      <Ionicons name={icon} size={24} color={colors.text} />
     </Pressable>
   );
 }

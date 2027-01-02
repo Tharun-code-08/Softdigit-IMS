@@ -6,6 +6,7 @@ import { ListGroup } from './ListGroup';
 import { Badge, Button, IconCircle, ListRow, Screen } from './ui';
 import { requestSignOut } from './SignOutSheet';
 import { switchApp, useLinkFilter, useOtherApps } from '@/hooks/use-apps';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { useHrWaiting } from '@/hooks/use-hr-waiting';
 import { useSupportUnread } from '@/hooks/use-support';
 import { useAssistantStatus } from '@/hooks/use-assistant';
@@ -13,6 +14,7 @@ import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { waitingWords } from '@/lib/hr/approval-counts';
 import { countLabel } from '@/lib/notification-rules';
+import { openAskAi } from '@/lib/open-ask-ai';
 import { badgeText } from '@/lib/support-chat';
 import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
 import { useAuthStore } from '@/store/authStore';
@@ -28,6 +30,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const visible = useLinkFilter();
   const others = useOtherApps(app);
   const focused = useIsFocused();
+  const room = useAskAiRoom();
   // Whoever may work in several shops is told which one is theirs, as the bar on top says which one they work in.
   const { shops } = useShopScope();
   const ownShop = user?.shop ? (shops.length > 1 ? `Home shop: ${user.shop.shopName}` : user.shop.shopName) : null;
@@ -47,7 +50,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   return (
     <Screen style={styles.screen}>
       <AppBar title="More" app={app} />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]}>
         <ListGroup>
           <ListRow
             left={
@@ -67,7 +70,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
               left={<IconCircle name="sparkles-outline" tone="primary" size={36} />}
               title="Ask AI"
               subtitle="Ask about your shop or make a draft"
-              onPress={() => router.push('/assistant' as Href)}
+              onPress={() => openAskAi()}
             />
           )}
           {support.data?.available ? (
@@ -132,7 +135,7 @@ function OpenHrRow() {
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
+  content: { padding: spacing.base },
   avatar: {
     width: 44,
     height: 44,

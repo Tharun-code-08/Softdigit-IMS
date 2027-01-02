@@ -18,6 +18,7 @@ import { Locked } from '@/components/kit/Parts';
 import { JobButtons } from '@/components/JobButtons';
 import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
 import { useLinkFilter, useSectionLinks } from '@/hooks/use-apps';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { INVENTORY_JOBS } from '@/lib/home-jobs';
 import { ColumnChart, DonutChart } from '@/components/charts';
 import { recentActivity } from '@/lib/activity';
@@ -36,6 +37,7 @@ export default function HomeScreen() {
   const user = useAuthStore((s) => s.user);
   const readOnly = useReadOnlyPlan();
   const query = useDashboard();
+  const room = useAskAiRoom();
   const canViewReports = hasPermission(user, 'report:view');
   const data = query.refused ? undefined : query.data;
   const visibleLink = useLinkFilter();
@@ -97,7 +99,7 @@ export default function HomeScreen() {
     <Screen style={styles.screen}>
       <AppBar title={greeting()} hasSearch />
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.onRefresh(); }} tintColor={colors.primary} />}
       >
         <HomeSearch app="inventory" />
@@ -281,7 +283,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  content: { padding: spacing.base, paddingBottom: spacing['2xl'] },
+  content: { padding: spacing.base },
   figuresOf: { marginBottom: spacing.sm },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginBottom: spacing.base },
   kpi: {

@@ -1,4 +1,5 @@
-import { Tabs } from 'expo-router';
+import { useState } from 'react';
+import { Tabs, useRootNavigationState, useRoute } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet } from 'react-native';
 import { tabLabel } from '@/components/TabLabel';
@@ -19,9 +20,14 @@ export default function TabsLayout() {
   const showProducts = hasPermission(user, 'product:read');
   // Mobile 2.1: remembered as this person's app; someone with Accounting only is sent there.
   useAppShell('inventory');
+  // A product that is opened from another page, such as the chat, brings tabs of its own along. Back leads from it to that page, and not to Home first.
+  const { key } = useRoute();
+  const { routes } = useRootNavigationState();
+  const [isFirst] = useState(routes.some(({ state }) => state?.routes[0]?.key === key));
 
   return (
     <Tabs
+      backBehavior={isFirst ? 'firstRoute' : 'history'}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primaryText,

@@ -10,6 +10,7 @@ import { NotSentYet } from '@/components/NotSentYet';
 import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
 import { StaleNotice } from '@/components/StaleNotice';
 import { useLinkFilter } from '@/hooks/use-apps';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { ACCOUNTING_JOBS } from '@/lib/home-jobs';
 import { canMakeBills } from '@/lib/permissions';
 import { Card, EmptyState, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
@@ -28,6 +29,7 @@ import { colors, spacing, typography } from '@/theme';
  */
 export default function AccountingHome() {
   const query = useFinanceOverview();
+  const room = useAskAiRoom();
   const refreshApprovals = useRefreshApprovalsWaiting();
   const config = useMobileConfig();
   const user = useAuthStore((s) => s.user);
@@ -44,7 +46,7 @@ export default function AccountingHome() {
   return (
     <Screen style={styles.screen}>
       <AppBar title="Accounting" subtitle={o?.asOf ? `As of ${formatDate(o.asOf)}` : undefined} app="accounting" hasSearch />
-      <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.refetch(); }} />}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]} refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => { refreshApprovals(); void query.refetch(); }} />}>
         <HomeSearch app="accounting" />
         <JobButtons jobs={jobs} />
         <ApprovalsWaiting />
@@ -153,7 +155,7 @@ function Row({ label, value, strong, negative }: { label: string; value: string;
 
 const styles = StyleSheet.create({
   screen: { padding: 0 },
-  content: { padding: spacing.base, gap: spacing.md, paddingBottom: spacing['2xl'] },
+  content: { padding: spacing.base, gap: spacing.md },
   loading: { paddingVertical: spacing.xl, alignItems: 'center' },
   flex: { flex: 1 },
   card: { gap: spacing.xs },

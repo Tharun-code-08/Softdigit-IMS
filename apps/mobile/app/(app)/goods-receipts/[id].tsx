@@ -50,6 +50,7 @@ export default function GoodsReceiptScreen() {
       <RecordPage
         query={query}
         about="this goods receipt"
+        record={{ kind: 'goods-receipt', id }}
         head={({ grNumber, status, supplierName, totalValue }) => ({ title: grNumber, statuses: [documentStatus('goods-receipt', status)], who: supplierName, amount: formatCurrency(totalValue) })}
         actions={actions}
         onAction={(action, receipt) => void onAction(action, receipt)}

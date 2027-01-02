@@ -59,6 +59,7 @@ export default function SupplierReturnScreen() {
       <RecordPage
         query={query}
         about="this supplier return"
+        record={{ kind: 'supplier-return', id }}
         head={({ returnNumber, status, supplier: to, totalValue }) => ({ title: returnNumber, statuses: [documentStatus('supplier-return', status)], who: to?.supplierName, amount: formatCurrency(totalValue) })}
         actions={can}
         onAction={onAction}

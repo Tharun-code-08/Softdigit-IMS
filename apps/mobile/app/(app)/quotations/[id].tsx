@@ -74,6 +74,7 @@ export default function QuotationScreen() {
       <RecordPage
         query={query}
         about="this price quote"
+        record={{ kind: 'sales-quotation', id }}
         head={({ quoteNumber, status, customer, totalValue }) => ({ title: quoteNumber, statuses: [documentStatus('sales-quotation', status)], who: customer?.customerName, amount: formatMoney(totalValue) })}
         actions={can}
         onAction={onAction}

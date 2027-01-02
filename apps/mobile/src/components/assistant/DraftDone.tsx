@@ -3,22 +3,17 @@ import { StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { showToast } from '@/components/Toast';
 import { Button } from '@/components/ui';
-import { useMobileConfig } from '@/hooks/use-mobile-config';
-import { usePhoneOff } from '@/hooks/use-phone-switches';
+import { useRecordRoute } from '@/hooks/use-record-route';
 import { getApiErrorMessage } from '@/lib/api-error';
-import { openLabel, recordPdf, recordRoute, recordTitle, type TaskRecord } from '@/lib/assistant-draft';
+import { openLabel, recordPdf, recordTitle, type TaskRecord } from '@/lib/assistant-draft';
 import { CARD_WORDS } from '@/lib/assistant-words';
 import { downloadAndSharePdf } from '@/lib/pdf-download';
-import { gateFor } from '@/lib/route-gates';
 import { colors, spacing, typography } from '@/theme';
 
 /** The record an approved draft made: its name, a way to open it (only where this person may) and its PDF. */
 export function DraftDone({ record }: { record: TaskRecord }) {
-  const config = useMobileConfig({ passive: true }).data;
-  const phoneOff = usePhoneOff();
+  const open = useRecordRoute()(record);
   const [sharing, setSharing] = useState(false);
-  const route = recordRoute(record);
-  const open = route && gateFor(route, { config, phoneOff, loading: false, refused: false }).kind === 'open' ? route : null;
   const pdf = recordPdf(record);
 
   async function share() {

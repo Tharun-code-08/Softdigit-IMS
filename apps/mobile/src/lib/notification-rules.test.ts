@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterTapWords, countLabel, needsWorkspaceSwitch, notificationRoute, phoneRouteFor, PREFERENCE_GROUPS, priorityLabel, priorityTone, PUSH_ASK_AGAIN_MS, pushReason, pushFromElsewhere, pushTarget, recordRoute, shouldExplainPush, toPreferences } from './notification-rules';
+import { afterTapWords, countLabel, linkedChat, needsWorkspaceSwitch, notificationRoute, phoneRouteFor, PREFERENCE_GROUPS, priorityLabel, priorityTone, PUSH_ASK_AGAIN_MS, pushReason, pushFromElsewhere, pushTarget, recordRoute, shouldExplainPush, toPreferences } from './notification-rules';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -37,6 +37,28 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     expect(pushTarget({ notificationId: ID, companyId: 'co-1', deepLink: `/crm/leads/${ID}`, referenceType: 'crm_lead', referenceId: ID }).route).toBe(`/crm/lead?id=${ID}`);
     expect(notificationRoute({ deepLink: '/crm/my-day?view=tasks', referenceType: 'crm_task', referenceId: ID })).toBe('/crm/tasks');
     expect(notificationRoute({ deepLink: `/crm/inbox/${ID}`, referenceType: 'crm_period', referenceId: ID })).toBe(`/crm/chat?id=${ID}`);
+  });
+
+  it('opens the chat with Ask AI that a notice is about', () => {
+    const notice = { deepLink: `/?assistant=${ID}`, referenceType: 'AssistantChat', referenceId: ID };
+    const route = notificationRoute(notice);
+    expect(route && linkedChat(route)).toBe(ID);
+    expect(pushTarget({ notificationId: ID, companyId: 'co-1', ...notice }).route).toBe(route);
+    expect(afterTapWords(route, null)).toBeNull();
+    for (const deepLink of ['/?assistant=', '/?assistant=../settings', '/?assistants=c1', '/', `https://evil.example/?assistant=${ID}`]) expect(phoneRouteFor(deepLink)).toBeNull();
+    expect(linkedChat('/assistant')).toBeNull();
+    expect(linkedChat(`/invoices/${ID}`)).toBeNull();
+  });
+
+  it('opens the list of what is low, and not the first product of it', () => {
+    const route = '/products?show=low_stock';
+    const notice = { deepLink: `/reports?tab=low-stock&shopId=${ID}`, referenceType: 'product', referenceId: ID };
+    expect(notificationRoute(notice)).toBe(route);
+    expect(pushTarget({ notificationId: ID, ...notice }).route).toBe(route);
+    expect(phoneRouteFor('/reports?shopId=s1&tab=low-stock')).toBe(route);
+    // No other tab of the reports is opened by a link, so the record is.
+    expect(phoneRouteFor('/reports?tab=dead-stock')).toBeNull();
+    expect(notificationRoute({ ...notice, deepLink: '/reports?tab=dead-stock' })).toBe(`/products/${ID}`);
   });
 
   it('stays on the inbox for paths the phone does not have, or that look wrong', () => {

@@ -12,6 +12,7 @@ import { isCrmLink } from '@/lib/crm/crm-links';
 import { isHrLink } from '@/lib/hr/hr-links';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { openHrWebsite } from '@/lib/hr/open-page';
+import { openNoticed } from '@/lib/open-ask-ai';
 import { switchWorkspace } from '@/lib/session';
 import { whenConfirmed } from '@/lib/auth/confirmed';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
@@ -169,7 +170,7 @@ export function useNotificationListener() {
           }
           if (target.notificationId) await api.patch(`/notifications/${target.notificationId}/read`).catch(() => undefined);
           refresh(data);
-          router.push((target.route ?? '/notifications') as Href);
+          openNoticed(target.route ?? '/notifications');
           const words = afterTapWords(target.route, switchedTo);
           if (words) showToast(words, 'info');
           // A part of HR that this app does not have: the inbox stays below it.

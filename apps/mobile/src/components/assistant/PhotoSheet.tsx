@@ -48,7 +48,7 @@ export function PhotoSheet({ visible, onClose, onSend }: { visible: boolean; onC
   return (
     <AppModal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
-        <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel={PHOTO_WORDS.close} />
+        <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={PHOTO_WORDS.close} />
         <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text style={styles.title} accessibilityRole="header">
@@ -62,7 +62,7 @@ export function PhotoSheet({ visible, onClose, onSend }: { visible: boolean; onC
                     <Image source={{ uri: photo.uri }} style={styles.thumb} />
                     <Pressable
                       onPress={() => setPhotos((held) => held.filter((_, at) => at !== i))}
-                      hitSlop={10}
+                      hitSlop={12}
                       style={styles.remove}
                       accessibilityRole="button"
                       accessibilityLabel={PHOTO_WORDS.remove(i + 1)}

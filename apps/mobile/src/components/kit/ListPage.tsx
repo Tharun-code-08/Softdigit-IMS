@@ -10,6 +10,7 @@ import { TopButton } from '@/components/kit/TopButton';
 import { PagedList } from '@/components/PagedList';
 import { SearchBar } from '@/components/SearchBar';
 import { Button, Muted } from '@/components/ui';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import type { PagedList as PagedListState } from '@/hooks/use-paged-list';
 import type { Status } from '@/lib/kit/status';
 import { colors, spacing, typography } from '@/theme';
@@ -67,6 +68,7 @@ type Props<T> = {
 /** The whole page of a list below its title, inside a Screen. The search and the filters stand in the address (hooks/use-list-address). */
 export function ListPage<T>({ list, renderItem, about, part, empty, add, search, children, shown, isFiltered = false, onShowAll, onFilter, header, bar, windowSize }: Props<T>) {
   const insets = useSafeAreaInsets();
+  const room = useAskAiRoom();
   const nothingFound: Empty = { icon: 'search-outline', title: 'Nothing found', message: 'Search for something else, choose other filters, or show everything.', ...(onShowAll ? { actionLabel: 'Show everything', onAction: onShowAll } : {}) };
   const nothingYet: Empty = add ? { actionLabel: add.label, onAction: add.onPress, ...empty } : empty;
   return (
@@ -83,8 +85,8 @@ export function ListPage<T>({ list, renderItem, about, part, empty, add, search,
         windowSize={windowSize}
         failedMessage={`Could not load ${about}.`}
         empty={isFiltered ? nothingFound : nothingYet}
-        // The last row stays clear of the navigation bar of the phone.
-        contentContainerStyle={[styles.rows, { paddingBottom: (bar ? 0 : insets.bottom) + spacing.xl }]}
+        // The last row stays clear of the navigation bar of the phone, and of the button of Ask AI.
+        contentContainerStyle={[styles.rows, { paddingBottom: (bar ? 0 : insets.bottom) + spacing.xl + room }]}
       />
       {bar}
     </>

@@ -6,6 +6,7 @@ import { DetailSkeleton } from '@/components/DetailSkeleton';
 import { ErrorState } from '@/components/ErrorState';
 import { NotUpToDate, Section } from '@/components/kit/Parts';
 import { Muted, Screen } from '@/components/ui';
+import { useAskAiRoom } from '@/hooks/use-ask-ai';
 import { usePulled } from '@/hooks/use-pulled';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { describeError } from '@/lib/errors';
@@ -31,13 +32,14 @@ export function BooksReport<T>({ query, about, head, children }: {
   children: (report: T) => ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const room = useAskAiRoom();
   const { pulled, pull } = usePulled(query.refetch);
   const { data: report } = query;
   const instead = query.isError ? <ErrorState message={`Could not load ${about}. ${describeError(query.error).message}`} onRetry={() => void query.refetch()} /> : <DetailSkeleton />;
   return (
     <Screen style={styles.screen}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl }]}
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + spacing.xl + room }]}
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void pull()} tintColor={colors.primary} />}
       >

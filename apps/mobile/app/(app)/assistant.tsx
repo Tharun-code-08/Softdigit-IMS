@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { router, Stack, useLocalSearchParams, type Href } from 'expo-router';
+import { router, Stack, useFocusEffect, type Href } from 'expo-router';
+import { AboutChip, Suggestions } from '@/components/assistant/AboutRecord';
 import { AllowanceRing } from '@/components/assistant/AllowanceRing';
 import { DraftCard } from '@/components/assistant/DraftCard';
 import { DraftDone } from '@/components/assistant/DraftDone';
@@ -16,11 +17,14 @@ import { SelectSheet } from '@/components/SelectSheet';
 import { showToast } from '@/components/Toast';
 import { Button, Card, IconButton, KeyboardAvoider, Muted, Screen } from '@/components/ui';
 import { fetchOlderMessages, useAssistantChat, useAssistantChats, useAssistantStatus, useAssistantUsage, useContinueChat, useRateReply, useSendQuestion } from '@/hooks/use-assistant';
+import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { useSupportUnread } from '@/hooks/use-support';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
+import { useServerCan } from '@/hooks/use-server-can';
 import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { askedAbout, questionPage, suggestionsFor } from '@/lib/ask-ai';
 import {
   ASSISTANT_SUGGESTIONS,
   limitReachedWords,
@@ -29,16 +33,16 @@ import {
   QUESTION_MAX,
   REPORT_REASONS,
   shownDraft,
-  websitePage,
   type ChatMessage,
   type ReportReason,
 } from '@/lib/assistant';
 import { draftName } from '@/lib/assistant-draft';
 import { chatRows, findSent, hasLivePending, hasNewReply, nextStaleAt, type ChatRow } from '@/lib/assistant-turn';
-import { CHAT_WORDS, PHOTO_WORDS } from '@/lib/assistant-words';
+import { ASK_WORDS, CHAT_WORDS, PHOTO_WORDS } from '@/lib/assistant-words';
 import { addOlder, withOlder, type Older } from '@/lib/chat-list';
 import { photoTurnText, readingPages, type LocalPhoto, type ReadingPage } from '@/lib/chat-photos';
 import { useIsOnline } from '@/lib/network';
+import { hasPermission } from '@/lib/permissions';
 import { useAssistantStore } from '@/store/assistantStore';
 import { useAuthStore } from '@/store/authStore';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -50,12 +54,21 @@ const codeOf = (err: unknown) => (err as { response?: { data?: { error?: { code?
  * Ask AI on the phone: the same saved chats as the website, as the signed-in user. It answers from the company's data
  * and drafts changes; nothing changes until Approve. A question is answered even if the phone goes away, so a lost
  * request is looked up again rather than shown as an error. A paper can be photographed and its lines checked before
- * approving. A WhatsApp chat is read here and carried on in a new app chat. Opened with a `page` param (a phone
- * path), questions say what the person was looking at.
+ * approving. A WhatsApp chat is read here and carried on in a new app chat. It is opened with `openAskAi`
+ * (lib/open-ask-ai), which says what the person was looking at: the questions carry it along.
  */
 export default function AssistantScreen() {
-  const params = useLocalSearchParams<{ page?: string | string[] }>();
-  const page = websitePage(params.page);
+  const takesRecords = useServerCan('ask-about-records');
+  const from = useAssistantStore((s) => s.from);
+  const openedOn = useAssistantStore((s) => s.about);
+  const askFrom = useAssistantStore((s) => s.askFrom);
+  const setChatPage = useAssistantStore((s) => s.setChatPage);
+  const pagesOfTurns = useAssistantStore((s) => s.pages);
+  const user = useAuthStore((s) => s.user);
+  const modules = useMobileConfig({ passive: true }).data?.modules;
+  const page = questionPage(openedOn, from);
+  /** Said to the person only where the server opens the record by itself. */
+  const about = askedAbout(openedOn, takesRecords);
   const online = useIsOnline();
   const status = useAssistantStatus();
   const support = useSupportUnread();
@@ -121,6 +134,15 @@ export default function AssistantScreen() {
   const elsewhere = waiting && waiting.id !== draft?.id && (waiting.chatId === null || waiting.chatId !== activeId) ? waiting : null;
   const draftPages = draft?.list ? readingPages(messages.flatMap((m) => m.photos ?? []), draft.list.readingNumber ?? -1) : [];
 
+  // The round button shows that an answer came while this page was not in front.
+  useFocusEffect(
+    useCallback(() => {
+      setChatPage('front');
+      return () => setChatPage('below');
+    }, [setChatPage]),
+  );
+  useEffect(() => () => setChatPage('closed'), [setChatPage]);
+
   // Nothing else redraws the screen when a pending question gets too old to wait for: Try again appears then.
   useEffect(() => {
     const at = nextStaleAt(latest, Date.now());
@@ -153,7 +175,7 @@ export default function AssistantScreen() {
     const saved = findSent(latest, outgoing);
     if (!saved || (saved.outcome === 'pending' && outgoing.phase !== 'failed')) return;
     if (saved.turnId) {
-      store.rememberKey(saved.turnId, outgoing.clientKey);
+      store.rememberKey(saved.turnId, outgoing.clientKey, outgoing.page);
       if (outgoing.photos) store.rememberPhotos(saved.turnId, outgoing.photos);
     }
     store.setOutgoing(null);
@@ -189,7 +211,7 @@ export default function AssistantScreen() {
   /** Why the pages could not be sent, or null once they are on their way. */
   function sendPaper(photos: LocalPhoto[], note: string): string | null {
     if (!online) return PHOTO_WORDS.offline;
-    return !busy && sendPhotos({ photos, note }) ? null : PHOTO_WORDS.busy;
+    return !busy && sendPhotos({ photos, note, page: takesRecords ? page : undefined }) ? null : PHOTO_WORDS.busy;
   }
 
   /** The key of a turn sent from this phone is known; without it the question goes back in the box. */
@@ -198,9 +220,11 @@ export default function AssistantScreen() {
     if (!turnId || !question) return;
     const clientKey = keys[turnId];
     const photos = sentPhotos[turnId];
-    if (photos && clientKey) sendPhotos({ photos, note: question.text === photoTurnText('', photos) ? '' : question.text, retry: { turnId, clientKey } });
+    // It stays about what it was asked about.
+    const askedOn = pagesOfTurns[turnId];
+    if (photos && clientKey) sendPhotos({ photos, note: question.text === photoTurnText('', photos) ? '' : question.text, page: askedOn, retry: { turnId, clientKey } });
     else if (question.kind === 'attachment') showToast(CHAT_WORDS.photoAgain, 'info', 4000);
-    else if (clientKey) send({ text: question.text, page, retry: { turnId, clientKey } });
+    else if (clientKey) send({ text: question.text, page: askedOn, retry: { turnId, clientKey } });
     else setDraftText(question.text);
   }
 
@@ -291,6 +315,9 @@ export default function AssistantScreen() {
     );
   }
 
+  const mayAsk = !readOnly && !unavailable;
+  const suggested = about && mayAsk && !draft && !draftText && !limitReached ? suggestionsFor(about.kind, (permission) => hasPermission(user, permission), (module) => modules?.[module]?.usable !== false) : [];
+
   const supportButton = support.data?.available ? <Button label={CHAT_WORDS.support} icon="chatbubbles-outline" variant="secondary" onPress={() => router.push('/support' as Href)} /> : null;
 
   if (switchedOff) {
@@ -332,7 +359,7 @@ export default function AssistantScreen() {
           <Muted>{CHAT_WORDS.intro}</Muted>
           {readsPhotos ? <Muted>{CHAT_WORDS.photoIntro}</Muted> : null}
           {status.data?.readsDocuments === false && !photosOff && !unavailable ? <Muted>{CHAT_WORDS.photosPaused}</Muted> : null}
-          {unavailable
+          {unavailable || about
             ? null
             : ASSISTANT_SUGGESTIONS.map((s) => (
                 <Pressable key={s} onPress={() => ask(s)} disabled={busy || !online} style={({ pressed }) => [styles.suggestion, pressed && styles.pressed]} accessibilityRole="button">
@@ -378,6 +405,7 @@ export default function AssistantScreen() {
         }}
       />
       <KeyboardAvoider resetKey={!!reporting || addingPhotos || scanning || !!viewer}>
+        {about && mayAsk ? <AboutChip about={about} onOff={() => askFrom(null, null)} /> : null}
         <Thread rows={rows} rowId={(row) => row.key} renderRow={renderRow} talk={activeId ?? ''} newest={newest} written={written} header={header} footer={footer} growsUp />
         {elsewhere ? (
           <View style={styles.waiting}>
@@ -404,6 +432,7 @@ export default function AssistantScreen() {
           </View>
         ) : (
           <>
+            {suggested.length > 0 ? <Suggestions texts={suggested} disabled={busy || !online} onAsk={ask} /> : null}
             <View style={styles.composer}>
               {readsPhotos ? (
                 <Pressable
@@ -430,7 +459,7 @@ export default function AssistantScreen() {
               <TextInput
                 value={draftText}
                 onChangeText={setDraftText}
-                placeholder={unavailable ? CHAT_WORDS.placeholderOff : CHAT_WORDS.placeholder}
+                placeholder={unavailable ? CHAT_WORDS.placeholderOff : about ? ASK_WORDS.placeholder(about.what) : CHAT_WORDS.placeholder}
                 placeholderTextColor={colors.muted}
                 editable={!unavailable}
                 multiline
@@ -501,9 +530,9 @@ const styles = StyleSheet.create({
   limitText: { color: colors.text, fontSize: typography.size.sm },
   readOnly: { gap: spacing.sm, padding: spacing.base, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, paddingHorizontal: spacing.base, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card },
-  sideButton: { width: 40, height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  input: { flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: typography.size.base, backgroundColor: colors.bg },
-  sendButton: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  sideButton: { width: 44, height: 48, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, minHeight: 48, maxHeight: 120, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: typography.size.base, backgroundColor: colors.bg },
+  sendButton: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   pressed: { backgroundColor: colors.pressed },
   pressedPrimary: { backgroundColor: colors.primaryDark },
   disabled: { opacity: 0.5 },

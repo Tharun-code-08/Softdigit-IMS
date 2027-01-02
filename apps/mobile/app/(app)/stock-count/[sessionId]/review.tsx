@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CountReviewCard } from '@/components/CountReviewCard';
 import { ListPage } from '@/components/kit/ListPage';
 import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
+import { RecordTop } from '@/components/kit/RecordTop';
 import { StepNotes } from '@/components/kit/StepNotes';
 import { StepSheet } from '@/components/kit/StepSheet';
 import { PermissionGate } from '@/components/PermissionGate';
@@ -101,6 +102,7 @@ export default function StockCountReviewScreen() {
 
   return (
     <PermissionGate permission={['shop:read', 'stock:read']}>
+      <RecordTop record={count ? { kind: 'stock-count', id, title: count.sessionNumber, what: 'this stock count' } : null} />
       <Screen
         footer={
           count && (main || hint || step.refusal || step.unknown || step.other) ? (
