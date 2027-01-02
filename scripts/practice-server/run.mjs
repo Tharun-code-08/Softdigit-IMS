@@ -19,6 +19,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { CHAT_MODEL, PHOTO_MODEL } from './ai-door.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
@@ -127,11 +128,22 @@ function ensureRole(account, bucket) {
   }
   aws('iam', 'attach-role-policy', '--role-name', NAME, '--policy-arn', 'arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore');
   const own = 'arn:aws:ssm:*:*:parameter/softdigit/practice/*';
+  const photoProfile = `arn:aws:bedrock:${REGION}:${account}:inference-profile/${PHOTO_MODEL}`;
   aws('iam', 'put-role-policy', '--role-name', NAME, '--policy-name', 'practice', '--policy-document', asFile('policy.json', {
     Version: '2012-10-17',
     Statement: [
       { Effect: 'Allow', Action: 's3:GetObject', Resource: `arn:aws:s3:::${bucket}/code/*` },
       { Effect: 'Allow', Action: 'ssm:GetParameter', Resource: `arn:aws:ssm:${REGION}:${account}:parameter/softdigit/practice/*` },
+      // Ask AI: one model for questions and one for photos (ai-door.mjs holds the same names).
+      { Effect: 'Allow', Action: 'bedrock:CallWithBearerToken', Resource: '*' },
+      { Effect: 'Allow', Action: ['bedrock:InvokeModel', 'bedrock:InvokeModelWithResponseStream'], Resource: `arn:aws:bedrock:${REGION}::foundation-model/${CHAT_MODEL}` },
+      { Effect: 'Allow', Action: 'bedrock:InvokeModel', Resource: photoProfile },
+      {
+        Effect: 'Allow',
+        Action: 'bedrock:InvokeModel',
+        Resource: [REGION, 'ap-south-2'].map((region) => `arn:aws:bedrock:${region}::foundation-model/${PHOTO_MODEL.replace(/^in\./, '')}`),
+        Condition: { StringEquals: { 'bedrock:InferenceProfileArn': photoProfile } },
+      },
       // The managed policy above can read every parameter of the account; this takes that back.
       { Effect: 'Deny', Action: ['ssm:GetParameter', 'ssm:GetParameters', 'ssm:GetParameterHistory'], NotResource: own },
       { Effect: 'Deny', Action: 'ssm:GetParametersByPath', Resource: '*' },
@@ -326,6 +338,8 @@ function uploadSteps(config, sha) {
   upload(file('seed-hr.mjs', script(join(root, 'apps/api/scripts/seed-demo-hr.mjs'))), config.bucket, `code/${sha}/seed-hr.mjs`);
   upload(file('seed-pay.mjs', script(join(root, 'apps/api/scripts/seed-demo-pay.mjs'))), config.bucket, `code/${sha}/seed-pay.mjs`);
   upload(file('seed-fields.mjs', script(join(root, 'apps/api/scripts/seed-demo-own-fields.mjs'))), config.bucket, `code/${sha}/seed-fields.mjs`);
+  upload(file('ai-door.mjs', script(join(here, 'ai-door.mjs'))), config.bucket, `code/${sha}/ai-door.mjs`);
+  upload(file('pass.mjs', script(join(here, '../aws-tests/pass.mjs'))), config.bucket, `code/${sha}/pass.mjs`);
 }
 
 const step = (config, sha, mode, build = '') => [
