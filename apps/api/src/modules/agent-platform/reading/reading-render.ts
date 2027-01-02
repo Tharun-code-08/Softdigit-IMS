@@ -108,6 +108,8 @@ export function renderReading(reading: MatchedReading, number: number): string {
   out.push(
     can
       ? `What you can do with this paper now: ${can}.`
+      : reading.kind === 'EXPENSE_SLIP'
+        ? `Chat cannot save an expense itself. Say so kindly, and where it is done: a small bill paid in cash goes to "Cash expense" in Accounting (in the phone app, where its version has it), and one with GST, or that is paid later, to "Supplier bills" in Accounting. Tell the person the shop, date and amount from this slip, and that the reading is kept as photo reading #${number}. Never claim it was done.`
       : `Chat cannot turn a ${KIND_LABEL[reading.kind]} into a record yet. Say so plainly and kindly, tell the person the reading is kept as photo reading #${number}, and offer what is possible: go through it with them, answer questions about it, or add its items as new products or a purchase order if that fits. Never claim it was done.`,
   );
   const text = out.join('\n');

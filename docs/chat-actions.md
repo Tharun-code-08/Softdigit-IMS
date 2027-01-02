@@ -28,7 +28,7 @@ the kinds of note people send that chat cannot act on: that list is what to buil
 - A product list records its quantities as opening stock only when the person switches that on.
 - Photos and their readings are deleted with their chat.
 
-Not handled yet: expense slips (there is no expense record), journal entries (accounting stays in Accounting), point of
+Not handled yet: expense slips (the chat says where they are entered: Cash expense or Supplier bills), journal entries (accounting stays in Accounting), point of
 sale bills, users and settings.
 
 ## Money: asking a customer, and payment notes

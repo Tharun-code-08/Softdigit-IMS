@@ -76,6 +76,9 @@ const watched = new Set<string>();
 /** Whoever looks at this count sees there what was not taken. Answers how to stop. */
 export function watchCount(countId: string): () => void {
   watched.add(countId);
+  // A draft that it waits for can have been posted or deleted on the page that lay over it.
+  draftAskedAt.clear();
+  void sendCounts().catch(() => undefined);
   return () => void watched.delete(countId);
 }
 const tellOf = ({ countId, number }: CountEntry, words = `Some numbers of ${number} need you.`): void => (watched.has(countId) ? undefined : tellRefusal(words));

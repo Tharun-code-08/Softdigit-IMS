@@ -146,10 +146,15 @@ describe('renderReading', () => {
   });
 
   it('says plainly, for a paper chat cannot act on yet, that it is kept and nothing was done', () => {
-    const text = renderReading(matched({ kind: 'EXPENSE_SLIP', party: null, supplier: null }), 7);
-    expect(text).toContain('Chat cannot turn a expense slip into a record yet');
+    const text = renderReading(matched({ kind: 'CONTACT_LIST', party: null, supplier: null }), 7);
+    expect(text).toContain('into a record yet');
     expect(text).toContain('kept as photo reading #7');
     expect(text).toContain('Never claim it was done.');
+  });
+
+  it('sends an expense slip to where expenses are entered', () => {
+    const text = renderReading(matched({ kind: 'EXPENSE_SLIP', party: null, supplier: null }), 7);
+    for (const words of ['"Cash expense" in Accounting', '"Supplier bills" in Accounting', 'photo reading #7', 'Never claim it was done.']) expect(text).toContain(words);
   });
 });
 
