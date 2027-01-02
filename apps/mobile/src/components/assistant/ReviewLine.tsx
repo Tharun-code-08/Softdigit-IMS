@@ -7,6 +7,9 @@ import { formatCurrency } from '@/lib/format';
 import { CONDITIONS, lineBlockers, reviewShape, setEdit, typedNumber, type DraftLine, type DraftView, type LineField, type ListEdit } from '@/lib/list-draft';
 import { colors, spacing, typography } from '@/theme';
 
+/** Something is typed that is not saved yet. `isLost`: it would not be saved on leaving the page either, as it is no number or there is no signal. */
+export type OnDirty = (id: string, dirty: boolean, isLost: boolean) => void;
+
 type EditBoxProps = {
   /** Tells the boxes apart, for knowing whether something typed is not saved yet. */
   id: string;
@@ -22,7 +25,7 @@ type EditBoxProps = {
   /** The change for what was typed, or null when there is none. */
   make: (text: string) => ListEdit | null;
   onEdit: (edits: ListEdit[]) => void;
-  onDirty: (id: string, dirty: boolean) => void;
+  onDirty: OnDirty;
   wide?: boolean;
 };
 
@@ -41,8 +44,7 @@ export function EditBox({ id, label, value, numeric, allowEmpty, online, saving,
   }, [value, saving, typed]);
 
   const dirty = typed && text.trim() !== value.trim();
-  useEffect(() => onDirty(id, dirty), [id, dirty, onDirty]);
-  useEffect(() => () => onDirty(id, false), [id, onDirty]);
+  useEffect(() => () => onDirty(id, false, false), [id, onDirty]);
 
   function reset() {
     setTyped(false);
@@ -51,8 +53,12 @@ export function EditBox({ id, label, value, numeric, allowEmpty, online, saving,
   }
 
   const said = text.trim();
-  const usable = dirty && (!!said || !!allowEmpty) && (!numeric || typedNumber(said) !== null);
+  const counts = dirty && (!!said || !!allowEmpty);
+  const usable = counts && (!numeric || typedNumber(said) !== null);
   const change = usable ? make(said) : null;
+  // The same figure written in another way is no change.
+  const isLost = counts && (!usable || (change !== null && !online));
+  useEffect(() => onDirty(id, dirty, isLost), [id, dirty, isLost, onDirty]);
 
   // Leaving the screen takes the box away without leaving it first: what was typed is saved then, once.
   const leftover = useRef<(() => void) | null>(null);
@@ -101,7 +107,7 @@ type Props = {
   online: boolean;
   saving: boolean;
   onEdit: (edits: ListEdit[]) => void;
-  onDirty: (id: string, dirty: boolean) => void;
+  onDirty: OnDirty;
   onPickProduct: (line: DraftLine) => void;
   onScan: (line: DraftLine) => void;
 };

@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { api } from '@/api/client';
@@ -7,17 +8,17 @@ import { useInFront } from '@/hooks/use-in-front';
 import { usePagedList } from '@/hooks/use-paged-list';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { afterListEdit, fieldValuesBody, mergeMissing, stillAsked } from '@/lib/assistant-fields';
-import { CARD_WORDS, REVIEW_WORDS } from '@/lib/assistant-words';
+import { CARD_WORDS, CHAT_WORDS, REVIEW_WORDS } from '@/lib/assistant-words';
+import { assistantKeys, fetchChat, fetchChats, fetchProgress, fetchStatus, fetchUsage, STATUS_MS, USAGE_MS } from '@/lib/assistant-read';
 import { readChatPage, type ChatFilter } from '@/lib/chat-list';
-import { pageName, PHOTO_TIMEOUT_MS, photoTurnText, type LocalPhoto, type PhotoStage } from '@/lib/chat-photos';
 import { unwrapData } from '@/lib/envelope';
 import type { ListEdit } from '@/lib/list-draft';
 import { isOnline } from '@/lib/network';
+import { forgetChat, sendPapers } from '@/lib/send-papers';
 import {
   isDraftOver,
   type AssistantDecision,
   type AssistantDraft,
-  type AssistantUsage,
   type ChatDetail,
   type ChatPage,
   type ChatSummary,
@@ -41,31 +42,15 @@ import { useAuthStore } from '@/store/authStore';
 import { COPY_PARTS } from '@/lib/work-copy';
 import { workCopy } from '@/lib/work-copy-store';
 
-/**
- * Ask AI on the phone uses the same saved chats as the website. Chat text stays in memory: none of these query keys is
- * among those the app saves to disk.
- */
-export const assistantKeys = {
-  status: (companyId: string | null) => ['assistant', 'status', companyId] as const,
-  usage: (companyId: string | null) => ['assistant', 'usage', companyId] as const,
-  chats: (companyId: string | null) => ['assistant', 'chats', companyId] as const,
-  chat: (companyId: string | null, chatId: string | null) => ['assistant', 'chat', companyId, chatId] as const,
-};
+export { assistantKeys } from '@/lib/assistant-read';
 
 const useCompanyId = () => useAuthStore((s) => s.user?.companyId ?? null);
 const currentCompanyId = () => useAuthStore.getState().user?.companyId ?? null;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-const fetchChat = async (chatId: string) => unwrapData<ChatDetail>((await api.get(`/assistant/chats/${chatId}`)).data);
-/** The person's app chats: where a new question goes, and where a lost one is looked for. */
-const fetchChats = async () => unwrapData<ChatPage>((await api.get('/assistant/chats', { params: { source: 'app' } })).data);
-
 /** The messages before the oldest one on screen. */
 export const fetchOlderMessages = async (chatId: string, before: string) =>
   unwrapData<ChatDetail>((await api.get(`/assistant/chats/${chatId}`, { params: { before } })).data);
-
-/** An answer about whether Ask AI is there counts this long. */
-const STATUS_MS = 5 * 60_000;
 
 /**
  * Whether Ask AI answers, and whether it is switched off for this workspace. Asked again every 5 minutes, while a page that shows it is in front.
@@ -82,7 +67,7 @@ export function useAssistantStatus({ passive = false, enabled = true }: { passiv
     staleTime: STATUS_MS,
     refetchInterval: passive ? false : STATUS_MS,
     retry: false,
-    queryFn: async () => unwrapData<{ available: boolean; switchedOff?: boolean; readsDocuments?: boolean }>((await api.get('/assistant/status')).data),
+    queryFn: fetchStatus,
   });
 }
 
@@ -92,9 +77,9 @@ export function useAssistantUsage(enabled: boolean) {
     queryKey: assistantKeys.usage(companyId),
     enabled,
     subscribed: useInFront(assistantKeys.usage(companyId)),
-    staleTime: 30_000,
+    staleTime: USAGE_MS,
     retry: false,
-    queryFn: async () => unwrapData<AssistantUsage>((await api.get('/assistant/usage')).data),
+    queryFn: fetchUsage,
   });
 }
 
@@ -146,6 +131,7 @@ export function useDeleteChat() {
       if (useAssistantStore.getState().activeId === chatId) useAssistantStore.getState().openChat(null);
       const companyId = currentCompanyId();
       qc.removeQueries({ queryKey: assistantKeys.chat(companyId, chatId) });
+      void forgetChat(chatId).catch(() => undefined);
       // The waiting draft may have gone with the chat.
       void qc.invalidateQueries({ queryKey: ['assistant', 'chat', companyId] });
       void qc.invalidateQueries({ queryKey: assistantKeys.chats(companyId) });
@@ -178,20 +164,34 @@ export function useAssistantChat(chatId: string | null, enabled: boolean) {
   });
 }
 
-/** The pages of one paper. The same key read again is the same reading, so nothing is read or charged twice. */
-async function postPhotos({ clientKey, chatId, photos, note, page }: { clientKey: string; chatId: string | null; photos: LocalPhoto[]; note?: string; page?: string }): Promise<ChatTurnReply> {
-  const form = new FormData();
-  photos.forEach((photo, i) => form.append('files', { uri: photo.uri, name: pageName(photo, i, photos.length), type: photo.type } as unknown as Blob));
-  form.append('clientKey', clientKey);
-  if (note) form.append('message', note);
-  if (chatId) form.append('chatId', chatId);
-  if (page) form.append('page', page);
-  const res = await api.post('/assistant/photos', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: PHOTO_TIMEOUT_MS });
-  return unwrapData<ChatTurnReply>(res.data);
+/** Waits until the chat is the page that somebody looks at. False once it is closed, also by a sign-out. */
+function whenChatInFront(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const stops: (() => void)[] = [];
+    let isOver = false;
+    const look = () => {
+      const { chatPage } = useAssistantStore.getState();
+      if (isOver || chatPage === 'below' || (chatPage === 'front' && AppState.currentState !== 'active')) return;
+      isOver = true;
+      stops.forEach((stop) => stop());
+      resolve(chatPage === 'front');
+    };
+    const subscription = AppState.addEventListener('change', look);
+    stops.push(useAssistantStore.subscribe(look), () => subscription.remove());
+    look();
+  });
 }
 
-/** Sends the question and follows it to a saved answer. Runs on if the screen is closed. */
+/** Sends the question and follows it to a saved answer. Runs on if the screen is closed. A paper can have waited for it, and goes then. */
 async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
+  await followOne(qc, turn);
+  void sendPapers().catch(() => undefined);
+}
+
+/** Nothing was answered: it was stopped before, or while it still waited its turn. */
+const isLeftBare = ({ status, reason, message }: ChatTurnReply): boolean => reason === 'busy' || (status === 'stopped' && !message?.text.trim());
+
+async function followOne(qc: QueryClient, turn: Outgoing): Promise<void> {
   const companyId = currentCompanyId();
   const generation = assistantGeneration();
   const alive = () => assistantGeneration() === generation;
@@ -200,8 +200,7 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
 
   const end = await runTurn(
     {
-      post: async ({ text, clientKey, chatId, page, photos, note }) => {
-        if (photos) return postPhotos({ clientKey, chatId, photos, note, page });
+      post: async ({ text, clientKey, chatId, page }) => {
         const body = { message: text, clientKey, ...(chatId ? { chatId } : {}), ...(page ? { page } : {}) };
         return unwrapData<ChatTurnReply>((await api.post('/assistant/chats/messages', body, { timeout: SEND_TIMEOUT_MS })).data);
       },
@@ -211,12 +210,16 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
       now: Date.now,
       online: isOnline,
       alive,
+      inFront: whenChatInFront,
+      isStopped: () => useAssistantStore.getState().stopping?.clientKey === turn.clientKey,
       onPhase: (phase, retryAt) => patch({ phase, retryAt }),
     },
     turn,
   );
   if (end.kind === 'dropped' || !alive()) return;
   void qc.invalidateQueries({ queryKey: assistantKeys.usage(companyId) });
+  // One that was found can still be pending: the chat looks at it, and hears of a stop there.
+  if (end.kind !== 'found') useAssistantStore.getState().endStop(turn.clientKey, end.kind === 'answered' && isLeftBare(end.reply));
 
   if (end.kind === 'failed') {
     if (end.chatGone) {
@@ -241,13 +244,10 @@ async function follow(qc: QueryClient, turn: Outgoing): Promise<void> {
     end.kind === 'answered' ? mergeTurn(old, end.reply.chat, [end.reply.userMessage, end.reply.message], end.reply.draft) : end.detail,
   );
   if (end.kind === 'answered' && end.reply.usage) qc.setQueryData(assistantKeys.usage(companyId), end.reply.usage);
-  // The reply does not say which photos are kept: only the chat read again does.
-  if (turn.photos) void qc.invalidateQueries({ queryKey: key });
 
   const store = useAssistantStore.getState();
   store.answered();
   if (turnId) store.rememberKey(turnId, turn.clientKey, turn.page);
-  if (turnId && turn.photos) store.rememberPhotos(turnId, turn.photos);
   // A new chat becomes the open one, unless the person has opened another meanwhile.
   if (store.activeId === turn.chatId) store.openChat(chatId);
   if (useAssistantStore.getState().outgoing?.clientKey === turn.clientKey) store.setOutgoing(null);
@@ -296,28 +296,54 @@ export function useSendQuestion() {
     },
     [qc, newTurn],
   );
-  /** Sends the pages of a paper to be read. False when it could not start. `page`: only where the server takes it (`ask-about-records`). */
-  const sendPhotos = useCallback(
-    ({ photos, note, page, retry }: { photos: LocalPhoto[]; note: string } & Pick<Question, 'page' | 'retry'>) => {
-      const typed = note.trim();
-      const turn = newTurn(photoTurnText(typed, photos), retry);
-      if (!turn) return false;
-      void follow(qc, { ...turn, photos, ...(typed ? { note: typed } : {}), ...(page ? { page } : {}) });
-      return true;
-    },
-    [qc, newTurn],
-  );
   /** Try again on a question that did not get through: the same key. */
   const resend = useCallback(() => {
     const { outgoing } = useAssistantStore.getState();
     if (outgoing?.phase !== 'failed') return;
     void follow(qc, { ...outgoing, phase: 'sending', error: undefined, retryAt: undefined, startedAt: Date.now() });
   }, [qc]);
-  return { send, sendPhotos, resend };
+  return { send, resend };
 }
 
-/** How far the reading of the pages on their way has got. */
-export function usePhotoStage(clientKey: string | null) {
+/** Asks the server to stop a question, by its key. */
+async function askToStop(clientKey: string): Promise<boolean> {
+  const { data } = await api.post('/assistant/chats/turns/stop', { clientKey });
+  return unwrapData<{ state?: string }>(data).state === 'stopping';
+}
+
+/** Stops a typed question that is being answered (`stop-question`). What became of it the chat shows, and `endStop` of the store puts its words back into the box. */
+export function useStopQuestion() {
+  const qc = useQueryClient();
+  return useCallback(
+    async ({ clientKey, text }: { clientKey: string; text: string }) => {
+      const { stop, endStop, activeId } = useAssistantStore.getState();
+      const isAsked = () => useAssistantStore.getState().stopping?.clientKey === clientKey;
+      if (isAsked()) return;
+      if (!isOnline()) return showToast(CHAT_WORDS.notStopped, 'info', 4000);
+      stop(clientKey, text);
+      try {
+        let isStopping = await askToStop(clientKey);
+        if (!isStopping) {
+          // It is over, or the server had not begun yet.
+          await sleep(POLL_MS);
+          isStopping = isAsked() && (await askToStop(clientKey));
+        }
+        // One that waits its turn is not running: it is not asked again (`runTurn`).
+        const { outgoing } = useAssistantStore.getState();
+        const waitsItsTurn = outgoing?.clientKey === clientKey && outgoing.phase === 'queued';
+        if (!isStopping && !waitsItsTurn) endStop(clientKey, false);
+      } catch {
+        if (isAsked()) showToast(CHAT_WORDS.notStopped, 'info', 4000);
+        endStop(clientKey, false);
+      }
+      if (activeId) void qc.invalidateQueries({ queryKey: assistantKeys.chat(currentCompanyId(), activeId) });
+    },
+    [qc],
+  );
+}
+
+/** How far the answer to a question, or the reading of a paper, has got. */
+export function useTurnStage(clientKey: string | null) {
   return useQuery({
     queryKey: ['assistant', 'photo-stage', clientKey],
     enabled: !!clientKey,
@@ -325,7 +351,7 @@ export function usePhotoStage(clientKey: string | null) {
     refetchInterval: 2_500,
     retry: false,
     gcTime: 0,
-    queryFn: async () => unwrapData<{ stage: PhotoStage }>((await api.get(`/assistant/photos/progress/${clientKey}`)).data).stage ?? null,
+    queryFn: async () => (await fetchProgress(clientKey ?? '')).stage ?? null,
   });
 }
 
@@ -449,6 +475,8 @@ export function useDecideDraft() {
       const companyId = currentCompanyId();
       void qc.invalidateQueries({ queryKey: ['assistant', 'chat', companyId] });
       void qc.invalidateQueries({ queryKey: assistantKeys.chats(companyId) });
+      // A paper can have waited for this draft.
+      void sendPapers().catch(() => undefined);
     },
   });
 }

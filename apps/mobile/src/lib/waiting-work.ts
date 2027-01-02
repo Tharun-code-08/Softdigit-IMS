@@ -7,6 +7,7 @@
  */
 import { crmSteps, syncCrmSteps } from '@/lib/crm/send-steps';
 import { sumUp, type Listed, type Shown, type WaitingRow, type WaitingWork } from '@/lib/waiting-rules';
+import { PAPERS } from '@/lib/waiting-papers';
 import { syncWarehouseQueue, warehouseQueue } from '@/lib/warehouse-queue';
 
 export type WaitingKind = Shown & {
@@ -36,7 +37,7 @@ const FROM_THE_CRM: WaitingKind = {
   removeWhere: (match) => crmSteps.removeWhere(match),
 };
 
-export const WAITING_KINDS: readonly WaitingKind[] = [DOCUMENTS, FROM_THE_CRM];
+export const WAITING_KINDS: readonly WaitingKind[] = [DOCUMENTS, FROM_THE_CRM, PAPERS];
 
 /** What waits for this person. One kind that cannot be read does not hide the others. */
 export async function readWaiting(userId: string, companyId: string | null | undefined): Promise<WaitingWork> {

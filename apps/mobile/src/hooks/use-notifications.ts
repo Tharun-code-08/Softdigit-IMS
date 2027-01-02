@@ -6,13 +6,14 @@ import { useInFront } from '@/hooks/use-in-front';
 import { unwrapData } from '@/lib/envelope';
 import { approvalKeys, notificationKeys } from '@/lib/query-keys';
 import { subscribeToNotifications, setupNotifications, registerPushToken } from '@/lib/notifications';
-import { afterTapWords, needsWorkspaceSwitch, pushFromElsewhere, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
+import { afterTapWords, isQuiet, needsWorkspaceSwitch, noticedChat, pushFromElsewhere, pushTarget, toPreferences, type NotificationPage, type NotificationPreferences } from '@/lib/notification-rules';
 import { crmKeys } from '@/lib/crm/crm-keys';
 import { isCrmLink } from '@/lib/crm/crm-links';
 import { isHrLink } from '@/lib/hr/hr-links';
 import { hrKeys } from '@/lib/hr/hr-keys';
 import { openHrWebsite } from '@/lib/hr/open-page';
-import { openNoticed } from '@/lib/open-ask-ai';
+import { chatInFront, openNoticed } from '@/lib/open-ask-ai';
+import { onChatNews } from '@/lib/send-papers';
 import { switchWorkspace } from '@/lib/session';
 import { whenConfirmed } from '@/lib/auth/confirmed';
 import { whenUnlocked } from '@/lib/auth/lock-wait';
@@ -126,7 +127,7 @@ export function useNotificationSetup() {
 }
 
 /**
- * A push that arrives refreshes the inbox and the bell. A tapped push marks its notification read
+ * A push that arrives refreshes the inbox and the bell, and is read already when it is about the chat in front. A tapped push marks its notification read
  * and opens its screen, switching workspace first when it came from another one.
  */
 export function useNotificationListener() {
@@ -136,10 +137,20 @@ export function useNotificationListener() {
       for (const queryKey of [notificationKeys.all, approvalKeys.all]) void qc.invalidateQueries({ queryKey });
       // Something new waits in the CRM or in HR: a page that shows it is read again.
       if (isCrmLink(data?.deepLink)) void qc.invalidateQueries({ queryKey: crmKeys.all });
+      const chatId = noticedChat(data);
+      if (chatId) onChatNews(pushTarget(data).companyId, chatId);
       if (isHrLink(data?.deepLink)) for (const queryKey of [hrKeys.approvals, hrKeys.payChanges, hrKeys.payChangesCount]) void qc.invalidateQueries({ queryKey });
     };
     return subscribeToNotifications({
-      onReceive: (notification) => refresh(notification.request.content.data as Record<string, unknown>),
+      onReceive: (notification) => {
+        const data = notification.request.content.data as Record<string, unknown>;
+        const { notificationId } = pushTarget(data);
+        if (!notificationId || !isQuiet(data, chatInFront())) return refresh(data);
+        void api
+          .patch(`/notifications/${notificationId}/read`)
+          .catch(() => undefined)
+          .then(() => refresh(data));
+      },
       onOpen: (notification) => {
         void (async () => {
           const data = notification.request.content.data as Record<string, unknown>;

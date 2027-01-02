@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { afterTapWords, countLabel, linkedChat, needsWorkspaceSwitch, notificationRoute, phoneRouteFor, PREFERENCE_GROUPS, priorityLabel, priorityTone, PUSH_ASK_AGAIN_MS, pushReason, pushFromElsewhere, pushTarget, recordRoute, shouldExplainPush, toPreferences } from './notification-rules';
+import { afterTapWords, countLabel, isQuiet, linkedChat, needsWorkspaceSwitch, notificationRoute, phoneRouteFor, PREFERENCE_GROUPS, preferenceGroups, priorityLabel, priorityTone, PUSH_ASK_AGAIN_MS, pushReason, pushFromElsewhere, pushTarget, recordRoute, shouldExplainPush, toPreferences } from './notification-rules';
 
 const ID = '3f2b8c1e-0a4d-4b7e-9c11-2d5e6f7a8b9c';
 
@@ -48,6 +48,22 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
     for (const deepLink of ['/?assistant=', '/?assistant=../settings', '/?assistants=c1', '/', `https://evil.example/?assistant=${ID}`]) expect(phoneRouteFor(deepLink)).toBeNull();
     expect(linkedChat('/assistant')).toBeNull();
     expect(linkedChat(`/invoices/${ID}`)).toBeNull();
+  });
+
+  it('opens the chat also when only the record is named', () => {
+    expect(recordRoute('AssistantChat', ID)).toBe(`/assistant?chat=${ID}`);
+    for (const id of ['../settings', '', 42, undefined]) expect(recordRoute('AssistantChat', id)).toBeNull();
+  });
+
+  it('makes no sound for the chat that is on the screen', () => {
+    const push = { notificationId: ID, companyId: 'co-1', deepLink: `/?assistant=${ID}`, referenceType: 'AssistantChat', referenceId: ID };
+    const inFront = { chatId: ID, companyId: 'co-1' };
+    expect(isQuiet(push, inFront)).toBe(true);
+    expect(isQuiet(push, null)).toBe(false);
+    expect(isQuiet(push, { ...inFront, chatId: 'another' })).toBe(false);
+    expect(isQuiet({ ...push, companyId: 'co-2' }, inFront)).toBe(false);
+    expect(isQuiet({ notificationId: ID, companyId: 'co-1', deepLink: `/invoices/${ID}` }, inFront)).toBe(false);
+    expect(isQuiet(undefined, inFront)).toBe(false);
   });
 
   it('opens the list of what is low, and not the first product of it', () => {
@@ -137,7 +153,15 @@ describe('Notifications inbox on the phone (mobile P13)', () => {
   });
 
   it('shows only the switches that decide a push', () => {
-    expect(PREFERENCE_GROUPS.flatMap((g) => g.items.map((i) => i.key)).sort()).toEqual(['deviceAlert', 'grCreated', 'lowStockAlert', 'poApprovalRequired']);
+    expect(PREFERENCE_GROUPS.flatMap((g) => g.items.map((i) => i.key)).sort()).toEqual(['assistantNotices', 'deviceAlert', 'grCreated', 'lowStockAlert', 'poApprovalRequired']);
+  });
+
+  it('shows the switch of Ask AI where the server knows it, and not to somebody who works only for HR', () => {
+    const titles = (raw: Record<string, unknown>, hrAlone = false) => preferenceGroups(toPreferences(raw), hrAlone).map(({ title }) => title);
+    expect(titles({ assistantNotices: false })).toEqual(['Ask AI', 'Stock and buying', 'Security']);
+    expect(titles({})).toEqual(['Stock and buying', 'Security']);
+    expect(titles({ assistantNotices: true }, true)).toEqual(['Security']);
+    expect([toPreferences({ assistantNotices: false }).assistantNotices, 'assistantNotices' in toPreferences({})]).toEqual([false, false]);
   });
 
   it('labels priority in plain words', () => {

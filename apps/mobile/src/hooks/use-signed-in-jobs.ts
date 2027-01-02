@@ -7,6 +7,7 @@ import { useRefusalNews, useSendWaiting } from '@/hooks/use-waiting-work';
 import { useKeepWorkCopy } from '@/hooks/use-work-copy';
 import { removePickedCopies } from '@/lib/hr/pick-file';
 import { removeHrFiles } from '@/lib/hr/share-file';
+import { tidyPapers } from '@/lib/send-papers';
 
 /** What runs while somebody is signed in, whatever page is open. One line for each job; what it does stands in its own file. */
 export function useSignedInJobs(): void {
@@ -34,5 +35,6 @@ function useNoFilesLeft(): void {
   useEffect(() => {
     removeHrFiles();
     removePickedCopies();
+    void tidyPapers();
   }, []);
 }

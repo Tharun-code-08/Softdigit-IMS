@@ -4,7 +4,6 @@
  * server does not have it. Everything that touches the phone or the network is passed in, so this can be tested.
  */
 import type { AssistantDraft, ChatDetail, ChatMessage, ChatSummary, ChatTurnReply } from '@/lib/assistant';
-import type { LocalPhoto } from '@/lib/chat-photos';
 
 /** How long the app waits for one reply (and for an approval). */
 export const SEND_TIMEOUT_MS = 150_000;
@@ -17,6 +16,9 @@ export const LEAVE_HINT_MS = 30_000;
 const MAX_AUTO_WAIT_MS = 90_000;
 const DEFAULT_WAIT_MS = 20_000;
 const MAX_RESENDS = 2;
+/** While another question of the person is answered, or their paper is read, this one is asked again so often, and for so long. */
+const BUSY_EVERY_MS = 10_000;
+const BUSY_FOR_MS = 3 * 60_000;
 /** How far the phone's clock may differ from the server's when looking for a chat that was just started. */
 const CLOCK_SKEW_MS = 2 * 60_000;
 
@@ -26,9 +28,6 @@ export type Outgoing = {
   chatId: string | null;
   text: string;
   page?: string;
-  /** Pages of a paper sent with this turn (kept in memory only), and what was typed with them. */
-  photos?: LocalPhoto[];
-  note?: string;
   startedAt: number;
   /** Messages the chat already had, so this question is found again after a lost request. */
   knownIds: string[];
@@ -36,7 +35,8 @@ export type Outgoing = {
   knownChatIds: string[];
   /** Set for Try again on a saved turn: it keeps its id. */
   turnId?: string;
-  phase: 'sending' | 'checking' | 'rate_limited' | 'failed';
+  /** `queued`: the server answers something else of this person first. */
+  phase: 'sending' | 'checking' | 'queued' | 'rate_limited' | 'failed';
   /** When the automatic retry goes, while `rate_limited`. */
   retryAt?: number;
   error?: string;
@@ -178,16 +178,18 @@ export type ChatRow =
 /** What the chat shows: its saved messages, plus where the latest question stands. */
 export function chatRows(messages: ChatMessage[], outgoing: Outgoing | null, chatId: string | null, now: number): ChatRow[] {
   const here = outgoing && outgoing.chatId === chatId ? outgoing : null;
-  const again = here?.turnId ? here : null;
+  /** One that waits its turn: each time the server has saved that there is no answer yet. */
+  const queued = here?.phase === 'queued' && !here.turnId ? findSent(messages, here) : null;
+  const askedAgain = here ? (here.turnId ?? queued?.turnId ?? null) : null;
   const rows: ChatRow[] = [];
   for (const message of messages) {
-    const retried = again !== null && message.turnId === again.turnId;
+    const retried = here !== null && askedAgain !== null && message.turnId === askedAgain;
     // The old "not answered" line goes while the turn is asked again; a reply that came since is shown.
-    if (retried && message.role === 'assistant' && again.knownIds.includes(message.id)) continue;
+    if (retried && message.role === 'assistant' && (here.phase === 'queued' || here.knownIds.includes(message.id))) continue;
     rows.push({ kind: 'message', key: message.id, message });
     if (message.role !== 'user') continue;
     if (retried) {
-      rows.push({ kind: 'status', key: again.clientKey, outgoing: again });
+      rows.push({ kind: 'status', key: here.clientKey, outgoing: here });
     } else if (message.outcome === 'pending') {
       rows.push({ kind: isLivePending(message, now) ? 'waiting' : 'stale', key: `${message.id}-waiting`, message });
     }
@@ -200,6 +202,13 @@ export function chatRows(messages: ChatMessage[], outgoing: Outgoing | null, cha
   return rows;
 }
 
+/** Whether a question that was stopped left nothing behind: its words go back into the box then. Null while it is not over. */
+export function stoppedWithNothing(messages: ChatMessage[], turnId: string): boolean | null {
+  const question = messages.find((m) => m.role === 'user' && m.turnId === turnId);
+  if (!question || question.outcome === 'pending') return null;
+  return question.outcome === 'stopped' && !messages.some((m) => m.role === 'assistant' && m.turnId === turnId && m.text.trim() !== '');
+}
+
 export type TurnDeps = {
   post(turn: Outgoing): Promise<ChatTurnReply>;
   getChat(chatId: string): Promise<ChatDetail>;
@@ -210,6 +219,10 @@ export type TurnDeps = {
   online(): boolean;
   /** False once the person signed out or switched workspace: nothing more may be sent or shown. */
   alive(): boolean;
+  /** Waits until the chat is the page in front. False once it is closed. */
+  inFront(): Promise<boolean>;
+  /** The person wants no answer to this question any more. */
+  isStopped(): boolean;
   onPhase(phase: Outgoing['phase'], retryAt?: number): void;
 };
 
@@ -225,13 +238,23 @@ const NO_ANSWER = 'No answer yet. Try again: it won’t be charged twice.';
 export async function runTurn(deps: TurnDeps, turn: Outgoing): Promise<TurnEnd> {
   let waited = false;
   let resends = 0;
+  let queuedSince: number | null = null;
   for (;;) {
     if (!deps.alive()) return { kind: 'dropped' };
-    deps.onPhase('sending');
+    if (queuedSince === null) deps.onPhase('sending');
     let failure: SendError;
     try {
       const reply = await deps.post(turn);
-      return deps.alive() ? { kind: 'answered', reply } : { kind: 'dropped' };
+      if (!deps.alive()) return { kind: 'dropped' };
+      queuedSince ??= deps.now();
+      const isBusy = reply.status === 'failure' && reply.reason === 'busy';
+      if (!isBusy || deps.isStopped() || deps.now() - queuedSince >= BUSY_FOR_MS) return { kind: 'answered', reply };
+      // The same key: the server puts the answer in the place of this one. Only for somebody who looks at the chat: closed, it keeps this answer, and offers to try again.
+      deps.onPhase('queued');
+      const isOpen = (await deps.inFront()) && (await deps.sleep(BUSY_EVERY_MS).then(() => deps.inFront()));
+      if (!deps.alive()) return { kind: 'dropped' };
+      if (!isOpen || deps.isStopped()) return { kind: 'answered', reply };
+      continue;
     } catch (err) {
       failure = classifySendError(err);
     }

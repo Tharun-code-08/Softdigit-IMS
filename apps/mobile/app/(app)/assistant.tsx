@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useFocusEffect, type Href } from 'expo-router';
 import { AboutChip, Suggestions } from '@/components/assistant/AboutRecord';
@@ -7,17 +7,20 @@ import { AllowanceRing } from '@/components/assistant/AllowanceRing';
 import { DraftCard } from '@/components/assistant/DraftCard';
 import { DraftDone } from '@/components/assistant/DraftDone';
 import { Action, MessageRow, UserBubble } from '@/components/assistant/MessageRow';
-import { PhotoSheet } from '@/components/assistant/PhotoSheet';
+import { PaperRow } from '@/components/assistant/PaperRow';
+import { PhotoSheet, type PaperHandedOver } from '@/components/assistant/PhotoSheet';
 import { PhotoViewer } from '@/components/assistant/ReadingPhotos';
 import { ReplyText } from '@/components/assistant/ReplyText';
-import { OutgoingStatus, Working } from '@/components/assistant/TurnStatus';
+import { Answering, OutgoingStatus, ReadingPaper, type Stopping } from '@/components/assistant/TurnStatus';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
+import { chooseAction } from '@/components/ConfirmSheet';
 import { Thread } from '@/components/kit/Thread';
 import { SelectSheet } from '@/components/SelectSheet';
 import { showToast } from '@/components/Toast';
 import { Button, Card, IconButton, KeyboardAvoider, Muted, Screen } from '@/components/ui';
-import { fetchOlderMessages, useAssistantChat, useAssistantChats, useAssistantStatus, useAssistantUsage, useContinueChat, useRateReply, useSendQuestion } from '@/hooks/use-assistant';
+import { fetchOlderMessages, useAssistantChat, useAssistantChats, useAssistantStatus, useAssistantUsage, useContinueChat, useRateReply, useSendQuestion, useStopQuestion } from '@/hooks/use-assistant';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
+import { usePapers } from '@/hooks/use-papers';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
 import { useSupportUnread } from '@/hooks/use-support';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
@@ -37,12 +40,14 @@ import {
   type ReportReason,
 } from '@/lib/assistant';
 import { draftName } from '@/lib/assistant-draft';
-import { chatRows, findSent, hasLivePending, hasNewReply, nextStaleAt, type ChatRow } from '@/lib/assistant-turn';
-import { ASK_WORDS, CHAT_WORDS, PHOTO_WORDS } from '@/lib/assistant-words';
+import { chatRows, findSent, hasLivePending, hasNewReply, nextStaleAt, stoppedWithNothing, type ChatRow } from '@/lib/assistant-turn';
+import { ASK_WORDS, CHAT_WORDS, PAPER_WORDS } from '@/lib/assistant-words';
 import { addOlder, withOlder, type Older } from '@/lib/chat-list';
-import { photoTurnText, readingPages, type LocalPhoto, type ReadingPage } from '@/lib/chat-photos';
+import { photoLimits, readingPages, type LocalPhoto, type ReadingPage } from '@/lib/chat-photos';
 import { useIsOnline } from '@/lib/network';
+import { holdOf, isBeingRead, isUnsent, standOf } from '@/lib/paper-box';
 import { hasPermission } from '@/lib/permissions';
+import { keepPaper, removePapers, sendPaperNow, sendPapers } from '@/lib/send-papers';
 import { useAssistantStore } from '@/store/assistantStore';
 import { useAuthStore } from '@/store/authStore';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -53,12 +58,13 @@ const codeOf = (err: unknown) => (err as { response?: { data?: { error?: { code?
 /**
  * Ask AI on the phone: the same saved chats as the website, as the signed-in user. It answers from the company's data
  * and drafts changes; nothing changes until Approve. A question is answered even if the phone goes away, so a lost
- * request is looked up again rather than shown as an error. A paper can be photographed and its lines checked before
- * approving. A WhatsApp chat is read here and carried on in a new app chat. It is opened with `openAskAi`
+ * request is looked up again rather than shown as an error. A paper can be photographed, also without a signal, and its
+ * lines checked before approving: it is kept on the phone and sent from there (lib/send-papers). A WhatsApp chat is read here and carried on in a new app chat. It is opened with `openAskAi`
  * (lib/open-ask-ai), which says what the person was looking at: the questions carry it along.
  */
 export default function AssistantScreen() {
   const takesRecords = useServerCan('ask-about-records');
+  const readsLater = useServerCan('paper-jobs');
   const from = useAssistantStore((s) => s.from);
   const openedOn = useAssistantStore((s) => s.about);
   const askFrom = useAssistantStore((s) => s.askFrom);
@@ -87,7 +93,9 @@ export default function AssistantScreen() {
   const draftText = useAssistantStore((s) => s.draftText);
   const outgoing = useAssistantStore((s) => s.outgoing);
   const keys = useAssistantStore((s) => s.keys);
-  const sentPhotos = useAssistantStore((s) => s.photos);
+  const sending = useAssistantStore((s) => s.sending);
+  const stopping = useAssistantStore((s) => s.stopping);
+  const endStop = useAssistantStore((s) => s.endStop);
   const finished = useAssistantStore((s) => (s.activeId ? s.finished[s.activeId] : undefined));
   const setDraftText = useAssistantStore((s) => s.setDraftText);
   const openChat = useAssistantStore((s) => s.openChat);
@@ -95,7 +103,9 @@ export default function AssistantScreen() {
   const usage = useAssistantUsage(ready);
   const chats = useAssistantChats(ready);
   const chat = useAssistantChat(activeId, ready);
-  const { send, sendPhotos, resend } = useSendQuestion();
+  const { send, resend } = useSendQuestion();
+  const stopQuestion = useStopQuestion();
+  const papers = usePapers();
   const carryOn = useContinueChat();
   const rate = useRateReply();
   const [reporting, setReporting] = useState<string | null>(null);
@@ -122,16 +132,31 @@ export default function AssistantScreen() {
   const choosing = ready && !resumed && !chats.isError;
   const loading = status.isPending || choosing || (ready && !!activeId && chat.isPending);
   const answering = hasLivePending(latest, Date.now());
+  // While a paper is read something can be asked: it is answered after the paper. An older server would only say that it is busy.
+  const questionOpen = readsLater ? hasLivePending(latest.filter(({ kind }) => kind !== 'attachment'), Date.now()) : answering;
+  // Two that both start a new chat would make two of them.
+  const paperGoes = sending !== null && (!readsLater || (activeId === null && sending.chatId === null));
   // Nothing is sent into a chat that has not loaded: its messages are how a lost question is told from an old one.
-  const busy = loading || (!!activeId && !detail) || answering || (!!outgoing && outgoing.phase !== 'failed');
+  const busy = loading || (!!activeId && !detail) || questionOpen || paperGoes || (!!outgoing && outgoing.phase !== 'failed');
   const canSend = !!draftText.trim() && !busy && online && !unavailable;
-  const readsPhotos = status.data?.readsDocuments === true && !photosOff && !unavailable;
+  // Without an answer, such as with no signal, a paper can be photographed all the same: it is asked again before it goes.
+  const readsPhotos = (status.data ? status.data.readsDocuments === true : status.isError) && !photosOff && !unavailable;
+  const limits = photoLimits(status.data?.photos);
   /** A question asked in another chat is still being answered. */
   const busyElsewhere = !!outgoing && outgoing.phase !== 'failed' && outgoing.chatId !== activeId;
 
   // The one draft that waits, when it is not the one on screen.
   const waiting = (activeId ? detail?.waitingDraft : chats.data?.waitingDraft) ?? null;
   const elsewhere = waiting && waiting.id !== draft?.id && (waiting.chatId === null || waiting.chatId !== activeId) ? waiting : null;
+  const hold = holdOf({ isOff: switchedOff || photosOff || status.data?.readsDocuments === false, hasEnded: planEnded, isUsedUp: limitReached });
+  const isPaperRead = papers.some((paper) => isBeingRead(paper, Date.now()));
+  /** The draft that the sending goes by: it has the list of the chats read before each paper. */
+  const paperDraft = (chats.data ? chats.data.waitingDraft : waiting) ?? null;
+  /**
+   * Shown in whichever chat is open: what is not sent yet, as one for a new chat would be found in none, and what has gone to another chat. What has
+   * arrived in this one is among its messages.
+   */
+  const paperCards = papers.filter((paper) => isUnsent(paper) || (paper.key === sending?.key ? !latest.some(({ turnId }) => turnId === paper.turnId) : paper.chatId !== activeId));
   const draftPages = draft?.list ? readingPages(messages.flatMap((m) => m.photos ?? []), draft.list.readingNumber ?? -1) : [];
 
   // The round button shows that an answer came while this page was not in front.
@@ -173,13 +198,26 @@ export default function AssistantScreen() {
       return;
     }
     const saved = findSent(latest, outgoing);
-    if (!saved || (saved.outcome === 'pending' && outgoing.phase !== 'failed')) return;
-    if (saved.turnId) {
-      store.rememberKey(saved.turnId, outgoing.clientKey, outgoing.page);
-      if (outgoing.photos) store.rememberPhotos(saved.turnId, outgoing.photos);
-    }
+    // One that waits its turn is asked again, whatever the chat says by now.
+    if (!saved || outgoing.phase === 'queued' || (saved.outcome === 'pending' && outgoing.phase !== 'failed')) return;
+    if (saved.turnId) store.rememberKey(saved.turnId, outgoing.clientKey, outgoing.page);
     store.setOutgoing(null);
   }, [latest, outgoing, activeId]);
+
+  // A question that was stopped while nobody waited for its reply any more, such as after a lost connection.
+  useEffect(() => {
+    // On its way again, the chat can still show how it ended before.
+    if (!stopping || (outgoing?.clientKey === stopping.clientKey && outgoing.phase !== 'failed')) return;
+    const turn = latest.find(({ turnId }) => turnId !== null && keys[turnId] === stopping.clientKey);
+    const isBare = turn?.turnId ? stoppedWithNothing(latest, turn.turnId) : null;
+    if (isBare !== null) endStop(stopping.clientKey, isBare);
+  }, [latest, outgoing, stopping, keys, endStop]);
+
+  // The chat shows that a paper is read: its pages go, and the next one is sent.
+  const hasReadPaper = papers.some(({ state, turnId }) => state === 'reading' && latest.some((message) => message.role === 'user' && message.turnId === turnId && message.outcome !== 'pending'));
+  useEffect(() => {
+    if (hasReadPaper) void sendPapers().catch(() => undefined);
+  }, [hasReadPaper]);
 
   // Say a new answer aloud once: only one that was being waited for, not the history of an opened chat.
   const awaiting = answering || (!!outgoing && outgoing.chatId === activeId && outgoing.phase !== 'failed');
@@ -198,7 +236,7 @@ export default function AssistantScreen() {
   }, [awaiting, latest, activeId]);
 
   // What stands at the end: older messages that are loaded above do not change it.
-  const newest = [rows[rows.length - 1]?.key, draft?.id, outgoing?.phase, finished?.reply].join('|');
+  const newest = [rows[rows.length - 1]?.key, draft?.id, outgoing?.phase, finished?.reply, paperCards.map(({ key }) => key)].join('|');
   const written = outgoing && outgoing.chatId === activeId ? `${outgoing.clientKey} ${outgoing.startedAt}` : undefined;
 
   function ask(question: string) {
@@ -208,10 +246,48 @@ export default function AssistantScreen() {
     send({ text, page });
   }
 
-  /** Why the pages could not be sent, or null once they are on their way. */
-  function sendPaper(photos: LocalPhoto[], note: string): string | null {
-    if (!online) return PHOTO_WORDS.offline;
-    return !busy && sendPhotos({ photos, note, page: takesRecords ? page : undefined }) ? null : PHOTO_WORDS.busy;
+  /** Keeps a paper on the phone, and sends it from there. A draft that waits would go with the new one, so that is asked first. */
+  async function handOverPaper(photos: LocalPhoto[], note: string): Promise<PaperHandedOver> {
+    if (paperDraft) {
+      const { id, taskNumber, chatId } = paperDraft;
+      const chosen = await chooseAction<'open' | 'read' | 'stay'>({
+        title: PAPER_WORDS.draftTitle(taskNumber),
+        message: PAPER_WORDS.draftMessage,
+        icon: 'document-text-outline',
+        choices: [
+          ...(chatId === null ? [] : [{ value: 'open' as const, label: PAPER_WORDS.openDraft }]),
+          { value: 'read', label: PAPER_WORDS.readAnyway },
+          { value: 'stay', label: PAPER_WORDS.stay },
+        ],
+      });
+      if (chosen === 'open') {
+        setAddingPhotos(false);
+        openChat(chatId);
+      }
+      if (chosen !== 'read') return { isKept: false, problem: null };
+      return keep(photos, note, id);
+    }
+    return keep(photos, note);
+  }
+
+  async function keep(photos: LocalPhoto[], note: string, over?: string): Promise<PaperHandedOver> {
+    try {
+      await keepPaper({ photos, note, chatId: activeId, page, over });
+    } catch (err) {
+      return { isKept: false, problem: getApiErrorMessage(err, PAPER_WORDS.notKept) };
+    }
+    if (online) void sendPapers().catch(() => undefined);
+    else showToast(PAPER_WORDS.kept, 'info', 4000);
+    return { isKept: true };
+  }
+
+  /** The person has pressed a button for it, so they hear why it did not go. */
+  async function sendPaper(key: string, over?: string) {
+    try {
+      await sendPaperNow(key, { over });
+    } catch (err) {
+      showToast(getApiErrorMessage(err, PAPER_WORDS.notNow), 'info', 4000);
+    }
   }
 
   /** The key of a turn sent from this phone is known; without it the question goes back in the box. */
@@ -219,21 +295,29 @@ export default function AssistantScreen() {
     const question = messages.find((m) => m.role === 'user' && m.turnId === turnId);
     if (!turnId || !question) return;
     const clientKey = keys[turnId];
-    const photos = sentPhotos[turnId];
     // It stays about what it was asked about.
-    const askedOn = pagesOfTurns[turnId];
-    if (photos && clientKey) sendPhotos({ photos, note: question.text === photoTurnText('', photos) ? '' : question.text, page: askedOn, retry: { turnId, clientKey } });
-    else if (question.kind === 'attachment') showToast(CHAT_WORDS.photoAgain, 'info', 4000);
-    else if (clientKey) send({ text: question.text, page: askedOn, retry: { turnId, clientKey } });
+    if (clientKey) send({ text: question.text, page: pagesOfTurns[turnId], retry: { turnId, clientKey } });
     else setDraftText(question.text);
   }
 
   function retryAction(turnId: string | null, isLast: boolean) {
     if (!turnId || readOnly || limitReached || unavailable || busy || !online) return null;
     const question = messages.find((m) => m.role === 'user' && m.turnId === turnId);
-    if (question?.kind === 'attachment' && !(keys[turnId] && sentPhotos[turnId])) return <Muted style={styles.small}>{CHAT_WORDS.photoAgain}</Muted>;
+    if (question?.kind === 'attachment') {
+      const paper = papers.find((one) => one.turnId === turnId);
+      if (!paper) return <Muted style={styles.small}>{CHAT_WORDS.photoAgain}</Muted>;
+      // Back in line it stands below, with what it waits for.
+      return isUnsent(paper) ? null : <Action label={CHAT_WORDS.tryAgain} onPress={() => void sendPaper(paper.key)} />;
+    }
     if (keys[turnId]) return <Action label={CHAT_WORDS.tryAgain} onPress={() => tryAgain(turnId)} />;
     return isLast ? <Action label={CHAT_WORDS.askAgain} accessibilityLabel={CHAT_WORDS.askAgainLabel} onPress={() => tryAgain(turnId)} /> : null;
+  }
+
+  /** A question that was stopped goes back into the box, and so gets a new key. What is typed there stays. */
+  function askAgain(turnId: string | null) {
+    const question = messages.find((m) => m.role === 'user' && m.turnId === turnId);
+    if (!question || question.kind === 'attachment' || readOnly || unavailable || draftText.trim()) return null;
+    return <Action label={CHAT_WORDS.askAgain} accessibilityLabel={CHAT_WORDS.askAgainLabel} onPress={() => setDraftText(question.text)} />;
   }
 
   async function loadOlder() {
@@ -277,20 +361,34 @@ export default function AssistantScreen() {
     );
   }
 
+  const stoppingOf = (clientKey: string, text: string): Stopping => ({ isAsked: stopping?.clientKey === clientKey, onStop: () => void stopQuestion({ clientKey, text }) });
+
+  /** A message of the chat that is being answered. Its steps, and the way to stop it, only with its key. */
+  function renderWaiting({ kind, turnId, id, text }: ChatMessage) {
+    if (kind === 'attachment') {
+      const paper = papers.find((one) => one.turnId === turnId);
+      return <ReadingPaper clientKey={paper?.key ?? null} since={paper?.readingSince} online={online} />;
+    }
+    const own = outgoing && findSent(latest, outgoing)?.id === id ? outgoing : null;
+    const clientKey = own?.clientKey ?? (turnId ? keys[turnId] : undefined) ?? null;
+    return <Answering clientKey={clientKey} since={own?.startedAt} online={online} stopping={clientKey === null ? undefined : stoppingOf(clientKey, text)} />;
+  }
+
   function renderRow(item: ChatRow, index: number) {
     if (item.kind === 'outgoing') {
+      const { clientKey, text, phase } = item.outgoing;
       return (
         <View style={styles.turn}>
-          <UserBubble text={item.outgoing.text} attachment={!!item.outgoing.photos} faded={item.outgoing.phase === 'failed'} />
-          <OutgoingStatus outgoing={item.outgoing} online={online} onRetry={(limitReached && !item.outgoing.photos) || !online || planEnded ? undefined : resend} />
+          <UserBubble text={text} faded={phase === 'failed'} />
+          <OutgoingStatus outgoing={item.outgoing} online={online} isPaperRead={isPaperRead} stopping={stoppingOf(clientKey, text)} onRetry={limitReached || !online || planEnded ? undefined : resend} />
         </View>
       );
     }
     if (item.kind === 'status') {
-      const { turnId } = item.outgoing;
-      return <OutgoingStatus outgoing={item.outgoing} online={online} onRetry={turnId && !limitReached && online && !planEnded ? () => tryAgain(turnId) : undefined} />;
+      const { turnId, clientKey, text } = item.outgoing;
+      return <OutgoingStatus outgoing={item.outgoing} online={online} isPaperRead={isPaperRead} stopping={stoppingOf(clientKey, text)} onRetry={turnId && !limitReached && online && !planEnded ? () => tryAgain(turnId) : undefined} />;
     }
-    if (item.kind === 'waiting') return <Working online={online} />;
+    if (item.kind === 'waiting') return renderWaiting(item.message);
     if (item.kind === 'stale') {
       return (
         <View style={styles.after}>
@@ -300,7 +398,7 @@ export default function AssistantScreen() {
       );
     }
     const message: ChatMessage = item.message;
-    const again = message.role === 'assistant' && message.outcome === 'failed' ? retryAction(message.turnId, index === rows.length - 1) : null;
+    const again = message.role !== 'assistant' ? null : message.outcome === 'failed' ? retryAction(message.turnId, index === rows.length - 1) : message.outcome === 'stopped' ? askAgain(message.turnId) : null;
     return (
       <View style={styles.turn}>
         <MessageRow
@@ -320,6 +418,21 @@ export default function AssistantScreen() {
 
   const supportButton = support.data?.available ? <Button label={CHAT_WORDS.support} icon="chatbubbles-outline" variant="secondary" onPress={() => router.push('/support' as Href)} /> : null;
 
+  const paperRows = paperCards.map((paper) => (
+    <PaperRow
+      key={paper.key}
+      paper={paper}
+      stand={standOf(paper, { now: Date.now(), isSending: sending?.key === paper.key, hold, draftId: paperDraft?.id ?? null, isAnotherRead: isPaperRead || (sending !== null && sending.key !== paper.key) })}
+      sending={sending}
+      readsLater={readsLater}
+      draft={paperDraft}
+      online={online}
+      onSend={(over) => void sendPaper(paper.key, over)}
+      onOpenChat={openChat}
+      onDelete={() => void removePapers(({ key }) => key === paper.key).catch(() => showToast(CHAT_WORDS.notSaved, 'error'))}
+    />
+  ));
+
   if (switchedOff) {
     return (
       <Screen>
@@ -328,6 +441,7 @@ export default function AssistantScreen() {
           <Text style={styles.body}>{CHAT_WORDS.off}</Text>
         </Card>
         {supportButton}
+        {paperRows.length > 0 ? <ScrollView contentContainerStyle={styles.papers}>{paperRows}</ScrollView> : null}
       </Screen>
     );
   }
@@ -371,13 +485,13 @@ export default function AssistantScreen() {
     </View>
   );
 
-  const footer =
+  const decision =
     draft && activeId ? (
       <DraftCard
         key={draft.id}
         draft={draft}
         chatId={activeId}
-        disabled={!online || busy}
+        disabled={!online || busy || answering}
         listsOff={listsOff}
         onReview={() => router.push({ pathname: '/assistant-review', params: { chatId: activeId, draftId: draft.id } } as unknown as Href)}
         onSeePhoto={draftPages.length ? () => setViewer({ pages: draftPages, at: 0 }) : undefined}
@@ -386,6 +500,13 @@ export default function AssistantScreen() {
       <View style={styles.finished}>
         <ReplyText text={finished.reply} />
         {finished.record ? <DraftDone record={finished.record} /> : null}
+      </View>
+    ) : null;
+  const footer =
+    decision || paperRows.length > 0 ? (
+      <View style={styles.papers}>
+        {decision}
+        {paperRows}
       </View>
     ) : undefined;
 
@@ -437,11 +558,11 @@ export default function AssistantScreen() {
               {readsPhotos ? (
                 <Pressable
                   onPress={() => setAddingPhotos(true)}
-                  disabled={busy || !online || limitReached}
-                  style={({ pressed }) => [styles.sideButton, pressed && styles.pressed, (busy || !online || limitReached) && styles.disabled]}
+                  disabled={limitReached}
+                  style={({ pressed }) => [styles.sideButton, pressed && styles.pressed, limitReached && styles.disabled]}
                   accessibilityRole="button"
                   accessibilityLabel={CHAT_WORDS.camera}
-                  accessibilityState={{ disabled: busy || !online || limitReached }}
+                  accessibilityState={{ disabled: limitReached }}
                 >
                   <Ionicons name="camera-outline" size={22} color={colors.primaryText} />
                 </Pressable>
@@ -493,7 +614,7 @@ export default function AssistantScreen() {
         onClose={() => setReporting(null)}
       />
       {/* Pages picked in one workspace are not carried to another. */}
-      <PhotoSheet key={companyId} visible={addingPhotos} onClose={() => setAddingPhotos(false)} onSend={sendPaper} />
+      <PhotoSheet key={companyId} visible={addingPhotos} limits={limits} onClose={() => setAddingPhotos(false)} onSend={handOverPaper} />
       <BarcodeScanner
         visible={scanning}
         title={CHAT_WORDS.scanTitle}
@@ -512,6 +633,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { padding: 0 },
   intro: { gap: spacing.sm },
+  papers: { gap: spacing.sm },
   turn: { gap: spacing.xs },
   after: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm },
   small: { fontSize: typography.size.xs },

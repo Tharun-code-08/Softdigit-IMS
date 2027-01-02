@@ -3,13 +3,15 @@ import type { AskedAbout } from '@/lib/ask-ai';
 import type { TaskRecord } from '@/lib/assistant-draft';
 import type { HeldField } from '@/lib/assistant-fields';
 import type { Outgoing } from '@/lib/assistant-turn';
-import type { LocalPhoto } from '@/lib/chat-photos';
 import { useAuthStore } from '@/store/authStore';
+
+/** The paper whose pages are going out now, and how much of them has gone, in bytes. `chatId`: of the chat it goes to, or null for a new one. */
+export type SendingPaper = { key: string; chatId: string | null; sent: number; total: number; startedAt: number };
 
 /**
  * What Ask AI holds on the phone: which saved chat is open, the question on its way and the unsent text. Memory only,
- * so no chat text is written to disk. The chats themselves are on the server. Kept free of `@/api/client`: signing
- * out goes through here.
+ * so no chat text is written to disk. The chats themselves are on the server, and papers that are not sent yet stand in
+ * lib/paper-box. Kept free of `@/api/client`: signing out goes through here.
  */
 type AssistantState = {
   /** The open saved chat; null is a new one. */
@@ -22,8 +24,9 @@ type AssistantState = {
   keys: Record<string, string>;
   /** The page each turn sent from this phone was asked on, for Try again: another one can be open by then. */
   pages: Record<string, string>;
-  /** The pages each photo turn sent from this phone went with, for Try again. */
-  photos: Record<string, LocalPhoto[]>;
+  sending: SendingPaper | null;
+  /** The question that the person has asked to stop, until it is known what became of it. */
+  stopping: { clientKey: string; text: string } | null;
   /** Answers to the company's required fields, by draft. Nothing is kept on the server until all are there. */
   fields: Record<string, HeldField[]>;
   /** What the server last said about a draft that is still there: a refusal, or that it did not answer. */
@@ -44,7 +47,12 @@ type AssistantState = {
   /** An answer has come. */
   answered: () => void;
   setFinished: (chatId: string, done: { reply: string; record: TaskRecord | null }) => void;
-  rememberPhotos: (turnId: string, photos: LocalPhoto[]) => void;
+  setSending: (sending: SendingPaper) => void;
+  patchSending: (key: string, change: Pick<SendingPaper, 'sent' | 'total'>) => void;
+  endSending: (key: string) => void;
+  stop: (clientKey: string, text: string) => void;
+  /** The question is over, or goes on after all. `isLeftBare`: nothing was written for it, so its words go back into the box, if that is empty. */
+  endStop: (clientKey: string, isLeftBare: boolean) => void;
   setFields: (draftId: string, update: (held: HeldField[]) => HeldField[]) => void;
   setNote: (draftId: string, note: string | null) => void;
   setDraftText: (text: string) => void;
@@ -68,7 +76,8 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   outgoing: null,
   keys: {},
   pages: {},
-  photos: {},
+  sending: null,
+  stopping: null,
   fields: {},
   notes: {},
   finished: {},
@@ -86,7 +95,15 @@ export const useAssistantStore = create<AssistantState>((set) => ({
     }),
   answered: () => set((s) => ({ hasNews: s.chatPage !== 'front' })),
   setFinished: (chatId, done) => set((s) => ({ finished: { ...s.finished, [chatId]: done } })),
-  rememberPhotos: (turnId, photos) => set((s) => ({ photos: { ...s.photos, [turnId]: photos } })),
+  setSending: (sending) => set({ sending }),
+  patchSending: (key, change) => set((s) => (s.sending?.key === key ? { sending: { ...s.sending, ...change } } : {})),
+  endSending: (key) => set((s) => (s.sending?.key === key ? { sending: null } : {})),
+  stop: (clientKey, text) => set({ stopping: { clientKey, text } }),
+  endStop: (clientKey, isLeftBare) =>
+    set((s) => {
+      if (s.stopping?.clientKey !== clientKey) return {};
+      return { stopping: null, ...(isLeftBare && !s.draftText.trim() ? { draftText: s.stopping.text } : {}) };
+    }),
   setFields: (draftId, update) => set((s) => ({ fields: { ...s.fields, [draftId]: update(s.fields[draftId] ?? []) } })),
   setNote: (draftId, note) =>
     set((s) => {
@@ -102,7 +119,7 @@ export const useAssistantStore = create<AssistantState>((set) => ({
   clear: () => {
     generation += 1;
     // Another workspace or person starts with an empty chat, and every page of the one before goes.
-    set({ activeId: null, resumed: true, draftText: '', outgoing: null, keys: {}, pages: {}, photos: {}, fields: {}, notes: {}, finished: {}, about: null, from: null, chatPage: 'closed', hasNews: false });
+    set({ activeId: null, resumed: true, draftText: '', outgoing: null, keys: {}, pages: {}, sending: null, stopping: null, fields: {}, notes: {}, finished: {}, about: null, from: null, chatPage: 'closed', hasNews: false });
   },
 }));
 

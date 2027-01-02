@@ -214,7 +214,8 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
 
 ## What waits on the phone
 
-Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, and the steps of the CRM.
+Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, the steps of the CRM, and papers for Ask AI (`lib/paper-box`), whose
+pages are files that go with them.
 
 | For | Use |
 |---|---|

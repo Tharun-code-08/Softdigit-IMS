@@ -77,11 +77,16 @@ export type ChatDetail = {
 /** The person's own monthly AI allowance, as a share. Never money. */
 export type AssistantUsage = { percentUsed: number; state: 'ok' | 'near' | 'reached'; resetsAt: string };
 
+/** Whether Ask AI answers, whether it reads photos, and what it takes of a paper. `photos` is not from an older server. */
+export type AssistantStatus = { available: boolean; switchedOff?: boolean; readsDocuments?: boolean; photos?: { pages?: number; bytesEach?: number } };
+
 export type ReplyStatus = 'ok' | 'blocked' | 'not_configured' | 'quota_reached' | 'failure' | 'stopped';
 
 /** One answered (or refused) question, as the server saved it. */
 export type ChatTurnReply = {
   status: ReplyStatus;
+  /** With `failure` only. `busy`: another question of the person is still being answered, and this one can be asked again in a moment. Not from an older server. */
+  reason?: 'busy' | 'unreadable' | 'unavailable';
   chat: { id: string; title: string };
   turnId: string;
   userMessage: ChatMessage | null;
@@ -92,6 +97,11 @@ export type ChatTurnReply = {
   replacedDraft?: { taskNumber: number; type: string };
   usage?: AssistantUsage;
 };
+
+/** The pages have arrived and wait to be read: the chat has the answer later. */
+export type WaitingPaperReply = { status: 'pending'; chat: { id: string; title: string }; turnId: string; userMessage: ChatMessage | null; message: null; draft: null };
+/** What is answered to a paper: that it waits, or what was made of it. */
+export type PaperReply = WaitingPaperReply | ChatTurnReply;
 
 export type AssistantDecision = {
   status: AssistantDraft['status'];
