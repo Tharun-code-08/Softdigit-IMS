@@ -206,6 +206,12 @@ describe('What the phone app reads and sends (e2e)', () => {
     for (const route of ['/goods-receipts', '/supplier-bills', '/sales-quotations', '/sales-orders', '/invoices', '/payments', '/goods-issues', '/customers', '/suppliers']) await phone.get(route, { query: PAGE });
     await phone.get('/supplier-payments', { query: { ...PAGE, include_reversed: 'true' } });
     for (const route of ['/products', '/purchase-orders']) await phone.get(route, { query: { limit: 25 } });
+    // What is still to come, and what is still to pay. Each has something here: a part of the order, and the old bills.
+    for (const [route, query] of [['/purchase-orders', { limit: 25, lifecycle: 'TO_RECEIVE' }], ['/invoices', { ...PAGE, unpaid: true }], ['/supplier-bills', { ...PAGE, unpaid: true }]] as const) {
+      await phone.get(route, { query });
+      const { rows } = listIn(phone.answers.get(`GET ${route}`)?.slice(-1)[0]);
+      expect([route, Array.isArray(rows) && rows.length > 0]).toEqual([route, true]);
+    }
     await phone.get('/dashboard/summary', { query: { shop_id: shopId } });
     await phone.get('/finance/overview');
 

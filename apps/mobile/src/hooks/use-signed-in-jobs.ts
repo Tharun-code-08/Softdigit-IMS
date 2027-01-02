@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
+import { useNoteDocumentsNews } from '@/hooks/use-documents-news';
 import { useKeptShop } from '@/hooks/use-kept-shop';
 import { useNotificationListener, useNotificationSetup } from '@/hooks/use-notifications';
 import { useRefusalNews, useSendWaiting } from '@/hooks/use-waiting-work';
@@ -19,6 +20,7 @@ export function useSignedInJobs(): void {
   useSendWaiting();
   useRefusalNews();
   useKeepWorkCopy();
+  useNoteDocumentsNews();
 }
 
 /** The same for somebody who works only for HR: no stock, nothing to send later, and no number to sign in with. */

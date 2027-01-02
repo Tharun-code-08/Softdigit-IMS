@@ -36,7 +36,7 @@ describe('CRM addresses of the website', () => {
   });
 
   it('every page of the menu and every address used here has a file', () => {
-    const menu = PHONE_APPS.find((app) => app.id === 'crm')!.sections.filter((section) => section.id !== 'workspace').flatMap((section) => section.links.flatMap((link) => [String(link.route), ...(link.createRoute ? [String(link.createRoute)] : [])]));
+    const menu = PHONE_APPS.find((app) => app.id === 'crm')!.sections.filter((section) => section.id !== 'workspace').flatMap((section) => section.links.flatMap((link) => [String(link.route), ...(link.create ? [String(link.create.route)] : [])]));
     for (const route of [...menu, leadPage(ID), leadCallPage(ID), dealPage(ID), chatPage(ID)]) expect([route, hasFile(route)]).toEqual([route, true]);
   });
 });

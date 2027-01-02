@@ -4,6 +4,7 @@ import { appVersion } from '@/lib/app-info';
 import { AppBar } from './AppBar';
 import { ListGroup } from './ListGroup';
 import { Badge, Button, IconCircle, ListRow, Screen } from './ui';
+import { useApprovalsWaiting } from './ApprovalsWaiting';
 import { requestSignOut } from './SignOutSheet';
 import { switchApp, useLinkFilter, useOtherApps } from '@/hooks/use-apps';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
@@ -16,7 +17,7 @@ import { waitingWords } from '@/lib/hr/approval-counts';
 import { countLabel } from '@/lib/notification-rules';
 import { openAskAi } from '@/lib/open-ask-ai';
 import { badgeText } from '@/lib/support-chat';
-import { phoneApp, type PhoneAppId } from '@/lib/apps/manifest';
+import { phoneApp, type PhoneAppId, type PhoneLink } from '@/lib/apps/manifest';
 import { useAuthStore } from '@/store/authStore';
 import { humanizeCode } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
@@ -39,8 +40,8 @@ export function AppMore({ app }: { app: PhoneAppId }) {
   const supportBadge = badgeText(support.data);
   const assistant = useAssistantStatus();
   const assistantOff = usePhoneSwitchedOff('assistant');
-  // Inventory's Transactions have their own tab; Accounting shows every section here.
-  const sections = phoneApp(app).sections.filter((s) => !(app === 'inventory' && s.id === 'transactions'));
+  // The documents have a tab of their own.
+  const sections = phoneApp(app).sections.filter((s) => s.tab !== 'documents');
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase();
 
   async function signOut() {
@@ -96,14 +97,7 @@ export function AppMore({ app }: { app: PhoneAppId }) {
           if (links.length === 0) return null;
           return (
             <ListGroup key={section.id} title={section.title}>
-              {links.map((link) => (
-                <ListRow
-                  key={link.id}
-                  left={<IconCircle name={link.icon} tone="default" size={36} />}
-                  title={link.label}
-                  onPress={() => router.push(link.route)}
-                />
-              ))}
+              {links.map((link) => (link.id === 'approvals' && focused ? <ApprovalsRow key={link.id} link={link} /> : <LinkRow key={link.id} link={link} />))}
             </ListGroup>
           );
         })}
@@ -113,6 +107,24 @@ export function AppMore({ app }: { app: PhoneAppId }) {
       </ScrollView>
     </Screen>
   );
+}
+
+/** `waiting`: what waits there, in words, and its number where it is known. */
+function LinkRow({ link, waiting }: { link: PhoneLink; waiting?: { label: string; count: number | null } | null }) {
+  return (
+    <ListRow
+      left={<IconCircle name={link.icon} tone="default" size={36} />}
+      title={link.label}
+      subtitle={waiting?.label}
+      right={waiting?.count ? <Badge label={countLabel(waiting.count)} tone="primary" /> : undefined}
+      onPress={() => router.push(link.route)}
+    />
+  );
+}
+
+/** The tab stays loaded behind the others: the number is asked for only while it can be seen. */
+function ApprovalsRow({ link }: { link: PhoneLink }) {
+  return <LinkRow link={link} waiting={useApprovalsWaiting()} />;
 }
 
 /** `waiting`: how many wait there for an answer. */

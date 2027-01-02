@@ -3,59 +3,39 @@ import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { Link, router, type Href } from 'expo-router';
 import { AppBar } from '@/components/AppBar';
 import { ListGroup } from '@/components/ListGroup';
-import { Badge, Button, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
-import { useSectionLinks } from '@/hooks/use-apps';
+import { Badge, IconCircle, ListRow, Muted, Screen } from '@/components/ui';
+import { useDocumentGroups } from '@/hooks/use-apps';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
-import { recentActivity } from '@/lib/activity';
 import { useDashboard } from '@/hooks/use-dashboard';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useShopScope } from '@/hooks/use-shop-scope';
-import { useAuthStore } from '@/store/authStore';
-import { hasPermission } from '@/lib/permissions';
+import { recentActivity } from '@/lib/activity';
 import { spacing } from '@/theme';
 
-/** Transactions tab: every stock movement type, with a direct "New" where allowed, then recent activity. */
-export default function TransactionsScreen() {
-  const user = useAuthStore((s) => s.user);
-  const readOnly = useReadOnlyPlan();
-  const items = useSectionLinks('inventory', 'transactions');
+/** The tab "Documents": the list of every kind of document in Inventory, then what was done last. New ones come from the "+" and from each list. */
+export default function DocumentsScreen() {
+  const groups = useDocumentGroups();
   const dashboard = useDashboard();
   const room = useAskAiRoom();
   // The bar on top says "All shops" then, and these are of one.
   const { across } = useShopScope();
-  const activity = useMemo(() => recentActivity(dashboard.data, 6), [dashboard.data]);
+  // What was read before is not theirs to see any more once the server refuses it.
+  const figures = dashboard.refused ? undefined : dashboard.data;
+  const activity = useMemo(() => recentActivity(figures, 6), [figures]);
 
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Transactions" />
+      <AppBar title="Documents" />
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: spacing['2xl'] + room }]}
         refreshControl={<RefreshControl refreshing={dashboard.isRefetching} onRefresh={() => void dashboard.refetch()} />}
       >
-        <ListGroup>
-          {items.map((item) => (
-            <ListRow
-              key={item.id}
-              left={<IconCircle name={item.icon} tone="default" size={40} />}
-              title={item.label}
-              subtitle={item.description}
-              right={
-                !readOnly && item.createRoute && (!item.createPermission || hasPermission(user, item.createPermission)) ? (
-                  <Button
-                    label="New"
-                    icon="add"
-                    variant="ghost"
-                    size="sm"
-                    fullWidth={false}
-                    accessibilityLabel={`New ${item.label.replace(/s$/, '').toLowerCase()}`}
-                    onPress={() => router.push(item.createRoute as Href)}
-                  />
-                ) : undefined
-              }
-              onPress={() => router.push(item.route)}
-            />
-          ))}
-        </ListGroup>
+        {groups.map((group) => (
+          <ListGroup key={group.id} title={group.title}>
+            {group.links.map((link) => (
+              <ListRow key={link.id} left={<IconCircle name={link.icon} tone="default" size={40} />} title={link.label} subtitle={link.description} onPress={() => router.push(link.route)} />
+            ))}
+          </ListGroup>
+        ))}
 
         {activity.length > 0 ? (
           <ListGroup title={across && dashboard.shopName ? `Recent activity in ${dashboard.shopName}` : 'Recent activity'}>
@@ -70,9 +50,9 @@ export default function TransactionsScreen() {
               </Link>
             ))}
           </ListGroup>
-        ) : dashboard.isLoading ? null : (
+        ) : dashboard.data || dashboard.refused ? (
           <Muted style={styles.empty}>{dashboard.refused ?? 'No receipts or issues yet.'}</Muted>
-        )}
+        ) : null}
       </ScrollView>
     </Screen>
   );

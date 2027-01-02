@@ -7,17 +7,15 @@ import { ListPage } from '@/components/kit/ListPage';
 import { OpenCard } from '@/components/kit/OpenCard';
 import { PermissionGate } from '@/components/PermissionGate';
 import { Screen } from '@/components/ui';
+import { useCanMake } from '@/hooks/use-apps';
 import { invoiceStatuses, useInvoiceList, type Invoice } from '@/hooks/use-invoices';
 import { useListAddress } from '@/hooks/use-list-address';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useServerCan } from '@/hooks/use-server-can';
 import { useListShop } from '@/hooks/use-shop-scope';
 import { rangeText } from '@/lib/day-range';
 import { formatDate, formatMoney } from '@/lib/format';
 import { DAY } from '@/lib/kit/address';
 import { statusChips } from '@/lib/kit/document-status';
-import { canMakeBills } from '@/lib/permissions';
-import { useAuthStore } from '@/store/authStore';
 import { spacing } from '@/theme';
 
 const TABS = ['ISSUED', 'PARTIALLY_PAID', 'PAID', 'VOID'] as const;
@@ -27,14 +25,13 @@ const owed = ({ status, balance, currency }: Invoice) => (balance > 0 && status 
 
 /** The customer bills (Accounting › Bills, and the /invoices route). `inTab`: below a tab's own bar on top, which has the button for a new one. */
 export function InvoiceList({ inTab = false }: { inTab?: boolean } = {}) {
-  const user = useAuthStore((s) => s.user);
-  const isReadOnly = useReadOnlyPlan();
+  const canCreate = useCanMake('invoices');
   const findsPhones = useServerCan('document-search');
   const shop = useListShop();
   const { asked, change, isFiltered, showAll } = useListAddress({ search: 'search', status: TABS, from: DAY, to: DAY });
   const list = useInvoiceList({ shopId: shop.shopId, ...asked });
   const [isFiltering, setFiltering] = useState(false);
-  const add = !isReadOnly && canMakeBills(user) ? { label: 'New invoice', onPress: () => router.push('/invoices/new' as Href) } : null;
+  const add = canCreate ? { label: 'New bill', onPress: () => router.push('/invoices/new' as Href) } : null;
 
   const page = (
     <ListPage

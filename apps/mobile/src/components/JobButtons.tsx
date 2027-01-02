@@ -1,16 +1,13 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
-import type { PhoneLink } from '@/lib/apps/manifest';
+import type { Job } from '@/lib/apps/jobs';
 import { haptics } from '@/lib/haptics';
 import { colors, radius, spacing, typography } from '@/theme';
 
-/** A Home's main jobs, three to a row. Pass only the ones this person may do. */
-export function JobButtons({ jobs }: { jobs: PhoneLink[] }) {
-  // Every job makes something, which a read-only plan cannot.
-  const readOnly = useReadOnlyPlan();
-  if (readOnly || jobs.length === 0) return null;
+/** A Home's main jobs, three to a row. Pass only the ones this person may do (`useJobs`). */
+export function JobButtons({ jobs }: { jobs: readonly Job[] }) {
+  if (jobs.length === 0) return null;
   return (
     <View style={styles.grid}>
       {jobs.map((job) => (

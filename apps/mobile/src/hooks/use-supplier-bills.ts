@@ -90,9 +90,9 @@ export const supplierBillKeys = {
   terms: () => [...supplierBillKeys.all, 'terms'] as const,
 };
 
-/** The list of supplier bills, page by page. */
-export function useSupplierBillList({ shopId, status, search }: { shopId?: string; status?: SupplierBillStatus; search?: string }) {
-  const params = { shop_id: shopId, status, search };
+/** The list of supplier bills, page by page. `unpaid`: only what has something left to pay, from a server that knows `unpaid-bills`. */
+export function useSupplierBillList({ shopId, status, unpaid, search }: { shopId?: string; status?: SupplierBillStatus; unpaid?: true; search?: string }) {
+  const params = { shop_id: shopId, status, unpaid, search };
   return usePagedList<SupplierBill>({ queryKey: [...supplierBillKeys.list(params), 'pages'], path: '/supplier-bills', params, sizeParam: 'take', map: toSupplierBill, contract: supplierBillList, rowId: (bill) => bill.id });
 }
 

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppModal } from '@/components/AppModal';
+import { MenuSheet } from '@/components/kit/MenuSheet';
 import { Badge, IconCircle } from '@/components/ui';
 import { switchApp, useUsableApps } from '@/hooks/use-apps';
 import { useHrWaiting } from '@/hooks/use-hr-waiting';
@@ -29,7 +28,6 @@ const DESCRIPTIONS: Record<PhoneAppId, string> = {
 export function AppSwitcher({ current }: { current: PhoneAppId }) {
   const usable = useUsableApps();
   const [open, setOpen] = useState(false);
-  const insets = useSafeAreaInsets();
   // Counted without this app: while the settings are not known only Inventory is, and that is the way out of the others.
   if (otherApps(current, usable).length === 0) return null;
 
@@ -46,27 +44,22 @@ export function AppSwitcher({ current }: { current: PhoneAppId }) {
         <Text style={styles.chipText}>{phoneApp(current).title}</Text>
         <Ionicons name="chevron-down" size={14} color={colors.primaryText} />
       </Pressable>
-      <AppModal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel="Close">
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
-            <Text style={styles.title} accessibilityRole="header">Switch app</Text>
-            {usable.map((id) => {
-              const Row = id === 'hr' ? HrRow : AppRow;
-              return (
-                <Row
-                  key={id}
-                  id={id}
-                  selected={id === current}
-                  onPress={() => {
-                    setOpen(false);
-                    if (id !== current) switchApp(id);
-                  }}
-                />
-              );
-            })}
-          </View>
-        </Pressable>
-      </AppModal>
+      <MenuSheet visible={open} title="Switch app" onClose={() => setOpen(false)}>
+        {usable.map((id) => {
+          const Row = id === 'hr' ? HrRow : AppRow;
+          return (
+            <Row
+              key={id}
+              id={id}
+              selected={id === current}
+              onPress={() => {
+                setOpen(false);
+                if (id !== current) switchApp(id);
+              }}
+            />
+          );
+        })}
+      </MenuSheet>
     </>
   );
 }
@@ -105,10 +98,7 @@ const styles = StyleSheet.create({
   // Over the title, or the title would take the tap.
   chip: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', marginBottom: 2, minHeight: 24, zIndex: 1 },
   chipText: { color: colors.primaryText, fontSize: typography.size.sm, fontWeight: '700' },
-  backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay },
-  sheet: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: spacing.lg, gap: spacing.sm },
-  title: { fontSize: typography.size.lg, fontWeight: '700', color: colors.text, marginBottom: spacing.xs },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: 12, minHeight: 56 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderRadius: 12, minHeight: 56, marginBottom: spacing.sm },
   rowSelected: { backgroundColor: colors.primaryLight },
   rowText: { flex: 1 },
   rowTitle: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },

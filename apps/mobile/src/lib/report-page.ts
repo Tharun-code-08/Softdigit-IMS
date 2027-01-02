@@ -1,8 +1,8 @@
 import type { ListPage, PageAt } from '@/lib/paged';
 
 /**
- * A report that the server sends a page at a time: `{ summary, items, pagination: { page, limit, totalCount } }`. The summary is over
- * all its pages. For the `read` of hooks/use-paged-list. Pure, tested in report-page.test.ts.
+ * A report that the server sends a page at a time: `{ summary, items, pagination: { page, limit, totalCount } }`, or with `rows` in place of `items`. The
+ * summary is over all its pages. For the `read` of hooks/use-paged-list. Pure, tested in report-page.test.ts.
  */
 export type ReportPage<T, S> = ListPage<T> & { summary: S };
 
@@ -28,7 +28,7 @@ export const readReport =
   <T extends object>(body: unknown, map: (raw: unknown) => T, at: PageAt): ReportPage<T, S> => {
     const outer = fieldsOf(body);
     const report = 'data' in outer ? fieldsOf(outer.data) : outer;
-    const items = Array.isArray(report.items) ? report.items : [];
+    const items = [report.items, report.rows].find((rows): rows is unknown[] => Array.isArray(rows)) ?? [];
     const { limit, totalCount } = fieldsOf(report.pagination);
     const page = typeof at === 'number' ? at : 1;
     const size = figure(limit);

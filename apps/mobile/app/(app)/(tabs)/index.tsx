@@ -17,9 +17,12 @@ import { ErrorState } from '@/components/ErrorState';
 import { Locked } from '@/components/kit/Parts';
 import { JobButtons } from '@/components/JobButtons';
 import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
-import { useLinkFilter, useSectionLinks } from '@/hooks/use-apps';
+import { useDocumentGroups, useJobs } from '@/hooks/use-apps';
+import { useActionContext } from '@/hooks/use-actions';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
-import { INVENTORY_JOBS } from '@/lib/home-jobs';
+import { MAIN_JOBS } from '@/lib/apps/jobs';
+import { lowStockPage } from '@/lib/low-stock';
+import { ordersToReceivePage } from '@/lib/purchase-order-list';
 import { ColumnChart, DonutChart } from '@/components/charts';
 import { recentActivity } from '@/lib/activity';
 import { colors, radius, spacing, typography } from '@/theme';
@@ -40,14 +43,17 @@ export default function HomeScreen() {
   const room = useAskAiRoom();
   const canViewReports = hasPermission(user, 'report:view');
   const data = query.refused ? undefined : query.data;
-  const visibleLink = useLinkFilter();
-  const jobs = INVENTORY_JOBS.filter(visibleLink);
+  const { sees } = useActionContext();
+  const hasDocuments = useDocumentGroups().length > 0;
+  const jobs = useJobs('inventory').slice(0, MAIN_JOBS);
   const refreshApprovals = useRefreshApprovalsWaiting();
   const activity = useMemo(() => recentActivity(data, 5), [data]);
-  const { across } = useShopScope();
+  const { across, figuresShopId } = useShopScope();
   // The bar on top says "All shops" then, and the figures are those of one.
   const figuresOf = across ? query.shopName : undefined;
-  const ordersToReceive = useSectionLinks('inventory', 'procurement').some(({ id }) => id === 'purchase-orders') ? ('/purchase-orders?status=CONFIRMED' as Href) : undefined;
+  // Each opens the list that counts the same way, in the shop that the figures are of: so the number is that of the list.
+  const ordersToReceive = sees('purchase-orders') ? (ordersToReceivePage(figuresShopId) as Href) : undefined;
+  const lowStock = (sees('low-stock') ? lowStockPage(figuresShopId) : '/products?show=low_stock') as Href;
 
   // Only what actually needs action; zero counts are not shown.
   const attention: Attention[] = data
@@ -57,9 +63,9 @@ export default function HomeScreen() {
           icon: 'alert-circle-outline',
           tone: 'danger',
           title: 'Low stock',
-          detail: `${plural(data.lowStockCount, 'product')} below minimum stock`,
+          detail: `${plural(data.lowStockCount, 'product')} at or below minimum stock`,
           badge: plural(data.lowStockCount, 'item'),
-          route: '/alerts',
+          route: lowStock,
         },
         data.pendingPO > 0 && {
           key: 'po',
@@ -126,7 +132,7 @@ export default function HomeScreen() {
             </View>
           ) : (
             <View style={styles.kpiGrid}>
-              <Kpi label="Products" value={String(data.totalProducts)} hint={plural(data.totalWarehouses, 'storage location')} />
+              <Kpi label="Products" value={String(data.totalProducts)} hint={plural(data.totalWarehouses, 'storage area')} />
               <Kpi label="Goods issued" value={String(issuedNow)} hint={trend(months.map((m) => m.issues))} onPress={() => router.push('/goods-issues' as Href)} />
               <Kpi label="Goods received" value={String(receivedNow)} hint={trend(months.map((m) => m.receipts))} onPress={() => router.push('/goods-receipts' as Href)} />
               <Kpi label="Orders to receive" value={String(data.pendingPO)} hint="Not fully received" onPress={ordersToReceive ? () => router.push(ordersToReceive) : undefined} />
@@ -146,7 +152,7 @@ export default function HomeScreen() {
             <ListRow
               left={<IconCircle name="enter-outline" tone="default" size={36} />}
               title="Receive stock as it arrives"
-              subtitle="Record deliveries from suppliers with a goods receipt."
+              subtitle="Record what arrives from suppliers with a goods receipt."
               onPress={() => router.push('/goods-receipts/new' as Href)}
             />
           </ListGroup>
@@ -210,7 +216,7 @@ export default function HomeScreen() {
             {activity.length > 0 ? (
               <ListGroup
                 title="Recent activity"
-                action={<Button label="View all" variant="ghost" size="sm" fullWidth={false} onPress={() => router.push('/transactions' as Href)} />}
+                action={hasDocuments ? <Button label="View all" variant="ghost" size="sm" fullWidth={false} onPress={() => router.push('/documents' as Href)} /> : undefined}
               >
                 {activity.map((a) => (
                   <Link key={a.key} href={a.href as Href} asChild>
@@ -243,14 +249,14 @@ function trend(values: number[]): string {
 function Kpi({ label, value, hint, onPress }: { label: string; value: string; hint?: string; onPress?: () => void }) {
   const body = (
     <>
-      <Text style={styles.kpiLabel} numberOfLines={1}>
+      <Text style={styles.kpiLabel}>
         {label}
       </Text>
       <Text style={styles.kpiValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
         {value}
       </Text>
       {hint ? (
-        <Text style={styles.kpiHint} numberOfLines={1}>
+        <Text style={styles.kpiHint}>
           {hint}
         </Text>
       ) : null}

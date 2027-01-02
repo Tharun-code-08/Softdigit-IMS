@@ -50,8 +50,8 @@ describe('opening what a notification leads to', () => {
 
   it('opens anything else over the page in front, and leaves the chat alone', () => {
     useAssistantStore.getState().openChat('chat-1');
-    openNoticed('/products?show=low_stock');
+    openNoticed('/low-stock?shop=s1');
     expect(useAssistantStore.getState().activeId).toBe('chat-1');
-    expect(went()).toEqual([['/products?show=low_stock'], [], []]);
+    expect(went()).toEqual([['/low-stock?shop=s1'], [], []]);
   });
 });

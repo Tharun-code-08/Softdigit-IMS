@@ -2,7 +2,7 @@
  * What the search over everything looks through: the lists of the server that can be searched, each only for who may open it. One request goes
  * out for each. Pure rules, tested in search-kinds.test.ts; hooks/use-global-search asks, and app/(app)/search shows it.
  */
-import { PHONE_APPS, type PhoneAppId, type PhoneLink } from '@/lib/apps/manifest';
+import { linkOf as findLink, PRODUCTS, type PhoneAppId, type PhoneLink } from '@/lib/apps/manifest';
 import { billSupplierName } from '@/lib/documents/bill-lines';
 import { formatCurrency, formatDate, formatMoney } from '@/lib/format';
 import { ID } from '@/lib/kit/address';
@@ -59,14 +59,12 @@ export type SearchRules = {
   list: (search: string) => string;
 };
 
-const LINKS = PHONE_APPS.flatMap(({ sections }) => sections.flatMap(({ links }) => links));
+export { PRODUCTS };
 function linkOf(id: string): PhoneLink {
-  const link = LINKS.find((one) => one.id === id);
+  const link = findLink(id);
   if (!link) throw new Error(`The page list has no "${id}"`);
   return link;
 }
-/** The products have a tab of their own, and so no link in a menu. */
-export const PRODUCTS: PhoneLink = { id: 'products', label: 'Products', icon: 'cube-outline', route: '/products' as PhoneLink['route'], module: 'products', permission: 'product:read' };
 
 const asked = (path: string) => (search: string) => `${path}${path.includes('?') ? '&' : '?'}search=${encodeURIComponent(search)}`;
 
@@ -157,7 +155,7 @@ export const SEARCH_KINDS: readonly SearchRules[] = [
     page: (id) => `/purchase-orders/${id}`, list: asked('/purchase-orders'),
   },
   {
-    kind: 'deliveries', label: 'Deliveries', path: '/delivery-notes', sizeParam: 'take', link: linkOf('delivery-notes'), needsNewServer: true,
+    kind: 'deliveries', label: 'Delivery notes', path: '/delivery-notes', sizeParam: 'take', link: linkOf('delivery-notes'), needsNewServer: true,
     toHit: (raw) => {
       const r = row(raw);
       return documentHit('deliveries', 'delivery-note', raw, { number: text(r.dnNumber), who: customerOf(r), day: r.dnDate, total: text(row(r.salesOrder).soNumber) });

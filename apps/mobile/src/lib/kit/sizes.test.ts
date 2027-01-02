@@ -76,7 +76,6 @@ const ONE_LINE: Record<string, number> = {
 };
 /** The others, which large text cuts off. */
 const CUT: Record<string, number> = {
-  'app/(tabs)/index': 2,
   'components/AppBar': 2,
   'components/charts': 1,
   'components/DateField': 1,

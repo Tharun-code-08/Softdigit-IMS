@@ -20,6 +20,10 @@ export function stockText(rows: readonly Kept[]): string {
   const low = rows.filter(isLow).length;
   return [`${rows.length} product${rows.length === 1 ? '' : 's'}`, low > 0 ? `${low} low on stock` : null].filter(Boolean).join(' · ');
 }
+/** What the chips over the stock of a shop show: what is low, as `stockText` counts it, or what is gone. */
+export type StockLevel = 'low' | 'out';
+export const atLevel = <T extends Kept>(rows: readonly T[], level: StockLevel | undefined): T[] => rows.filter((row) => (level === 'low' ? isLow(row) : level === 'out' ? row.currentStock <= 0 : true));
+
 /** The server sends all of it at once, so the phone looks for a product by itself. */
 export function foundIn<T extends Kept>(rows: readonly T[], search = ''): T[] {
   const term = search.trim().toLowerCase();

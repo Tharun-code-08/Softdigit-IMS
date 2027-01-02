@@ -13,7 +13,7 @@ import { levelsRow, refusedRow, type LevelChanges, type ProductChanges } from '@
 import type { ProductBody } from '@/lib/product-form';
 import { normalizeOneProduct, normalizeProduct, type Product } from '@/lib/product-record';
 import { queryClient } from '@/lib/query-client';
-import { dashboardKeys, productKeys } from '@/lib/query-keys';
+import { dashboardKeys, productKeys, reportKeys } from '@/lib/query-keys';
 import { isNetworkError, savedProductList, searchSavedProducts } from '@/lib/saved-products';
 import { idempotencyHeaders } from '@/lib/save-once';
 import { keptProduct, withRow } from '@/lib/work-copy';
@@ -201,8 +201,8 @@ export async function saveLevels({ id, productCode }: Product, shop: { id: strin
   }
 }
 
-/** After a product was made or has changed: the lists, its page and the figures of Home. Answers once what is on the screen was read again. */
+/** After a product was made or has changed: the lists, its page, the figures of Home and what is low. Answers once what is on the screen was read again. */
 export async function refreshProducts(): Promise<void> {
-  void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+  for (const queryKey of [dashboardKeys.all, reportKeys.all]) void queryClient.invalidateQueries({ queryKey });
   await queryClient.invalidateQueries({ queryKey: productKeys.all });
 }

@@ -5,28 +5,25 @@ import { NotUpToDate } from '@/components/kit/Parts';
 import { Sheet, SheetText } from '@/components/kit/Sheet';
 import { ProductStock } from '@/components/ProductStock';
 import { Button } from '@/components/ui';
-import { useLinkFilter } from '@/hooks/use-apps';
+import { useJobs, useLinkFilter } from '@/hooks/use-apps';
 import type { ScannedProduct } from '@/hooks/use-barcodes';
-import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useProduct } from '@/hooks/use-products';
 import { useListShop } from '@/hooks/use-shop-scope';
 import type { PhoneLink } from '@/lib/apps/manifest';
 import { describeError } from '@/lib/errors';
 import { formatCurrency } from '@/lib/format';
-import { INVENTORY_JOBS } from '@/lib/home-jobs';
 import { knownStock, knowsStock } from '@/lib/product-record';
 import { queryClient } from '@/lib/query-client';
 import { isNetworkError, savedProducts } from '@/lib/saved-products';
 import { PRODUCTS } from '@/lib/search-kinds';
 import { spacing } from '@/theme';
 
-/** What else can be done once it is found, as the buttons of Home have it: each only for who may, and none while the plan is over. */
-const JOBS: readonly { id: string; label: string }[] = [{ id: 'pos', label: 'New sale' }, { id: 'goods-receipts', label: 'Receive' }];
+/** What else can be done once it is found, by the ids of the jobs (lib/apps/jobs). */
+const JOBS: readonly string[] = ['pos', 'goods-receipts'];
 const PRINT: PhoneLink = { ...PRODUCTS, id: 'print-label', module: 'barcode-print' };
 
 /** What was scanned from anywhere: its price, and what there is of it in each shop. Without a signal it is what the phone has of it. */
 export function ProductSheet({ product: { id, productCode, description, sellingPrice, isActive }, onClose }: { product: ScannedProduct; onClose: () => void }) {
-  const isReadOnly = useReadOnlyPlan();
   const isVisible = useLinkFilter();
   const query = useProduct(id);
   const { shopId, shown } = useListShop();
@@ -36,7 +33,7 @@ export function ProductSheet({ product: { id, productCode, description, sellingP
   // The list of one shop, which is what the phone has then, says nothing about the others: only that one is named.
   const inShops = query.data ?? (shopId ? undefined : saved);
   const savedStock = saved && shopId && !saved.isTemplate ? knownStock(saved, shopId) : null;
-  const jobs = isReadOnly ? [] : JOBS.flatMap(({ id: job, label }) => INVENTORY_JOBS.filter((link) => link.id === job && isVisible(link)).map(({ route }) => ({ label, route })));
+  const jobs = useJobs('inventory').filter((job) => JOBS.includes(job.id));
   const go = (route: Href) => {
     onClose();
     router.push(route);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PHONE_APPS, section, type PhoneLink } from './manifest';
-import { linkVisible, otherApps, redirectFrom, startApp, usableApps } from './resolve';
+import { linkOf, PHONE_APPS, phoneApp, type PhoneLink } from './manifest';
+import { isClosedToAll, linkVisible, mayCreate, otherApps, redirectFrom, startApp, usableApps } from './resolve';
 
 const link = (extra: Partial<PhoneLink> = {}): PhoneLink => ({ id: 'x', label: 'X', icon: 'cube-outline', route: '/x' as never, ...extra });
 const ctx = (extra: Partial<Parameters<typeof linkVisible>[1]> = {}) => ({ config: null, can: () => true, ...extra });
@@ -105,7 +105,46 @@ describe('App switcher on the phone (mobile 2.1)', () => {
     expect(ids('inventory')).not.toContain('credit-notes');
     expect(ids('accounting')).toEqual(expect.arrayContaining(['invoices', 'credit-notes']));
     expect(ids('inventory')).toContain('pos');
-    expect(section('inventory', 'transactions')?.links.length).toBeGreaterThan(0);
+  });
+
+  it('has every list of documents on one tab, in the groups of the website', () => {
+    const groups = phoneApp('inventory').sections.filter(({ tab }) => tab === 'documents').map(({ title, links }) => [title, links.map(({ id }) => id)]);
+    expect(groups).toEqual([
+      ['Selling', ['sales-orders', 'quotations', 'delivery-notes', 'returns', 'eway-bills']],
+      ['Buying', ['purchase-orders', 'material-requests', 'supplier-returns']],
+      ['Stock', ['goods-receipts', 'goods-issues', 'stock-transfers', 'stock-count', 'damaged-stock']],
+    ]);
+    // Nobody else has that tab, so there they would be on none.
+    expect(PHONE_APPS.filter(({ id }) => id !== 'inventory').flatMap(({ sections }) => sections.filter(({ tab }) => tab !== undefined))).toEqual([]);
+  });
+
+  it('finds a link by its id, whatever app it is in', () => {
+    expect([linkOf('invoices')?.label, linkOf('products')?.label, linkOf('nothing')]).toEqual(['Customer bills', 'Products', undefined]);
+  });
+
+  it('shows what is low to whoever may see stock, unless reports are off for the company or not in its plan', () => {
+    const lowStock = linkOf('low-stock')!;
+    const seen = (rights: string[], reports?: { usable: boolean; blockedBy?: string | null }) => linkVisible(lowStock, ctx({ config: { modules: reports ? { reports } : {} }, can: (p) => rights.includes(p) }));
+    expect(seen(['report:view'], { usable: true })).toBe(true);
+    // The settings call reports closed for somebody without the right to see them, and the server still shows them this list.
+    expect(seen(['stock:read'], { usable: false, blockedBy: 'permission' })).toBe(true);
+    expect([seen(['stock:read'], { usable: false, blockedBy: 'config' }), seen(['report:view', 'stock:read'], { usable: false, blockedBy: 'plan' })]).toEqual([false, false]);
+    expect([seen(['stock:read']), seen(['product:read'])]).toEqual([true, false]);
+    // No other link is opened in this way.
+    expect(linkVisible(link({ module: 'reports', fallback: { module: 'reports', permission: 'stock:read' } }), ctx({ config: { modules: { reports: { usable: false, blockedBy: 'permission' } } } }))).toBe(false);
+  });
+
+  it('knows a module that is closed to everybody from one that is closed to this person', () => {
+    const closed = ['config', 'plan', 'role', 'permission', null, undefined].map((blockedBy) => isClosedToAll({ usable: false, blockedBy }));
+    expect([...closed, isClosedToAll({ usable: true, blockedBy: null })]).toEqual([true, true, false, false, true, true, false]);
+  });
+
+  it('lets somebody make what one of its rights allows, and nothing where there is nothing to make', () => {
+    const bill = link({ module: 'invoices', permission: 'shop:read', create: { label: 'New bill', route: '/invoices/new' as never, rights: ['shop:write', 'billing:write'] } });
+    const may = (...rights: string[]) => mayCreate(bill, ctx({ can: (p) => rights.includes(p) }));
+    expect([may('shop:write'), may('billing:write'), may('shop:read'), may()]).toEqual([true, true, false, false]);
+    expect(mayCreate(bill, ctx({ config: { modules: { invoices: { usable: false } } } }))).toBe(false);
+    expect(mayCreate(link({ permission: 'shop:read' }), ctx())).toBe(false);
   });
 
   it('gives every link a unique id within its app', () => {

@@ -86,6 +86,12 @@ describe('gateFor', () => {
     expect(gateFor('journal-entries', input({ config }))).toMatchObject({ kind: 'blocked' });
   });
 
+  it('opens what is low to somebody who may see stock and no reports, and the movements only with the reports', () => {
+    const config = { modules: { reports: { usable: false, blockedBy: 'permission' } } };
+    expect(gateFor('low-stock', input({ config }))).toEqual({ kind: 'open' });
+    expect(gateFor('stock-movements', input({ config }))).toMatchObject({ kind: 'blocked' });
+  });
+
   it('closes the till of a guest house', () => {
     const config = { modules: {}, businessTemplate: 'guest-house' };
     expect(gateFor('pos', input({ config }))).toEqual({ kind: 'no-till' });
