@@ -151,6 +151,11 @@ export const breadcrumbRoutes: BreadcrumbRoute[] = [
     subtitle: () => 'Track outbound dispatches and stock issues.',
   },
   {
+    path: '/stock-transfers/:id/edit',
+    buildItems: (ctx) => [homeItem(ctx), inventoryItem(), { label: 'Stock Transfers', href: '/stock-transfers' }, { label: 'Edit Transfer' }],
+    subtitle: () => 'Change a draft transfer before it is posted.',
+  },
+  {
     path: '/stock-transfers/new',
     buildItems: (ctx) => [homeItem(ctx), inventoryItem(), { label: 'Stock Transfers', href: '/stock-transfers' }, { label: 'New Transfer' }],
     subtitle: () => 'Move stock between plants and locations.',

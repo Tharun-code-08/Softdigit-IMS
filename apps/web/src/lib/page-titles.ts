@@ -247,6 +247,7 @@ function resolveSettingsPage(searchParams: URLSearchParams): RouteTitleMeta {
 
 function resolveDynamicRoute(pathname: string): RouteTitleMeta | null {
   // Document pages (apps plan S11a); /invoices/new is matched exactly before this.
+  if (/^\/stock-transfers\/[^/]+\/edit$/.test(pathname)) return { page: 'Edit stock transfer', module: 'Warehouse' };
   if (/^\/invoices\/[^/]+$/.test(pathname)) return { page: 'Invoice', module: 'Accounting' };
   if (/^\/crm\/leads\/[^/]+$/.test(pathname)) return { page: 'Lead', module: 'CRM' };
   if (/^\/credit-notes\/[^/]+$/.test(pathname)) return { page: 'Credit note', module: 'Accounting' };

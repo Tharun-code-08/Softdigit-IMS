@@ -23,6 +23,8 @@ vi.mock('@/hooks/use-stock-transfers', () => ({
   useStockTransfers: () => ({ data: transfers, refetch: vi.fn() }),
   useCreateStockTransfer: () => ({ mutateAsync: create, isPending: false }),
   usePostStockTransfer: () => ({ mutateAsync: post, isPending: false }),
+  useUpdateStockTransfer: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useDeleteStockTransfer: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock('@/api/client', () => ({ api: { get: (...args: unknown[]) => getDetail(...args) } }));
 vi.mock('@/hooks/use-shops', () => ({ useShops: () => ({ data: [] }) }));

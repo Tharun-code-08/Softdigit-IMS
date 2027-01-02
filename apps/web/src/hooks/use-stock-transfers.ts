@@ -70,6 +70,39 @@ export function useCreateStockTransfer() {
   });
 }
 
+/** Edits a draft transfer; lines sent replace the old ones whole. */
+export type UpdateStockTransferPayload = { id: string } & Partial<Omit<CreateStockTransferPayload, 'idempotencyKey' | 'fromStorageLocationId' | 'toStorageLocationId'>> & {
+  /** null clears it (the plant's default location). */
+  fromStorageLocationId?: string | null;
+  toStorageLocationId?: string | null;
+};
+
+export function useUpdateStockTransfer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, ...payload }: UpdateStockTransferPayload) => {
+      const res = await api.patch(`/stock-transfers/${id}`, payload);
+      return res.data.data as StockTransfer;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.lists() });
+    },
+  });
+}
+
+/** Deletes a draft transfer (a posted one has moved stock and stays). */
+export function useDeleteStockTransfer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      await api.delete(`/stock-transfers/${id}`);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.lists() });
+    },
+  });
+}
+
 export function usePostStockTransfer() {
   const qc = useQueryClient();
   return useMutation({

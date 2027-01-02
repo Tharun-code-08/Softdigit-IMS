@@ -716,6 +716,10 @@ export function AppRoutes() {
             path="/stock-transfers/new"
             element={<Protected><StockTransfersPage createOnly /></Protected>}
           />
+          <Route
+            path="/stock-transfers/:id/edit"
+            element={<Protected><StockTransfersPage createOnly edit /></Protected>}
+          />
           <Route path="/goods-receipts" element={<Protected><GoodsReceiptPage /></Protected>} />
           <Route path="/goods-receipts/new" element={<Protected><GoodsReceiptPage createOnly /></Protected>} />
           <Route path="/goods-issues" element={<Protected><GoodsIssuePage /></Protected>} />
