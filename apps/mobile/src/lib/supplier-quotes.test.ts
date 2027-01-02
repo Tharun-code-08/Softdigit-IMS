@@ -43,6 +43,9 @@ describe('the quotes of suppliers', () => {
     expect([...lowestQuotes(request(), [sri, half])]).toEqual(['quote-sri']);
     const free = quote('kumar', [line('r1', 'rice', 20, 'BAG', 0), line('r2', 'dal', 50, 'KG', 100)]);
     expect([...lowestQuotes(request(), [anand, free])]).toEqual(['quote-anand']);
+    // 50 grams are not 50 kilos.
+    const inGrams = quote('kumar', [line('r1', 'rice', 20, 'BAG', 200), line('r2', 'dal', 50, 'G', 1)]);
+    expect([...lowestQuotes(request(), [sri, inGrams])]).toEqual(['quote-sri']);
     // Nobody to compare with, and nobody who quoted everything.
     expect([lowestQuotes(request(), [sri]).size, lowestQuotes(request(), [kumar, half]).size]).toEqual([0, 0]);
   });
@@ -91,9 +94,22 @@ describe('an order from a quote', () => {
     expect(quotedLines(offered, request(ordered(20, 0, 1)), products)).toMatchObject({ lines: [{ orderQty: '12' }], leftOut: [] });
   });
 
+  it('has what is left without the small errors of adding decimals', () => {
+    const tenths = quote('kumar', [line('r1', 'rice', 20, 'BAG', 200)]);
+    expect(quotedLines(tenths, request(ordered(0.3 - 0.1, 0, 1)), products).lines[0]).toMatchObject({ orderQty: '0.2', most: 0.2 });
+    expect(requestStatus(request(ordered(0.3 - 0.1 - 0.2, 0, 2))).label).toBe('Ordered');
+  });
+
+  it('leaves out what was asked for in another unit, where the numbers say nothing of each other', () => {
+    const inBags = quote('sri', [line('r1', 'rice', 60, 'BAG', 210)]);
+    const items = [{ id: 'r1', productId: 'rice', description: null, quantity: '5', uom: 'BOX', product: null }];
+    expect(quotedLines(inBags, request({ items, ...ordered(5, 0, 0) }), products)).toEqual({ lines: [], leftOut: [expect.stringMatching(/quoted in BAG, and asked for in BOX/)] });
+  });
+
   it('has two lines for one product that was asked for twice', () => {
     const twice = quote('sri', [line('r1', 'rice', 20, 'BAG', 210), line('r2', 'rice', 50, 'BAG', 190)]);
-    expect(quotedLines(twice, request(), products).lines.map(({ key, productId, rate }) => [key, productId, rate])).toEqual([['quote-r1', 'rice', '210'], ['quote-r2', 'rice', '190']]);
+    const items = ['20', '50'].map((quantity, index) => ({ id: `r${index + 1}`, productId: 'rice', description: null, quantity, uom: 'BAG', product: null }));
+    expect(quotedLines(twice, request({ items }), products).lines.map(({ key, productId, rate }) => [key, productId, rate])).toEqual([['quote-r1', 'rice', '210'], ['quote-r2', 'rice', '190']]);
   });
 
   it('leaves out what it cannot order, and says why', () => {

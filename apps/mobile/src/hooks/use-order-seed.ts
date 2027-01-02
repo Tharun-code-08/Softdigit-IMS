@@ -48,12 +48,12 @@ export function useOrderSeed<L extends { productId?: string }, T extends Lines<L
   const pour = useCallback(async (seed: OrderSeed) => {
     const { form: now } = latest.current;
     if (now.save.unknown || now.locked) return showToast(finishFirst(what), 'error', 5000);
-    let isNew = now.isFresh;
-    if (!isNew) {
+    const isEmpty = now.isFresh;
+    let isNew = isEmpty;
+    if (!isEmpty) {
       const chosen = await chooseAction(halfTypedQuestion(what, { lines: now.values.lines.length, isSameShop: now.values.shopId === seed.shopId, many: seed.lines.length }));
       if (chosen !== 'add' && chosen !== 'new') return;
       isNew = chosen === 'new';
-      if (isNew) await latest.current.form.startOver();
     }
     setAdding(seed.lines.length);
     const products = await fetchProductFacts(seed.lines.map(({ productId }) => productId));
@@ -63,6 +63,8 @@ export function useOrderSeed<L extends { productId?: string }, T extends Lines<L
       return product && product.isActive && !product.isTemplate ? [{ one, product }] : [];
     });
     const lines = found.map(({ one, product }) => latest.current.line(product, one, seed.shopId));
+    // Not before there is something to put in its place: what is half typed stays when nothing could be read.
+    if (lines.length > 0 && isNew && !isEmpty) await latest.current.form.startOver();
     // At once: with its lines the form is no longer empty, and so it keeps this shop.
     if (lines.length > 0) latest.current.form.set((values) => ({ ...(isNew ? { ...latest.current.begin(seed), shopId: seed.shopId } : {}), lines: withSeeded(values.lines, lines) }) as unknown as Partial<T>);
     seed.isTaken = lines.length > 0;

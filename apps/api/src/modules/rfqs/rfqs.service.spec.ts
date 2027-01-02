@@ -43,6 +43,24 @@ describe('RfqsService.assertCanCreatePoFromRfq', () => {
     ).rejects.toThrow('Requested quantity exceeds remaining RFQ quantity');
   });
 
+  it('takes the rest of a quantity with decimals, and nothing above it', async () => {
+    const { service, prisma } = setup();
+    prisma.rfqHeader.findFirst.mockResolvedValue({ id: 'rfq-1', shopId: 'shop-1', status: DocumentStatus.POSTED });
+    prisma.rfqSupplier.findMany.mockResolvedValue([]);
+    prisma.rfqItem.findMany.mockResolvedValue([
+      { id: 'item-1', productId: 'prod-1', quantity: new Prisma.Decimal('0.3') },
+      { id: 'item-2', productId: 'prod-2', quantity: new Prisma.Decimal(5) },
+    ]);
+    prisma.purchaseOrderItem.findMany.mockResolvedValue([{ rfqItemId: 'item-1', orderQty: new Prisma.Decimal('0.1') }]);
+    prisma.purchaseOrderHeader.count.mockResolvedValue(1);
+    const order = (...quantities: number[]) => service.assertCanCreatePoFromRfq({ rfqId: 'rfq-1', shopId: 'shop-1', items: quantities.map((orderQty) => ({ rfqItemId: 'item-1', orderQty })) });
+
+    // In plain numbers 0.3 - 0.1 is a little less than 0.2.
+    await expect(order(0.2)).resolves.toBeUndefined();
+    await expect(order(0.15, 0.05)).resolves.toBeUndefined();
+    await expect(order(0.2001)).rejects.toThrow('0.2 of 0.3 are left');
+  });
+
   it('excludes current PO lines while validating draft updates', async () => {
     const { service, prisma } = setup();
     prisma.rfqHeader.findFirst.mockResolvedValue({

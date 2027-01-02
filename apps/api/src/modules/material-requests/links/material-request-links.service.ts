@@ -21,7 +21,7 @@ export class MaterialRequestLinksService {
   ): Promise<string | null> {
     if (args.materialRequestId) {
       // Two people who order it at once come one after the other, and the second finds it ordered.
-      await tx.$executeRaw`SELECT id FROM material_requests WHERE id = ${args.materialRequestId}::uuid FOR UPDATE`;
+      await this.hold(tx, args.materialRequestId);
       const request = await tx.materialRequest.findFirst({ where: { id: args.materialRequestId, companyId: args.companyId }, select: { id: true, status: true, purpose: true, shopId: true, requestNumber: true } });
       if (!request) throw new BadRequestException('Material request not found');
       if (request.status !== MaterialRequestStatus.APPROVED) throw new BadRequestException(`${request.requestNumber} is not an approved request with goods still to order`);
@@ -31,9 +31,16 @@ export class MaterialRequestLinksService {
     }
     if (args.rfqId) {
       const rfq = await tx.rfqHeader.findUnique({ where: { id: args.rfqId }, select: { materialRequestId: true } });
-      return rfq?.materialRequestId ?? null;
+      if (!rfq?.materialRequestId) return null;
+      await this.hold(tx, rfq.materialRequestId);
+      return rfq.materialRequestId;
     }
     return null;
+  }
+
+  /** Until the transaction ends. Before its lines and before the number of a new document, everywhere: whoever takes them the other way round would wait for each other for ever. */
+  private async hold(tx: Tx, requestId: string): Promise<void> {
+    await tx.$executeRaw`SELECT id FROM material_requests WHERE id = ${requestId}::uuid FOR UPDATE`;
   }
 
   /**
@@ -41,6 +48,7 @@ export class MaterialRequestLinksService {
    * moves an approved request to Ordered once every line is covered, or back when a cancellation uncovers one.
    */
   async refresh(tx: Tx, requestId: string): Promise<void> {
+    await this.hold(tx, requestId);
     const request = await tx.materialRequest.findUnique({ where: { id: requestId }, select: { id: true, status: true, items: { select: { id: true, productId: true, quantity: true } } } });
     if (!request) return;
     const [poLines, transferLines] = await Promise.all([

@@ -91,7 +91,7 @@ function Quote({ quote, request, isLowest, lowestIn, canOrder }: { quote: Suppli
   const summary = [
     formatCurrency(totalOf(quote)),
     days === null ? null : `in ${days} day${days === 1 ? '' : 's'}`,
-    isWhole(quote, request) ? (many === 1 ? 'the product' : `all ${many} products`) : quoted < many ? `${quoted} of ${many} products` : 'other quantities',
+    isWhole(quote, request) ? (many === 1 ? 'the product' : `all ${many} products`) : quoted < many ? `${quoted} of ${many} products` : 'other quantities or units',
   ].filter(Boolean).join(' · ');
   return (
     <>

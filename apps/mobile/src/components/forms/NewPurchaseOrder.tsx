@@ -45,6 +45,8 @@ export type QuotedOrder = {
   notes: readonly string[];
   /** Why nothing can be ordered from it any more, or null. */
   over: string | null;
+  /** Why nothing of it can be ordered on the phone just now. What is half typed stays. */
+  notHere: string | null;
   /** Reads anew what is left, after a refusal. */
   reread: () => Promise<Left>;
 };
@@ -132,7 +134,7 @@ export function NewPurchaseOrder({ supplierId = '', quote }: {
     line: (product, { quantity, onTheWay, seen }, forShop) => ({ ...lineFromProduct(product, forShop, `low-${product.id}`), orderQty: String(quantity), onTheWay, seen }),
     begin: (seed) => ({ supplier: seed.supplier, deliveryAddress: addressOf(seed.shopId) }),
   });
-  const instead = useInsteadOfForm(form, quote ? { ...GOES_ON, over: quote.over } : GOES_ON);
+  const instead = useInsteadOfForm(form, quote ? { over: quote.over, isOffered: quote.notHere === null, notHere: quote.notHere ?? '' } : GOES_ON);
 
   if (!hasPermission(user, 'purchase_order:create')) return <Screen><EmptyState icon="lock-closed-outline" message="Your role can’t make purchase orders." /></Screen>;
   const elsewhere = websiteOnly(company, 'purchase-orders', { hasQuote: quote !== undefined });

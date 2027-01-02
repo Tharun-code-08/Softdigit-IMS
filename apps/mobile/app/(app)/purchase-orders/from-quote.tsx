@@ -11,7 +11,7 @@ import type { Product } from '@/hooks/use-products';
 import { readQuoteRequest, useQuotedProducts, useQuoteRequest, useSupplierQuotes } from '@/hooks/use-supplier-quotes';
 import { rereadRecord } from '@/lib/kit/reread';
 import { quoteRequestKeys } from '@/lib/query-keys';
-import { leftFrom, quotedLines, whyNotOrdered, type QuoteRequest, type SupplierQuote } from '@/lib/supplier-quotes';
+import { leftFrom, quotedLines, sentQuotes, whyNotOrdered, type QuoteRequest, type SupplierQuote } from '@/lib/supplier-quotes';
 
 /** A new purchase order, filled in from the quote of a supplier: at their prices, and for what is still to order of the request. */
 export default function OrderFromQuoteScreen() {
@@ -23,7 +23,7 @@ export default function OrderFromQuoteScreen() {
       <ReadGate query={request} about="this quote request">
         {(now) => (
           <ReadGate query={quotes} about="the quotes">
-            {(all) => <WithProducts request={now} quote={all.find(({ id }) => id === quoteId)} />}
+            {(all) => <WithProducts request={now} quote={sentQuotes(all).find(({ id }) => id === quoteId)} />}
           </ReadGate>
         )}
       </ReadGate>
@@ -45,14 +45,14 @@ function FromQuote({ request, quote, products }: { request: QuoteRequest; quote:
   const queryClient = useQueryClient();
   const order = useMemo((): QuotedOrder => {
     const { lines, leftOut } = quotedLines(quote, request, products);
-    const over = whyNotOrdered(request);
     return {
       quoteId: quote.id,
       starts: { shopId: request.shopId, supplier: { id: quote.supplierId, supplierName: quote.supplierName }, rfqId: request.id, lines },
       left: leftFrom(quote, request),
       title: `From ${request.number}, quote of ${quote.supplierName}`,
       notes: ['The prices are those of the quote, and GST is added. Lines can be taken out, and quantities lowered.', ...leftOut],
-      over: over ?? (lines.length === 0 ? ['Nothing of this quote can be ordered here.', ...leftOut].join(' ') : null),
+      over: whyNotOrdered(request),
+      notHere: lines.length === 0 ? ['Nothing of this quote can be ordered here.', ...leftOut].join(' ') : null,
       reread: async () => {
         const now = await rereadRecord(queryClient, quoteRequestKeys.detail(request.id), () => readQuoteRequest(request.id));
         return now ? leftFrom(quote, now) : new Map<string, number>();

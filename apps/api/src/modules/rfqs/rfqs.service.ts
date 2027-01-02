@@ -35,6 +35,9 @@ function isUniqueViolationForFields(error: unknown, fields: string[]): boolean {
   return fields.some((field) => target.includes(field));
 }
 
+/** In decimals: 0.3 less 0.1 are 0.2, and not a little less, or the rest could never be ordered. */
+const plus = (one: Prisma.Decimal | number, other: Prisma.Decimal | number): number => new Prisma.Decimal(one).add(other).toNumber();
+
 @Injectable()
 export class RfqsService {
   constructor(
@@ -652,7 +655,7 @@ export class RfqsService {
       if (line.orderQty <= 0) {
         throw new BadRequestException('Order quantity must be greater than zero');
       }
-      requestedByItem.set(key, (requestedByItem.get(key) ?? 0) + line.orderQty);
+      requestedByItem.set(key, plus(requestedByItem.get(key) ?? 0, line.orderQty));
     }
 
     for (const [rfqItemId, orderQty] of requestedByItem.entries()) {
@@ -721,13 +724,13 @@ export class RfqsService {
       const key = line.rfqItemId;
       if (!key) continue;
       const current = orderedByItem.get(key) ?? 0;
-      orderedByItem.set(key, current + Number(line.orderQty));
+      orderedByItem.set(key, plus(current, line.orderQty));
     }
 
     const lines = rfqItems.map((item) => {
       const orderedQty = orderedByItem.get(item.id) ?? 0;
       const rfqQty = Number(item.quantity);
-      const remainingQty = Math.max(0, rfqQty - orderedQty);
+      const remainingQty = Math.max(0, plus(rfqQty, -orderedQty));
       return {
         rfqItemId: item.id,
         productId: item.productId,

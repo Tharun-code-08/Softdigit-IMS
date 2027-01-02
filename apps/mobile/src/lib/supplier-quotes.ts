@@ -47,7 +47,8 @@ export function toQuoteRequest(raw: unknown): QuoteRequest {
     id: text(id), number: text(rfqNumber), title: text(title), shopId: text(shopId), shopName: text(shop?.shopName), deadline: deadline ?? null, status: text(status), isClosed: Boolean(closedAt),
     suppliers: suppliers.map(({ supplierId, supplier }) => ({ id: text(supplierId), name: text(supplier?.supplierName) })),
     items: items.map((item) => ({ id: item.id, name: item.description || item.product?.description || 'Item', quantity: number(item.quantity), uom: text(item.uom) })),
-    left: new Map(counted.map(({ rfqItemId, remainingQty }) => [rfqItemId, number(remainingQty)])),
+    // An older server leaves the small errors of adding decimals in it.
+    left: new Map(counted.map(({ rfqItemId, remainingQty }) => [rfqItemId, addQuantity(0, number(remainingQty))])),
     ordersMade: fulfillment?.posCreated ?? 0,
     mostOrders: fulfillment?.maxPos ?? items.length,
   };
@@ -74,10 +75,11 @@ export const sentQuotes = (quotes: readonly SupplierQuote[]): SupplierQuote[] =>
 /** Who was asked and has not answered. */
 export const notAnswered = ({ suppliers }: QuoteRequest, quotes: readonly SupplierQuote[]): string[] => suppliers.filter(({ id }) => !quotes.some(({ supplierId }) => supplierId === id)).map(({ name }) => name);
 
+const isSameUnit = (one: string, other: string): boolean => one.trim().toUpperCase() === other.trim().toUpperCase();
 export const totalOf = ({ lines }: SupplierQuote): number => Math.round(lines.reduce((sum, { value }) => sum + value, 0) * 100) / 100;
-/** They have a price for everything that was asked for, and for as much of it. */
+/** They have a price for everything that was asked for, and for as much of it in the same unit. */
 export const isWhole = (quote: SupplierQuote, { items }: QuoteRequest): boolean =>
-  items.length > 0 && items.every((item) => quote.lines.some(({ rfqItemId, quantity, price }) => rfqItemId === item.id && price > 0 && addQuantity(quantity, -item.quantity) === 0));
+  items.length > 0 && items.every((item) => quote.lines.some(({ rfqItemId, quantity, uom, price }) => rfqItemId === item.id && price > 0 && isSameUnit(uom, item.uom) && addQuantity(quantity, -item.quantity) === 0));
 
 const lowest = (amounts: readonly number[]): number => Math.min(...amounts);
 /** The cheapest of those who quoted everything: one with a product missing is cheaper for that alone. Nobody is marked where there is nobody to compare with. */
@@ -95,8 +97,6 @@ export function lowestLines({ items }: QuoteRequest, quotes: readonly SupplierQu
     return prices.length < 2 ? [] : prices.filter(({ price }) => price === least).map(({ id }) => id);
   }));
 }
-
-const isSameUnit = (one: string, other: string): boolean => one.trim().toUpperCase() === other.trim().toUpperCase();
 
 /** How a request stands, in one word. */
 export function requestStatus({ status, isClosed, left, ordersMade }: QuoteRequest): Status {
@@ -123,28 +123,30 @@ export function whyNotOrdered({ number: name, status, isClosed, left, ordersMade
   return ordersMade >= mostOrders ? `${name} has as many orders as it has products, so no more can be made from it. Order the rest without it.` : null;
 }
 
-/**
- * How much of each line can be ordered from this quote: what they have offered, and no more than what is left. Not what was quoted in another unit than that of the
- * stock, as the server then counts two units as one.
- */
+/** How much of each line can be ordered from this quote: what they have offered, and no more than what is left. */
 export const leftFrom = (quote: SupplierQuote, { left }: QuoteRequest): ReadonlyMap<string, number> =>
   new Map(quote.lines.flatMap(({ rfqItemId, quantity }): [string, number][] => {
     const most = rfqItemId ? Math.min(quantity, left.get(rfqItemId) ?? 0) : 0;
     return rfqItemId && most > 0 ? [[rfqItemId, most]] : [];
   }));
 
-/** The lines of the order, and in a sentence each what had to be left out. The price is that of the supplier; the GST is that of the product. */
+/**
+ * The lines of the order, and in a sentence each what had to be left out. The price is that of the supplier; the GST is that of the product. Where the request, the
+ * quote and the stock are not all in one unit the line is left out: the server compares the bare numbers, and 5 boxes would pass for 5 pieces.
+ */
 export function quotedLines(quote: SupplierQuote, request: QuoteRequest, products: ReadonlyMap<string, PoProduct & { isActive: boolean }>): { lines: PoLineDraft[]; leftOut: string[] } {
   const left = leftFrom(quote, request);
   const lines: PoLineDraft[] = [];
   const leftOut: string[] = [];
   for (const { rfqItemId, productId, name, uom, price } of quote.lines) {
     const most = left.get(rfqItemId ?? '') ?? 0;
+    const asked = request.items.find(({ id }) => id === rfqItemId);
     const product = products.get(productId ?? '');
     if (rfqItemId && most === 0) continue;
     if (!rfqItemId || !productId) leftOut.push(`${name}: it is no product of yours, so order it on the website.`);
     else if (!product?.isActive) leftOut.push(`${name}: it is switched off, or could not be read.`);
     else if (!isSameUnit(uom, product.uom)) leftOut.push(`${name}: quoted in ${uom}, and kept in ${product.uom}. Order it on the website.`);
+    else if (asked && !isSameUnit(uom, asked.uom)) leftOut.push(`${name}: quoted in ${uom}, and asked for in ${asked.uom}. Order it on the website.`);
     else if (price > 0) lines.push({ ...lineFromProduct(product, request.shopId, `quote-${rfqItemId}`), orderQty: String(most), rate: String(price), rfqItemId, most, lineDescription: name });
     else leftOut.push(`${name}: they gave no price.`);
   }

@@ -455,6 +455,27 @@ describe('Orders and goods on the way (e2e)', () => {
     expect(await asSystem(() => prisma.purchaseOrderHeader.count({ where: { materialRequestId: id } }))).toBe(1);
   });
 
+  it('answers both when one person orders an approved request from a quote while another orders it straight away', async () => {
+    if (!E2E_DB_ENABLED) return;
+    const { ctx, api, supplierName } = await company();
+    for (let round = 0; round < 4; round += 1) {
+      const { id } = ok<{ id: string }>(await api.post('/api/v1/material-requests').send({ shopId: ctx.shopId, items: [{ productId: ctx.productId, quantity: 8 }] }));
+      await asSystem(() => prisma.materialRequest.update({ where: { id }, data: { status: 'APPROVED' } }));
+      const rfq = ok<{ id: string; items: { id: string }[] }>(
+        await api.post('/api/v1/rfqs').send({ shopId: ctx.shopId, rfqDate: todayDateString(), title: 'Prices for rice', materialRequestId: id, suppliers: [ctx.supplierId], items: [{ productId: ctx.productId, quantity: 8, uom: 'PCS' }] }),
+      );
+      ok(await api.post(`/api/v1/rfqs/${rfq.id}/send`));
+      const ended = await Promise.all([
+        api.post('/api/v1/purchase-orders').send({ poDate: todayDateString(), shopId: ctx.shopId, supplier: supplierName, supplierId: ctx.supplierId, rfqId: rfq.id, items: [{ productId: ctx.productId, rfqItemId: rfq.items[0].id, orderQty: 8, rate: 10 }] }),
+        api.post(`/api/v1/material-requests/${id}/purchase-order`).send({ supplier: supplierName }),
+      ]);
+      // The second may be too late, and neither ends because both waited for what the other held.
+      const statuses = ended.map(({ status }) => status);
+      expect(statuses.filter((status) => status !== 201 && status !== 400)).toEqual([]);
+      expect(statuses).toContain(201);
+    }
+  });
+
   it('shows the quotes of suppliers to whoever may see the requests for prices, and changes nothing else', async () => {
     if (!E2E_DB_ENABLED) return;
     const { ctx, api } = await company();
