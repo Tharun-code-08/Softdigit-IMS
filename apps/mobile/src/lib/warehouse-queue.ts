@@ -1,9 +1,8 @@
 /**
  * The phone's queue of receipts and issues, joined to the server (rules in lib/offline-queue). A
  * document is sent only while its own company is open, is saved once, and is posted once when
- * "Save & Post" asked for that. A refused one waits in Sync status to be corrected or deleted.
+ * "Save & Post" asked for that. A refused one waits on the page "Not sent yet" to be corrected or deleted.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { whenConfirmed } from '@/lib/auth/confirmed';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
@@ -13,17 +12,20 @@ import { describeError, NotSentError } from '@/lib/errors';
 import { unwrapData } from '@/lib/envelope';
 import { worksOnlyForHr } from '@/lib/hr/who';
 import { inShop } from '@/lib/in-shop';
+import { workStorage } from '@/lib/room';
 import { newSaveKey } from '@/lib/save-key';
 import { idempotencyHeaders, readCheck } from '@/lib/save-once';
-import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys, reportKeys } from '@/lib/query-keys';
+import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys, reportKeys, waitingKeys } from '@/lib/query-keys';
+import { refusedWords } from '@/lib/queue-words';
+import { tellRefusal } from '@/lib/waiting-news';
 import {
   isUnsent,
   moduleStamp,
+  numberOf,
   OfflineQueue,
   rowsOf,
   rulesShop,
   rulesToSaveUnder,
-  unsentElsewhere,
   visibleRows,
   type OfflineOperation,
   type QueuePath,
@@ -33,7 +35,7 @@ import { queryClient } from './query-client';
 
 /**
  * The document was written to the device queue but has not reached the server
- * yet. Not a failure: it is sent on the next sync and can be followed in Sync status.
+ * yet. Not a failure: it is sent on the next sync and can be followed on the page "Not sent yet".
  */
 export class QueuedOfflineError extends Error {
   constructor(message: string) {
@@ -48,14 +50,14 @@ export class QueuedOfflineError extends Error {
  */
 export class AlreadyQueuedError extends Error {
   constructor() {
-    super('An earlier version of this is already on this phone and is still sent as it was. Saving this one too records both: look in Sync status first.');
+    super('An earlier version of this is already on this phone and is still sent as it was. Saving this one too records both: look in “Not sent yet” first.');
     this.name = 'AlreadyQueuedError';
   }
 }
 
 /**
  * The server refused the document. Shaped like a refused request, so a form can mark its fields.
- * `keptRowId` is set when the document stays in Sync status (a correction of a stuck one).
+ * `keptRowId` is set when the document stays on the phone (a correction of a stuck one).
  */
 export class DocumentRefusedError extends Error {
   readonly response: { status: number; data: { error: { code?: string; message: string; details: Array<{ path: string; message: string }> } } };
@@ -69,15 +71,10 @@ export class DocumentRefusedError extends Error {
   }
 }
 
-export const warehouseQueue = new OfflineQueue(AsyncStorage, 'warehouse-intents-v1');
+export const warehouseQueue = new OfflineQueue(workStorage, 'warehouse-intents-v1');
 
-/** What is shown of the queue (hooks/use-queued-documents), by whose it is. */
-export const queuedKeys = {
-  all: ['warehouse-sync'] as const,
-  of: (userId: string | undefined, companyId: string | null | undefined) => [...queuedKeys.all, userId, companyId] as const,
-};
-// It is read from the phone again when something in it has changed, and never by the clock.
-warehouseQueue.onChange(() => void queryClient.invalidateQueries({ queryKey: queuedKeys.all }));
+// What is shown of it is read from the phone again when something in it has changed, and never by the clock.
+warehouseQueue.onChange(() => void queryClient.invalidateQueries({ queryKey: waitingKeys.all }));
 
 function signedIn() {
   const user = useAuthStore.getState().user;
@@ -97,15 +94,14 @@ function actionable(): (row: OfflineOperation) => boolean {
   return (row) => row.owner.startsWith(`${userId}:`) && (!row.companyId || row.companyId === companyId);
 }
 
-/** What Sync status shows, and how many documents wait in the person's other companies. */
-export async function queuedDocuments(): Promise<{ rows: OfflineOperation[]; elsewhere: number }> {
+/** The documents that were made on this phone in the company that is open, what is finished among them. */
+export async function queuedDocuments(): Promise<OfflineOperation[]> {
   const { userId, companyId } = signedIn();
-  const all = await warehouseQueue.list();
-  return { rows: visibleRows(all, userId, companyId), elsewhere: unsentElsewhere(all, userId, companyId) };
+  return visibleRows(await warehouseQueue.list(), userId, companyId);
 }
 
 export async function queuedDocument(id: string): Promise<OfflineOperation | null> {
-  return (await queuedDocuments()).rows.find((row) => row.id === id) ?? null;
+  return (await queuedDocuments()).find((row) => row.id === id) ?? null;
 }
 
 const ownShop = ({ homeShopId, shopId }: AuthUser): string | null => homeShopId ?? shopId ?? null;
@@ -206,6 +202,8 @@ export async function syncWarehouseQueue(): Promise<OfflineOperation[]> {
       sameSession();
       return unwrapData<{ status?: string }>((await api.get(`${row.path}/${row.documentId}`, { headers: inShop(row.shopId) })).data).status === 'POSTED';
     },
+    // Whoever still waits at its form hears it there.
+    onRefused: (row) => (saving.has(row.id) ? undefined : tellRefusal(refusedWords(row))),
   });
   if (progress(rows) !== progress(before)) refreshAfterSave();
   return rows;
@@ -244,9 +242,9 @@ export async function discardQueued(id: string): Promise<void> {
 }
 
 export type SavedIntent = {
-  /** The server's answer to the save. */
-  answer: unknown;
   documentId: string;
+  /** "GR-7" */
+  documentNumber?: string;
   posted: boolean;
   /** Saved as a draft although posting was asked: why. */
   postError: string | null;
@@ -311,13 +309,13 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
   try {
     rows = await syncWarehouseQueue();
   } catch {
-    throw new QueuedOfflineError('Saved on this device. It will be sent when you are back online; track it in Sync status.');
+    throw new QueuedOfflineError('Saved on this phone. It is sent when you are back online: see “Not sent yet”.');
   }
   const row = rows.find((item) => item.id === operationId && mine(item));
   if (row?.documentId) {
     return {
-      answer: row.result,
       documentId: row.documentId,
+      documentNumber: numberOf(row),
       posted: row.posted === true,
       postError: row.postError ?? (row.post && !row.posted ? 'It will be posted when the connection is back.' : null),
     };
@@ -325,13 +323,13 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
   // Gone, where a saved row stays: refused to the other button's save, which took it off again. The form keeps it.
   if (!row) throw new Error('This was not saved. Try again.');
   // Still pending means the outcome is unknown (timeout, dropped connection): queued, not failed.
-  // Done without a document id would be an answer the phone could not read: it is left to Sync status too.
+  // Done without a document id would be an answer the phone could not read: it is left to that page too.
   if (row.state !== 'conflict') {
-    throw new QueuedOfflineError('Saved on this device. It will be sent when the connection is stable; track it in Sync status.');
+    throw new QueuedOfflineError('Saved on this phone. It is sent when the connection is stable: see “Not sent yet”.');
   }
-  if (row.unanswered) throw new QueuedOfflineError(row.error ?? 'Could not save. Check it in Sync status.');
+  if (row.unanswered) throw new QueuedOfflineError(row.error ?? 'Could not save. Look in “Not sent yet”.');
   const refusal = row.refusal ?? { message: row.error ?? 'Could not save.', fields: {} };
-  // A correction stays in Sync status until it is saved; a new form still holds what was typed.
+  // A correction stays on the phone until it is saved; a new form still holds what was typed.
   if (options.replaces) throw new DocumentRefusedError(refusal, operationId);
   await warehouseQueue.remove(operationId);
   throw new DocumentRefusedError(refusal);

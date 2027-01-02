@@ -24,7 +24,7 @@ import { forgetTaggedSettings } from '@/lib/settings-tag';
 import type { ShopChoice } from '@/lib/working-shop';
 import { useAuthStore, type AuthUser } from '@/store/authStore';
 import { choiceOwner, useWorkingShopStore } from '@/store/workingShopStore';
-import { crmSteps, stepsElsewhere, syncCrmSteps, takeStep } from './send-steps';
+import { crmSteps, syncCrmSteps, takeStep } from './send-steps';
 import { ownerOf, type Step } from './steps';
 
 const shop = (id: string) => ({ id, shopNumber: id, shopName: id });
@@ -90,13 +90,6 @@ describe('what was done in the CRM without a signal', () => {
     await crmSteps.add({ ...waiting, state: 'conflict' });
     await syncCrmSteps();
     expect([mocks.get.mock.calls.length, mocks.request.mock.calls.length]).toEqual([0, 0]);
-  });
-
-  it('is counted for the other companies too', async () => {
-    await crmSteps.add(waiting);
-    await crmSteps.add({ ...waiting, id: 'k2', owner: ownerOf('u1', 'B'), companyId: 'B' });
-    await crmSteps.add({ ...waiting, id: 'k3', owner: ownerOf('u2', 'B'), companyId: 'B' });
-    expect(await stepsElsewhere()).toBe(1);
   });
 });
 

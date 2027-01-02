@@ -2,46 +2,68 @@ import { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { confirmAction } from '@/components/ConfirmSheet';
+import { UnsentStep } from '@/components/crm/UnsentStep';
 import { HeadedList } from '@/components/kit/HeadedList';
 import { Buttons, Section, Statuses, Words } from '@/components/kit/Parts';
 import { SheetText } from '@/components/kit/Sheet';
+import { SectionHeader } from '@/components/SectionHeader';
 import { showToast } from '@/components/Toast';
 import { Button, Muted, Screen } from '@/components/ui';
-import { useStepsElsewhere, useUnsentSteps } from '@/hooks/use-crm-steps';
+import { useUnsentSteps } from '@/hooks/use-crm-steps';
 import { useMobileConfig } from '@/hooks/use-mobile-config';
 import { useQueuedDocuments } from '@/hooks/use-queued-documents';
 import { useShopScope } from '@/hooks/use-shop-scope';
 import { useShops } from '@/hooks/use-shops';
+import { useWaitingWork } from '@/hooks/use-waiting-work';
 import { useWholeList } from '@/hooks/use-whole-list';
 import { getApiErrorMessage } from '@/lib/api-error';
+import { crmSteps, sendStepAgain } from '@/lib/crm/send-steps';
+import { stepTitle, type Step } from '@/lib/crm/steps';
 import { useIsOnline } from '@/lib/network';
 import { isUnsent, type OfflineOperation } from '@/lib/offline-queue';
-import { correctionRoute, elsewhereText, inOrder, isReceipt, queuedAbout, queuedAs, queuedProblems, QUEUED_STATUS, queuedTitle, waitingText } from '@/lib/queue-words';
-import { sendAllThatWaits } from '@/lib/send-waiting';
+import { waitingKeys } from '@/lib/query-keys';
+import { correctionRoute, isReceipt, notSentLines, queuedAbout, queuedAs, queuedProblems, QUEUED_STATUS, queuedTitle, type NotSentLine } from '@/lib/queue-words';
+import { elsewhereText, waitingText } from '@/lib/waiting-rules';
+import { sendAllThatWaits } from '@/lib/waiting-work';
 import { discardQueued, sendQueuedAgain, settleStuck } from '@/lib/warehouse-queue';
 
 const OFFLINE = 'You are offline. What waits here is sent when the connection is back.';
+const NOT_NOW = 'Could not send it now. It is still kept on this phone.';
 const CONNECT_FIRST = 'An earlier send got no answer, so this may already be on the server. Connect, then try again.';
 const NO_COMPANY = 'Saved by an earlier version for a shop that is not in this company. Open the company it was made in.';
 
 const documentPage = (row: OfflineOperation, id: string) => `${row.path}/${id}` as Href;
 
-/** The receipts and issues that were entered on this phone: what waits, what was refused, and what has been sent. What was done in the CRM has a page of its own. */
-export default function SyncStatusScreen() {
+/**
+ * "Not sent yet": the receipts and issues that were entered on this phone, and what was done in the CRM. What waits, what was refused, and the
+ * documents that have been sent lately. Work of another kind (lib/waiting-work) is counted on top, with the way to its own page.
+ */
+export default function NotSentYetScreen() {
   const online = useIsOnline();
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const query = useQueuedDocuments();
-  const rows = inOrder(query.data?.rows ?? []);
+  const documents = useQueuedDocuments();
+  const steps = useUnsentSteps();
+  const waiting = useWaitingWork();
+  const rows = documents.data ?? [];
   const { shops } = useShopScope();
   // A shop that the person may not act in any more is named too. The server is asked only for that.
   const { data: listed } = useShops({ enabled: online && rows.some(({ shopId }) => !shops.some(({ id }) => id === shopId)) });
-  const list = useWholeList(query, rows, ({ id }) => id);
-  const inCrm = useUnsentSteps().data;
-  const steps = inCrm?.length ?? 0;
-  const stepsInOthers = useStepsElsewhere();
-  // Its pages are closed then, also the one with the list.
+  const lines = notSentLines(rows, steps.data ?? []);
+  // With only one of the two known, a list that is empty would say too much.
+  const isKnown = lines.length > 0 || (documents.data !== undefined && steps.data !== undefined);
+  const hasFailed = documents.isError || steps.isError;
+  const reading = {
+    data: isKnown ? lines : undefined,
+    isError: hasFailed,
+    isRefetchError: hasFailed && isKnown,
+    error: documents.error ?? steps.error,
+    refetch: () => Promise.all([documents.refetch(), steps.refetch()]),
+  };
+  const list = useWholeList(reading, lines, ({ id }) => id);
+  // Its pages are closed then, and nothing of it is sent.
   const isCrmClosed = useMobileConfig({ passive: true }).data?.modules?.crm?.usable === false;
+  const isBusy = busy !== null;
 
   /** The words for a failure stand on top, and the row that was tapped can be far below them. */
   function fail(text: string) {
@@ -49,20 +71,20 @@ export default function SyncStatusScreen() {
     showToast(text, 'error', 4000);
   }
 
-  /** Runs one action on the queue, with its words for a failure. */
+  /** Does one thing with what waits, with its words for a failure. */
   async function run(what: string, action: () => Promise<unknown>) {
     setBusy(what);
     setProblem('');
     try {
       await action();
     } catch (error) {
-      fail(online ? getApiErrorMessage(error, 'Sync failed.') : OFFLINE);
+      fail(online ? getApiErrorMessage(error, NOT_NOW) : OFFLINE);
     } finally {
-      await query.refetch();
+      await reading.refetch();
       setBusy(null);
     }
   }
-  const sync = () => run('sync', sendAllThatWaits);
+  const sendAll = () => run('all', sendAllThatWaits);
 
   /**
    * Before a refused document is changed or deleted: whether the server holds it after all. True when
@@ -85,7 +107,7 @@ export default function SyncStatusScreen() {
       if (await isFree(row)) router.push(correctionRoute(row) as Href);
     });
 
-  async function remove(row: OfflineOperation) {
+  async function removeDocument(row: OfflineOperation) {
     const isSure = await confirmAction({ title: `Delete this ${isReceipt(row) ? 'goods receipt' : 'goods issue'}?`, message: 'It was not accepted, so nothing was saved. It will not be sent.', confirmLabel: 'Delete', tone: 'danger', icon: 'trash-outline' });
     if (!isSure) return;
     await run(row.id, async () => {
@@ -93,12 +115,16 @@ export default function SyncStatusScreen() {
     });
   }
 
-  function renderRow(row: OfflineOperation) {
+  async function removeStep(step: Step) {
+    const isSure = await confirmAction({ title: 'Delete this?', message: `${stepTitle(step)}. ${step.unanswered ? 'The server may have it already: look there first.' : 'It is not saved anywhere else.'}`, confirmLabel: 'Delete', tone: 'danger', icon: 'trash-outline' });
+    if (isSure) await run(step.id, () => crmSteps.removeWhere(({ id }) => id === step.id));
+  }
+
+  function renderDocument(row: OfflineOperation) {
     const as = queuedAs(row);
     const { id, documentId, refusal } = row;
-    const isBusy = busy !== null;
     // An earlier version did not note the company: until the shop is found here, it is left alone.
-    const isKnown = Boolean(row.companyId);
+    const isOfThisCompany = Boolean(row.companyId);
     return (
       <Section>
         <Words tone="strong">{queuedTitle(row)}</Words>
@@ -106,12 +132,12 @@ export default function SyncStatusScreen() {
         <Statuses statuses={[QUEUED_STATUS[as]]} />
         {queuedProblems(row).map((text) => <SheetText key={text} tone="problem">{text}</SheetText>)}
         {refusal?.reference ? <Muted>{`Reference: ${refusal.reference}`}</Muted> : null}
-        {!isKnown && isUnsent(row) ? <Muted>{NO_COMPANY}</Muted> : null}
-        {as === 'fix' && isKnown ? (
+        {!isOfThisCompany && isUnsent(row) ? <Muted>{NO_COMPANY}</Muted> : null}
+        {as === 'fix' && isOfThisCompany ? (
           <Buttons>
             <Button label="Open and correct" size="sm" fullWidth={false} onPress={() => void correct(row)} disabled={isBusy} />
             <Button label="Send again" variant="secondary" size="sm" fullWidth={false} onPress={() => void run(id, () => sendQueuedAgain(row))} loading={busy === id} disabled={isBusy} />
-            <Button label="Delete" variant="ghost" size="sm" fullWidth={false} onPress={() => void remove(row)} disabled={isBusy} />
+            <Button label="Delete" variant="ghost" size="sm" fullWidth={false} onPress={() => void removeDocument(row)} disabled={isBusy} />
           </Buttons>
         ) : null}
         {documentId && as !== 'deleted' ? (
@@ -123,26 +149,33 @@ export default function SyncStatusScreen() {
     );
   }
 
-  const elsewhere = elsewhereText((query.data?.elsewhere ?? 0) + stepsInOthers);
+  function renderLine(line: NotSentLine) {
+    if (line.kind === 'title') return <SectionHeader title={line.id} />;
+    if (line.kind === 'document') return renderDocument(line.row);
+    const { step } = line;
+    return <UnsentStep step={step} isClosed={isCrmClosed} canSend={online} isBusy={isBusy} isSending={busy === step.id} onSendAgain={() => void run(step.id, () => sendStepAgain(step.id))} onDelete={() => void removeStep(step)} />;
+  }
+
+  const here = waiting?.here ?? [];
+  const summary = waiting ? waitingText(waiting) : null;
+  const elsewhere = elsewhereText(waiting?.elsewhere ?? 0);
   return (
     <Screen style={styles.screen}>
       <HeadedList
         list={list}
         about="what waits on this phone"
-        readAgain={['warehouse-sync']}
-        onPull={sync}
-        empty={{ icon: 'cloud-done-outline', message: 'No receipts or issues have been queued on this device.' }}
-        renderItem={renderRow}
+        readAgain={waitingKeys.all}
+        onPull={sendAll}
+        empty={{ icon: 'cloud-done-outline', message: 'What you enter without a signal is listed here until it is sent.' }}
+        renderItem={renderLine}
         head={
           <>
-            {/* Not before both are known: it would say that everything has been sent. */}
-            {query.data && inCrm ? <Words>{waitingText(rows.filter(isUnsent).length, steps)}</Words> : null}
-            {steps === 0 ? null : isCrmClosed ? <Muted>What you did in the CRM waits here until the CRM is open to you again.</Muted> : (
-              <Button label="Show what waits in the CRM" variant="secondary" onPress={() => router.push('/crm/unsent' as Href)} />
-            )}
+            {summary ? <Words>{summary}</Words> : null}
+            {isCrmClosed && steps.data?.length ? <Muted>What you did in the CRM waits here until the CRM is open to you again.</Muted> : null}
             {elsewhere ? <Muted>{elsewhere}</Muted> : null}
             {problem ? <SheetText tone="problem">{problem}</SheetText> : null}
-            <Button label="Sync now" icon="sync" onPress={() => void sync()} loading={busy === 'sync'} disabled={busy !== null} />
+            {here.map(({ id, page }) => (page ? <Button key={id} label={page.label} variant="secondary" onPress={() => router.push(page.route as Href)} /> : null))}
+            {here.length > 0 ? <Button label="Send now" icon="sync" onPress={() => void sendAll()} loading={busy === 'all'} disabled={isBusy} /> : null}
           </>
         }
       />

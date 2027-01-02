@@ -1,8 +1,9 @@
+import type { Step } from '@/lib/crm/steps';
 import type { Status } from '@/lib/kit/status';
 import { formatDate } from '@/lib/format';
-import type { OfflineOperation } from '@/lib/offline-queue';
+import { aboutOf, numberOf, type OfflineOperation } from '@/lib/offline-queue';
 
-/** How a receipt or an issue that is kept on this phone is shown in Sync status. Pure, tested in queue-words.test.ts. */
+/** How a receipt or an issue that is kept on this phone is shown on the page "Not sent yet". Pure, tested in queue-words.test.ts. */
 export type QueuedAs = 'fix' | 'waiting' | 'draft' | 'sent' | 'deleted';
 
 export const QUEUED_STATUS: Record<QueuedAs, Status> = {
@@ -27,12 +28,13 @@ export const inOrder = (rows: readonly OfflineOperation[]): OfflineOperation[] =
 
 export const isReceipt = ({ path }: Pick<OfflineOperation, 'path'>): boolean => path === '/goods-receipts';
 
-type Named = { grNumber?: string; giNumber?: string };
 /** "Goods receipt GR-118", or only its kind while the server has given it no number. */
-export function queuedTitle(row: Pick<OfflineOperation, 'path' | 'documentNumber' | 'result'>): string {
-  const answer = row.result as (Named & { data?: Named }) | undefined;
-  const number = row.documentNumber ?? answer?.data?.grNumber ?? answer?.data?.giNumber ?? answer?.grNumber ?? answer?.giNumber;
-  return [isReceipt(row) ? 'Goods receipt' : 'Goods issue', number].filter(Boolean).join(' ');
+export const queuedTitle = (row: Pick<OfflineOperation, 'path' | 'documentNumber' | 'result'>): string => [isReceipt(row) ? 'Goods receipt' : 'Goods issue', numberOf(row)].filter(Boolean).join(' ');
+
+/** What is said when one was refused that nobody waited for. */
+export function refusedWords(row: Pick<OfflineOperation, 'path' | 'documentNumber' | 'postError'>): string {
+  if (row.postError) return `${queuedTitle(row)} is saved as a draft, but it was not posted.`;
+  return `A ${isReceipt(row) ? 'goods receipt' : 'goods issue'} was not accepted.`;
 }
 
 type Shop = { id: string; shopName: string };
@@ -40,12 +42,11 @@ type Shop = { id: string; shopName: string };
  * Who it is from or what it is for, its lines, its day, and its shop: that of the document, which can be another one than the one the
  * person works in by now. Somebody with one shop is not told its name, unless the row is of another one.
  */
-export function queuedAbout(row: Pick<OfflineOperation, 'payload' | 'savedAt' | 'shopId'>, own: readonly Shop[], listed: readonly Shop[] = []): string {
-  const { items, supplierName, issueType, issueReason } = row.payload as { items?: unknown; supplierName?: string; issueType?: string; issueReason?: string };
-  const lines = Array.isArray(items) ? items.length : 0;
+export function queuedAbout(row: Pick<OfflineOperation, 'about' | 'payload' | 'savedAt' | 'shopId'>, own: readonly Shop[], listed: readonly Shop[] = []): string {
+  const { name, lines } = aboutOf(row);
   const isOnlyShop = own.length === 1 && own[0].id === row.shopId;
   const shop = [...own, ...listed].find(({ id }) => id === row.shopId)?.shopName;
-  return [supplierName ?? issueType ?? issueReason, `${lines} line${lines === 1 ? '' : 's'}`, row.savedAt ? formatDate(row.savedAt) : null, isOnlyShop ? null : shop].filter(Boolean).join(' · ');
+  return [name, `${lines} line${lines === 1 ? '' : 's'}`, row.savedAt ? formatDate(row.savedAt) : null, isOnlyShop ? null : shop].filter(Boolean).join(' · ');
 }
 
 /** What is wrong with it: why it was refused or not posted, and the fields that the server named. */
@@ -64,12 +65,23 @@ export function correctionRoute(row: Pick<OfflineOperation, 'id' | 'path' | 'pay
   return `/goods-receipts/new?${queued}${purchaseOrderId ? `&poId=${encodeURIComponent(purchaseOrderId)}` : ''}`;
 }
 
-const counted = (many: number, noun: string): string => `${many} ${noun}${many === 1 ? '' : 's'}`;
-/** How many documents wait here, and how many things that were done in the CRM. */
-export function waitingText(documents: number, steps: number): string {
-  if (documents + steps === 0) return 'Everything entered on this device for this company has been sent.';
-  return `${[documents > 0 ? counted(documents, 'document') : '', steps > 0 ? `${counted(steps, 'thing')} from the CRM` : ''].filter(Boolean).join(' and ')} not sent yet.`;
+/** How a step of the CRM stands. */
+export const STEP_STATUS: Record<Step['state'], Status> = {
+  conflict: { label: 'Not accepted', tone: 'danger' },
+  pending: { label: 'Waiting to send', tone: 'warning' },
+};
+
+/** The page "Not sent yet", line by line. */
+export type NotSentLine = { kind: 'document'; id: string; row: OfflineOperation } | { kind: 'step'; id: string; step: Step } | { kind: 'title'; id: string };
+const FINISHED: readonly QueuedAs[] = ['sent', 'deleted'];
+/** What is unfinished stands on top, whatever it is, and what has been sent from this phone lately below it. */
+export function notSentLines(documents: readonly OfflineOperation[], steps: readonly Step[]): NotSentLine[] {
+  const rows = inOrder(documents).map((row) => ({ kind: 'document' as const, id: row.id, row }));
+  const finished = rows.filter(({ row }) => FINISHED.includes(queuedAs(row)));
+  const part = (title: string, lines: NotSentLine[]): NotSentLine[] => (lines.length > 0 ? [{ kind: 'title', id: title }, ...lines] : []);
+  return [
+    ...rows.filter((line) => !finished.includes(line)),
+    ...part('From the CRM', steps.map((step) => ({ kind: 'step', id: step.id, step }))),
+    ...part('Finished', finished),
+  ];
 }
-/** How many wait in the other companies of this person. */
-export const elsewhereText = (elsewhere: number): string | null =>
-  elsewhere === 0 ? null : `${elsewhere} more ${elsewhere === 1 ? 'is' : 'are'} waiting in another company. Switch to it to send ${elsewhere === 1 ? 'it' : 'them'}.`;

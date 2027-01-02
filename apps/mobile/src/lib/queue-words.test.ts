@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Step } from './crm/steps';
 import type { OfflineOperation } from './offline-queue';
-import { correctionRoute, elsewhereText, inOrder, queuedAbout, queuedAs, queuedProblems, queuedTitle, waitingText } from './queue-words';
+import { correctionRoute, inOrder, notSentLines, queuedAbout, queuedAs, queuedProblems, queuedTitle, refusedWords } from './queue-words';
 
 const row = (more: Partial<OfflineOperation> = {}): OfflineOperation => ({ id: 'k1', owner: 'u:s1', shopId: 's1', config: '', path: '/goods-receipts', payload: { supplierName: 'Rao', items: [{}, {}] }, state: 'pending', ...more });
 const MAIN = { id: 's1', shopName: 'Main shop' };
@@ -23,6 +24,8 @@ describe('a document that waits on this phone', () => {
   it('names its own shop for somebody with several', () => {
     expect(queuedAbout(row({ shopId: 's2' }), [MAIN, TOWN])).toBe('Rao · 2 lines · Town shop');
     expect(queuedAbout(row(), [MAIN])).toBe('Rao · 2 lines');
+    // A finished one has kept only this of what was sent.
+    expect(queuedAbout(row({ state: 'done', payload: {}, about: { name: 'Rao', lines: 2 } }), [MAIN])).toBe('Rao · 2 lines');
   });
 
   it('names a shop that is no longer theirs, once the shops of the company are known', () => {
@@ -42,12 +45,22 @@ describe('a document that waits on this phone', () => {
     expect(correctionRoute(row({ path: '/goods-issues' }))).toBe('/goods-issues/new?queued=k1');
   });
 
-  it('is counted', () => {
-    expect([waitingText(0, 0), waitingText(1, 0), waitingText(3, 0)]).toEqual(['Everything entered on this device for this company has been sent.', '1 document not sent yet.', '3 documents not sent yet.']);
-    expect([elsewhereText(0), elsewhereText(2)]).toEqual([null, '2 more are waiting in another company. Switch to it to send them.']);
+  it('is told of when it was refused, or saved without being posted', () => {
+    expect(refusedWords(row({ state: 'conflict' }))).toBe('A goods receipt was not accepted.');
+    expect(refusedWords(row({ path: '/goods-issues', state: 'done', documentNumber: 'GI-9', postError: 'No stock' }))).toBe('Goods issue GI-9 is saved as a draft, but it was not posted.');
+  });
+});
+
+describe('the page "Not sent yet"', () => {
+  const step: Step = { id: 's1', owner: 'u:c', companyId: 'c', kind: 'call', about: 'Meena', method: 'post', path: '/crm/leads/l1/calls', body: {}, savedAt: 1, state: 'pending' };
+  const ids = (documents: OfflineOperation[], steps: Step[]) => notSentLines(documents, steps).map(({ id }) => id);
+
+  it('has all that is unfinished on top, and what has been sent below it', () => {
+    const documents = [row({ id: 'sent', state: 'done' }), row({ id: 'draft', state: 'done', postError: 'No stock' }), row({ id: 'gone', state: 'done', discardedAt: 1 }), row({ id: 'waits' })];
+    expect(ids(documents, [step])).toEqual(['waits', 'draft', 'From the CRM', 's1', 'Finished', 'sent', 'gone']);
   });
 
-  it('is not all that can wait: what was done in the CRM is counted with it', () => {
-    expect([waitingText(0, 1), waitingText(2, 3)]).toEqual(['1 thing from the CRM not sent yet.', '2 documents and 3 things from the CRM not sent yet.']);
+  it('has no heading over nothing', () => {
+    expect([ids([], []), ids([row()], []), ids([], [step])]).toEqual([[], ['k1'], ['From the CRM', 's1']]);
   });
 });

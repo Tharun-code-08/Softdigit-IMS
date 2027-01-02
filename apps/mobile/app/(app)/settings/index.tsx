@@ -1,5 +1,5 @@
 import { humanizeCode } from '@/lib/format';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, type Href } from 'expo-router';
 import Constants from 'expo-constants';
@@ -8,13 +8,11 @@ import { PlanCard } from '@/components/PlanCard';
 import { WorkingShopSheet } from '@/components/WorkingShopSheet';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { useShopScope } from '@/hooks/use-shop-scope';
+import { useWaitingWork } from '@/hooks/use-waiting-work';
 import { useAuthStore } from '@/store/authStore';
 import { useLockStore } from '@/store/lockStore';
 import { lockActive } from '@/lib/auth/app-lock-rules';
 import { switchWorkspace } from '@/lib/session';
-import { waitingByCompany } from '@/lib/auth/workspace-rules';
-import { crmSteps } from '@/lib/crm/send-steps';
-import { warehouseQueue } from '@/lib/warehouse-queue';
 import { requestSignOut } from '@/components/SignOutSheet';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { worksOnlyForHr } from '@/lib/hr/who';
@@ -39,14 +37,8 @@ export default function SettingsScreen() {
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const hrAlone = worksOnlyForHr(user);
   const workspaces = user?.workspaces ?? [];
-  // What is not sent yet stays with its workspace, documents and what was done in the CRM: each one says how much waits there.
-  const [waiting, setWaiting] = useState<Record<string, number>>({});
-  useEffect(() => {
-    if (!user?.id) return;
-    void Promise.all([warehouseQueue.list(), crmSteps.list()])
-      .then(([documents, steps]) => setWaiting(waitingByCompany([...documents, ...steps], user.id)))
-      .catch(() => undefined);
-  }, [user?.id, user?.companyId]);
+  // What is not sent yet stays with its workspace: each one says how much waits there.
+  const waiting = useWaitingWork()?.byCompany ?? {};
 
   function handleSwitch(companyId: string, companyName: string) {
     const here = user?.companyId ? (waiting[user.companyId] ?? 0) : 0;
