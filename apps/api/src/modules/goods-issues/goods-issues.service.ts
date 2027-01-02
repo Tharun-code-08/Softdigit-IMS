@@ -1,7 +1,6 @@
 import { SerialNumbersService, cleanSerials } from '../serials/serial-numbers.service';
 import { BadRequestException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
-import { AlertType, AuditAction, DocumentStatus, NotificationModule, NotificationPriority, Prisma, RoleName, SerialNumberStatus, TransactionType } from '@prisma/client';
-import { NotificationService } from '../notifications/services/notification.service';
+import { AuditAction, DocumentStatus, Prisma, SerialNumberStatus, TransactionType } from '@prisma/client';
 import * as Handlebars from 'handlebars';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { RequestUser } from '../../common/types/request-user';
@@ -13,6 +12,7 @@ import { assertNotFuture } from '../../common/utils/date-guards';
 import { assertIdempotentPayload, getIdempotentResult, idempotencyFingerprint, setIdempotentResult } from '../../common/utils/idempotency';
 import { runSerializableTxWithRetry } from '../../common/utils/serializable-tx';
 import { DocumentNumberService } from '../stock/document-number.service';
+import { LowStockService } from '../stock/low-stock.service';
 import { StockService } from '../stock/stock.service';
 import { InventoryLotService } from '../stock/inventory-lot.service';
 import { StockValuationService } from '../stock/stock-valuation.service';
@@ -51,7 +51,7 @@ export class GoodsIssuesService {
     private readonly numbers: DocumentNumberService,
     private readonly audit: AuditService,
     private readonly inventoryLots: InventoryLotService,
-    private readonly notifications: NotificationService,
+    private readonly lowStock: LowStockService,
     private readonly valuation: StockValuationService,
     @Inject(LEDGER_PORT) private readonly ledger: LedgerPort,
     /** B3.7d: absent in unit tests that build the service by hand. */
@@ -323,9 +323,8 @@ export class GoodsIssuesService {
     }
     assertNotFuture(header.giDate);
 
-    let result: { posted: PostedGoodsIssue; beforeStock: Map<string, number> };
     try {
-      result = await this.postInTransaction(user, id, idem);
+      return await this.postInTransaction(user, id, idem);
     } catch (error) {
       // Lost the race to a concurrent post carrying the same key: that post committed first.
       if (error instanceof DocumentAlreadyPostedException && (await isReplayedPost(this.prisma, idem))) {
@@ -333,19 +332,9 @@ export class GoodsIssuesService {
       }
       throw error;
     }
-    const { posted, beforeStock } = result;
-
-    // Post-commit, best-effort: notify the team when an issue pushes a product
-    // at/below its per-plant minimum (only on the crossing, not repeatedly).
-    await this.notifyLowStockCrossings(user, posted, beforeStock);
-    return posted;
   }
 
-  private async postInTransaction(
-    user: RequestUser,
-    id: string,
-    idem: PostIdempotency,
-  ): Promise<{ posted: PostedGoodsIssue; beforeStock: Map<string, number> }> {
+  private async postInTransaction(user: RequestUser, id: string, idem: PostIdempotency): Promise<PostedGoodsIssue> {
     return this.prisma.$transaction(async (tx) => {
       // Claim the document before reading its lines. The conditional update takes
       // the header's row lock, so a concurrent post (or a draft edit) waits here and
@@ -361,14 +350,6 @@ export class GoodsIssuesService {
 
       const fresh = await tx.goodsIssueHeader.findUnique({ where: { id }, include: { items: true } });
       if (!fresh) throw new DocumentAlreadyPostedException();
-
-      // Capture stock before issuing so we can detect a low-stock *crossing*
-      // (above the threshold before, at/below after) and avoid re-notifying.
-      const summaries = await tx.stockSummary.findMany({
-        where: { shopId: fresh.shopId, productId: { in: fresh.items.map((line) => line.productId) } },
-        select: { productId: true, currentStock: true },
-      });
-      const beforeStock = new Map(summaries.map((summary) => [summary.productId, Number(summary.currentStock)]));
 
       const failures: { productId: string; productCode: string; available: string; requested: string }[] = [];
       const onHand = await this.available(tx, fresh.shopId, fresh.items);
@@ -478,60 +459,9 @@ export class GoodsIssuesService {
         tx,
       );
       await setIdempotentResult(tx, idem.key, postIdempotencyResult(idem), user.id, idem.scope);
-      return { posted, beforeStock };
+      await this.lowStock.announce(tx, { shopId: fresh.shopId, userId: user.id, document: { type: 'GOODS_ISSUE', number: fresh.giNumber }, left: fresh.items });
+      return posted;
     });
-  }
-
-  private async notifyLowStockCrossings(
-    user: RequestUser,
-    posted: PostedGoodsIssue,
-    beforeStock: Map<string, number>,
-  ) {
-    const companyId = posted.shop?.companyId;
-    if (companyId) {
-      const minOf = new Map<string, number>();
-      const afterOf = new Map<string, number>();
-      try {
-        const where = { shopId: posted.shopId, productId: { in: posted.items.map((line) => line.productId) } };
-        const [plants, summaries] = await Promise.all([
-          this.prisma.productPlant.findMany({ where, select: { productId: true, minStockLevel: true } }),
-          this.prisma.stockSummary.findMany({ where, select: { productId: true, currentStock: true } }),
-        ]);
-        for (const plant of plants) minOf.set(plant.productId, Number(plant.minStockLevel));
-        for (const summary of summaries) afterOf.set(summary.productId, Number(summary.currentStock));
-      } catch {
-        // Never let a notification failure roll back a posted issue.
-        return;
-      }
-      for (const line of posted.items) {
-        try {
-          const min = minOf.get(line.productId) ?? 0;
-          if (min <= 0) continue;
-          const before = beforeStock.get(line.productId) ?? 0;
-          const after = afterOf.get(line.productId) ?? 0;
-          if (before > min && after <= min) {
-            const critical = after <= 0;
-            await this.notifications.notifyRoles(
-              [RoleName.INVENTORY_MANAGER, RoleName.PURCHASE_MANAGER, RoleName.OWNER, RoleName.ADMIN],
-              {
-                title: critical ? 'Critical Stock Alert' : 'Low Stock Alert',
-                message: `${line.product.description} is ${critical ? 'out of stock' : 'below minimum stock level'}`,
-                type: critical ? AlertType.CRITICAL_STOCK : AlertType.LOW_STOCK,
-                module: NotificationModule.INVENTORY,
-                priority: critical ? NotificationPriority.CRITICAL : NotificationPriority.HIGH,
-                referenceType: 'product',
-                referenceId: line.productId,
-                deepLink: `/products/${line.productId}`,
-              },
-              companyId,
-              user.id,
-            );
-          }
-        } catch {
-          // Never let a notification failure roll back a posted issue.
-        }
-      }
-    }
   }
 
   async print(user: RequestUser, id: string) {

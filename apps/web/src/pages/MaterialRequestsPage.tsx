@@ -328,7 +328,7 @@ export function MaterialRequestsPage() {
                         run.requests.length
                           ? `Raised ${run.requests.map((r) => r.requestNumber).join(', ')} for products at their reorder level`
                           : run.skippedOpen
-                            ? 'Products at their reorder level are already on open requests'
+                            ? 'Products at their reorder level are already asked for or ordered'
                             : 'No products are at their reorder level',
                       ),
                     onError: (e) => toast.error(getApiErrorMessage(e, 'Could not check reorder levels')),

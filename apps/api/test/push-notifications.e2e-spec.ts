@@ -136,6 +136,12 @@ describe('Phone app: pushes (e2e)', () => {
       return row?.pushToken === null ? true : undefined;
     }, 'the gone token to be cleared');
 
+    // A second product within the hour stands in the inbox and does not ring again. The jobs run one after another, so what comes after it has rung.
+    const dal = data<{ id: string }>(await notify(live.auth, user.id, 'CRITICAL_STOCK', 'INVENTORY', 'Out of stock: Dal'));
+    const after = data<{ id: string }>(await notify(live.auth, user.id, 'GOODS_RECEIPT_CREATED', 'GOODS_RECEIPT', 'GR-0000 received'));
+    await waitFor(() => received.find((m) => m.data.notificationId === after.id), 'the push after the second product');
+    expect(received.some((m) => m.data.notificationId === dal.id)).toBe(false);
+
     // Their settings: low stock off. A low-stock notification is not pushed; a goods receipt still is.
     await http().put('/api/v1/notifications/preferences/my').set(live.auth).send({ lowStockAlert: false }).expect(200);
     const quiet = data<{ id: string }>(await notify(live.auth, user.id, 'LOW_STOCK', 'INVENTORY', 'Low stock again'));

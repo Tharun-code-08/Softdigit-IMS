@@ -13,6 +13,7 @@ import {
 import { DecisionOutcome, WorkflowDecisionLogService } from './workflow-decision-log.service';
 import { CustomerDispatchService } from './dispatch/customer-dispatch.service';
 import { memberOf } from '../../common/auth/company-members';
+import { shopTeam } from './shop-team';
 
 /** Staff notifications deliver IN_APP; matched rules are the code defaults. */
 const CHANNEL = DeliveryChannel.IN_APP;
@@ -71,6 +72,8 @@ export class WorkflowEngineConsumer implements EventConsumer {
 
       const rule = NOTIFICATION_RULES[envelope.eventType];
       if (!rule) return; // handles() gates this; defensive.
+      // Another event of the same document tells it: nobody is looked up, and no decision is kept for each of them.
+      if (rule.skip?.(envelope.payload as Record<string, unknown>)) return;
 
       const recipientIds = await this.resolveRecipients(rule, envelope);
       if (recipientIds.length === 0) {
@@ -107,9 +110,10 @@ export class WorkflowEngineConsumer implements EventConsumer {
     rule: NotificationRuleDef,
     envelope: EventEnvelope,
   ): Promise<string[]> {
-    if (rule.recipient.kind === 'payloadUser') {
+    if (rule.recipient.kind !== 'roles') {
       const raw = (envelope.payload as Record<string, unknown>)[rule.recipient.field];
-      return typeof raw === 'string' && raw.length > 0 ? [raw] : [];
+      if (typeof raw !== 'string' || raw.length === 0) return [];
+      return rule.recipient.kind === 'shopTeam' ? shopTeam(this.prisma, envelope.companyId, raw) : [raw];
     }
 
     const users = await this.prisma.user.findMany({

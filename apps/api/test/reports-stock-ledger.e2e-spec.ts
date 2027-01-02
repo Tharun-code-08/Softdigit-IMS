@@ -80,6 +80,25 @@ describe('Report: stock ledger (e2e)', () => {
     expect(rows[2].reference_number).toMatch(/^SO-/);
   });
 
+  it('names the document behind each movement, the sales order for a till sale', async () => {
+    if (!E2E_DB_ENABLED) return;
+    type Sourced = LedgerRow & { source_type: string | null; source_id: string | null };
+    const company = await seedReportCompany(app);
+    const report = ok<{ id: string }>(
+      await company.api.post('/api/v1/damaged-stock').send({ damageDate: todayDateString(), shopId: company.shopId, productId: company.productB.id, damagedQuantity: 1, reason: 'broken' }),
+    );
+    ok(await company.api.post(`/api/v1/damaged-stock/${report.id}/post`).send({}));
+    const plain = (await ledger(company)) as Sourced[];
+    expect(plain.map((r) => r.source_type)).toEqual(['GOODS_RECEIPT', 'GOODS_RECEIPT', 'POS_SALE', 'DAMAGED_STOCK']);
+    const { rows } = unwrap<{ rows: Sourced[] }>((await company.api.get('/api/v1/reports/stock-ledger?page=1&limit=25').expect(200)).body);
+    expect(rows.map((r) => r.source_id)).toEqual(plain.map((r) => r.source_id).reverse());
+
+    const [receipt, , sale, damage] = plain;
+    expect(ok<{ grNumber: string }>(await company.api.get(`/api/v1/goods-receipts/${receipt.source_id}`)).grNumber).toBe(receipt.reference_number);
+    expect(ok<{ soNumber: string }>(await company.api.get(`/api/v1/sales-orders/${sale.source_id}`)).soNumber).toBe(sale.reference_number);
+    expect(damage.source_id).toBe(report.id);
+  });
+
   it('narrows to a product, a shop and dates', async () => {
     if (!E2E_DB_ENABLED) return;
     expect(moves(await ledger(main, `?product_id=${main.productA.id}`))).toEqual([

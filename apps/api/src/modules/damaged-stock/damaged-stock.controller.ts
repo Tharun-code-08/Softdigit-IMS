@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { SkipEnvelope } from '../../common/decorators/skip-envelope.decorator';
@@ -59,5 +59,11 @@ export class DamagedStockController {
   @Post(':id/post')
   post(@CurrentUser() user: RequestUser, @Param('id') id: string) {
     return this.service.post(user, id);
+  }
+
+  @RequirePermission('damage:create')
+  @Delete(':id')
+  remove(@CurrentUser() user: RequestUser, @Param('id') id: string) {
+    return this.service.remove(user, id);
   }
 }

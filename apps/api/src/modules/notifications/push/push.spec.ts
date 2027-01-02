@@ -2,7 +2,7 @@ import { AlertType, NotificationModule, NotificationStatus, RoleName } from '@pr
 import { ConfigService } from '@nestjs/config';
 import { ExpoPushClient, isExpoPushToken, type ExpoMessage } from './expo-push.client';
 import { hiddenInPhoneApp, isCrmNotice, pushAllowed, pushTextFor, waitsForMorning } from './push-text';
-import { PushProcessor, PushService, RECEIPT_DELAY_MS, pushEnabled } from './push.service';
+import { LOW_STOCK_PUSH_EVERY_S, PushProcessor, PushService, RECEIPT_DELAY_MS, pushEnabled } from './push.service';
 
 const TOKEN_A = 'ExponentPushToken[aaaaaaaaaaaaaaaaaaaa]';
 const TOKEN_B = 'ExponentPushToken[bbbbbbbbbbbbbbbbbbbb]';
@@ -295,6 +295,69 @@ describe('PushProcessor (mobile A12)', () => {
     prisma.notification.findMany.mockResolvedValueOnce([]);
     expect(await processor.send(['n1'], client)).toEqual({ sent: 0, failed: 0, removed: 0, skipped: 0 });
     expect(prisma.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ['n1'] }, isRead: false, status: { not: NotificationStatus.DELETED } } }));
+  });
+});
+
+describe('pushes about low stock', () => {
+  const notice = (id: string, more: Record<string, unknown> = {}) => ({ id, userId: 'owner', companyId: 'co', module: NotificationModule.INVENTORY, type: AlertType.LOW_STOCK, deepLink: `/products/${id}`, ...more });
+
+  function setup() {
+    const prisma = {
+      notification: { findMany: jest.fn() },
+      notificationPreference: { findMany: jest.fn().mockResolvedValue([]) },
+      deviceRegistration: {
+        findMany: jest.fn().mockResolvedValue([['owner', TOKEN_A], ['buyer', TOKEN_B]].map(([userId, pushToken]) => ({ userId, deviceId: `of-${userId}`, pushToken, capabilities: [] }))),
+        updateMany: jest.fn(),
+      },
+      session: { findMany: jest.fn().mockResolvedValue(['owner', 'buyer'].map((userId) => ({ userId, deviceId: `of-${userId}` }))) },
+    };
+    const kept = new Map<string, string>();
+    const redis = {
+      set: jest.fn(async (key: string, value: string, _ex: 'EX', _seconds: number, _nx: 'NX') => (kept.has(key) ? null : (kept.set(key, value), 'OK'))),
+      get: jest.fn(async (key: string) => kept.get(key) ?? null),
+    };
+    const client = { send: jest.fn(async (messages: ExpoMessage[]) => messages.map((m) => ({ token: m.to, ok: true, gone: false }))) };
+    const processor = new PushProcessor(prisma as never, new ConfigService({}), undefined, undefined, undefined, redis as never);
+    /** The notices that rang, each sent in a job of its own. */
+    const ring = async (...notices: ReturnType<typeof notice>[]) => {
+      client.send.mockClear();
+      for (const one of notices) {
+        prisma.notification.findMany.mockResolvedValueOnce([one]);
+        await processor.send([one.id], client);
+      }
+      return client.send.mock.calls.flatMap(([messages]) => messages.map(({ data }) => data.notificationId));
+    };
+    return { prisma, kept, redis, client, processor, ring };
+  }
+
+  it('ring once an hour for each person and company, whatever the product', async () => {
+    const { ring, redis, kept } = setup();
+    expect(await ring(notice('rice'), notice('dal'), notice('salt', { type: AlertType.CRITICAL_STOCK }))).toEqual(['rice']);
+    expect(redis.set).toHaveBeenCalledWith('push:low-stock:co:owner', 'rice', 'EX', LOW_STOCK_PUSH_EVERY_S, 'NX');
+    expect(await ring(notice('tea', { userId: 'buyer' }), notice('oil', { companyId: 'other' }))).toEqual(['tea', 'oil']);
+    // Everything else rings as before, and the hour is over when Redis has forgotten it.
+    expect(await ring(notice('gr', { module: NotificationModule.GOODS_RECEIPT, type: AlertType.GOODS_RECEIPT_CREATED }))).toEqual(['gr']);
+    kept.clear();
+    expect(await ring(notice('dal'))).toEqual(['dal']);
+  });
+
+  it('take the hour only when a push really goes out', async () => {
+    const { ring, prisma, redis } = setup();
+    prisma.notificationPreference.findMany.mockResolvedValueOnce([{ userId: 'owner', pushEnabled: true, lowStockAlert: false }]);
+    expect(await ring(notice('rice'))).toEqual([]);
+    prisma.session.findMany.mockResolvedValueOnce([]);
+    expect(await ring(notice('rice'))).toEqual([]);
+    expect(redis.set).not.toHaveBeenCalled();
+    expect(await ring(notice('dal'))).toEqual(['dal']);
+  });
+
+  it('ring when the job runs again because Expo did not answer, and when Redis does not', async () => {
+    const { ring, client, redis } = setup();
+    client.send.mockRejectedValueOnce(new Error('503'));
+    await expect(ring(notice('rice'))).rejects.toThrow('503');
+    expect(await ring(notice('rice'), notice('dal'))).toEqual(['rice']);
+    redis.set.mockRejectedValueOnce(new Error('connection is closed'));
+    expect(await ring(notice('salt'))).toEqual(['salt']);
   });
 });
 

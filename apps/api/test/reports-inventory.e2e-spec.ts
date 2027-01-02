@@ -3,7 +3,7 @@ import { createE2eApp, E2E_DB_ENABLED } from './helpers/e2e-bootstrap';
 import { unwrap } from './helpers/e2e-http';
 import { addProduct, EXPECTED, seedEmptyCompany, seedOtherCompany, seedReportCompany, type ReportCompany } from './helpers/report-fixture';
 
-type InventoryRow = { product_id: string; product_code: string; description: string; category: string; shop_id: string; current_stock: string; min_stock_level: string };
+type InventoryRow = { product_id: string; product_code: string; description: string; category: string; shop_id: string; current_stock: string; min_stock_level: string; shop_name: string; uom: string };
 
 /** Inventory: every product assigned to a shop, with its stock on hand and minimum level (one row per product and shop). */
 describe('Report: inventory (e2e)', () => {
@@ -32,7 +32,7 @@ describe('Report: inventory (e2e)', () => {
   it('lists every product with its stock on hand and minimum, by product code', async () => {
     if (!E2E_DB_ENABLED) return;
     const rows = await inventory(main);
-    expect(rows.every((r) => r.shop_id === main.shopId)).toBe(true);
+    expect(rows.every((r) => r.shop_id === main.shopId && r.uom === 'PCS' && r.shop_name.startsWith('E2E Plant'))).toBe(true);
     expect(figures(rows)).toEqual(
       [
         { code: main.productA.code, stock: EXPECTED.widgetA.onHand, min: EXPECTED.widgetA.minStock, category: 'e2e' },

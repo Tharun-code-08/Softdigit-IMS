@@ -44,3 +44,44 @@ describe('notification rules: lot notices', () => {
     expect(NOTIFICATION_RULES['inventory-lot.expired'].build({ lotId: lot.lotId }).message).toBe('An inventory lot has expired and was auto-blocked.');
   });
 });
+
+describe('notification rules: low stock', () => {
+  const RULE = NOTIFICATION_RULES['stock.fell-below-minimum'];
+  const productId = '22222222-2222-4222-8222-222222222222';
+  const shopId = '33333333-3333-4333-8333-333333333333';
+  const rice = {
+    productId, productName: 'Basmati rice 5 kg', shopId, shopName: 'Main shop', critical: false, currentStock: 8, minStock: 10, uom: 'BAG',
+    document: { type: 'STOCKTAKE', number: 'SC-12' }, together: 1, isFirst: true,
+  };
+
+  it('says how much is left where, and opens the product', () => {
+    expect(RULE.build(rice)).toEqual({
+      alertType: 'LOW_STOCK', priority: 'HIGH', title: 'Low stock', message: 'Basmati rice 5 kg: 8 BAG left in Main shop, minimum 10.',
+      referenceType: 'product', referenceId: productId, deepLink: `/products/${productId}`,
+    });
+    expect(RULE.build({ ...rice, currentStock: 0.25, uom: 'KG' }).message).toBe('Basmati rice 5 kg: 0.25 KG left in Main shop, minimum 10.');
+  });
+
+  it('says when nothing is left', () => {
+    expect(RULE.build({ ...rice, critical: true, currentStock: 0 })).toMatchObject({ alertType: 'CRITICAL_STOCK', priority: 'CRITICAL', title: 'Out of stock', message: 'Basmati rice 5 kg is out of stock in Main shop.' });
+  });
+
+  it('tells up to three products of a document one by one, and more in one notice that opens the list of the shop', () => {
+    for (const isFirst of [true, false]) {
+      expect(RULE.skip!({ ...rice, together: 3, isFirst })).toBe(false);
+      expect(RULE.build({ ...rice, together: 3, isFirst }).deepLink).toBe(`/products/${productId}`);
+    }
+    expect([true, false].map((isFirst) => RULE.skip!({ ...rice, together: 4, isFirst }))).toEqual([false, true]);
+    expect(RULE.build({ ...rice, critical: true, together: 12 })).toEqual({
+      alertType: 'LOW_STOCK', priority: 'HIGH', title: 'Low stock', message: 'Basmati rice 5 kg and 11 more products are at or below their minimum in Main shop (SC-12).',
+      // An app that does not know the list opens the product.
+      referenceType: 'product', referenceId: productId, deepLink: `/reports?tab=low-stock&shopId=${shopId}`,
+    });
+  });
+
+  it('tells an event with only the fields that every one of them has', () => {
+    const bare = { productId, productName: 'Salt', shopId, critical: false, currentStock: 3 };
+    expect(RULE.skip!(bare)).toBe(false);
+    expect(RULE.build(bare).message).toBe('Salt: 3 left.');
+  });
+});

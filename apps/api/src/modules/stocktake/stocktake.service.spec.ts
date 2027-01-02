@@ -28,6 +28,15 @@ describe('StocktakeService', () => {
     return { service: new StocktakeService(prisma, stock, valuation, numbers, audit, ledgerPortStub() as never), prisma, tx, stock, valuation };
   }
 
+  it('gives back the count that the same key made before, and makes no second one', async () => {
+    const { service, tx } = setup();
+    tx.idempotencyKey = { findUnique: jest.fn().mockResolvedValue({ result: { id: 'st1' }, expiresAt: null }) };
+    tx.stockCountSession.findUniqueOrThrow = jest.fn().mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', items: [] });
+    await expect(service.create(counter, { approvalAssigneeId: approver.id }, 'key-1')).resolves.toMatchObject({ id: 'st1', clashes: [] });
+    expect(tx.stockCountSession.findUniqueOrThrow).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'st1' } }));
+    expect(tx.stockCountSession.create).not.toHaveBeenCalled();
+  });
+
   it('posts a surplus at the current average cost through the stock ledger', async () => {
     const { service, prisma, tx, valuation } = setup();
     prisma.stockCountSession.findUnique.mockResolvedValue({ id: 'st1', shopId: 'shop1', companyId: 'company1', status: 'APPROVED', startedById: counter.id, approvalAssigneeId: approver.id, approvalId: 'approval1', sessionNumber: 'STC-1', items: [{ id: 'item1', productId: 'p1', expectedQty: new Prisma.Decimal(4), countedQty: new Prisma.Decimal(5), varianceReason: 'Found stock', countedAt: new Date() }] });

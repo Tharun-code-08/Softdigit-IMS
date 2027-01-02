@@ -86,6 +86,9 @@ export const isCrmNotice = (type: AlertType): boolean => CRM_NOTICES.includes(ty
 const HR_NOTICES: readonly AlertType[] = [AlertType.HR_BANK_CHANGED, AlertType.HR_PAY_CHANGED, AlertType.HR_STAFF_CHANGED, AlertType.HR_WAITING];
 export const isHrNotice = (type: AlertType): boolean => HR_NOTICES.includes(type);
 
+/** A product at its minimum or used up: one switch in the settings decides about both. */
+export const isLowStockNotice = (type: AlertType): boolean => type === AlertType.LOW_STOCK || type === AlertType.CRITICAL_STOCK;
+
 /** Of HR only a bank account rings at night: a wrong one costs money. The email about it goes at once too. */
 export const waitsForMorning = (type: AlertType): boolean => isHrNotice(type) && type !== AlertType.HR_BANK_CHANGED;
 

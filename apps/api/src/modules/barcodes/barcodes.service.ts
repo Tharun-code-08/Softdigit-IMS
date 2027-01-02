@@ -34,6 +34,8 @@ const LOOKUP_PRODUCT_SELECT = {
 
 const DUPLICATE_SCAN_WINDOW_MS = 400;
 
+type BarcodeOfUnit = { productId: string; uomId: string | null; uom: { code: string } | null };
+
 @Injectable()
 export class BarcodesService {
   private readonly recentScans = new Map<string, number>();
@@ -92,10 +94,8 @@ export class BarcodesService {
       include: { product: { select: LOOKUP_PRODUCT_SELECT }, uom: { select: { code: true } } },
     });
     // B3.1d: a barcode on one of the product's units (a box): one of that unit, with the stock units in it.
-    const unitRow = barcode?.uomId
-      ? await this.prisma.productUom.findUnique({ where: { productId_uomId: { productId: barcode.productId, uomId: barcode.uomId } }, select: { factor: true } })
-      : null;
-    const unit = barcode?.uom && unitRow ? { code: barcode.uom.code, factor: Number(unitRow.factor) } : null;
+    const unitOf = await this.unitsOf(barcode ? [barcode] : []);
+    const unit = barcode ? unitOf(barcode) : null;
 
     const product =
       barcode?.product ??
@@ -132,6 +132,22 @@ export class BarcodesService {
     };
   }
 
+  /** For barcodes that were read with the code of their unit: one of that unit, with the stock units in it. Null for a barcode of the stock unit itself. */
+  private async unitsOf(barcodes: ReadonlyArray<BarcodeOfUnit>): Promise<(barcode: BarcodeOfUnit) => { code: string; factor: number } | null> {
+    const ofUnit = barcodes.flatMap(({ productId, uomId }) => (uomId ? [{ productId, uomId }] : []));
+    const rows = ofUnit.length
+      ? await this.prisma.productUom.findMany({
+          where: { productId: { in: [...new Set(ofUnit.map((b) => b.productId))] }, uomId: { in: [...new Set(ofUnit.map((b) => b.uomId))] } },
+          select: { productId: true, uomId: true, factor: true },
+        })
+      : [];
+    const factors = new Map(rows.map((row) => [`${row.productId}:${row.uomId}`, Number(row.factor)]));
+    return ({ productId, uomId, uom }) => {
+      const factor = uomId ? factors.get(`${productId}:${uomId}`) : undefined;
+      return uom && factor !== undefined ? { code: uom.code, factor } : null;
+    };
+  }
+
   async listForProduct(user: RequestUser, productId: string) {
     await this.requireProduct(user, productId);
     return this.prisma.productBarcode.findMany({
@@ -149,6 +165,7 @@ export class BarcodesService {
     });
   }
 
+  /** Each row also says the unit it stands for, as a scan does (`lookup`): a phone without a signal knows then how many pieces a box holds. */
   async listAll(user: RequestUser, dto: ListBarcodesDto) {
     const companyId = requireCompanyId(user);
     const page = dto.page ?? 1;
@@ -181,10 +198,11 @@ export class BarcodesService {
       ];
     }
 
-    const [items, total] = await Promise.all([
+    const [rows, total] = await Promise.all([
       this.prisma.productBarcode.findMany({
         where,
         include: {
+          uom: { select: { code: true } },
           product: {
             select: {
               id: true,
@@ -199,14 +217,16 @@ export class BarcodesService {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        // The id settles the order of barcodes made in the same moment, so that no page repeats or leaves out a row.
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip,
         take: limit,
       }),
       this.prisma.productBarcode.count({ where }),
     ]);
 
-    return { items, total, page, limit };
+    const unitOf = await this.unitsOf(rows);
+    return { items: rows.map(({ uom, ...row }) => ({ ...row, unit: unitOf({ ...row, uom }) })), total, page, limit };
   }
 
   async create(user: RequestUser, productId: string, dto: CreateBarcodeDto) {

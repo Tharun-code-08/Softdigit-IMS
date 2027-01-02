@@ -283,6 +283,11 @@ export class EmailNotificationsService {
     };
   }
 
+  /** Whether somebody has saved email settings for this company, or for this shop. Until then the defaults are in force, which nobody has chosen. */
+  async hasSavedSettings(companyId: string, shopId: string): Promise<boolean> {
+    return (await this.prisma.systemSetting.count({ where: { key: { in: [this.companyConfigKey(companyId), this.configKey(shopId)] } } })) > 0;
+  }
+
   /** Every number of days after the due date on which any company or shop reminds an overdue invoice. */
   async overdueDaysInUse(): Promise<number[]> {
     const rows = await this.prisma.systemSetting.findMany({

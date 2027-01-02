@@ -4,7 +4,8 @@ import { IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, Min } from '
 import { PurchaseOrderStatus } from '@prisma/client';
 import { CustomFieldFilterProperty } from '../../../common/config/custom-field-values';
 
-export const PO_LIFECYCLES = ['DRAFT', 'CONFIRMED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED', 'CANCELLED'] as const;
+/** TO_RECEIVE is CONFIRMED and PARTIALLY_RECEIVED together: every order that still waits for goods. */
+export const PO_LIFECYCLES = ['DRAFT', 'CONFIRMED', 'PARTIALLY_RECEIVED', 'FULLY_RECEIVED', 'CANCELLED', 'TO_RECEIVE'] as const;
 export type PoLifecycle = (typeof PO_LIFECYCLES)[number];
 
 export class ListPurchaseOrdersDto {
@@ -26,7 +27,7 @@ export class ListPurchaseOrdersDto {
   @IsString()
   supplier?: string;
 
-  @ApiPropertyOptional({ enum: PO_LIFECYCLES, description: 'Filter by receipt lifecycle' })
+  @ApiPropertyOptional({ enum: PO_LIFECYCLES, description: 'Filter by receipt lifecycle. TO_RECEIVE: confirmed orders with something still to come' })
   @IsOptional()
   @IsIn(PO_LIFECYCLES)
   lifecycle?: PoLifecycle;
