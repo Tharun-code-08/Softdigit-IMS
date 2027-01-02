@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { stepUpPassValid } from '../../common/auth/step-up';
-import { MAX_WRONG_CODES, StepUpService, WRONG_CODES_MS } from './step-up.service';
+import { signStepUpPass, stepUpPassValid } from '../../common/auth/step-up';
+import { FRESH_SIGN_IN_MS, MAX_WRONG_CODES, StepUpService, WRONG_CODES_MS } from './step-up.service';
 
 type Row = { id: string; userId: string; purpose: string; tokenHash: string; attemptCount: number; expiresAt: Date; consumedAt: Date | null };
 type Where = Partial<Omit<Row, 'expiresAt' | 'attemptCount'>> & { expiresAt?: { gt: Date }; attemptCount?: { gt?: number; lt?: number } };
@@ -89,5 +89,35 @@ describe('wrong codes at "Confirm it is you"', () => {
     mfa.verifyAuthenticatorCode.mockRejectedValueOnce(new BadRequestException('Something else'));
     expect(await answer(PHONE, RIGHT)).toMatchObject({ message: 'Something else' });
     expect(rows.map((row) => row.attemptCount)).toEqual([0]);
+  });
+});
+
+describe('a phone’s fingerprint key', () => {
+  const config = new ConfigService({ JWT_SECRET: 'unit-test-secret-of-32-characters!' });
+  const phone = { id: 'asha', appDeviceId: 'phone-1', sessionId: 's1' };
+  const publicKey = Buffer.alloc(32, 7).toString('base64url');
+
+  function register(session: { createdAt: Date; restoredFromId: string | null } | null, headers: Record<string, unknown> = {}) {
+    const upsert = jest.fn();
+    const findFirst = jest.fn().mockResolvedValue(session);
+    const service = new StepUpService({ session: { findFirst }, stepUpDevice: { upsert } } as never, config, {} as never, {} as never, {} as never);
+    return { upsert, findFirst, answer: service.registerKey(phone, publicKey, { headers }) };
+  }
+
+  it('is taken right after a sign-in on it, judged by the sign-in of the request', async () => {
+    const { answer, upsert, findFirst } = register({ createdAt: new Date(), restoredFromId: null });
+    await expect(answer).resolves.toEqual({ registered: true });
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(findFirst.mock.calls[0][0].where).toMatchObject({ id: 's1', userId: 'asha', deviceId: 'phone-1', revokedAt: null });
+  });
+
+  it('needs a code later, and always when the sign-in came back by itself on a new phone', async () => {
+    const pass = { 'x-step-up': signStepUpPass(config, 'asha', 'phone-1').token };
+    for (const session of [null, { createdAt: new Date(Date.now() - FRESH_SIGN_IN_MS - 1000), restoredFromId: null }, { createdAt: new Date(), restoredFromId: 's0' }]) {
+      const refused = register(session);
+      await expect(refused.answer).rejects.toMatchObject({ status: 403, response: { code: 'STEP_UP_KEY_NEEDS_CODE' } });
+      expect(refused.upsert).not.toHaveBeenCalled();
+      await expect(register(session, pass).answer).resolves.toEqual({ registered: true });
+    }
   });
 });

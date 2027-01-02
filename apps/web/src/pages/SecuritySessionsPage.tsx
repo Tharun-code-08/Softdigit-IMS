@@ -15,7 +15,7 @@ import { editIn, removeRow, useOptimisticMutation, within } from '@/lib/optimist
 
 /** Admin -> Sessions and security (B1.2): who can sign in, with two-step status, and every live session. */
 
-export type LiveSession = { id: string; ip: string | null; userAgent: string | null; createdAt: string; lastSeenAt: string; expiresAt: string | null; current?: boolean };
+export type LiveSession = { id: string; ip: string | null; userAgent: string | null; createdAt: string; lastSeenAt: string; expiresAt: string | null; current?: boolean; restored?: boolean };
 export type SecurityUser = {
   id: string;
   name: string;
@@ -188,6 +188,7 @@ export function SecuritySessionsPage() {
                       <span className="wrap-anywhere">{deviceLabel(s.userAgent)}</span>
                       <span className="text-muted-foreground max-md:col-start-1 max-md:text-xs">{s.ip ?? 'unknown address'}</span>
                       <span className="text-muted-foreground max-md:col-start-1 max-md:text-xs">active {when(s.lastSeenAt)}</span>
+                      {s.restored ? <span className="text-muted-foreground max-md:col-start-1 max-md:text-xs">Carried over from another phone</span> : null}
                       {s.id === currentId ? (
                         <Badge variant="secondary" className="ml-auto max-md:col-start-2 max-md:row-span-3 max-md:row-start-1">This browser</Badge>
                       ) : (

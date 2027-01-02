@@ -100,7 +100,8 @@ export class StepUpService {
 
   /**
    * Registers (or replaces) this phone's key: right after a full sign-in on it, or with a pass from
-   * a code. A stolen sign-in alone cannot add a key later.
+   * a code. A stolen sign-in alone cannot add a key later, and a sign-in that came back by itself on a
+   * new phone is no full one.
    */
   async registerKey(user: StepUpUser, publicKey: string, ctx: Ctx) {
     const deviceId = this.device(user);
@@ -108,10 +109,10 @@ export class StepUpService {
     const withPass = stepUpPassValid(this.config, ctx.headers?.['x-step-up'], user.id, deviceId);
     if (!withPass) {
       const session = await this.system(() => this.prisma.session.findFirst({
-        where: { userId: user.id, deviceId, client: { in: [MOBILE_APP_CLIENT, HR_APP_CLIENT] }, revokedAt: null },
-        orderBy: { createdAt: 'desc' }, select: { createdAt: true },
+        where: { userId: user.id, deviceId, client: { in: [MOBILE_APP_CLIENT, HR_APP_CLIENT] }, revokedAt: null, ...(user.sessionId ? { id: user.sessionId } : {}) },
+        orderBy: { createdAt: 'desc' }, select: { createdAt: true, restoredFromId: true },
       }));
-      if (!session || Date.now() - session.createdAt.getTime() > FRESH_SIGN_IN_MS) {
+      if (!session || session.restoredFromId || Date.now() - session.createdAt.getTime() > FRESH_SIGN_IN_MS) {
         throw new ForbiddenException({ statusCode: 403, code: 'STEP_UP_KEY_NEEDS_CODE', message: 'Confirm with a code first, then this phone can use your fingerprint.' });
       }
     }

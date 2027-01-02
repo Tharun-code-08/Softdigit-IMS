@@ -105,7 +105,7 @@ describe('securityOverview', () => {
   it("lists the company's active users with two-step status and live sessions", async () => {
     const findMany = jest.fn().mockResolvedValue([
       // Last-used role VIEWER elsewhere; ACCOUNTANT in co-1 (their membership here).
-      { id: 'u1', name: 'Asha', email: 'a@x.in', mfaEnabled: false, lastLoginAt: null, role: { name: RoleName.VIEWER }, memberships: [{ role: { name: RoleName.ACCOUNTANT } }], sessions: [{ id: 's1' }] },
+      { id: 'u1', name: 'Asha', email: 'a@x.in', mfaEnabled: false, lastLoginAt: null, role: { name: RoleName.VIEWER }, memberships: [{ role: { name: RoleName.ACCOUNTANT } }], sessions: [{ id: 's1', restoredFromId: null }, { id: 's2', restoredFromId: 's1' }] },
     ]);
     const svc = service({
       user: { findMany },
@@ -117,7 +117,7 @@ describe('securityOverview', () => {
     expect(result.policy).toEqual({ idleTimeoutHours: 0, maxSessionsPerUser: 0 });
     expect(result.soleOperator).toBeNull();
     expect(findMany.mock.calls[0][0].where).toEqual({ isActive: true, memberships: { some: { companyId: 'co-1', status: 'ACTIVE', role: { name: { not: 'STAFF' } } } } });
-    expect(result.users[0]).toMatchObject({ role: RoleName.ACCOUNTANT, mfaEnabled: false, mfaRequired: true, sessions: [{ id: 's1' }] });
+    expect(result.users[0]).toMatchObject({ role: RoleName.ACCOUNTANT, mfaEnabled: false, mfaRequired: true, sessions: [{ id: 's1', restored: false }, { id: 's2', restored: true }] });
   });
 });
 

@@ -15,8 +15,9 @@ export function platformAdminMfaRequired(config: ConfigService): boolean {
 
 /**
  * Platform admin: the account's email is on PLATFORM_ADMIN_EMAILS (trimmed, case-insensitive, exact), the account is
- * active and has two-step verification on, and the request is not a tenant support session. Checked on the server for
- * every platform route; the admin app's own gate is only for display.
+ * active and has two-step verification on, and the request is not a tenant support session. A sign-in that came back by
+ * itself on a new phone asked for no second step, so it does not count. Checked on the server for every platform route;
+ * the admin app's own gate is only for display.
  *
  * An allowlisted address can only reach an account through a verified inbox: tenants cannot create or invite one
  * (assertNotPlatformAdminEmail), and self sign-up and Google sign-in prove the inbox.
@@ -63,11 +64,12 @@ export class PlatformAdminGuard implements CanActivate {
     }
     if (!isPlatformAdminEmail(user.email, allowlist)) throw new ForbiddenException(NOT_ADMIN);
     if (!platformAdminMfaRequired(this.config)) return true;
-    return this.requireTwoStep(user.id);
+    return this.requireTwoStep(user);
   }
 
   /** Read fresh from the database: two-step can be turned off after the token was issued. */
-  private async requireTwoStep(userId: string): Promise<boolean> {
+  private async requireTwoStep(user: Pick<RequestUser, 'id' | 'appDeviceId' | 'sessionId'>): Promise<boolean> {
+    const { id: userId, appDeviceId, sessionId } = user;
     const account = await TenantContext.runWithSystemAccess(() =>
       this.prisma.user.findUnique({ where: { id: userId }, select: { isActive: true, mfaEnabled: true, deletedAt: true } }),
     );
@@ -77,6 +79,13 @@ export class PlatformAdminGuard implements CanActivate {
         code: 'PLATFORM_ADMIN_MFA_REQUIRED',
         message: 'Platform admin accounts must use two-step verification. Turn it on in the main app (Settings, Security), then sign in again.',
       });
+    }
+    // Only a sign-in of a phone app can have come back by itself.
+    if (appDeviceId && sessionId) {
+      const session = await TenantContext.runWithSystemAccess(() =>
+        this.prisma.session.findUnique({ where: { id: sessionId }, select: { restoredFromId: true } }),
+      );
+      if (session?.restoredFromId) throw new ForbiddenException({ code: 'SIGN_IN_AGAIN', message: 'For this, sign out and sign in once more.' });
     }
     return true;
   }

@@ -97,6 +97,21 @@ describe('PlatformAdminGuard', () => {
       }
     });
 
+    it('refuses a phone sign-in that came back by itself: nobody passed two-step in it', async () => {
+      const ask = (restoredFromId: string | null, from: Partial<RequestUser>) => {
+        const session = { findUnique: jest.fn().mockResolvedValue({ restoredFromId }) };
+        const user = { findUnique: jest.fn().mockResolvedValue({ isActive: true, mfaEnabled: true, deletedAt: null }) };
+        const g = new PlatformAdminGuard({ get: jest.fn((key: string) => (key === 'PLATFORM_ADMIN_EMAILS' ? ALLOWLIST : undefined)) } as any, { user, session } as any);
+        return { session, answer: g.canActivate(contextFor({ ...admin, ...from })) };
+      };
+      const phone = { appDeviceId: 'phone-2', sessionId: 's2' };
+      await expect(ask('s1', phone).answer).rejects.toMatchObject({ response: { code: 'SIGN_IN_AGAIN' } });
+      await expect(ask(null, phone).answer).resolves.toBe(true);
+      const website = ask(null, { sessionId: 's3' });
+      await expect(website.answer).resolves.toBe(true);
+      expect(website.session.findUnique).not.toHaveBeenCalled();
+    });
+
     it('checks the allowlist before reading the account', async () => {
       const { guard: g, findUnique } = mfaGuard({ isActive: true, mfaEnabled: true, deletedAt: null });
       await expect(g.canActivate(contextFor(tenantOwner))).rejects.toThrow(ForbiddenException);

@@ -23,7 +23,7 @@ function setup() {
         soleOperator: { userId: 'u1', name: 'Owner One', journals: 40, approvals: 6 },
         users: [
           { id: 'u1', name: 'Owner One', email: 'o@x.in', role: 'OWNER', mfaEnabled: true, mfaRequired: true, lastLoginAt: null, sessions: [{ id: 's-own', ip: '1.1.1.1', userAgent: chrome, createdAt: '', lastSeenAt: '', expiresAt: null }] },
-          { id: 'u2', name: 'Asha Accounts', email: 'a@x.in', role: 'ACCOUNTANT', mfaEnabled: false, mfaRequired: true, lastLoginAt: null, sessions: [{ id: 's-asha', ip: '2.2.2.2', userAgent: null, createdAt: '', lastSeenAt: '', expiresAt: null }] },
+          { id: 'u2', name: 'Asha Accounts', email: 'a@x.in', role: 'ACCOUNTANT', mfaEnabled: false, mfaRequired: true, lastLoginAt: null, sessions: [{ id: 's-asha', ip: '2.2.2.2', userAgent: null, createdAt: '', lastSeenAt: '', expiresAt: null, restored: true }] },
         ],
       },
     };
@@ -48,6 +48,12 @@ describe('Sessions and security', () => {
     expect(within(own).queryByRole('button', { name: /Sign out/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Sign out Asha Accounts on Unknown device' }));
     expect(api.delete).toHaveBeenCalledWith('/auth/sessions/s-asha');
+  });
+
+  it('says which sign-in was carried over from another phone', async () => {
+    setup();
+    expect(within(await screen.findByRole('region', { name: 'Asha Accounts' })).getByText('Carried over from another phone')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Owner One' })).queryByText('Carried over from another phone')).toBeNull();
   });
 
   it('warns when one person posts and approves everything', async () => {

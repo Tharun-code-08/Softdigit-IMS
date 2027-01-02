@@ -62,6 +62,7 @@ Why:
 | Firebase Cloud Messaging and Installations | `expo-notifications` | Google | A per-install ID, app version. [Google's statement](https://firebase.google.com/docs/android/play-data-disclosure) |
 | Expo Update | `expo-updates` | Expo | A per-install ID on each update check, update IDs, the last start-up error; Expo also keeps the IP address. [Expo's statement](https://docs.expo.dev/eas-update/store-privacy-declarations/) |
 | Sentry (only with a DSN) | `@sentry/react-native` | Sentry | Crash reports, phone and app details, an install ID. The app removes typed text, the account and the device name from the reports its own code sends |
+| Android Credential Manager, from the first version that keeps people signed in on a new phone | Google Play services | Google | A key with the account ID, never the name or the email. Carried to the person's new phone, and encrypted in their Google backup if they use one. Our server keeps only the public half |
 
 "Shared: No" treats these as processing for us, under the makers' terms.
 
