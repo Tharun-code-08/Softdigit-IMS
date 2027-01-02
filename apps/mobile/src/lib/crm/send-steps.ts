@@ -1,24 +1,30 @@
 /** The phone's side of lib/crm/steps: where the steps are kept, who sends them, and when. */
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { fetchMobileConfig, mobileConfigKey, type MobileConfig } from '@/hooks/use-mobile-config';
 import { whenConfirmed } from '@/lib/auth/confirmed';
-import { elsewhereRows } from '@/lib/auth/sign-out-rules';
-import { crmKeys, UNSENT_KEY } from '@/lib/crm/crm-keys';
-import { ownerOf, StepQueue, type NewStep, type Step } from '@/lib/crm/steps';
+import { crmKeys } from '@/lib/crm/crm-keys';
+import { ownerOf, StepQueue, stepTitle, type NewStep, type Step } from '@/lib/crm/steps';
 import { unwrapData } from '@/lib/envelope';
 import { NotSentError } from '@/lib/errors';
 import { isOnline } from '@/lib/network';
 import { queryClient } from '@/lib/query-client';
+import { waitingKeys } from '@/lib/query-keys';
+import { workStorage } from '@/lib/room';
 import { newSaveKey } from '@/lib/save-key';
 import { idempotencyHeaders } from '@/lib/save-once';
+import { tellRefusal } from '@/lib/waiting-news';
 import { useAuthStore } from '@/store/authStore';
 import { currentChoice } from '@/store/workingShopStore';
 
 /** Shorter than for other requests: what gets no answer is kept and sent again. */
 const SEND_MS = 15_000;
 
-export const crmSteps = new StepQueue(AsyncStorage, 'crm-steps-v1', () => void queryClient.invalidateQueries({ queryKey: UNSENT_KEY }));
+export const crmSteps = new StepQueue(
+  workStorage,
+  'crm-steps-v1',
+  () => void queryClient.invalidateQueries({ queryKey: waitingKeys.all }),
+  (row) => tellRefusal(`“${stepTitle(row)}” was not accepted.`),
+);
 
 const signedIn = () => {
   const user = useAuthStore.getState().user;
@@ -29,12 +35,6 @@ const signedIn = () => {
 export async function unsentSteps(): Promise<Step[]> {
   const now = signedIn();
   return now ? (await crmSteps.list()).filter((row) => row.owner === now.owner) : [];
-}
-
-/** How many wait in the other companies of this person. */
-export async function stepsElsewhere(): Promise<number> {
-  const user = useAuthStore.getState().user;
-  return user ? elsewhereRows(await crmSteps.list(), user.id, user.companyId) : 0;
 }
 
 /**

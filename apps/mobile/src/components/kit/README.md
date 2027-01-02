@@ -176,6 +176,19 @@ The request client names that shop to the server (`X-Shop-Id`), which takes it f
 - Changing the shop goes only through `choose` of `useShopScope`, as the order of its steps matters (`lib/working-shop-move`): what is on its way is called off, the settings are lent, and
   everything is read anew once the pages are drawn for the new shop.
 
+## What waits on the phone
+
+Work that is done without a signal stands on the phone until the server has it. `lib/waiting-work` has the one list of its kinds: receipts and issues, and the steps of the CRM.
+
+| For | Use |
+|---|---|
+| Saying how much waits | `useWaitingWork` (`hooks/use-waiting-work`) on a page, with `countedText` and `waitingText` (`lib/waiting-rules`). On the first page of an app `NotSentYet`. Outside of a page `readWaiting` |
+| Another kind of work | One more entry in `WAITING_KINDS`. The Homes, the page "Not sent yet", the sign-out, the choice of a company and the sending in the background then know it. `page` where it is settled on a page of its own |
+| Writing it | `workStorage` (`lib/room`) in place of `AsyncStorage`, also for drafts and unfinished saves: when the phone is full, the copy of what was read makes room for it |
+| A refusal that nobody waits for | `tellRefusal` (`lib/waiting-news`), a whole sentence. Work that is waited for at a form is said there |
+
+One entry of the phone's store must stay below 2 MB, or Android cannot read it back. So a finished row keeps only what the list shows of it, and a list that grows has a limit in bytes (`textBytes`, `lib/text-mark`).
+
 ## Customers and suppliers
 
 `CustomerPicker` and `SupplierPicker` with `adds={{ shopId }}` also offer the last five that were picked, and "Add new" in a window (`components/QuickParty`). Without it they are only the
@@ -206,4 +219,4 @@ search, as at the till.
 | `products`, `goods-receipts`, `goods-issues`, `stock-transfers`, `damaged-stock`, `stock-count`, `warehouses` | `goods-receipt`, `goods-issue`, `stock-transfer`, `damage-report`, `stock-count` | Receipts and issues are saved by the queue (`lib/warehouse-queue`) and not by `useCreateForm`: `useQueueForm` (`hooks/use-queue-form`) with `FormPage` and `QueueFoot`. What was read about a line goes in by its `complete`, so that it never counts as typed. A list that hangs on the shop of the request names it in its key |
 | `pos`, `store-closing` | `pos-shift`, `store-day` | `stands` of a count comes from `closedAs` and `submittedAs`. The cart of the till is no form of the kit |
 | `approvals` | `approval` | Deciding from the list and on the page is one hook (`hooks/use-decisions`). `decidedBy` compares who decided, and the reason. An entry of the books is not approved before every line of it is shown |
-| `reports`, `finance-reports`, `settings`, `alerts`, `notifications`, `sync-status`, the chats | none | Lists, questions and figures. The password page and the number page keep nothing that is typed: no `useCreateForm` there, as it writes an unfinished save to the phone. A pull on Sync status sends what waits |
+| `reports`, `finance-reports`, `settings`, `alerts`, `notifications`, `sync-status`, the chats | none | Lists, questions and figures. The password page and the number page keep nothing that is typed: no `useCreateForm` there, as it writes an unfinished save to the phone. A pull on "Not sent yet" (`sync-status`) sends what waits |

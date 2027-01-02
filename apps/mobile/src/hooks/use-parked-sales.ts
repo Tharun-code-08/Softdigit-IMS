@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { parkedForms, parkSale } from '@/lib/pos/parked';
+import { workStorage } from '@/lib/room';
 import type { SaveRecord } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
 
@@ -24,7 +25,7 @@ export function useParkedSales() {
 
   const park = useCallback(
     async <B,>(record: SaveRecord<B>): Promise<boolean> => {
-      const kept = await parkSale(AsyncStorage, companyId, userId, record);
+      const kept = await parkSale(workStorage, companyId, userId, record);
       if (kept) await reload();
       return kept;
     },

@@ -49,6 +49,8 @@ export class StepQueue {
     private readonly storage: QueueStorage,
     private readonly key: string,
     private readonly changed: () => void = () => undefined,
+    /** Told of each step that was refused while nobody waited for it at a form. */
+    private readonly refused: (row: Step) => void = () => undefined,
   ) {}
 
   async list(): Promise<Step[]> {
@@ -127,6 +129,7 @@ export class StepQueue {
           if (fate === 'wait') continue;
           this.tell(row.id, { refused: error });
           await this.set(row.id, { state: 'conflict', error: describeError(error, 'Could not be sent.').message, unanswered: row.unanswered === true });
+          if (!this.watched.has(row.id)) this.refused(row);
         }
       }
     });

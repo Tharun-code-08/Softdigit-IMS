@@ -56,7 +56,7 @@ type Picked = { id: string; productCode: string; description: string; uom: strin
 /**
  * Stock › New goods issue, laid out as on the web: what it is for, where it leaves from, and the items. A sales order fills in what
  * is still to be shipped. It goes out through the queue of the phone, so it can be made without a signal. `queued`: the refused
- * document that is corrected (from Sync status).
+ * document that is corrected (from "Not sent yet").
  */
 export default function NewGoodsIssueScreen() {
   const { queued } = useLocalSearchParams<{ queued?: string }>();
@@ -217,7 +217,7 @@ export default function NewGoodsIssueScreen() {
         {correction ? (
           <Card>
             {correction.reason && !correction.isGone ? <Words tone="strong">{correction.reason}</Words> : null}
-            <Muted>{correction.isGone ? 'This document is no longer waiting to be corrected. Look in Sync status.' : 'Correct what was refused, then save. It replaces the document waiting on this phone.'}</Muted>
+            <Muted>{correction.isGone ? 'This document is no longer waiting to be corrected. Look in “Not sent yet”.' : 'Correct what was refused, then save. It replaces the document waiting on this phone.'}</Muted>
           </Card>
         ) : null}
 

@@ -14,10 +14,11 @@ import { hasChanges, withTyped, type SameRules } from '@/lib/kit/form-values';
 import { DISCARD_DRAFT } from '@/lib/kit/kept-form';
 import { leaveQuestion } from '@/lib/kit/leave-rules';
 import { marksOf, type MarkRules } from '@/lib/kit/marks';
-import { documentOf, type OfflineOperation, type QueuePath } from '@/lib/offline-queue';
+import type { OfflineOperation, QueuePath } from '@/lib/offline-queue';
 import { savedWords, type SaveMode } from '@/lib/queued-form';
 import { newSaveKey } from '@/lib/save-key';
 import { usableKey } from '@/lib/save-once';
+import { NOT_SENT_PAGE } from '@/lib/waiting-rules';
 import { AlreadyQueuedError, createWarehouseIntent, DocumentRefusedError, queuedDocument, QueuedOfflineError } from '@/lib/warehouse-queue';
 import { useAuthStore } from '@/store/authStore';
 
@@ -29,7 +30,7 @@ export type QueueFormOptions<T extends Values> = {
   path: QueuePath;
   /** The name of its draft, which stays for good: 'goods-receipt', 'goods-receipt:order:<id>'. Null while it is not known yet what the form is about. */
   draft: string | null;
-  /** The refused document that is corrected here, by its id in the queue (from Sync status). */
+  /** The refused document that is corrected here, by its id in the queue (from the page "Not sent yet"). */
   queued?: string;
   /** An empty form, with every one of its fields. */
   start: () => T;
@@ -132,7 +133,8 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
 
   const isWaiting = isBack && (options.waits?.(typed.values) ?? false);
   useEffect(() => {
-    if (!queued || !stuck || !drafts.ready || isSeeded || isWaiting) return;
+    // Once it is finished there is nothing to correct, and what was sent is not kept.
+    if (!queued || stuck?.state !== 'conflict' || !drafts.ready || isSeeded || isWaiting) return;
     const { start, restore, fromRequest } = latest.current;
     const kept = restore(stuck.form ?? fromRequest(stuck.payload), start());
     if (!isBack) restart(kept);
@@ -172,7 +174,7 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
       setKey(newSaveKey());
       const { keptRowId } = error;
       if (keptRowId) {
-        // The correction waits in Sync status in place of the one before. The page goes on with that one, so that a draft is found from there.
+        // The correction waits on the phone in place of the one before. The page goes on with that one, so that a draft is found from there.
         setReplaces(keptRowId);
         if (screenOpen()) router.setParams({ queued: keptRowId });
       }
@@ -189,10 +191,10 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
       title: 'Already on this phone',
       message,
       icon: 'phone-portrait-outline',
-      choices: [{ value: 'look', label: 'Open Sync status' }, { value: 'both', label: 'Save this one too' }, { value: 'stay', label: 'Stay here' }],
+      choices: [{ value: 'look', label: 'See what is not sent yet' }, { value: 'both', label: 'Save this one too' }, { value: 'stay', label: 'Stay here' }],
     });
     if (chosen === 'both') setKey(newSaveKey());
-    if (chosen === 'look') router.push('/sync-status' as Href);
+    if (chosen === 'look') router.push(NOT_SENT_PAGE as Href);
   }
 
   /** `wrong`: what the form has found itself, by its own names of the fields: they are marked, and nothing is sent. */
@@ -207,7 +209,7 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
       await startOver({ keepsShop: true });
       const { words, onSaved } = latest.current;
       void onSaved?.();
-      const { said: text, problem } = savedWords(saved, mode, { ...words, name: documentOf(saved.answer).number ?? words.kind });
+      const { said: text, problem } = savedWords(saved, mode, { ...words, name: saved.documentNumber ?? words.kind });
       goTo(`${path}/${saved.documentId}`);
       if (problem) void chooseAction({ title: 'Saved as a draft', message: problem, icon: 'document-text-outline', choices: [{ value: 'ok', label: 'OK' }] });
       else showToast(text);
@@ -215,7 +217,7 @@ export function useQueueForm<T extends Values>(options: QueueFormOptions<T>) {
       if (error instanceof QueuedOfflineError) {
         // It stands in the queue: the form is done, and the document is not lost.
         await startOver({ keepsShop: true });
-        goTo('/sync-status');
+        goTo(NOT_SENT_PAGE);
         showToast(error.message, 'info', 4500);
       } else if (error instanceof AlreadyQueuedError) void askAboutBoth(error.message);
       else keepForm(error, values);

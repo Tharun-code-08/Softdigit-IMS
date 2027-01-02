@@ -4,7 +4,6 @@ import { usePathname } from 'expo-router';
 import { focusManager } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query-client';
 import { installNetworkListener, onReconnect } from '@/lib/network';
-import { syncWarehouseQueue } from '@/lib/warehouse-queue';
 
 /**
  * Keeps lists fresh without pull-to-refresh.
@@ -20,8 +19,8 @@ import { syncWarehouseQueue } from '@/lib/warehouse-queue';
  *   `subscribed: useInFront()` (hooks/use-in-front) does so only in front, and by itself; this is
  *   for the pages that read in other ways.
  *
- * - the connection comes back -> everything on screen refetches and queued
- *   receipts/issues are sent.
+ * - the connection comes back -> everything on screen refetches. What waits on
+ *   the phone is sent by hooks/use-waiting-work.
  *
  * Only stale queries are refetched, so each query's staleTime still limits
  * how often the server is asked.
@@ -37,10 +36,7 @@ export function useQueryLifecycle(): void {
 
   useEffect(() => {
     installNetworkListener();
-    return onReconnect(() => {
-      void queryClient.refetchQueries({ type: 'active' });
-      void syncWarehouseQueue().catch(() => undefined);
-    });
+    return onReconnect(() => void queryClient.refetchQueries({ type: 'active' }));
   }, []);
 
   useEffect(() => {

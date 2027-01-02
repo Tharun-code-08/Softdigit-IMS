@@ -6,6 +6,7 @@ import { ListGroup } from '@/components/ListGroup';
 import { ErrorState } from '@/components/ErrorState';
 import { HomeSearch } from '@/components/HomeSearch';
 import { JobButtons } from '@/components/JobButtons';
+import { NotSentYet } from '@/components/NotSentYet';
 import { ApprovalsWaiting, useRefreshApprovalsWaiting } from '@/components/ApprovalsWaiting';
 import { StaleNotice } from '@/components/StaleNotice';
 import { useLinkFilter } from '@/hooks/use-apps';
@@ -47,6 +48,7 @@ export default function AccountingHome() {
         <HomeSearch app="accounting" />
         <JobButtons jobs={jobs} />
         <ApprovalsWaiting />
+        <NotSentYet />
         {query.isPending ? (
           <View style={styles.loading}><ActivityIndicator color={colors.primary} /></View>
         ) : !o ? (

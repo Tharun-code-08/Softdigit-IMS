@@ -45,13 +45,3 @@ export function roleLabel(role: string): string {
   const text = words.join(' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
-
-/** What still waits on this phone, documents and what was done in the CRM, counted by the workspace it was made in. */
-export function waitingByCompany(rows: ReadonlyArray<{ owner: string; state: string; companyId?: string }>, userId: string): Record<string, number> {
-  const counts: Record<string, number> = {};
-  for (const row of rows) {
-    if (!row.companyId || row.state === 'done' || !row.owner.startsWith(`${userId}:`)) continue;
-    counts[row.companyId] = (counts[row.companyId] ?? 0) + 1;
-  }
-  return counts;
-}

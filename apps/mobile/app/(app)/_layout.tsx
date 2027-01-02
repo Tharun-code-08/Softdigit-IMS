@@ -1,5 +1,3 @@
-import { useEffect } from 'react';
-import { AppState } from 'react-native';
 import { Redirect, Stack, type Href } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useAuthStore } from '@/store/authStore';
@@ -8,32 +6,17 @@ import { HrOnlyScreen } from '@/components/HrOnlyScreen';
 import { OpeningScreen } from '@/components/OpeningScreen';
 import { HrCodeWindow } from '@/components/hr/HrCodeWindow';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { useNotificationSetup, useNotificationListener } from '@/hooks/use-notifications';
 import { colors } from '@/theme';
 import { gateScreenLayout } from '@/components/MobileConfigGate';
-import { syncWarehouseQueue } from '@/lib/warehouse-queue';
 import { useQueryLifecycle } from '@/lib/query-lifecycle';
 import { OfflineBanner } from '@/components/OfflineBanner';
 import { ReadOnlyBanner } from '@/components/ReadOnlyBanner';
 import { ServiceNoticeBanner } from '@/components/ServiceNoticeBanner';
 import { sectionRootOptions } from '@/components/HeaderButtons';
 import { needsSetup, setupRoute } from '@/lib/auth/start-route';
-import { useAppLockNotices } from '@/hooks/use-app-lock-notices';
-import { useAddNumberPrompt } from '@/hooks/use-add-number-prompt';
 import { useCompanyClock } from '@/hooks/use-company-clock';
-import { useCrmSteps } from '@/hooks/use-crm-steps';
-import { useKeptShop } from '@/hooks/use-kept-shop';
+import { useHrAloneJobs, useSignedInJobs } from '@/hooks/use-signed-in-jobs';
 import { keptToHrApp, worksOnlyForHr } from '@/lib/hr/who';
-import { removePickedCopies } from '@/lib/hr/pick-file';
-import { removeHrFiles } from '@/lib/hr/share-file';
-
-/** A file of HR that was shared, or a photo that was picked, just before the app was closed is still there, as only the app can take it away. */
-function useNoFilesLeft() {
-  useEffect(() => {
-    removeHrFiles();
-    removePickedCopies();
-  }, []);
-}
 
 /**
  * "Today" is the day of the company on every page (lib/kit/clock). It stands before the pages, so that it is drawn first. The
@@ -44,50 +27,15 @@ function CompanyClock() {
   return null;
 }
 
-/** What runs while someone is signed in, outside the page gates. */
+/** The jobs stand outside the page gates, and apart from the pages: what one of them hears draws no page anew. */
 function SignedInJobs() {
-  useNoFilesLeft();
-  useNotificationSetup();
-  useNotificationListener();
-  useAppLockNotices();
-  useAddNumberPrompt();
-  useKeptShop();
-  useQueuedDocumentSync();
-  useCrmSteps();
+  useSignedInJobs();
   return null;
 }
 
-/** The same for somebody who works only for HR: no stock, no documents to send later, and no number to sign in with. */
 function HrAloneJobs() {
-  useNoFilesLeft();
-  useNotificationSetup();
-  useNotificationListener();
-  useAppLockNotices();
+  useHrAloneJobs();
   return null;
-}
-
-/** How often a waiting document is tried again while the app stays in front. With none waiting the server is not asked. */
-const RETRY_QUEUED_MS = 60_000;
-
-/** Sends the receipts and issues saved while there was no signal: now, after a switch of company, when the app comes to
- * the front and from time to time while it stays there (a returning connection is handled in lib/query-lifecycle). */
-function useQueuedDocumentSync() {
-  const userId = useAuthStore((s) => s.user?.id);
-  const companyId = useAuthStore((s) => s.user?.companyId);
-  useEffect(() => {
-    const sync = () => { void syncWarehouseQueue().catch(() => undefined); };
-    sync();
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') sync();
-    });
-    const retry = setInterval(() => {
-      if (AppState.currentState === 'active') sync();
-    }, RETRY_QUEUED_MS);
-    return () => {
-      subscription.remove();
-      clearInterval(retry);
-    };
-  }, [userId, companyId]);
 }
 
 export default function AppLayout() {
@@ -131,7 +79,7 @@ export default function AppLayout() {
             <Stack.Screen name="alerts" options={{ ...sectionRootOptions, title: 'Low stock alerts', headerShown: true }} />
             <Stack.Screen name="assistant" options={{ ...sectionRootOptions, title: 'Ask AI', headerShown: true }} />
             <Stack.Screen name="support" options={{ ...sectionRootOptions, title: 'Support', headerShown: true }} />
-            <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Sync status', headerShown: true }} />
+            <Stack.Screen name="sync-status" options={{ ...sectionRootOptions, title: 'Not sent yet', headerShown: true }} />
           </Stack>
           <HrCodeWindow />
           <OfflineBanner />

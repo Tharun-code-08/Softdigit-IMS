@@ -2,16 +2,16 @@
  * What a sign-out removes from the phone and what it keeps, with no native imports: tested in
  * sign-out-rules.test.ts.
  */
+import { countedText, totalOf, type WaitingRow, type WaitingWork } from '@/lib/waiting-rules';
 
 /** What the person chose for work the server has not answered for. */
 export type UnsentChoice = 'keep' | 'delete';
 
-/**
- * `unsent`: queued documents not sent. `unconfirmed`: saves that got no answer. Of the unsent ones,
- * `maybeThere` may already be on the server, `elsewhere` wait in another of the person's companies, and
- * `steps` were done in the CRM and are no documents.
- */
-export type HeldWork = { unsent: number; unconfirmed: number; maybeThere?: number; elsewhere?: number; steps?: number };
+/** `all`: what waits to be sent, in every company of the person. `unconfirmed`: saves that got no answer. `isWhole`: all of it could be read. */
+export type HeldWork = Pick<WaitingWork, 'all' | 'elsewhere' | 'maybeThere' | 'isWhole'> & { unconfirmed: number };
+/** When the phone could not say what it holds. */
+export const NOT_READ: HeldWork = { all: [], elsewhere: 0, maybeThere: 0, unconfirmed: 0, isWhole: false };
+export const isHeld = ({ all, unconfirmed }: HeldWork): boolean => totalOf(all) + unconfirmed > 0;
 
 /** What is kept for the convenience of one person: the shop they work in, and whom they have picked lately. It goes as a draft does. */
 const THEIR_OWN = new Set(['form-draft', 'working-shop', 'recent-picks']);
@@ -47,51 +47,46 @@ export function planStoredWork(entries: ReadonlyArray<readonly [string, string |
   return { drafts, unconfirmed };
 }
 
-type QueuedRow = { owner: string; state: string };
-
-/** A queued row is marked "person:shop". */
-const isTheirs = (row: QueuedRow, userId: string) => row.owner.startsWith(`${userId}:`);
-
-export function unsentRows(rows: readonly QueuedRow[], userId: string): number {
-  return rows.filter((row) => isTheirs(row, userId) && row.state !== 'done').length;
-}
-
-/** Unsent rows the server may hold all the same: a send that got no answer, or saved and not yet posted. */
-export function maybeThereRows(rows: readonly (QueuedRow & { unanswered?: boolean; documentId?: string })[], userId: string): number {
-  return rows.filter((row) => isTheirs(row, userId) && row.state !== 'done' && (row.unanswered === true || !!row.documentId)).length;
-}
-
-/** Unsent rows of another company, which cannot be sent while this one is open. */
-export function elsewhereRows(rows: readonly (QueuedRow & { companyId?: string })[], userId: string, companyId: string | null | undefined): number {
-  return rows.filter((row) => isTheirs(row, userId) && row.state !== 'done' && !!row.companyId && row.companyId !== companyId).length;
-}
-
 /** The warning before deleting work the server may already have. */
-export function lookFirstWords({ unconfirmed, maybeThere = 0 }: HeldWork): string {
+export function lookFirstWords({ unconfirmed, maybeThere }: Pick<HeldWork, 'unconfirmed' | 'maybeThere'>): string {
   return unconfirmed + maybeThere > 0 ? 'Some of it may already be on the server: look there before entering it again.' : '';
 }
 
 /** Rows a sign-out takes off the phone: what was sent, and the rest only when the person chose so. */
-export function removedAtSignOut(row: QueuedRow, userId: string, choice: UnsentChoice): boolean {
-  return isTheirs(row, userId) && (row.state === 'done' || choice === 'delete');
+export function removedAtSignOut(row: Pick<WaitingRow, 'owner' | 'state'>, userId: string, choice: UnsentChoice): boolean {
+  return row.owner.startsWith(`${userId}:`) && (row.state === 'done' || choice === 'delete');
 }
 
-/** What the unsent ones are called together: a call or a note of the CRM is no document. */
-export const unsentNoun = ({ steps = 0 }: Pick<HeldWork, 'steps'>): string => (steps > 0 ? 'thing' : 'document');
-
-/** "2 documents not sent yet and 1 save without an answer"; empty when nothing is held. */
-export function heldWords({ unsent, unconfirmed, steps }: HeldWork): string {
+/** "2 documents not sent yet, and 1 save without an answer"; empty when nothing is held. */
+export function heldWords({ all, unconfirmed }: Pick<HeldWork, 'all' | 'unconfirmed'>): string {
   const parts: string[] = [];
-  if (unsent > 0) parts.push(`${unsent} ${unsentNoun({ steps })}${unsent === 1 ? '' : 's'} not sent yet`);
+  if (all.length > 0) parts.push(`${countedText(all)} not sent yet`);
   if (unconfirmed > 0) parts.push(`${unconfirmed} save${unconfirmed === 1 ? '' : 's'} without an answer`);
-  return parts.join(' and ');
+  return parts.join(', and ');
+}
+
+/** Said before a sign-out, also when nothing else is held: what cannot be read is not taken off the phone either. */
+export const NOT_READ_WORDS = 'Some of what waits on this phone could not be read. It stays here when you sign out.';
+
+/** What a sign-out takes off the phone, what can be kept, and what can be sent before it. */
+export function signOutWords(work: HeldWork, isOnline: boolean): string {
+  const { all, elsewhere, isWhole } = work;
+  return [
+    isHeld(work) ? `This phone has ${heldWords(work)}. What you keep waits here until you sign in again. Other drafts and downloaded files are removed.` : 'Your drafts and downloaded files are removed from this phone.',
+    totalOf(all) > elsewhere && !isOnline ? 'You’re offline, so nothing can be sent now.' : '',
+    elsewhere > 0 ? `Of what is not sent yet, ${elsewhere} wait${elsewhere === 1 ? 's' : ''} in another workspace and ${elsewhere === 1 ? 'is' : 'are'} sent after switching there.` : '',
+    isWhole ? '' : NOT_READ_WORDS,
+  ].filter(Boolean).join(' ');
 }
 
 /** Where lib/hr/share-file puts a file of HR while it is shared. */
 export const HR_FILES_FOLDER = 'hr-files';
 /** The folder of the phone's network client. The app keeps nothing in it (api/client). */
 export const NETWORK_FOLDER = 'http-cache';
-const PERSONAL_FOLDERS = ['print', 'imagepicker', 'documentpicker', 'camera', HR_FILES_FOLDER, NETWORK_FOLDER];
+/** Files of comments: the ones that were picked to be sent, and the ones that were opened. */
+export const COMMENT_FILES_FOLDER = 'comment-files';
+/** In small letters. The others are those of the phone's own parts: paper, photos, scanned pages, photos made smaller, and files shared with the app. */
+const PERSONAL_FOLDERS = ['print', 'imagepicker', 'documentpicker', 'camera', 'documentscanner', 'imagemanipulator', 'expo-sharing', COMMENT_FILES_FOLDER, HR_FILES_FOLDER, NETWORK_FOLDER];
 
 /** Whether something in the app's cache folder is a business paper or a photo the app put there. */
 export function isPersonalCacheEntry(name: string, isFolder: boolean): boolean {
