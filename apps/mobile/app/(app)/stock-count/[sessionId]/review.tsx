@@ -240,7 +240,7 @@ export default function StockCountReviewScreen() {
             return step.take(count, {
               id: what,
               rules,
-              send: (headers) => (what === 'cancel' ? cancelStocktake(count.id, reason, headers) : lines.length > 0 ? sendLinesBack(count.id, lines, reason, headers) : sendStocktakeBack(count.id, reason, headers)),
+              send: (headers): Promise<unknown> => (what === 'cancel' ? cancelStocktake(count.id, reason, headers) : lines.length > 0 ? sendLinesBack(count.id, lines, reason, headers) : sendStocktakeBack(count.id, reason, headers)),
               onDone: () => setTicked(new Set()),
             });
           }}
