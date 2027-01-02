@@ -1,5 +1,5 @@
 import { AgentTaskStatus } from '@prisma/client';
-import { APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, missedScript, plainWords, quantityOneNeverSaid, statedFigures, ungroundedFigures, ungroundedNumbers, valuesIn, withoutFailures, wrongScript } from './reply-guard';
+import { LEFT_OUT, isFailedReply, saysChanged, saysDraftStands, saysOnlyDraftStands, APPROVAL_WORDS, asksForApproval, asksWhichStore, claimsDone, claimsDraftMade, honestReply, missedScript, plainWords, quantityOneNeverSaid, statedFigures, ungroundedFigures, ungroundedNumbers, valuesIn, withoutFailures, wrongScript } from './reply-guard';
 
 const FALSE_SUCCESS = 'Task #23 approved. Added 57 new products: GEN033–GEN089';
 
@@ -109,6 +109,50 @@ describe('claimsDraftMade', () => {
     'PO-00012 is confirmed, 40 still to come.',
     '',
   ])('does not take %j for one', (text) => expect(claimsDraftMade(text)).toBe(false));
+});
+
+describe('a draft said to be there', () => {
+  it.each([
+    'The draft is on your screen.',
+    'Your draft is waiting below.',
+    'Draft #7 is still waiting for your approval.',
+    'The draft is with you.',
+    'Draft on your screen.',
+    'The draft stands.',
+    "Here's your updated draft:",
+    'Draft aapki screen par hai.',
+    'Draft neeche hai, dekh lijiye.',
+    'ड्राफ्ट आपकी स्क्रीन पर है।',
+    'ड्राफ्ट नीचे है।',
+    'வரைவு உங்கள் திரையில் உள்ளது.',
+    'வரைவு கீழே உள்ளது.',
+  ])('is seen: %s', (text) => expect([saysDraftStands(text), saysOnlyDraftStands(text)]).toEqual([true, true]));
+
+  it.each([
+    'The draft is as it was: I have not changed it. Tell me the change once more, for example “make it 80” or “remove the ruler”.',
+    'I have not made or changed a draft yet. Tell me the supplier or customer, the products and the quantities, and I will prepare it.',
+    'There is no draft waiting.',
+    'Shall I put the draft on your screen?',
+    'I will show the draft here once you tell me the supplier.',
+    'Once you approve the draft, the stock here goes down.',
+    'Blue Pen is below its minimum.',
+    'Draft abhi screen par nahi hai.',
+    'ड्राफ्ट के लिए सप्लायर बताइए।',
+    'வரைவு தயாரிக்க சப்ளையர் பெயர் சொல்லுங்கள்.',
+  ])('is not seen: %s', (text) => expect(saysDraftStands(text)).toBe(false));
+
+  it('is told apart from an answer that says it too', () => {
+    const text = 'Blue Pen has 120 in stock. Draft #7 is still waiting for your approval.';
+    expect([saysDraftStands(text), saysOnlyDraftStands(text)]).toEqual([true, false]);
+    expect(saysOnlyDraftStands('The draft is on your screen. Reply approve to go on.')).toBe(true);
+  });
+
+  it.each(['Ruler removed.', 'Removed the ruler: 50 × Blue Pen at ₹25.', 'I have changed it to 80.', 'Ruler hata diya hai.', 'रूलर हटा दिया है।', 'ரூலரை நீக்கிவிட்டேன்.', 'ரூலர் நீக்கப்பட்டது.'])('a change said to be made is seen: %s', (text) => expect(saysChanged(text)).toBe(true));
+  it.each(['I have not changed it.', 'Tell me what you want changed.', 'It can be added in the app.', 'Should the ruler be removed?', 'Kumar Traders is a customer, not a supplier.', 'Ruler abhi hata nahi diya hai.'])('and not in: %s', (text) => expect(saysChanged(text)).toBe(false));
+
+  it('what stands in for an answer that was left out is no answer', () => {
+    expect([isFailedReply(LEFT_OUT), isFailedReply('An earlier answer stood here.'), isFailedReply('An earlier answer was wrong: Blue Pen has 120.')]).toEqual([true, true, false]);
+  });
 });
 
 describe('a customer said to have been asked', () => {

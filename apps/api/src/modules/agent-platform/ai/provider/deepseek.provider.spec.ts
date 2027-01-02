@@ -265,6 +265,74 @@ describe('DeepSeekProvider', () => {
     });
   });
 
+  describe('a turn that has to begin with a tool', () => {
+    const bodies = () => (fetchMock.mock.calls as Array<[string, RequestInit]>).map(([, init]) => JSON.parse(String(init.body)) as Record<string, unknown>);
+    const choices = () => bodies().map((body) => body.tool_choice);
+    const lookedUp = () => chatResponse({ toolCalls: [{ id: 'c', name: 'check_stock', args: '{"query":"pen"}' }] });
+    const failed = (status: number, message: string) => ({ ok: false, status, json: async () => ({ error: { message } }) }) as Response;
+    const streamed = (chunk: Record<string, unknown>) =>
+      ({ ok: true, body: (async function* () { yield new TextEncoder().encode(`data: ${JSON.stringify({ choices: [chunk] })}\n\ndata: [DONE]\n\n`); })() }) as unknown as Response;
+
+    it('asks for one in its first call only, and in no other turn', async () => {
+      fetchMock.mockResolvedValueOnce(lookedUp()).mockResolvedValueOnce(chatResponse({ content: '42.' })).mockResolvedValueOnce(chatResponse({ content: 'Hello.' }));
+      const provider = buildProvider();
+      expect((await provider.runConversation(baseRequest({ mustUseTool: true }))).text).toBe('42.');
+      await provider.runConversation(baseRequest());
+      expect(choices()).toEqual(['required', undefined, undefined]);
+    });
+
+    it('does not ask for one again when nothing was said, or when there is no tool', async () => {
+      fetchMock.mockResolvedValueOnce(chatResponse({ content: '' })).mockResolvedValueOnce(chatResponse({ content: '42.' })).mockResolvedValueOnce(chatResponse({ content: 'Hello.' }));
+      const provider = buildProvider();
+      await provider.runConversation(baseRequest({ mustUseTool: true }));
+      await provider.runConversation(baseRequest({ mustUseTool: true, tools: [] }));
+      expect(choices()).toEqual(['required', undefined, undefined]);
+    });
+
+    it.each([400, 422])('makes the same call once without it when it is refused (%s), and never sends it to that model again', async (status) => {
+      fetchMock
+        .mockResolvedValueOnce(failed(status, 'This model does not support tool_choice required.'))
+        .mockResolvedValueOnce(lookedUp())
+        .mockResolvedValueOnce(chatResponse({ content: '42.' }))
+        .mockResolvedValueOnce(chatResponse({ content: '42.' }))
+        .mockResolvedValueOnce(chatResponse({ content: '42.' }));
+      const provider = buildProvider();
+      const onUsage = jest.fn();
+      expect((await provider.runConversation(baseRequest({ mustUseTool: true, onUsage }))).text).toBe('42.');
+      expect(bodies()[0]).toEqual({ ...bodies()[1], tool_choice: 'required' });
+      // The refused call is not billed.
+      expect(onUsage).toHaveBeenCalledTimes(2);
+      await provider.runConversation(baseRequest({ mustUseTool: true }));
+      await provider.runConversation(baseRequest({ mustUseTool: true, model: 'another-model' }));
+      expect(choices()).toEqual(['required', undefined, undefined, undefined, 'required']);
+    });
+
+    it('fails as ever when the call is refused without it too, and does not hold that against the field', async () => {
+      fetchMock.mockResolvedValueOnce(failed(400, 'Too long.')).mockResolvedValueOnce(failed(400, 'Too long.')).mockResolvedValueOnce(chatResponse({ content: '42.' }));
+      const provider = buildProvider();
+      await expect(provider.runConversation(baseRequest({ mustUseTool: true }))).rejects.toThrow('DeepSeek request failed (400): Too long.');
+      await provider.runConversation(baseRequest({ mustUseTool: true }));
+      expect(choices()).toEqual(['required', undefined, 'required']);
+    });
+
+    it.each([401, 429, 503])('does not ask again after another failure (%s)', async (status) => {
+      fetchMock.mockResolvedValueOnce(failed(status, 'No.'));
+      await expect(buildProvider().runConversation(baseRequest({ mustUseTool: true }))).rejects.toThrow(`(${status})`);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does the same in a streamed turn', async () => {
+      fetchMock
+        .mockResolvedValueOnce(failed(400, 'No.'))
+        .mockResolvedValueOnce(streamed({ delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 'check_stock', arguments: '{}' } }] }, finish_reason: 'tool_calls' }))
+        .mockResolvedValueOnce(streamed({ delta: { content: '42.' }, finish_reason: 'stop' }));
+      const shown: string[] = [];
+      const out = await buildProvider().runConversation(baseRequest({ mustUseTool: true, onText: (delta) => shown.push(delta) }));
+      expect([out.text, out.toolCallCount, shown.join('')]).toEqual(['42.', 1, '42.']);
+      expect(choices()).toEqual(['required', undefined, undefined]);
+    });
+  });
+
   describe('temperature', () => {
     const sentTemperature = async (values: Record<string, unknown>) => {
       fetchMock.mockResolvedValueOnce(chatResponse({ content: 'ok' }));

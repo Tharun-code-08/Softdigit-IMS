@@ -1,4 +1,5 @@
 import { partiesNamed } from '@/common/matching/name-matching';
+import { periodDates } from './date-words';
 
 /**
  * What a message is about, next to the turn before it: "and for Pune?" after an answer about Chennai asks something new, and the figures
@@ -76,6 +77,38 @@ export function newSubjects(message: string, lastExchange: string, named: NamesO
   ];
 }
 
+/**
+ * A subject of `newSubjects` as a tool needs it: a shop and a name as they are on file, a period in dates. Without dates when a year
+ * was named that is not the year of those dates: then that year is meant.
+ */
+export function plainSubject(subject: string, named: NamesOnFile, today: string | undefined, said: string): string {
+  if (named.shops?.includes(subject)) return `"${subject}" (a shop)`;
+  if (named.people?.includes(subject)) return `"${subject}" (a customer or supplier on file)`;
+  const dates = today && !named.products?.includes(subject) ? periodDates(subject, today) : null;
+  const years: string[] = said.match(/\b20\d{2}\b/g) ?? [];
+  return dates && (!years.length || years.some((year) => dates.includes(year))) ? `${subject} (${dates})` : subject;
+}
+
+/** What a question asks for, and the tool that answers it, the more particular first. The chat keeps the words of a turn and not its tools. */
+const TOOL_OF: ReadonlyArray<[string, RegExp]> = [
+  ['gst_summary', /\bgst\b|जीएसटी|ஜிஎஸ்டி/iu],
+  ['low_stock', /\b(?:(?:is|are|what['’]?s)\s+low|running\s+(?:low|short|out)|low\s+(?:on\s+)?stock|kam\s+(?:hai|hain|ho)|khatam)\b|(?<!\p{L})कम\s+(?:है|हैं|हो)|ख़?त्म|குறைவா/iu],
+  ['supplier_payables', /\b(?:(?:do|did)\s+we\s+owe|we\s+owe|payables?|dena\s+hai)\b|देना\s+है|கொடுக்க\s+வேண்டும்/iu],
+  // What is due from a supplier, or on an order, is something else.
+  ['customer_dues', /^(?![\s\S]*(?:\b(?:suppliers?|vendors?|purchases?|p\.?o\.?s?|orders?|deliver\w*|maal)\b|सप्लायर|ऑर्डर|माल|சப்ளைய|ஆர்டர்))[\s\S]*(?:\b(?:owes?|dues?|overdue|outstanding|ba+ki|udha+r)\b|बाकी|उधार|பாக்கி)/iu],
+  ['top_selling', /\b(?:(?:top|best|most)[\s-]+(?:sell\w*|sold)|(?:sold|sells?)\s+(?:the\s+)?(?:most|best)|sabse\s+(?:zya+da|jya+da)\b[^?\n]*\bbik\w*)|सबसे\s+(?:ज़्यादा|ज़्यादा|ज्यादा|अधिक)[^?\n]*बिक|அதிகம்\s+விற்/iu],
+  ['sales_overview', /\b(?:sales?(?!\s+orders?)|sold|bik(?:a|i|ri)|revenue)\b|बिक्री|बिका|விற்பனை/iu],
+];
+const toolIn = (question: string): string | undefined => TOOL_OF.find(([, pattern]) => pattern.test(question))?.[0];
+/** "And for Pune?", "புனேவில்?": does not say itself what it asks for. */
+const goesOn = (question: string): boolean => /^\P{L}*(?:and|aur|what\s+about|how\s+about|और)(?![\p{L}\p{M}])/iu.test(question) || question.trim().split(/\s+/).length <= 2;
+/** The tool of the latest of these questions that is none of those; null when it is not known or not offered: a wrong one is worse than none. */
+export function toolOf(questions: readonly string[], offered: readonly string[]): string | null {
+  const question = [...questions].reverse().find((one) => toolIn(one) || !goesOn(one));
+  const tool = question && toolIn(question);
+  return tool && offered.includes(tool) ? tool : null;
+}
+
 /** The reply asks the person for something, with a question mark or without: "I need to know which supplier", "supplier bataiye", "எந்த சப்ளையர் என்று சொல்லுங்கள்". */
 const ASKS_BACK = [
   /[?？]/,
@@ -94,6 +127,12 @@ export const saysHowItIs = (reply: string): boolean => SAYS_HOW_IT_IS.test(reply
 const QUESTION = /[?？]|^\s*(?:what|how|who|when|why|which|where|is|are|does|did|kya|kitn[aei]|kab|kaun|kaise|enna|evlo|evvalavu|yaar|eppadi)\b|क्या|कितन|कब|कौन|कैसे|என்ன|எவ்வளவு|யார்|எப்படி|எப்போ/iu;
 /** "Ok", "thanks, will call Kumar", "theek hai, kal dekhte hain": an answer to what was said, whatever it names. */
 export const isReceived = (message: string): boolean => /^\s*(?:ok(?:ay)?|thanks?|thank\s+you|thx|th[ie]+k|acc?hh?a|shukriya|dhanyava+d|nandri|sari|seri|धन्यवाद|शुक्रिया|ठीक|अच्छा|நன்றி|சரி)(?![\p{L}\p{M}])/iu.test(message);
+/** Nothing but a yes. */
+const YES = /^\s*(?:(?:yes|yeah|yep|ok(?:ay)?|sure|fine|correct|right|done|please|go\s+ahead|ha+n?|ji|th[ie]+k\s+hai|sari|seri|a+ma|हाँ|हां|जी|ठीक\s+है|ஆமா|ஆம்|சரி)[\s,.!👍]*)+$/iu;
+const SEES_DRAFT = /\b(?:show|see|open|where|dikha\w*|kaha+n?)\b|दिखा|कहाँ|कहां|காட்டு|எங்கே/iu;
+/** "Yes", "show me the draft": to these, where the waiting draft is, is the right answer. Not to "show the draft without the ruler". */
+export const goesWithTheDraft = (message: string): boolean =>
+  YES.test(message) || (/\bdraft\b|ड्राफ्ट|ड्राफ़्ट|வரைவு|டிராஃப்ட்/iu.test(message) && SEES_DRAFT.test(message) && !/\d|\b(?:without|minus|but|bina|remove|add|change|only)\b|बिना|இல்லாமல்/iu.test(message));
 const SMALL_TALK = /^\s*(?:(?:ok(?:ay)?|thanks?|thank\s+you|thx|hi+|hello|hey|namaste|vanakkam|bye|good\s+(?:morning|evening|night)|great|nice|super|shukriya|dhanyava+d|nandri|sir|bhai|ji|so\s+much|a\s+lot|very\s+much|धन्यवाद|शुक्रिया|नमस्ते|நன்றி|வணக்கம்)[\s,.!🙏👍]*)+$/iu;
 /** A request and no question, greeting or thanks. */
 export const wantsSomething = (message: string): boolean => /\p{L}/u.test(message) && (!QUESTION.test(message) || /^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b/i.test(message)) && !SMALL_TALK.test(message);

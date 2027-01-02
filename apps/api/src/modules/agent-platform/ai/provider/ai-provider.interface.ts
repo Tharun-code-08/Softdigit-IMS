@@ -56,6 +56,11 @@ export type AiConversationRequest = {
    * the user's text and tool results; others add it to the end of the system prompt.
    */
   operatorNote?: string;
+  /**
+   * The first call of this turn has to be a tool call, not words. Later calls are free. A provider may ignore it (the Claude and
+   * Converse ones do: a model that thinks refuses it), and one whose model refuses it answers as if it had not been asked.
+   */
+  mustUseTool?: boolean;
   /** Photos and PDFs sent with the user's message; only to providers with `supportsAttachments`. */
   attachments?: AiAttachment[];
   /**

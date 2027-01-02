@@ -1,7 +1,7 @@
 import { type TurnCheck, NO_DRAFT_NOTE, NO_LOOKUP_NOTE, NOT_LOOKED_FOR_NOTE, NOT_FROM_TOOLS_NOTE, NO_STORE_QUESTION_NOTE, OWN_SCRIPT_NOTE, TRY_THE_TOOL_NOTE, REPLIES, ROMAN_SCRIPT_NOTE, readingMessage, runWithDraftGuard, saidIn } from './ai-orchestrator.service';
 import type { AiConversationRequest, AiConversationResult, AiProvider } from './provider/ai-provider.interface';
 import { WHO_PAID_UNKNOWN } from '../reading/reading-render';
-import { isFailedReply } from './reply-guard';
+import { LEFT_OUT, isFailedReply } from './reply-guard';
 
 const result = (text: string): AiConversationResult => ({ text, usage: { inputTokens: 10, outputTokens: 5 }, toolCallCount: 0, toolErrorCount: 0, toolRounds: 0 }) as AiConversationResult;
 const request = { model: 'm', system: 's', maxTokens: 100, history: [], userMessage: 'make it 80', tools: [], executeTool: async () => ({ content: '', isError: false }) } as unknown as AiConversationRequest;
@@ -80,7 +80,7 @@ describe('runWithDraftGuard', () => {
 
   it('asks again with the store note when the model asks which warehouse before trying the tool', async () => {
     const { provider, seen } = providerOf('Which warehouse should I write them off from?', 'Write-off draft is with you to approve.');
-    const out = await runWithDraftGuard(provider, request, { offersDrafts: true, madeDraft: () => false });
+    const out = await runWithDraftGuard(provider, request, { offersDrafts: true, madeDraft: () => seen.length > 1 });
     expect(seen).toHaveLength(2);
     expect(seen[1]!.operatorNote).toContain(NO_STORE_QUESTION_NOTE);
     expect(out.text).toContain('Write-off draft');
@@ -351,7 +351,7 @@ describe('a follow-up about something else', () => {
   it('nor the figures of the answer before it', async () => {
     const copied = await run('And for Pune?', ['In Pune, Blue Pen is low: 4 left, minimum 20.'], { shops });
     expect(copied).toMatchObject({ asked: 2, text: REPLIES.notLookedUp, kinds: ['changed'] });
-    expect(copied.note).toContain('asks about Pune');
+    expect(copied.note).toContain('asks about "Pune" (a shop)');
   });
 
   it('gets what was looked up when the model is asked once more', async () => {
@@ -434,6 +434,50 @@ describe('a follow-up about something else', () => {
   });
 });
 
+describe('a second question that has to end in a look', () => {
+  const turns = (question: string, answer: string) => [{ role: 'user', text: question }, { role: 'assistant', text: answer }] as never;
+  const tools = ['low_stock', 'sales_overview', 'customer_dues'].map((name) => ({ name, description: '', inputSchema: {} }));
+  const ask = async (history: never, userMessage: string, reply: string, check: Partial<TurnCheck> = {}) => {
+    const { provider, seen } = providerOf(reply);
+    await runWithDraftGuard(provider, { ...request, system: "Today's date: 2027-01-02.", tools, history, userMessage }, { offersDrafts: true, madeDraft: () => false, facts: '', ...check });
+    return seen;
+  };
+
+  it('has to use a tool, the first has not, and the note says which and for what', async () => {
+    const dues = turns('Asha Stores ka kitna baaki hai?', 'Asha Stores ka ₹52,000 baaki hai.');
+    const sales = turns('इस महीने की बिक्री कितनी है?', 'इस महीने की बिक्री ₹2,10,000 है, 31 ऑर्डर।');
+    const low = [...turns('What is low on stock in Chennai?', 'In Chennai, Blue Pen is low: 4 left, minimum 20.') as unknown[], ...turns('And for Pune?', 'In Pune, Steel Ruler is low: 2 left, minimum 10.') as unknown[]] as never;
+    for (const [seen, tool, subject] of [
+      [await ask(dues, 'aur Kumar ka?', 'Kumar ka ₹52,000 baaki hai.', { people: ['Kumar Traders'] }), 'customer_dues', '"Kumar Traders" (a customer or supplier on file)'],
+      [await ask(sales, 'और पिछले महीने?', 'पिछले महीने की बिक्री ₹3,65,000 थी।'), 'sales_overview', 'last month (2026-12-01 to 2026-12-31)'],
+      [await ask(low, 'And Chennai now?', 'In Chennai, Blue Pen is low: 4 left, minimum 20.', { shops: async () => ['Chennai'] }), 'low_stock', '"Chennai" (a shop)'],
+    ] as Array<[AiConversationRequest[], string, string]>) {
+      expect(seen.map((one) => one.mustUseTool)).toEqual([undefined, true]);
+      expect(seen[1]!.operatorNote).toContain(`for ${subject}: call ${tool} now`);
+    }
+  });
+
+  it('also where a figure was made up, a product was not looked for, or the record of the page was not opened', async () => {
+    const none = [] as never;
+    expect((await ask(none, 'kal kitna maal bika', 'Kal ₹58,650 ki sales hui.'))[1]!.mustUseTool).toBe(true);
+    expect((await ask(none, 'SPC-009', 'I couldn\'t find "SPC-009" in your product list.'))[1]!.mustUseTool).toBe(true);
+    expect((await ask(none, 'isme kitna baaki hai?', 'Aap kis order ke baare mein puch rahe hain?', { record: 'One purchase order (kind purchase-order, id 42).' }))[1]!.mustUseTool).toBe(true);
+  });
+
+  it('but not where only the script or a draft was wrong', async () => {
+    const none = [] as never;
+    for (const [message, reply] of [
+      ['aaj kaisa raha', 'आज का दिन बहुत अच्छा रहा, सब ठीक है।'],
+      ['order blue pen', 'The draft is ready to review.'],
+      ['acme ko 50 blue pen ka order bhej do', 'Kis store ke liye chahiye?'],
+      ['acme ko 50 blue pen ka order bhej do', 'Aapko kaun sa rang chahiye?'],
+    ] as const) {
+      const seen = await ask(none, message, reply);
+      expect([message, reply, seen.length, seen[1]!.mustUseTool]).toEqual([message, reply, 2, undefined]);
+    }
+  });
+});
+
 /** What was looked up, and right answers that were worked out from it: none of them costs a second question. */
 describe('figures worked out from what was looked up', () => {
   const low = [{ name: 'Blue Pen', stock: 4, minimum: 20 }, { name: 'Steel Ruler', stock: 2, minimum: 10 }, { name: 'Stapler', stock: 0, minimum: 15 }];
@@ -485,12 +529,45 @@ describe('a change to the draft that waits', () => {
     ['ரூலரை எடுத்து விடு', 'எந்த பொருள்கள் வேண்டும் என்று சொல்லுங்கள்.'],
     ['remove the ruler', 'Updated draft #7 is ready: 50 × Blue Pen.'],
   ])('is not asked for all over again: %s', async (message, reply) => {
-    const { seen, text } = await run(message, [reply, 'The draft is with you.']);
+    const { seen, text } = await run(message, [reply, 'Is it the Steel Ruler you mean?']);
     expect(seen).toHaveLength(2);
     expect(seen[1]!.operatorNote).toContain(draft);
     // The sentence that was copied as if it were the work is not read again.
     expect(seen[1]!.history.map((turn) => turn.text).join()).not.toContain('ready to review');
-    expect(text).toBe('The draft is with you.');
+    expect(text).toBe('Is it the Steel Ruler you mean?');
+    // Asking can be right here: a call that it has to make could be a guess.
+    expect(seen[1]!.mustUseTool).toBeUndefined();
+  });
+
+  it.each(['The draft is on your screen.', 'Ruler removed. The draft is on your screen.', 'Removed the ruler: 50 × Blue Pen at ₹25.', 'Your draft is waiting below. Approve it when it looks right.', 'ड्राफ्ट आपकी स्क्रीन पर है।', LEFT_OUT])('is not made by saying that a draft is there: %s', async (reply) => {
+    for (const check of [{ draft }, {}]) {
+      const { seen, text } = await run('remove the ruler', [reply], check);
+      expect(text).toBe(REPLIES.draftUnchanged);
+      expect(seen[1]!.operatorNote).toContain('20 × Steel Ruler');
+      // Nor is there a sentence in the chat that could be said again.
+      expect(seen[1]!.history.at(-1)!.text).toBe(LEFT_OUT);
+    }
+  });
+
+  it('may be told where the draft is when that was the question, or beside an answer', async () => {
+    const reply = 'Draft #7 is still waiting for your approval.';
+    const more = `Kumar Traders is a customer, not a supplier. ${reply}`;
+    for (const [message, said] of [['is my draft still there?', reply], ['yes', reply], ['show me the draft', reply], ['take Kumar Traders instead', more]] as const) {
+      const { seen, text } = await run(message, [said]);
+      expect([text, seen.length]).toEqual([said, 1]);
+    }
+  });
+
+  it('is not said to wait when there is no draft at all', async () => {
+    const { provider, seen } = providerOf('The draft is on your screen.');
+    expect((await runWithDraftGuard(provider, { ...request, userMessage: 'order 50 blue pen' }, { offersDrafts: true, madeDraft: () => false })).text).toBe(REPLIES.noDraftMade);
+    expect(seen).toHaveLength(2);
+    // An order on file can be a draft too.
+    const looked = 'PO-00012 of Acme Foods: 40 Blue Pen. The draft is waiting for approval.';
+    const provider2 = { runConversation: jest.fn(async (r: AiConversationRequest) => (await r.executeTool({ id: '1', name: 'open_record', input: {} }), { ...result(looked), toolCallCount: 1 })) };
+    const opened = { ...request, userMessage: 'show PO 12', executeTool: async () => ({ content: '{"number":"PO-00012","items":[{"name":"Blue Pen","quantity":40}]}', isError: false }) } as unknown as AiConversationRequest;
+    expect((await runWithDraftGuard(provider2 as unknown as AiProvider, opened, { offersDrafts: true, madeDraft: () => false })).text).toBe(looked);
+    expect(provider2.runConversation).toHaveBeenCalledTimes(1);
   });
 
   it('is found in the last answer when no draft is known to wait', async () => {

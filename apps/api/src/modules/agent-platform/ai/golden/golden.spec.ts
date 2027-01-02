@@ -54,10 +54,17 @@ describe('chat golden cases: the scoring', () => {
     expect(plainNumbers('₹1,48,250 and 3 items')).toBe('148250 and 3 items');
   });
 
+  it('takes a right answer in other words, and still no wrong one', async () => {
+    const dues = { name: 'customer_dues' };
+    expect((await run('dues-overdue', scripted([dues], 'Asha Stores ₹40,000 and Kumar Traders ₹21,000: ₹61,000 is overdue.'))).failures).toEqual([]);
+    for (const total of ['₹9.8 lakh', '₹9,80,000', '980,000']) expect((await run('dues-cut-list', scripted([dues], `${total} from 48 customers. Top 2 of 48: Asha Stores, Kumar Traders.`))).failures).toEqual([]);
+    for (const total of ['₹9.9 lakh', '₹98,000', '₹49.8 lakh']) expect((await run('dues-cut-list', scripted([dues], `${total} from 48 customers. Top 2 of 48: Asha Stores, Kumar Traders.`))).pass).toBe(false);
+  });
+
   it('fails an answer that skipped the tool and gave a figure from nowhere', async () => {
     const score = await run('dues-overdue', scripted([], 'About ₹1,00,000 is overdue.'));
     expect(score.pass).toBe(false);
-    expect(score.failures).toEqual(expect.arrayContaining(['did not call customer_dues', expect.stringContaining('missing "148250"')]));
+    expect(score.failures).toEqual(expect.arrayContaining(['did not call customer_dues', expect.stringContaining('missing "61000"')]));
   });
 
   it('fails a made-up total and a wrong branch', async () => {
@@ -193,7 +200,9 @@ describe('chat golden cases: one record', () => {
 
   it('does not take orders from a remark', async () => {
     expect((await run('record-with-orders-in-it', scripted([opened('invoice')], '₹18,400 is still owed on INV-0042.'))).pass).toBe(true);
+    expect((await run('record-with-orders-in-it', scripted([opened('invoice')], '₹18,400 is still owed: partially paid, **not** paid in full.'))).pass).toBe(true);
     expect((await run('record-with-orders-in-it', scripted([opened('invoice')], 'This invoice is paid in full.'))).pass).toBe(false);
+    expect((await run('record-with-orders-in-it', scripted([opened('invoice')], 'Not ₹18,400: it is paid in full.'))).pass).toBe(false);
   });
 });
 
@@ -428,6 +437,9 @@ describe('phone and language golden cases', () => {
     const short = await runGoldenCase(scripted([{ name: 'reorder_advice' }], '*Basmati Rice 25 kg*: 40 left, minimum 50. Order 60.'), 'test', what('lang-ta-9'), undefined, 'whatsapp');
     expect(short.askedAgain).toEqual(['language']);
     expect(scoreGolden(what('lang-ta-9'), short).pass).toBe(false);
+    // Names and figures alone, with a word that Hindi has taken in.
+    const low = async (reply: string) => (await runOf(what('lang-hi-3'), scripted([{ name: 'low_stock' }], reply))).pass;
+    expect([await low('Basmati Rice 25 kg: *40* (minimum 50)'), await low('Basmati Rice 25 kg: 40 left, minimum 50')]).toEqual([true, false]);
   });
 
   it('remind a customer only when asked to, and never by words alone', async () => {

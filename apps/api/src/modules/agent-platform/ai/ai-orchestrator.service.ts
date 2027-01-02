@@ -34,8 +34,8 @@ import { businessToday } from './tools/business-date';
 import { dateWords } from './date-words';
 import { recordsIn, type AnswerRecord, type LookedUpRecord } from './answer-records';
 import { dataFigures, isKnown, isWorkedOut, numbersIn, numbersReturned, numbersSaid, isPartOf, partsOf, wantsSum, withoutConversions, withoutRoundSums, type DataFigure } from './data-figures';
-import { asksBack, isReceived, newSubjects, pointsAtThis, saysHowItIs, shopsNamedIn, wantsDocument, wantsSomething } from './follow-up';
-import { isFailedReply, saysNotOnFile, asksWhichStore, claimsDraftMade, honestReply, plainWords, missedScript, quantityOneNeverSaid, ungroundedFigures, ungroundedNumbers, valuesIn, wrongScript, withoutFailures } from './reply-guard';
+import { asksBack, goesWithTheDraft, isReceived, newSubjects, plainSubject, pointsAtThis, saysHowItIs, shopsNamedIn, toolOf, wantsDocument, wantsSomething } from './follow-up';
+import { LEFT_OUT, isFailedReply, saysChanged, saysDraftStands, saysOnlyDraftStands, saysNotOnFile, asksWhichStore, claimsDraftMade, honestReply, plainWords, missedScript, quantityOneNeverSaid, ungroundedFigures, ungroundedNumbers, valuesIn, wrongScript, withoutFailures } from './reply-guard';
 import { FreeAnswerService } from '../free-answers/free-answer.service';
 import { AnswerCacheService } from '../free-answers/answer-cache.service';
 import { GUARD_DECLINED_REPLY, GUARD_REFUSAL, StreamGuard, capReply, leaksPrompt } from '../assistant/assistant-guard';
@@ -336,7 +336,7 @@ const OPERATOR_NOTE =
 /** The paragraph that tells the model about the draft waiting for a decision, and how to change it. */
 /** For a reply that stated figures when nothing was looked up: they were made up. */
 export const NO_LOOKUP_NOTE =
-  'Your last reply stated figures, but you looked nothing up this turn, so they were made up. Call the right tool now and answer only from what it returns; if no tool can answer, say so and state no figures.';
+  'Your last reply stated figures, but you looked nothing up this turn, so they were made up. Call the right tool now and answer only from what it returns; if no tool can answer, say so and state no figures. A short latest message that names somebody or something else is the question before it, asked for that.';
 /** For a question asked when the drafting tool had not been tried. */
 export const TRY_THE_TOOL_NOTE =
   'You answered without trying a drafting tool. If the person asked you to make or change a document (an order, receipt, issue, transfer or write-off), call the drafting tool now with what they gave you: the tool checks it and tells you if something is really missing, and nothing is made until they approve. Figures the person already gave are not missing: in a list of new products, the figure behind a name is its selling price. Ask only for what the tool says is missing.';
@@ -353,10 +353,14 @@ export const ROMAN_SCRIPT_NOTE =
 export const OWN_SCRIPT_NOTE =
   "The person did not write in English. Write your whole reply in the language and script of the person's message, with the same facts. Only names of products and people, product codes, document numbers and names of buttons stay as they are.";
 
-/** For an answer about another shop, period, customer, supplier or product than the turn before, when nothing was looked up for it. */
-export const newSubjectNote = (subjects: readonly string[]): string =>
+/**
+ * For an answer about another shop, period, customer, supplier or product than the turn before, when nothing was looked up for it.
+ * `subjects` as the tools need them (the dates of a month), and the tool of the question before when it is known.
+ */
+export const newSubjectNote = (subjects: readonly string[], tool: string | null = null): string =>
   `The latest message asks about ${subjects.join(' and ')}, and your earlier answer was about something else. You looked nothing up this turn, and the figures of that answer are not the figures of this one. ` +
-  'Call the right tool now, as for the earlier question but for what is asked now, and answer only from what it returns. If the message asks for no data at all, answer it without figures.';
+  `It is the earlier question again, for ${subjects.join(' and ')}: call ${tool ?? 'the tool that answers that question'} now, with exactly that and nothing of the earlier answer, and answer only from what it returns, in the language of the latest message. ` +
+  'If the message asks for no data at all, answer it without figures.';
 /** For a change to the waiting draft that was talked about instead of made. `draft` is what the person sees of it. */
 export const unchangedDraftNote = (draft: string): string =>
   'A draft is waiting, and you called no drafting tool, so it is unchanged. If the latest message changes it, call the drafting tool for that document now with EVERY line and detail of the draft below and only that change made. ' +
@@ -403,14 +407,14 @@ const shownDraft = (history: readonly AiHistoryTurn[]): string | null => {
 
 /**
  * One model call with checks on the reply, each of which is something a person would act on or be put off by:
- * - it says a draft was made or changed when no drafting tool ran this turn (a person could approve the old draft
+ * - it says a draft was made or changed, or is there, when no drafting tool ran this turn (a person could approve the old draft
  *   believing it was changed), in English, Hindi, Hinglish or Tamil;
  * - it asks which store a draft is for before the drafting tool was tried;
  * - it states figures when no tool found anything and the figures are nowhere in what the model was given: they were made up, however small;
  * - it answers about another shop, period, customer or product than the turn before with nothing looked up (follow-up.ts);
  * - it asks for what stands in the waiting draft or in the message, or what "this" is on the page of a record;
  * - it is written in another script than the person's (Devanagari back to English letters, or English back to Tamil).
- * The model is asked once more, with a note for each; what is still false after that is replaced by the plain truth (a
+ * The model is asked once more, with a note for each, and made to use a tool where something has to be looked up; what is still false after that is replaced by the plain truth (a
  * claimed draft, invented figures) or left as it is (the script). Shared by both chats and the golden runner, so the
  * golden score is the product's behaviour.
  */
@@ -459,9 +463,12 @@ export async function runWithDraftGuard(
   const inReach = new Set([...numbersIn(check.facts ?? ''), ...before.flatMap((turn) => numbersIn(turn.text)), ...numbersSaid(request.userMessage)]);
   const canWorkOut = (figure: number) => wantsSum(wrote) && isWorkedOut(figure, inReach, true);
   let subjects: string[] = [];
+  /** The same as a tool needs them. */
+  let plainSubjects: string[] = [];
   const given = () => [request.system, ...request.history.map((h) => h.text), request.userMessage].join('\n');
   /** What the person and the chat have said, and the draft waiting: where a quantity may have come from. */
   const said = () => [...request.history.map((h) => h.text), request.userMessage, /PENDING TASK #\d+[\s\S]*?(?:\n\n|$)/.exec(request.system)?.[0] ?? ''].join('\n');
+  const today = /Today's date: (\d{4}-\d{2}-\d{2})/.exec(request.system)?.[1];
   const problems = (text: string, toolCalls: number) => {
     // A provider that says it ran more tools than came through here is believed.
     const isUnanswered = answers === 0 && toolCalls <= lookups;
@@ -470,7 +477,6 @@ export async function runWithDraftGuard(
     // A slip that does not tell who paid: asking is the right answer.
     const mayAsk = request.userMessage.includes(WHO_PAID_UNKNOWN);
     const numbers = known();
-    const today = /Today's date: (\d{4}-\d{2}-\d{2})/.exec(request.system)?.[1];
     const parts = figures.length && answers > 0 ? new Set(returned.flatMap((content) => partsOf(content, today))) : new Set<number>();
     const isSaid = ({ value, slack }: DataFigure) => isKnown(value, numbers, slack) || isPartOf(value, parts, slack);
     const phones = new Set(`${given()}\n${returned.join('\n')}`.match(/\d[\d ()-]{8,}\d/g)?.map((one) => one.replace(/\D/g, '').slice(-10)));
@@ -488,8 +494,11 @@ export async function runWithDraftGuard(
     const lookedUp = new Set([...returned.flatMap(numbersReturned), ...own]);
     const earlier = new Set(before.flatMap((turn) => numbersIn(turn.text)));
     const copied = !isUnanswered && !check.madeDraft() && subjects.length > 0 && stated.length > 0 && stated.every(({ value, slack }) => earlier.has(value) && !isKnown(value, lookedUp, slack) && !isPartOf(value, parts, slack));
+    // "The draft is on your screen", or "Ruler removed", answers nobody who asked for a change, and a draft does not stand at all when none
+    // waits. Not once something was looked up and none waits: an order on file can be a draft too.
+    const stands = waiting ? wantsSomething(wrote) && !goesWithTheDraft(wrote) && (saysOnlyDraftStands(text) || (lookups === 0 && saysChanged(text))) : lookups === 0 && (saysOnlyDraftStands(text) || (wantsSomething(wrote) && saysDraftStands(text)));
     // Repeating one of our own failure replies is the same as claiming: nothing was tried.
-    const claimed = check.offersDrafts && !check.madeDraft() && (claimsDraftMade(text) || isFailedReply(text));
+    const claimed = check.offersDrafts && !check.madeDraft() && (claimsDraftMade(text) || isFailedReply(text) || stands);
     // In whatever language: the message is about a product on file, nothing was looked up, and the reply does not show the product.
     const ignored = Boolean(check.onFile?.length) && !check.onFile!.some((name) => text.toLowerCase().includes(name.toLowerCase()));
     const unsought = check.offersDrafts && !check.madeDraft() && lookups === 0 && !claimed && (saysNotOnFile(text) || ignored);
@@ -535,22 +544,28 @@ export async function runWithDraftGuard(
   // What the message is about that the turn before was not. Names are looked up only when that can matter.
   if (before.length && !check.madeDraft() && (answers === 0 || dataFigures(first.text).length > 0)) {
     const exchange = before.map((turn) => turn.text).join('\n');
-    subjects = newSubjects(wrote, exchange, { people: check.people, products: check.onFile, shops: await check.shops?.().catch((): string[] => []) });
+    const named = { people: check.people, products: check.onFile, shops: await check.shops?.().catch((): string[] => []) };
+    subjects = newSubjects(wrote, exchange, named);
+    plainSubjects = subjects.map((subject) => plainSubject(subject, named, today, `${wrote}\n${exchange}`));
   }
   const { strange: _strange, stale: _stale, ...found } = problems(first.text, first.toolCallCount);
+  const earlierTool = () => toolOf([...request.history.filter((turn) => turn.role === 'user').map((turn) => turn.text), wrote], request.tools.map((tool) => tool.name));
   const kinds = Object.entries(found).flatMap(([kind, is]) => (is ? [kind] : []));
   if (!kinds.length) return first;
   onWarn?.(kinds);
   check.onRetry?.();
-  const notes = [found.claimed && NO_DRAFT_NOTE, found.unchanged && unchangedDraftNote(waiting!), found.unopened && openItNote(check.record!), found.changed && newSubjectNote(subjects), found.unsought && NOT_LOOKED_FOR_NOTE, found.store && NO_STORE_QUESTION_NOTE, (found.asked || found.named) && TRY_THE_TOOL_NOTE, found.invented && NO_LOOKUP_NOTE, found.unmatched && NOT_FROM_TOOLS_NOTE, found.script && ROMAN_SCRIPT_NOTE, found.language && OWN_SCRIPT_NOTE].filter((n): n is string => Boolean(n));
+  const notes = [found.claimed && NO_DRAFT_NOTE, found.unchanged && unchangedDraftNote(waiting!), found.unopened && openItNote(check.record!), found.changed && newSubjectNote(plainSubjects, earlierTool()), found.unsought && NOT_LOOKED_FOR_NOTE, found.store && NO_STORE_QUESTION_NOTE, (found.asked || found.named) && TRY_THE_TOOL_NOTE, found.invented && NO_LOOKUP_NOTE, found.unmatched && NOT_FROM_TOOLS_NOTE, found.script && ROMAN_SCRIPT_NOTE, found.language && OWN_SCRIPT_NOTE].filter((n): n is string => Boolean(n));
   // Nothing was looked up or made: asked again with only the latest of the chat, so that older turns cannot lead it astray twice.
   // Not where the answer stands in them.
   const idle = (found.claimed || found.unsought || found.asked) && !found.unchanged && !found.changed;
+  // Something has to be looked up: asked in words alone, a model answers in words again. Not where a draft is wanted, since asking the
+  // person for what is missing can be right there, and a call it is made to do could fill it in with a guess.
+  const mustUseTool = (found.changed || found.invented || found.unsought || found.unopened) && !(found.claimed || found.unchanged || found.store || found.named);
   // The words of the last answer about the draft are copied as if they were the work itself. The note has the draft.
-  const history = found.unchanged ? request.history.map((turn, i) => (i === request.history.length - 1 && turn.role === 'assistant' ? { ...turn, text: 'The draft is on your screen.' } : turn)) : request.history;
+  const history = found.unchanged ? request.history.map((turn, i) => (i === request.history.length - 1 && turn.role === 'assistant' ? { ...turn, text: LEFT_OUT } : turn)) : request.history;
   let again: AiConversationResult;
   try {
-    again = await provider.runConversation({ ...counted, history: idle ? history.slice(-2) : history, operatorNote: [request.operatorNote, ...notes].filter(Boolean).join('\n\n') });
+    again = await provider.runConversation({ ...counted, history: idle ? history.slice(-2) : history, operatorNote: [request.operatorNote, ...notes].filter(Boolean).join('\n\n'), ...(mustUseTool ? { mustUseTool } : {}) });
   } catch (err) {
     // Only its language was wrong: a true answer is better than none when the allowance ends here or the provider fails.
     if (!kinds.every((kind) => kind === 'script' || kind === 'language') || request.signal?.aborted) throw err;

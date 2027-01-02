@@ -36,6 +36,14 @@ type WireResponse = {
   error?: { message?: string; type?: string };
 };
 
+/** The endpoint found something wrong with the request itself (400, 422): a field that it or the model does not take, for one. */
+class RequestRefusedError extends Error {}
+
+function requestFailed(status: number, payload: WireResponse): Error {
+  const message = `DeepSeek request failed (${status}): ${payload.error?.message ?? 'unknown error'}`;
+  return status === 400 || status === 422 ? new RequestRefusedError(message) : new Error(message);
+}
+
 /**
  * DeepSeek provider — first production implementation of `AiProvider`.
  * DeepSeek exposes an OpenAI-compatible chat-completions API with function
@@ -50,6 +58,9 @@ export class DeepSeekProvider implements AiProvider {
   readonly supportsStreaming = true;
 
   private readonly logger = new Logger(DeepSeekProvider.name);
+
+  /** Models that refused `tool_choice`: it is not sent to them again while this server runs. */
+  private readonly withoutToolChoice = new Set<string>();
 
   constructor(private readonly config: ConfigService) {}
 
@@ -85,6 +96,8 @@ export class DeepSeekProvider implements AiProvider {
     let emptyRetried = false;
     /** After the lookup limit, the one more call is for words: no tools. */
     let wordsOnly = false;
+    /** Only the first call is made to use a tool: made to on every one, the model could never answer. */
+    let mustUseTool = Boolean(request.mustUseTool) && request.tools.length > 0 && !this.withoutToolChoice.has(request.model);
 
     const tools = request.tools.map((tool) => ({
       type: 'function' as const,
@@ -114,9 +127,8 @@ ${request.operatorNote}` : request.system,
         ...(this.temperature() === undefined ? {} : { temperature: this.temperature() }),
         ...(tools.length && !wordsOnly ? { tools } : {}),
       };
-      const response = request.onText
-        ? await this.streamedCompletion(body, request, rounds)
-        : await this.wholeCompletion(body, request, rounds);
+      const response = mustUseTool ? await this.toolCompletion(body, request, rounds) : await this.completion(body, request, rounds);
+      mustUseTool = false;
       const choice = response.choices?.[0];
       const toolCalls = choice?.message?.tool_calls ?? [];
       const call = this.callUsage(response, messages, choice?.message);
@@ -219,6 +231,27 @@ ${request.operatorNote}` : request.system,
     return request.executeTool({ id: call.id, name: call.function.name, input });
   }
 
+  private completion(body: Record<string, unknown>, request: AiConversationRequest, round: number): Promise<WireResponse> {
+    return request.onText ? this.streamedCompletion(body, request, round) : this.wholeCompletion(body, request, round);
+  }
+
+  /**
+   * One call that has to end in a tool call. Which models take `tool_choice: "required"` differs, and one that does not fails the whole
+   * request: the same call is then made once without it. Any other failure is thrown as ever.
+   */
+  private async toolCompletion(body: Record<string, unknown>, request: AiConversationRequest, round: number): Promise<WireResponse> {
+    try {
+      return await this.completion({ ...body, tool_choice: 'required' }, request, round);
+    } catch (error) {
+      if (!(error instanceof RequestRefusedError)) throw error;
+      const response = await this.completion(body, request, round);
+      // The same call went through without the field, so the field was what was refused.
+      this.withoutToolChoice.add(request.model);
+      this.logger.warn(`${request.model} does not take tool_choice "required" (${error.message}); it is not sent again`);
+      return response;
+    }
+  }
+
   /**
    * One streamed call, returned in the shape of a whole response. Usage comes in the last chunk only when asked for
    * with `stream_options.include_usage`, which is sent only to DeepSeek (not every compatible endpoint accepts it);
@@ -231,7 +264,7 @@ ${request.operatorNote}` : request.system,
     try {
       if (!res.ok || !res.body) {
         const payload = (await res.json().catch(() => ({}))) as WireResponse;
-        throw new Error(`DeepSeek request failed (${res.status}): ${payload.error?.message ?? 'unknown error'}`);
+        throw requestFailed(res.status, payload);
       }
       await readCompletionStream(res.body as unknown as AsyncIterable<Uint8Array>, request.onText!, state);
     } catch (error) {
@@ -296,9 +329,7 @@ ${request.operatorNote}` : request.system,
       });
       const payload = (await res.json().catch(() => ({}))) as WireResponse;
       if (!res.ok) {
-        throw new Error(
-          `DeepSeek request failed (${res.status}): ${payload.error?.message ?? 'unknown error'}`,
-        );
+        throw requestFailed(res.status, payload);
       }
       return payload;
     } finally {
