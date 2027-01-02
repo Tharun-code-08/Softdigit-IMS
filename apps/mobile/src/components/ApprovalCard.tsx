@@ -23,7 +23,7 @@ export function ApprovalCard({ approval, box, decision, isApproving, isHeld, onO
   const title = approvalTitle(approval);
   const kind = approvalLabel(approvalType);
   const who = box === 'sent' ? (approver?.name ? `Asked of ${approver.name}` : null) : requester?.name ? `Asked by ${requester.name}` : null;
-  const waits = decision.kind === 'decided' ? null : `Pending for ${pendingFor(createdAt)}`;
+  const waits = decision.kind === 'decided' ? null : `Waiting for ${pendingFor(createdAt)}`;
   const about = [title === kind ? null : kind, amount == null ? null : formatCurrency(amount), who, waits].filter(Boolean).join(' · ');
   // What is not for this person to decide says so.
   const note = decision.kind === 'decide' || decision.kind === 'decided' ? null : decision.note;

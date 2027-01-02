@@ -8,9 +8,7 @@ import { momentsAsDays, ownFormats } from './source-rules';
  */
 const FORMATTERS = ['src/lib/format.ts', 'src/lib/kit/clock.ts', 'src/lib/kit/rupees.ts'];
 const OWN: Record<string, number> = {
-  'components/WhatsAppSend': 1,
   'lib/hr/notice-text': 1,
-  'lib/service-notices': 1,
   'lib/support-chat': 1,
 };
 /** A field that is named like a moment and goes to `formatDate`. */

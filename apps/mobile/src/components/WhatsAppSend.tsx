@@ -5,6 +5,7 @@ import { Button, Card, Input, Muted } from '@/components/ui';
 import { useSendWhatsApp, useSetWhatsAppConsent, useWhatsAppConsent, useWhatsAppHistory } from '@/hooks/use-whatsapp';
 import { useReadOnlyPlan } from '@/hooks/use-plan';
 import { describeError } from '@/lib/errors';
+import { stampText } from '@/lib/kit/clock';
 import { hasPermission } from '@/lib/permissions';
 import {
   afterSending,
@@ -33,8 +34,6 @@ const TICKS: Record<Tick, { name: keyof typeof Ionicons.glyphMap; color: string 
   failed: { name: 'alert-circle-outline', color: colors.danger },
   skipped: { name: 'remove-circle-outline', color: colors.muted },
 };
-
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 /**
  * A document's sends on WhatsApp: each with its ticks or why it did not go, a button to send it now or again, and the
@@ -123,7 +122,7 @@ export function WhatsAppSend({
             <View key={row.id} style={styles.row}>
               <Ionicons name={tick.name} size={18} color={tick.color} />
               <View style={styles.rowText}>
-                <Text style={styles.line}>{`${statusWords(row.status)} · ${when(latestTime(row))}`}</Text>
+                <Text style={styles.line}>{`${statusWords(row.status)} · ${stampText(latestTime(row))}`}</Text>
                 <Muted>{row.recipient ?? WHATSAPP_WORDS.noNumber}</Muted>
                 {reason ? <Muted style={reached === 'failed' ? styles.failed : undefined}>{reason}</Muted> : null}
               </View>
@@ -181,5 +180,5 @@ const styles = StyleSheet.create({
   line: { fontSize: typography.size.base, color: colors.text },
   said: { fontSize: typography.size.base, lineHeight: 20, color: colors.text, marginBottom: spacing.sm },
   failed: { color: colors.danger },
-  consent: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md, minHeight: 44 },
+  consent: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md, minHeight: 48 },
 });

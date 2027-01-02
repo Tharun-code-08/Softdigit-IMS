@@ -28,7 +28,7 @@ export default function GoogleReturnScreen() {
   }, [code, error, linked]);
 
   return (
-    <Screen style={styles.center}>
+    <Screen isBare style={styles.center}>
       <View style={styles.center} accessibilityLiveRegion="polite">
         <ActivityIndicator size="large" color={colors.primary} />
         <Muted style={styles.text}>Finishing Google sign-in…</Muted>

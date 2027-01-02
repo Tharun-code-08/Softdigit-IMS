@@ -62,7 +62,7 @@ function UpdateScreen() {
   };
 
   return (
-    <Screen style={styles.screen}>
+    <Screen isBare style={styles.screen}>
       <View style={styles.body}>
         <AppLogo height={56} />
         <Title style={styles.center}>Update the app</Title>

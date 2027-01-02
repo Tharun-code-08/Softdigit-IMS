@@ -66,10 +66,10 @@ function hasTooManyDecimals(quantity: number, { decimals = USUAL_DECIMALS }: Sal
 
 /** The items to send, or the first problem to fix (in plain words, naming the line). */
 export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem: null } | { items: null; problem: string } {
-  if (lines.length === 0) return { items: null, problem: 'Add at least one line.' };
+  if (lines.length === 0) return { items: null, problem: 'Add at least one item.' };
   const items: SaleItem[] = [];
   for (const [index, line] of lines.entries()) {
-    const at = `Line ${index + 1} (${line.label || 'no description'})`;
+    const at = `Item ${index + 1} (${line.label || 'no description'})`;
     const quantity = decimal(line.quantity);
     if (quantity === null || !Number.isFinite(quantity) || quantity <= 0) return { items: null, problem: `${at}: enter a quantity greater than 0.` };
     if (hasTooManyDecimals(quantity, line)) return { items: null, problem: `${at}: use at most ${line.decimals ?? USUAL_DECIMALS} decimals in the quantity.` };
@@ -85,7 +85,7 @@ export function saleItems(lines: SaleLineDraft[]): { items: SaleItem[]; problem:
       if (rate !== null && Number.isFinite(rate)) item.gstRate = rate;
     } else {
       const description = line.label.trim();
-      if (!description) return { items: null, problem: `Line ${index + 1}: describe what it is for.` };
+      if (!description) return { items: null, problem: `Item ${index + 1}: describe what it is for.` };
       if (price === null) return { items: null, problem: `${at}: enter the price.` };
       const rate = decimal(line.gstRate);
       if (rate === null || !Number.isFinite(rate)) return { items: null, problem: `${at}: choose the GST rate.` };
@@ -189,7 +189,7 @@ export function orderItems(lines: SaleLineDraft[]): { items: OrderItem[]; proble
   const items: OrderItem[] = [];
   for (const [index, item] of checked.items.entries()) {
     const line = lines[index];
-    if (!item.productId) return { items: null, problem: `Line ${index + 1}: pick a product.` };
+    if (!item.productId) return { items: null, problem: `Item ${index + 1}: pick a product.` };
     const price = line.isFree ? 0 : (item.unitPrice ?? (line.defaultPrice !== undefined ? Number(line.defaultPrice) : null));
     if (price === null || !Number.isFinite(price)) return { items: null, problem: `${line.label}: enter the price.` };
     items.push({

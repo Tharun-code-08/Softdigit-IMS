@@ -28,7 +28,7 @@ const SIDES = {
   customer: {
     kind: 'payment', actions: PAYMENT_ACTIONS, hint: receiptHint,
     party: { path: '/customers', link: 'customers', label: 'Customer', hint: 'Opens the customer' },
-    bill: { path: '/invoices', link: 'invoices', label: 'Invoice', about: 'The bill it pays', hint: 'Opens the bill' },
+    bill: { path: '/invoices', link: 'invoices', label: 'Bill', about: 'The bill it pays', hint: 'Opens the bill' },
     reverse: { owed: 'is owed again', warning: 'The customer is not told.', confirm: 'Reverse receipt', reason: 'It stays with the receipt.' },
   },
   supplier: {

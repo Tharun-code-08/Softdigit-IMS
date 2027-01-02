@@ -1,7 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { View, TextInput, Pressable, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, spacing, typography } from '@/theme';
+import { colors, radius, spacing, typography } from '@/theme';
 import { useDebounce } from '@/hooks/use-debounce';
 import { SEARCH } from '@/lib/constants';
 
@@ -93,8 +93,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.fieldBorder,
-    borderRadius: 8,
-    minHeight: 44,
+    borderRadius: radius.md,
+    minHeight: 48,
     paddingHorizontal: spacing.md,
     marginBottom: spacing.md,
   },

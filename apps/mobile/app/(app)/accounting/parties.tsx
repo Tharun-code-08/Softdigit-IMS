@@ -5,6 +5,7 @@ import { ListGroup } from '@/components/ListGroup';
 import { EmptyState, IconCircle, ListRow, Screen } from '@/components/ui';
 import { useSectionLinks } from '@/hooks/use-apps';
 import { useAskAiRoom } from '@/hooks/use-ask-ai';
+import { TAB_WORDS } from '@/lib/shell-words';
 import { spacing } from '@/theme';
 
 /** Accounting › Parties: who owes you and whom you owe. */
@@ -15,7 +16,7 @@ export default function PartiesTab() {
   const room = useAskAiRoom();
   return (
     <Screen style={styles.screen}>
-      <AppBar title="Parties" app="accounting" />
+      <AppBar title={TAB_WORDS.parties} app="accounting" />
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: spacing.base + room }]}>
         {links.length ? (
           <ListGroup>

@@ -3,11 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams, type Href } from 'expo-router';
 import { DetailField } from '@/components/DetailField';
 import { DetailSkeleton } from '@/components/DetailSkeleton';
-import { FilterChips } from '@/components/FilterChips';
 import { DayField, MarkedGroup, TextField } from '@/components/kit/Fields';
 import { FormPage } from '@/components/kit/FormPage';
 import { Section, Words } from '@/components/kit/Parts';
 import { SaveFooter } from '@/components/SaveFooter';
+import { ChoiceChips } from '@/components/ShopChips';
 import { Button, EmptyState, Input, Muted, Screen } from '@/components/ui';
 import { useCreateForm } from '@/hooks/use-create-form';
 import { invoiceBalance, useInvoice } from '@/hooks/use-invoices';
@@ -29,7 +29,7 @@ import { colors, spacing, typography } from '@/theme';
 const formOf = (side: PaymentSide, docId: string) => `payment:${side}:${docId}`;
 
 /**
- * Receive a customer's payment against one invoice, or pay one supplier bill. The number, the party and what is open come from the
+ * Receive a customer's payment against one bill, or pay one supplier bill. The number, the party and what is open come from the
  * server, and never from a link; the server checks the amount again, records the payment once per save key, and asks "Confirm it's
  * you" through the API client.
  */
@@ -131,7 +131,7 @@ function RecordPayment({ side, docId }: { side: PaymentSide; docId: string }) {
       }
     >
       <View style={styles.bill}>
-        <Section title={number || (side === 'customer' ? 'Invoice' : 'Bill')}>
+        <Section title={number || 'Bill'}>
           {party ? <Words>{party}</Words> : null}
           {open !== null ? <DetailField label="Open" value={formatMoney(open, currency)} /> : isError ? <Button label="Try again" variant="secondary" size="sm" onPress={() => void refetch()} /> : <Muted>Loading…</Muted>}
         </Section>
@@ -141,7 +141,7 @@ function RecordPayment({ side, docId }: { side: PaymentSide; docId: string }) {
       <DayField label="Date" {...form.field('date')} max={companyToday()} />
       <MarkedGroup error={wrongMethod}>
         <Text style={styles.label}>{modes.length > 0 ? 'Paid through' : 'How it was paid'}</Text>
-        <FilterChips options={methods.map((name) => ({ value: name, label: name }))} value={method} onChange={(name) => (form.locked ? undefined : setMethod(name))} />
+        <ChoiceChips options={methods.map((name) => ({ value: name, label: name }))} value={method} onChange={setMethod} disabled={form.locked} />
         {modes.length > 0 ? null : <Input placeholder="Or type it" value={methods.includes(form.values.method) ? '' : form.values.method} editable={!form.locked} onChangeText={setMethod} accessibilityLabel="Payment method" />}
         {account ? <Muted>{account}</Muted> : null}
       </MarkedGroup>

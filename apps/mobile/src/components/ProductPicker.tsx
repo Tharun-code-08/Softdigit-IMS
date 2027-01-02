@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductImage } from '@/components/ProductImage';
 import { EmptyState, Input, Muted } from '@/components/ui';
 import { useProducts, type Product } from '@/hooks/use-products';
@@ -36,9 +37,9 @@ export function ProductPicker({
     <View>
       <Input placeholder={placeholder} accessibilityLabel="Search products" value={search} onChangeText={setSearch} autoCorrect={false} />
       {!shopId ? (
-        <Muted>Select a shop first.</Muted>
+        <Muted>Choose a shop first.</Muted>
       ) : !term ? null : query.isError ? (
-        <Muted style={styles.error}>Could not search products.</Muted>
+        <ProblemText>Could not search products.</ProblemText>
       ) : items.length === 0 ? (
         <EmptyState message={query.isFetching ? 'Searching…' : isSaved ? 'You’re offline, and no product on this phone matches.' : 'No products match.'} />
       ) : (
@@ -81,5 +82,4 @@ const styles = StyleSheet.create({
   },
   text: { flex: 1 },
   code: { fontSize: typography.size.base, color: colors.text, fontWeight: typography.weight.semibold as '600' },
-  error: { color: colors.danger },
 });

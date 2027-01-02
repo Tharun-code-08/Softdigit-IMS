@@ -15,7 +15,7 @@ export function SectionHeader({
     <View style={styles.container}>
       <View style={styles.left}>
         {icon ? <Ionicons name={icon} size={18} color={colors.text} style={styles.icon} /> : null}
-        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.title} accessibilityRole="header">{title}</Text>
       </View>
       {count != null ? (
         <View style={styles.countBadge}>
@@ -34,9 +34,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
-  left: { flexDirection: 'row', alignItems: 'center' },
+  left: { flexShrink: 1, flexDirection: 'row', alignItems: 'center' },
   icon: { marginRight: spacing.sm },
   title: {
+    flexShrink: 1,
     fontSize: typography.size.md,
     fontWeight: typography.weight.semibold,
     color: colors.text,

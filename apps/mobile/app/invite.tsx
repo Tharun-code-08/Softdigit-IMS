@@ -13,7 +13,7 @@ import { inviteView, newPasswordProblem, PASSWORD_HELP, validInviteToken } from 
 import { roleLabel } from '@/lib/auth/workspace-rules';
 import { useWorkspaceChoice } from '@/lib/auth/workspace-choice';
 import { useAuthStore } from '@/store/authStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /**
  * An invitation opened in the phone app (mobile roadmap P8), from retailims://invite?token=… (the
@@ -92,7 +92,7 @@ export default function InviteScreen() {
   const view = preview ? inviteView(preview.email, preview.accountExists, signedInEmail) : null;
 
   return (
-    <Screen>
+    <Screen isBare>
       <KeyboardAvoider>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body}>
           <View style={styles.brand}>
@@ -184,8 +184,8 @@ const styles = StyleSheet.create({
   title: { textAlign: 'center', marginTop: spacing.lg },
   gap: { textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
   or: { textAlign: 'center', marginVertical: spacing.md },
-  help: { fontSize: 13, marginBottom: spacing.md },
-  error: { color: colors.danger, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
-  link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  linkText: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
+  help: { fontSize: typography.size.sm, marginBottom: spacing.md },
+  error: { color: colors.danger, fontSize: typography.size.base, marginTop: spacing.sm, textAlign: 'center' },
+  link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
+  linkText: { color: colors.primaryText, fontSize: typography.size.base, fontWeight: '600' },
 });

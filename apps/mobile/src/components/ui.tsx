@@ -39,12 +39,15 @@ export function Screen({
   footer,
   resetKey,
   aboveTabBar,
+  isBare = false,
 }: {
   children: React.ReactNode;
   style?: ViewStyle;
   footer?: React.ReactNode;
   /** The page sits above a tab bar, which already clears the navigation bar. */
   aboveTabBar?: boolean;
+  /** The page has neither a bar on top nor tabs, such as the sign-in: it keeps clear of the clock and of the navigation bar of the phone itself. */
+  isBare?: boolean;
   /** The open flag of a modal that takes the keyboard (the scanner): see KeyboardAvoider. */
   resetKey?: unknown;
 }) {
@@ -52,7 +55,7 @@ export function Screen({
   if (footer === undefined) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }}>
-        <View style={[styles.screen, style]}>{children}</View>
+        <View style={[styles.screen, style, isBare && Platform.OS === 'android' && { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.sm }]}>{children}</View>
       </SafeAreaView>
     );
   }
@@ -106,11 +109,11 @@ export function Card({ children, style }: { children: React.ReactNode; style?: S
 }
 
 export function Title({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
-  return <Text style={[styles.title, style]}>{children}</Text>;
+  return <Text style={[styles.title, style]} accessibilityRole="header">{children}</Text>;
 }
 
 export function Subtitle({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
-  return <Text style={[styles.subtitle, style]}>{children}</Text>;
+  return <Text style={[styles.subtitle, style]} accessibilityRole="header">{children}</Text>;
 }
 
 export function Muted({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
@@ -355,7 +358,7 @@ export function EmptyState({
   return (
     <View style={styles.empty}>
       <IconCircle name={icon} tone="default" size={64} />
-      {title ? <Text style={styles.emptyTitle}>{title}</Text> : null}
+      {title ? <Text style={styles.emptyTitle} accessibilityRole="header">{title}</Text> : null}
       <Text style={styles.emptyMessage}>{message}</Text>
       {actionLabel && onAction ? (
         <View style={styles.emptyAction}>
@@ -398,19 +401,20 @@ export function KpiTile({
         {value}
       </Text>
       {caption ? (
-        <Text style={[styles.kpiCaption, tone !== 'primary' && tone !== 'default' && { color: toneColors[tone].fg }]} numberOfLines={1}>
+        <Text style={[styles.kpiCaption, tone !== 'primary' && tone !== 'default' && { color: toneColors[tone].fg }]}>
           {caption}
         </Text>
       ) : null}
     </>
   );
-  if (!onPress) return <View style={styles.kpi}>{body}</View>;
+  const words = `${label}: ${spoken ?? value}${caption ? `, ${caption}` : ''}`;
+  if (!onPress) return <View style={styles.kpi} accessible accessibilityLabel={words}>{body}</View>;
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [styles.kpi, pressed && styles.kpiPressed]}
       accessibilityRole="button"
-      accessibilityLabel={`${label}: ${spoken ?? value}${caption ? `, ${caption}` : ''}`}
+      accessibilityLabel={words}
     >
       {body}
     </Pressable>
@@ -488,6 +492,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingVertical: spacing.xs,
     minHeight: 48,
     marginTop: spacing.sm,
   },
@@ -501,7 +506,8 @@ const styles = StyleSheet.create({
   buttonLg: { minHeight: 52 },
   buttonDisabled: { opacity: 0.5 },
   buttonPressed: { opacity: 0.88 },
-  buttonText: { fontWeight: '600', fontSize: typography.size.md },
+  // With large text it goes on in the next line, beside the icon.
+  buttonText: { flexShrink: 1, textAlign: 'center', fontWeight: '600', fontSize: typography.size.md },
   buttonTextSm: { fontSize: typography.size.base },
   iconButton: {
     width: 44,

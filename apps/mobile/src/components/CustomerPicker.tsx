@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { PartyAdds } from '@/components/PartyAdds';
+import { ProblemText } from '@/components/ProblemText';
 import { Button, EmptyState, Input, Muted } from '@/components/ui';
 import { readCustomerChoice, useCustomerChoices } from '@/hooks/use-customer-choices';
 import type { Customer } from '@/hooks/use-customers';
@@ -42,7 +43,7 @@ export function CustomerPicker({ onPick, shopId, adds, onWalkIn }: { onPick: (cu
     >
       {(pick) => (
         <>
-          <Input placeholder="Search customers by name or code" value={search} onChangeText={setSearch} autoCorrect={false} />
+          <Input placeholder="Search customers by name or code" accessibilityLabel="Search customers" value={search} onChangeText={setSearch} autoCorrect={false} />
           {onWalkIn ? (
             <Pressable style={styles.row} onPress={onWalkIn} accessibilityRole="button" accessibilityLabel="Choose a walk-in customer">
               <Ionicons name="walk-outline" size={24} color={colors.primary} />
@@ -53,7 +54,7 @@ export function CustomerPicker({ onPick, shopId, adds, onWalkIn }: { onPick: (cu
             </Pressable>
           ) : null}
           {query.isError && !query.data ? (
-            <Muted style={styles.error}>Could not load customers.</Muted>
+            <ProblemText>Could not load customers.</ProblemText>
           ) : items.length === 0 ? (
             <EmptyState message={query.isFetching ? 'Searching…' : term ? 'No customers match.' : 'No customers yet.'} />
           ) : (
@@ -86,5 +87,4 @@ const styles = StyleSheet.create({
   },
   text: { flex: 1 },
   name: { fontSize: typography.size.base, color: colors.text, fontWeight: typography.weight.semibold as '600' },
-  error: { color: colors.danger },
 });

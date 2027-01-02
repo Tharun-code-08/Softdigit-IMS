@@ -6,7 +6,7 @@ import { formatDate } from '@/lib/format';
 import { colors, spacing, typography } from '@/theme';
 
 const TEXT = {
-  forbidden: 'Your role does not include seeing this entry’s lines.',
+  forbidden: 'Your role can’t see the lines of this entry.',
   again: 'Try again',
   date: 'Date',
   debit: 'Debit',
@@ -77,15 +77,15 @@ function Fact({ label, value, strong }: { label: string; value: string; strong?:
 
 const styles = StyleSheet.create({
   card: { gap: spacing.sm },
-  fact: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  fact: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.md },
   label: { fontSize: typography.size.sm },
   value: { color: colors.text, fontSize: typography.size.base, flexShrink: 1, textAlign: 'right' },
   strong: { fontWeight: '700' },
-  line: { flexDirection: 'row', gap: spacing.md, paddingVertical: spacing.xs, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
-  main: { flex: 1, gap: 2 },
+  line: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: spacing.md, paddingVertical: spacing.xs, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
+  main: { flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: 2 },
   title: { color: colors.text, fontSize: typography.size.base },
   small: { fontSize: typography.size.xs },
   amounts: { alignItems: 'flex-end' },
   amount: { color: colors.text, fontSize: typography.size.sm, fontWeight: '600' },
-  error: { color: colors.danger, fontSize: 14 },
+  error: { color: colors.danger, fontSize: typography.size.base },
 });

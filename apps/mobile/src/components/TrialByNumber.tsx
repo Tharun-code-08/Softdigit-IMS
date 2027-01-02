@@ -6,7 +6,7 @@ import { codeIsSpent, codeProblem, phoneProblem, resendWait, tenDigits } from '@
 import { describeError } from '@/lib/errors';
 import { sendTrialCode, verifyTrialCode } from '@/lib/welcome';
 import { trialCodeProblem } from '@/lib/welcome-rules';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 const TEXT = {
   title: 'Free trial',
@@ -150,6 +150,6 @@ export function TrialByNumber({
 
 const styles = StyleSheet.create({
   card: { gap: spacing.md },
-  small: { fontSize: 12 },
-  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
+  small: { fontSize: typography.size.xs },
+  error: { color: colors.danger, fontSize: typography.size.base, textAlign: 'center' },
 });

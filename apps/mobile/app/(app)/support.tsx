@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Crypto from 'expo-crypto';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AxiosError } from 'axios';
@@ -75,6 +76,7 @@ export default function SupportScreen() {
   const [focused, setFocused] = useState(false);
   /** The key of what was written here last. Not read off `pending`: an older message that was not sent would count for a new one once this one is. */
   const [written, setWritten] = useState<string>();
+  const { bottom } = useSafeAreaInsets();
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const convRef = useRef<SupportConversation | null>(null);
   const messagesRef = useRef<SupportMessage[]>([]);
@@ -266,14 +268,14 @@ export default function SupportScreen() {
             <View style={styles.stars} accessibilityRole="radiogroup" accessibilityLabel="Rate this conversation">
               <Muted style={styles.small}>How did we do?</Muted>
               {[1, 2, 3, 4, 5].map((n) => (
-                <Pressable key={n} disabled={busy} onPress={() => void act(() => supportApi.rate(conversation.id, n))} accessibilityRole="button" accessibilityLabel={`${n} of 5`} hitSlop={6}>
-                  <Ionicons name="star-outline" size={22} color={colors.warning} />
+                <Pressable key={n} disabled={busy} onPress={() => void act(() => supportApi.rate(conversation.id, n))} accessibilityRole="button" accessibilityLabel={`${n} of 5`} style={styles.star}>
+                  <Ionicons name="star-outline" size={24} color={colors.warning} />
                 </Pressable>
               ))}
             </View>
           )}
           {conversation.canReopen ? (
-            <Pressable disabled={busy} onPress={() => void act(() => supportApi.reopen(conversation.id))} accessibilityRole="button">
+            <Pressable disabled={busy} onPress={() => void act(() => supportApi.reopen(conversation.id))} style={styles.tap} accessibilityRole="button">
               <Text style={styles.link}>Reopen this conversation</Text>
             </Pressable>
           ) : null}
@@ -284,7 +286,8 @@ export default function SupportScreen() {
   );
 
   return (
-    <Screen style={styles.screen}>
+    // The foot of the page stays clear of the navigation bar of the phone.
+    <Screen style={{ ...styles.screen, paddingBottom: bottom }}>
       <Stack.Screen options={{ title: 'Support' }} />
       <KeyboardAvoider>
         <Thread
@@ -308,8 +311,8 @@ export default function SupportScreen() {
                   ) : readOnly ? (
                     <Text style={styles.failed}>Not sent</Text>
                   ) : (
-                    <Pressable onPress={() => void deliver(p)} accessibilityRole="button" accessibilityLabel="Not sent. Retry">
-                      <Text style={styles.failed}>Not sent. Tap to retry</Text>
+                    <Pressable onPress={() => void deliver(p)} style={styles.tap} accessibilityRole="button">
+                      <Text style={styles.failed}>Not sent. Try again</Text>
                     </Pressable>
                   )}
                 </View>
@@ -370,11 +373,11 @@ export default function SupportScreen() {
                 style={styles.input}
                 accessibilityLabel="Message to support"
               />
-              <Pressable onPress={submit} disabled={!canSend} style={[styles.send, !canSend && styles.disabled]} accessibilityRole="button" accessibilityLabel="Send">
+              <Pressable onPress={submit} disabled={!canSend} style={[styles.send, !canSend && styles.disabled]} accessibilityRole="button" accessibilityLabel="Send" accessibilityState={{ disabled: !canSend }}>
                 <Ionicons name="send" size={18} color={colors.onPrimary} />
               </Pressable>
             </View>
-            {problem ? <Text style={styles.error}>{problem}</Text> : null}
+            {problem ? <Text style={[styles.error, styles.noticeBar]} accessibilityRole="alert">{problem}</Text> : null}
           </>
         )}
       </KeyboardAvoider>
@@ -408,10 +411,10 @@ function ThumbsRow({ conversationId, messageId, helpful, onRate }: { conversatio
   if (helpful === null && conversationId) {
     return (
       <View style={styles.thumbs}>
-        <Pressable disabled={busy} onPress={() => void rate(true)} accessibilityRole="button" accessibilityLabel="This reply was helpful" hitSlop={6}>
+        <Pressable disabled={busy} onPress={() => void rate(true)} accessibilityRole="button" accessibilityLabel="This reply was helpful" style={styles.tap}>
           <Muted style={styles.small}>Helpful</Muted>
         </Pressable>
-        <Pressable disabled={busy} onPress={() => void rate(false)} accessibilityRole="button" accessibilityLabel="This reply was not helpful" hitSlop={6}>
+        <Pressable disabled={busy} onPress={() => void rate(false)} accessibilityRole="button" accessibilityLabel="This reply was not helpful" style={styles.tap}>
           <Muted style={styles.small}>Not helpful</Muted>
         </Pressable>
       </View>
@@ -467,15 +470,17 @@ const styles = StyleSheet.create({
   noticeBar: { paddingHorizontal: spacing.base, paddingVertical: spacing.xs },
   footerArea: { gap: spacing.sm, marginTop: spacing.sm },
   resolved: { gap: spacing.sm },
-  stars: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  stars: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
+  star: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
+  tap: { minHeight: 48, justifyContent: 'center' },
   link: { color: colors.primaryText, fontWeight: typography.weight.semibold, fontSize: typography.size.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, paddingHorizontal: spacing.base, paddingTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: 999, paddingVertical: 6, paddingHorizontal: spacing.md, minHeight: 36 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: 999, paddingVertical: spacing.xs, paddingHorizontal: spacing.md, minHeight: 48 },
   chipOn: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  chipText: { color: colors.text, fontSize: typography.size.sm },
+  chipText: { flexShrink: 1, color: colors.text, fontSize: typography.size.sm },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm, paddingHorizontal: spacing.base, paddingVertical: spacing.sm, backgroundColor: colors.card },
-  input: { flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: typography.size.base, backgroundColor: colors.bg },
-  send: { width: 44, height: 44, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, minHeight: 48, maxHeight: 120, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radius.md, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, color: colors.text, fontSize: typography.size.base, backgroundColor: colors.bg },
+  send: { width: 48, height: 48, borderRadius: radius.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.5 },
   readOnly: { padding: spacing.base, textAlign: 'center' },
 });

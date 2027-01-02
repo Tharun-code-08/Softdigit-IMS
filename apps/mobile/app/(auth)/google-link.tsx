@@ -7,7 +7,7 @@ import { googleLink } from '@/lib/session';
 import { goAfterGoogle } from '@/lib/auth/google-sign-in';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useSignInStore } from '@/store/signInStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /**
  * Continue with Google found an account with the same email that Google is not connected to yet
@@ -49,7 +49,7 @@ export default function GoogleLinkScreen() {
   }
 
   return (
-    <Screen style={{ justifyContent: 'center' }}>
+    <Screen isBare style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center' },
   title: { textAlign: 'center', marginTop: spacing.lg },
   gap: { textAlign: 'center', marginTop: spacing.sm, marginBottom: spacing.lg },
-  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm },
-  link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  linkText: { color: colors.primaryText, fontSize: 14, fontWeight: '600' },
+  error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm },
+  link: { alignSelf: 'center', marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
+  linkText: { color: colors.primaryText, fontSize: typography.size.base, fontWeight: '600' },
 });

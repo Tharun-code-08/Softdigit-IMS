@@ -10,7 +10,7 @@ import { getApiErrorMessage } from '@/lib/api-error';
 import { getPhoneWorkspace, setPhoneWorkspace, useWorkspaceChoice } from '@/lib/auth/workspace-choice';
 import { roleLabel, workspaceAfterSignIn } from '@/lib/auth/workspace-rules';
 import { useAuthStore } from '@/store/authStore';
-import { radius, spacing } from '@/theme';
+import { radius, spacing, typography } from '@/theme';
 
 /**
  * After a fresh sign-in (mobile roadmap P7): open the workspace this phone used last, or, the
@@ -76,14 +76,14 @@ export default function ChooseWorkspaceScreen() {
 
   if (!asking) {
     return (
-      <Screen style={styles.center}>
+      <Screen isBare style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
       </Screen>
     );
   }
 
   return (
-    <Screen>
+    <Screen isBare>
       <ScrollView contentContainerStyle={styles.body}>
         <View style={styles.brand}>
           <AppLogo height={48} />
@@ -125,7 +125,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md, marginBottom: spacing.sm, minHeight: 64 },
   pressed: { opacity: 0.7 },
   rowText: { flex: 1 },
-  name: { fontSize: 16, fontWeight: '600', color: colors.text },
-  role: { fontSize: 14, color: colors.muted, marginTop: 2 },
-  error: { color: colors.danger, fontSize: 14, marginTop: spacing.sm, textAlign: 'center' },
+  name: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
+  role: { fontSize: typography.size.base, color: colors.muted, marginTop: 2 },
+  error: { color: colors.danger, fontSize: typography.size.base, marginTop: spacing.sm, textAlign: 'center' },
 });

@@ -6,7 +6,7 @@ import { Button, EmptyState, Screen, colors } from '@/components/ui';
 import { describeError } from '@/lib/errors';
 import { logoutSession, switchWorkspace } from '@/lib/session';
 import { useAuthStore } from '@/store/authStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 const TEXT = {
   title: 'This login is for the HR app',
@@ -43,7 +43,7 @@ export function HrOnlyScreen() {
   }
 
   return (
-    <Screen>
+    <Screen isBare>
       <ScrollView contentContainerStyle={styles.body}>
         <EmptyState icon="people-outline" title={TEXT.title} message={TEXT.message} />
         {others.map((w) => (
@@ -59,5 +59,5 @@ export function HrOnlyScreen() {
 
 const styles = StyleSheet.create({
   body: { flexGrow: 1, justifyContent: 'center', gap: spacing.md, paddingVertical: spacing.xl },
-  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: typography.size.base, textAlign: 'center' },
 });

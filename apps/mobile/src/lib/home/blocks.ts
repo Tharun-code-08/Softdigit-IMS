@@ -5,9 +5,9 @@
 import type { Ionicons } from '@expo/vector-icons';
 import type { DashboardAnswer } from '@/contracts/start';
 import type { Tone } from '@/components/ui';
-import { countText } from '@/lib/accounting-home';
 import { isClosedToAll } from '@/lib/apps/resolve';
 import { formatMoney } from '@/lib/format';
+import { STOCK_WORDS, TODAY_WORDS } from '@/lib/home-words';
 import type { ActionContext } from '@/lib/kit/actions';
 import { lowStockPage } from '@/lib/low-stock';
 import { ordersToReceivePage } from '@/lib/purchase-order-list';
@@ -84,15 +84,15 @@ export const isOf = (period: Period | null | undefined, day: string): period is 
 
 /** "37 bills, ₹320.00 returned" */
 export function billsText({ bills, returned }: Pick<Period, 'bills' | 'returned'>, currency: string | null): string {
-  return [countText(bills, 'bill'), ...(returned > 0 ? [`${formatMoney(returned, currency)} returned`] : [])].join(', ');
+  return [TODAY_WORDS.bills(bills), ...(returned > 0 ? [TODAY_WORDS.returned(formatMoney(returned, currency))] : [])].join(', ');
 }
-export const ordersText = ({ orders }: Pick<Period, 'orders'>): string => countText(orders, 'purchase order');
+export const ordersText = ({ orders }: Pick<Period, 'orders'>): string => TODAY_WORDS.orders(orders);
 
 /** `route`: where the same amounts stand. */
 export function todayRows({ sales, purchases }: Pick<HomePlan, 'sales' | 'purchases'>, period: Period, { currency, route }: { currency: string | null; route: string | null }): HomeRow[] {
   return [
-    ...(sales ? [{ id: 'sales', icon: 'receipt-outline', tone: 'success', title: 'Sales', figure: formatMoney(period.sales, currency), about: billsText(period, currency), route } as const] : []),
-    ...(purchases ? [{ id: 'purchases', icon: 'cart-outline', tone: 'info', title: 'Purchases', figure: formatMoney(period.purchases, currency), about: ordersText(period), route } as const] : []),
+    ...(sales ? [{ id: 'sales', icon: 'receipt-outline', tone: 'success', title: TODAY_WORDS.sales, figure: formatMoney(period.sales, currency), about: billsText(period, currency), route } as const] : []),
+    ...(purchases ? [{ id: 'purchases', icon: 'cart-outline', tone: 'info', title: TODAY_WORDS.purchases, figure: formatMoney(period.purchases, currency), about: ordersText(period), route } as const] : []),
   ];
 }
 
@@ -109,29 +109,28 @@ export type StockCounts = { lowStock: Count; /** Such as "2 of them out of stock
 export function outOfStockText(count: number, lowest: readonly { currentStock?: unknown }[]): string | undefined {
   const out = lowest.filter(({ currentStock }) => currentStock !== undefined && currentStock !== null && Number(currentStock) <= 0).length;
   if (out === 0) return undefined;
-  return out === lowest.length && count > out ? `At least ${out} of them out of stock` : outText(out);
+  return out === lowest.length && count > out ? STOCK_WORDS.atLeastOut(out) : outText(out);
 }
 /** The same where the server says how many. */
-export const outText = (out: number): string | undefined => (out > 0 ? `${out} of them out of stock` : undefined);
+export const outText = (out: number): string | undefined => (out > 0 ? STOCK_WORDS.out(out) : undefined);
 
-const NOT_READ = 'How many could not be read';
 /** What is there to be done with the stock. Nothing stands there for what is zero, or on its way. `shopId`: the one that the figures are of, '' for every shop. */
 export function stockRows(plan: HomePlan, counts: StockCounts, { shopId, seesLowStock }: { shopId: string; seesLowStock: boolean }): HomeRow[] {
   const ofShop = shopId ? `&shop=${shopId}` : '';
   const row = (isAsked: boolean, count: Count, made: Omit<HomeRow, 'figure' | 'about'>, about?: string): HomeRow[] => {
     if (!isAsked || count === undefined || count === 0) return [];
-    return [{ ...made, ...(count === null ? { about: NOT_READ } : { figure: String(count), about }) }];
+    return [{ ...made, ...(count === null ? { about: STOCK_WORDS.notRead } : { figure: String(count), about }) }];
   };
   return [
-    ...row(plan.lowStock !== null, counts.lowStock, { id: 'low-stock', icon: 'alert-circle-outline', tone: 'danger', title: 'Low stock', route: seesLowStock ? lowStockPage(shopId) : '/products?show=low_stock' }, counts.lowStockAbout).map(
+    ...row(plan.lowStock !== null, counts.lowStock, { id: 'low-stock', icon: 'alert-circle-outline', tone: 'danger', title: STOCK_WORDS.low, route: seesLowStock ? lowStockPage(shopId) : '/products?show=low_stock' }, counts.lowStockAbout).map(
       // The list of the products counts in another way, so there the number would not be that of the list.
-      (low) => (seesLowStock || low.figure === undefined ? low : { ...low, figure: undefined, about: 'See which ones in Products' }),
+      (low) => (seesLowStock || low.figure === undefined ? low : { ...low, figure: undefined, about: STOCK_WORDS.lowInProducts }),
     ),
-    ...row(plan.toReceive !== null, counts.toReceive, { id: 'to-receive', icon: 'document-text-outline', tone: 'warning', title: 'Orders to receive', route: ordersToReceivePage(shopId) }, 'Something is still to come'),
+    ...row(plan.toReceive !== null, counts.toReceive, { id: 'to-receive', icon: 'document-text-outline', tone: 'warning', title: STOCK_WORDS.toReceive, route: ordersToReceivePage(shopId) }, STOCK_WORDS.toReceiveAbout),
     ...(plan.drafts === 'none'
-      ? [{ id: 'drafts', icon: 'enter-outline', tone: 'info', title: 'Draft receipts', about: 'See whether one waits to be posted', route: '/goods-receipts?status=DRAFT' } as const]
-      : row(plan.drafts !== null, counts.drafts, { id: 'drafts', icon: 'enter-outline', tone: 'info', title: 'Draft receipts', route: `/goods-receipts?status=DRAFT${ofShop}` }, 'Not posted, so not in stock yet')),
-    ...row(plan.openOrders !== null, counts.openOrders, { id: 'open-orders', icon: 'cart-outline', tone: 'primary', title: 'Open sales orders', route: `/sales-orders?status=CONFIRMED${ofShop}` }, 'Something is still to ship'),
+      ? [{ id: 'drafts', icon: 'enter-outline', tone: 'info', title: STOCK_WORDS.drafts, about: STOCK_WORDS.draftsLook, route: '/goods-receipts?status=DRAFT' } as const]
+      : row(plan.drafts !== null, counts.drafts, { id: 'drafts', icon: 'enter-outline', tone: 'info', title: STOCK_WORDS.drafts, route: `/goods-receipts?status=DRAFT${ofShop}` }, STOCK_WORDS.draftsAbout)),
+    ...row(plan.openOrders !== null, counts.openOrders, { id: 'open-orders', icon: 'cart-outline', tone: 'primary', title: STOCK_WORDS.openOrders, route: `/sales-orders?status=CONFIRMED${ofShop}` }, STOCK_WORDS.openOrdersAbout),
   ];
 }
 

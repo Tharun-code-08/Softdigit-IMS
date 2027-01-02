@@ -299,7 +299,7 @@ type NotedRequest = InternalAxiosRequestConfig & {
 
 const nowSignedIn = () => ownerOf(useAuthStore.getState().user);
 /** Nothing of it was saved, and it is not for whoever is there now. */
-const SIGN_IN_CHANGED = 'You have signed out or changed the company meanwhile. Please try again.';
+const SIGN_IN_CHANGED = 'You have signed out or changed the company meanwhile. Try again.';
 
 /**
  * A page waits for nothing when the app opens, but a request whose token has run out waits here for the renewal that is under way, or each would be

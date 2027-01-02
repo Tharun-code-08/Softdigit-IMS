@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { currentVariant } from '@/lib/app-info';
 import { showsTestLabel } from '@/lib/build-variant';
-import { typography } from '@/theme';
+import { colors, typography } from '@/theme';
 
 /** "TEST" over every screen of a build that is not the store's. It takes no touches. */
 export function TestBadge() {
@@ -18,8 +18,8 @@ export function TestBadge() {
 const styles = StyleSheet.create({
   wrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   label: {
-    color: '#fff',
-    backgroundColor: '#b45309',
+    color: colors.onPrimary,
+    backgroundColor: colors.warning,
     fontSize: typography.size.xs,
     fontWeight: '700',
     letterSpacing: 1,

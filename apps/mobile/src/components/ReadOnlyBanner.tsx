@@ -7,7 +7,7 @@ import { usePlan } from '@/hooks/use-plan';
 import { READ_ONLY_MESSAGE } from '@/lib/auth/access-state';
 import { besideRound, MESSAGE_BOTTOM } from '@/lib/bottom-room';
 import { isReadOnlyPlan, readOnlyWords } from '@/lib/plan-facts';
-import { spacing } from '@/theme';
+import { colors, radius, spacing, typography } from '@/theme';
 
 /** How long the banner stays after the server last refused a change because the plan ended. */
 const SHOW_FOR_MS = 10 * 60_000;
@@ -27,11 +27,11 @@ export function ReadOnlyBanner() {
   const standing = isReadOnlyPlan(plan) && !hidden;
   if (!refused && !standing) return null;
   return (
-    <View style={[styles.bar, { bottom: insets.bottom + MESSAGE_BOTTOM }, right !== null && { right }]} accessibilityRole="alert">
-      <Ionicons name="lock-closed-outline" size={16} color="#fff" />
+    <View style={[styles.bar, { bottom: insets.bottom + MESSAGE_BOTTOM }, right !== null && { right }]} accessibilityRole="alert" accessibilityLiveRegion="polite">
+      <Ionicons name="lock-closed-outline" size={16} color={colors.onPrimary} />
       <Text style={styles.text}>{isReadOnlyPlan(plan) ? readOnlyWords(plan!.reason) : READ_ONLY_MESSAGE}</Text>
-      <Pressable onPress={dismiss} accessibilityRole="button" accessibilityLabel="Dismiss" hitSlop={12}>
-        <Ionicons name="close" size={18} color="#fff" />
+      <Pressable onPress={dismiss} accessibilityRole="button" accessibilityLabel="Dismiss" style={styles.close}>
+        <Ionicons name="close" size={18} color={colors.onPrimary} />
       </Pressable>
     </View>
   );
@@ -45,11 +45,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: spacing.md,
     right: spacing.md,
-    paddingHorizontal: spacing.base,
-    paddingVertical: spacing.sm,
-    borderRadius: 10,
-    backgroundColor: '#7c2d12',
+    paddingLeft: spacing.base,
+    borderRadius: radius.lg,
+    backgroundColor: colors.warning,
     elevation: 6,
   },
-  text: { flex: 1, color: '#fff', fontSize: 13, fontWeight: '600' },
+  text: { flex: 1, paddingVertical: spacing.sm, color: colors.onPrimary, fontSize: typography.size.sm, fontWeight: '600' },
+  close: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
 });

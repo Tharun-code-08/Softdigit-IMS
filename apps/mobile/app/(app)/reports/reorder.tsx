@@ -46,10 +46,10 @@ export default function ReorderReportScreen() {
               facts={[
                 { label: 'Code', value: productCode },
                 { label: 'Category', value: category },
-                { label: 'Current stock', value: currentStock },
+                { label: 'In stock', value: currentStock },
                 { label: 'Minimum stock', value: minStockLevel },
-                { label: 'Daily sales', value: avgSalesPerDay },
-                { label: 'Order qty', value: suggestedOrderQty },
+                { label: 'Sold a day', value: avgSalesPerDay },
+                { label: 'To order', value: suggestedOrderQty },
               ]}
               open={openProduct(productId)}
             />

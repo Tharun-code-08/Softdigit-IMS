@@ -39,7 +39,7 @@ export function Facts({ rows }: { rows: readonly Fact[] }) {
 }
 
 export const Words = ({ children, tone = 'plain' }: { children: string; tone?: 'plain' | 'muted' | 'late' | 'strong' }) => (
-  <Text style={[styles.words, tone === 'muted' && styles.muted, tone === 'late' && styles.late, tone === 'strong' && styles.strong]}>{children}</Text>
+  <Text style={[styles.words, tone === 'muted' && styles.muted, tone === 'late' && styles.late, tone === 'strong' && styles.strong]} accessibilityLiveRegion={tone === 'late' ? 'polite' : undefined}>{children}</Text>
 );
 
 /** Something to know before going on. `children`: what can be done about it. */

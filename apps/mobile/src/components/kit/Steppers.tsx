@@ -80,7 +80,7 @@ export function DayStepper({ label = 'Day', value, onChange, min, max }: Props) 
 const styles = StyleSheet.create({
   stepper: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
   arrow: { width: 44 },
-  now: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+  now: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
   pressed: { backgroundColor: colors.pressed },
   text: { fontSize: typography.size.md, fontWeight: '600', color: colors.text, textAlign: 'center' },
 });

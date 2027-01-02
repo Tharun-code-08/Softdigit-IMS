@@ -35,8 +35,8 @@ export default function DeadStockReportScreen() {
                 { label: 'Code', value: productCode },
                 { label: 'Category', value: category },
                 { label: 'Supplier', value: supplier },
-                { label: 'Stock qty', value: currentStock },
-                { label: 'Recommendation', value: deadStockAdvice(recommendation) },
+                { label: 'In stock', value: currentStock },
+                { label: 'What to do', value: deadStockAdvice(recommendation) },
               ]}
               open={openProduct(productId)}
             />

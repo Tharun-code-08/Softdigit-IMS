@@ -69,7 +69,7 @@ export default function NotificationDevicesScreen() {
         list={list}
         about="the phones"
         readAgain={devicesKey}
-        empty={{ icon: 'phone-portrait-outline', message: 'No phones are registered yet. A phone appears here after it has been signed in to the app.' }}
+        empty={{ icon: 'phone-portrait-outline', message: 'No phones yet. A phone appears here once somebody has signed in on it.' }}
         head={<Muted>Phones that get notifications for your account. To sign a phone out, use Settings › Security.</Muted>}
         foot={list.rows.length > 1 ? <Button label="Sign out everywhere else" variant="secondary" onPress={() => void signOutOthers()} loading={busy === 'all'} disabled={busy !== null} /> : null}
         renderItem={(device) => {

@@ -53,7 +53,7 @@ export function ProductFields({ values, onChange, errorOf, disabled, rules, isNe
 
   function rateText(): string {
     if (values.gstRate) return `GST ${values.gstRate}% will be saved.`;
-    return suggestion ? `GST ${suggestion.rate}% is expected, from ${suggestion.why}. Pick a rate if that is wrong.` : 'The server picks the rate from the name and category. Pick one to choose it yourself.';
+    return suggestion ? `GST ${suggestion.rate}% is expected, from ${suggestion.why}. Pick a rate if that is wrong.` : 'The rate is picked from the name and category. Pick one to choose it yourself.';
   }
 
   return (

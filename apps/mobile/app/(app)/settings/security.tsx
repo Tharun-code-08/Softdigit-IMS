@@ -7,6 +7,7 @@ import { TwoStepCard } from '@/components/two-step/TwoStepCard';
 import { confirmAlert } from '@/components/ConfirmSheet';
 import { showToast } from '@/components/Toast';
 import { useHrAsksTwoStep } from '@/hooks/use-hr-asks-two-step';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { getAccountSecurity, listSignInSessions, signOutEverywhereElse, signOutSession, type AccountSecurity, type SignInSession } from '@/lib/session';
 import { currentSessionId } from '@/lib/device-info';
 import { lastUsed, orderSessions, sessionTitle } from '@/lib/account-security-rules';
@@ -24,6 +25,7 @@ import { spacing, typography } from '@/theme';
  * you" first (fingerprint / face / PIN, or a code: P10).
  */
 export default function SecurityScreen() {
+  const end = usePageEnd();
   const [security, setSecurity] = useState<AccountSecurity | null>(null);
   const [sessions, setSessions] = useState<SignInSession[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +85,7 @@ export default function SecurityScreen() {
   return (
     <Screen>
       <ScrollView
-        contentContainerStyle={styles.body}
+        contentContainerStyle={[styles.body, { paddingBottom: end }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await Promise.all([load(), loadTwoStep()]); setRefreshing(false); }} />}
       >
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
@@ -171,7 +173,11 @@ export default function SecurityScreen() {
         />
 
         <ListRow
-            left={<IconCircle name="notifications-outline" tone="default" size={36} />} title="Notification devices" subtitle="Phones that get notifications" onPress={() => router.push('/settings/devices' as Href)} />
+          left={<IconCircle name="notifications-outline" tone="default" size={36} />}
+          title="Notification devices"
+          subtitle="Phones that get notifications"
+          onPress={() => router.push('/settings/devices' as Href)}
+        />
       </ScrollView>
     </Screen>
   );
@@ -180,8 +186,9 @@ export default function SecurityScreen() {
 const styles = StyleSheet.create({
   body: { gap: spacing.md, paddingBottom: spacing.xl },
   card: { gap: spacing.md },
-  session: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 48 },
-  sessionText: { flex: 1, gap: 2 },
+  // With large text the button goes below.
+  session: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md, minHeight: 48 },
+  sessionText: { flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: 2 },
   sessionTitle: { fontSize: typography.size.md, fontWeight: '600', color: colors.text },
   google: { gap: spacing.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

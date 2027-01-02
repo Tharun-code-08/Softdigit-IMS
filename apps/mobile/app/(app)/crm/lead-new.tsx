@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { router, type Href } from 'expo-router';
 import { Notice, Panel, Words } from '@/components/crm/bits';
 import { PlanField } from '@/components/crm/PlanField';
-import { FilterChips } from '@/components/FilterChips';
+import { ChoiceChips } from '@/components/ShopChips';
 import { HrYesNoField } from '@/components/hr/HrFields';
 import { SelectField } from '@/components/SelectField';
 import { Button, Input, Muted, Screen } from '@/components/ui';
@@ -78,7 +78,7 @@ export default function NewLeadScreen() {
         <Input label="What do they need?" value={typed.need} onChangeText={(need) => set({ need })} placeholder="Example: 20 office chairs, in two weeks" maxLength={2000} multiline />
 
         <Words tone="strong">Where did they come from?</Words>
-        {sources.length > 0 ? <FilterChips options={sources.map((one) => ({ value: one.key, label: one.name }))} value={typed.sourceKey} onChange={(sourceKey) => set({ sourceKey })} /> : setup.isError ? <Button label="Could not load the sources. Try again" variant="secondary" size="sm" onPress={() => void setup.refetch()} /> : <Muted>Loading…</Muted>}
+        {sources.length > 0 ? <ChoiceChips options={sources.map((one) => ({ value: one.key, label: one.name }))} value={typed.sourceKey} onChange={(sourceKey) => set({ sourceKey })} /> : setup.isError ? <Button label="Could not load the sources. Try again" variant="secondary" size="sm" onPress={() => void setup.refetch()} /> : <Muted>Loading…</Muted>}
         {problems.sourceKey ? <Words tone="late">{problems.sourceKey}</Words> : null}
 
         {access.shops.length > 1 || access.company ? (

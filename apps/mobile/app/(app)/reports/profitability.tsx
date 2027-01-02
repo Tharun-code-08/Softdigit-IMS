@@ -38,7 +38,7 @@ export default function ProfitabilityReportScreen() {
                 { label: 'Revenue', value: formatCurrency(sums.revenue) },
                 { label: 'Profit', value: formatCurrency(sums.profit) },
                 { label: 'Cost of goods', value: formatCurrency(sums.cogs) },
-                { label: 'Average margin', value: `${sums.margin}%`, caption: sums.lossMaking > 0 ? `${sums.lossMaking} loss-making` : undefined },
+                { label: 'Average margin', value: `${sums.margin}%`, caption: sums.lossMaking > 0 ? `${sums.lossMaking} sold at a loss` : undefined },
               ]}
             />
           ) : undefined}

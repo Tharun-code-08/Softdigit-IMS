@@ -35,6 +35,12 @@ export const colors = {
   infoLight: '#DFE9FD',
   overlay: 'rgba(15, 23, 42, 0.5)',
   shadow: '#0F172A',
+  /** A short message that lies over the page: its ground, and the sign in it. Its text is `onPrimary`. */
+  messageBg: '#0F172A',
+  messageErrorBg: '#7F1D1D',
+  messageSuccess: '#86EFAC',
+  messageInfo: '#BFDBFE',
+  messageError: '#FECACA',
   /** The blue of the logo and of the icon on the phone. */
   brand: '#2D2BB8',
   /** Deep brand surface for highlight cards. */

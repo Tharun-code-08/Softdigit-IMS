@@ -3,6 +3,7 @@ import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppModal } from '@/components/AppModal';
 import { Buttons, Section } from '@/components/kit/Parts';
+import { ProblemText } from '@/components/ProblemText';
 import { ProductImage } from '@/components/ProductImage';
 import { Button, IconButton, Muted } from '@/components/ui';
 import { useProductPhoto } from '@/hooks/use-product-photo';
@@ -24,7 +25,7 @@ export function ProductPhotoCard({ product, canChange }: { product: Product; can
       <View style={styles.row}>
         {shown ? (
           <Pressable onPress={() => setOpen(true)} accessibilityRole="imagebutton" accessibilityLabel={`The photo of ${product.description}`} accessibilityHint="Shows it on the whole screen">
-            <Image source={{ uri: shown }} style={[styles.picture, photo.waiting ? styles.waiting : null]} resizeMode="cover" />
+            <Image source={{ uri: shown }} accessible={false} style={[styles.picture, photo.waiting ? styles.waiting : null]} resizeMode="cover" />
           </Pressable>
         ) : <ProductImage category={product.category} size={SIDE} radius={radius.lg} />}
         <View style={styles.words}>
@@ -33,7 +34,7 @@ export function ProductPhotoCard({ product, canChange }: { product: Product; can
               <ActivityIndicator color={colors.primary} />
               <Muted>Sending the photo…</Muted>
             </View>
-          ) : photo.problem ? <Muted style={styles.wrong}>{photo.waiting ? `The photo was not sent. ${photo.problem}` : photo.problem}</Muted> : null}
+          ) : photo.problem ? <ProblemText>{photo.waiting ? `The photo was not sent. ${photo.problem}` : photo.problem}</ProblemText> : null}
           {canChange && !photo.isSending ? (
             <Buttons>
               {photo.waiting ? <Button label="Try again" size="sm" fullWidth={false} onPress={photo.sendAgain} /> : null}
@@ -67,7 +68,6 @@ const styles = StyleSheet.create({
   waiting: { opacity: 0.6 },
   words: { flexGrow: 1, flexShrink: 1, flexBasis: 160, gap: spacing.sm },
   sending: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  wrong: { color: colors.danger },
   screen: { flex: 1, backgroundColor: colors.bg },
   bar: { flexDirection: 'row', justifyContent: 'flex-end', padding: spacing.sm },
   whole: { flex: 1, width: '100%' },

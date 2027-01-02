@@ -31,7 +31,7 @@ function Node({ node, money, level }: { node: TreeNode; money: (v: string) => st
         accessibilityLabel={`${node.row.name}, ${money(node.amount)}`}
       >
         {expandable ? <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={16} color={colors.muted} /> : <View style={styles.spacer} />}
-        <Text style={[styles.name, node.row.isGroup && styles.group]} numberOfLines={2}>{node.row.name}</Text>
+        <Text style={[styles.name, node.row.isGroup && styles.group]}>{node.row.name}</Text>
         <Text style={[styles.amount, node.row.isGroup && styles.group]}>{money(node.amount)}</Text>
       </Pressable>
       {open ? node.children.map((child) => <Node key={child.row.accountId} node={child} money={money} level={level + 1} />) : null}
@@ -40,7 +40,7 @@ function Node({ node, money, level }: { node: TreeNode; money: (v: string) => st
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44, paddingRight: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48, paddingVertical: spacing.xs, paddingRight: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   spacer: { width: 16 },
   name: { flex: 1, color: colors.text, fontSize: typography.size.sm },
   amount: { color: colors.text, fontSize: typography.size.sm },

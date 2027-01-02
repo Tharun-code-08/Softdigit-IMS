@@ -4,6 +4,7 @@ import { hiddenUnless, plusTab, tabBarOptions, tabIcon } from '@/components/TabB
 import { useAppShell, useDocumentGroups, useJobs } from '@/hooks/use-apps';
 import { useDocumentsNews } from '@/hooks/use-documents-news';
 import { hasPermission } from '@/lib/permissions';
+import { TAB_WORDS } from '@/lib/shell-words';
 import { useAuthStore } from '@/store/authStore';
 
 /** The tabs of Inventory (components/TabBar). Each main screen draws its own AppBar (title, notifications, profile). */
@@ -25,11 +26,11 @@ export default function TabsLayout() {
       backBehavior={isFirst ? 'firstRoute' : 'history'}
       screenOptions={tabBarOptions}
     >
-      <Tabs.Screen name="index" options={{ title: 'Home', tabBarIcon: tabIcon('home', 'home-outline') }} />
-      <Tabs.Screen name="products" options={{ title: 'Products', tabBarIcon: tabIcon('cube', 'cube-outline'), ...hiddenUnless(showProducts) }} />
+      <Tabs.Screen name="index" options={{ title: TAB_WORDS.home, tabBarIcon: tabIcon('home', 'home-outline') }} />
+      <Tabs.Screen name="products" options={{ title: TAB_WORDS.products, tabBarIcon: tabIcon('cube', 'cube-outline'), ...hiddenUnless(showProducts) }} />
       <Tabs.Screen name="create" options={plusTab('inventory', hasJobs)} />
-      <Tabs.Screen name="documents" options={{ title: 'Documents', tabBarIcon: tabIcon('documents', 'documents-outline'), ...hiddenUnless(hasDocuments) }} />
-      <Tabs.Screen name="more" options={{ title: 'More', tabBarIcon: tabIcon('grid', 'grid-outline') }} />
+      <Tabs.Screen name="documents" options={{ title: TAB_WORDS.documents, tabBarIcon: tabIcon('documents', 'documents-outline'), ...hiddenUnless(hasDocuments) }} />
+      <Tabs.Screen name="more" options={{ title: TAB_WORDS.more, tabBarIcon: tabIcon('grid', 'grid-outline') }} />
     </Tabs>
   );
 }

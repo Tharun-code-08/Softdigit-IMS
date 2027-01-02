@@ -32,7 +32,7 @@ export function ChoiceChips<T extends string>({
               disabled && styles.chipDisabled,
             ]}
             accessibilityRole="radio"
-            accessibilityState={{ selected, disabled }}
+            accessibilityState={{ checked: selected, disabled }}
           >
             <Text style={[styles.text, selected && styles.textSelected]} maxFontSizeMultiplier={typography.most.chip}>{option.label}</Text>
           </Pressable>

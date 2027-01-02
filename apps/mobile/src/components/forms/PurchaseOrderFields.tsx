@@ -30,12 +30,12 @@ const SHIPPING = [NONE, ...SHIPPING_TERMS_OPTIONS];
 const NUMBERS = [{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Type my own' }] as const;
 
 /**
- * The fields of a purchase order, laid out as on the web: Order Details & Delivery, Shipping, Remarks, and the Line Items with the
- * order's Subtotal, GST and Gross Amount. A new order and a change of a draft have the same ones, but for its number.
+ * The fields of a purchase order, laid out as on the web: the order, its shipping, the remarks, and the items with the sums of the
+ * order. A new order and a change of a draft have the same ones, but for its number.
  */
 export function PurchaseOrderFields({ form, shops, plants, company, pricesIncludeTax, shipping, stored, isChange = false, isFromQuote = false }: {
   form: FormPart<PoEntry>;
-  /** The plants that can be chosen, and all of the company with their addresses. */
+  /** The shops that can be chosen, and all of the company with their addresses. */
   shops: readonly { id: string; shopName: string }[];
   plants: readonly Shop[];
   company: CompanyRules;
@@ -59,8 +59,8 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
 
   return (
     <>
-      <FormSection title="Order Details & Delivery">
-        {isFromQuote ? null : <SelectField label="PO Type" {...field('poType')} options={TYPES} onChange={(type) => set({ poType: type as PoType, ...(type === 'ONE_TIME' ? { supplier: null } : {}) })} />}
+      <FormSection title="Order details">
+        {isFromQuote ? null : <SelectField label="Order type" {...field('poType')} options={TYPES} onChange={(type) => set({ poType: type as PoType, ...(type === 'ONE_TIME' ? { supplier: null } : {}) })} />}
 
         {poType === 'ONE_TIME' ? (
           <>
@@ -79,9 +79,9 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
 
         {isFromQuote ? (shops.length > 1 ? <DetailField label="Shop" value={shops.find(({ id }) => id === shopId)?.shopName} /> : null) : shops.length > 1 || shop.error ? (
           <SelectField
-            label="Delivery Plant"
+            label="Shop"
             required
-            placeholder="Select plant"
+            placeholder="Choose the shop"
             {...shop}
             options={shops.map(({ id, shopName }) => ({ value: id, label: shopName }))}
             // What was seen of a product that is low was seen in the shop before.
@@ -89,10 +89,10 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
           />
         ) : null}
         <TextField label="Delivery address" {...field('deliveryAddress')} multiline />
-        <DayField label="PO Date" {...field('poDate')} max={companyToday()} />
-        <SelectField label="Payment Terms" placeholder="Payment terms" {...field('paymentTerms')} options={withValue(TERMS, values.paymentTerms)} />
-        <TextField label="Requested By" placeholder="Name" {...field('requisitioner')} />
-        <SelectField label="Department" placeholder="Department" {...field('department')} options={withValue(DEPARTMENTS, values.department)} />
+        <DayField label="Order date" {...field('poDate')} max={companyToday()} />
+        <SelectField label="Payment terms" placeholder="Choose the payment terms" {...field('paymentTerms')} options={withValue(TERMS, values.paymentTerms)} />
+        <TextField label="Requested by" placeholder="Name" {...field('requisitioner')} />
+        <SelectField label="Department" placeholder="Choose the department" {...field('department')} options={withValue(DEPARTMENTS, values.department)} />
 
         {isChange ? null : (
           <MarkedGroup error={useManualPoNumber ? undefined : field('poNumber').error}>
@@ -104,9 +104,9 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
       </FormSection>
 
       <FormSection title="Shipping (PDF)">
-        <SelectField label="Ship via" placeholder="Select carrier" {...field('shipVia')} options={withValue(CARRIERS, values.shipVia)} />
-        <SelectField label="F.O.B." placeholder="Select F.O.B." {...field('fob')} options={withValue(FOB, values.fob)} />
-        <SelectField label="Shipping terms" placeholder="Select terms" {...field('shippingTerms')} options={withValue(SHIPPING, values.shippingTerms)} />
+        <SelectField label="Ship via" placeholder="Choose the carrier" {...field('shipVia')} options={withValue(CARRIERS, values.shipVia)} />
+        <SelectField label="Delivery terms" placeholder="Choose the delivery terms" {...field('fob')} options={withValue(FOB, values.fob)} />
+        <SelectField label="Shipping terms" placeholder="Choose the shipping terms" {...field('shippingTerms')} options={withValue(SHIPPING, values.shippingTerms)} />
       </FormSection>
 
       {isHidden('remarks') ? null : (
@@ -115,7 +115,7 @@ export function PurchaseOrderFields({ form, shops, plants, company, pricesInclud
         </FormSection>
       )}
 
-      <FormSection title="Line Items">
+      <FormSection title="Items">
         <MarkedGroup error={field('lines').error}>
           <PoLinesEditor
             lines={lines}

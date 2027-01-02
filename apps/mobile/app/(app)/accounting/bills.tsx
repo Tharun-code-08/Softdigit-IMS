@@ -6,6 +6,7 @@ import { ChoiceChips } from '@/components/ShopChips';
 import { SupplierBillList } from '@/components/SupplierBillList';
 import { EmptyState, IconButton, Screen } from '@/components/ui';
 import { useCanMake, useSectionLinks } from '@/hooks/use-apps';
+import { TAB_WORDS } from '@/lib/shell-words';
 import { spacing } from '@/theme';
 
 const SIDES = [{ value: 'customer', label: 'Customer bills' }, { value: 'supplier', label: 'Supplier bills' }] as const;
@@ -32,7 +33,7 @@ export default function BillsTab() {
   return (
     <Screen style={styles.screen}>
       <AppBar
-        title="Bills"
+        title={TAB_WORDS.bills}
         app="accounting"
         actions={
           canCreate ? (
@@ -50,7 +51,7 @@ export default function BillsTab() {
         </View>
       ) : null}
       {!allowed ? (
-        <EmptyState icon="lock-closed-outline" message="Bills aren’t available to your role in this workspace." />
+        <EmptyState icon="lock-closed-outline" message="Your role can’t see bills." />
       ) : side === 'customer' ? (
         <InvoiceList inTab />
       ) : (

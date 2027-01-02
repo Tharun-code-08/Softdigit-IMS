@@ -38,7 +38,7 @@ export function QuickCategory({ onAdded, onClose }: { onAdded: (category: Catego
   const hsnCode = form.values.hsnCode.trim();
 
   const save = () => form.submit({ name, ...(hsnCode ? { defaultHsnCode: hsnCode } : {}) }, {
-    ...(name ? {} : { name: 'Category name is required' }),
+    ...(name ? {} : { name: 'Enter a name for the category' }),
     ...(hsnCode && !isHsn(hsnCode) ? { hsnCode: 'HSN code must be 4, 6, or 8 digits' } : {}),
   });
 

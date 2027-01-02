@@ -69,6 +69,6 @@ const styles = StyleSheet.create({
   name: { flexGrow: 1, flexShrink: 1, flexBasis: 140, fontSize: typography.size.base, lineHeight: 20, fontWeight: '600', color: colors.text },
   left: { fontSize: typography.size.base, lineHeight: 20, fontWeight: '700', color: colors.text },
   line: { flex: 1, gap: 2 },
-  open: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.md },
+  open: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderRadius: radius.md },
   pressed: { backgroundColor: colors.pressed },
 });

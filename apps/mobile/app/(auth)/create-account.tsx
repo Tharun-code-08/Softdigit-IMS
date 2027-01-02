@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
 import { Button, Input, Muted, Screen, Title, colors, KeyboardAvoider } from '@/components/ui';
 import { AppLogo } from '@/components/AppLogo';
 import { CodeInput } from '@/components/CodeInput';
 import { GoogleButton, GoogleTermsNote } from '@/components/GoogleButton';
-import { getWebOrigin } from '@/api/client';
+import { TermsCheck } from '@/components/TermsCheck';
 import { getSignInOptions, signupStart, signupStartPhone, signupVerifyEmail, signupVerifyPhone, type SignupPhoneSent, type SignupStarted } from '@/lib/session';
 import { codeIsSpent, codeProblem, phoneErrorMessage, phoneProblem, resendWait, tenDigits } from '@/lib/auth/phone-sign-in-rules';
 import { emailProblem, nameProblem } from '@/lib/welcome-rules';
 import { extractApiError } from '@/lib/envelope';
 import { NotOnThisPhone } from '@/components/Unavailable';
 import { usePhoneSwitchedOff } from '@/hooks/use-phone-switches';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 type Step = 'details' | 'email' | 'phone' | 'sms';
 type Blocked = { message: string; action: 'sign-in' | 'number' } | null;
@@ -150,7 +150,7 @@ export default function CreateAccountScreen() {
 
   if (blocked) {
     return (
-      <Screen style={{ justifyContent: 'center' }}>
+      <Screen isBare style={{ justifyContent: 'center' }}>
         <View style={styles.brand}>
           <AppLogo height={56} />
         </View>
@@ -169,7 +169,7 @@ export default function CreateAccountScreen() {
   ) : null;
 
   return (
-    <Screen style={{ justifyContent: 'center' }}>
+    <Screen isBare style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
@@ -206,16 +206,9 @@ export default function CreateAccountScreen() {
                 value={email}
                 onChangeText={setEmail}
               />
-              <Pressable style={styles.check} onPress={() => setAgreed(!agreed)} accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} testID="create-terms">
-                <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={24} color={agreed ? colors.primary : colors.muted} />
-                <Text style={styles.checkText}>
-                  I agree to the{' '}
-                  <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/terms`)}>Terms of Service</Text> and the{' '}
-                  <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}>Privacy Policy</Text>.
-                </Text>
-              </Pressable>
+              <View style={styles.terms}><TermsCheck isOn={agreed} onChange={setAgreed} testID="create-terms" /></View>
               <Pressable style={styles.check} onPress={() => setMarketing(!marketing)} accessibilityRole="checkbox" accessibilityState={{ checked: marketing }}>
-                <Ionicons name={marketing ? 'checkbox' : 'square-outline'} size={24} color={marketing ? colors.primary : colors.muted} />
+                <Ionicons name={marketing ? 'checkbox' : 'square-outline'} size={24} color={marketing ? colors.primary : colors.fieldBorder} />
                 <Text style={styles.checkText}>Send me product news by email (optional).</Text>
               </Pressable>
               {errorText}
@@ -283,14 +276,14 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginBottom: spacing.xl },
   center: { textAlign: 'center' },
   gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
-  test: { marginTop: -spacing.sm, marginBottom: spacing.md, fontSize: 12 },
-  check: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginBottom: spacing.md, minHeight: 44 },
-  checkText: { flex: 1, color: colors.text, fontSize: 14, lineHeight: 20 },
-  link: { color: colors.primaryText, fontWeight: '600' },
-  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
-  help: { marginTop: spacing.md, fontSize: 13, textAlign: 'center' },
-  textButton: { marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  linkButton: { textAlign: 'center', color: colors.primaryText, fontSize: 14, fontWeight: '600' },
+  test: { marginTop: -spacing.sm, marginBottom: spacing.md, fontSize: typography.size.xs },
+  check: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginBottom: spacing.md, minHeight: 48 },
+  checkText: { flex: 1, color: colors.text, fontSize: typography.size.base, lineHeight: 20 },
+  terms: { marginBottom: spacing.md },
+  error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm, textAlign: 'center' },
+  help: { marginTop: spacing.md, fontSize: typography.size.sm, textAlign: 'center' },
+  textButton: { marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
+  linkButton: { textAlign: 'center', color: colors.primaryText, fontSize: typography.size.base, fontWeight: '600' },
   disabled: { color: colors.muted, fontWeight: '400' },
-  muted: { textAlign: 'center', color: colors.muted, fontSize: 14 },
+  muted: { textAlign: 'center', color: colors.muted, fontSize: typography.size.base },
 });

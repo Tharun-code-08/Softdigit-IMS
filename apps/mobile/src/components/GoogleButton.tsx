@@ -5,7 +5,7 @@ import { getWebOrigin } from '@/api/client';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { openGoogle } from '@/lib/auth/google-sign-in';
 import { googleErrorMessage } from '@/lib/auth/google-rules';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /**
  * "Continue with Google" (mobile roadmap P5): opens Google in the phone's secure browser tab.
@@ -37,13 +37,13 @@ export function GoogleTermsNote() {
   return (
     <Text style={styles.note}>
       By continuing with Google you agree to the{' '}
-      <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/terms`)}>Terms of Service</Text> and the{' '}
-      <Text style={styles.link} onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}>Privacy Policy</Text>.
+      <Text style={styles.link} accessibilityRole="link" onPress={() => void Linking.openURL(`${getWebOrigin()}/terms`)}>Terms of Service</Text> and the{' '}
+      <Text style={styles.link} accessibilityRole="link" onPress={() => void Linking.openURL(`${getWebOrigin()}/privacy`)}>Privacy Policy</Text>.
     </Text>
   );
 }
 
 const styles = StyleSheet.create({
-  note: { color: colors.muted, fontSize: 13, textAlign: 'center', marginTop: spacing.sm, lineHeight: 18 },
+  note: { color: colors.muted, fontSize: typography.size.sm, textAlign: 'center', marginTop: spacing.sm, lineHeight: 18 },
   link: { color: colors.primaryText, fontWeight: '600' },
 });

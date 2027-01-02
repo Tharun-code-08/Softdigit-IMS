@@ -198,8 +198,8 @@ export function pendingFor(createdAt: string, now = Date.now()): string {
   const hours = Math.floor((now - new Date(createdAt).getTime()) / 3_600_000);
   const days = Math.floor(hours / 24);
   if (days > 0) return `${days} day${days > 1 ? 's' : ''}`;
-  if (hours > 0) return `${hours}h`;
-  return 'Just now';
+  if (hours > 0) return `${hours} hour${hours > 1 ? 's' : ''}`;
+  return 'less than an hour';
 }
 
 export function approvalTitle(approval: Pick<ApprovalRequest, 'approvalType' | 'documentNumber'>): string {

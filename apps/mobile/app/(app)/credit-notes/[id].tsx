@@ -35,7 +35,7 @@ export default function CreditNoteScreen() {
               <Section>
                 <DetailField label="Date" value={formatDate(note.creditDate)} />
                 <DetailField label="Reason" value={note.reason} />
-                <DetailField label="Settled on invoices" value={formatMoney(Math.max(0, appliedAmt - handedBack))} />
+                <DetailField label="Settled on bills" value={formatMoney(Math.max(0, appliedAmt - handedBack))} />
                 {handedBack > 0 ? <DetailField label="Handed back" value={formatMoney(handedBack)} /> : null}
                 <DetailField label="Still to use" value={formatMoney(Math.max(0, amount - appliedAmt))} />
                 {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
@@ -44,7 +44,7 @@ export default function CreditNoteScreen() {
               <ServerTotalsCard lines={note.items} totals={totalsOf(note)} />
 
               {customer && now.sees('customers') ? <OpenCard title={customer.customerName} about={customer.customerCode ?? 'Customer'} hint="Opens the customer" onPress={() => router.push(`/customers/${customer.id}` as Href)} /> : null}
-              {invoice ? <OpenCard title={invoice.invoiceNumber} about="The invoice it credits" hint="Opens the invoice" onPress={() => router.push(`/invoices/${invoice.id}` as Href)} /> : null}
+              {invoice ? <OpenCard title={invoice.invoiceNumber} about="The bill it credits" hint="Opens the bill" onPress={() => router.push(`/invoices/${invoice.id}` as Href)} /> : null}
               {back && now.sees('returns') ? <OpenCard title={back.returnNumber} about="The return it is from" hint="Opens the return" onPress={() => router.push(`/returns/${back.id}` as Href)} /> : null}
             </>
           );

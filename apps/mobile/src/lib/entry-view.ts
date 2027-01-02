@@ -153,7 +153,7 @@ export function toPaymentEntry(raw: unknown): EntryView | null {
     unresolved: asked.some((a) => !text(a.documentNumber) || !text(a.amount)),
     lines: (waiting ? asked : made).map((allocation, index) => ({
         key: text(allocation.id) || String(index),
-        title: [text(allocation.documentType) === 'SUPPLIER_BILL' ? 'Bill' : 'Invoice', text(allocation.documentNumber)].filter(Boolean).join(' '),
+        title: ['Bill', text(allocation.documentNumber)].filter(Boolean).join(' '),
         party: null,
         note: null,
         debit: null,

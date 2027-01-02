@@ -31,9 +31,9 @@ import { lineMarks } from '@/lib/kit/marks';
 import { canMakeBills, hasPermission } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
-const NOT_ALLOWED = 'Ask a credit controller (someone with the accounting approve permission), or take a payment first.';
+const NOT_ALLOWED = 'Ask somebody who may approve in Accounting, or take a payment first.';
 
-/** Accounting › Bills › New invoice: lines in, the server's GST and totals out, saved once. */
+/** Accounting › Bills › New bill: lines in, the server's GST and totals out, saved once. */
 export default function NewInvoiceScreen() {
   const user = useAuthStore((s) => s.user);
   const params = useLocalSearchParams<{ customerId?: string }>();
@@ -53,8 +53,8 @@ export default function NewInvoiceScreen() {
     restore: (kept, start, isSent) => ({ ...restoredValues(start, kept), ...(isSent ? {} : { overLimit: '' }) }),
     send: postInvoice,
     route: (id) => `/invoices/${id}` as Href,
-    what: 'invoice',
-    saved: (invoice) => (invoice ? `Invoice ${invoice.invoiceNumber} saved` : 'Invoice saved'),
+    what: 'bill',
+    saved: (invoice) => (invoice ? `Bill ${invoice.invoiceNumber} saved` : 'Bill saved'),
     onSaved: refreshInvoices,
     company,
     names: { items: 'lines', customerId: 'customer', paymentTermsTemplateId: 'terms', customFields: 'own' },
@@ -73,7 +73,7 @@ export default function NewInvoiceScreen() {
 
   const core = billCore(form.values);
   const needed = { ...billProblems(form.values), ...companyProblems(company, 'invoices', billExtras(form.values), { own }) };
-  const totals = useSaleTotals<InvoicePreview>('/invoices/preview', { body: core, isComplete: Object.keys(needed).length === 0, offline: 'You’re offline. The invoice is kept on this phone until you’re connected.' });
+  const totals = useSaleTotals<InvoicePreview>('/invoices/preview', { body: core, isComplete: Object.keys(needed).length === 0, offline: 'You’re offline. The bill is kept on this phone until you’re connected.' });
 
   /** What the server says about the credit limit. Once somebody has said yes to it, it says nothing more. */
   const limit = totals.data?.creditLimitWarning ?? null;
@@ -84,7 +84,7 @@ export default function NewInvoiceScreen() {
   if (!canMakeBills(user)) {
     return (
       <Screen>
-        <EmptyState icon="lock-closed-outline" message="Your role can’t make invoices in this workspace." />
+        <EmptyState icon="lock-closed-outline" message="Your role can’t make bills in this workspace." />
       </Screen>
     );
   }
@@ -94,7 +94,7 @@ export default function NewInvoiceScreen() {
     if (!isComplete) return form.mark(wrong);
     if (!core || !totals.isCurrent || !totals.data) return;
     const buyer = isWalkIn ? walkInName.trim() : customer?.customerName;
-    const isSure = await confirmAction({ title: 'Save this invoice?', message: `${formatMoney(Number(totals.data.totals.totalValue), totals.data.currency)} to ${buyer}.`, confirmLabel: 'Save invoice' });
+    const isSure = await confirmAction({ title: 'Save this bill?', message: `${formatMoney(Number(totals.data.totals.totalValue), totals.data.currency)} to ${buyer}.`, confirmLabel: 'Save bill' });
     if (isSure) await form.submit({ ...billBody(core, form.values), ...ownBody(company.own, own) });
   }
 
@@ -102,11 +102,11 @@ export default function NewInvoiceScreen() {
   const isBlocked = limit !== null && !mayGoOver && totals.isCurrent;
   const foot = isBlocked ? { reason: NOT_ALLOWED, wrong: true } : totals.foot;
   return (
-    <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} {...foot} label="Save invoice" onSave={() => void save()} />}>
+    <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} {...foot} label="Save bill" onSave={() => void save()} />}>
       {scope.shops.length > 1 || form.field('shopId').error ? (
         <MarkedGroup error={form.field('shopId').error}>
           <Subtitle>Shop</Subtitle>
-          {/* The invoice is made in the shop of its customer. */}
+          {/* The bill is made in the shop of its customer. */}
           <ShopChips shops={scope.shops} value={shopId} onChange={(chosen) => form.set(anew({ shopId: chosen }))} disabled={form.locked || Boolean(customer?.shopId)} />
         </MarkedGroup>
       ) : null}
@@ -131,7 +131,7 @@ export default function NewInvoiceScreen() {
         />
       )}
 
-      <DayField label="Invoice date" {...form.field('invoiceDate')} onChange={(chosen) => form.set(anew({ invoiceDate: chosen }))} />
+      <DayField label="Bill date" {...form.field('invoiceDate')} onChange={(chosen) => form.set(anew({ invoiceDate: chosen }))} />
 
       <MarkedGroup error={form.field('lines').error}>
         <SaleLinesEditor
@@ -156,7 +156,7 @@ export default function NewInvoiceScreen() {
           <Words>{`${limit ?? overLimit}.`}</Words>
           {mayGoOver ? (
             <YesNoField
-              label="Go over the credit limit for this invoice"
+              label="Go over the credit limit for this bill"
               value={overLimit !== ''}
               onChange={(isYes) => form.set({ overLimit: isYes ? (limit ?? overLimit) : '' })}
               error={form.field('overLimit').error}

@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { sectionRootOptions } from '@/components/HeaderButtons';
 import { useAppShell } from '@/hooks/use-apps';
+import { useHeaderOptions } from '@/hooks/use-bar-above';
 import { colors } from '@/theme';
 
 export const unstable_settings = { initialRouteName: '(tabs)' };
@@ -11,8 +12,9 @@ export const unstable_settings = { initialRouteName: '(tabs)' };
  */
 export default function CrmLayout() {
   useAppShell('crm');
+  const options = useHeaderOptions();
   return (
-    <Stack screenOptions={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text, contentStyle: { backgroundColor: colors.bg } }}>
+    <Stack screenOptions={{ ...options, contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="lead" options={{ ...sectionRootOptions, title: 'Lead' }} />
       <Stack.Screen name="lead-new" options={{ ...sectionRootOptions, title: 'Add lead' }} />

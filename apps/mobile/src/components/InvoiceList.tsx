@@ -41,7 +41,7 @@ export function InvoiceList({ inTab = false }: { inTab?: boolean } = {}) {
       about="the customer bills"
       part={`${shop.shopId}${JSON.stringify(asked)}`}
       search={{ value: asked.search, placeholder: findsPhones ? 'Search by number, customer or mobile' : 'Search by number or customer', onSearch: (search) => change({ search }) }}
-      empty={{ icon: 'receipt-outline', title: 'No customer bills yet', message: 'Bill an order or a delivery from its page, or make a bill of its own lines.', ...(inTab && add ? { actionLabel: add.label, onAction: add.onPress } : {}) }}
+      empty={{ icon: 'receipt-outline', title: 'No customer bills yet', message: 'Bill an order or a delivery from its page, or make a new bill here.', ...(inTab && add ? { actionLabel: add.label, onAction: add.onPress } : {}) }}
       add={inTab ? undefined : add}
       // The bar on top of a tab names the shop.
       shown={[inTab ? undefined : shop.shown, rangeText(asked)].filter(Boolean).join(' · ') || undefined}

@@ -25,8 +25,8 @@ import { canMakeBills } from '@/lib/permissions';
 import { useAuthStore } from '@/store/authStore';
 
 /**
- * Give credit on an invoice: a price adjustment, a discount after the sale or a correction. Lines are picked from the invoice (at its
- * GST rates) or added without a product; the server works out the GST, what settles the invoice and what stays as credit. Goods
+ * Give credit on a bill: a price adjustment, a discount after the sale or a correction. Lines are picked from the bill (at its
+ * GST rates) or added without a product; the server works out the GST, what settles the bill and what stays as credit. Goods
  * coming back are a return, not this.
  */
 export default function GiveCreditScreen() {
@@ -36,7 +36,7 @@ export default function GiveCreditScreen() {
   if (!mayCredit || !invoiceId) {
     return (
       <Screen>
-        <EmptyState icon={mayCredit ? 'receipt-outline' : 'lock-closed-outline'} message={mayCredit ? 'Open the invoice the credit is for, and give it from there.' : 'Your role can’t give credit in this workspace.'} />
+        <EmptyState icon={mayCredit ? 'receipt-outline' : 'lock-closed-outline'} message={mayCredit ? 'Open the bill the credit is for, and give it from there.' : 'Your role can’t give credit in this workspace.'} />
       </Screen>
     );
   }
@@ -70,9 +70,9 @@ function CreditNoteForm({ invoiceId }: { invoiceId: string }) {
   const isCurrent = body !== null && preview.isOfNow && !preview.isPlaceholderData && !preview.isFetching && preview.isSuccess;
   const isRefused = body !== null && preview.isOfNow && preview.isError;
 
-  // An unfinished save is settled also while the invoice cannot be read.
+  // An unfinished save is settled also while the bill cannot be read.
   if (!invoice && !form.save.unknown) {
-    return <Screen>{invoiceQuery.isError ? <ErrorState message={getApiErrorMessage(invoiceQuery.error, 'Could not load the invoice.')} onRetry={() => void invoiceQuery.refetch()} /> : <DetailSkeleton />}</Screen>;
+    return <Screen>{invoiceQuery.isError ? <ErrorState message={getApiErrorMessage(invoiceQuery.error, 'Could not load the bill.')} onRetry={() => void invoiceQuery.refetch()} /> : <DetailSkeleton />}</Screen>;
   }
 
   async function save() {
@@ -100,18 +100,18 @@ function CreditNoteForm({ invoiceId }: { invoiceId: string }) {
   const appliesToInvoice = preview.data?.appliesToInvoice ?? null;
   const leftAsCredit = preview.data?.leftAsCredit ?? null;
   const settled = [
-    ...(appliesToInvoice !== null ? [{ label: `Settles ${invoice?.invoiceNumber ?? 'the invoice'}`, value: appliesToInvoice }] : []),
-    ...(leftAsCredit !== null && Number(leftAsCredit) > 0 ? [{ label: 'Left as credit for another invoice', value: leftAsCredit }] : []),
+    ...(appliesToInvoice !== null ? [{ label: `Settles ${invoice?.invoiceNumber ?? 'the bill'}`, value: appliesToInvoice }] : []),
+    ...(leftAsCredit !== null && Number(leftAsCredit) > 0 ? [{ label: 'Left as credit for another bill', value: leftAsCredit }] : []),
   ];
 
   return (
     <FormPage form={form} hidesKeyboard foot={<SaveFooter {...form.foot} label="Save credit note" onSave={() => void save()} reason={waitsFor()} wrong={isRefused} />}>
       {invoice ? <PickedParty name={invoice.invoiceNumber} detail={[invoice.walkInName ?? invoice.customer?.customerName, `still owed ${money(invoiceBalance(invoice))}`].filter(Boolean).join(' · ')} /> : null}
-      <TextField label="Why the credit is given" {...form.field('reason')} placeholder="e.g. Price agreed lower after delivery" maxLength={300} />
+      <TextField label="Why the credit is given" {...form.field('reason')} placeholder="Such as a lower price, agreed after delivery" maxLength={300} />
       <DayField label="Credit date" {...form.field('creditDate')} />
 
       {ofInvoice.length > 0 ? (
-        <FormSection title="From the invoice" hint="Change the quantity or price to credit part of a line.">
+        <FormSection title="From the bill" hint="Change the quantity or price to credit a part.">
           {ofInvoice.map((line) => {
             const credited = lineFromInvoice(line);
             const isAdded = added.has(credited.key);

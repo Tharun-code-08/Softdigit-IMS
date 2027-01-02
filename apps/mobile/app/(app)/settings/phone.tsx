@@ -9,6 +9,7 @@ import { SheetText } from '@/components/kit/Sheet';
 import { showToast } from '@/components/Toast';
 import { Badge, Button, Card, IconCircle, Input, KeyboardAvoider, Muted, Screen, colors } from '@/components/ui';
 import { useHrAsksTwoStep } from '@/hooks/use-hr-asks-two-step';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { useScreenOpen } from '@/hooks/use-screen-open';
 import { useTicks } from '@/hooks/use-ticks';
 import { codeIsSpent, codeProblem, phoneErrorMessage, phoneProblem, RESEND_AFTER_SECONDS, resendWait, tenDigits, type CodeSent } from '@/lib/auth/phone-sign-in-rules';
@@ -30,6 +31,7 @@ const errorText = (err: unknown) => phoneErrorMessage((err as { response?: { sta
  * becomes of them and of HR. Neither the number nor a code is kept on the phone.
  */
 export default function PhoneNumberScreen() {
+  const end = usePageEnd();
   const [status, setStatus] = useState<PhoneStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** Null while it is not known. */
@@ -150,7 +152,7 @@ export default function PhoneNumberScreen() {
   return (
     <Screen>
       <KeyboardAvoider>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.body, { paddingBottom: end }]} keyboardShouldPersistTaps="handled">
           <Card style={styles.row}>
             <IconCircle name="call-outline" tone={status.phone ? 'success' : 'default'} size={40} />
             <View style={styles.text}>

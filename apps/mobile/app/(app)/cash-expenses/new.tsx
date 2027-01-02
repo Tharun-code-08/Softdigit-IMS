@@ -139,7 +139,7 @@ function NewExpense() {
         </MarkedGroup>
       ) : null}
       <MoneyField label="Amount *" {...form.field('amount')} />
-      <TextField label="What for *" {...form.field('note')} placeholder="e.g. Tea and snacks" maxLength={NOTE_MOST} />
+      <TextField label="What for *" {...form.field('note')} placeholder="Such as tea and snacks" maxLength={NOTE_MOST} />
       <SelectField label="Account" required {...form.field('accountId')} placeholder="Choose the account" options={accounts.map(({ id, code, name }) => ({ value: id, label: `${code} ${name}` }))} />
       <MarkedGroup error={wrongMethod}>
         <Text style={styles.label}>Paid from *</Text>

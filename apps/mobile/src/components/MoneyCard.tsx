@@ -13,13 +13,13 @@ import { colors, spacing, typography } from '@/theme';
 /**
  * The "Money" card on a customer's or supplier's page (mobile roadmap 2.2, N1): what is open,
  * overdue and due soon, the credit limit, terms and tax numbers, and the open bills — all from the
- * server. The phone no longer adds up invoices itself.
+ * server. The phone adds up nothing itself.
  */
 export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyType; partyId: string; partyName: string }) {
   const query = usePartyFinance(partyType, partyId);
   const money = useMoney();
   const access = useAccountingAccess();
-  // Mobile 2.3: receive a customer's payment from each open invoice, or pay each open supplier bill.
+  // Mobile 2.3: receive a customer's payment from each open bill, or pay each open supplier bill.
   const side = partyType === 'CUSTOMER' ? 'customer' : 'supplier';
   const canPay = useCanRecordPayment(side);
   const f = query.data;
@@ -54,7 +54,6 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
 
   const credit = creditState(f);
   const owedLabel = partyType === 'CUSTOMER' ? 'They owe you' : 'You owe them';
-  const unit = partyType === 'CUSTOMER' ? 'invoice' : 'bill';
 
   return (
     <>
@@ -64,12 +63,12 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
           <>
             <Muted style={styles.caption}>{owedLabel}</Muted>
             <Text style={styles.big} testID="money-open">{money(f.open.open)}</Text>
-            <Muted style={styles.small}>{countText(f.open.openCount, `open ${unit}`)}</Muted>
-            <Row label={`Overdue · ${countText(f.open.overdueCount, unit)}`} value={money(f.open.overdue)} danger={f.open.overdueCount > 0} />
-            <Row label={`Due in 7 days · ${countText(f.open.dueIn7DaysCount, unit)}`} value={money(f.open.dueIn7Days)} />
+            <Muted style={styles.small}>{countText(f.open.openCount, 'open bill')}</Muted>
+            <Row label={`Overdue · ${countText(f.open.overdueCount, 'bill')}`} value={money(f.open.overdue)} danger={f.open.overdueCount > 0} />
+            <Row label={`Due in 7 days · ${countText(f.open.dueIn7DaysCount, 'bill')}`} value={money(f.open.dueIn7Days)} />
           </>
         ) : (
-          <Muted>{partyType === 'CUSTOMER' ? 'Invoices are not turned on for you.' : 'Supplier bills are not turned on for you.'}</Muted>
+          <Muted>{partyType === 'CUSTOMER' ? 'Customer bills are not turned on for you.' : 'Supplier bills are not turned on for you.'}</Muted>
         )}
         {credit ? (
           <>
@@ -85,7 +84,7 @@ export function MoneyCard({ partyType, partyId, partyName }: { partyType: PartyT
 
       {f.documents.length ? (
         <>
-          <Subtitle>{partyType === 'CUSTOMER' ? 'Open invoices' : 'Open bills'}</Subtitle>
+          <Subtitle>Open bills</Subtitle>
           {f.documents.map((doc) => {
             const route = documentRoute(partyType, doc);
             const late = lateness(doc.daysOverdue);
@@ -134,7 +133,7 @@ const styles = StyleSheet.create({
   caption: { fontSize: typography.size.sm, fontWeight: '600' },
   big: { fontSize: typography.size['2xl'], fontWeight: '700', color: colors.text },
   small: { fontSize: typography.size.xs, marginBottom: spacing.xs },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md, minHeight: 24, alignItems: 'center' },
+  row: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: spacing.md, minHeight: 24, alignItems: 'center' },
   rowLabel: { fontSize: typography.size.sm, flexShrink: 1 },
   rowValue: { fontSize: typography.size.base, color: colors.text },
   amount: { fontSize: typography.size.base, fontWeight: '600', color: colors.text },

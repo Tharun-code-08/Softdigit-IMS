@@ -8,7 +8,7 @@ import { verifyPhoneEmailCode } from '@/lib/session';
 import { codeIsSpent, codeProblem, phoneErrorMessage } from '@/lib/auth/phone-sign-in-rules';
 import { extractApiError } from '@/lib/envelope';
 import { useSignInStore } from '@/store/signInStore';
-import { spacing } from '@/theme';
+import { spacing, typography } from '@/theme';
 
 /**
  * Number sign-in on a phone the account does not remember yet (mobile roadmap A5/P3b): a code
@@ -56,7 +56,7 @@ export default function EmailCodeScreen() {
   }
 
   return (
-    <Screen style={{ justifyContent: 'center' }}>
+    <Screen isBare style={{ justifyContent: 'center' }}>
       <KeyboardAvoider>
         <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={styles.brand}>
@@ -103,8 +103,8 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginBottom: spacing.xl },
   center: { textAlign: 'center' },
   gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
-  test: { marginTop: -spacing.sm, marginBottom: spacing.md, fontSize: 12 },
-  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm, textAlign: 'center' },
-  textButton: { marginTop: spacing.md, minHeight: 44, justifyContent: 'center' },
-  muted: { textAlign: 'center', color: colors.muted, fontSize: 14 },
+  test: { marginTop: -spacing.sm, marginBottom: spacing.md, fontSize: typography.size.xs },
+  error: { color: colors.danger, fontSize: typography.size.base, marginBottom: spacing.sm, textAlign: 'center' },
+  textButton: { marginTop: spacing.md, minHeight: 48, justifyContent: 'center' },
+  muted: { textAlign: 'center', color: colors.muted, fontSize: typography.size.base },
 });

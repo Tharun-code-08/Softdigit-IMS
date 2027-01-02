@@ -62,7 +62,7 @@ export function IssueLines({ lines, shopId, stock, error, errorsOf, locked, hint
   }
   function removeLine(line: GiLineDraft, at: number) {
     onLines((now) => now.filter(({ productId }) => productId !== line.productId));
-    offerUndo('Line removed', () => onLines((now) => backAt(now, line, at, ({ productId }) => productId)));
+    offerUndo('Item removed', () => onLines((now) => backAt(now, line, at, ({ productId }) => productId)));
   }
   const scan = useScanLines({
     shopId,

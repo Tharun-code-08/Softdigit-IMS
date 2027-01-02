@@ -4,7 +4,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { besideRound, MESSAGE_BOTTOM } from '@/lib/bottom-room';
 import { haptics } from '@/lib/haptics';
+import { messageTime } from '@/lib/message-time';
 import { useRoundButtonStore } from '@/store/roundButtonStore';
+import { colors, radius, shadows, spacing, typography } from '@/theme';
 
 /**
  * Short, non-blocking confirmations ("GI-00004 posted") instead of an OK
@@ -33,14 +35,15 @@ function show(toast: Omit<NonNullable<ToastState>, 'id'>, durationMs: number): n
   return id;
 }
 
-export function showToast(message: string, tone: ToastTone = 'success', durationMs = 2600): void {
-  show({ message, tone }, durationMs);
+/** `leastMs`: it stays at least so long, and a long message longer. */
+export function showToast(message: string, tone: ToastTone = 'success', leastMs?: number): void {
+  show({ message, tone }, messageTime(message, leastMs));
 }
 
 /** Long enough to read it and to reach the button. */
 const ACTION_MS = 6000;
 /** A message with a button, which a page offers with hooks/use-undo. Answers its number, for `hideToast`. */
-export const showToastAction = (message: string, action: ToastAction): number => show({ message, tone: 'info', action }, ACTION_MS);
+export const showToastAction = (message: string, action: ToastAction): number => show({ message, tone: 'info', action }, messageTime(message, ACTION_MS));
 
 /** Takes this message away. One that came after it stays. */
 export function hideToast(id: number): void {
@@ -88,7 +91,7 @@ export function ToastHost() {
         <Ionicons
           name={ICONS[toast.tone]}
           size={20}
-          color={toast.tone === 'error' ? '#fecaca' : toast.tone === 'success' ? '#86efac' : '#bfdbfe'}
+          color={toast.tone === 'error' ? colors.messageError : toast.tone === 'success' ? colors.messageSuccess : colors.messageInfo}
         />
         <Text style={styles.text}>{toast.message}</Text>
         {toast.action ? <ActionButton id={toast.id} action={toast.action} /> : null}
@@ -120,19 +123,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     maxWidth: 520,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#0F172A',
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
+    paddingHorizontal: spacing.base,
+    paddingVertical: spacing.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.messageBg,
+    ...shadows.lg,
   },
-  error: { backgroundColor: '#7f1d1d' },
-  text: { flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '500' },
-  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 8, marginVertical: -8, borderRadius: 8 },
-  actionPressed: { backgroundColor: 'rgba(255, 255, 255, 0.16)' },
-  actionText: { color: '#bfdbfe', fontSize: 15, fontWeight: '700' },
+  error: { backgroundColor: colors.messageErrorBg },
+  text: { flexShrink: 1, color: colors.onPrimary, fontSize: typography.size.md, fontWeight: '500' },
+  action: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm, marginVertical: -spacing.sm, borderRadius: radius.md },
+  actionPressed: { opacity: 0.6 },
+  actionText: { color: colors.messageInfo, fontSize: typography.size.md, fontWeight: '700' },
 });

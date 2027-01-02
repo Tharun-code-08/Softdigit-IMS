@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { TextField } from '@/components/kit/Fields';
+import { ProblemText } from '@/components/ProblemText';
 import { Button, Muted } from '@/components/ui';
 import { useHsnSearch } from '@/hooks/use-catalogue';
 import { isHsn } from '@/lib/product-form';
@@ -48,7 +49,7 @@ export function HsnField({ value, onChange, error, disabled = false, isRequired,
       {search && !disabled ? (
         <View accessibilityLiveRegion="polite">
           {hits.isFetching ? <Muted>Searching…</Muted> : null}
-          {hits.isError ? <Muted style={styles.wrong}>The HSN search did not answer. Type the code.</Muted> : null}
+          {hits.isError ? <ProblemText>The HSN search did not answer. Type the code.</ProblemText> : null}
           {hits.data && found.length === 0 ? <Muted>No code found for that. Type it.</Muted> : null}
           {found.map(({ code, description }) => (
             <Pressable
@@ -73,7 +74,6 @@ export function HsnField({ value, onChange, error, disabled = false, isRequired,
 
 const styles = StyleSheet.create({
   field: { marginBottom: spacing.sm },
-  wrong: { color: colors.danger },
   hit: { minHeight: 48, justifyContent: 'center', paddingVertical: spacing.sm, borderRadius: radius.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   pressed: { backgroundColor: colors.pressed },
   code: { fontSize: typography.size.base, color: colors.text, fontWeight: '600' },

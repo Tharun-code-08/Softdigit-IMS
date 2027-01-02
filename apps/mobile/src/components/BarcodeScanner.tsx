@@ -248,10 +248,10 @@ export function BarcodeScanner({
             <Text style={styles.permissionText}>
               {permission?.canAskAgain === false
                 ? 'Camera access is turned off for this app. Turn it on in settings, or type the code below.'
-                : 'Camera permission is required to scan. You can also type the code below.'}
+                : 'Allow the camera to scan, or type the code below.'}
             </Text>
             {permission?.canAskAgain !== false ? (
-              <Button label="Grant camera access" onPress={() => requestPermission()} />
+              <Button label="Allow the camera" onPress={() => requestPermission()} />
             ) : (
               <Button label="Open settings" onPress={() => void Linking.openSettings()} />
             )}

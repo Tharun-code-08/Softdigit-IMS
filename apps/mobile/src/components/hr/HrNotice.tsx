@@ -3,6 +3,7 @@ import type { Ionicons } from '@expo/vector-icons';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppBar } from '@/components/AppBar';
 import { Card, IconCircle, Screen } from '@/components/ui';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { colors, spacing, typography } from '@/theme';
 
 /**
@@ -17,10 +18,11 @@ export function HrNotice({ icon, title, text, steps = [], error, children }: {
   error?: string | null;
   children?: ReactNode;
 }) {
+  const end = usePageEnd();
   return (
     <Screen style={styles.screen}>
       <AppBar title="HR" app="hr" />
-      <ScrollView contentContainerStyle={styles.body}>
+      <ScrollView contentContainerStyle={[styles.body, { paddingBottom: end }]}>
         <View style={styles.head}>
           <IconCircle name={icon} size={64} />
           <Text style={styles.title} accessibilityRole="header">{title}</Text>

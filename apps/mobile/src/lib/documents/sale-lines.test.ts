@@ -19,7 +19,7 @@ describe('sale lines', () => {
 
   it('needs a description, price and GST rate on a line without a product', () => {
     const line = freeLine('f1');
-    expect(saleItems([line]).problem).toBe('Line 1: describe what it is for.');
+    expect(saleItems([line]).problem).toBe('Item 1: describe what it is for.');
     expect(saleItems([{ ...line, label: 'Installation' }]).problem).toMatch(/enter the price/);
     expect(saleItems([{ ...line, label: 'Installation', unitPrice: '500', gstRate: '' }]).problem).toMatch(/choose the GST rate/);
     expect(saleItems([{ ...line, label: 'Installation', unitPrice: '500' }]).items).toEqual([{ description: 'Installation', quantity: 1, unitPrice: 500, gstRate: 18 }]);
@@ -27,8 +27,8 @@ describe('sale lines', () => {
 
   it('names the line to fix', () => {
     const lines = addProductLine([], product);
-    expect(saleItems([]).problem).toBe('Add at least one line.');
-    expect(saleItems([{ ...lines[0], quantity: '0' }]).problem).toBe('Line 1 (SKU-1 — Widget): enter a quantity greater than 0.');
+    expect(saleItems([]).problem).toBe('Add at least one item.');
+    expect(saleItems([{ ...lines[0], quantity: '0' }]).problem).toBe('Item 1 (SKU-1 — Widget): enter a quantity greater than 0.');
     expect(saleItems([{ ...lines[0], quantity: '1.2345' }]).problem).toMatch(/at most 3 decimals/);
     for (const quantity of ['2.01', '16.1', '1.005', '64.1']) expect(saleItems([{ ...lines[0], quantity }]).items?.[0].quantity).toBe(Number(quantity));
     expect(saleItems([{ ...lines[0], unitPrice: '12a' }]).problem).toMatch(/price as a number/);

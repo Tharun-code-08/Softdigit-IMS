@@ -23,15 +23,15 @@ describe('a document that waits on this phone', () => {
   });
 
   it('names its own shop for somebody with several', () => {
-    expect(queuedAbout(row({ shopId: 's2' }), [MAIN, TOWN])).toBe('Rao · 2 lines · Town shop');
-    expect(queuedAbout(row(), [MAIN])).toBe('Rao · 2 lines');
+    expect(queuedAbout(row({ shopId: 's2' }), [MAIN, TOWN])).toBe('Rao · 2 items · Town shop');
+    expect(queuedAbout(row(), [MAIN])).toBe('Rao · 2 items');
     // A finished one has kept only this of what was sent.
-    expect(queuedAbout(row({ state: 'done', payload: {}, about: { name: 'Rao', lines: 2 } }), [MAIN])).toBe('Rao · 2 lines');
+    expect(queuedAbout(row({ state: 'done', payload: {}, about: { name: 'Rao', lines: 2 } }), [MAIN])).toBe('Rao · 2 items');
   });
 
   it('names a shop that is no longer theirs, once the shops of the company are known', () => {
-    expect(queuedAbout(row({ shopId: 's2' }), [MAIN])).toBe('Rao · 2 lines');
-    expect(queuedAbout(row({ shopId: 's2' }), [MAIN], [MAIN, TOWN])).toBe('Rao · 2 lines · Town shop');
+    expect(queuedAbout(row({ shopId: 's2' }), [MAIN])).toBe('Rao · 2 items');
+    expect(queuedAbout(row({ shopId: 's2' }), [MAIN], [MAIN, TOWN])).toBe('Rao · 2 items · Town shop');
   });
 
   it('says why it was refused, and each thing once', () => {

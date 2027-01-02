@@ -6,7 +6,7 @@ import { Button } from '@/components/ui';
 import { secondsLeft } from '@/lib/hr/code-form';
 import { codeTimeText } from '@/lib/hr/login-text';
 import type { OneTimeCode } from '@/lib/hr/login-types';
-import { colors, radius, spacing } from '@/theme';
+import { colors, radius, spacing, typography } from '@/theme';
 
 /** `until`: when it ends, counted from its arrival, as the clock of this phone may be wrong. An instant, so that time away from the app counts. */
 export type ShownCode = { code: OneTimeCode; until: number };
@@ -42,5 +42,5 @@ const styles = StyleSheet.create({
   code: { alignItems: 'center', gap: spacing.sm },
   // White, whatever is around it: a camera needs the contrast.
   picture: { width: 200, height: 200, borderRadius: radius.md, backgroundColor: '#FFFFFF' },
-  digits: { fontSize: 34, fontWeight: '700', letterSpacing: 8, fontVariant: ['tabular-nums'], color: colors.text },
+  digits: { fontSize: typography.size['3xl'], fontWeight: '700', letterSpacing: 8, fontVariant: ['tabular-nums'], color: colors.text },
 });

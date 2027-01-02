@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useFocusEffect, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AboutChip, Suggestions } from '@/components/assistant/AboutRecord';
 import { askOverDraft } from '@/components/assistant/ask-over-draft';
 import { AllowanceRing } from '@/components/assistant/AllowanceRing';
@@ -63,6 +64,7 @@ const codeOf = (err: unknown) => (err as { response?: { data?: { error?: { code?
  * (lib/open-ask-ai), which says what the person was looking at: the questions carry it along.
  */
 export default function AssistantScreen() {
+  const { bottom } = useSafeAreaInsets();
   const takesRecords = useServerCan('ask-about-records');
   const readsLater = useServerCan('paper-jobs');
   const from = useAssistantStore((s) => s.from);
@@ -502,7 +504,8 @@ export default function AssistantScreen() {
     ) : undefined;
 
   return (
-    <Screen style={styles.screen}>
+    // The foot of the page stays clear of the navigation bar of the phone.
+    <Screen style={{ ...styles.screen, paddingBottom: bottom }}>
       <Stack.Screen
         options={{
           title: CHAT_WORDS.title,
@@ -633,7 +636,7 @@ const styles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center' },
   notice: { backgroundColor: colors.warningLight, marginBottom: 0 },
   noticeText: { color: colors.text, fontSize: typography.size.sm },
-  suggestion: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, paddingVertical: spacing.md, paddingHorizontal: spacing.base, backgroundColor: colors.card },
+  suggestion: { minHeight: 48, justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: radius.lg, paddingVertical: spacing.md, paddingHorizontal: spacing.base, backgroundColor: colors.card },
   body: { color: colors.text, fontSize: typography.size.base },
   error: { color: colors.danger, fontSize: typography.size.sm },
   finished: { gap: spacing.xs, marginTop: spacing.sm, padding: spacing.md, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.cardAlt },

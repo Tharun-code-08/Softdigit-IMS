@@ -14,7 +14,7 @@ export function SelectField({
   value,
   options,
   onChange,
-  placeholder = 'Select',
+  placeholder = 'Choose',
   required,
   disabled,
   hint,
@@ -44,11 +44,11 @@ export function SelectField({
         disabled={disabled}
         style={({ pressed }) => [styles.box, error ? styles.boxError : null, pressed && styles.boxPressed, disabled && styles.boxDisabled]}
         accessibilityRole="button"
-        accessibilityLabel={`${label}: ${chosen ? chosen.label : 'not chosen'}`}
+        accessibilityLabel={`${label}${required ? ', required' : ''}: ${chosen ? chosen.label : 'not chosen'}`}
         accessibilityHint="Opens a list to choose from"
         accessibilityState={{ disabled: !!disabled }}
       >
-        <Text style={[styles.value, !chosen && styles.placeholder]} numberOfLines={1}>
+        <Text style={[styles.value, !chosen && styles.placeholder]}>
           {chosen ? chosen.label : placeholder}
         </Text>
         <Ionicons name="chevron-down" size={18} color={colors.muted} />
@@ -65,6 +65,7 @@ const styles = StyleSheet.create({
   label: { fontSize: typography.size.sm, fontWeight: '600', color: colors.textSecondary, marginBottom: 6 },
   box: {
     minHeight: 48,
+    paddingVertical: spacing.sm,
     borderWidth: 1,
     borderColor: colors.fieldBorder,
     borderRadius: radius.md,
@@ -79,6 +80,6 @@ const styles = StyleSheet.create({
   boxDisabled: { opacity: 0.6 },
   value: { flex: 1, fontSize: typography.size.md, color: colors.text },
   placeholder: { color: colors.muted },
-  error: { fontSize: 12, color: colors.danger, marginTop: 4 },
-  hint: { fontSize: 12, color: colors.muted, marginTop: 4 },
+  error: { fontSize: typography.size.xs, color: colors.danger, marginTop: spacing.xs },
+  hint: { fontSize: typography.size.xs, color: colors.muted, marginTop: spacing.xs },
 });

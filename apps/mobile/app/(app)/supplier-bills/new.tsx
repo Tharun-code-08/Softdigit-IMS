@@ -115,7 +115,7 @@ export default function NewExpenseBillScreen() {
       <BillHeadFields number={form.field('supplierInvoiceNumber')} supplierDate={form.field('supplierInvoiceDate')} billDate={form.field('billDate')} reverseCharge={form.field('reverseCharge')} />
 
       <MarkedGroup error={form.field('lines').error}>
-        <Subtitle>{`Lines (${lines.length})`}</Subtitle>
+        <Subtitle>{`Items (${lines.length})`}</Subtitle>
         <BillLinesEditor lines={lines} onChange={form.field('lines').onChange} accounts={accounts.data?.accounts ?? []} needsAccounts={needsAccounts} editable={!form.locked} errors={form.lineErrors('lines')} />
       </MarkedGroup>
 

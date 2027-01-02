@@ -50,10 +50,10 @@ export function billLineProblems(lines: readonly BillLineDraft[], requireAccount
 
 /** The items to send, or the first problem to fix. Once the books are active every line names its account. */
 export function billItems(lines: BillLineDraft[], requireAccounts: boolean): { items: BillItem[]; problem: null } | { items: null; problem: string } {
-  if (lines.length === 0) return { items: null, problem: 'Add at least one line.' };
+  if (lines.length === 0) return { items: null, problem: 'Add at least one item.' };
   const items: BillItem[] = [];
   for (const [index, line] of lines.entries()) {
-    const at = `Line ${index + 1}`;
+    const at = `Item ${index + 1}`;
     const description = line.description.trim();
     if (!description) return { items: null, problem: `${at}: describe what it is for.` };
     if (requireAccounts && !line.accountId) return { items: null, problem: `${at} (${description}): choose the account it is charged to.` };

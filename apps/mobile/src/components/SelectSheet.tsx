@@ -6,7 +6,7 @@ import { haptics } from '@/lib/haptics';
 
 export type SelectOption = { value: string; label: string; description?: string };
 
-/** Bottom sheet with a single-choice list (e.g. which warehouse to show). */
+/** Bottom sheet with a single-choice list (e.g. which shop to show). */
 export function SelectSheet({
   visible,
   title,
@@ -36,7 +36,7 @@ export function SelectSheet({
             }}
             style={({ pressed }) => [styles.option, pressed && styles.optionPressed]}
             accessibilityRole="radio"
-            accessibilityState={{ selected }}
+            accessibilityState={{ checked: selected }}
           >
             <View style={styles.optionText}>
               <Text style={[styles.optionLabel, selected && styles.optionLabelSelected]}>{option.label}</Text>
@@ -55,6 +55,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 52,
+    paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
   },

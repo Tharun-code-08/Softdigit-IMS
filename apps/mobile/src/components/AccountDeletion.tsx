@@ -5,6 +5,7 @@ import { api } from '@/api/client';
 import { confirmAction } from '@/components/ConfirmSheet';
 import { ErrorState } from '@/components/ErrorState';
 import { Button, Card, Input, KeyboardAvoider, Muted, Screen, Subtitle, colors } from '@/components/ui';
+import { usePageEnd } from '@/hooks/use-page-end';
 import { confirmTyped, requestedWords, toDeletionStatus, type DeletionStatus } from '@/lib/account-deletion';
 import { unwrapData } from '@/lib/envelope';
 import { describeError } from '@/lib/errors';
@@ -39,6 +40,7 @@ const fetchStatus = async (): Promise<DeletionStatus> => {
 
 /** Asking for the account to be deleted, or taking that back. The server decides what it covers. */
 export function AccountDeletion() {
+  const end = usePageEnd();
   const client = useQueryClient();
   const query = useQuery({ queryKey: KEY, queryFn: fetchStatus, staleTime: 0, gcTime: 0 });
   const user = useAuthStore((s) => s.user);
@@ -102,7 +104,7 @@ export function AccountDeletion() {
   return (
     <Screen>
       <KeyboardAvoider>
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.body, { paddingBottom: end }]} keyboardShouldPersistTaps="handled">
           {status.request ? (
             <Card style={styles.card}>
               <Text style={styles.strong}>{requestedWords(status.request)}</Text>
@@ -153,5 +155,5 @@ const styles = StyleSheet.create({
   confirm: { gap: spacing.sm },
   item: { color: colors.text, fontSize: typography.size.base, lineHeight: 20 },
   strong: { color: colors.text, fontSize: typography.size.base, fontWeight: '600', lineHeight: 22 },
-  error: { color: colors.danger, fontSize: 14 },
+  error: { color: colors.danger, fontSize: typography.size.base },
 });

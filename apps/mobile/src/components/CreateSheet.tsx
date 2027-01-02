@@ -13,6 +13,7 @@ import { ASK_WORDS } from '@/lib/assistant-words';
 import { haptics } from '@/lib/haptics';
 import { openAskAi } from '@/lib/open-ask-ai';
 import { searchPage } from '@/lib/search-kinds';
+import { CREATE_WORDS } from '@/lib/shell-words';
 import { colors, radius, spacing, typography } from '@/theme';
 
 /** With larger text than this two words do not fit beside each other on a small phone. */
@@ -21,7 +22,7 @@ const LARGE_TEXT = 1.3;
 /** The window of the "+" in the bar of the tabs. */
 export function CreateSheet({ app, visible, onClose }: { app: JobApp; visible: boolean; onClose: () => void }) {
   return (
-    <MenuSheet visible={visible} title="Create" onClose={onClose}>
+    <MenuSheet visible={visible} title={CREATE_WORDS.title} onClose={onClose}>
       <CreateList app={app} onLeave={onClose} />
     </MenuSheet>
   );
@@ -55,7 +56,7 @@ export function CreateList({ app, onLeave }: { app: JobApp; onLeave?: () => void
     <View style={styles.list}>
       {canScan || askAi.isOffered ? (
         <View style={styles.tiles}>
-          {canScan ? <Tile icon="barcode-outline" label="Scan a code" isLarge={isLarge} onPress={() => open(searchPage({ app, scans: true }) as Href)} /> : null}
+          {canScan ? <Tile icon="barcode-outline" label={CREATE_WORDS.scan} isLarge={isLarge} onPress={() => open(searchPage({ app, scans: true }) as Href)} /> : null}
           {askAi.isOffered ? <Tile icon="sparkles-outline" label={ASK_WORDS.label} isLarge={isLarge} onPress={() => leave(() => openAskAi({ from: side === 'supplier' ? `${path}?side=supplier` : path }))} /> : null}
         </View>
       ) : null}

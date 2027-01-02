@@ -8,7 +8,7 @@ import { BUSINESS_SIZES, JOB_ROLES, type WelcomeAnswers } from '@/lib/welcome-ru
 import { setupRoute } from '@/lib/auth/start-route';
 import { getApiErrorMessage } from '@/lib/api-error';
 import { useAuthStore } from '@/store/authStore';
-import { radius, spacing } from '@/theme';
+import { radius, spacing, typography } from '@/theme';
 
 function Chips<T extends string>({ options, value, onChange, label }: {
   options: readonly { value: T; label: string }[];
@@ -17,7 +17,7 @@ function Chips<T extends string>({ options, value, onChange, label }: {
   label: string;
 }) {
   return (
-    <View style={styles.chips} accessibilityLabel={label}>
+    <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel={label}>
       {options.map((o) => {
         const selected = value === o.value;
         return (
@@ -26,7 +26,7 @@ function Chips<T extends string>({ options, value, onChange, label }: {
             onPress={() => onChange(selected ? undefined : o.value)}
             style={[styles.chip, selected && styles.chipSelected]}
             accessibilityRole="radio"
-            accessibilityState={{ selected }}
+            accessibilityState={{ checked: selected }}
           >
             <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{o.label}</Text>
           </Pressable>
@@ -57,7 +57,7 @@ export default function AboutYouScreen() {
   }
 
   return (
-    <Screen>
+    <Screen isBare>
       <ScrollView contentContainerStyle={styles.body}>
         <View style={styles.brand}>
           <AppLogo height={48} />
@@ -85,9 +85,9 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginTop: spacing.lg },
   center: { textAlign: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  chip: { paddingHorizontal: spacing.md, minHeight: 44, justifyContent: 'center', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
+  chip: { paddingHorizontal: spacing.md, minHeight: 48, justifyContent: 'center', borderRadius: radius.lg, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.card },
   chipSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
-  chipText: { color: colors.text, fontSize: 14 },
+  chipText: { color: colors.text, fontSize: typography.size.base },
   chipTextSelected: { color: colors.onPrimary, fontWeight: '600' },
-  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: typography.size.base, textAlign: 'center' },
 });
