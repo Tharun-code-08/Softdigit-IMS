@@ -3,6 +3,7 @@ import { AccessibilityInfo, ActivityIndicator, Pressable, ScrollView, StyleSheet
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useFocusEffect, type Href } from 'expo-router';
 import { AboutChip, Suggestions } from '@/components/assistant/AboutRecord';
+import { askOverDraft } from '@/components/assistant/ask-over-draft';
 import { AllowanceRing } from '@/components/assistant/AllowanceRing';
 import { DraftCard } from '@/components/assistant/DraftCard';
 import { DraftDone } from '@/components/assistant/DraftDone';
@@ -13,7 +14,6 @@ import { PhotoViewer } from '@/components/assistant/ReadingPhotos';
 import { ReplyText } from '@/components/assistant/ReplyText';
 import { Answering, OutgoingStatus, ReadingPaper, type Stopping } from '@/components/assistant/TurnStatus';
 import { BarcodeScanner } from '@/components/BarcodeScanner';
-import { chooseAction } from '@/components/ConfirmSheet';
 import { Thread } from '@/components/kit/Thread';
 import { SelectSheet } from '@/components/SelectSheet';
 import { showToast } from '@/components/Toast';
@@ -249,17 +249,8 @@ export default function AssistantScreen() {
   /** Keeps a paper on the phone, and sends it from there. A draft that waits would go with the new one, so that is asked first. */
   async function handOverPaper(photos: LocalPhoto[], note: string): Promise<PaperHandedOver> {
     if (paperDraft) {
-      const { id, taskNumber, chatId } = paperDraft;
-      const chosen = await chooseAction<'open' | 'read' | 'stay'>({
-        title: PAPER_WORDS.draftTitle(taskNumber),
-        message: PAPER_WORDS.draftMessage,
-        icon: 'document-text-outline',
-        choices: [
-          ...(chatId === null ? [] : [{ value: 'open' as const, label: PAPER_WORDS.openDraft }]),
-          { value: 'read', label: PAPER_WORDS.readAnyway },
-          { value: 'stay', label: PAPER_WORDS.stay },
-        ],
-      });
+      const { id, chatId } = paperDraft;
+      const chosen = await askOverDraft(paperDraft);
       if (chosen === 'open') {
         setAddingPhotos(false);
         openChat(chatId);

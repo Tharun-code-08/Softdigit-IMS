@@ -66,15 +66,15 @@ export async function tidyPapers(): Promise<void> {
   await paperBox.tidy(Date.now(), here && !worksOnlyForHr(here.user) ? here.owner : null).catch(() => undefined);
 }
 
-export type NewPaper = Pick<Paper, 'chatId' | 'page' | 'over'> & { photos: readonly LocalPhoto[]; note: string };
+export type NewPaper = Pick<Paper, 'chatId' | 'page' | 'over'> & { photos: readonly LocalPhoto[]; note: string; /** Of a page that knows its paper before it is handed over: a second time changes nothing. */ key?: string };
 /** Writes a paper to the phone. What was picked goes once that is done, and stays when it throws. `sendPapers` sends it. */
-export async function keepPaper({ photos, note, chatId, page, over }: NewPaper): Promise<void> {
+export async function keepPaper({ photos, note, chatId, page, over, key = newSaveKey() }: NewPaper): Promise<void> {
   const here = signedIn();
   if (!here) throw new NotSentError('Sign in again.');
   const { user, companyId, owner } = here;
   await paperBox.add(
     {
-      key: newSaveKey(), owner, companyId, chatId, note: note.trim(), takenAt: Date.now(), state: 'waiting',
+      key, owner, companyId, chatId, note: note.trim(), takenAt: Date.now(), state: 'waiting',
       shopId: shopHeader(user, currentChoice(user)),
       ...(page ? { page } : {}),
       ...(over ? { over } : {}),

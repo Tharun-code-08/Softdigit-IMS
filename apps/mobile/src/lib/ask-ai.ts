@@ -74,6 +74,7 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   'record-payment': 'none',
   search: 'none',
   settings: 'none',
+  'share-in': 'none',
   'store-closing': 'none',
   support: 'none',
   'sync-status': 'none',
