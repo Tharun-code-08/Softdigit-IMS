@@ -9,11 +9,13 @@ import { cashDifference, countBody, differenceText, NO_COUNT, REASON_MOST, type 
  * The window in which the drawer is counted, at the end of a shift and of a day. The expected cash is shown first. It can move while the window is open, as the till
  * goes on selling: then the difference moves with it, and a reason is asked for or no longer.
  */
-export function CashCountSheet({ title, expected, confirmLabel, step, onCounted, onClose }: {
+export function CashCountSheet({ title, expected, paidOut, confirmLabel, step, onCounted, onClose }: {
   /** Names the thing: "Close the shift on Counter 1?" */
   title: string;
   /** As the server has it now. */
   expected: string | number;
+  /** What left the drawer for cash expenses and suppliers, where the server counts it. It is taken off `expected` already. */
+  paidOut?: string | number;
   confirmLabel: string;
   step: StepHandle;
   /** Takes the step (`step.take`). */
@@ -35,7 +37,7 @@ export function CashCountSheet({ title, expected, confirmLabel, step, onCounted,
   return (
     <StepSheet
       title={title}
-      text={`${formatMoney(Number(expected))} is expected in the drawer. Count what is there.`}
+      text={`${formatMoney(Number(expected))} is expected in the drawer.${Number(paidOut ?? 0) > 0 ? ` ${formatMoney(Number(paidOut))} for cash expenses and suppliers is taken off already.` : ''} Count what is there.`}
       isTyped={form.isChanged}
       looks={form.looks}
       confirmLabel={confirmLabel}

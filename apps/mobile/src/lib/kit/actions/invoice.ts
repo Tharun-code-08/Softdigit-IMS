@@ -1,8 +1,8 @@
 import { returnableStatus } from '@/lib/bill-return';
-import { einvoiceNotice, type EinvoiceSummary } from '@/lib/einvoice';
+import { einvoiceNotice, hasPortalNumber as hasNumber, type EinvoiceSummary } from '@/lib/einvoice';
 import { canAskForPayment, canEmailInvoice } from '@/lib/invoice-chase';
 import { isLive, needs, needsBills, type ActionContext, type Linked, type RecordAction } from '@/lib/kit/actions';
-import { inState, type Standing } from '@/lib/kit/step-rules';
+import { inState, type Standing, type StepRules } from '@/lib/kit/step-rules';
 import { isPayable } from '@/lib/payment-form';
 
 export type InvoiceFacts = {
@@ -27,7 +27,7 @@ export type InvoiceAction = 'receive-payment' | 'email' | 'ask-for-payment' | 'p
 const isUntouched = ({ paidValue, creditedValue = 0, creditNotes = [] }: InvoiceFacts) => paidValue === 0 && creditedValue === 0 && !creditNotes.some(isLive);
 const hasEwayBill = ({ ewayBills = [] }: InvoiceFacts) => ewayBills.some(({ status }) => status === 'GENERATED');
 /** One that is still waited for, or was refused, is withdrawn with the bill. */
-const hasPortalNumber = ({ einvoice }: InvoiceFacts) => einvoice?.status === 'GENERATED';
+const hasPortalNumber = ({ einvoice }: InvoiceFacts) => hasNumber(einvoice);
 
 /** It is one's own doing only with the same reason and the same person. */
 export const voidedAs = (reason: string, userId: string) => (bill: InvoiceFacts | null): Standing => {
@@ -43,6 +43,16 @@ export function voidHint(bill: InvoiceFacts, now: ActionContext): string | null 
   if (hasEwayBill(bill)) return 'To void this bill, cancel its e-way bill first.';
   return hasPortalNumber(bill) ? 'To void this bill, cancel its e-invoice on the website first (within 24 hours), or give credit.' : null;
 }
+
+/** It stands on the card of a refused e-invoice, where the reason is, and not among the buttons of the page. */
+export const canAskPortal = ({ status, einvoice }: InvoiceFacts, now: ActionContext): boolean =>
+  einvoice?.status === 'FAILED' && canEmailInvoice(status) && now.usable('compliance') && !now.isReadOnly && now.can('compliance:write');
+/** The portal can refuse it again, and then somebody asks again. */
+export const ASK_PORTAL: StepRules<InvoiceFacts> = {
+  done: ({ invoiceNumber }) => `The portal is asked again for ${invoiceNumber}`,
+  stands: (bill) => (bill !== null && bill.einvoice?.status !== 'FAILED' ? 'done' : 'open'),
+  isRepeatable: true,
+};
 
 export const INVOICE_ACTIONS: readonly RecordAction<InvoiceFacts, InvoiceAction>[] = [
   { id: 'receive-payment', label: 'Receive payment', icon: 'cash-outline', when: ({ status, balance }, { usable }) => usable('payments') && isPayable(status, balance), may: needsBills },

@@ -29,6 +29,8 @@ export type MobileConfig = {
   serverCan?: string[];
   /** Whether this sign-in may invite somebody, give a role and switch somebody on. Only for people who look after the users. */
   mayChangeLogins?: boolean;
+  /** Whether this person can look a GSTIN up on the GST portal. Absent: not. */
+  gstPortal?: boolean;
 };
 function isSettings(value: unknown): value is MobileConfig {
   const modules = (value as Partial<MobileConfig> | null | undefined)?.modules;

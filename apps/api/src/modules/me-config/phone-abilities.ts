@@ -13,6 +13,8 @@ export const PHONE_ABILITIES: readonly string[] = [
   'ask-about-records',
   // Each row of GET /barcodes says the unit it stands for (`unit`), as a scan does, and its pages do not shift.
   'barcode-units',
+  // `cashAtZero=true` on GET /accounting/reports/trial-balance: also the cash and bank accounts that are empty and did not move in the period.
+  'cash-at-zero',
   // Cash expenses: POST, GET and GET .../approvers on /accounting/cash-expenses, saved once for each key, and the refusals
   // APPROVER_REQUIRED and DAY_COUNTED. The store closing takes them, and suppliers paid from the drawer, off the cash it
   // expects: `cashExpenses` on GET /store-closings.

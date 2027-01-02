@@ -24,6 +24,8 @@ export const ROUTE_RULES: Record<string, RouteRule> = {
   assistant: { phoneSwitch: 'assistant' },
   'barcode-management': { module: 'products' },
   'barcode-print': { module: 'barcode-print' },
+  'cash-bank': { module: 'accounting', screenDecides: true },
+  'cash-expenses': { module: 'accounting', screenDecides: true },
   'credit-notes': { module: 'invoices' },
   crm: { module: 'crm' },
   customers: { module: 'customers' },

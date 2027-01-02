@@ -9,6 +9,8 @@ vi.mock('expo-router', () => ({ useIsFocused: () => true }));
 vi.mock('expo-file-system', () => ({ File: class {} }));
 vi.mock('@/api/client', () => ({ api: {} }));
 
+import { cashBookKeys } from '@/hooks/use-cash-book';
+import { expenseKeys, useRefreshExpenses } from '@/hooks/use-cash-expenses';
 import { useRefreshCreditNotes } from '@/hooks/use-credit-notes';
 import { useRefreshCustomerReturns } from '@/hooks/use-customer-returns';
 import { useRefreshDeliveryNotes } from '@/hooks/use-delivery-notes';
@@ -38,6 +40,7 @@ const AFTER = {
   'supplier return': useRefreshSupplierReturns,
   delivery: useRefreshDeliveryNotes,
   'sales order': useRefreshSalesOrders,
+  'cash expense': useRefreshExpenses,
 };
 type Change = keyof typeof AFTER;
 
@@ -49,6 +52,8 @@ const MONEY: Record<string, QueryKey> = {
   'the ageing by unpaid bills': [...ageingKeys.bills('town'), 'pages'],
   'profit and loss': ['profit-and-loss', '2026-04-01', '2026-04-30'],
   'the balance sheet': ['balance-sheet', '2026-04-01', '2026-04-30'],
+  'the cash and bank accounts': cashBookKeys.accounts('2026-04-30'),
+  'the entries of one of them': cashBookKeys.lines('cash', { from: '2026-04-30', to: '2026-04-30' }),
 };
 const TILL: Record<string, QueryKey> = { 'the sales of the till': [...posKeys.sales({ shopId: 'town' }), 'pages'], 'the store days': closingKeys.list('town'), 'the bills of a day': closingKeys.summary('town', '2026-04-30') };
 const STOCK: Record<string, QueryKey> = { 'dead stock': [...reportKeys.deadStock({ shopId: 'town' }), 'pages'], 'what sells': reportKeys.fastMoving({ shopId: 'town' }) };
@@ -76,6 +81,10 @@ describe('what is read again after a change', () => {
     expect(missedBy(['payment', 'bill', 'credit note', 'till sale', 'store day', 'customer return'], TILL)).toEqual([]);
   });
 
+  it('is the store day and the list, when something was paid in cash', () => {
+    expect(missed('cash expense', { 'the store days': closingKeys.list('town'), 'the cash expenses': [...expenseKeys.list({ shop_id: 'town' }), 'pages'] })).toEqual([]);
+  });
+
   it('is the stock reports, when goods have left or come back', () => {
     expect(missedBy(['till sale', 'delivery', 'sales order', 'customer return', 'supplier return'], STOCK)).toEqual([]);
   });
@@ -90,7 +99,7 @@ describe('what is read again after a change', () => {
   });
 
   it('leaves out no figure of money that the app reads', () => {
-    const sources = ['use-finance-overview', 'use-finance-reports', 'use-party-money'].map((name) => read(`src/hooks/${name}.ts`)).join('');
+    const sources = ['use-finance-overview', 'use-finance-reports', 'use-party-money', 'use-cash-book'].map((name) => read(`src/hooks/${name}.ts`)).join('');
     const kinds = [...sources.matchAll(/(?:const queryKey = |\ball: )\['([^']+)'/g)].map(([, kind]) => kind);
     expect(kinds.sort()).toEqual(MONEY_FIGURES.map(([kind]) => kind as string).sort());
   });
@@ -99,7 +108,7 @@ describe('what is read again after a change', () => {
 describe('what a page reads', () => {
   it('rests while another page lies over it', () => {
     /** So many without their key: the search, which is called off behind, and what asks again every few seconds or minutes. Any other one could miss a save on the page that lies over it. */
-    const withoutKey = { 'use-assistant': 2, 'use-finance-overview': 0, 'use-finance-reports': 0, 'use-global-search': 1, 'use-party-money': 0, 'use-pos': 0, 'use-reports': 0, 'use-store-closing': 0 };
+    const withoutKey = { 'use-assistant': 2, 'use-cash-book': 0, 'use-cash-expenses': 0, 'use-finance-overview': 0, 'use-finance-reports': 0, 'use-global-search': 1, 'use-party-money': 0, 'use-pos': 0, 'use-reports': 0, 'use-store-closing': 0 };
     for (const [file, most] of Object.entries(withoutKey)) {
       const source = read(`src/hooks/${file}.ts`);
       const count = (pattern: RegExp) => [...source.matchAll(pattern)].length;

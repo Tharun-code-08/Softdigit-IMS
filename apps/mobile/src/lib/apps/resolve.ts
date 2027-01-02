@@ -22,11 +22,12 @@ export type LinkContext = {
 /**
  * Whether a link shows (mobile 2.1): its module is usable (a module the server reports as not
  * usable hides it; before the config has loaded the API still guards every page), it is not
- * switched off for phones and the person holds its permission. A guest house has no till here.
+ * switched off for phones, the server knows it, and the person holds its permission. A guest house has no till here.
  */
 export function linkVisible(link: PhoneLink, ctx: LinkContext): boolean {
   if (link.id === 'pos' && isGuestHouse(ctx.config)) return false;
   if (link.phoneSwitch && isSwitchedOff(ctx.phoneOff ?? [], link.phoneSwitch)) return false;
+  if (link.needs && !serverCan(ctx.config, link.needs)) return false;
   return allowed(link, ctx) || (!!link.fallback && allowed(link.fallback, ctx));
 }
 
@@ -43,8 +44,10 @@ export const isClosedToOne = ({ usable, blockedBy }: { usable: boolean; blockedB
 export const isClosedToAll = (module: { usable: boolean; blockedBy?: string | null }): boolean => !module.usable && !isClosedToOne(module);
 
 /** Whether somebody may make what the `create` of a link names: where the module and the switch of the link allow it, with any one of its rights. */
-export function mayCreate({ id, label, icon, route, module, phoneSwitch, create }: PhoneLink, ctx: LinkContext): boolean {
-  return create !== undefined && create.rights.some((permission) => linkVisible({ id, label, icon, route, module, phoneSwitch, permission }, ctx));
+export function mayCreate({ id, label, icon, route, module, phoneSwitch, besideRight, needs, create }: PhoneLink, ctx: LinkContext): boolean {
+  const read = create?.reads === undefined ? undefined : ctx.config?.modules?.[create.reads];
+  if (create === undefined || (read && isClosedToAll(read))) return false;
+  return create.rights.some((permission) => linkVisible({ id, label, icon, route, module, phoneSwitch, besideRight, needs, permission }, ctx));
 }
 
 export type AppsPerson = {

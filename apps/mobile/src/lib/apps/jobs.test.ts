@@ -9,7 +9,9 @@ import { mayCreate, type AppsConfig } from './resolve';
 
 const APPS: readonly JobApp[] = ['inventory', 'accounting'];
 type Person = { can?: (permission: string) => boolean; config?: AppsConfig; phoneOff?: string[]; listsUnpaid?: boolean };
-const jobsOf = (app: JobApp, { can = () => true, config = null, phoneOff = [], listsUnpaid = true }: Person = {}): Job[] =>
+/** A server of today, and everything switched on. */
+const NEWEST: AppsConfig = { serverCan: ['cash-expense'] };
+const jobsOf = (app: JobApp, { can = () => true, config = NEWEST, phoneOff = [], listsUnpaid = true }: Person = {}): Job[] =>
   jobsFor(app, { mayMake: (link: PhoneLink) => mayCreate(link, { config, can, phoneOff }), listsUnpaid });
 const labels = (jobs: readonly Job[]): string[] => jobs.map(({ label }) => label);
 const routeOf = (jobs: readonly Job[], id: string): string | undefined => {
@@ -22,7 +24,7 @@ const EVERY_JOB: Record<JobApp, string[]> = {
     'New sale', 'Receive goods', 'Issue goods', 'Move stock', 'Stock count', 'Add product', 'Purchase order', 'Sales order', 'Price quote', 'Material request', 'Report damage', 'Customer return',
     'Return to supplier', 'New customer', 'New supplier',
   ],
-  accounting: ['New bill', 'Receive payment', 'Supplier bill', 'Pay a supplier', 'New customer', 'New supplier'],
+  accounting: ['New bill', 'Receive payment', 'Supplier bill', 'Pay a supplier', 'Cash expense', 'New customer', 'New supplier'],
 };
 
 const PAGES = path.resolve(__dirname, '../../../app/(app)');
@@ -82,6 +84,13 @@ describe('what can be made new', () => {
     expect(labels(jobsOf('inventory', { can: (permission) => permission === 'material_request:write' }))).toEqual(['Material request']);
   });
 
+  it('has a cash expense on the Home of Accounting, also for somebody who may not read the books, and not with an older server', () => {
+    expect(labels(jobsOf('accounting')).slice(0, MAIN_JOBS)).toContain('Cash expense');
+    const unread = { ...NEWEST, modules: { accounting: { usable: false, blockedBy: 'permission' } } };
+    expect(labels(jobsOf('accounting', { config: unread }))).toEqual(EVERY_JOB.accounting);
+    expect(labels(jobsOf('accounting', { config: { modules: {} } }))).toEqual(EVERY_JOB.accounting.filter((label) => label !== 'Cash expense'));
+  });
+
   it('opens the list of the bills where the server cannot list what is unpaid', () => {
     const newer = jobsOf('accounting');
     const older = jobsOf('accounting', { listsUnpaid: false });
@@ -135,7 +144,7 @@ describe('who gets what', () => {
     ['WAREHOUSE_STAFF_PERMISSIONS', { inventory: ['Receive goods', 'Issue goods', 'Move stock', 'Stock count', 'Material request', 'Report damage'], accounting: [] }],
     ['SUPERVISOR_PERMISSIONS', { inventory: ['Receive goods', 'Issue goods', 'Move stock', 'Stock count', 'Purchase order', 'Material request', 'Report damage'], accounting: [] }],
     ['SALES_PERMISSIONS', { inventory: ['Issue goods'], accounting: [] }],
-    ['ACCOUNTANT_PERMISSIONS', { inventory: [], accounting: ['New bill', 'Receive payment', 'Supplier bill', 'Pay a supplier'] }],
+    ['ACCOUNTANT_PERMISSIONS', { inventory: [], accounting: ['New bill', 'Receive payment', 'Supplier bill', 'Pay a supplier', 'Cash expense'] }],
     ['EMPLOYEE_PERMISSIONS', { inventory: [], accounting: [] }],
     ['VIEWER_PERMISSIONS', { inventory: [], accounting: [] }],
   ];

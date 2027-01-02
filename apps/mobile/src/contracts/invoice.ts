@@ -29,10 +29,16 @@ const whole = z.extend(row, {
   updatedAt: moment,
   discountAmount: amount,
   taxAmount: amount,
+  totalCgst: amount,
+  totalSgst: amount,
+  totalIgst: amount,
+  totalCess: amount,
+  /** The GST code of the state. Older bills have none. */
+  placeOfSupply: z.nullable(text),
   remarks: z.nullable(text),
-  customer: z.extend(buyer, { email: z.nullable(text), phone: z.nullable(text) }),
+  customer: z.extend(buyer, { email: z.nullable(text), phone: z.nullable(text), taxId: z.nullable(text) }),
   salesOrder: z.nullable(z.object({ id: text, soNumber: text })),
-  einvoice: z.nullable(z.object({ status: text, errorMessage: z.nullable(text) })),
+  einvoice: z.nullable(z.object({ status: text, errorMessage: z.nullable(text), irn: z.nullable(text), ackNumber: z.nullable(text), ackDate: z.nullable(moment) })),
   items: z.array(line),
   /** Only of a till bill that keeps no lines of its own. */
   billLines: z.optional(z.array(line)),

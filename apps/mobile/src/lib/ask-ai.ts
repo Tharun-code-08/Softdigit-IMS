@@ -28,6 +28,8 @@ const PLACES: Record<string, AskAiPlace | Readonly<Record<string, AskAiPlace>>> 
   // Lists and figures.
   alerts: 'round',
   'barcode-management': 'round',
+  'cash-bank': 'round',
+  'cash-expenses': { '': 'round' },
   'finance-reports': 'round',
   'low-stock': 'round',
   notifications: 'round',

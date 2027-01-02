@@ -104,13 +104,14 @@ describe('What the phone app reads and sends (e2e)', () => {
     const { shopId, productId, customerId, supplierId, storageLocationId, companyId } = ctx;
     const website = authed(app, ctx.token);
     const today = todayDateString();
-    const { accounts } = await activateBooks(app, ctx, {
+    const { accounts, booksStartDate } = await activateBooks(app, ctx, {
       // Long overdue, for both homes.
       beforeActivate: async () => {
         ok(await website.post('/api/v1/invoices').send({ shopId, customerId, totalValue: 100, invoiceDate: dayFromToday(-40), dueDate: dayFromToday(-10) }));
         ok(await website.post('/api/v1/supplier-bills').send({ shopId, supplierId, billDate: dayFromToday(-40), dueDate: dayFromToday(-10), supplierInvoiceNumber: uniqueCode('OLD'), items: [{ description: 'Rent', quantity: 1, unitCost: 100, gstRate: 0 }] }));
       },
     });
+    const inBooks = booksStartDate.slice(0, 10);
     const phone = await phoneOf(ctx);
     const item = { productId, quantity: 2, unitPrice: 30, uom: 'PCS' };
 
@@ -207,6 +208,11 @@ describe('What the phone app reads and sends (e2e)', () => {
       await prisma.ewayBill.create({ data: { ewayBillNumber: uniqueCode('EWB'), documentNumber: uniqueCode('DOC'), documentDate: new Date(today), shopId, invoiceId: bill.id, fromName: 'Our shop', toName: 'E2E Customer' } });
       const registration = await prisma.gstRegistration.create({ data: { companyId, gstin: '27AAPFU0939F1ZV', stateCode: '27' } });
       await prisma.einvoiceDocument.create({ data: { companyId, registrationId: registration.id, documentType: 'INVOICE', documentId: bill.id, documentNumber: 'INV', status: 'FAILED', errorMessage: 'The portal refused it' } });
+      // The bill of the till has its number, and its buyer one of GST.
+      await prisma.einvoiceDocument.create({
+        data: { companyId, registrationId: registration.id, documentType: 'INVOICE', documentId: counter.id, documentNumber: 'INV-2', status: 'GENERATED', irn: 'a1b2'.repeat(16), ackNumber: '112010054321', ackDate: new Date() },
+      });
+      await prisma.customer.update({ where: { id: customerId }, data: { taxId: '27AAPFU0939F1ZV' } });
     });
 
     // Everything by itself, and in its list.
@@ -228,6 +234,35 @@ describe('What the phone app reads and sends (e2e)', () => {
     }
     await phone.get('/dashboard/summary', { query: { shop_id: shopId } });
     await phone.get('/finance/overview');
+
+    // Cash and bank from the books, and a cash expense, which an approver could be asked for.
+    ok(await website.post('/api/v1/users').send({ name: 'Asha', email: `asha-${randomUUID().slice(0, 8)}@e2e.local`, password: WORKFLOW_OWNER_PASSWORD, roleId: 'ADMIN', shopId }));
+    ok(await website.post('/api/v1/accounting/bank-accounts').send({ bankName: 'HDFC Bank', accountNumber: '50200012344821' }));
+    await phone.post('/accounting/cash-expenses', { body: { shopId, accountId: accounts.office_rent, amount: 200, method: 'Cash', date: inBooks, note: 'Tea and snacks', reference: '77' } });
+    await phone.get('/accounting/cash-expenses', { query: { ...PAGE, shop_id: shopId } });
+    await phone.get('/accounting/cash-expenses/approvers');
+    await phone.get('/accounting/bank-accounts');
+    const { rows: balances } = await phone.get<{ rows: { accountId: string; accountType: string | null }[] }>('/accounting/reports/trial-balance', { query: { from: inBooks, to: inBooks, cashAtZero: true } });
+    const cash = balances.find(({ accountType }) => accountType === 'CASH');
+    await phone.get('/accounting/reports/general-ledger', { query: { accountId: cash?.accountId, from: inBooks, to: inBooks, take: 25 } });
+    // The day of the shop, with the shift of above. It was counted and sent back: so it has a count, and its figures are those of now again.
+    const day = ok<Row>(await website.post('/api/v1/store-closings').send({ shopId }));
+    ok(await website.post(`/api/v1/store-closings/${day.id}/submit`).send({ actualCash: 1, varianceReason: 'Change given wrongly' }));
+    ok(await website.post(`/api/v1/store-closings/${day.id}/reject`).send({ reason: 'Count it again' }));
+    const [counted] = await phone.get<{ cashExpenses: string }[]>('/store-closings', { query: { shop_id: shopId } });
+    expect(counted).toMatchObject({ actualCash: expect.anything(), varianceReason: 'Change given wrongly', rejectionReason: 'Count it again', submittedById: ctx.user.id });
+    expect(Number(counted.cashExpenses)).toBeGreaterThan(0);
+
+    // E-way bills that end soon and that are over, and the settings of a company whose own credentials at the portal were verified.
+    await asSystem(async () => {
+      const hours = (many: number) => new Date(Date.now() + many * 60 * 60_000);
+      for (const validUpto of [hours(5), hours(-5)]) {
+        await prisma.ewayBill.create({ data: { ewayBillNumber: uniqueCode('EWB'), documentNumber: uniqueCode('DOC'), documentDate: new Date(today), shopId, fromName: 'Our shop', toName: 'E2E Customer', status: 'GENERATED', validUpto } });
+      }
+      await prisma.gstRegistration.updateMany({ where: { companyId }, data: { gspProvider: 'MOCK', gspVerifiedAt: new Date() } });
+    });
+    await phone.get('/compliance/summary');
+    await phone.get('/me/config');
 
     // The people: one with another shop beside the home shop, and one who was invited. Last, as a second shop makes other lists.
     const mail = (name: string) => `${name}-${randomUUID().slice(0, 8)}@e2e.local`;
@@ -288,6 +323,11 @@ describe('What the phone app reads and sends (e2e)', () => {
       const invoice = ok<Row>(await website.post('/api/v1/invoices').send({ shopId, customerId, totalValue: 500, invoiceDate: today }));
       const supplierBill = ok<Row>(await website.post('/api/v1/supplier-bills').send({ shopId, supplierId, billDate: today, supplierInvoiceNumber: uniqueCode('ANY'), items: [{ description: 'Rent', quantity: 1, unitCost: 500, gstRate: 0 }] }));
 
+      // A company that keeps its books, for what is written in them. The other one does not, as its bills name no account.
+      const books = await seedWorkflowMasterData(app);
+      const { accounts, booksStartDate } = await activateBooks(app, books);
+      const bookkeeper = await phoneOf(books);
+
       const phone = await phoneOf(ctx);
       const known: Record<string, string> = {
         shopId, productId, customerId, supplierId, storageLocationId, receiptId, grItemId, today, later: dayFromToday(30),
@@ -295,13 +335,14 @@ describe('What the phone app reads and sends (e2e)', () => {
       };
       const refused: string[] = [];
       for (const [index, { name, path, body }] of requests.entries()) {
-        const own: Record<string, string> = { ...known, key: randomUUID(), CODE: `${uniqueCode('SENT')}-${index}`, email: `sent-${randomUUID().slice(0, 8)}@e2e.local`, name: `Somebody ${uniqueCode('N')}-${index}` };
+        const isInBooks = path.startsWith('/accounting/');
+        const own: Record<string, string> = { ...known, ...(isInBooks ? { shopId: books.shopId, expenseAccountId: accounts.office_rent, today: booksStartDate.slice(0, 10) } : {}), key: randomUUID(), CODE: `${uniqueCode('SENT')}-${index}`, email: `sent-${randomUUID().slice(0, 8)}@e2e.local`, name: `Somebody ${uniqueCode('N')}-${index}` };
         const filled = (text: string) =>
           text.replace(/\{(\w+)\}/g, (_whole, word: string) => {
             if (!(word in own)) throw new Error(`${name}: this test does not know what {${word}} stands for`);
             return own[word];
           });
-        const send = () => phone.send(filled(path), JSON.parse(filled(JSON.stringify(body))) as object, own.key);
+        const send = () => (isInBooks ? bookkeeper : phone).send(filled(path), JSON.parse(filled(JSON.stringify(body))) as object, own.key);
         const res = await send();
         if (res.status >= 300) {
           refused.push(`${name}: ${res.status} ${JSON.stringify((res.body as { error?: unknown }).error ?? res.body)}`);

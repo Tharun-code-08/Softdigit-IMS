@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { GlAccountType, Prisma } from '@prisma/client';
 import { clampTake } from '../../../common/utils/pagination';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { type DimensionFilter, GlBalancesService, NO_TOTALS } from './gl-balances.service';
@@ -123,14 +123,17 @@ export class AccountingReportsService {
     return { filter: { dimensionId: dimension.id, valueId: value.id }, applied: { id: dimension.id, name: dimension.name, valueId: value.id, valueLabel: `${value.code} ${value.name}` } };
   }
 
-  /** Every postable account with an opening balance or movement: opening, period debits and credits, closing. */
-  async trialBalance(companyId: string, query: { from?: string; to?: string } & DimensionQuery): Promise<TrialBalance> {
+  /**
+   * Every postable account with an opening balance or movement: opening, period debits and credits, closing. `cashAtZero`: also
+   * a cash or bank account in use with neither, once something was posted to it: a drawer that was emptied is still one of the accounts.
+   */
+  async trialBalance(companyId: string, query: { from?: string; to?: string; cashAtZero?: boolean } & DimensionQuery): Promise<TrialBalance> {
     const { from, to } = await this.range(companyId, query.from, query.to);
     const dimension = await this.dimensionFilter(companyId, query);
     const [accounts, before, through] = await Promise.all([
       this.prisma.glAccount.findMany({
         where: { companyId, isGroup: false },
-        select: { id: true, code: true, name: true, rootType: true, accountType: true, parentId: true },
+        select: { id: true, code: true, name: true, rootType: true, accountType: true, parentId: true, isActive: true },
         orderBy: { code: 'asc' },
       }),
       this.balances.totalsThrough(companyId, new Date(from.getTime() - 86_400_000), undefined, dimension?.filter),
@@ -146,7 +149,8 @@ export class AccountingReportsService {
       const debit = end.debit.sub(start.debit);
       const credit = end.credit.sub(start.credit);
       const closing = opening.add(debit).sub(credit);
-      if (opening.eq(0) && debit.eq(0) && credit.eq(0)) continue;
+      const isKept = query.cashAtZero === true && row.isActive && (row.accountType === GlAccountType.CASH || row.accountType === GlAccountType.BANK) && through.has(row.id);
+      if (opening.eq(0) && debit.eq(0) && credit.eq(0) && !isKept) continue;
       const o = sides(opening);
       const c = sides(closing);
       total.od = total.od.add(o.debit);

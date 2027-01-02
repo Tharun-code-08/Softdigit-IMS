@@ -149,6 +149,11 @@
     "path": "/supplier-payments",
     "body": { "supplierBillId": "{supplierBillId}", "paymentDate": "{today}", "amount": 10.5, "method": "Cash", "idempotencyKey": "{key}" }
   },
+  {
+    "name": "cash expense",
+    "path": "/accounting/cash-expenses",
+    "body": { "shopId": "{shopId}", "accountId": "{expenseAccountId}", "amount": 250.5, "method": "Cash", "date": "{today}", "note": "Tea and snacks", "reference": "77" }
+  },
   { "name": "shift", "path": "/pos/shifts", "body": { "shopId": "{shopId}", "openingCash": 100 } },
   {
     "name": "comment",

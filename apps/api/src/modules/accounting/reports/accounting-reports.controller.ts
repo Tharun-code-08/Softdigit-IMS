@@ -40,6 +40,14 @@ export class DimensionRangeDto extends ReportRangeDto {
   dimensionValue?: string;
 }
 
+export class TrialBalanceQueryDto extends DimensionRangeDto {
+  @ApiPropertyOptional({ description: 'Also the cash and bank accounts that stand at zero and did not move in the period, once something was posted to them' })
+  @IsOptional()
+  @QueryFlag()
+  @IsBoolean()
+  cashAtZero?: boolean;
+}
+
 export class GeneralLedgerQueryDto extends DimensionRangeDto {
   @ApiProperty()
   @IsUUID()
@@ -213,7 +221,7 @@ export class AccountingReportsController {
   @RequirePermission('accounting:report')
   @Get('trial-balance')
   @ApiOperation({ summary: 'Trial balance: opening, period debits and credits, closing, per account' })
-  trialBalance(@CurrentUser() user: RequestUser, @Query() query: DimensionRangeDto) {
+  trialBalance(@CurrentUser() user: RequestUser, @Query() query: TrialBalanceQueryDto) {
     return this.reports.trialBalance(requireCompanyId(user), query);
   }
 
