@@ -6,7 +6,6 @@ import { grKeys, poKeys, productKeys, dashboardKeys, alertKeys } from '@/lib/que
 import { PAGE_SIZE, QUERY_STALE_TIME } from '@/lib/constants';
 import type { CursorPageMeta } from '@/types/documents';
 import { createWarehouseIntent, type IntentOptions } from '@/lib/warehouse-queue';
-import { documentOf } from '@/lib/offline-queue';
 import type { ReceiptBody } from '@/lib/receipt-form';
 
 export type GoodsReceiptItem = {
@@ -163,10 +162,8 @@ function sumLineValues(items: unknown): number {
 export function useCreateGoodsReceipt() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ idempotencyKey, post, form, replaces, ...payload }: ReceiptBody & IntentOptions & { idempotencyKey?: string }) => {
-      const saved = await createWarehouseIntent('/goods-receipts', payload, idempotencyKey, { post, form, replaces });
-      return { ...saved, documentNumber: documentOf(saved.answer).number };
-    },
+    mutationFn: ({ idempotencyKey, post, form, replaces, ...payload }: ReceiptBody & IntentOptions & { idempotencyKey?: string }) =>
+      createWarehouseIntent('/goods-receipts', payload, idempotencyKey, { post, form, replaces }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: grKeys.lists() });
       qc.invalidateQueries({ queryKey: dashboardKeys.all });

@@ -1,9 +1,9 @@
 import Svg, { G, Path } from 'react-native-svg';
 
-import { colors, isDark } from '@/theme';
+import { colors } from '@/theme';
 
-// Brand indigo; lightened in dark mode so the mark stays visible.
-const BRAND_BLUE = isDark ? colors.primaryText : '#2D2BB8';
+// Brand indigo.
+const BRAND_BLUE = '#2D2BB8';
 // Source artwork viewBox (SD monogram + SOFT DIGITS + IMS lockup).
 const VIEW_BOX = '400 170 900 530';
 const ASPECT = 900 / 530;

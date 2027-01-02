@@ -192,7 +192,8 @@ export default function NewGoodsReceiptScreen() {
   }, [queued]);
 
   useEffect(() => {
-    if (!queued || !stuck || !draft.ready || seeded) return;
+    // Once it is finished there is nothing to correct, and what was sent is not kept.
+    if (!queued || stuck?.state !== 'conflict' || !draft.ready || seeded) return;
     // A half-typed correction can be for another order than the link names, or for none: the link follows it first.
     if (draft.restored && form.orderId !== undefined && form.orderId !== (poId ?? '')) {
       router.setParams({ poId: form.orderId || undefined });

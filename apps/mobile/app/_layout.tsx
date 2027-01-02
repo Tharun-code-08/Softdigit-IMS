@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, Appearance, View } from 'react-native';
 import { bootstrapSession } from '@/lib/session';
 import { isKeptOnPhone } from '@/lib/persisted-keys';
 import { asyncStoragePersister, OFFLINE_KEPT_MS, queryClient } from '@/lib/query-client';
 import { useAuthStore } from '@/store/authStore';
 // expo-router 56 has its own copy of the navigation theme (it no longer works with @react-navigation).
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
-import { colors, isDark } from '@/theme';
+import { DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
+import { colors } from '@/theme';
 import { ConfirmHost } from '@/components/ConfirmSheet';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ToastHost } from '@/components/Toast';
@@ -25,14 +25,17 @@ import { lacksPracticeServer } from '@/lib/build-variant';
 installGlobalErrorHandlers();
 startCrashReporting();
 
+// One look, the light one, also on a phone in dark mode: for what the phone draws inside the app, such as the calendar.
+Appearance.setColorScheme('light');
+
 /** A test build without a practice server and website address would use the live ones: it does not start. */
 const noPracticeServer = lacksPracticeServer(currentVariant(), process.env.EXPO_PUBLIC_API_URL, process.env.EXPO_PUBLIC_WEB_URL);
 
 /** Navigation colours (headers, drawer, screen backgrounds) from the app's tokens. */
 const navigationTheme: Theme = {
-  ...(isDark ? DarkTheme : DefaultTheme),
+  ...DefaultTheme,
   colors: {
-    ...(isDark ? DarkTheme : DefaultTheme).colors,
+    ...DefaultTheme.colors,
     primary: colors.primary,
     background: colors.bg,
     card: colors.card,
@@ -85,7 +88,7 @@ export default function RootLayout() {
       }}
     >
       <ThemeProvider value={navigationTheme}>
-        <StatusBar style={isDark ? "light" : "dark"} />
+        <StatusBar style="dark" />
         {/* "Update the app" lies over everything when this build is too old. Outside the error boundary,
             so an old build that fails on a screen can still be told to update. */}
         <UpdateGate>

@@ -7,7 +7,7 @@ import { showToast } from '@/components/Toast';
 import { useQueuedDocuments } from '@/hooks/use-queued-documents';
 import { discardQueued, sendQueuedAgain, settleStuck, syncWarehouseQueue } from '@/lib/warehouse-queue';
 import { useIsOnline } from '@/lib/network';
-import type { OfflineOperation } from '@/lib/offline-queue';
+import { aboutOf, numberOf, type OfflineOperation } from '@/lib/offline-queue';
 import { formatDate } from '@/lib/format';
 import { colors, spacing } from '@/theme';
 import { getApiErrorMessage } from '@/lib/api-error';
@@ -35,11 +35,8 @@ const isReceipt = (row: OfflineOperation) => row.path === '/goods-receipts';
 
 function describe(row: OfflineOperation): { title: string; detail: string } {
   const kind = isReceipt(row) ? 'Goods receipt' : 'Goods issue';
-  const payload = row.payload as { items?: unknown[]; supplierName?: string; issueType?: string; issueReason?: string };
-  const lines = Array.isArray(payload.items) ? payload.items.length : 0;
-  const who = payload.supplierName ?? payload.issueType ?? payload.issueReason ?? '';
-  const result = row.result as { data?: { grNumber?: string; giNumber?: string }; grNumber?: string; giNumber?: string } | undefined;
-  const number = row.documentNumber ?? result?.data?.grNumber ?? result?.data?.giNumber ?? result?.grNumber ?? result?.giNumber;
+  const { name: who, lines } = aboutOf(row);
+  const number = numberOf(row);
   return {
     title: number ? `${kind} ${number}` : kind,
     detail: [who, `${lines} line${lines === 1 ? '' : 's'}`, row.savedAt ? formatDate(row.savedAt) : ''].filter(Boolean).join(' · '),

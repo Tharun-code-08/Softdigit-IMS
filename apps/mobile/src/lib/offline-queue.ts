@@ -2,16 +2,21 @@
  * Receipts and issues kept on the phone until the server has them. Only what was entered is kept,
  * never a stock figure. Each row keeps one key (its id), so sending it again cannot make a second
  * document; a row that asked for posting is posted once it is saved, under a key that is the same on
- * every try. A refused row keeps what the server said, to be corrected or deleted.
+ * every try. A refused row keeps what the server said, to be corrected or deleted. A finished one keeps
+ * only what the list shows of it (`lighten`), as all of this stands in one entry of the phone's store.
  *
  * No native imports: tested in offline-queue.test.ts. The app uses lib/warehouse-queue.
  */
 import { describeError, type FieldErrors } from '@/lib/errors';
 import { classifySaveError } from '@/lib/save-once';
+import { textBytes, textMark } from '@/lib/text-mark';
 
 export type QueuePath = '/goods-receipts' | '/goods-issues';
 
 export type QueueRefusal = { message: string; status?: number; code?: string; fields: FieldErrors; reference?: string };
+
+/** What the list says about a document beside its number. */
+export type QueuedAbout = { /** Who it is from, or what it is for. */ name?: string; lines: number };
 
 export type OfflineOperation = {
   /** The save's key. */
@@ -22,11 +27,12 @@ export type OfflineOperation = {
   /** The rules it was saved under (see `stamp`). */
   config: string;
   path: QueuePath;
+  /** What is sent. Empty in a finished row, and never missing: an earlier build reads it. */
   payload: Record<string, unknown>;
   /** A deleted row is 'done' with `discardedAt`, so nothing still waits for it. */
   state: 'pending' | 'conflict' | 'done';
   error?: string;
-  /** The server's answer to the save. */
+  /** The server's answer to the save, in rows of an earlier build. What counts of it stands in `documentId` and `documentNumber`. */
   result?: unknown;
   /** The company it was saved in; rows of an earlier build have none until the shop shows which. */
   companyId?: string;
@@ -46,6 +52,11 @@ export type OfflineOperation = {
   form?: unknown;
   savedAt?: number;
   discardedAt?: number;
+  /** In a finished row, in place of what was sent: its mark, by which the same document saved again is known, and what the list says about it. */
+  sent?: string;
+  about?: QueuedAbout;
+  /** The refused rows that this one was corrected from, the latest first. They are not on the phone any more. */
+  replaced?: string[];
 };
 
 export type QueueStorage = { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<unknown> };
@@ -64,6 +75,9 @@ export type QueueIo = {
 export const RULES_CHANGED_WORDS = 'The settings for this changed. Open it, check it and send it again.';
 /** A deleted document stays listed this long. */
 export const DISCARDED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+/** One entry of the store that is larger than about 2 MB cannot be read back on Android, and then nothing in it could be sent. */
+export const MOST_BYTES = 1_500_000;
+export const TOO_MUCH_WORDS = 'This phone holds too many documents that are not sent. Connect and send them first.';
 
 /**
  * The whole settings as an earlier build stamped a queued document. The phone's switched-off sections
@@ -135,6 +149,34 @@ export function documentOf(result: unknown): { id?: string; number?: string } {
   };
 }
 
+/** Its number, also in a row of an earlier build. */
+export const numberOf = ({ documentNumber, result }: Pick<OfflineOperation, 'documentNumber' | 'result'>): string | undefined => documentNumber ?? documentOf(result).number;
+
+export function aboutOf({ about, payload }: Pick<OfflineOperation, 'about' | 'payload'>): QueuedAbout {
+  if (about) return about;
+  // A finished row without it would otherwise keep every other one from being written.
+  const { items, supplierName, issueType, issueReason } = (payload ?? {}) as { items?: unknown; supplierName?: string; issueType?: string; issueReason?: string };
+  const name = supplierName ?? issueType ?? issueReason;
+  return { ...(name ? { name } : {}), lines: Array.isArray(items) ? items.length : 0 };
+}
+
+const sentText = ({ path, payload }: Pick<OfflineOperation, 'path' | 'payload'>): string => JSON.stringify([path, payload]);
+/** Whether the row is this very document, also when what was sent is not kept any more. */
+const isSame = (row: OfflineOperation, document: OfflineOperation): boolean => (row.sent === undefined ? sentText(row) === sentText(document) : row.sent === textMark(sentText(document)));
+
+/** Takes out of a finished row what nobody needs any more: of 60 lines that is 44 KB. Whatever still waits stays as it is. */
+function lighten(row: OfflineOperation): void {
+  if (row.state !== 'done' || row.sent !== undefined) return;
+  const { id, number } = documentOf(row.result);
+  row.documentId ??= id;
+  row.documentNumber ??= number;
+  row.sent = textMark(sentText(row));
+  row.about = aboutOf(row);
+  row.payload = {};
+  row.config = '';
+  for (const part of ['form', 'result', 'stamp', 'error', 'refusal', 'unanswered'] as const) delete row[part];
+}
+
 export const isUnsent = (row: Pick<OfflineOperation, 'state'>): boolean => row.state === 'pending' || row.state === 'conflict';
 
 /** This person's rows of this company. */
@@ -171,8 +213,12 @@ export class OfflineQueue {
     return rows as OfflineOperation[];
   }
 
-  private write(rows: OfflineOperation[]): Promise<unknown> {
-    return this.storage.setItem(this.key, JSON.stringify(rows));
+  /** `most`: with more bytes than this nothing is written. */
+  private async write(rows: OfflineOperation[], most?: number): Promise<void> {
+    rows.forEach(lighten);
+    const text = JSON.stringify(rows);
+    if (most !== undefined && textBytes(text) > most) throw new Error(TOO_MUCH_WORDS);
+    await this.storage.setItem(this.key, text);
   }
 
   /** Changes one row of this person's; throws when there is no such row. */
@@ -206,7 +252,7 @@ export class OfflineQueue {
         await this.add(operation, options.replaces);
         return true;
       }
-      if (row.path !== operation.path || JSON.stringify(row.payload) !== JSON.stringify(operation.payload)) return false;
+      if (!isSame(row, operation)) return false;
       if (!row.documentId && isUnsent(row)) {
         row.post = operation.post;
         await this.write(rows);
@@ -220,21 +266,19 @@ export class OfflineQueue {
     // A deleted document is never sent, so the same one saved again takes its place.
     let existing = (await this.list()).filter((row) => !(row.id === operation.id && row.discardedAt));
     if (existing.some((row) => row.id === operation.id)) throw new Error('Operation already queued');
-    if (replaces) {
-      const old = existing.find((row) => row.id === replaces);
-      if (old && (old.documentId || old.state === 'pending' || old.state === 'done')) {
-        throw new Error('That document is being sent or is saved already. Open Sync status.');
-      }
-      existing = existing.filter((row) => row.id !== replaces);
+    const old = replaces ? existing.find((row) => row.id === replaces) : undefined;
+    if (old) {
+      if (old.documentId || old.state !== 'conflict') throw new Error('That document is being sent or is saved already. Open Sync status.');
+      existing = existing.filter((row) => row !== old);
     }
     // Bound what is finished without ever evicting unresolved work.
     const unsent = existing.filter(isUnsent);
     const done = existing.filter((row) => row.state === 'done' && !row.discardedAt).slice(-50);
     const deleted = existing.filter((row) => row.discardedAt && this.now() - row.discardedAt < DISCARDED_KEPT_MS);
-    const rows = [...unsent, ...done, ...deleted];
-    if (unsent.length >= 500) throw new Error('Offline queue full; reconcile existing operations first');
-    rows.push(JSON.parse(JSON.stringify(operation)) as OfflineOperation);
-    await this.write(rows);
+    const added = JSON.parse(JSON.stringify(operation)) as OfflineOperation;
+    if (old) added.replaced = [old.id, ...(old.replaced ?? [])];
+    // A correction takes the place of a row that is there already.
+    await this.write([...unsent, ...done, ...deleted, added], old ? undefined : MOST_BYTES);
   }
 
   /** Puts a refused row back in line, under the rules in force now. */
@@ -350,7 +394,6 @@ export class OfflineQueue {
     }
     delete row.unanswered;
     const document = documentOf(result);
-    row.result = result;
     if (document.id) row.documentId = document.id;
     if (document.number) row.documentNumber = document.number;
     delete row.error;

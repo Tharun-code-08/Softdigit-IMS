@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { showToast } from '@/components/Toast';
 import { useScreenOpen } from '@/hooks/use-screen-open';
 import { unwrapData } from '@/lib/envelope';
 import { haptics } from '@/lib/haptics';
 import { isOnline } from '@/lib/network';
+import { workStorage } from '@/lib/room';
 import { newSaveKey } from '@/lib/save-key';
 import { readCheck, SaveOnce, saveRecordKey, type SaveCheck, type Saved, type SaveEnd, type SaveState } from '@/lib/save-once';
 import { useAuthStore } from '@/store/authStore';
@@ -70,7 +70,7 @@ export function useSaveOnce<B, R>(options: {
   const engine = useMemo(
     () =>
       new SaveOnce<B, R>({
-        storage: AsyncStorage,
+        storage: workStorage,
         recordKey,
         send: (body, key) => latest.current.send(body, key),
         check: checkSave,

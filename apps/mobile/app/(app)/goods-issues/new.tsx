@@ -187,7 +187,8 @@ export default function NewGoodsIssueScreen() {
   }, [queued]);
 
   useEffect(() => {
-    if (!queued || !stuck || !draft.ready || seeded) return;
+    // Once it is finished there is nothing to correct, and what was sent is not kept.
+    if (!queued || stuck?.state !== 'conflict' || !draft.ready || seeded) return;
     const kept = formFrom((stuck.form as GiFormValues | undefined) ?? giFormFromPayload(stuck.payload), lockedShopId);
     if (!draft.restored) putBack(kept, shopId);
     if (stuck.refusal) {

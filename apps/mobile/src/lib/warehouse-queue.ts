@@ -3,18 +3,19 @@
  * document is sent only while its own company is open, is saved once, and is posted once when
  * "Save & Post" asked for that. A refused one waits in Sync status to be corrected or deleted.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { api } from '@/api/client';
 import { useAuthStore } from '@/store/authStore';
 import { fetchMobileConfig, type MobileConfig } from '@/hooks/use-mobile-config';
 import { describeError } from '@/lib/errors';
 import { unwrapData } from '@/lib/envelope';
 import { worksOnlyForHr } from '@/lib/hr/who';
+import { workStorage } from '@/lib/room';
 import { readCheck } from '@/lib/save-once';
 import { alertKeys, dashboardKeys, giKeys, grKeys, poKeys, productKeys } from '@/lib/query-keys';
 import {
   isUnsent,
   moduleStamp,
+  numberOf,
   OfflineQueue,
   rowsOf,
   unsentElsewhere,
@@ -64,7 +65,7 @@ export class DocumentRefusedError extends Error {
   }
 }
 
-export const warehouseQueue = new OfflineQueue(AsyncStorage, 'warehouse-intents-v1');
+export const warehouseQueue = new OfflineQueue(workStorage, 'warehouse-intents-v1');
 
 function signedIn() {
   const user = useAuthStore.getState().user;
@@ -195,9 +196,9 @@ export async function discardQueued(id: string): Promise<void> {
 }
 
 export type SavedIntent = {
-  /** The server's answer to the save. */
-  answer: unknown;
   documentId: string;
+  /** "GR-7" */
+  documentNumber?: string;
   posted: boolean;
   /** Saved as a draft although posting was asked: why. */
   postError: string | null;
@@ -265,8 +266,8 @@ async function saveIntent(path: QueuePath, payload: Record<string, unknown>, id:
   const row = rows.find((item) => item.id === operationId && mine(item));
   if (row?.documentId) {
     return {
-      answer: row.result,
       documentId: row.documentId,
+      documentNumber: numberOf(row),
       posted: row.posted === true,
       postError: row.postError ?? (row.post && !row.posted ? 'It will be posted when the connection is back.' : null),
     };

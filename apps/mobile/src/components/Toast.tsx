@@ -2,7 +2,6 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isDark } from '@/theme';
 import { haptics } from '@/lib/haptics';
 
 /**
@@ -84,10 +83,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderRadius: 12,
-    // Dark surface in both themes, lifted a little in dark mode so it stands off the page.
-    backgroundColor: isDark ? '#2B3452' : '#0F172A',
-    borderWidth: isDark ? 1 : 0,
-    borderColor: '#3A4466',
+    backgroundColor: '#0F172A',
     elevation: 6,
     shadowColor: '#000',
     shadowOpacity: 0.2,

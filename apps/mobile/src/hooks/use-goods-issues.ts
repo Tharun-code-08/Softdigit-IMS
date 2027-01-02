@@ -3,7 +3,6 @@ import { api } from '@/api/client';
 import { unwrapData } from '@/lib/envelope';
 import { productKeys, dashboardKeys } from '@/lib/query-keys';
 import { createWarehouseIntent, type IntentOptions } from '@/lib/warehouse-queue';
-import { documentOf } from '@/lib/offline-queue';
 import type { GoodsIssueBody } from '@/lib/goods-issue-form';
 
 export type GoodsIssueStatus = 'DRAFT' | 'POSTED';
@@ -101,10 +100,8 @@ export function useGoodsIssue(id: string) {
 export function useCreateGoodsIssue() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ idempotencyKey, post, form, replaces, ...payload }: GoodsIssueBody & IntentOptions & { idempotencyKey?: string }) => {
-      const saved = await createWarehouseIntent('/goods-issues', payload, idempotencyKey, { post, form, replaces });
-      return { ...saved, documentNumber: documentOf(saved.answer).number };
-    },
+    mutationFn: ({ idempotencyKey, post, form, replaces, ...payload }: GoodsIssueBody & IntentOptions & { idempotencyKey?: string }) =>
+      createWarehouseIntent('/goods-issues', payload, idempotencyKey, { post, form, replaces }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: giKeys.lists() });
       qc.invalidateQueries({ queryKey: dashboardKeys.all });
