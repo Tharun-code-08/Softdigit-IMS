@@ -7,11 +7,12 @@ import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 import { SecurityAlertsService } from '../auth/security-alerts.service';
 import { AccountEmailsService } from '../auth/account-emails.service';
+import { UserInvitationsService } from './user-invitations.service';
 import { UserShopAccessService } from './user-shop-access.service';
 
 @Module({
   imports: [HrOfficeModule, BillingModule, EmailNotificationsModule, CacheModule],
   controllers: [UsersController],
-  providers: [UsersService, UserShopAccessService, SecurityAlertsService, AccountEmailsService],
+  providers: [UsersService, UserInvitationsService, UserShopAccessService, SecurityAlertsService, AccountEmailsService],
 })
 export class UsersModule {}

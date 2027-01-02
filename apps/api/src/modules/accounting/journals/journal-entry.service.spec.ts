@@ -39,6 +39,58 @@ function setup(found: unknown, approverPermissions: string[] = ['accounting:appr
   return { service, tx, ledger, budgets };
 }
 
+/** An expense of 10 paid from the drawer (account b) of shop s, and the store day it is dated on. */
+function expenseOn(dayStatus: string | null, overrides: Record<string, unknown> = {}, shopId: string | null = 's') {
+  const made = entry({ generatedBy: 'CASH_EXPENSE', ...overrides });
+  made.items[1] = { ...made.items[1], shopId: shopId as never };
+  const { service, tx, ledger } = setup(made);
+  const withDay = {
+    ...tx,
+    $executeRaw: jest.fn(),
+    accountingSettings: { findUnique: jest.fn().mockResolvedValue({ journalApprovalThreshold: null }) },
+    glAccount: { findFirst: jest.fn().mockResolvedValue({ id: 'b' }) },
+    storeClosingSession: { findUnique: jest.fn().mockResolvedValue(dayStatus && { status: dayStatus }) },
+  };
+  return { service, tx: withDay, ledger };
+}
+
+describe('a cash expense and the count of its day', () => {
+  it('is not submitted on a counted day, also as a draft that came back from its approver', async () => {
+    const { service, tx, ledger } = expenseOn('COMPLETED', { status: JournalEntryStatus.DRAFT });
+    await expect(service.submitInTx(tx as never, { id: 'maker' } as never, 'co-1', 'je1', {})).rejects.toMatchObject({ status: 409, response: { code: 'DAY_COUNTED' } });
+    expect(ledger.post).not.toHaveBeenCalled();
+  });
+
+  it('is not submitted without the shop of its cash line, which its closing goes by', async () => {
+    const { service, tx, ledger } = expenseOn(null, { status: JournalEntryStatus.DRAFT }, null);
+    await expect(service.submitInTx(tx as never, { id: 'maker' } as never, 'co-1', 'je1', {})).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Choose the shop') });
+    expect(ledger.post).not.toHaveBeenCalled();
+  });
+
+  it('can be sent back by its approver whatever was counted: nobody is made to agree to an expense', async () => {
+    for (const status of [null, 'DRAFT', 'COMPLETED']) {
+      const { service, tx } = expenseOn(status);
+      await service.rejectInTx(tx as never, 'co-1', 'je1', 'checker', 'apr-1', 'Too much');
+      expect(tx.journalEntry.updateMany).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('is approved after the count as well: the count has it already', async () => {
+    const { service, tx, ledger } = expenseOn('COMPLETED');
+    await service.approveInTx(tx as never, 'co-1', 'je1', 'checker', 'apr-1');
+    expect(ledger.post).toHaveBeenCalled();
+  });
+
+  it('is not cancelled once it is part of a count', async () => {
+    const { tx, ledger } = expenseOn('APPROVED', { status: JournalEntryStatus.POSTED, voucherId: 'v1' });
+    const reverse = jest.fn();
+    const prisma = { $transaction: jest.fn(async (work: (inner: unknown) => unknown) => work(tx)) };
+    const service = new JournalEntryService(prisma as never, { logTenant: jest.fn() } as never, { ...ledger, reverse } as never, {} as never, {} as never);
+    await expect(service.cancel({ id: 'maker' } as never, 'co-1', 'je1', { reason: 'Wrong' })).rejects.toMatchObject({ response: { code: 'DAY_COUNTED' } });
+    expect(reverse).not.toHaveBeenCalled();
+  });
+});
+
 describe('JournalEntryService approval decisions', () => {
   it('posts an approved entry to the ledger as a JOURNAL voucher keyed to the entry', async () => {
     const { service, tx, ledger } = setup(entry());

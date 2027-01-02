@@ -8,7 +8,7 @@ import type { RequestUser } from '../../common/types/request-user';
 import { PrismaService } from '../../prisma/prisma.service';
 import { taxIdentity, type TaxIdentity } from './tax-identity';
 
-export type EwayBillItem = { id: string; ewayBillNumber: string; toName: string; vehicleNumber: string | null; validUpto: string | null };
+export type EwayBillItem = { id: string; shopId: string; ewayBillNumber: string; toName: string; vehicleNumber: string | null; validUpto: string | null };
 export type ComplianceSummary = {
   /** Null when e-way bills are off. */
   ewayBills: { active: number; expiringIn24h: number; lapsed: number; expiring: EwayBillItem[]; lapsedList: EwayBillItem[] } | null;
@@ -46,8 +46,8 @@ export class ComplianceService {
     if (!ewayOn && !gstOn) {
       throw new ForbiddenException({ code: 'MODULE_DISABLED', message: 'Compliance needs e-way bills or GST & TDS switched on' });
     }
-    const select = { id: true, ewayBillNumber: true, toName: true, vehicleNumber: true, validUpto: true } as const;
-    const item = (b: { id: string; ewayBillNumber: string; toName: string; vehicleNumber: string | null; validUpto: Date | null }): EwayBillItem => ({ ...b, validUpto: b.validUpto?.toISOString() ?? null });
+    const select = { id: true, shopId: true, ewayBillNumber: true, toName: true, vehicleNumber: true, validUpto: true } as const;
+    const item = (b: { id: string; shopId: string; ewayBillNumber: string; toName: string; vehicleNumber: string | null; validUpto: Date | null }): EwayBillItem => ({ ...b, validUpto: b.validUpto?.toISOString() ?? null });
     const ewayBills = ewayOn
       ? await (async () => {
           const base = { status: EwayBillStatus.GENERATED, shop: { AND: [{ companyId }, shopListWhere(user)] } };

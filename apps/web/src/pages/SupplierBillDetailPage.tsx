@@ -3,6 +3,7 @@ import { AppLayout } from '@/components/AppLayout';
 import { DocumentDetailLayout } from '@/components/documents/DocumentDetailLayout';
 import { Field, day, money, num } from '@/components/documents/detail-fields';
 import { DimensionsField, DimensionTags } from '@/components/accounting/DocumentDimensionFields';
+import { CommentsPanel } from '@/components/comments/CommentsPanel';
 import { DocumentDetailActions } from '@/components/shared/DocumentDetailActions';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -148,6 +149,8 @@ function Details({ bill }: { bill: SupplierBillDetail }) {
           </CardContent>
         </Card>
       ) : null}
+      {/* The photo of the paper bill is kept here too. */}
+      <Card className="min-w-0 p-4"><CommentsPanel kind="supplier-bills" recordId={bill.id} /></Card>
     </div>
   );
 }

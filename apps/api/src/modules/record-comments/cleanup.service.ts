@@ -154,6 +154,8 @@ export class RecordCommentCleanupService {
     SALES_QUOTATION: (ids, companyId) => this.prisma.salesQuotationHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
     SALES_ORDER: (ids, companyId) => this.prisma.salesOrderHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
     DELIVERY_NOTE: (ids, companyId) => this.prisma.deliveryNote.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
+    SUPPLIER_BILL: (ids, companyId) => this.prisma.supplierBillHeader.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
+    DAMAGED_STOCK: (ids, companyId) => this.prisma.damagedStock.findMany({ where: { id: { in: ids }, shop: { companyId } }, select: ID }),
     LEAD: (ids, companyId) => this.prisma.crmLead.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
     TICKET: (ids, companyId) => this.prisma.crmComplaint.findMany({ where: { id: { in: ids }, companyId }, select: ID }),
     DEAL: (ids, companyId) => this.prisma.crmDeal.findMany({ where: { id: { in: ids }, companyId }, select: ID }),

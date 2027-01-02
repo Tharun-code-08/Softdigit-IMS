@@ -1,4 +1,5 @@
-import { cashMethods, methodKey, shopTakings, shopTakingsByDay, tally } from './day-takings';
+import { Prisma } from '@prisma/client';
+import { cashMethods, cashPaidOutByDay, methodKey, shopTakings, shopTakingsByDay, tally } from './day-takings';
 
 describe('day takings (B4c)', () => {
   it('keys methods in upper case, OTHER when empty', () => {
@@ -54,5 +55,61 @@ describe('day takings (B4c)', () => {
     const takings = await shopTakingsByDay(db, 'company1', 'shop1', [day]);
     expect(db.paymentReceipt.findMany.mock.calls[0][0].where).toMatchObject({ shopId: 'shop1', reversedAt: null, paymentEntryId: null });
     expect(takings.get(day.getTime())!.total.toString()).toBe('40');
+  });
+});
+
+describe('cash paid out of the drawer', () => {
+  const D = (value: number | string) => new Prisma.Decimal(value);
+  const DAY = new Date('2027-01-03T00:00:00.000Z');
+  const paid = (amount: number, method: string | null, over: object = {}) => ({ amount: D(amount), method, currency: null, fxRateUsed: null, paymentDate: DAY, ...over });
+
+  function setup(found: { drawer?: string | null; expenses?: object[]; payments?: object[]; entries?: object[]; modes?: object[] } = {}) {
+    const db = {
+      glAccount: { findFirst: jest.fn().mockResolvedValue(found.drawer === null ? null : { id: found.drawer ?? 'acc-cash' }) },
+      journalEntryItem: { findMany: jest.fn().mockResolvedValue(found.expenses ?? []) },
+      supplierPayment: { findMany: jest.fn().mockResolvedValue(found.payments ?? []) },
+      paymentEntry: { findMany: jest.fn().mockResolvedValue(found.entries ?? []) },
+      modeOfPayment: { findMany: jest.fn().mockResolvedValue(found.modes ?? [{ name: 'Cash', accountId: 'acc-cash' }, { name: 'Petty cash', accountId: 'acc-petty' }, { name: 'Counter 2', accountId: 'acc-cash' }, { name: 'UPI', accountId: 'acc-bank' }]) },
+      tenantRegionalSettings: { findUnique: jest.fn().mockResolvedValue({ accountingCurrency: 'INR' }) },
+    };
+    return { db, total: async () => (await cashPaidOutByDay(db as never, 'co1', 's1', [DAY])).get(DAY.getTime())?.toFixed(2) };
+  }
+
+  it('is the cash expenses and the suppliers together', async () => {
+    const { total } = setup({
+      expenses: [{ credit: D(200), entry: { postingDate: DAY } }],
+      payments: [paid(1000, 'cash')],
+      entries: [{ amount: D(500), tdsAmount: D(50), postingDate: DAY }],
+    });
+    // The TDS that was kept back did not leave the drawer.
+    expect(await total()).toBe('1650.00');
+  });
+
+  it('goes by the account a way of paying belongs to, as the payment itself was posted', async () => {
+    const { db, total } = setup({ payments: [paid(1, 'Counter 2'), paid(10, 'Petty cash'), paid(100, 'UPI'), paid(1000, null), paid(10000, 'Cheque')] });
+    expect(await total()).toBe('1.00');
+    expect(db.supplierPayment.findMany.mock.calls[0][0].where).toEqual({ shopId: 's1', paymentDate: { in: [DAY] }, reversedAt: null, paymentEntryId: null });
+    expect(db.paymentEntry.findMany.mock.calls[0][0].where).toEqual({ companyId: 'co1', shopId: 's1', accountId: 'acc-cash', paymentType: 'PAY', status: 'SUBMITTED', postingDate: { in: [DAY] } });
+  });
+
+  it('leaves the drawer alone when the company keeps "Cash" on another account', async () => {
+    expect(await setup({ payments: [paid(100, 'CASH')], modes: [{ name: 'Cash', accountId: 'acc-safe' }] }).total()).toBeUndefined();
+  });
+
+  it('takes a payment in another currency at its rate', async () => {
+    expect(await setup({ payments: [paid(10, 'Cash', { currency: 'USD', fxRateUsed: D('83.25') })] }).total()).toBe('832.50');
+  });
+
+  it('counts what was paid in cash also before the books are set up', async () => {
+    const { db, total } = setup({ drawer: null, modes: [], payments: [paid(300, 'CASH'), paid(40, 'UPI')] });
+    expect(await total()).toBe('300.00');
+    expect(db.journalEntryItem.findMany).not.toHaveBeenCalled();
+    expect(db.paymentEntry.findMany).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing without a day', async () => {
+    const { db } = setup();
+    expect((await cashPaidOutByDay(db as never, 'co1', 's1', [])).size).toBe(0);
+    expect(db.glAccount.findFirst).not.toHaveBeenCalled();
   });
 });

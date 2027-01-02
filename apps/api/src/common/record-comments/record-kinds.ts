@@ -1,8 +1,8 @@
 import type { CommentedRecordType } from '@prisma/client';
 
 /**
- * The records a comment can sit on: the path they are reached by, who may open them, and their module. `orPermission`:
- * a narrower permission that opens the record too.
+ * The records a comment can sit on: the path they are reached by, who may open them, and their module (none where the
+ * record itself belongs to none). `orPermission`: a narrower permission that opens the record too.
  */
 export const RECORD_KINDS = {
   'material-requests': { type: 'MATERIAL_REQUEST', permission: 'shop:read', orPermission: 'material_request:read', module: 'purchase-orders' },
@@ -19,6 +19,8 @@ export const RECORD_KINDS = {
   'crm/leads': { type: 'LEAD', permission: 'crm_lead:read', module: 'crm' },
   'crm/deals': { type: 'DEAL', permission: 'crm_lead:read', module: 'crm' },
   'crm/complaints': { type: 'TICKET', permission: 'crm_lead:read', module: 'crm' },
-} as const satisfies Record<string, { type: CommentedRecordType; permission: string; orPermission?: string; module: string }>;
+  'supplier-bills': { type: 'SUPPLIER_BILL', permission: 'shop:read', module: 'supplier-bills' },
+  'damaged-stock': { type: 'DAMAGED_STOCK', permission: 'damage:read' },
+} as const satisfies Record<string, { type: CommentedRecordType; permission: string; orPermission?: string; module?: string }>;
 
 export type RecordKind = keyof typeof RECORD_KINDS;

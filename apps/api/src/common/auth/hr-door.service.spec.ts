@@ -124,6 +124,14 @@ describe('HrDoor', () => {
       await expect(door({ secondStep: 'same_phone' }).door.assertMayAddWayIn(user())).rejects.toMatchObject({ status: 403, response: { code: 'SIGN_IN_OTHER_WAY' } });
     });
 
+    it('tells it beforehand too, by the same rules', async () => {
+      const signedInLongAgo = { client: 'mobile-app', secondStep: null };
+      for (const [session, may] of [[{ secondStep: 'app' }, true], [{ secondStep: 'same_phone' }, false], [signedInLongAgo, false], [null, true]] as const) {
+        expect(await door(session).door.mayAddWayIn(user())).toBe(may);
+      }
+      expect(await door({ secondStep: 'same_phone' }).door.mayAddWayIn(user({ sessionId: undefined }))).toBe(true);
+    });
+
     it('asks a phone whose sign-in kept no second step to sign in once more, unless two-step came later', async () => {
       const enrolled = (at: Date | null, mfaEnabled = true) => ({ client: 'mobile-app', secondStep: null, user: { ...OWN_LOGIN, mfaEnabled, mfaEnrolledAt: at } });
       for (const at of [minutesAgo(9000), null]) await expect(door(enrolled(at)).door.assertMayAddWayIn(user())).rejects.toMatchObject({ status: 403, response: { code: 'SIGN_IN_AGAIN' } });

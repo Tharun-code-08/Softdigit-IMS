@@ -73,12 +73,21 @@ describe('GSTIN lookups through the GST portal (e2e)', () => {
     const lookups = () => asSystem(() => prisma.gspRequest.count({ where: { companyId: ctx.companyId, operation: 'LOOKUP_GSTIN' } }));
     const buyerGstin = gstin('27AAPFU0939F1Z');
 
+    // What the phone app is told of it, so that it offers the look-up only where it answers.
+    const settings = async (headers: Record<string, string> = { 'X-Client': 'mobile-app', 'X-Device-Id': 'gstin-phone-1', 'X-App-Version': '1.1.0' }) =>
+      ok<{ gstPortal?: boolean; plan?: { has: string[] } }>(await api.get('/api/v1/me/config').set(headers));
+    expect(await settings()).not.toHaveProperty('gstPortal');
+    // The growth plan has the enterprise reports.
+    expect((await settings()).plan?.has).toEqual(['enterprise_reports']);
+
     // Only through verified credentials.
     const early = await lookup({ gstin: buyerGstin });
     expect(early.status).toBe(400);
     expect(messageOf(early)).toContain('save and verify them on GST setup first');
     ok(await api.put(`${portal}/credentials`).send({ provider: 'MOCK', username: 'welsolved_api', password: `mock-${randomBytes(6).toString('hex')}` }));
     expect((await lookup({ gstin: 'NOTAGSTIN' })).status).toBe(400);
+    expect((await settings()).gstPortal).toBe(true);
+    expect(await settings({})).not.toHaveProperty('gstPortal');
 
     // The portal's details: a partnership in Mumbai.
     const first = ok<Lookup>(await lookup({ gstin: buyerGstin.toLowerCase() }));
@@ -118,5 +127,9 @@ describe('GSTIN lookups through the GST portal (e2e)', () => {
     // GSTR-1 flags the B2B document to it.
     const gstr1 = ok<{ warnings: string[] }>(await api.get('/api/v1/accounting/gst-reports/gstr1'));
     expect(gstr1.warnings).toEqual(expect.arrayContaining([expect.stringContaining(`${cancelledGstin} (cancelled)`)]));
+
+    // Without the credentials it is gone again.
+    ok(await api.delete(`${portal}/credentials`));
+    expect(await settings()).not.toHaveProperty('gstPortal');
   });
 });

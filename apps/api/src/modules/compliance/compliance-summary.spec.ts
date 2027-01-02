@@ -6,7 +6,7 @@ import { ComplianceService } from './compliance.service';
 // Apps plan S7: the Compliance home summary.
 
 const now = new Date('2026-11-17T06:00:00Z');
-const bill = (n: string, validUpto: string | null) => ({ id: n, ewayBillNumber: n, toName: 'Asha Stores', vehicleNumber: 'KA01AB1234', validUpto: validUpto ? new Date(validUpto) : null });
+const bill = (n: string, validUpto: string | null) => ({ id: n, shopId: `shop-of-${n}`, ewayBillNumber: n, toName: 'Asha Stores', vehicleNumber: 'KA01AB1234', validUpto: validUpto ? new Date(validUpto) : null });
 
 function setup(modules: string[], permissions: string[] = ['compliance:read']) {
   const prisma = {
@@ -30,6 +30,9 @@ describe('ComplianceService.summary', () => {
     expect(r.ewayBills).toMatchObject({ active: 7, expiringIn24h: 2, lapsed: 1 });
     expect(r.ewayBills!.expiring[0]).toMatchObject({ ewayBillNumber: 'EWB-1', validUpto: '2026-11-17T20:00:00.000Z' });
     expect(r.ewayBills!.lapsedList[0].ewayBillNumber).toBe('EWB-0');
+    // Each names its shop, which a page that shows one shop at a time opens it by.
+    expect([r.ewayBills!.expiring[0].shopId, r.ewayBills!.lapsedList[0].shopId]).toEqual(['shop-of-EWB-1', 'shop-of-EWB-0']);
+    for (const [args] of prisma.ewayBill.findMany.mock.calls) expect(args.select.shopId).toBe(true);
     expect(r.einvoices).toBeNull();
     const expiringWhere = prisma.ewayBill.count.mock.calls[1][0].where;
     expect(expiringWhere.validUpto).toEqual({ gt: now, lte: new Date('2026-11-18T06:00:00Z') });

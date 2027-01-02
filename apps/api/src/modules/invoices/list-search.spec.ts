@@ -54,6 +54,15 @@ describe('list search', () => {
     ]);
   });
 
+  it('narrows invoices to the unpaid ones, also beside a filter on own fields', async () => {
+    const { service, findMany } = withPrisma(InvoicesService.prototype, 'invoiceHeader');
+    await service.list(user, { unpaid: true });
+    const unpaid = [{ status: { in: ['ISSUED', 'PARTIALLY_PAID'] } }];
+    expect(findMany.mock.calls[0][0].where.AND).toEqual(unpaid);
+    await service.list(user, { unpaid: true, cf: JSON.stringify({ route: 'North' }) });
+    expect(findMany.mock.calls[1][0].where.AND[0].AND).toEqual(unpaid);
+  });
+
   it('adds no filter for a blank search', async () => {
     const { service, findMany } = withPrisma(InvoicesService.prototype, 'invoiceHeader');
     await service.list(user, { search: '   ' });

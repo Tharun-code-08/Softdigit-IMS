@@ -322,6 +322,7 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     };
     const prisma = {
       trustedAppDevice: { updateMany: jest.fn() },
+      stepUpDevice: { deleteMany: jest.fn() },
       user: { findFirst: jest.fn().mockResolvedValue(row), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: row.isActive }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
       // The person's most recently used membership (pointerCompany in the fixture).
       companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: row.shop.companyId }), findUnique: tx.companyMembership.findUnique },
@@ -381,6 +382,45 @@ describe('UsersService per-company suspend and remove (multi-workspace)', () => 
     expect(renamed.accountEmails.membershipChanged).not.toHaveBeenCalled();
   });
 
+  it('switching off is the same as deactivating, and is refused for oneself', async () => {
+    const { service, prisma, tx, accountEmails } = harness();
+    await service.switchOff(admin, 'staff-1');
+    expect(tx.companyMembership.update).toHaveBeenCalledWith({ where: { userId_companyId: { userId: 'staff-1', companyId: 'co-1' } }, data: { status: 'SUSPENDED', workEndedAt: null, sendsUntil: null } });
+    expect(tx.session.updateMany).toHaveBeenCalled();
+    expect(accountEmails.membershipChanged).toHaveBeenCalledWith('staff-1', 'co-1', admin.id, { type: 'paused' });
+    // The account, with its phones, is theirs: they may work in another company.
+    expect(prisma.stepUpDevice.deleteMany).not.toHaveBeenCalled();
+
+    const own = harness();
+    const self = { ...admin, id: 'staff-1' };
+    for (const step of [() => own.service.switchOff(self, 'staff-1'), () => own.service.update(self, 'staff-1', { isActive: false })]) {
+      await expect(step()).rejects.toMatchObject({ status: 400, message: 'You cannot disable your own account' });
+    }
+    expect(own.tx.companyMembership.update).not.toHaveBeenCalled();
+  });
+
+  it('from a phone app, letting somebody in or changing what they may do asks who is there; anything else does not', async () => {
+    const onPhone = { ...admin, appDeviceId: 'phone-1' };
+    const asked = { status: 403, response: { code: 'STEP_UP_REQUIRED' } };
+    await expect(harness().service.update(onPhone, 'staff-1', { roleId: RoleName.VIEWER }, {})).rejects.toMatchObject(asked);
+    const off = staffRow();
+    off.memberships[0].status = 'SUSPENDED';
+    await expect(harness(off, 'SUSPENDED').service.update(onPhone, 'staff-1', { isActive: true }, {})).rejects.toMatchObject(asked);
+    // Without the headers of a request nothing is taken for confirmed.
+    await expect(harness().service.update(onPhone, 'staff-1', { roleId: RoleName.VIEWER })).rejects.toMatchObject(asked);
+
+    await harness().service.update(onPhone, 'staff-1', { name: 'Renamed' }, {});
+    await harness().service.switchOff(onPhone, 'staff-1');
+    await harness().service.update(admin, 'staff-1', { roleId: RoleName.VIEWER }, {});
+  });
+
+  it('tells when their place here was last written, beside the time of the account', async () => {
+    const [account, here] = [new Date('2026-12-01T00:00:00Z'), new Date('2027-01-02T00:00:00Z')];
+    const row = { ...staffRow(), updatedAt: account };
+    Object.assign(row.memberships[0], { updatedAt: here });
+    await expect(harness(row).service.get(admin, 'staff-1')).resolves.toMatchObject({ updatedAt: account, membershipUpdatedAt: here });
+  });
+
   it('a suspended member is shown as inactive here', async () => {
     const row = staffRow();
     row.memberships[0].status = 'SUSPENDED';
@@ -408,6 +448,7 @@ describe('UsersService email and password of a shared account (multi-workspace)'
     };
     const prisma = {
       trustedAppDevice: { updateMany: jest.fn() },
+      stepUpDevice: { deleteMany: jest.fn() },
       user: { findFirst: jest.fn().mockImplementation(({ where }) => (where.email ? null : row)), findUniqueOrThrow: jest.fn().mockResolvedValue({ isActive: opts.accountActive ?? true }), count: jest.fn().mockResolvedValue(1), update: jest.fn() },
       companyMembership: { findFirst: jest.fn().mockResolvedValue({ companyId: 'co-1' }), findUnique: tx.companyMembership.findUnique, count: jest.fn().mockResolvedValue(opts.otherCompanies ?? 0) },
       systemSetting: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
@@ -433,12 +474,14 @@ describe('UsersService email and password of a shared account (multi-workspace)'
   });
 
   it("still sets the password of an account that is this company's alone", async () => {
-    const { service, tx } = harness(memberRow(), { otherCompanies: 0 });
+    const { service, prisma, tx } = harness(memberRow(), { otherCompanies: 0 });
     await service.update(admin, 'staff-1', { password: 'NewPassw0rd!' } as any);
     expect(tx.user.update.mock.calls[0][0].data.passwordHash).toEqual(expect.any(String));
     // The Admin knows this password, so nothing shows any more that the login is the person's own.
     expect(tx.user.update.mock.calls[0][0].data.loginProvenAt).toBeNull();
     expect(tx.session.updateMany).toHaveBeenCalled();
+    // No phone confirms by fingerprint any more until it has confirmed with a code.
+    expect(prisma.stepUpDevice.deleteMany).toHaveBeenCalledWith({ where: { userId: 'staff-1' } });
   });
 
   it('a name-only change, or sending the current email, needs no credential checks', async () => {

@@ -27,6 +27,18 @@ describe('keyed creates', () => {
     }
   });
 
+  it('refuses a key that was sent with other contents, where the contents are kept with it', async () => {
+    const slot = saveSlot('cash-expense', user, 'k1');
+    const upsert = jest.fn();
+    await rememberSave({ idempotencyKey: { upsert } } as unknown as Prisma.TransactionClient, slot, 'record-1', 'print-1');
+    const row = { result: upsert.mock.calls[0][0].create.result, expiresAt: null };
+    const tx = { $executeRaw: jest.fn(), idempotencyKey: { findUnique: jest.fn().mockResolvedValue(row) } } as unknown as Prisma.TransactionClient;
+    await expect(holdSave(tx, slot, 'print-1')).resolves.toBe('record-1');
+    await expect(holdSave(tx, slot, 'print-2')).rejects.toMatchObject({ status: 409 });
+    // A create that does not compare them gets the record, as before.
+    await expect(holdSave(tx, slot)).resolves.toBe('record-1');
+  });
+
   it('looks only under keys of the person’s own company', () => {
     const stored = savedKeys(user, 'k1').map((entry) => entry.stored);
     expect(new Set(stored).size).toBe(stored.length);

@@ -57,6 +57,8 @@ const TABLES: Record<CommentedRecordType, string> = {
   LEAD: 'crmLead',
   DEAL: 'crmDeal',
   TICKET: 'crmComplaint',
+  SUPPLIER_BILL: 'supplierBillHeader',
+  DAMAGED_STOCK: 'damagedStock',
 };
 
 function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; products?: Row[]; orders?: Row[]; chats?: Row[]; forms?: Row[] } = {}) {
@@ -78,6 +80,8 @@ function setup(seed: { comments?: Row[]; files?: Row[]; objects?: Row[]; product
     crmLead: table([]),
     crmDeal: table([]),
     crmComplaint: table([]),
+    supplierBillHeader: table([]),
+    damagedStock: table([]),
     crmMessage: table(seed.chats ?? []),
     crmSubmissionFile: table(seed.forms ?? []),
   };

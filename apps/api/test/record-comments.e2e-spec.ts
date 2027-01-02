@@ -288,6 +288,8 @@ describe('Record comments (e2e)', () => {
           ['sales-quotations', (await prisma.salesQuotationHeader.create({ data: { quoteNumber: `QT-${tag}`, quoteDate: date, customerId: customer.id, shopId } })).id],
           ['sales-orders', order.id],
           ['delivery-notes', (await prisma.deliveryNote.create({ data: { companyId, shopId, salesOrderId: order.id, customerId: customer.id, dnNumber: `DN-${tag}`, dnDate: date } })).id],
+          ['supplier-bills', (await prisma.supplierBillHeader.create({ data: { billNumber: `SB-${tag}`, billDate: date, shopId, supplierId: owner.supplierId, totalValue: 100 } })).id],
+          ['damaged-stock', (await prisma.damagedStock.create({ data: { damageNumber: `DMG-${tag}`, damageDate: date, shopId, productId: owner.productId, damagedQuantity: 1, reason: 'Broken' } })).id],
         ] as const;
       });
 
@@ -313,9 +315,13 @@ describe('Record comments (e2e)', () => {
         await authed(app, stranger.token).get(address).expect(kind === 'delivery-notes' ? 403 : 404);
         opened.push(kind);
       }
-      expect(opened).toHaveLength(7);
+      expect(opened).toHaveLength(9);
 
-      // The daily clean-up, against the real tables with row security on, finds all seven records:
+      // Of the same store, but without the right to open damage reports: nothing of what is written on one.
+      const bound = authed(app, employeeToken);
+      await bound.get(`/api/v1/damaged-stock/${records.find(([kind]) => kind === 'damaged-stock')![1]}/comments`).expect(403);
+
+      // The daily clean-up, against the real tables with row security on, finds all nine records:
       // one it missed would be marked here and its comments removed a month later.
       // A record that does not exist, to show this run really looked at this company.
       const lost = await asCompany(companyId, () =>
@@ -327,7 +333,7 @@ describe('Record comments (e2e)', () => {
       const comments = await asCompany(companyId, () =>
         prisma.recordComment.findMany({ where: { recordId: { in: records.map(([, id]) => id) } }, select: { recordType: true, orphanedAt: true } }),
       );
-      expect(new Set(comments.map((comment) => comment.recordType)).size).toBe(7);
+      expect(new Set(comments.map((comment) => comment.recordType)).size).toBe(9);
       expect(comments.filter((comment) => comment.orphanedAt)).toEqual([]);
     });
   });

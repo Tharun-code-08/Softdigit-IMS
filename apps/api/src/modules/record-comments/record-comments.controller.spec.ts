@@ -21,6 +21,8 @@ const ALL = [
   controllers.LeadCommentsController,
   controllers.DealCommentsController,
   controllers.TicketCommentsController,
+  controllers.SupplierBillCommentsController,
+  controllers.DamagedStockCommentsController,
 ];
 
 describe('record comment routes', () => {
@@ -40,6 +42,8 @@ describe('record comment routes', () => {
       'Lead',
       'Deal',
       'Ticket',
+      'SupplierBill',
+      'DamagedStock',
     ];
     const declared = ALL.map((cls) => ({
       name: cls.name,
@@ -50,13 +54,13 @@ describe('record comment routes', () => {
     }));
     expect(declared).toEqual(
       (Object.keys(RECORD_KINDS) as RecordKind[]).map((kind, index) => {
-        const record: { permission: string; orPermission?: string } = RECORD_KINDS[kind];
+        const record: { permission: string; orPermission?: string; module?: string } = RECORD_KINDS[kind];
         return {
         name: controllerNames[index] + 'CommentsController',
         path: `${kind}/:recordId/comments`,
         permission: record.orPermission ? undefined : [record.permission],
         anyOf: record.orPermission ? [record.permission, record.orPermission] : undefined,
-        module: RECORD_KINDS[kind].module,
+        module: record.module,
         };
       }),
     );

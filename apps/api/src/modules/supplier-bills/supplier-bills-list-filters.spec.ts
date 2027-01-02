@@ -24,4 +24,14 @@ describe('SupplierBillsService.list filters', () => {
     expect(where).toMatchObject({ goodsReceiptId: 'gr-1' });
     expect(where.purchaseOrderId).toBeUndefined();
   });
+
+  it('narrows to what is unpaid beside the search, the shop and a status, and not when asked not to', async () => {
+    const { service, prisma } = setup();
+    await service.list(user, { unpaid: true, search: 'acme', status: 'PAID' });
+    const where = prisma.supplierBillHeader.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ status: 'PAID', AND: [{ status: { in: ['ISSUED', 'PARTIALLY_PAID'] } }] });
+    expect(where.OR).toHaveLength(4);
+    await service.list(user, { unpaid: false });
+    expect(prisma.supplierBillHeader.findMany.mock.calls[1][0].where.AND).toBeUndefined();
+  });
 });

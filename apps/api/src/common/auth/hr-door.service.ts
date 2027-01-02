@@ -126,22 +126,32 @@ export class HrDoor {
    * and does not reach HR without one. A phone signed in before sign-ins kept their second step signs in once more.
    */
   async assertMayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<void> {
-    if (!user.sessionId) return;
+    const problem = await this.wayInProblem(user);
+    if (problem) throw new ForbiddenException(problem);
+  }
+
+  /** The same without a refusal: so that somebody can be told before they fill in a form. */
+  async mayAddWayIn(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<boolean> {
+    return (await this.wayInProblem(user)) === null;
+  }
+
+  private async wayInProblem(user: Pick<RequestUser, 'id' | 'sessionId'>): Promise<{ code: string; message: string } | null> {
+    if (!user.sessionId) return null;
     const session = await TenantContext.runWithSystemAccess(() =>
       this.prisma.session.findFirst({
         where: { id: user.sessionId, userId: user.id },
         select: { createdAt: true, client: true, secondStep: true, user: { select: { email: true, mfaEnabled: true, mfaEnrolledAt: true } } },
       }),
     );
-    if (!session || !hasRealEmail(session.user.email)) return;
+    if (!session || !hasRealEmail(session.user.email)) return null;
     const { mfaEnabled, mfaEnrolledAt } = session.user;
     const keptNone = session.client !== null && session.secondStep === null && mfaEnabled && !(mfaEnrolledAt && session.createdAt < mfaEnrolledAt);
-    if (keptNone) throw new ForbiddenException({ code: 'SIGN_IN_AGAIN', message: 'For this, sign out and sign in once more.' });
-    if (session.secondStep !== 'same_phone') return;
-    throw new ForbiddenException({
+    if (keptNone) return { code: 'SIGN_IN_AGAIN', message: 'For this, sign out and sign in once more.' };
+    if (session.secondStep !== 'same_phone') return null;
+    return {
       code: 'SIGN_IN_OTHER_WAY',
       message: 'You signed in with your mobile number. For this, sign in with your email and password or with Google first. No password yet? Use "Forgot password".',
-    });
+    };
   }
 
   /** A code was typed now: steps that need a fresh one go through. */
