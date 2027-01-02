@@ -131,7 +131,7 @@ export function ConfirmHost() {
   const danger = request?.choices[0]?.isDanger === true;
   return (
     <Modal visible={!!request} transparent animationType="fade" statusBarTranslucent onRequestClose={() => close(null)}>
-      <Pressable style={styles.backdrop} onPress={() => close(null)} accessibilityLabel="Cancel" />
+      <Pressable style={styles.backdrop} onPress={() => close(null)} accessibilityRole="button" accessibilityLabel="Cancel" />
       {request ? (
         <Animated.View
           style={[

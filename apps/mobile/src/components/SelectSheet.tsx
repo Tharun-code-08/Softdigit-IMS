@@ -26,7 +26,7 @@ export function SelectSheet({
   const insets = useSafeAreaInsets();
   return (
     <AppModal visible={visible} transparent animationType="slide" statusBarTranslucent onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.base }]} accessibilityViewIsModal>
         <View style={styles.handle} />
         <Text style={styles.title} accessibilityRole="header">

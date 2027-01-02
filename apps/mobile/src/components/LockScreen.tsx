@@ -84,5 +84,5 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md },
   center: { textAlign: 'center' },
   actions: { alignSelf: 'stretch', gap: spacing.sm, marginTop: spacing.lg },
-  message: { color: colors.dangerSolid, textAlign: 'center', fontSize: 14 },
+  message: { color: colors.danger, textAlign: 'center', fontSize: 14 },
 });

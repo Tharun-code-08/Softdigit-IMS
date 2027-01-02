@@ -97,5 +97,5 @@ const styles = StyleSheet.create({
   text: { flex: 1, gap: spacing.xs },
   title: { fontSize: 16, fontWeight: '600', color: colors.text },
   group: { gap: 0 },
-  message: { color: colors.dangerSolid, fontSize: 14 },
+  message: { color: colors.danger, fontSize: 14 },
 });

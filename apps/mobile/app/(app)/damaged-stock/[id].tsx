@@ -8,7 +8,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { useActions } from '@/hooks/use-actions';
 import { damageKeys, readDamagedStock, useDamagedStock, useRefreshDamagedStock, writeOffDamagedStock, type DamagedStock } from '@/hooks/use-damaged-stock';
 import { useStep } from '@/hooks/use-step';
-import { formatDate } from '@/lib/format';
+import { formatDate, instantText } from '@/lib/format';
 import { DAMAGE_REPORT_ACTIONS } from '@/lib/kit/actions/damage-report';
 import { documentStatus } from '@/lib/kit/document-status';
 import { rereadRecord } from '@/lib/kit/reread';
@@ -42,7 +42,7 @@ export default function DamagedStockReportScreen() {
               <DetailField label="Shop" value={shop?.shopName} />
               <DetailField label="Date" value={formatDate(damageDate)} />
               {serialNumbers.length > 0 ? <DetailField label="Serial numbers" value={serialNumbers.join(', ')} /> : null}
-              {postedAt ? <DetailField label="Posted" value={formatDate(postedAt)} /> : null}
+              {postedAt ? <DetailField label="Posted" value={instantText(postedAt)} /> : null}
               {remarks ? <DetailField label="Remarks" value={remarks} /> : null}
             </Section>
             <AuditInfo createdAt={createdAt} updatedAt={updatedAt} />

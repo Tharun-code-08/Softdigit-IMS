@@ -12,6 +12,9 @@ import { waitingWords } from '@/lib/hr/approval-counts';
 import { countLabel } from '@/lib/notification-rules';
 import { colors, spacing, typography } from '@/theme';
 
+/** The name is only 24 high. The title below it opens nothing, so a tap on its upper part counts for the name. */
+const BESIDE = { top: 8, bottom: 16, left: 8, right: 8 };
+
 const DESCRIPTIONS: Record<PhoneAppId, string> = {
   inventory: 'Products, stock, buying and selling',
   accounting: 'What customers owe, what you owe, cash and profit',
@@ -34,7 +37,7 @@ export function AppSwitcher({ current }: { current: PhoneAppId }) {
     <>
       <Pressable
         onPress={() => setOpen(true)}
-        hitSlop={8}
+        hitSlop={BESIDE}
         style={styles.chip}
         accessibilityRole="button"
         accessibilityLabel={`${phoneApp(current).title}. Switch app`}
@@ -44,7 +47,7 @@ export function AppSwitcher({ current }: { current: PhoneAppId }) {
         <Ionicons name="chevron-down" size={14} color={colors.primaryText} />
       </Pressable>
       <AppModal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close">
+        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel="Close">
           <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
             <Text style={styles.title} accessibilityRole="header">Switch app</Text>
             {usable.map((id) => {
@@ -99,7 +102,8 @@ function HrRow(props: RowProps) {
 }
 
 const styles = StyleSheet.create({
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', marginBottom: 2, minHeight: 24 },
+  // Over the title, or the title would take the tap.
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', marginBottom: 2, minHeight: 24, zIndex: 1 },
   chipText: { color: colors.primaryText, fontSize: typography.size.sm, fontWeight: '700' },
   backdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay },
   sheet: { backgroundColor: colors.card, borderTopLeftRadius: 16, borderTopRightRadius: 16, padding: spacing.lg, gap: spacing.sm },

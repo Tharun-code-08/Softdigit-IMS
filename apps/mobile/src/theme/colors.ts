@@ -21,13 +21,17 @@ const light = {
   pressed: '#F1F5F9',
   text: '#0F172A',
   textSecondary: '#334155',
-  muted: '#64748B',
+  muted: '#5B6B82',
+  /** Cards, and the lines between things. */
   border: '#E2E8F0',
+  /** The edge of a field, a chip or a box to tick, which is all that shows where it is. */
+  fieldBorder: '#7C8BA1',
   borderLight: '#F1F5F9',
-  danger: '#DC2626',
+  /** Text and icons. Never `dangerSolid` for those: on a red or a grey ground it is too light. */
+  danger: '#B91C1C',
   dangerSolid: '#DC2626',
   dangerLight: '#FDECEC',
-  success: '#15803D',
+  success: '#14702F',
   successLight: '#DCF5E5',
   warning: '#B45309',
   warningLight: '#FEF2D6',
@@ -35,6 +39,8 @@ const light = {
   infoLight: '#DFE9FD',
   overlay: 'rgba(15, 23, 42, 0.5)',
   shadow: '#0F172A',
+  /** The blue of the logo and of the icon on the phone. */
+  brand: '#2D2BB8',
   /** Deep brand surface for highlight cards. */
   hero: '#1E1B4B',
   /** Warm accent for highlighted figures and chart series. */
@@ -42,10 +48,10 @@ const light = {
   accentLight: '#FEF3DC',
   chart1: '#4338CA',
   chart2: '#8B89F5',
-  chart3: '#F5A524',
-  chart4: '#14B8A6',
+  chart3: '#C2700A',
+  chart4: '#0D9488',
   chart5: '#EC4899',
-  chart6: '#38BDF8',
+  chart6: '#0284C7',
 } as const;
 
 type Palette = { readonly [K in keyof typeof light]: string };
@@ -64,6 +70,7 @@ const dark: Palette = {
   textSecondary: '#CBD5E1',
   muted: '#94A3B8',
   border: '#25334A',
+  fieldBorder: '#64748B',
   borderLight: '#1A2740',
   danger: '#F87171',
   dangerSolid: '#DC2626',
@@ -76,6 +83,7 @@ const dark: Palette = {
   infoLight: '#142A4B',
   overlay: 'rgba(0, 0, 0, 0.6)',
   shadow: '#000000',
+  brand: '#A5B4FC',
   hero: '#22206B',
   accent: '#FBBF24',
   accentLight: '#3A2E12',

@@ -59,5 +59,5 @@ export function HrOnlyScreen() {
 
 const styles = StyleSheet.create({
   body: { flexGrow: 1, justifyContent: 'center', gap: spacing.md, paddingVertical: spacing.xl },
-  error: { color: colors.dangerSolid, fontSize: 14, textAlign: 'center' },
+  error: { color: colors.danger, fontSize: 14, textAlign: 'center' },
 });

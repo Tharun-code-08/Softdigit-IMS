@@ -173,5 +173,5 @@ const styles = StyleSheet.create({
   brand: { alignItems: 'center', marginBottom: spacing.xl },
   center: { textAlign: 'center' },
   gap: { marginTop: spacing.sm, marginBottom: spacing.lg },
-  error: { color: colors.dangerSolid, fontSize: 14, marginBottom: spacing.sm },
+  error: { color: colors.danger, fontSize: 14, marginBottom: spacing.sm },
 });

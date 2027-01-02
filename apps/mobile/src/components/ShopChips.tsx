@@ -24,6 +24,7 @@ export function ChoiceChips<T extends string>({
             key={option.value}
             disabled={disabled}
             onPress={() => onChange(option.value)}
+            hitSlop={2}
             style={({ pressed }) => [
               styles.chip,
               selected && styles.chipSelected,
@@ -33,7 +34,7 @@ export function ChoiceChips<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected, disabled }}
           >
-            <Text style={[styles.text, selected && styles.textSelected]}>{option.label}</Text>
+            <Text style={[styles.text, selected && styles.textSelected]} maxFontSizeMultiplier={typography.most.chip}>{option.label}</Text>
           </Pressable>
         );
       })}
@@ -75,7 +76,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.fieldBorder,
     backgroundColor: colors.card,
   },
   chipSelected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },

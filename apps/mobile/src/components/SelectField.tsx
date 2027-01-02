@@ -66,7 +66,7 @@ const styles = StyleSheet.create({
   box: {
     minHeight: 48,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.fieldBorder,
     borderRadius: radius.md,
     paddingHorizontal: spacing.md,
     backgroundColor: colors.card,

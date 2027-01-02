@@ -46,7 +46,7 @@ export function HrPeopleField({ label = 'People', value, onChange, most = 200, h
       {value.length > 0 ? (
         <View style={styles.chosen}>
           {value.map((person) => (
-            <Pressable key={person.id} onPress={() => onChange(withPerson(value, person))} disabled={disabled} style={({ pressed }) => [styles.chip, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`Take out ${personLabel(person)}`}>
+            <Pressable key={person.id} onPress={() => onChange(withPerson(value, person))} disabled={disabled} hitSlop={spacing.xs} style={({ pressed }) => [styles.chip, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={`Take out ${personLabel(person)}`}>
               <Text style={styles.chipText}>{personLabel(person)}</Text>
               <Ionicons name="close" size={16} color={colors.primaryText} />
             </Pressable>
@@ -149,7 +149,7 @@ function Row({ label, person, isMany = false, isChosen, disabled = false, onPres
 const styles = StyleSheet.create({
   field: { marginBottom: spacing.md },
   label: { fontSize: typography.size.sm, fontWeight: '600', color: colors.text, marginBottom: spacing.xs },
-  box: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.card },
+  box: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderWidth: 1, borderColor: colors.fieldBorder, borderRadius: radius.md, backgroundColor: colors.card },
   boxPressed: { borderColor: colors.primary },
   boxError: { borderColor: colors.danger },
   off: { opacity: 0.5 },

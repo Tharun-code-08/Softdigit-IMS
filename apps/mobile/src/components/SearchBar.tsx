@@ -69,6 +69,8 @@ export function SearchBar({
         placeholderTextColor={colors.muted}
         value={text}
         onChangeText={setText}
+        // The hint goes away with the first letter, and the name stays.
+        accessibilityLabel={placeholder.replace(/…$/, '')}
         autoFocus={autoFocus}
         autoCapitalize="none"
         autoCorrect={false}
@@ -76,7 +78,7 @@ export function SearchBar({
         onSubmitEditing={() => onSubmit?.(text.trim())}
       />
       {text.length > 0 ? (
-        <Pressable onPress={clear} hitSlop={12} accessibilityRole="button" accessibilityLabel="Clear search">
+        <Pressable onPress={clear} hitSlop={15} accessibilityRole="button" accessibilityLabel="Clear search">
           <Ionicons name="close-circle" size={18} color={colors.muted} />
         </Pressable>
       ) : null}
@@ -90,7 +92,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: colors.card,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.fieldBorder,
     borderRadius: 8,
     minHeight: 44,
     paddingHorizontal: spacing.md,

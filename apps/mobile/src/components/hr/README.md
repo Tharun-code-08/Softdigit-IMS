@@ -38,7 +38,7 @@ is a change for every page of the app, and is made there.
 | What can be done with chosen rows | `HrListBar` (`HrList`) |
 | A list as a file | `useHrExport().exportList` (`hooks/use-hr-export`). The server writes it down before there is a file |
 | A file of the server | `useHrFiles()` (`hooks/use-hr-files`) with `fetchHrFile` (`lib/hr/fetch-file`), which takes a name for when that of the server cannot be read (`otherwise`). `open` gives a picture back, for `HrPictureSheet` (`HrPicture`). It reads nothing again: where the server records the file, invalidate `hrKeys.histories` after it. `save` puts it into a folder of the phone, where it stays: only for a file that is uploaded with this phone, with `SAVE_WORDS.about` (`lib/hr/pay-file-text`) beside the button |
-| A scan for the server | `useHrScan(form.field('file'))` (`hooks/use-hr-scan`) with `HrScanField` (`HrFileField`), sent with `await formWith(file, fields)` and `UPLOAD_MS` (`lib/hr/pick-file`) |
+| A scan for the server | `useHrScan(form.field('file'))` (`hooks/use-hr-scan`) with `HrScanField` (`HrFileField`), sent with `await formWith(file, fields)` and `UPLOAD_MS` (`lib/hr/pick-file`). The code for files is that of the whole app (`lib/files`), with the limits and the folder of HR |
 | A list from Excel | `useHrImport` (`hooks/use-hr-import`) with `HrFileBox` and `HrImportProblems` |
 | How something stands | `HrStatus` with a name from `lib/hr/status-words`, which has every one of the website |
 

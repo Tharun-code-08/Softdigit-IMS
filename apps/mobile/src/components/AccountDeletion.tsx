@@ -153,5 +153,5 @@ const styles = StyleSheet.create({
   confirm: { gap: spacing.sm },
   item: { color: colors.text, fontSize: typography.size.base, lineHeight: 20 },
   strong: { color: colors.text, fontSize: typography.size.base, fontWeight: '600', lineHeight: 22 },
-  error: { color: colors.dangerSolid, fontSize: 14 },
+  error: { color: colors.danger, fontSize: 14 },
 });
